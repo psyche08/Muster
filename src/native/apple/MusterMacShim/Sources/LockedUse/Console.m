@@ -9,6 +9,8 @@
 #import <unistd.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
 
+#import "ConsoleSession.h"
+
 // The black panels, by display: only the displays Rust could not blacken (ADR 0223).
 static NSMutableDictionary<NSNumber *, NSWindow *> *panels;
 
@@ -86,21 +88,22 @@ bool muster_console_reveal_lock_ui(int32_t pid) {
     return post_session_key(123, 0, pid);
 }
 
+// The session dictionary is read by the helper the desk input shim uses
+// too, so the two never disagree (ConsoleSession.h; ADR 0424). A value of
+// the wrong type fails closed: no console session.
 bool muster_console_sample(uint32_t *uid, uint32_t *asid, bool *locked) {
     CFDictionaryRef raw = CGSessionCopyCurrentDictionary();
     if (!raw) return false;
-    NSDictionary *s = CFBridgingRelease(raw);
-    NSNumber *user = s[@"kCGSSessionUserIDKey"] ?: s[@"kCGSessionUserIDKey"];
-    NSNumber *on = s[@"kCGSSessionOnConsoleKey"];
-    NSNumber *done = s[@"kCGSessionLoginDoneKey"];
-    NSNumber *screen = s[@"CGSSessionScreenIsLocked"];
+    muster_console_session s;
+    muster_console_session_parse(raw, getuid(), &s);
+    CFRelease(raw);
     auditinfo_addr_t audit;
-    if (!user || !on.boolValue || !done.boolValue || user.unsignedIntValue != getuid() ||
+    if (!s.on_console || !s.login_done || !s.uid_matches ||
         getaudit_addr(&audit, sizeof(audit)) != 0) return false;
-    *uid = user.unsignedIntValue;
+    *uid = getuid();
     *asid = audit.ai_asid;
     // The key is absent when unlocked in CGSession's actual dictionary.
-    *locked = screen ? screen.boolValue : false;
+    *locked = s.screen_locked;
     return true;
 }
 

@@ -72,6 +72,571 @@ public nonisolated enum Muster_V1_DesktopAccess: SwiftProtobuf.Enum, Swift.CaseI
 
 }
 
+/// Where this Mac's desk stands, most specific first. Codes only: the
+/// shells render text from them.
+public nonisolated enum Muster_V1_DeskMode: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// no desk service runs
+  case off // = 0
+  case ready // = 1
+
+  /// this Mac's keyboard and pointer are on another Mac
+  case sending // = 2
+
+  /// ... pointer only, the other Mac is locked
+  case pointing // = 3
+
+  /// another Mac's keyboard and pointer are here
+  case receiving // = 4
+
+  /// ... pointer only, this Mac is locked
+  case receivingPointer // = 5
+
+  /// sharing is off on this Mac
+  case paused // = 6
+
+  /// sharing stopped by itself (stopped_reason)
+  case interrupted // = 7
+  case needsPermission // = 8
+
+  /// see DeskStatus.reasons
+  case unavailable // = 9
+
+  /// a release chord stopped the desk; Resume restarts it
+  case stopped // = 10
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .off
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .off
+    case 1: self = .ready
+    case 2: self = .sending
+    case 3: self = .pointing
+    case 4: self = .receiving
+    case 5: self = .receivingPointer
+    case 6: self = .paused
+    case 7: self = .interrupted
+    case 8: self = .needsPermission
+    case 9: self = .unavailable
+    case 10: self = .stopped
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .off: return 0
+    case .ready: return 1
+    case .sending: return 2
+    case .pointing: return 3
+    case .receiving: return 4
+    case .receivingPointer: return 5
+    case .paused: return 6
+    case .interrupted: return 7
+    case .needsPermission: return 8
+    case .unavailable: return 9
+    case .stopped: return 10
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskMode] = [
+    .off,
+    .ready,
+    .sending,
+    .pointing,
+    .receiving,
+    .receivingPointer,
+    .paused,
+    .interrupted,
+    .needsPermission,
+    .unavailable,
+    .stopped,
+  ]
+
+}
+
+/// Why a Mac is unavailable or an admission ended: the desk.v1 reason codes.
+public nonisolated enum Muster_V1_DeskReason: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case none // = 0
+  case locked // = 1
+  case asleep // = 2
+  case screensAsleep // = 3
+  case notOnConsole // = 4
+  case noDisplays // = 5
+  case covered // = 6
+  case lockedUse // = 7
+  case blackout // = 8
+  case remoteControlled // = 9
+  case adapterDown // = 10
+  case preparing // = 11
+  case paused // = 12
+  case stopped // = 13
+  case notGranted // = 14
+  case relayPath // = 15
+  case notMember // = 16
+  case busy // = 17
+  case staleGeometry // = 18
+  case staleEpoch // = 19
+  case rateLimited // = 20
+  case localInput // = 21
+  case silence // = 22
+  case overloaded // = 23
+  case grantRevoked // = 24
+  case released // = 25
+  case displayChanged // = 26
+  case chord // = 27
+  case secureInput // = 28
+  case interrupted // = 29
+  case incompatible // = 30
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .none
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .none
+    case 1: self = .locked
+    case 2: self = .asleep
+    case 3: self = .screensAsleep
+    case 4: self = .notOnConsole
+    case 5: self = .noDisplays
+    case 6: self = .covered
+    case 7: self = .lockedUse
+    case 8: self = .blackout
+    case 9: self = .remoteControlled
+    case 10: self = .adapterDown
+    case 11: self = .preparing
+    case 12: self = .paused
+    case 13: self = .stopped
+    case 14: self = .notGranted
+    case 15: self = .relayPath
+    case 16: self = .notMember
+    case 17: self = .busy
+    case 18: self = .staleGeometry
+    case 19: self = .staleEpoch
+    case 20: self = .rateLimited
+    case 21: self = .localInput
+    case 22: self = .silence
+    case 23: self = .overloaded
+    case 24: self = .grantRevoked
+    case 25: self = .released
+    case 26: self = .displayChanged
+    case 27: self = .chord
+    case 28: self = .secureInput
+    case 29: self = .interrupted
+    case 30: self = .incompatible
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .none: return 0
+    case .locked: return 1
+    case .asleep: return 2
+    case .screensAsleep: return 3
+    case .notOnConsole: return 4
+    case .noDisplays: return 5
+    case .covered: return 6
+    case .lockedUse: return 7
+    case .blackout: return 8
+    case .remoteControlled: return 9
+    case .adapterDown: return 10
+    case .preparing: return 11
+    case .paused: return 12
+    case .stopped: return 13
+    case .notGranted: return 14
+    case .relayPath: return 15
+    case .notMember: return 16
+    case .busy: return 17
+    case .staleGeometry: return 18
+    case .staleEpoch: return 19
+    case .rateLimited: return 20
+    case .localInput: return 21
+    case .silence: return 22
+    case .overloaded: return 23
+    case .grantRevoked: return 24
+    case .released: return 25
+    case .displayChanged: return 26
+    case .chord: return 27
+    case .secureInput: return 28
+    case .interrupted: return 29
+    case .incompatible: return 30
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskReason] = [
+    .none,
+    .locked,
+    .asleep,
+    .screensAsleep,
+    .notOnConsole,
+    .noDisplays,
+    .covered,
+    .lockedUse,
+    .blackout,
+    .remoteControlled,
+    .adapterDown,
+    .preparing,
+    .paused,
+    .stopped,
+    .notGranted,
+    .relayPath,
+    .notMember,
+    .busy,
+    .staleGeometry,
+    .staleEpoch,
+    .rateLimited,
+    .localInput,
+    .silence,
+    .overloaded,
+    .grantRevoked,
+    .released,
+    .displayChanged,
+    .chord,
+    .secureInput,
+    .interrupted,
+    .incompatible,
+  ]
+
+}
+
+public nonisolated enum Muster_V1_DeskAvailability: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+  case available // = 1
+
+  /// locked: the pointer may be placed, nothing typed
+  case pointerOnly // = 2
+  case unavailable // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .available
+    case 2: self = .pointerOnly
+    case 3: self = .unavailable
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .available: return 1
+    case .pointerOnly: return 2
+    case .unavailable: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskAvailability] = [
+    .unknown,
+    .available,
+    .pointerOnly,
+    .unavailable,
+  ]
+
+}
+
+public nonisolated enum Muster_V1_DeskOccupancy: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case free // = 0
+
+  /// its own keyboard or mouse is in use
+  case localActive // = 1
+
+  /// another Mac's stream holds it
+  case remote // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .free
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .free
+    case 1: self = .localActive
+    case 2: self = .remote
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .free: return 0
+    case .localActive: return 1
+    case .remote: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskOccupancy] = [
+    .free,
+    .localActive,
+    .remote,
+  ]
+
+}
+
+/// The PeerLink path to a Mac.
+public nonisolated enum Muster_V1_DeskPath: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+  case direct // = 1
+  case relay // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .direct
+    case 2: self = .relay
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .direct: return 1
+    case .relay: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskPath] = [
+    .unknown,
+    .direct,
+    .relay,
+  ]
+
+}
+
+public nonisolated enum Muster_V1_DeskCrossingResult: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+  case admitted // = 1
+  case refused // = 2
+
+  /// no answer within max(300 ms, 2 x RTT)
+  case timedOut // = 3
+
+  /// an Admit after the timeout, answered with ReleaseAll and Leave
+  case lateAdmit // = 4
+
+  /// the link closed or another crossing replaced it
+  case abandoned // = 5
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .admitted
+    case 2: self = .refused
+    case 3: self = .timedOut
+    case 4: self = .lateAdmit
+    case 5: self = .abandoned
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .admitted: return 1
+    case .refused: return 2
+    case .timedOut: return 3
+    case .lateAdmit: return 4
+    case .abandoned: return 5
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskCrossingResult] = [
+    .unknown,
+    .admitted,
+    .refused,
+    .timedOut,
+    .lateAdmit,
+    .abandoned,
+  ]
+
+}
+
+public nonisolated enum Muster_V1_DeskHistoryKind: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+
+  /// sharing turned off on this Mac
+  case pause // = 1
+
+  /// a stream ended because its link did
+  case interruption // = 2
+  case lock // = 3
+
+  /// an admission ended by its target
+  case revoke // = 4
+
+  /// the run register stopped the desk
+  case stop // = 5
+  case resume // = 6
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .pause
+    case 2: self = .interruption
+    case 3: self = .lock
+    case 4: self = .revoke
+    case 5: self = .stop
+    case 6: self = .resume
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .pause: return 1
+    case .interruption: return 2
+    case .lock: return 3
+    case .revoke: return 4
+    case .stop: return 5
+    case .resume: return 6
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskHistoryKind] = [
+    .unknown,
+    .pause,
+    .interruption,
+    .lock,
+    .revoke,
+    .stop,
+    .resume,
+  ]
+
+}
+
+/// Where frames and events were dropped or a link was closed (§4.7).
+public nonisolated enum Muster_V1_DeskDropBucket: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+
+  /// over 64 queued control frames: the link closed
+  case controlFull // = 1
+
+  /// a writer stuck for over 1 s: the link closed
+  case controlBlocked // = 2
+
+  /// a discrete event did not fit the source's input queue
+  case inputOverloaded // = 3
+
+  /// the target's validation or rate limit dropped an event
+  case inputRefused // = 4
+
+  /// over 20 Enter a second
+  case enterRateLimited // = 5
+
+  /// over one invite a minute, or from a Mac already added
+  case invite // = 6
+  case protocolError // = 7
+  case unknownFrame // = 8
+
+  /// a desk document from a Mac this Mac holds no entry for
+  case docWithoutEntry // = 9
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .controlFull
+    case 2: self = .controlBlocked
+    case 3: self = .inputOverloaded
+    case 4: self = .inputRefused
+    case 5: self = .enterRateLimited
+    case 6: self = .invite
+    case 7: self = .protocolError
+    case 8: self = .unknownFrame
+    case 9: self = .docWithoutEntry
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .controlFull: return 1
+    case .controlBlocked: return 2
+    case .inputOverloaded: return 3
+    case .inputRefused: return 4
+    case .enterRateLimited: return 5
+    case .invite: return 6
+    case .protocolError: return 7
+    case .unknownFrame: return 8
+    case .docWithoutEntry: return 9
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskDropBucket] = [
+    .unknown,
+    .controlFull,
+    .controlBlocked,
+    .inputOverloaded,
+    .inputRefused,
+    .enterRateLimited,
+    .invite,
+    .protocolError,
+    .unknownFrame,
+    .docWithoutEntry,
+  ]
+
+}
+
 public nonisolated enum Muster_V1_MonitorMethod: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
   case none // = 0
@@ -164,6 +729,49 @@ public nonisolated enum Muster_V1_MonitorWrite: SwiftProtobuf.Enum, Swift.CaseIt
     .deferred,
     .failed,
     .stale,
+  ]
+
+}
+
+/// Whether a display can be disconnected now (ADR 0434).
+public nonisolated enum Muster_V1_MonitorDisconnect: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+
+  /// this macOS has no display configuration call, or not known yet
+  case unavailable // = 0
+  case allowed // = 1
+
+  /// no other display would stay active
+  case lastDisplay // = 2
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unavailable
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unavailable
+    case 1: self = .allowed
+    case 2: self = .lastDisplay
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unavailable: return 0
+    case .allowed: return 1
+    case .lastDisplay: return 2
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_MonitorDisconnect] = [
+    .unavailable,
+    .allowed,
+    .lastDisplay,
   ]
 
 }
@@ -4101,9 +4709,10 @@ public nonisolated struct Muster_V1_DeskInvite: Sendable {
   public init() {}
 }
 
-/// Every operation is the local owner's. Each answers DeskStatus, except
-/// `watch: true`, which streams DeskStatus on Event.desk until cancelled and
-/// then answers Ack. Fields 2 and 8 onwards belong to later desk slices.
+/// Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
+/// except `watch: true`, which streams DeskStatus on Event.desk until
+/// cancelled and then answers Ack. Fields 12-14 belong to later desk slices
+/// (ADR 0429, ADR 0430).
 public nonisolated struct Muster_V1_DeskRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4111,7 +4720,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
 
   public var op: Muster_V1_DeskRequest.OneOf_Op? = nil
 
-  /// false answers the status once
+  /// false answers the status once, with diagnostics
   public var watch: Bool {
     get {
       if case .watch(let v)? = op {return v}
@@ -4120,7 +4729,16 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .watch(newValue)}
   }
 
-  /// stores this Mac's entry; replaces an existing one
+  /// "Share keyboard and mouse on this Mac"; on clears stopped_reason
+  public var setEnabled: Bool {
+    get {
+      if case .setEnabled(let v)? = op {return v}
+      return false
+    }
+    set {op = .setEnabled(newValue)}
+  }
+
+  /// stores this Mac's entry, replacing one, and sends Invite
   public var addMember: Muster_V1_DeskGrant {
     get {
       if case .addMember(let v)? = op {return v}
@@ -4165,12 +4783,57 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .declineInvite(newValue)}
   }
 
+  /// Take Back: the visitor goes home (RELEASED); sharing stays on
+  public var release: Bool {
+    get {
+      if case .release(let v)? = op {return v}
+      return false
+    }
+    set {op = .release(newValue)}
+  }
+
+  /// after a stop: the desk runs again in a new epoch; needs sharing on
+  public var resume: Bool {
+    get {
+      if case .resume(let v)? = op {return v}
+      return false
+    }
+    set {op = .resume(newValue)}
+  }
+
+  public var setOptions: Muster_V1_DeskOptions {
+    get {
+      if case .setOptions(let v)? = op {return v}
+      return Muster_V1_DeskOptions()
+    }
+    set {op = .setOptions(newValue)}
+  }
+
+  public var applyLayout: Muster_V1_DeskLayoutApply {
+    get {
+      if case .applyLayout(let v)? = op {return v}
+      return Muster_V1_DeskLayoutApply()
+    }
+    set {op = .applyLayout(newValue)}
+  }
+
+  /// starts a new diagnostics window
+  public var resetDiagnostics: Bool {
+    get {
+      if case .resetDiagnostics(let v)? = op {return v}
+      return false
+    }
+    set {op = .resetDiagnostics(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
-    /// false answers the status once
+    /// false answers the status once, with diagnostics
     case watch(Bool)
-    /// stores this Mac's entry; replaces an existing one
+    /// "Share keyboard and mouse on this Mac"; on clears stopped_reason
+    case setEnabled(Bool)
+    /// stores this Mac's entry, replacing one, and sends Invite
     case addMember(Muster_V1_DeskGrant)
     /// an existing entry's rights; its pairing is kept
     case setRights(Muster_V1_DeskGrant)
@@ -4180,45 +4843,569 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     case acceptInvite(Muster_V1_DeskGrant)
     /// device id
     case declineInvite(String)
+    /// Take Back: the visitor goes home (RELEASED); sharing stays on
+    case release(Bool)
+    /// after a stop: the desk runs again in a new epoch; needs sharing on
+    case resume(Bool)
+    case setOptions(Muster_V1_DeskOptions)
+    case applyLayout(Muster_V1_DeskLayoutApply)
+    /// starts a new diagnostics window
+    case resetDiagnostics(Bool)
 
   }
 
   public init() {}
 }
 
-public nonisolated struct Muster_V1_DeskStatus: Sendable {
+/// The options this Mac's owner sets; an absent field keeps its value.
+/// send_clipboard (3) belongs to the clipboard slice (ADR 0431).
+public nonisolated struct Muster_V1_DeskOptions: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var policy: Muster_V1_DeskPolicy {
-    get {_policy ?? Muster_V1_DeskPolicy()}
-    set {_policy = newValue}
+  public var followDeskLocks: Bool {
+    get {_followDeskLocks ?? false}
+    set {_followDeskLocks = newValue}
   }
-  /// Returns true if `policy` has been explicitly set.
-  public var hasPolicy: Bool {self._policy != nil}
-  /// Clears the value of `policy`. Subsequent reads from it will return its default value.
-  public mutating func clearPolicy() {self._policy = nil}
+  /// Returns true if `followDeskLocks` has been explicitly set.
+  public var hasFollowDeskLocks: Bool {self._followDeskLocks != nil}
+  /// Clears the value of `followDeskLocks`. Subsequent reads from it will return its default value.
+  public mutating func clearFollowDeskLocks() {self._followDeskLocks = nil}
 
-  /// pending, oldest first
-  public var invites: [Muster_V1_DeskInvite] = []
-
-  /// device id -> identity colour slot
-  public var colorSlots: Dictionary<String,UInt32> = [:]
+  public var allowRelay: Bool {
+    get {_allowRelay ?? false}
+    set {_allowRelay = newValue}
+  }
+  /// Returns true if `allowRelay` has been explicitly set.
+  public var hasAllowRelay: Bool {self._allowRelay != nil}
+  /// Clears the value of `allowRelay`. Subsequent reads from it will return its default value.
+  public mutating func clearAllowRelay() {self._allowRelay = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _policy: Muster_V1_DeskPolicy? = nil
+  fileprivate var _followDeskLocks: Bool? = nil
+  fileprivate var _allowRelay: Bool? = nil
+}
+
+/// Apply from the arrangement editor: the whole layout, every display this
+/// Mac must show placed exactly once. musterd checks it against the
+/// displays each Mac reported and publishes it one revision above every
+/// layout seen. A stream already admitted keeps the layout it entered under.
+public nonisolated struct Muster_V1_DeskLayoutApply: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// desk coordinates; `local` is ignored
+  public var tiles: [Muster_V1_DeskTile] = []
+
+  /// the layout the draft started from; absent: not checked
+  public var base: Muster_V1_DeskStamp {
+    get {_base ?? Muster_V1_DeskStamp()}
+    set {_base = newValue}
+  }
+  /// Returns true if `base` has been explicitly set.
+  public var hasBase: Bool {self._base != nil}
+  /// Clears the value of `base`. Subsequent reads from it will return its default value.
+  public mutating func clearBase() {self._base = nil}
+
+  /// apply even if the layout changed since `base`
+  public var force: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _base: Muster_V1_DeskStamp? = nil
+}
+
+public nonisolated struct Muster_V1_DeskRect: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var x: Double = 0
+
+  public var y: Double = 0
+
+  public var width: Double = 0
+
+  public var height: Double = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// One display of one Mac on the desk.
+public nonisolated struct Muster_V1_DeskTile: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  /// the display's UUID on that Mac
+  public var uuid: String = String()
+
+  /// desk coordinates
+  public var frame: Muster_V1_DeskRect {
+    get {_frame ?? Muster_V1_DeskRect()}
+    set {_frame = newValue}
+  }
+  /// Returns true if `frame` has been explicitly set.
+  public var hasFrame: Bool {self._frame != nil}
+  /// Clears the value of `frame`. Subsequent reads from it will return its default value.
+  public mutating func clearFrame() {self._frame = nil}
+
+  /// applied tiles only: the display's own rectangle at Apply
+  public var local: Muster_V1_DeskRect {
+    get {_local ?? Muster_V1_DeskRect()}
+    set {_local = newValue}
+  }
+  /// Returns true if `local` has been explicitly set.
+  public var hasLocal: Bool {self._local != nil}
+  /// Clears the value of `local`. Subsequent reads from it will return its default value.
+  public mutating func clearLocal() {self._local = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _frame: Muster_V1_DeskRect? = nil
+  fileprivate var _local: Muster_V1_DeskRect? = nil
+}
+
+/// A layout or run revision: a lamport count and the Mac that wrote it.
+public nonisolated struct Muster_V1_DeskStamp: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var lamport: UInt64 = 0
+
+  /// device id; not authenticated, a tie-break only
+  public var author: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// What another Mac lets this Mac do there, as it last said (informational;
+/// that Mac decides each Enter).
+public nonisolated struct Muster_V1_DeskRights: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var input: Bool = false
+
+  public var clipboard: Bool = false
+
+  public var displays: Bool = false
+
+  /// it admits over a relayed path
+  public var relay: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Another Mac this desk links with, holds an entry for, or invited.
+public nonisolated struct Muster_V1_DeskPeerStatus: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  /// this Mac holds an entry for it
+  public var entry: Bool = false
+
+  /// this Mac's link to it is up (this Mac is the source)
+  public var linkedOut: Bool = false
+
+  /// its link to this Mac is up (this Mac is the target)
+  public var linkedIn: Bool = false
+
+  /// it took desk.v1 and dropped it: an older Muster
+  public var incompatible: Bool = false
+
+  /// from its last Status to this Mac
+  public var availability: Muster_V1_DeskAvailability = .unknown
+
+  public var reasons: [Muster_V1_DeskReason] = []
+
+  public var occupancy: Muster_V1_DeskOccupancy = .free
+
+  public var rightsForYou: Muster_V1_DeskRights {
+    get {_rightsForYou ?? Muster_V1_DeskRights()}
+    set {_rightsForYou = newValue}
+  }
+  /// Returns true if `rightsForYou` has been explicitly set.
+  public var hasRightsForYou: Bool {self._rightsForYou != nil}
+  /// Clears the value of `rightsForYou`. Subsequent reads from it will return its default value.
+  public mutating func clearRightsForYou() {self._rightsForYou = nil}
+
+  public var acceptsPlacement: Bool = false
+
+  public var path: Muster_V1_DeskPath = .unknown
+
+  /// from the desk heartbeats; 0 when not measured
+  public var rttUs: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _rightsForYou: Muster_V1_DeskRights? = nil
+}
+
+/// The replicated desk document as this Mac holds it.
+public nonisolated struct Muster_V1_DeskDocSummary: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var layout: Muster_V1_DeskStamp {
+    get {_layout ?? Muster_V1_DeskStamp()}
+    set {_layout = newValue}
+  }
+  /// Returns true if `layout` has been explicitly set.
+  public var hasLayout: Bool {self._layout != nil}
+  /// Clears the value of `layout`. Subsequent reads from it will return its default value.
+  public mutating func clearLayout() {self._layout = nil}
+
+  /// the layout
+  public var tiles: [Muster_V1_DeskTile] = []
+
+  /// every tile as the last Apply placed it
+  public var applied: [Muster_V1_DeskTile] = []
+
+  public var run: Muster_V1_DeskRun {
+    get {_run ?? Muster_V1_DeskRun()}
+    set {_run = newValue}
+  }
+  /// Returns true if `run` has been explicitly set.
+  public var hasRun: Bool {self._run != nil}
+  /// Clears the value of `run`. Subsequent reads from it will return its default value.
+  public mutating func clearRun() {self._run = nil}
+
+  /// members whose tiles are shown from the cache
+  public var offline: [String] = []
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _layout: Muster_V1_DeskStamp? = nil
+  fileprivate var _run: Muster_V1_DeskRun? = nil
+}
+
+/// The run register: whether the desk runs, and in which epoch.
+public nonisolated struct Muster_V1_DeskRun: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var stamp: Muster_V1_DeskStamp {
+    get {_stamp ?? Muster_V1_DeskStamp()}
+    set {_stamp = newValue}
+  }
+  /// Returns true if `stamp` has been explicitly set.
+  public var hasStamp: Bool {self._stamp != nil}
+  /// Clears the value of `stamp`. Subsequent reads from it will return its default value.
+  public mutating func clearStamp() {self._stamp = nil}
+
+  public var active: Bool = false
+
+  /// hex
+  public var epoch: String = String()
+
+  /// CHORD after a release chord
+  public var reason: Muster_V1_DeskReason = .none
+
+  /// the connection peer that delivered it; "" when this Mac wrote it or unknown
+  public var deliveredBy: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _stamp: Muster_V1_DeskStamp? = nil
+}
+
+/// Per-link measurements since the window started (ADR 0428). Codes and
+/// numbers only. Times are microseconds.
+public nonisolated struct Muster_V1_DeskDiagnostics: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// per peer and direction
+  public var links: [Muster_V1_DeskLinkDiagnostics] = []
+
+  /// reset by `muster desk status --json --reset`
+  public var windowStartedUnixMs: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskLinkDiagnostics: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var peer: String {
+    get {_storage._peer}
+    set {_uniqueStorage()._peer = newValue}
+  }
+
+  /// from the desk heartbeats
+  public var rttUs: UInt32 {
+    get {_storage._rttUs}
+    set {_uniqueStorage()._rttUs = newValue}
+  }
+
+  public var path: Muster_V1_DeskPath {
+    get {_storage._path}
+    set {_uniqueStorage()._path = newValue}
+  }
+
+  /// source: a crossing's start to its Admit
+  public var crossing: Muster_V1_DeskPercentiles {
+    get {_storage._crossing ?? Muster_V1_DeskPercentiles()}
+    set {_uniqueStorage()._crossing = newValue}
+  }
+  /// Returns true if `crossing` has been explicitly set.
+  public var hasCrossing: Bool {_storage._crossing != nil}
+  /// Clears the value of `crossing`. Subsequent reads from it will return its default value.
+  public mutating func clearCrossing() {_uniqueStorage()._crossing = nil}
+
+  /// source: Enter queued to Admit
+  public var enterAdmit: Muster_V1_DeskPercentiles {
+    get {_storage._enterAdmit ?? Muster_V1_DeskPercentiles()}
+    set {_uniqueStorage()._enterAdmit = newValue}
+  }
+  /// Returns true if `enterAdmit` has been explicitly set.
+  public var hasEnterAdmit: Bool {_storage._enterAdmit != nil}
+  /// Clears the value of `enterAdmit`. Subsequent reads from it will return its default value.
+  public mutating func clearEnterAdmit() {_uniqueStorage()._enterAdmit = nil}
+
+  /// target: between motion batches of one admission while the source moved
+  public var motionInterarrival: Muster_V1_DeskPercentiles {
+    get {_storage._motionInterarrival ?? Muster_V1_DeskPercentiles()}
+    set {_uniqueStorage()._motionInterarrival = newValue}
+  }
+  /// Returns true if `motionInterarrival` has been explicitly set.
+  public var hasMotionInterarrival: Bool {_storage._motionInterarrival != nil}
+  /// Clears the value of `motionInterarrival`. Subsequent reads from it will return its default value.
+  public mutating func clearMotionInterarrival() {_uniqueStorage()._motionInterarrival = nil}
+
+  /// target: arrival - t_source - the window's minimum of it
+  public var oneWayVariation: Muster_V1_DeskPercentiles {
+    get {_storage._oneWayVariation ?? Muster_V1_DeskPercentiles()}
+    set {_uniqueStorage()._oneWayVariation = newValue}
+  }
+  /// Returns true if `oneWayVariation` has been explicitly set.
+  public var hasOneWayVariation: Bool {_storage._oneWayVariation != nil}
+  /// Clears the value of `oneWayVariation`. Subsequent reads from it will return its default value.
+  public mutating func clearOneWayVariation() {_uniqueStorage()._oneWayVariation = nil}
+
+  /// the last 32, oldest first
+  public var lastCrossings: [Muster_V1_DeskCrossing] {
+    get {_storage._lastCrossings}
+    set {_uniqueStorage()._lastCrossings = newValue}
+  }
+
+  /// the last 64 pause, interruption, lock, revoke, stop and resume events
+  public var history: [Muster_V1_DeskHistoryEvent] {
+    get {_storage._history}
+    set {_uniqueStorage()._history = newValue}
+  }
+
+  /// per bucket, nonzero only
+  public var drops: [Muster_V1_DeskDropCount] {
+    get {_storage._drops}
+    set {_uniqueStorage()._drops = newValue}
+  }
+
+  /// the peer's link: this Mac is its target
+  public var inbound: Bool {
+    get {_storage._inbound}
+    set {_uniqueStorage()._inbound = newValue}
+  }
+
+  /// inter-arrival counts: <2, <4, <8, <16, <32, <64, >=64 ms
+  public var motionHistogram: [UInt64] {
+    get {_storage._motionHistogram}
+    set {_uniqueStorage()._motionHistogram = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Nearest-rank percentiles of the last 4096 samples; max and samples cover
+/// the whole window.
+public nonisolated struct Muster_V1_DeskPercentiles: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var p50Us: UInt32 = 0
+
+  public var p99Us: UInt32 = 0
+
+  public var maxUs: UInt32 = 0
+
+  public var samples: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskCrossing: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var atUnixMs: UInt64 = 0
+
+  public var result: Muster_V1_DeskCrossingResult = .unknown
+
+  /// REFUSED only
+  public var reason: Muster_V1_DeskReason = .none
+
+  /// start to answer
+  public var tookUs: UInt32 = 0
+
+  /// ADMITTED and LATE_ADMIT
+  public var generation: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskHistoryEvent: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var atUnixMs: UInt64 = 0
+
+  public var kind: Muster_V1_DeskHistoryKind = .unknown
+
+  public var reason: Muster_V1_DeskReason = .none
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskDropCount: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var bucket: Muster_V1_DeskDropBucket = .unknown
+
+  public var count: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Muster_V1_DeskStatus: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var policy: Muster_V1_DeskPolicy {
+    get {_storage._policy ?? Muster_V1_DeskPolicy()}
+    set {_uniqueStorage()._policy = newValue}
+  }
+  /// Returns true if `policy` has been explicitly set.
+  public var hasPolicy: Bool {_storage._policy != nil}
+  /// Clears the value of `policy`. Subsequent reads from it will return its default value.
+  public mutating func clearPolicy() {_uniqueStorage()._policy = nil}
+
+  public var mode: Muster_V1_DeskMode {
+    get {_storage._mode}
+    set {_uniqueStorage()._mode = newValue}
+  }
+
+  /// why this Mac is not fully available, in the admission order
+  public var reasons: [Muster_V1_DeskReason] {
+    get {_storage._reasons}
+    set {_uniqueStorage()._reasons = newValue}
+  }
+
+  public var peers: [Muster_V1_DeskPeerStatus] {
+    get {_storage._peers}
+    set {_uniqueStorage()._peers = newValue}
+  }
+
+  /// pending, oldest first
+  public var invites: [Muster_V1_DeskInvite] {
+    get {_storage._invites}
+    set {_uniqueStorage()._invites = newValue}
+  }
+
+  public var doc: Muster_V1_DeskDocSummary {
+    get {_storage._doc ?? Muster_V1_DeskDocSummary()}
+    set {_uniqueStorage()._doc = newValue}
+  }
+  /// Returns true if `doc` has been explicitly set.
+  public var hasDoc: Bool {_storage._doc != nil}
+  /// Clears the value of `doc`. Subsequent reads from it will return its default value.
+  public mutating func clearDoc() {_uniqueStorage()._doc = nil}
+
+  /// one-shot answers only, never on the watch stream
+  public var diagnostics: Muster_V1_DeskDiagnostics {
+    get {_storage._diagnostics ?? Muster_V1_DeskDiagnostics()}
+    set {_uniqueStorage()._diagnostics = newValue}
+  }
+  /// Returns true if `diagnostics` has been explicitly set.
+  public var hasDiagnostics: Bool {_storage._diagnostics != nil}
+  /// Clears the value of `diagnostics`. Subsequent reads from it will return its default value.
+  public mutating func clearDiagnostics() {_uniqueStorage()._diagnostics = nil}
+
+  /// device id -> identity colour slot
+  public var colorSlots: Dictionary<String,UInt32> {
+    get {_storage._colorSlots}
+    set {_uniqueStorage()._colorSlots = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
-/// software (gamma) scale, set by musterd's monitors helper. Every operation
-/// is the local owner's for now. Each answers MonitorsStatus, except
-/// `watch: true`, which streams MonitorsStatus on Event.monitors until
-/// cancelled and then answers Ack. Fields 4-10 belong to later monitors
-/// slices (ADR 0433, ADR 0434). Codes and values only, never display text.
+/// software (gamma) scale, set by musterd's monitors helper; and disconnecting
+/// and reconnecting this Mac's displays (ADR 0434). Every operation is the
+/// local owner's for now; disconnect, connect and forget stay local only, since
+/// a remote disconnect could leave a Mac with no display. Each answers
+/// MonitorsStatus, except `watch: true`, which streams MonitorsStatus on
+/// Event.monitors until cancelled and then answers Ack. Fields 4-7 belong to
+/// a later monitors slice (ADR 0433). Codes and values only, never display
+/// text.
 public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4250,6 +5437,36 @@ public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
       return Muster_V1_MonitorSetLevel()
     }
     set {op = .setLevel(newValue)}
+  }
+
+  /// A display UUID. Disconnects it for this login session, unless no other
+  /// display would stay active: musterd checks, then the helper checks again
+  /// against the active list it reads just before the call. Answers after
+  /// the next list read.
+  public var disconnect: String {
+    get {
+      if case .disconnect(let v)? = op {return v}
+      return String()
+    }
+    set {op = .disconnect(newValue)}
+  }
+
+  /// a UUID from MonitorsStatus.disconnected: reconnects it
+  public var connect: String {
+    get {
+      if case .connect(let v)? = op {return v}
+      return String()
+    }
+    set {op = .connect(newValue)}
+  }
+
+  /// a UUID from MonitorsStatus.disconnected: drops it from the list only
+  public var forget: String {
+    get {
+      if case .forget(let v)? = op {return v}
+      return String()
+    }
+    set {op = .forget(newValue)}
   }
 
   /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
@@ -4287,6 +5504,15 @@ public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
     /// re-reads the display list and DisplayServices levels; never DDC
     case list(Bool)
     case setLevel(Muster_V1_MonitorSetLevel)
+    /// A display UUID. Disconnects it for this login session, unless no other
+    /// display would stay active: musterd checks, then the helper checks again
+    /// against the active list it reads just before the call. Answers after
+    /// the next list read.
+    case disconnect(String)
+    /// a UUID from MonitorsStatus.disconnected: reconnects it
+    case connect(String)
+    /// a UUID from MonitorsStatus.disconnected: drops it from the list only
+    case forget(String)
     /// a display UUID, or "" for all: list, then DDC reads the quiet rules allow
     case refresh(String)
     /// the per-display "Use DDC/CI" switch
@@ -4455,6 +5681,11 @@ public nonisolated struct Muster_V1_MonitorPanel: @unchecked Sendable {
     set {_uniqueStorage()._readUnixMs = newValue}
   }
 
+  public var disconnect: Muster_V1_MonitorDisconnect {
+    get {_storage._disconnect}
+    set {_uniqueStorage()._disconnect = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -4462,7 +5693,7 @@ public nonisolated struct Muster_V1_MonitorPanel: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// This Mac's displays. Fields 2 and 4 belong to later monitors slices.
+/// This Mac's displays. Field 4 belongs to a later monitors slice.
 public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -4470,6 +5701,11 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
 
   /// in the order the system lists them
   public var panels: [Muster_V1_MonitorPanel] = []
+
+  /// Displays this Mac disconnected (kv monitors.disconnected, by UUID), each
+  /// with its UUID, name and built_in only. A disconnected display is listed
+  /// here and not in `panels`, even while the system still lists it.
+  public var disconnected: [Muster_V1_MonitorPanel] = []
 
   public var askBeforeDim: Bool = false
 
@@ -8167,12 +9403,48 @@ nonisolated extension Muster_V1_DesktopAccess: SwiftProtobuf._ProtoNameProviding
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESKTOP_ACCESS_NONE\0\u{1}DESKTOP_ACCESS_VIEW\0\u{1}DESKTOP_ACCESS_MOUSE\0")
 }
 
+nonisolated extension Muster_V1_DeskMode: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_MODE_OFF\0\u{1}DESK_MODE_READY\0\u{1}DESK_MODE_SENDING\0\u{1}DESK_MODE_POINTING\0\u{1}DESK_MODE_RECEIVING\0\u{1}DESK_MODE_RECEIVING_POINTER\0\u{1}DESK_MODE_PAUSED\0\u{1}DESK_MODE_INTERRUPTED\0\u{1}DESK_MODE_NEEDS_PERMISSION\0\u{1}DESK_MODE_UNAVAILABLE\0\u{1}DESK_MODE_STOPPED\0")
+}
+
+nonisolated extension Muster_V1_DeskReason: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_REASON_NONE\0\u{1}DESK_REASON_LOCKED\0\u{1}DESK_REASON_ASLEEP\0\u{1}DESK_REASON_SCREENS_ASLEEP\0\u{1}DESK_REASON_NOT_ON_CONSOLE\0\u{1}DESK_REASON_NO_DISPLAYS\0\u{1}DESK_REASON_COVERED\0\u{1}DESK_REASON_LOCKED_USE\0\u{1}DESK_REASON_BLACKOUT\0\u{1}DESK_REASON_REMOTE_CONTROLLED\0\u{1}DESK_REASON_ADAPTER_DOWN\0\u{1}DESK_REASON_PREPARING\0\u{1}DESK_REASON_PAUSED\0\u{1}DESK_REASON_STOPPED\0\u{1}DESK_REASON_NOT_GRANTED\0\u{1}DESK_REASON_RELAY_PATH\0\u{1}DESK_REASON_NOT_MEMBER\0\u{1}DESK_REASON_BUSY\0\u{1}DESK_REASON_STALE_GEOMETRY\0\u{1}DESK_REASON_STALE_EPOCH\0\u{1}DESK_REASON_RATE_LIMITED\0\u{1}DESK_REASON_LOCAL_INPUT\0\u{1}DESK_REASON_SILENCE\0\u{1}DESK_REASON_OVERLOADED\0\u{1}DESK_REASON_GRANT_REVOKED\0\u{1}DESK_REASON_RELEASED\0\u{1}DESK_REASON_DISPLAY_CHANGED\0\u{1}DESK_REASON_CHORD\0\u{1}DESK_REASON_SECURE_INPUT\0\u{1}DESK_REASON_INTERRUPTED\0\u{1}DESK_REASON_INCOMPATIBLE\0")
+}
+
+nonisolated extension Muster_V1_DeskAvailability: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_AVAILABILITY_UNKNOWN\0\u{1}DESK_AVAILABILITY_AVAILABLE\0\u{1}DESK_AVAILABILITY_POINTER_ONLY\0\u{1}DESK_AVAILABILITY_UNAVAILABLE\0")
+}
+
+nonisolated extension Muster_V1_DeskOccupancy: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_OCCUPANCY_FREE\0\u{1}DESK_OCCUPANCY_LOCAL_ACTIVE\0\u{1}DESK_OCCUPANCY_REMOTE\0")
+}
+
+nonisolated extension Muster_V1_DeskPath: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_PATH_UNKNOWN\0\u{1}DESK_PATH_DIRECT\0\u{1}DESK_PATH_RELAY\0")
+}
+
+nonisolated extension Muster_V1_DeskCrossingResult: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_CROSSING_RESULT_UNKNOWN\0\u{1}DESK_CROSSING_RESULT_ADMITTED\0\u{1}DESK_CROSSING_RESULT_REFUSED\0\u{1}DESK_CROSSING_RESULT_TIMED_OUT\0\u{1}DESK_CROSSING_RESULT_LATE_ADMIT\0\u{1}DESK_CROSSING_RESULT_ABANDONED\0")
+}
+
+nonisolated extension Muster_V1_DeskHistoryKind: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_HISTORY_KIND_UNKNOWN\0\u{1}DESK_HISTORY_KIND_PAUSE\0\u{1}DESK_HISTORY_KIND_INTERRUPTION\0\u{1}DESK_HISTORY_KIND_LOCK\0\u{1}DESK_HISTORY_KIND_REVOKE\0\u{1}DESK_HISTORY_KIND_STOP\0\u{1}DESK_HISTORY_KIND_RESUME\0")
+}
+
+nonisolated extension Muster_V1_DeskDropBucket: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_DROP_BUCKET_UNKNOWN\0\u{1}DESK_DROP_BUCKET_CONTROL_FULL\0\u{1}DESK_DROP_BUCKET_CONTROL_BLOCKED\0\u{1}DESK_DROP_BUCKET_INPUT_OVERLOADED\0\u{1}DESK_DROP_BUCKET_INPUT_REFUSED\0\u{1}DESK_DROP_BUCKET_ENTER_RATE_LIMITED\0\u{1}DESK_DROP_BUCKET_INVITE\0\u{1}DESK_DROP_BUCKET_PROTOCOL_ERROR\0\u{1}DESK_DROP_BUCKET_UNKNOWN_FRAME\0\u{1}DESK_DROP_BUCKET_DOC_WITHOUT_ENTRY\0")
+}
+
 nonisolated extension Muster_V1_MonitorMethod: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_METHOD_NONE\0\u{1}MONITOR_METHOD_DISPLAY_SERVICES\0\u{1}MONITOR_METHOD_DDC\0\u{1}MONITOR_METHOD_SOFTWARE\0")
 }
 
 nonisolated extension Muster_V1_MonitorWrite: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_WRITE_IDLE\0\u{1}MONITOR_WRITE_PENDING\0\u{1}MONITOR_WRITE_DEFERRED\0\u{1}MONITOR_WRITE_FAILED\0\u{1}MONITOR_WRITE_STALE\0")
+}
+
+nonisolated extension Muster_V1_MonitorDisconnect: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0MONITOR_DISCONNECT_UNAVAILABLE\0\u{1}MONITOR_DISCONNECT_ALLOWED\0\u{1}MONITOR_DISCONNECT_LAST_DISPLAY\0")
 }
 
 nonisolated extension Muster_V1_MonitorBlock: SwiftProtobuf._ProtoNameProviding {
@@ -14671,7 +15943,7 @@ nonisolated extension Muster_V1_DeskInvite: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{4}\u{2}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{3}set_enabled\0\u{3}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0\u{1}release\0\u{1}resume\0\u{3}set_options\0\u{3}apply_layout\0\u{4}\u{4}reset_diagnostics\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14685,6 +15957,14 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
         if let v = v {
           if self.op != nil {try decoder.handleConflictingOneOf()}
           self.op = .watch(v)
+        }
+      }()
+      case 2: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .setEnabled(v)
         }
       }()
       case 3: try {
@@ -14742,6 +16022,56 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
           self.op = .declineInvite(v)
         }
       }()
+      case 8: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .release(v)
+        }
+      }()
+      case 9: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .resume(v)
+        }
+      }()
+      case 10: try {
+        var v: Muster_V1_DeskOptions?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .setOptions(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .setOptions(v)
+        }
+      }()
+      case 11: try {
+        var v: Muster_V1_DeskLayoutApply?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .applyLayout(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .applyLayout(v)
+        }
+      }()
+      case 15: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .resetDiagnostics(v)
+        }
+      }()
       default: break
       }
     }
@@ -14756,6 +16086,10 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
     case .watch?: try {
       guard case .watch(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularBoolField(value: v, fieldNumber: 1)
+    }()
+    case .setEnabled?: try {
+      guard case .setEnabled(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     }()
     case .addMember?: try {
       guard case .addMember(let v)? = self.op else { preconditionFailure() }
@@ -14777,6 +16111,26 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
       guard case .declineInvite(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularStringField(value: v, fieldNumber: 7)
     }()
+    case .release?: try {
+      guard case .release(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 8)
+    }()
+    case .resume?: try {
+      guard case .resume(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 9)
+    }()
+    case .setOptions?: try {
+      guard case .setOptions(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+    }()
+    case .applyLayout?: try {
+      guard case .applyLayout(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+    }()
+    case .resetDiagnostics?: try {
+      guard case .resetDiagnostics(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 15)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -14789,9 +16143,9 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
   }
 }
 
-nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".DeskStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{2}\u{4}invites\0\u{4}\u{4}color_slots\0")
+nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskOptions"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14799,9 +16153,8 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularMessageField(value: &self._policy) }()
-      case 5: try { try decoder.decodeRepeatedMessageField(value: &self.invites) }()
-      case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &self.colorSlots) }()
+      case 1: try { try decoder.decodeSingularBoolField(value: &self._followDeskLocks) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self._allowRelay) }()
       default: break
       }
     }
@@ -14812,22 +16165,904 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    try { if let v = self._policy {
+    try { if let v = self._followDeskLocks {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._allowRelay {
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskOptions, rhs: Muster_V1_DeskOptions) -> Bool {
+    if lhs._followDeskLocks != rhs._followDeskLocks {return false}
+    if lhs._allowRelay != rhs._allowRelay {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskLayoutApply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskLayoutApply"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}tiles\0\u{1}base\0\u{1}force\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.tiles) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._base) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.force) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.tiles.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.tiles, fieldNumber: 1)
+    }
+    try { if let v = self._base {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    if self.force != false {
+      try visitor.visitSingularBoolField(value: self.force, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskLayoutApply, rhs: Muster_V1_DeskLayoutApply) -> Bool {
+    if lhs.tiles != rhs.tiles {return false}
+    if lhs._base != rhs._base {return false}
+    if lhs.force != rhs.force {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskRect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskRect"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}x\0\u{1}y\0\u{1}width\0\u{1}height\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularDoubleField(value: &self.x) }()
+      case 2: try { try decoder.decodeSingularDoubleField(value: &self.y) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.width) }()
+      case 4: try { try decoder.decodeSingularDoubleField(value: &self.height) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.x.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.x, fieldNumber: 1)
+    }
+    if self.y.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.y, fieldNumber: 2)
+    }
+    if self.width.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.width, fieldNumber: 3)
+    }
+    if self.height.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.height, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskRect, rhs: Muster_V1_DeskRect) -> Bool {
+    if lhs.x != rhs.x {return false}
+    if lhs.y != rhs.y {return false}
+    if lhs.width != rhs.width {return false}
+    if lhs.height != rhs.height {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskTile"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.uuid) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._frame) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._local) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if !self.uuid.isEmpty {
+      try visitor.visitSingularStringField(value: self.uuid, fieldNumber: 2)
+    }
+    try { if let v = self._frame {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._local {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskTile, rhs: Muster_V1_DeskTile) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.uuid != rhs.uuid {return false}
+    if lhs._frame != rhs._frame {return false}
+    if lhs._local != rhs._local {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskStamp: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskStamp"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}lamport\0\u{1}author\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.lamport) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.author) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.lamport != 0 {
+      try visitor.visitSingularUInt64Field(value: self.lamport, fieldNumber: 1)
+    }
+    if !self.author.isEmpty {
+      try visitor.visitSingularStringField(value: self.author, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskStamp, rhs: Muster_V1_DeskStamp) -> Bool {
+    if lhs.lamport != rhs.lamport {return false}
+    if lhs.author != rhs.author {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskRights: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskRights"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}input\0\u{1}clipboard\0\u{1}displays\0\u{1}relay\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.input) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.clipboard) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.displays) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.relay) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.input != false {
+      try visitor.visitSingularBoolField(value: self.input, fieldNumber: 1)
+    }
+    if self.clipboard != false {
+      try visitor.visitSingularBoolField(value: self.clipboard, fieldNumber: 2)
+    }
+    if self.displays != false {
+      try visitor.visitSingularBoolField(value: self.displays, fieldNumber: 3)
+    }
+    if self.relay != false {
+      try visitor.visitSingularBoolField(value: self.relay, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskRights, rhs: Muster_V1_DeskRights) -> Bool {
+    if lhs.input != rhs.input {return false}
+    if lhs.clipboard != rhs.clipboard {return false}
+    if lhs.displays != rhs.displays {return false}
+    if lhs.relay != rhs.relay {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskPeerStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskPeerStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}entry\0\u{3}linked_out\0\u{3}linked_in\0\u{1}incompatible\0\u{1}availability\0\u{1}reasons\0\u{1}occupancy\0\u{3}rights_for_you\0\u{3}accepts_placement\0\u{1}path\0\u{3}rtt_us\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.entry) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.linkedOut) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.linkedIn) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.incompatible) }()
+      case 6: try { try decoder.decodeSingularEnumField(value: &self.availability) }()
+      case 7: try { try decoder.decodeRepeatedEnumField(value: &self.reasons) }()
+      case 8: try { try decoder.decodeSingularEnumField(value: &self.occupancy) }()
+      case 9: try { try decoder.decodeSingularMessageField(value: &self._rightsForYou) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.acceptsPlacement) }()
+      case 11: try { try decoder.decodeSingularEnumField(value: &self.path) }()
+      case 12: try { try decoder.decodeSingularUInt32Field(value: &self.rttUs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.entry != false {
+      try visitor.visitSingularBoolField(value: self.entry, fieldNumber: 2)
+    }
+    if self.linkedOut != false {
+      try visitor.visitSingularBoolField(value: self.linkedOut, fieldNumber: 3)
+    }
+    if self.linkedIn != false {
+      try visitor.visitSingularBoolField(value: self.linkedIn, fieldNumber: 4)
+    }
+    if self.incompatible != false {
+      try visitor.visitSingularBoolField(value: self.incompatible, fieldNumber: 5)
+    }
+    if self.availability != .unknown {
+      try visitor.visitSingularEnumField(value: self.availability, fieldNumber: 6)
+    }
+    if !self.reasons.isEmpty {
+      try visitor.visitPackedEnumField(value: self.reasons, fieldNumber: 7)
+    }
+    if self.occupancy != .free {
+      try visitor.visitSingularEnumField(value: self.occupancy, fieldNumber: 8)
+    }
+    try { if let v = self._rightsForYou {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    } }()
+    if self.acceptsPlacement != false {
+      try visitor.visitSingularBoolField(value: self.acceptsPlacement, fieldNumber: 10)
+    }
+    if self.path != .unknown {
+      try visitor.visitSingularEnumField(value: self.path, fieldNumber: 11)
+    }
+    if self.rttUs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.rttUs, fieldNumber: 12)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskPeerStatus, rhs: Muster_V1_DeskPeerStatus) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.entry != rhs.entry {return false}
+    if lhs.linkedOut != rhs.linkedOut {return false}
+    if lhs.linkedIn != rhs.linkedIn {return false}
+    if lhs.incompatible != rhs.incompatible {return false}
+    if lhs.availability != rhs.availability {return false}
+    if lhs.reasons != rhs.reasons {return false}
+    if lhs.occupancy != rhs.occupancy {return false}
+    if lhs._rightsForYou != rhs._rightsForYou {return false}
+    if lhs.acceptsPlacement != rhs.acceptsPlacement {return false}
+    if lhs.path != rhs.path {return false}
+    if lhs.rttUs != rhs.rttUs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskDocSummary: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskDocSummary"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}layout\0\u{1}tiles\0\u{1}applied\0\u{1}run\0\u{1}offline\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._layout) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.tiles) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.applied) }()
+      case 4: try { try decoder.decodeSingularMessageField(value: &self._run) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.offline) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._layout {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
-    if !self.invites.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.invites, fieldNumber: 5)
+    if !self.tiles.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.tiles, fieldNumber: 2)
     }
-    if !self.colorSlots.isEmpty {
-      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: self.colorSlots, fieldNumber: 9)
+    if !self.applied.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.applied, fieldNumber: 3)
+    }
+    try { if let v = self._run {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+    } }()
+    if !self.offline.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.offline, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskDocSummary, rhs: Muster_V1_DeskDocSummary) -> Bool {
+    if lhs._layout != rhs._layout {return false}
+    if lhs.tiles != rhs.tiles {return false}
+    if lhs.applied != rhs.applied {return false}
+    if lhs._run != rhs._run {return false}
+    if lhs.offline != rhs.offline {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskRun: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskRun"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}stamp\0\u{1}active\0\u{1}epoch\0\u{1}reason\0\u{3}delivered_by\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._stamp) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.active) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.epoch) }()
+      case 4: try { try decoder.decodeSingularEnumField(value: &self.reason) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.deliveredBy) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._stamp {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if self.active != false {
+      try visitor.visitSingularBoolField(value: self.active, fieldNumber: 2)
+    }
+    if !self.epoch.isEmpty {
+      try visitor.visitSingularStringField(value: self.epoch, fieldNumber: 3)
+    }
+    if self.reason != .none {
+      try visitor.visitSingularEnumField(value: self.reason, fieldNumber: 4)
+    }
+    if !self.deliveredBy.isEmpty {
+      try visitor.visitSingularStringField(value: self.deliveredBy, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskRun, rhs: Muster_V1_DeskRun) -> Bool {
+    if lhs._stamp != rhs._stamp {return false}
+    if lhs.active != rhs.active {return false}
+    if lhs.epoch != rhs.epoch {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.deliveredBy != rhs.deliveredBy {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskDiagnostics: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskDiagnostics"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}links\0\u{3}window_started_unix_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.links) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.windowStartedUnixMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.links.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.links, fieldNumber: 1)
+    }
+    if self.windowStartedUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.windowStartedUnixMs, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskDiagnostics, rhs: Muster_V1_DeskDiagnostics) -> Bool {
+    if lhs.links != rhs.links {return false}
+    if lhs.windowStartedUnixMs != rhs.windowStartedUnixMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskLinkDiagnostics: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskLinkDiagnostics"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}peer\0\u{3}rtt_us\0\u{1}path\0\u{1}crossing\0\u{3}enter_admit\0\u{3}motion_interarrival\0\u{3}one_way_variation\0\u{3}last_crossings\0\u{1}history\0\u{1}drops\0\u{1}inbound\0\u{3}motion_histogram\0")
+
+  fileprivate class _StorageClass {
+    var _peer: String = String()
+    var _rttUs: UInt32 = 0
+    var _path: Muster_V1_DeskPath = .unknown
+    var _crossing: Muster_V1_DeskPercentiles? = nil
+    var _enterAdmit: Muster_V1_DeskPercentiles? = nil
+    var _motionInterarrival: Muster_V1_DeskPercentiles? = nil
+    var _oneWayVariation: Muster_V1_DeskPercentiles? = nil
+    var _lastCrossings: [Muster_V1_DeskCrossing] = []
+    var _history: [Muster_V1_DeskHistoryEvent] = []
+    var _drops: [Muster_V1_DeskDropCount] = []
+    var _inbound: Bool = false
+    var _motionHistogram: [UInt64] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _peer = source._peer
+      _rttUs = source._rttUs
+      _path = source._path
+      _crossing = source._crossing
+      _enterAdmit = source._enterAdmit
+      _motionInterarrival = source._motionInterarrival
+      _oneWayVariation = source._oneWayVariation
+      _lastCrossings = source._lastCrossings
+      _history = source._history
+      _drops = source._drops
+      _inbound = source._inbound
+      _motionHistogram = source._motionHistogram
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._peer) }()
+        case 2: try { try decoder.decodeSingularUInt32Field(value: &_storage._rttUs) }()
+        case 3: try { try decoder.decodeSingularEnumField(value: &_storage._path) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._crossing) }()
+        case 5: try { try decoder.decodeSingularMessageField(value: &_storage._enterAdmit) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._motionInterarrival) }()
+        case 7: try { try decoder.decodeSingularMessageField(value: &_storage._oneWayVariation) }()
+        case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._lastCrossings) }()
+        case 9: try { try decoder.decodeRepeatedMessageField(value: &_storage._history) }()
+        case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._drops) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._inbound) }()
+        case 12: try { try decoder.decodeRepeatedUInt64Field(value: &_storage._motionHistogram) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._peer.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._peer, fieldNumber: 1)
+      }
+      if _storage._rttUs != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._rttUs, fieldNumber: 2)
+      }
+      if _storage._path != .unknown {
+        try visitor.visitSingularEnumField(value: _storage._path, fieldNumber: 3)
+      }
+      try { if let v = _storage._crossing {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      try { if let v = _storage._enterAdmit {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
+      } }()
+      try { if let v = _storage._motionInterarrival {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      try { if let v = _storage._oneWayVariation {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+      } }()
+      if !_storage._lastCrossings.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._lastCrossings, fieldNumber: 8)
+      }
+      if !_storage._history.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._history, fieldNumber: 9)
+      }
+      if !_storage._drops.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._drops, fieldNumber: 10)
+      }
+      if _storage._inbound != false {
+        try visitor.visitSingularBoolField(value: _storage._inbound, fieldNumber: 11)
+      }
+      if !_storage._motionHistogram.isEmpty {
+        try visitor.visitPackedUInt64Field(value: _storage._motionHistogram, fieldNumber: 12)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskLinkDiagnostics, rhs: Muster_V1_DeskLinkDiagnostics) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._peer != rhs_storage._peer {return false}
+        if _storage._rttUs != rhs_storage._rttUs {return false}
+        if _storage._path != rhs_storage._path {return false}
+        if _storage._crossing != rhs_storage._crossing {return false}
+        if _storage._enterAdmit != rhs_storage._enterAdmit {return false}
+        if _storage._motionInterarrival != rhs_storage._motionInterarrival {return false}
+        if _storage._oneWayVariation != rhs_storage._oneWayVariation {return false}
+        if _storage._lastCrossings != rhs_storage._lastCrossings {return false}
+        if _storage._history != rhs_storage._history {return false}
+        if _storage._drops != rhs_storage._drops {return false}
+        if _storage._inbound != rhs_storage._inbound {return false}
+        if _storage._motionHistogram != rhs_storage._motionHistogram {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskPercentiles: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskPercentiles"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}p50_us\0\u{3}p99_us\0\u{3}max_us\0\u{1}samples\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.p50Us) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.p99Us) }()
+      case 3: try { try decoder.decodeSingularUInt32Field(value: &self.maxUs) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.samples) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.p50Us != 0 {
+      try visitor.visitSingularUInt32Field(value: self.p50Us, fieldNumber: 1)
+    }
+    if self.p99Us != 0 {
+      try visitor.visitSingularUInt32Field(value: self.p99Us, fieldNumber: 2)
+    }
+    if self.maxUs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.maxUs, fieldNumber: 3)
+    }
+    if self.samples != 0 {
+      try visitor.visitSingularUInt64Field(value: self.samples, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskPercentiles, rhs: Muster_V1_DeskPercentiles) -> Bool {
+    if lhs.p50Us != rhs.p50Us {return false}
+    if lhs.p99Us != rhs.p99Us {return false}
+    if lhs.maxUs != rhs.maxUs {return false}
+    if lhs.samples != rhs.samples {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskCrossing: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskCrossing"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}at_unix_ms\0\u{1}result\0\u{1}reason\0\u{3}took_us\0\u{1}generation\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.atUnixMs) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.result) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.reason) }()
+      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.tookUs) }()
+      case 5: try { try decoder.decodeSingularUInt64Field(value: &self.generation) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.atUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.atUnixMs, fieldNumber: 1)
+    }
+    if self.result != .unknown {
+      try visitor.visitSingularEnumField(value: self.result, fieldNumber: 2)
+    }
+    if self.reason != .none {
+      try visitor.visitSingularEnumField(value: self.reason, fieldNumber: 3)
+    }
+    if self.tookUs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.tookUs, fieldNumber: 4)
+    }
+    if self.generation != 0 {
+      try visitor.visitSingularUInt64Field(value: self.generation, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskCrossing, rhs: Muster_V1_DeskCrossing) -> Bool {
+    if lhs.atUnixMs != rhs.atUnixMs {return false}
+    if lhs.result != rhs.result {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.tookUs != rhs.tookUs {return false}
+    if lhs.generation != rhs.generation {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskHistoryEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskHistoryEvent"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}at_unix_ms\0\u{1}kind\0\u{1}reason\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.atUnixMs) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.kind) }()
+      case 3: try { try decoder.decodeSingularEnumField(value: &self.reason) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.atUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.atUnixMs, fieldNumber: 1)
+    }
+    if self.kind != .unknown {
+      try visitor.visitSingularEnumField(value: self.kind, fieldNumber: 2)
+    }
+    if self.reason != .none {
+      try visitor.visitSingularEnumField(value: self.reason, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskHistoryEvent, rhs: Muster_V1_DeskHistoryEvent) -> Bool {
+    if lhs.atUnixMs != rhs.atUnixMs {return false}
+    if lhs.kind != rhs.kind {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskDropCount: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskDropCount"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}bucket\0\u{1}count\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.bucket) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.count) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.bucket != .unknown {
+      try visitor.visitSingularEnumField(value: self.bucket, fieldNumber: 1)
+    }
+    if self.count != 0 {
+      try visitor.visitSingularUInt64Field(value: self.count, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskDropCount, rhs: Muster_V1_DeskDropCount) -> Bool {
+    if lhs.bucket != rhs.bucket {return false}
+    if lhs.count != rhs.count {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskStatus"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}mode\0\u{1}reasons\0\u{1}peers\0\u{1}invites\0\u{1}doc\0\u{2}\u{2}diagnostics\0\u{3}color_slots\0")
+
+  fileprivate class _StorageClass {
+    var _policy: Muster_V1_DeskPolicy? = nil
+    var _mode: Muster_V1_DeskMode = .off
+    var _reasons: [Muster_V1_DeskReason] = []
+    var _peers: [Muster_V1_DeskPeerStatus] = []
+    var _invites: [Muster_V1_DeskInvite] = []
+    var _doc: Muster_V1_DeskDocSummary? = nil
+    var _diagnostics: Muster_V1_DeskDiagnostics? = nil
+    var _colorSlots: Dictionary<String,UInt32> = [:]
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _policy = source._policy
+      _mode = source._mode
+      _reasons = source._reasons
+      _peers = source._peers
+      _invites = source._invites
+      _doc = source._doc
+      _diagnostics = source._diagnostics
+      _colorSlots = source._colorSlots
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._policy) }()
+        case 2: try { try decoder.decodeSingularEnumField(value: &_storage._mode) }()
+        case 3: try { try decoder.decodeRepeatedEnumField(value: &_storage._reasons) }()
+        case 4: try { try decoder.decodeRepeatedMessageField(value: &_storage._peers) }()
+        case 5: try { try decoder.decodeRepeatedMessageField(value: &_storage._invites) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._doc) }()
+        case 8: try { try decoder.decodeSingularMessageField(value: &_storage._diagnostics) }()
+        case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &_storage._colorSlots) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      try { if let v = _storage._policy {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+      } }()
+      if _storage._mode != .off {
+        try visitor.visitSingularEnumField(value: _storage._mode, fieldNumber: 2)
+      }
+      if !_storage._reasons.isEmpty {
+        try visitor.visitPackedEnumField(value: _storage._reasons, fieldNumber: 3)
+      }
+      if !_storage._peers.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._peers, fieldNumber: 4)
+      }
+      if !_storage._invites.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._invites, fieldNumber: 5)
+      }
+      try { if let v = _storage._doc {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      try { if let v = _storage._diagnostics {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      } }()
+      if !_storage._colorSlots.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: _storage._colorSlots, fieldNumber: 9)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DeskStatus, rhs: Muster_V1_DeskStatus) -> Bool {
-    if lhs._policy != rhs._policy {return false}
-    if lhs.invites != rhs.invites {return false}
-    if lhs.colorSlots != rhs.colorSlots {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._policy != rhs_storage._policy {return false}
+        if _storage._mode != rhs_storage._mode {return false}
+        if _storage._reasons != rhs_storage._reasons {return false}
+        if _storage._peers != rhs_storage._peers {return false}
+        if _storage._invites != rhs_storage._invites {return false}
+        if _storage._doc != rhs_storage._doc {return false}
+        if _storage._diagnostics != rhs_storage._diagnostics {return false}
+        if _storage._colorSlots != rhs_storage._colorSlots {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14835,7 +17070,7 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{1}list\0\u{3}set_level\0\u{2}\u{8}refresh\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{1}list\0\u{3}set_level\0\u{2}\u{5}disconnect\0\u{1}connect\0\u{1}forget\0\u{1}refresh\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14870,6 +17105,30 @@ nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftPro
         if let v = v {
           if hadOneofValue {try decoder.handleConflictingOneOf()}
           self.op = .setLevel(v)
+        }
+      }()
+      case 8: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .disconnect(v)
+        }
+      }()
+      case 9: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .connect(v)
+        }
+      }()
+      case 10: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .forget(v)
         }
       }()
       case 11: try {
@@ -14923,6 +17182,18 @@ nonisolated extension Muster_V1_MonitorsRequest: SwiftProtobuf.Message, SwiftPro
     case .setLevel?: try {
       guard case .setLevel(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    }()
+    case .disconnect?: try {
+      guard case .disconnect(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+    }()
+    case .connect?: try {
+      guard case .connect(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 9)
+    }()
+    case .forget?: try {
+      guard case .forget(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
     }()
     case .refresh?: try {
       guard case .refresh(let v)? = self.op else { preconditionFailure() }
@@ -15025,7 +17296,7 @@ nonisolated extension Muster_V1_MonitorDdc: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorPanel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}name\0\u{3}built_in\0\u{1}main\0\u{1}method\0\u{3}has_level\0\u{1}level\0\u{3}has_target\0\u{1}target\0\u{1}write\0\u{1}block\0\u{1}dimmed\0\u{3}ddc_available\0\u{3}ddc_enabled\0\u{3}points_w\0\u{3}points_h\0\u{3}pixels_w\0\u{3}pixels_h\0\u{3}refresh_hz\0\u{3}width_mm\0\u{3}height_mm\0\u{3}read_unix_ms\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}uuid\0\u{1}name\0\u{3}built_in\0\u{1}main\0\u{1}method\0\u{3}has_level\0\u{1}level\0\u{3}has_target\0\u{1}target\0\u{1}write\0\u{1}block\0\u{1}dimmed\0\u{3}ddc_available\0\u{3}ddc_enabled\0\u{3}points_w\0\u{3}points_h\0\u{3}pixels_w\0\u{3}pixels_h\0\u{3}refresh_hz\0\u{3}width_mm\0\u{3}height_mm\0\u{3}read_unix_ms\0\u{1}disconnect\0")
 
   fileprivate class _StorageClass {
     var _uuid: String = String()
@@ -15050,6 +17321,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
     var _widthMm: UInt32 = 0
     var _heightMm: UInt32 = 0
     var _readUnixMs: UInt64 = 0
+    var _disconnect: Muster_V1_MonitorDisconnect = .unavailable
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -15082,6 +17354,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
       _widthMm = source._widthMm
       _heightMm = source._heightMm
       _readUnixMs = source._readUnixMs
+      _disconnect = source._disconnect
     }
   }
 
@@ -15122,6 +17395,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
         case 20: try { try decoder.decodeSingularUInt32Field(value: &_storage._widthMm) }()
         case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._heightMm) }()
         case 22: try { try decoder.decodeSingularUInt64Field(value: &_storage._readUnixMs) }()
+        case 23: try { try decoder.decodeSingularEnumField(value: &_storage._disconnect) }()
         default: break
         }
       }
@@ -15196,6 +17470,9 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
       if _storage._readUnixMs != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._readUnixMs, fieldNumber: 22)
       }
+      if _storage._disconnect != .unavailable {
+        try visitor.visitSingularEnumField(value: _storage._disconnect, fieldNumber: 23)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -15227,6 +17504,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
         if _storage._widthMm != rhs_storage._widthMm {return false}
         if _storage._heightMm != rhs_storage._heightMm {return false}
         if _storage._readUnixMs != rhs_storage._readUnixMs {return false}
+        if _storage._disconnect != rhs_storage._disconnect {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -15238,7 +17516,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{4}\u{2}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -15247,6 +17525,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedMessageField(value: &self.panels) }()
+      case 2: try { try decoder.decodeRepeatedMessageField(value: &self.disconnected) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.flowbarBrightnessSync) }()
@@ -15258,6 +17537,9 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
     if !self.panels.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.panels, fieldNumber: 1)
+    }
+    if !self.disconnected.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.disconnected, fieldNumber: 2)
     }
     if self.askBeforeDim != false {
       try visitor.visitSingularBoolField(value: self.askBeforeDim, fieldNumber: 3)
@@ -15273,6 +17555,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
 
   public static func ==(lhs: Muster_V1_MonitorsStatus, rhs: Muster_V1_MonitorsStatus) -> Bool {
     if lhs.panels != rhs.panels {return false}
+    if lhs.disconnected != rhs.disconnected {return false}
     if lhs.askBeforeDim != rhs.askBeforeDim {return false}
     if lhs.rev != rhs.rev {return false}
     if lhs.flowbarBrightnessSync != rhs.flowbarBrightnessSync {return false}

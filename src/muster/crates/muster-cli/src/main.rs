@@ -6,6 +6,8 @@ use clap::{Parser, Subcommand};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
 
+mod desk;
+
 #[derive(Parser, Debug)]
 #[command(name = "muster", about = "Muster command line")]
 #[cfg_attr(
@@ -46,6 +48,11 @@ enum Command {
     },
     /// This device
     Info,
+    /// Keyboard and mouse sharing between Macs (the local owner's requests)
+    Desk {
+        #[command(subcommand)]
+        command: desk::DeskCommand,
+    },
     /// Network, members, link state
     Status,
     /// Select Basic or Advanced network access as the network admin.
@@ -737,6 +744,7 @@ async fn main() -> anyhow::Result<()> {
             println!("ecdsa-sha2-nistp256 {blob}");
         }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
+        Command::Desk { command } => desk::run(&client, command).await?,
         Command::Inspect { session } => {
             let target = args
                 .target

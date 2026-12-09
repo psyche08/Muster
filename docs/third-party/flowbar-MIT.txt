@@ -64,7 +64,11 @@ Sources (paths below Flowbar's Sources/Flowbar/)
          reconfiguration flags it acts on
     S12  Monitors.m: display enumeration with NSScreen names and the
          reconfiguration callback
-    S14  Monitors.m and musterd monitors/: disconnect and reconnect
+    S14  muster-platform macos/monitors_helper.rs: the active list read
+         again just before a disconnect, and the call made only when
+         another display stays
+    S14  musterd monitors/mod.rs: a disconnected display left out of the
+         display list and reconciled on every refresh
   Displays/DisplayModel.swift
     S1   muster-monitors inventory.rs: the kind, size and resolution
          description
@@ -91,6 +95,9 @@ Sources (paths below Flowbar's Sources/Flowbar/)
            implemented from that specification: adapter expectations,
            pointer-only motion from a locked source, link bounds, the
            acceptance window, lock detection, permission prompts
+  Universal/DeskWire.swift (DeskFramer)
+    S8   muster-desk wire.rs: length-prefixed frame reassembly from
+         fragments and coalesced reads, and the length bound
   Universal/UniversalController.swift (parts)
     S2-S4  escape reasons, interruptions, readiness and suspensions, as
            described in docs/DESK_INPUT_SPEC.md (R2)
@@ -113,7 +120,10 @@ Tests (paths below Flowbar's Tests/FlowbarTests/)
   DeskArrangerTests.swift       S5
   DisplayControllerTests.swift  S1, S12 (muster-platform
                                 tests/monitors_helper.rs)
-  DisplayDisconnectTests.swift  S1, S14
+  DisplayDisconnectTests.swift  S1, S14 (muster-platform
+                                tests/monitors_helper.rs and
+                                macos/monitors_helper.rs, musterd
+                                monitors/tests.rs)
   MenuRenderTests.swift         S15, S16, S17
 
 For open slices only (not S2-S4), docs/architecture/desk-and-displays.md

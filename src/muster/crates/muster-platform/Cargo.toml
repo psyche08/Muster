@@ -35,6 +35,8 @@ muster-core = { path = "../muster-core" }
 # The display monitors service's types (ADR 0432): the helper and its client
 # turn what macOS reports into them; muster-monitors never depends back.
 muster-monitors = { path = "../muster-monitors" }
+# The desk engine the macOS input adapter serves (ADR 0424).
+muster-desk = { path = "../muster-desk" }
 anyhow.workspace = true
 tokio.workspace = true
 async-trait = "0.1"

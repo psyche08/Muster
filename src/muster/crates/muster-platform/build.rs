@@ -29,6 +29,11 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let sources = manifest.join("../../../native/apple/MusterMacShim/Sources");
+    // The local headers those files import: a change to one must rebuild
+    // the objects too (ADR 0424).
+    for header in ["Input/DeskInput.h", "LockedUse/ConsoleSession.h"] {
+        println!("cargo:rerun-if-changed={}", sources.join(header).display());
+    }
     let mut objects = Vec::new();
     for (source, object) in [
         ("LockedUse/Console.m", "console.o"),
@@ -39,6 +44,7 @@ fn main() {
         ("Notice/Notice.m", "notice.o"),
         ("Vision/Vision.m", "vision.o"),
         ("Process/AppHost.m", "apphost.o"),
+        ("Input/DeskInput.m", "desk_input.o"),
     ] {
         let shim = sources.join(source);
         println!("cargo:rerun-if-changed={}", shim.display());
@@ -80,6 +86,7 @@ fn main() {
         "ScreenCaptureKit",
         "ImageIO",
         "CoreGraphics",
+        "Carbon",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }

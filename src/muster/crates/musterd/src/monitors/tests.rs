@@ -1,6 +1,15 @@
-//! The monitors actor against an in-process helper (ADR 0432). Time is
-//! tokio's paused clock, so the 1 s ping, the 2 s deadline, the 3 s settle
-//! and the restart backoff run as they do on a Mac, without waiting.
+// Portions of this file are ported from Flowbar's
+// Tests/FlowbarTests/DisplayDisconnectTests.swift
+// (theDisconnectedListSurvivesARelaunch,
+// theLastActiveDisplayCannotBeDisconnected,
+// aLoneDisplayCannotBeDisconnected) under the MIT License; the copyright
+// notice and license text are in docs/third-party/flowbar-MIT.txt.
+
+//! The monitors actor against an in-process helper (ADR 0432, ADR 0434).
+//! Time is tokio's paused clock, so the 1 s ping, the 2 s and 10 s
+//! deadlines, the 3 s settle and the restart backoff run as they do on a
+//! Mac, without waiting. The fake helper disconnects nothing: a
+//! configuration only flips its own display's `active` flag.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -9,6 +18,7 @@ use muster_core::DeviceId;
 use muster_monitors::control::decode_saved;
 use muster_monitors::quiet::SETTLE;
 use muster_monitors::restore::PendingRestore;
+use muster_platform::monitors_wire::{CONFIGURATION_PING_DEADLINE, MAX_DISPLAYS};
 use v1::monitors_request::Op;
 
 use super::*;
@@ -26,6 +36,7 @@ enum Call {
     List(u64),
     Read(u64, String, Method),
     Set(u64, String, Value),
+    Configure(u64, Configuration),
     Stop(u64),
     Kill(u64),
 }
@@ -33,7 +44,8 @@ enum Call {
 /// The displays and the switches every fake helper generation shares.
 struct Shared {
     start: Instant,
-    displays: Vec<Display>,
+    /// A configuration flips a display's `active` flag here.
+    displays: Mutex<Vec<Display>>,
     levels: Mutex<BTreeMap<String, f32>>,
     calls: Mutex<Vec<(Duration, Call)>>,
     launches: AtomicU64,
@@ -45,6 +57,12 @@ struct Shared {
     fail_ddc: AtomicBool,
     /// Writes by these methods wait until they are let go.
     held: watch::Sender<Vec<Method>>,
+    /// The helper found the display configuration call.
+    configuration: AtomicBool,
+    /// Configurations wait in the helper until this is false.
+    configure_held: watch::Sender<bool>,
+    /// The next configuration is answered with this instead of running.
+    configure_answer: Mutex<Option<Body>>,
 }
 
 impl Shared {
@@ -55,7 +73,7 @@ impl Shared {
             .collect();
         Arc::new(Shared {
             start: Instant::now(),
-            displays,
+            displays: Mutex::new(displays),
             levels: Mutex::new(levels),
             calls: Mutex::new(Vec::new()),
             launches: AtomicU64::new(0),
@@ -63,7 +81,20 @@ impl Shared {
             hang_ddc: AtomicBool::new(false),
             fail_ddc: AtomicBool::new(false),
             held: watch::channel(Vec::new()).0,
+            configuration: AtomicBool::new(true),
+            configure_held: watch::channel(false).0,
+            configure_answer: Mutex::new(None),
         })
+    }
+
+    fn configurations(&self) -> Vec<Configuration> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Configure(_, configuration) => Some(configuration),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Writes by `method` wait in the helper until [`Shared::let_go`].
@@ -168,10 +199,23 @@ impl Helper for FakeHelper {
         if self.gone() {
             return Err(CallError::Gone);
         }
-        if self.shared.answer_pings.load(Ordering::SeqCst) {
-            Ok(Duration::ZERO)
-        } else {
-            Err(self.until_gone().await)
+        if !self.shared.answer_pings.load(Ordering::SeqCst) {
+            return Err(self.until_gone().await);
+        }
+        // A configuration holds the main thread: the echo waits for it.
+        let mut held = self.shared.configure_held.subscribe();
+        let mut gone = self.gone.subscribe();
+        loop {
+            if *gone.borrow_and_update() {
+                return Err(CallError::Gone);
+            }
+            if !*held.borrow_and_update() {
+                return Ok(Duration::ZERO);
+            }
+            tokio::select! {
+                _ = held.changed() => {}
+                _ = gone.changed() => {}
+            }
         }
     }
 
@@ -181,9 +225,8 @@ impl Helper for FakeHelper {
         }
         self.shared.record(Call::List(self.generation));
         let levels = self.shared.levels.lock().unwrap();
-        Ok(self
-            .shared
-            .displays
+        let displays = self.shared.displays.lock().unwrap();
+        Ok(displays
             .iter()
             .map(|display| Display {
                 level: display
@@ -254,6 +297,53 @@ impl Helper for FakeHelper {
             },
             read: None,
         })
+    }
+
+    fn configuration(&self) -> bool {
+        self.shared.configuration.load(Ordering::SeqCst)
+    }
+
+    async fn configure(&self, configuration: Configuration) -> Result<Body, CallError> {
+        if self.gone() {
+            return Err(CallError::Gone);
+        }
+        self.shared
+            .record(Call::Configure(self.generation, configuration.clone()));
+        // The helper refuses a request it does not accept, as its `Main`
+        // does.
+        if !configuration.valid() {
+            return Ok(Body::Refused(Refusal::BadRequest));
+        }
+        let mut held = self.shared.configure_held.subscribe();
+        let mut gone = self.gone.subscribe();
+        loop {
+            if *gone.borrow_and_update() {
+                return Err(CallError::Gone);
+            }
+            if !*held.borrow_and_update() {
+                break;
+            }
+            tokio::select! {
+                _ = held.changed() => {}
+                _ = gone.changed() => {}
+            }
+        }
+        if let Some(body) = self.shared.configure_answer.lock().unwrap().take() {
+            return Ok(body);
+        }
+        let mut displays = self.shared.displays.lock().unwrap();
+        match displays
+            .iter_mut()
+            .find(|display| display.uuid == configuration.uuid)
+        {
+            Some(display) => {
+                display.active = configuration.enabled;
+                Ok(Body::Configured {
+                    display: display.id,
+                })
+            }
+            None => Ok(Body::Refused(Refusal::UnknownDisplay)),
+        }
     }
 
     async fn stop(&self) {
@@ -1057,4 +1147,614 @@ async fn flowbar_sync_holds_a_dim_until_it_ends() {
         stored_record(&rig.store).get(GAMMA).unwrap().gamma_applied
     })
     .await;
+}
+
+// ---- disconnect and reconnect (ADR 0434)
+
+const SECOND: &str = "0A000000-0000-4000-8000-00000000000B";
+const GONE: &str = "0F000000-0000-4000-8000-0000000000F1";
+
+fn stored_disconnected(store: &Store) -> Vec<Disconnected> {
+    disconnect::decode(
+        &store
+            .kv_get(record::DISCONNECTED)
+            .unwrap()
+            .unwrap_or_default(),
+    )
+}
+
+fn uuids(panels: &[v1::MonitorPanel]) -> Vec<&str> {
+    panels.iter().map(|panel| panel.uuid.as_str()).collect()
+}
+
+fn listed(uuid: &str, last_id: u32, seen_gone: bool) -> Disconnected {
+    Disconnected {
+        seen_gone,
+        ..Disconnected::new(uuid, last_id, "Test display", false)
+    }
+}
+
+fn disconnecting(uuid: &str, last_id: u32, gone: &[&str]) -> Configuration {
+    Configuration {
+        uuid: uuid.into(),
+        enabled: false,
+        last_id,
+        gone: gone.iter().map(|uuid| (*uuid).to_owned()).collect(),
+    }
+}
+
+/// Flowbar's DisplayDisconnect test 7 (`theDisconnectedListSurvivesARelaunch`),
+/// keyed by UUID (§7.1): a remembered display survives a restart, the live
+/// display that now has its last ID is not taken for it, and Forget drops
+/// it from the list and the store without any display call.
+#[tokio::test(start_paused = true)]
+async fn disconnected_list_persists_by_uuid() {
+    let disk = disk();
+    let gone = Disconnected::new(GONE, 2, "Gone", false);
+    disk.store
+        .kv_set(
+            record::DISCONNECTED,
+            &disconnect::encode(std::slice::from_ref(&gone)),
+        )
+        .unwrap();
+    let displays = vec![display(GAMMA, 2, false, false, None)];
+    let rig = rig_on(disk, displays.clone(), false);
+    let status = status_until(&rig.monitors, "display", |s| s.panels.len() == 1).await;
+    assert_eq!(uuids(&status.disconnected), [GONE]);
+    assert_eq!(status.disconnected[0].name, "Gone");
+    assert_eq!(
+        uuids(&status.panels),
+        [GAMMA],
+        "the display that has its last ID now is not taken for it"
+    );
+    // Not active, so seen gone, and kept.
+    let seen = Disconnected {
+        seen_gone: true,
+        ..gone.clone()
+    };
+    until("seen gone", || {
+        stored_disconnected(&rig.store) == [seen.clone()]
+    })
+    .await;
+
+    // musterd starts again on the same store.
+    rig.monitors.shutdown().await;
+    let again = rig_on(rig.disk.clone(), displays, false);
+    let status = status_until(&again.monitors, "display", |s| s.panels.len() == 1).await;
+    assert_eq!(uuids(&status.disconnected), [GONE]);
+
+    let status = again
+        .monitors
+        .request(Op::Forget(GONE.into()))
+        .await
+        .unwrap();
+    assert!(status.disconnected.is_empty());
+    assert!(stored_disconnected(&again.store).is_empty());
+    let twice = again.monitors.request(Op::Forget(GONE.into())).await;
+    assert!(matches!(twice, Err(Error::NotFound(_))), "{twice:?}");
+    assert_eq!(rig.shared.configurations(), []);
+    assert_eq!(again.shared.configurations(), []);
+}
+
+/// Flowbar's DisplayDisconnect tests 2 and 3 in musterd: the last active
+/// display is refused before the helper is asked, and nothing is recorded;
+/// an online display that is not active does not count as staying.
+#[tokio::test(start_paused = true)]
+async fn disconnect_refused_for_the_last_active_display() {
+    let mut inactive = display(SECOND, 3, false, false, None);
+    inactive.active = false;
+    let rig = rig(vec![display(GAMMA, 2, false, false, None), inactive]);
+    let status = status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    assert_eq!(
+        panel(&status, GAMMA).disconnect,
+        v1::MonitorDisconnect::LastDisplay as i32
+    );
+    // Not active itself: removing it leaves whatever is.
+    assert_eq!(
+        panel(&status, SECOND).disconnect,
+        v1::MonitorDisconnect::Allowed as i32
+    );
+    let refused = rig.monitors.request(Op::Disconnect(GAMMA.into())).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert_eq!(rig.shared.configurations(), []);
+    assert!(stored_disconnected(&rig.store).is_empty());
+
+    let unknown = rig.monitors.request(Op::Disconnect(NATIVE.into())).await;
+    assert!(matches!(unknown, Err(Error::NotFound(_))), "{unknown:?}");
+    let not_listed = rig.monitors.request(Op::Connect(GAMMA.into())).await;
+    assert!(
+        matches!(not_listed, Err(Error::NotFound(_))),
+        "{not_listed:?}"
+    );
+    assert_eq!(rig.shared.configurations(), []);
+}
+
+/// §7.6 end to end: a disconnect is recorded before the helper is asked;
+/// while the configuration holds the helper's main thread the ping allows
+/// 10 s; the display is then listed as disconnected and not as a panel; the
+/// next disconnect counts it as gone; a reconnect by its last ID brings it
+/// back.
+#[tokio::test(start_paused = true)]
+async fn disconnect_and_reconnect_round_trip() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+        display(DDC, 4, false, true, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 3).await;
+
+    rig.shared.configure_held.send_replace(true);
+    let monitors = rig.monitors.clone();
+    let asked = tokio::spawn(async move { monitors.request(Op::Disconnect(SECOND.into())).await });
+    until("configuration sent", || {
+        rig.shared.configurations().len() == 1
+    })
+    .await;
+    assert_eq!(
+        stored_disconnected(&rig.store),
+        [listed(SECOND, 3, false)],
+        "recorded before the helper was asked"
+    );
+    // The main thread answers no ping for 6 s.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    rig.shared.configure_held.send_replace(false);
+    let status = asked.await.unwrap().unwrap();
+    assert!(
+        !rig.shared.calls().contains(&Call::Kill(1)),
+        "a configuration gets {CONFIGURATION_PING_DEADLINE:?}, not 2 s"
+    );
+    assert_eq!(rig.shared.configurations(), [disconnecting(SECOND, 3, &[])]);
+    assert_eq!(uuids(&status.panels), [GAMMA, DDC]);
+    assert_eq!(uuids(&status.disconnected), [SECOND]);
+    assert_eq!(status.disconnected[0].name, "Test display");
+
+    // The second disconnect counts the first display as gone, and leaves
+    // one display, which cannot go.
+    let status = rig
+        .monitors
+        .request(Op::Disconnect(DDC.into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.shared.configurations()[1],
+        disconnecting(DDC, 4, &[SECOND])
+    );
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    assert_eq!(
+        panel(&status, GAMMA).disconnect,
+        v1::MonitorDisconnect::LastDisplay as i32
+    );
+    let refused = rig.monitors.request(Op::Disconnect(GAMMA.into())).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert_eq!(rig.shared.configurations().len(), 2);
+
+    let status = rig
+        .monitors
+        .request(Op::Connect(SECOND.into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.shared.configurations()[2],
+        Configuration {
+            uuid: SECOND.into(),
+            enabled: true,
+            last_id: 3,
+            gone: Vec::new(),
+        }
+    );
+    assert_eq!(uuids(&status.disconnected), [DDC]);
+    assert_eq!(uuids(&status.panels), [GAMMA, SECOND]);
+    assert_eq!(stored_disconnected(&rig.store), [listed(DDC, 4, true)]);
+    assert!(
+        !rig.shared
+            .calls()
+            .iter()
+            .any(|call| matches!(call, Call::Kill(_)))
+    );
+}
+
+/// The helper's guard reads the active list again just before the call and
+/// can refuse what musterd's check allowed (another display went inactive
+/// in between). The display is then not left listed as disconnected.
+#[tokio::test(start_paused = true)]
+async fn the_helpers_refusal_undoes_the_record() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    *rig.shared.configure_answer.lock().unwrap() = Some(Body::Refused(Refusal::LastDisplay));
+    let refused = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    assert_eq!(rig.shared.configurations(), [disconnecting(SECOND, 3, &[])]);
+    assert!(stored_disconnected(&rig.store).is_empty());
+    let status = rig.monitors.request(Op::Watch(false)).await.unwrap();
+    assert_eq!(uuids(&status.panels), [GAMMA, SECOND]);
+    assert!(status.disconnected.is_empty());
+}
+
+/// A configuration that holds the helper's main thread past 10 s gets it
+/// killed, as a hang does, but not at the 2 s deadline. Whether the display
+/// went is unknown, so it stays listed as disconnected and can be
+/// reconnected or forgotten; once forgotten it is a panel again.
+#[tokio::test(start_paused = true)]
+async fn a_configuration_past_its_deadline_keeps_the_display_listed() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    rig.shared.configure_held.send_replace(true);
+    let unknown = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(
+        matches!(unknown, Err(Error::UnknownOutcome(_))),
+        "{unknown:?}"
+    );
+    let sent = rig
+        .shared
+        .when(&Call::Configure(1, disconnecting(SECOND, 3, &[])))
+        .unwrap();
+    let killed = rig.shared.when(&Call::Kill(1)).unwrap();
+    assert!(
+        killed >= sent + CONFIGURATION_PING_DEADLINE - Duration::from_secs(1)
+            && killed <= sent + CONFIGURATION_PING_DEADLINE + Duration::from_secs(4),
+        "killed {killed:?} for a configuration sent at {sent:?}"
+    );
+    rig.shared.configure_held.send_replace(false);
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, false)]);
+
+    // The restarted helper lists it, still active; it stays listed as
+    // disconnected and is not a panel.
+    until_called(&rig.shared, "restart", &Call::List(2)).await;
+    let status = status_until(&rig.monitors, "listed", |s| s.disconnected.len() == 1).await;
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    let busy = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(matches!(busy, Err(Error::Conflict(_))), "{busy:?}");
+
+    let status = rig
+        .monitors
+        .request(Op::Forget(SECOND.into()))
+        .await
+        .unwrap();
+    assert!(status.disconnected.is_empty());
+    assert_eq!(uuids(&status.panels), [GAMMA, SECOND]);
+    assert!(stored_disconnected(&rig.store).is_empty());
+}
+
+/// A failed reconnect answers with the error (app-core's "Couldn't
+/// reconnect") and keeps the display listed for Try Again or Forget.
+#[tokio::test(start_paused = true)]
+async fn a_failed_reconnect_keeps_the_display_listed() {
+    let disk = disk();
+    disk.store
+        .kv_set(
+            record::DISCONNECTED,
+            &disconnect::encode(&[listed(SECOND, 3, true)]),
+        )
+        .unwrap();
+    let rig = rig_on(disk, vec![display(GAMMA, 2, false, false, None)], false);
+    status_until(&rig.monitors, "display", |s| {
+        s.panels.len() == 1 && s.disconnected.len() == 1
+    })
+    .await;
+    *rig.shared.configure_answer.lock().unwrap() = Some(Body::NotConfigured {
+        step: ConfigurationStep::Enable,
+        error: 1001,
+    });
+    let failed = rig.monitors.request(Op::Connect(SECOND.into())).await;
+    assert!(matches!(failed, Err(Error::Unavailable(_))), "{failed:?}");
+    assert_eq!(
+        rig.shared.configurations(),
+        [Configuration {
+            uuid: SECOND.into(),
+            enabled: true,
+            last_id: 3,
+            gone: Vec::new(),
+        }]
+    );
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, true)]);
+    let status = rig.monitors.request(Op::Watch(false)).await.unwrap();
+    assert_eq!(uuids(&status.disconnected), [SECOND]);
+}
+
+/// Without the display configuration call nothing offers to disconnect, and
+/// a request is refused before the helper is asked.
+#[tokio::test(start_paused = true)]
+async fn no_configuration_call_means_no_disconnect() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+    ]);
+    rig.shared.configuration.store(false, Ordering::SeqCst);
+    let status = status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    assert!(
+        status
+            .panels
+            .iter()
+            .all(|panel| panel.disconnect == v1::MonitorDisconnect::Unavailable as i32)
+    );
+    let refused = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(matches!(refused, Err(Error::Unavailable(_))), "{refused:?}");
+    assert_eq!(rig.shared.configurations(), []);
+    assert!(stored_disconnected(&rig.store).is_empty());
+}
+
+/// Asks for a disconnect of `uuid` in a task of its own.
+fn ask_disconnect(
+    monitors: &Monitors,
+    uuid: &'static str,
+) -> tokio::task::JoinHandle<Result<v1::MonitorsStatus, Error>> {
+    let monitors = monitors.clone();
+    tokio::spawn(async move { monitors.request(Op::Disconnect(uuid.into())).await })
+}
+
+/// ADR 0223: no display configuration is sent while a cover is up, since a
+/// display change would count against it.
+#[tokio::test(start_paused = true)]
+async fn no_configuration_under_a_cover() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    let hold = rig.monitors.raise(Cover::Privacy).await;
+    let refused = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    drop(hold);
+    tokio::time::sleep(SETTLE + Duration::from_secs(2)).await;
+    assert_eq!(rig.shared.configurations(), []);
+    assert!(stored_disconnected(&rig.store).is_empty());
+}
+
+/// Disconnects asked for together run one at a time, each checked when its
+/// turn comes. The second names the first as gone while the system still
+/// lists it active, so the helper's guard cannot count it as staying; a
+/// third that would leave no display is refused by musterd with no call.
+/// Forget is Busy for a display whose configuration runs or waits.
+#[tokio::test(start_paused = true)]
+async fn queued_disconnects_count_the_ones_before_as_gone() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+        display(DDC, 4, false, true, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 3).await;
+    rig.shared.configure_held.send_replace(true);
+    let first = ask_disconnect(&rig.monitors, SECOND);
+    until("first configuration", || {
+        rig.shared.configurations().len() == 1
+    })
+    .await;
+    let second = ask_disconnect(&rig.monitors, DDC);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let third = ask_disconnect(&rig.monitors, GAMMA);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for uuid in [SECOND, DDC] {
+        let busy = rig.monitors.request(Op::Forget(uuid.into())).await;
+        assert!(matches!(busy, Err(Error::Busy(_))), "{uuid}: {busy:?}");
+    }
+    assert_eq!(rig.shared.configurations().len(), 1, "one at a time");
+
+    // The first lands late: the system still lists its display active.
+    *rig.shared.configure_answer.lock().unwrap() = Some(Body::Configured { display: 3 });
+    rig.shared.configure_held.send_replace(false);
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
+    let third = third.await.unwrap();
+    assert!(matches!(third, Err(Error::Conflict(_))), "{third:?}");
+    assert_eq!(
+        rig.shared.configurations(),
+        [
+            disconnecting(SECOND, 3, &[]),
+            disconnecting(DDC, 4, &[SECOND])
+        ]
+    );
+    let still_active = rig
+        .shared
+        .displays
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|d| d.uuid == SECOND && d.active);
+    assert!(still_active, "the fake never took the first display away");
+    let status = rig.monitors.request(Op::Watch(false)).await.unwrap();
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    assert_eq!(uuids(&status.disconnected), [SECOND, DDC]);
+    assert_eq!(
+        stored_disconnected(&rig.store),
+        [listed(SECOND, 3, false), listed(DDC, 4, true)]
+    );
+}
+
+/// Helper loss: the configuration in flight ends with its call
+/// (`UnknownOutcome`, its display kept listed); one still waiting is never
+/// sent, not to the restarted helper either, and fails `Unavailable`.
+#[tokio::test(start_paused = true)]
+async fn a_lost_helper_fails_the_configurations_waiting() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+        display(DDC, 4, false, true, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 3).await;
+    rig.shared.configure_held.send_replace(true);
+    let first = ask_disconnect(&rig.monitors, SECOND);
+    until("first configuration", || {
+        rig.shared.configurations().len() == 1
+    })
+    .await;
+    let second = ask_disconnect(&rig.monitors, DDC);
+    let first = first.await.unwrap();
+    assert!(matches!(first, Err(Error::UnknownOutcome(_))), "{first:?}");
+    let second = second.await.unwrap();
+    assert!(matches!(second, Err(Error::Unavailable(_))), "{second:?}");
+    assert!(rig.shared.calls().contains(&Call::Kill(1)));
+    rig.shared.configure_held.send_replace(false);
+
+    until_called(&rig.shared, "restart", &Call::List(2)).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(rig.shared.configurations(), [disconnecting(SECOND, 3, &[])]);
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, false)]);
+    let status = rig.monitors.request(Op::Watch(false)).await.unwrap();
+    assert_eq!(uuids(&status.panels), [GAMMA, DDC]);
+    assert_eq!(uuids(&status.disconnected), [SECOND]);
+}
+
+/// A failure at the completion step may have left the display away: the
+/// answer is `UnknownOutcome`, and the display stays listed as
+/// disconnected, also once the next list shows it still active.
+#[tokio::test(start_paused = true)]
+async fn a_completion_failure_keeps_the_display_listed() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(SECOND, 3, false, false, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    *rig.shared.configure_answer.lock().unwrap() = Some(Body::NotConfigured {
+        step: ConfigurationStep::Complete,
+        error: 1000,
+    });
+    let unknown = rig.monitors.request(Op::Disconnect(SECOND.into())).await;
+    assert!(
+        matches!(unknown, Err(Error::UnknownOutcome(_))),
+        "{unknown:?}"
+    );
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, false)]);
+    let status = rig.monitors.request(Op::List(true)).await.unwrap();
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    assert_eq!(uuids(&status.disconnected), [SECOND]);
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, false)]);
+}
+
+/// A reconnect the helper answers as made does not drop the display by
+/// itself: the call succeeding does not prove the display came back. While
+/// no list shows it active it stays listed, for Try Again or Forget; the
+/// first list that shows it active drops it.
+#[tokio::test(start_paused = true)]
+async fn a_reconnect_stays_listed_until_a_list_shows_the_display() {
+    let disk = disk();
+    disk.store
+        .kv_set(
+            record::DISCONNECTED,
+            &disconnect::encode(&[listed(SECOND, 3, true)]),
+        )
+        .unwrap();
+    let rig = rig_on(disk, vec![display(GAMMA, 2, false, false, None)], false);
+    status_until(&rig.monitors, "display", |s| {
+        s.panels.len() == 1 && s.disconnected.len() == 1
+    })
+    .await;
+    *rig.shared.configure_answer.lock().unwrap() = Some(Body::Configured { display: 3 });
+    let status = rig
+        .monitors
+        .request(Op::Connect(SECOND.into()))
+        .await
+        .unwrap();
+    assert_eq!(rig.shared.configurations().len(), 1);
+    assert_eq!(uuids(&status.disconnected), [SECOND], "not back yet");
+    assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, true)]);
+
+    rig.shared
+        .displays
+        .lock()
+        .unwrap()
+        .push(display(SECOND, 3, false, false, None));
+    let status = rig.monitors.request(Op::List(true)).await.unwrap();
+    assert!(status.disconnected.is_empty());
+    assert_eq!(uuids(&status.panels), [GAMMA, SECOND]);
+    assert!(stored_disconnected(&rig.store).is_empty());
+}
+
+/// However many displays are remembered (here more than the helper takes
+/// in one request), a disconnect names as gone only the remembered
+/// displays the latest list showed, so it still goes through.
+#[tokio::test(start_paused = true)]
+async fn many_remembered_displays_do_not_block_a_disconnect() {
+    let disk = disk();
+    let mut remembered: Vec<Disconnected> = (0..40u32)
+        .map(|i| listed(&format!("0E000000-0000-4000-8000-{i:012X}"), 100 + i, true))
+        .collect();
+    remembered.push(listed(DDC, 4, false));
+    assert!(remembered.len() > MAX_DISPLAYS);
+    disk.store
+        .kv_set(record::DISCONNECTED, &disconnect::encode(&remembered))
+        .unwrap();
+    // A disconnected display can stay online while it is not active.
+    let mut away = display(DDC, 4, false, true, None);
+    away.active = false;
+    let rig = rig_on(
+        disk,
+        vec![
+            display(GAMMA, 2, false, false, None),
+            display(SECOND, 3, false, false, None),
+            away,
+        ],
+        false,
+    );
+    status_until(&rig.monitors, "displays", |s| {
+        s.panels.len() == 2 && s.disconnected.len() == 41
+    })
+    .await;
+    let status = rig
+        .monitors
+        .request(Op::Disconnect(SECOND.into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.shared.configurations(),
+        [disconnecting(SECOND, 3, &[DDC])]
+    );
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    assert_eq!(status.disconnected.len(), 42);
+}
+
+/// §7.3: a display configuration Muster asks for pauses DDC as a
+/// Muster-issued lock does. It waits for a DDC write already sent, no DDC
+/// request goes out while it waits or runs, and DDC resumes only 3 s after
+/// it ends.
+#[tokio::test(start_paused = true)]
+async fn a_configuration_pauses_ddc_until_it_settles() {
+    let rig = rig(vec![
+        display(GAMMA, 2, false, false, None),
+        display(DDC, 4, false, true, None),
+    ]);
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    tokio::time::sleep(SETTLE + Duration::from_secs(1)).await;
+
+    // A DDC write the helper has not answered yet.
+    rig.shared.hold(Method::Ddc);
+    set(&rig.monitors, DDC, 0.6).await;
+    let first = Call::Set(1, DDC.into(), Value::Ddc(0.6));
+    until_called(&rig.shared, "DDC write", &first).await;
+    rig.shared.configure_held.send_replace(true);
+    let asked = ask_disconnect(&rig.monitors, GAMMA);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        rig.shared.configurations(),
+        [],
+        "not while a DDC write is unanswered"
+    );
+    let answered = rig.shared.start.elapsed();
+    rig.shared.let_go(Method::Ddc);
+    let configure = Call::Configure(1, disconnecting(GAMMA, 2, &[]));
+    until_called(&rig.shared, "configuration", &configure).await;
+    assert!(rig.shared.when(&configure).unwrap() >= answered);
+
+    // A level asked for while the configuration runs waits.
+    let status = set(&rig.monitors, DDC, 0.3).await;
+    assert_eq!(panel(&status, DDC).write, v1::MonitorWrite::Deferred as i32);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(rig.shared.sets_to(DDC), [(1, Value::Ddc(0.6))]);
+
+    let ended = rig.shared.start.elapsed();
+    rig.shared.configure_held.send_replace(false);
+    asked.await.unwrap().unwrap();
+    let second = Call::Set(1, DDC.into(), Value::Ddc(0.3));
+    until_called(&rig.shared, "DDC write after the settle", &second).await;
+    assert!(
+        rig.shared.when(&second).unwrap() >= ended + SETTLE,
+        "DDC resumed at {:?} after a configuration that ended at {ended:?}",
+        rig.shared.when(&second)
+    );
+    assert!(!rig.shared.calls().contains(&Call::Kill(1)));
 }

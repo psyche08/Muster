@@ -2348,6 +2348,7 @@ name = "muster-desk"
 version = "0.1.0"
 dependencies = [
  "muster-core",
+ "muster-proto",
  "proptest",
 ]
 
@@ -2505,6 +2506,7 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-desk",
  "muster-linux-tpm",
  "muster-monitors",
  "muster-paths",
@@ -2669,6 +2671,7 @@ dependencies = [
  "muster-agent",
  "muster-browser",
  "muster-core",
+ "muster-desk",
  "muster-local",
  "muster-logs",
  "muster-monitors",

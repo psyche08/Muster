@@ -1,0 +1,465 @@
+//! The fake input adapter (ADR 0428): a [`Shim`] with no OS behind it, which
+//! the desk engine drives exactly as it will drive the macOS adapter (S9).
+//!
+//! It builds on every target. It records what the target engine posts, so
+//! tests can see a visitor's input arrive, and reports the displays it was
+//! given, which a test can change as a hotplug would. A *ready* adapter
+//! (tests only) lets the desk run; a *down* one answers
+//! `Status{UNAVAILABLE, [ADAPTER_DOWN]}` and every `Enter` is refused. No
+//! shipped build starts the desk service in this slice, and `desk.v1` is
+//! advertised only while a ready fake adapter runs.
+
+use std::sync::{Arc, Mutex};
+
+use muster_desk::doc::InventoryPanel;
+use muster_desk::event::{Button, Delta, LocalPoint};
+use muster_desk::geometry::Rect;
+use muster_desk::policy::{AdapterFailure, InputCapabilities, ReadinessState};
+use muster_desk::shim::{
+    Access, ConsoleSample, HeldState, InjectedState, InputPermissions, PermissionRequest, Posted,
+    RepairKind, ScrollPost, Shim, ShimDisplay, ShimResult, ShimStatusReport, TapLocation, TapMode,
+    TapOption,
+};
+use muster_desk::validate::ShimRecord;
+
+/// One display the fake adapter reports, in this Mac's local coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FakeDisplay {
+    pub uuid: String,
+    pub name: String,
+    pub bounds: Rect,
+    pub built_in: bool,
+}
+
+impl FakeDisplay {
+    pub fn new(uuid: &str, width: f64, height: f64) -> FakeDisplay {
+        FakeDisplay {
+            uuid: uuid.into(),
+            name: String::new(),
+            bounds: Rect::new(0.0, 0.0, width, height),
+            built_in: false,
+        }
+    }
+}
+
+/// What the target engine asked the adapter to post, in local coordinates.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Injected {
+    Motion {
+        x: f64,
+        y: f64,
+    },
+    Button {
+        number: u8,
+        down: bool,
+    },
+    Scroll {
+        x: f64,
+        y: f64,
+    },
+    Key {
+        vk: u16,
+        down: bool,
+    },
+    /// `release_all`: everything injected went up.
+    ReleaseAll,
+    /// A pointer-only visitor placed the cursor.
+    Warp {
+        x: f64,
+        y: f64,
+    },
+    RepairUp {
+        code: u16,
+    },
+    CapsLock(bool),
+}
+
+/// The fake adapter. Clones share the record of injections.
+pub struct FakeAdapter {
+    ready: bool,
+    displays: Vec<FakeDisplay>,
+    log: Arc<Mutex<Vec<Injected>>>,
+    keys: u128,
+    buttons: u32,
+    caps: bool,
+    mode: TapMode,
+    mode_generation: u64,
+}
+
+impl FakeAdapter {
+    /// A ready adapter, for tests: the desk runs and accepts visitors.
+    pub fn ready(displays: Vec<FakeDisplay>) -> FakeAdapter {
+        FakeAdapter::new(true, displays)
+    }
+
+    /// An adapter that is down: unavailable, every `Enter` refused.
+    pub fn down(displays: Vec<FakeDisplay>) -> FakeAdapter {
+        FakeAdapter::new(false, displays)
+    }
+
+    fn new(ready: bool, displays: Vec<FakeDisplay>) -> FakeAdapter {
+        FakeAdapter {
+            ready,
+            displays,
+            log: Arc::default(),
+            keys: 0,
+            buttons: 0,
+            caps: false,
+            mode: TapMode::Pass,
+            mode_generation: 0,
+        }
+    }
+
+    /// Whether this Mac may advertise `desk.v1`: only a ready fake adapter
+    /// under test does in this slice.
+    pub(crate) fn advertises(&self) -> bool {
+        self.ready
+    }
+
+    pub(crate) fn readiness(&self) -> ReadinessState {
+        if self.ready {
+            ReadinessState::Ready(InputCapabilities {
+                capture_keyboard: true,
+                capture_pointer: true,
+                suppress: true,
+                inject: true,
+                restart_required: false,
+            })
+        } else {
+            ReadinessState::Failed(AdapterFailure::Internal)
+        }
+    }
+
+    /// This Mac's own displays for its `Inventory`.
+    pub(crate) fn inventory_panels(&self) -> Vec<InventoryPanel> {
+        self.displays
+            .iter()
+            .map(|d| InventoryPanel {
+                uuid: d.uuid.clone(),
+                name: d.name.clone(),
+                local: d.bounds,
+                built_in: d.built_in,
+            })
+            .collect()
+    }
+
+    /// A display was plugged in or unplugged, or changed size.
+    pub(crate) fn set_displays(&mut self, displays: Vec<FakeDisplay>) {
+        self.displays = displays;
+    }
+
+    pub(crate) fn log(&self) -> Arc<Mutex<Vec<Injected>>> {
+        self.log.clone()
+    }
+
+    fn record(&self, injected: Injected) {
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(injected);
+    }
+}
+
+impl Shim for FakeAdapter {
+    fn set_mode(&mut self, mode: TapMode, generation: u64) -> ShimResult<()> {
+        if generation < self.mode_generation {
+            return Err(muster_desk::ShimError::Stale);
+        }
+        self.mode = mode;
+        self.mode_generation = generation;
+        Ok(())
+    }
+    fn ack_restore(&mut self, _: u64) -> ShimResult<()> {
+        Ok(())
+    }
+    fn tap_start(&mut self, _: TapLocation, _: TapOption, mask: u64) -> ShimResult<u64> {
+        Ok(mask)
+    }
+    fn tap_stop(&mut self) -> ShimResult<()> {
+        Ok(())
+    }
+    fn drain(&mut self, _: &mut [ShimRecord]) -> ShimResult<usize> {
+        Ok(0)
+    }
+    fn wait(&mut self, _: u32) -> ShimResult<bool> {
+        Ok(false)
+    }
+    fn heartbeat(&mut self) -> ShimResult<()> {
+        Ok(())
+    }
+    fn status(&mut self) -> ShimResult<ShimStatusReport> {
+        Ok(ShimStatusReport::default())
+    }
+    fn post_motion(
+        &mut self,
+        at: LocalPoint,
+        _: Delta,
+        _: Option<Button>,
+        _: u8,
+        _: u64,
+    ) -> ShimResult<Posted> {
+        self.record(Injected::Motion { x: at.x, y: at.y });
+        Ok(Posted::Done)
+    }
+    fn post_button(
+        &mut self,
+        button: Button,
+        down: bool,
+        _: LocalPoint,
+        _: u8,
+        _: u64,
+    ) -> ShimResult<Posted> {
+        let bit = 1u32.checked_shl(u32::from(button.number())).unwrap_or(0);
+        let held = self.buttons & bit != 0;
+        if !down && !held {
+            return Ok(Posted::Noop);
+        }
+        if down {
+            self.buttons |= bit;
+        } else {
+            self.buttons &= !bit;
+        }
+        self.record(Injected::Button {
+            number: button.number(),
+            down,
+        });
+        Ok(Posted::Done)
+    }
+    fn post_scroll(&mut self, at: LocalPoint, _: &ScrollPost, _: u64) -> ShimResult<Posted> {
+        self.record(Injected::Scroll { x: at.x, y: at.y });
+        Ok(Posted::Done)
+    }
+    fn post_key(&mut self, vk: u16, down: bool, _: bool, _: u64, _: u8) -> ShimResult<Posted> {
+        let bit = 1u128.checked_shl(u32::from(vk)).unwrap_or(0);
+        if !down && self.keys & bit == 0 {
+            return Ok(Posted::Noop);
+        }
+        if down {
+            self.keys |= bit;
+        } else {
+            self.keys &= !bit;
+        }
+        self.record(Injected::Key { vk, down });
+        Ok(Posted::Done)
+    }
+    fn release_all(&mut self, _: Option<LocalPoint>) -> ShimResult<u32> {
+        let released = self.keys.count_ones() + self.buttons.count_ones();
+        self.keys = 0;
+        self.buttons = 0;
+        self.record(Injected::ReleaseAll);
+        Ok(released)
+    }
+    fn set_inhibit(&mut self, _: bool) -> ShimResult<()> {
+        Ok(())
+    }
+    fn injected_state(&mut self) -> ShimResult<InjectedState> {
+        Ok(InjectedState {
+            keys: self.keys,
+            buttons: self.buttons,
+        })
+    }
+    fn post_repair_up(
+        &mut self,
+        _: RepairKind,
+        code: u16,
+        _: Option<LocalPoint>,
+        _: u64,
+    ) -> ShimResult<Posted> {
+        self.record(Injected::RepairUp { code });
+        Ok(Posted::Done)
+    }
+    fn warp(&mut self, at: LocalPoint, _: bool) -> ShimResult<()> {
+        self.record(Injected::Warp { x: at.x, y: at.y });
+        Ok(())
+    }
+    fn associate(&mut self, _: bool) -> ShimResult<()> {
+        Ok(())
+    }
+    fn cursor_hide(&mut self) -> ShimResult<()> {
+        Ok(())
+    }
+    fn cursor_show(&mut self) -> ShimResult<()> {
+        Ok(())
+    }
+    fn cursor_location(&mut self) -> ShimResult<LocalPoint> {
+        Ok(LocalPoint::default())
+    }
+    fn displays(&mut self) -> ShimResult<Vec<ShimDisplay>> {
+        Ok(self
+            .displays
+            .iter()
+            .enumerate()
+            .map(|(i, d)| ShimDisplay {
+                id: i as u32 + 1,
+                uuid: d.uuid.clone(),
+                is_main: i == 0,
+                is_builtin: d.built_in,
+                is_mirror_secondary: false,
+                bounds: d.bounds,
+            })
+            .collect())
+    }
+    fn console(&mut self) -> ShimResult<ConsoleSample> {
+        Ok(ConsoleSample::UNLOCKED)
+    }
+    fn secure_input(&mut self) -> ShimResult<bool> {
+        Ok(false)
+    }
+    fn caps_lock(&mut self) -> ShimResult<bool> {
+        Ok(self.caps)
+    }
+    fn set_caps_lock(&mut self, on: bool) -> ShimResult<()> {
+        self.caps = on;
+        self.record(Injected::CapsLock(on));
+        Ok(())
+    }
+    fn double_click_interval_ms(&mut self) -> ShimResult<u32> {
+        Ok(500)
+    }
+    fn keyboard_layout_class(&mut self, _: u8) -> ShimResult<u32> {
+        Ok(muster_desk::keymap::macos::LAYOUT_ANSI)
+    }
+    fn key_state(&mut self, vk: u16) -> ShimResult<HeldState> {
+        let bit = 1u128.checked_shl(u32::from(vk)).unwrap_or(0);
+        Ok(HeldState {
+            down: self.keys & bit != 0,
+            physically_down: false,
+        })
+    }
+    fn button_state(&mut self, button: Button) -> ShimResult<HeldState> {
+        let bit = 1u32.checked_shl(u32::from(button.number())).unwrap_or(0);
+        Ok(HeldState {
+            down: self.buttons & bit != 0,
+            physically_down: false,
+        })
+    }
+    fn idle_seconds(&mut self) -> ShimResult<f64> {
+        Ok(0.0)
+    }
+    fn permissions(&mut self) -> ShimResult<InputPermissions> {
+        let access = if self.ready {
+            Access::Granted
+        } else {
+            Access::Denied
+        };
+        Ok(InputPermissions {
+            accessibility: access,
+            input_monitoring: access,
+            listen_event: access,
+            post_event: access,
+            hid_post: access,
+        })
+    }
+    fn request(&mut self, _: PermissionRequest) -> ShimResult<InputPermissions> {
+        self.permissions()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use muster_core::DeviceId;
+    use muster_desk::admission::{
+        Answer, Availability, Conditions, Enter, Facts, Granted, Path, Reason, Seat,
+    };
+    use muster_desk::doc::Stamp;
+    use muster_desk::event::{DeskPoint, Epoch};
+    use muster_desk::geometry::{Panel, Topology};
+
+    use super::*;
+
+    const MAC_A: DeviceId = DeviceId([1; 32]);
+    const MAC_B: DeviceId = DeviceId([2; 32]);
+
+    fn conditions(adapter: &FakeAdapter) -> Conditions {
+        Conditions {
+            adapter: adapter.readiness(),
+            enabled: true,
+            run_active: true,
+            ..Conditions::default()
+        }
+    }
+
+    /// Outside tests the fake adapter is down: this Mac is unavailable for
+    /// the adapter alone, and an `Enter` that passes every earlier check is
+    /// refused with `ADAPTER_DOWN`.
+    #[test]
+    fn down_adapter_is_unavailable_and_refuses_every_enter() {
+        let display = FakeDisplay::new("A-display", 1000.0, 700.0);
+        let down = FakeAdapter::down(vec![display.clone()]);
+        assert!(!down.advertises());
+        let unavailable = conditions(&down);
+        assert_eq!(unavailable.reasons(), vec![Reason::AdapterDown]);
+        assert_eq!(unavailable.availability(), Availability::Unavailable);
+
+        let topology = Topology::new(vec![Panel {
+            id: Panel::id_for(&MAC_A, &display.uuid),
+            device: MAC_A,
+            name: String::new(),
+            local: display.bounds,
+            frame: display.bounds,
+        }]);
+        let mut seat = Seat::new(MAC_A);
+        let facts = Facts {
+            peer: MAC_B,
+            link: 7,
+            link_current: true,
+            candidate: true,
+            entry: true,
+            path: Path::Direct,
+            allow_relay: false,
+            run_epoch: Epoch([0; 16]),
+            layout: Stamp::ZERO,
+            topology: &topology,
+            granted: Granted {
+                input: true,
+                pointer_placement: false,
+            },
+            conditions: &unavailable,
+            local: None,
+            now_ns: 1,
+        };
+        let enter = Enter {
+            request: 1,
+            epoch: Epoch([0; 16]),
+            layout: Stamp::ZERO,
+            at: DeskPoint { x: 10.0, y: 10.0 },
+            pointer_only: false,
+        };
+        let refused = seat.enter(&facts, &enter).answer;
+        assert!(matches!(
+            refused,
+            Answer::Refuse {
+                reason: Reason::AdapterDown,
+                ..
+            }
+        ));
+        // The same Enter is admitted once the adapter is ready.
+        let ready = conditions(&FakeAdapter::ready(vec![display]));
+        let admitted = seat
+            .enter(
+                &Facts {
+                    conditions: &ready,
+                    ..facts
+                },
+                &enter,
+            )
+            .answer;
+        assert!(matches!(admitted, Answer::Admit { .. }));
+    }
+
+    #[test]
+    fn records_injections_and_releases_what_it_holds() {
+        let mut adapter = FakeAdapter::ready(vec![]);
+        let log = adapter.log();
+        let at = LocalPoint { x: 3.0, y: 4.0 };
+        adapter.post_key(0, true, false, 0, 0).unwrap();
+        assert_eq!(adapter.post_key(1, false, false, 0, 0), Ok(Posted::Noop));
+        assert!(adapter.key_state(0).unwrap().down);
+        assert_eq!(adapter.release_all(Some(at)), Ok(1));
+        assert!(!adapter.key_state(0).unwrap().down);
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![Injected::Key { vk: 0, down: true }, Injected::ReleaseAll]
+        );
+    }
+}

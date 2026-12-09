@@ -2,14 +2,22 @@
 //! grants (ADR 0426). Each Mac decides who may come in, one Mac at a time;
 //! no roster scope grants a desk right, and the grants never replicate.
 //!
-//! The desk service that uses them arrives later. This module holds what
-//! authorization needs about this Mac ([`target`]) and the local owner's
-//! `DeskRequest` operations.
+//! This module holds what authorization needs about this Mac ([`target`]),
+//! the local owner's `DeskRequest` operations, and the `desk.v1` service
+//! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
+//! desk, [`policy`] the gate and the admission facts, [`diagnostics`] the
+//! per-link measurements. In this slice the service runs only with the
+//! [`fake`] adapter, under tests.
 
+pub(crate) mod diagnostics;
+pub(crate) mod engine;
+pub(crate) mod fake;
+pub(crate) mod policy;
+pub(crate) mod service;
 pub(crate) mod store;
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, TargetState};
@@ -32,6 +40,14 @@ pub(crate) struct Desk {
     /// Held across a whole desk write: the policy entry and the kv records
     /// that go with it.
     edits: Mutex<()>,
+    /// The run register's `active` as the desk engine holds it; false while
+    /// no desk service runs.
+    run_active: AtomicBool,
+    /// The running `desk.v1` service, if any.
+    service: Mutex<Option<Arc<service::DeskService>>>,
+    /// Held while a service starts or stops, so a new engine never runs
+    /// beside the one it replaces.
+    lifecycle: tokio::sync::Mutex<()>,
 }
 
 /// One desk write in progress. The kv writers in [`store`] take it, so
@@ -55,12 +71,68 @@ impl Desk {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// This Mac's run register. It arrives with the desk service; until
-    /// then this Mac never takes part, so keyboard, pointer placement and
-    /// clipboard are refused.
+    /// This Mac's run register. While no desk service runs this Mac never
+    /// takes part, so keyboard, pointer placement and clipboard are refused.
     fn run_active(&self) -> bool {
-        false
+        self.run_active.load(Ordering::Acquire)
     }
+
+    pub(crate) fn set_run_active(&self, active: bool) {
+        self.run_active.store(active, Ordering::Release);
+    }
+
+    pub(crate) fn service(&self) -> Option<Arc<service::DeskService>> {
+        self.service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn replace_service(
+        &self,
+        next: Option<Arc<service::DeskService>>,
+    ) -> Option<Arc<service::DeskService>> {
+        std::mem::replace(
+            &mut *self.service.lock().unwrap_or_else(PoisonError::into_inner),
+            next,
+        )
+    }
+
+    /// Whether `DeviceInfo.services` lists `desk.v1`: only while the service
+    /// runs with an adapter that can take visitors. No shipped build starts
+    /// it in this slice.
+    pub(crate) fn advertises(&self) -> bool {
+        self.service().is_some_and(|s| s.advertises())
+    }
+}
+
+/// Starts the `desk.v1` service with `adapter`, replacing a running one.
+/// The running one stops first: its engine's last writes (the document,
+/// the inventories, the run register's flag) land before the new engine
+/// reads the store, and never after it starts.
+pub(crate) async fn start_service(
+    daemon: &Arc<Daemon>,
+    adapter: fake::FakeAdapter,
+) -> service::DeskHandle {
+    let _lifecycle = daemon.desk.lifecycle.lock().await;
+    if let Some(previous) = daemon.desk.replace_service(None) {
+        previous.stop();
+        previous.stopped().await;
+    }
+    let service = service::DeskService::start(daemon, adapter);
+    daemon.desk.replace_service(Some(service.clone()));
+    service::DeskHandle::new(service)
+}
+
+/// Stops the `desk.v1` service; its links close and this Mac stops
+/// advertising it.
+pub(crate) async fn stop_service(daemon: &Daemon) {
+    let _lifecycle = daemon.desk.lifecycle.lock().await;
+    if let Some(service) = daemon.desk.replace_service(None) {
+        service.stop();
+        service.stopped().await;
+    }
+    daemon.desk.set_run_active(false);
 }
 
 /// Whether the privacy cover, Locked Use or the blackout is up. Any of them
@@ -119,6 +191,8 @@ pub(crate) fn view(desk: &DeskPolicy) -> v1::DeskPolicy {
     }
 }
 
+/// The status from the policy and the kv records alone: what holds whether
+/// or not the desk service runs ([`full_status`] adds the engine's half).
 pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
     let kv = DeskStore::new(daemon.store());
     let mut invites: Vec<_> = kv.invites(now_ms())?.into_iter().collect();
@@ -138,7 +212,31 @@ pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
             .into_iter()
             .map(|(peer, slot)| (peer.to_hex(), slot))
             .collect(),
+        ..v1::DeskStatus::default()
     })
+}
+
+/// `DeskStatus` with the running engine's mode, reasons, peers and
+/// document, and its diagnostics when asked (one-shot answers only). With
+/// no desk service the mode is `OFF`.
+pub(crate) async fn full_status(
+    daemon: &Daemon,
+    diagnostics: bool,
+) -> Result<v1::DeskStatus, Error> {
+    let mut status = status(daemon)?;
+    if let Some(service) = daemon.desk.service() {
+        let engine = service
+            .ask(|reply| service::Command::Status { diagnostics, reply })
+            .await;
+        if let Some(engine) = engine {
+            status.mode = engine.mode as i32;
+            status.reasons = engine.reasons;
+            status.peers = engine.peers;
+            status.doc = engine.doc;
+            status.diagnostics = engine.diagnostics;
+        }
+    }
+    Ok(status)
 }
 
 /// Streams the status on every change until the caller cancels.
@@ -146,7 +244,7 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
     let mut changes = daemon.subscribe_changes();
     let mut last = None;
     loop {
-        let status = status(daemon)?;
+        let status = full_status(daemon, false).await?;
         // An invite expiring changes the status without any write.
         let expiry = status
             .invites
@@ -171,6 +269,93 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
     Ok(())
 }
 
+/// One of the local owner's requests other than `Watch`: the writes go
+/// through [`apply`]; Take Back, Resume, Apply and the diagnostics reset are
+/// the running engine's. An `AddMember` also sends the Mac an `Invite`
+/// (§6.5). A `false` release, resume or reset asks nothing.
+pub(crate) async fn request(daemon: &Daemon, op: Op) -> Result<(), Error> {
+    match op {
+        Op::Release(false) | Op::Resume(false) | Op::ResetDiagnostics(false) => {}
+        Op::Release(true) => {
+            running(daemon)?
+                .ask(service::Command::Release)
+                .await
+                .ok_or_else(stopped)?;
+        }
+        Op::Resume(true) => {
+            running(daemon)?
+                .ask(service::Command::Resume)
+                .await
+                .ok_or_else(stopped)??;
+        }
+        Op::ResetDiagnostics(true) => {
+            running(daemon)?
+                .ask(service::Command::ResetDiagnostics)
+                .await
+                .ok_or_else(stopped)?;
+        }
+        Op::ApplyLayout(layout) => {
+            let tiles = layout
+                .tiles
+                .iter()
+                .map(tile)
+                .collect::<Result<Vec<_>, Error>>()?;
+            let base = layout
+                .base
+                .as_ref()
+                .map(|base| {
+                    Ok::<_, Error>(muster_desk::Stamp {
+                        lamport: base.lamport,
+                        author: device(&base.author)?,
+                    })
+                })
+                .transpose()?;
+            let force = layout.force;
+            running(daemon)?
+                .ask(|reply| service::Command::ApplyLayout {
+                    tiles,
+                    base,
+                    force,
+                    reply,
+                })
+                .await
+                .ok_or_else(stopped)??;
+        }
+        Op::AddMember(grant) => {
+            let peer = device(&grant.device_id)?;
+            apply(daemon, Op::AddMember(grant))?;
+            if let Some(service) = daemon.desk.service() {
+                service
+                    .ask(|reply| service::Command::Invite { peer, reply })
+                    .await;
+            }
+        }
+        op => apply(daemon, op)?,
+    }
+    Ok(())
+}
+
+fn running(daemon: &Daemon) -> Result<Arc<service::DeskService>, Error> {
+    daemon.desk.service().ok_or_else(stopped)
+}
+
+fn stopped() -> Error {
+    Error::Unavailable("the desk service is not running on this Mac".into())
+}
+
+/// A tile of an Apply, in desk coordinates.
+fn tile(tile: &v1::DeskTile) -> Result<muster_desk::Tile, Error> {
+    let frame = tile
+        .frame
+        .as_ref()
+        .ok_or_else(|| Error::Invalid("a tile has no frame".into()))?;
+    Ok(muster_desk::Tile {
+        device: device(&tile.device_id)?,
+        uuid: tile.uuid.clone(),
+        frame: muster_desk::Rect::new(frame.x, frame.y, frame.width, frame.height),
+    })
+}
+
 /// One of the local owner's writes. `Watch` is the caller's. The whole
 /// operation holds the desk's write lock, so the checks it makes still hold
 /// when it writes.
@@ -179,6 +364,32 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
     let kv = DeskStore::new(daemon.store());
     let edited = match op {
         Op::Watch(_) => return Err(Error::Invalid("watch is not a write".into())),
+        Op::Release(_) | Op::Resume(_) | Op::ApplyLayout(_) | Op::ResetDiagnostics(_) => {
+            return Err(Error::Invalid(
+                "the desk engine answers this request".into(),
+            ));
+        }
+        Op::SetEnabled(on) => write(daemon, |desk| {
+            // Turning sharing on clears a stop that came by itself (§5.9).
+            let edited = desk.enabled != on || (on && desk.stopped_reason.is_some());
+            desk.enabled = on;
+            if on {
+                desk.stopped_reason = None;
+            }
+            Ok(edited)
+        })?,
+        Op::SetOptions(options) => write(daemon, |desk| {
+            let mut edited = false;
+            if let Some(on) = options.follow_desk_locks {
+                edited |= desk.follow_desk_locks != on;
+                desk.follow_desk_locks = on;
+            }
+            if let Some(on) = options.allow_relay {
+                edited |= desk.allow_relay != on;
+                desk.allow_relay = on;
+            }
+            Ok(edited)
+        })?,
         Op::AddMember(grant) => {
             let peer = device(&grant.device_id)?;
             let pairing = candidate(daemon, peer)?;

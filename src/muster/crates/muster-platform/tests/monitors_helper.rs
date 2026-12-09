@@ -1,12 +1,17 @@
 // Portions of this file are ported from Flowbar's
 // Tests/FlowbarTests/DisplayControllerTests.swift (enumeratesTheLiveDisplays,
-// describesBuiltInAndExternalDisplaysAlike) under the MIT License; the
-// copyright notice and license text are in docs/third-party/flowbar-MIT.txt.
+// describesBuiltInAndExternalDisplaysAlike) and
+// Tests/FlowbarTests/DisplayDisconnectTests.swift (theSymbolIsThere) under
+// the MIT License; the copyright notice and license text are in
+// docs/third-party/flowbar-MIT.txt.
 
-//! The monitors helper against this Mac's real displays (ADR 0432): the
-//! built `muster-panel --monitors`, driven through musterd's client. No test
-//! sends a DDC request: listing finds DDC channels in the I/O Registry only.
-//! Each test skips when no display is online (a headless host).
+//! The monitors helper against this Mac's real displays (ADR 0432, ADR
+//! 0434): the built `muster-panel --monitors`, driven through musterd's
+//! client. No test sends a DDC request: listing finds DDC channels in the
+//! I/O Registry only. No test disconnects or reconnects a display: the only
+//! configuration requests sent name a display no Mac has, and are refused
+//! before any display call. Each test skips when no display is online (a
+//! headless host).
 
 #![cfg(target_os = "macos")]
 
@@ -16,8 +21,10 @@ mod monitors_helper {
     use std::time::Duration;
 
     use muster_monitors::inventory::{DetailPart, Words, detail_line, display_name};
-    use muster_platform::macos::monitors_client::{Display, MonitorsClient, Notice};
-    use muster_platform::monitors_wire::PING_DEADLINE;
+    use muster_platform::macos::monitors_client::{
+        Configuration, Display, MonitorsClient, Notice, Refusal,
+    };
+    use muster_platform::monitors_wire::{Body, PING_DEADLINE};
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -140,6 +147,47 @@ mod monitors_helper {
             }
         }
         assert_eq!(stopped, Some(false), "the callback was removed at shutdown");
+    }
+
+    /// DD1 (Flowbar's `theSymbolIsThere`): the helper finds the display
+    /// configuration call on this macOS, and a configuration request reaches
+    /// its main thread and is answered. The requests name a UUID no display
+    /// has, with no last ID, so each is refused before any display call. As
+    /// a second guard, every display listed is named gone, so even a
+    /// disconnect that resolved to a real display would be refused as the
+    /// last one.
+    #[tokio::test]
+    async fn configuration_symbol_resolves() {
+        if online_displays().is_empty() {
+            eprintln!("skipped: no online display");
+            return;
+        }
+        let (client, _notices) = start().await;
+        assert!(
+            client.ready().configuration,
+            "the display configuration call is gone from this macOS"
+        );
+        const NOWHERE: &str = "7FFF0001-0000-4000-8000-7FFF00000001";
+        let gone: Vec<String> = listed(&client)
+            .await
+            .into_iter()
+            .map(|display| display.uuid)
+            .collect();
+        assert!(!gone.iter().any(|uuid| uuid == NOWHERE));
+        for enabled in [false, true] {
+            let request = Configuration {
+                uuid: NOWHERE.into(),
+                enabled,
+                last_id: 0,
+                gone: gone.clone(),
+            };
+            assert_eq!(
+                client.configure(&request).await,
+                Ok(Body::Refused(Refusal::UnknownDisplay)),
+                "enabled: {enabled}"
+            );
+        }
+        client.stop().await;
     }
 
     /// DC7, live half (Flowbar's `describesBuiltInAndExternalDisplaysAlike`):

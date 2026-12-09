@@ -1419,8 +1419,10 @@ Every step runs on the installed, signed build with `musterd` from the system La
 - **M5.** Run `kill -9` on `muster-panel --monitors` while a DDC display is dimmed. On the helper's restart the record restores the level.
 - **M6.** Disconnect and reconnect an external display.
   - The last active display is refused.
-  - The list survives a musterd restart and a logout.
+  - The list survives a musterd restart.
+  - A logout brings the display back (`.forSession` scope); its entry is gone after the first list (ADR 0434).
   - A reboot brings the display back.
+  - With the built-in display disconnected, unplug the external one and record whether the built-in display comes back by itself (ADR 0434's open item).
 - **M7.** Chord after a desk-wide dim restores only A's own dim. A dim requested by B stays.
 
 **UI**

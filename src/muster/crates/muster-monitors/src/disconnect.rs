@@ -11,9 +11,13 @@
 //! keyed by UUID and persisted in kv `monitors.disconnected`; the last
 //! `CGDirectDisplayID` is kept only as the handle to try first.
 //!
-//! Disconnecting is local only, and never leaves the Mac without an active
-//! display: musterd re-reads the active list in the helper immediately
-//! before the call and passes it to [`check`].
+//! Disconnecting is local only, and never removes the last active display:
+//! musterd checks its own list with [`check`] first, and the helper re-reads
+//! the active display IDs immediately before the call, in the same
+//! main-thread turn, and passes them to [`guard`]. The guard holds at the
+//! moment of the call only. If the displays that stayed go away later
+//! (unplugged, or a lid closed), nothing here brings the disconnected one
+//! back; the configuration lasts for the login session, so a logout does.
 
 use std::collections::BTreeSet;
 
@@ -62,7 +66,9 @@ pub fn leaves_a_display(removing: &str, active: &BTreeSet<String>) -> bool {
     active.iter().any(|uuid| uuid != removing)
 }
 
-/// The guard before a disconnect, against the active list re-read just now.
+/// The check before a disconnect against a list of active UUIDs, all spelled
+/// as the same display list gives them: musterd's own list, and what a panel
+/// offers. The helper's last word is [`guard`], by display ID.
 pub fn check(
     removing: &str,
     active: &BTreeSet<String>,
@@ -74,6 +80,54 @@ pub fn check(
         Err(Refused::LastDisplay)
     } else {
         Ok(())
+    }
+}
+
+/// The guard the helper runs immediately before the call, against the
+/// active display IDs it has just read. It compares IDs, the handle the call
+/// takes, so neither a UUID spelled in another case nor a display whose
+/// UUID cannot be read can pass for a display that stays. `gone` are the
+/// IDs of displays this Mac disconnected and still counts as away: they
+/// count as gone even while the system still lists them active, so two
+/// disconnects in a row cannot both pass before the first has landed.
+pub fn guard(
+    removing: u32,
+    active: &[u32],
+    gone: &BTreeSet<u32>,
+    configurator_available: bool,
+) -> Result<(), Refused> {
+    if !configurator_available {
+        Err(Refused::Unavailable)
+    } else if active
+        .iter()
+        .any(|id| *id != removing && !gone.contains(id))
+    {
+        Ok(())
+    } else {
+        Err(Refused::LastDisplay)
+    }
+}
+
+/// The `CGDirectDisplayID` a reconnect configures.
+///
+/// A disconnected display may no longer resolve from its UUID (device step
+/// M6), so the last ID it had is tried next, unless that ID now names
+/// another display. `by_uuid` is what the UUID resolves to, if anything;
+/// `uuid_of_last` is the UUID the system gives the last ID, if any. 0 is
+/// never a display.
+pub fn reconnect_id(
+    uuid: &str,
+    by_uuid: Option<u32>,
+    last_id: u32,
+    uuid_of_last: Option<&str>,
+) -> Option<u32> {
+    if let Some(id) = by_uuid.filter(|id| *id != 0) {
+        return Some(id);
+    }
+    match uuid_of_last {
+        _ if last_id == 0 => None,
+        Some(other) if other != uuid => None,
+        _ => Some(last_id),
     }
 }
 
@@ -206,6 +260,42 @@ mod tests {
             &active(&[D1, D3]),
         );
         assert_eq!(kept, [remembered(D4, true)]);
+    }
+
+    /// The helper's guard, by display ID: a display this Mac already
+    /// disconnected counts as gone even while the system still lists it
+    /// active, and the display being removed never stays.
+    #[test]
+    fn guard_counts_displays_disconnected_here_as_gone() {
+        let gone = BTreeSet::from([4]);
+        assert_eq!(guard(3, &[3, 4], &gone, true), Err(Refused::LastDisplay));
+        assert_eq!(guard(3, &[3, 4, 5], &gone, true), Ok(()));
+        assert_eq!(guard(3, &[3, 4], &BTreeSet::new(), true), Ok(()));
+        assert_eq!(
+            guard(3, &[3], &BTreeSet::new(), true),
+            Err(Refused::LastDisplay)
+        );
+        assert_eq!(
+            guard(3, &[], &BTreeSet::new(), true),
+            Err(Refused::LastDisplay)
+        );
+        // Not active itself: removing it leaves whatever is.
+        assert_eq!(guard(5, &[3], &BTreeSet::new(), true), Ok(()));
+        assert_eq!(
+            guard(3, &[3, 4], &BTreeSet::new(), false),
+            Err(Refused::Unavailable)
+        );
+    }
+
+    #[test]
+    fn reconnect_tries_the_uuid_then_the_last_id() {
+        assert_eq!(reconnect_id(D3, Some(7), 3, None), Some(7));
+        // The UUID no longer resolves: the last ID, if it names no other
+        // display.
+        assert_eq!(reconnect_id(D3, None, 3, None), Some(3));
+        assert_eq!(reconnect_id(D3, Some(0), 3, Some(D3)), Some(3));
+        assert_eq!(reconnect_id(D3, None, 3, Some(D4)), None);
+        assert_eq!(reconnect_id(D3, None, 0, None), None);
     }
 
     #[test]
