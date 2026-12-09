@@ -15,6 +15,7 @@ import { ErrorLine, bytesText, capitalized } from './Workspace';
 import { TerminalView } from './TerminalViews';
 import { ChatMarkdown } from './Markdown';
 import { VoiceSetupSheet } from './VoiceSettings';
+import { BlockPresentation, blockPresentation, workingChildPresentation } from './BlockPresentation';
 
 /** Voice settings before the core has read them. */
 const NO_VOICE_STATUS: pb.v1.IVoiceInputStatus = pb.v1.VoiceInputStatus.create();
@@ -281,13 +282,40 @@ export struct ChatView {
 
   @Builder
   blockView(block: pb.app.IChatBlock) {
-    if (block.kind === 'working') {
+    if (blockPresentation(block.kind ?? '') === BlockPresentation.Working) {
       WorkingGroup({ block: block, core: this.core })
-    } else if (block.kind === 'activity') {
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.Activity) {
       ActivityGroup({ block: block })
-    } else if (block.kind === 'compact_context') {
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.Reasoning) {
+      ReasoningRow({ block: block, core: this.core })
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.Diff && (block.diffs ?? []).length > 0) {
+      Column({ space: 8 }) {
+        ForEach(block.diffs ?? [], (file: pb.app.IChatDiffFile): void => {
+          DiffFileCard({ file: file })
+        }, (file: pb.app.IChatDiffFile): string => file.id ?? '')
+      }
+      .width('100%')
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.Notice) {
+      Text(block.title ?? '').fontSize(12).opacity(0.6).width('100%').padding({ top: 4, bottom: 4 })
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.CompactContext) {
       CompactContext({ message: block.message ?? pb.v1.AgentMessage.create(), core: this.core })
-    } else if (block.kind === 'summary') {
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.ProviderCard) {
+      Column({ space: 8 }) {
+        Text(block.title ?? '').fontSize(12).opacity(0.6)
+        MessageBubble({ message: block.message ?? pb.v1.AgentMessage.create(), parts: block.parts ?? [], core: this.core })
+      }
+      .alignItems(HorizontalAlign.Start).width('100%').padding(12).borderRadius(12).backgroundColor('#0F808080')
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.AdmittedSend) {
+      // Rust words where the send stands; the row only shows it.
+      Column({ space: 4 }) {
+        Column() {
+          MessageBubble({ message: block.message ?? pb.v1.AgentMessage.create(), core: this.core })
+        }
+        .width('100%').opacity(0.85)
+        Text(block.title ?? '').fontSize(12).opacity(0.6).padding({ right: 4 })
+      }
+      .alignItems(HorizontalAlign.End).width('100%')
+    } else if (blockPresentation(block.kind ?? '') === BlockPresentation.Summary) {
       Column() {
         TurnChanges({ message: block.message ?? pb.v1.AgentMessage.create(),
           open: (path: string): void => { this.core.openChange(block.message?.id ?? '', path); } })
@@ -837,9 +865,11 @@ export struct WorkingGroup {
       })
       if (this.expanded()) {
         ForEach(this.block.children ?? [], (child: pb.app.IChatBlock): void => {
-          if (child.kind === 'activity') {
+          if (workingChildPresentation(child.kind ?? '') === BlockPresentation.Activity) {
             ActivityGroup({ block: child })
-          } else if (child.kind === 'notice') {
+          } else if (workingChildPresentation(child.kind ?? '') === BlockPresentation.Reasoning) {
+            ReasoningRow({ block: child, core: this.core })
+          } else if (workingChildPresentation(child.kind ?? '') === BlockPresentation.Notice) {
             Text(child.title ?? '').fontSize(12).opacity(0.6)
           } else {
             MessageBubble({ message: child.message ?? pb.v1.AgentMessage.create(), parts: child.parts ?? [], core: this.core })
@@ -1098,6 +1128,95 @@ export struct CompactContext {
       if (this.expanded) { ChatMarkdown({ text: this.message.text ?? '', core: this.core }) }
     }
     .alignItems(HorizontalAlign.Start).width('100%').padding({ top: 6, bottom: 6 })
+  }
+}
+
+/** Recorded reasoning: one quiet row, folded until the reader opens it (ADR 0416). */
+@ComponentV2
+export struct ReasoningRow {
+  @Param @Require block: pb.app.IChatBlock;
+  @Param core: MusterCore | null = null;
+  /** The reader's choice; until then the core's default_expanded applies. */
+  @Local toggled: boolean | undefined = undefined;
+  private expanded(): boolean { return this.toggled ?? (this.block.defaultExpanded === true); }
+
+  build() {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(this.block.title ?? '').fontSize(14).opacity(0.7).maxLines(1).layoutWeight(1)
+        SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded() ? -90 : 180 })
+          .fontColor([$r('sys.color.font_secondary')])
+      }
+      .width('100%').padding({ top: 4, bottom: 4 })
+      .accessibilityText(`${this.block.title ?? ''}, ${this.expanded() ? 'expanded' : 'collapsed'}`)
+      .onClick((): void => { this.toggled = !this.expanded(); })
+      if (this.expanded()) {
+        Column() { ChatMarkdown({ text: this.block.message?.text ?? '', core: this.core }) }
+          .alignItems(HorizontalAlign.Start).width('100%').padding({ left: 12 })
+      }
+    }
+    .alignItems(HorizontalAlign.Start).width('100%')
+  }
+}
+
+/** One file of a recorded change: its counts, and on demand its lines as Rust bounded them (ADR 0416). */
+@ComponentV2
+export struct DiffFileCard {
+  @Param @Require file: pb.app.IChatDiffFile;
+  @Local expanded: boolean = false;
+
+  private lineNumber(n: number | null | undefined): string { return (n ?? 0) === 0 ? '' : `${n}`; }
+  private sign(line: pb.app.IChatDiffLine): string {
+    if (line.kind === 'add') return '+';
+    if (line.kind === 'delete') return '−';
+    return ' ';
+  }
+  private tint(line: pb.app.IChatDiffLine): string {
+    if (line.kind === 'add') return '#1F43A047';
+    if (line.kind === 'delete') return '#1FC62828';
+    return '#00000000';
+  }
+
+  build() {
+    Column() {
+      Row({ space: 8 }) {
+        Text(this.file.path ?? '').fontSize(12).fontFamily('monospace').maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Text(`+${this.file.added ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#43A047')
+        Text(`−${this.file.removed ?? 0}`).fontSize(12).fontFamily('monospace').fontColor('#C62828')
+        SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(12).rotate({ angle: this.expanded ? -90 : 180 })
+          .fontColor([$r('sys.color.font_secondary')])
+      }
+      .width('100%').padding(10)
+      .accessibilityText(`${this.file.path ?? ''}, ${this.expanded ? 'expanded' : 'collapsed'}`)
+      .onClick((): void => { this.expanded = !this.expanded; })
+      if (this.expanded) {
+        Scroll() {
+          Column() {
+            ForEach(this.file.lines ?? [], (line: pb.app.IChatDiffLine): void => {
+              Row({ space: 6 }) {
+                Text(this.lineNumber(line.oldLine)).fontSize(11).fontFamily('monospace').opacity(0.6).width(36)
+                  .textAlign(TextAlign.End)
+                Text(this.lineNumber(line.newLine)).fontSize(11).fontFamily('monospace').opacity(0.6).width(36)
+                  .textAlign(TextAlign.End)
+                Text(this.sign(line)).fontSize(11).fontFamily('monospace').width(10)
+                Text(line.text ?? '').fontSize(11).fontFamily('monospace').layoutWeight(1)
+                  .opacity(line.kind === 'meta' ? 0.6 : 1)
+              }
+              .width('100%').alignItems(VerticalAlign.Top).padding({ left: 10, right: 10, top: 1, bottom: 1 })
+              .backgroundColor(this.tint(line))
+            }, (line: pb.app.IChatDiffLine, index: number): string => `${index}`)
+          }
+          .width('100%')
+        }
+        .constraintSize({ maxHeight: 320 }).align(Alignment.TopStart).width('100%')
+        if (this.file.truncated) {
+          Text('Preview shortened').fontSize(12).opacity(0.6).padding(10)
+        }
+      }
+    }
+    .alignItems(HorizontalAlign.Start).width('100%').borderRadius(10)
+    .backgroundColor('#0F808080').border({ width: 1, color: '#26808080' })
   }
 }
 
