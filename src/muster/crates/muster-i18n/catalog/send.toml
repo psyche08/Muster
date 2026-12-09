@@ -1,0 +1,70 @@
+# Recovering a send whose result is unconfirmed (update/send_recovery.rs,
+# ADR 0412). None of these resend anything.
+
+[no_conversation]
+en = "No conversation"
+zh-Hans = "没有对话"
+
+[notice_changed]
+en = "The send notice changed; use the current one"
+zh-Hans = "发送提示已更新，请使用当前提示"
+
+[dismiss_failed]
+en = "Could not dismiss the send notice: {error}"
+zh-Hans = "无法关闭发送提示：{error}"
+
+[sending]
+en = "The message is being sent"
+zh-Hans = "消息正在发送"
+
+[previous_unconfirmed]
+en = "The previous message is still being confirmed; check its result first. It is not resent automatically"
+zh-Hans = "上一条消息仍在确认中，请先检查结果；不会自动重发"
+
+[save_failed]
+en = "Could not save the pending message, so it was not sent: {error}"
+zh-Hans = "无法保存待确认消息，尚未发送：{error}"
+
+[authorization_ended]
+en = "Authorization ended before dispatch"
+zh-Hans = "授权在发出前已结束"
+
+[record_cleanup_failed]
+en = "The send result arrived, but the local recovery record could not be cleared: {error}"
+zh-Hans = "发送结果已收到，本地恢复记录清理失败：{error}"
+
+[checking_check_desktop]
+en = "The message result is unconfirmed; checking read-only. It is not resent automatically. If it stays unconfirmed, check the desktop session first."
+zh-Hans = "消息结果待确认，正在只读查询；不会自动重发。若长期未确认，请先检查桌面会话。"
+
+[update_for_status]
+en = "Update Muster on the target Mac to check send results"
+zh-Hans = "目标 Mac 需更新后才能查询发送结果"
+
+[status_timed_out]
+en = "Checking the send result timed out"
+zh-Hans = "发送结果查询超时"
+
+[no_original_record]
+en = "This client has no record of the original send, so it cannot confirm safely; use the device that sent the message"
+zh-Hans = "本客户端没有原始发送记录，无法安全确认；请使用发送消息的设备"
+
+[update_for_confirm]
+en = "Update Muster on the target Mac to confirm manually; the message was not resent"
+zh-Hans = "目标 Mac 需更新后才能手动确认；消息未重发"
+
+[confirm_unknown]
+en = "The confirmation result is unknown; check again. Nothing is resent"
+zh-Hans = "确认结果未知，请重新核对；不会重发"
+
+[delivery_recorded]
+en = "Your delivery confirmation was recorded; the message was not resent"
+zh-Hans = "已记录你的送达确认，没有重发消息"
+
+[unconfirmed_with]
+en = "The message result is unconfirmed: {error}. It is not resent automatically."
+zh-Hans = "消息结果待确认：{error}。不会自动重发。"
+
+[checking]
+en = "The message result is unconfirmed; checking read-only. It is not resent automatically."
+zh-Hans = "消息结果待确认，正在只读查询；不会自动重发。"

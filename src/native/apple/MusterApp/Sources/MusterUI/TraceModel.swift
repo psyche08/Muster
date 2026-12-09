@@ -16,7 +16,7 @@ enum TraceKind: String, Equatable, CaseIterable {
     case status
 
     /// The title Rust gives the `turn` span it emits for the user's message.
-    static let userMessageTitle = "User message"
+    static let userMessageTitle = "User message" // i18n: protocol (the title Rust gives the span)
 
     /// Classify a Rust-projected span. `turn` spans split into the user
     /// message that opens a turn and the turn's completion record.
@@ -33,11 +33,11 @@ enum TraceKind: String, Equatable, CaseIterable {
     /// The word in the row's kind tag pill.
     var tagLabel: String {
         switch self {
-        case .user: return "User"
-        case .turn: return "Turn"
-        case .tool: return "Tool"
-        case .reasoning: return "Think"
-        case .status: return "Status"
+        case .user: return String(localized: "User")
+        case .turn: return String(localized: "Turn")
+        case .tool: return String(localized: "Tool")
+        case .reasoning: return String(localized: "Think")
+        case .status: return String(localized: "Status")
         }
     }
 
@@ -256,8 +256,8 @@ struct TraceTurn: Identifiable, Equatable {
 
     /// The tiny chip shown on the turn's first row.
     var shortLabel: String {
-        guard let number else { return "Before" }
-        return "Turn \(number)"
+        guard let number else { return String(localized: "Before") }
+        return String(localized: "Turn \(number)")
     }
 }
 
@@ -318,14 +318,14 @@ struct TraceLedger: Equatable {
                 turns.append(TraceTurn(id: "before-first-turn",
                                        index: TraceRecord.beforeFirstTurnIndex,
                                        number: nil,
-                                       label: "Before first turn",
+                                       label: String(localized: "Before first turn"),
                                        records: section))
             } else {
                 let number = first.turnIndex + 1
                 turns.append(TraceTurn(id: "turn-\(number)",
                                        index: first.turnIndex,
                                        number: number,
-                                       label: "Turn \(number)",
+                                       label: String(localized: "Turn \(number)"),
                                        records: section))
             }
         }
@@ -358,8 +358,8 @@ enum TraceTimelineMode: String, Equatable, CaseIterable, Identifiable {
     /// The toolbar button's value.
     var label: String {
         switch self {
-        case .sequence: return "Equal width"
-        case .timed: return "Actual time"
+        case .sequence: return String(localized: "Equal width")
+        case .timed: return String(localized: "Actual time")
         }
     }
 
@@ -384,7 +384,7 @@ struct TraceTimelineBar: Identifiable, Equatable {
 struct TraceTimelineModel: Equatable {
     static let laneCount = 3
     /// Lane labels, top to bottom.
-    static let laneLabels = ["Turn", "Think", "Tools"]
+    static let laneLabels = [String(localized: "Turn"), String(localized: "Think"), String(localized: "Tools")]
 
     let mode: TraceTimelineMode
     let lanes: [[TraceTimelineBar]]

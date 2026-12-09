@@ -1,0 +1,22 @@
+# Running a code block from a conversation in a terminal and returning its
+# output (muster-app-core update/code_runs.rs; ADR 0412).
+
+[preview_stale]
+en = "Code changed; open its preview again"
+zh-Hans = "代码已变化；请重新打开预览"
+
+[run_unconfirmed]
+en = "Run was not confirmed: {error}. Refresh records before starting it again."
+zh-Hans = "运行未确认：{error}。请先刷新记录，再重新运行。"
+
+[status_timed_out]
+en = "Run status timed out"
+zh-Hans = "读取运行状态超时"
+
+[delivery_unconfirmed]
+en = "Delivery was not confirmed: {error}. Check the original conversation before sending again."
+zh-Hans = "送达未确认：{error}。请先检查原会话，再重新发送。"
+
+[return_unconfirmed]
+en = "Return cancelled or unconfirmed. Check the original conversation before sending again."
+zh-Hans = "回传已取消或未确认。请先检查原会话，再重新发送。"

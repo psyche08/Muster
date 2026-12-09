@@ -1,0 +1,23 @@
+# The new-session form (update/new_session.rs, ADR 0389, ADR 0412).
+
+[recent]
+en = "Recent"
+zh-Hans = "最近"
+note = "A recently used folder's detail line in the new-session form."
+
+[codex_project]
+en = "Codex project"
+zh-Hans = "Codex 项目"
+
+[claude_environment]
+en = "Claude environment"
+zh-Hans = "Claude 环境"
+
+[app_label]
+en = "{name} app"
+zh-Hans = "{name} 应用"
+note = "A desktop app offered as a provider; name is Claude, Codex, …"
+
+[choose_device_provider]
+en = "Choose a device and a provider it offers"
+zh-Hans = "请选择设备及其支持的提供方"

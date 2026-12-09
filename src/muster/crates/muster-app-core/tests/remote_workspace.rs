@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use muster_app_core::{AppConfig, AppCore, Mode, app};
+use muster_i18n::{k, text};
 use muster_proto::v1::{self, event::Ev, request::Req, response::Resp};
 use muster_rpc::{Context, EventSink, Handler, HandlerFuture, Principal};
 
@@ -198,8 +199,12 @@ async fn exercise(
         v.remote_workspace.as_ref().is_some_and(|r| {
             r.session_open
                 // The fake host grants the native viewer the mouse only.
-                && r.status.starts_with("Viewing desktop")
-                && r.status.contains("keyboard off") == (native && typed.is_none())
+                && r.status
+                    == if native && typed.is_none() {
+                        text(k::desktop_session::KEYBOARD_OFF)
+                    } else {
+                        text(k::desktop_session::VIEWING)
+                    }
                 && r.keyboard == typed.is_some()
                 && (!native
                     || r.mouse

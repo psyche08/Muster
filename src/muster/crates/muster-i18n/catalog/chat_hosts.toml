@@ -1,0 +1,15 @@
+# Which desktop shows the desktop chats (muster-app-core chat_hosts.rs;
+# ADR 0412). {app} is the chat app's name, such as ChatGPT or Claude.
+
+[in_use_by_agent]
+en = "{app} is in use by an agent operation"
+zh-Hans = "{app} 正被智能体操作占用"
+
+[none_reachable]
+en = "No desktop is reachable to show {app} chats. Desktop chats run on a desktop with Muster and {app} open"
+zh-Hans = "没有可连接的桌面来显示 {app} 聊天。桌面聊天需要在打开了 Muster 和 {app} 的桌面上运行"
+
+[none_usable]
+en = "No desktop can show {app} chats now — {reasons}"
+zh-Hans = "目前没有桌面能显示 {app} 聊天——{reasons}"
+note = "{reasons} lists each desktop as “name: why”, separated by semicolons."

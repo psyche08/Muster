@@ -1,0 +1,13 @@
+# Problem reports (update/report.rs, ADR 0412).
+
+[choose_device]
+en = "Choose a device that takes problem reports"
+zh-Hans = "请选择可接收问题报告的设备"
+
+[choose_session_or_logs]
+en = "Choose a session or include the logs"
+zh-Hans = "请选择一个会话，或附上日志"
+
+[prepare_first]
+en = "Prepare the report first"
+zh-Hans = "请先准备报告"

@@ -1,0 +1,11 @@
+# What the desktop app says before its main page when the background
+# service cannot be prepared (ADR 0021, ADR 0227).
+
+[busy]
+en = "Desktop startup is already in progress"
+zh-Hans = "桌面启动已在进行中"
+
+[not_ready]
+en = "Muster background service is not ready at {socket}. “Try again” runs service preparation again; a running service was not stopped"
+zh-Hans = "Muster 后台服务在 {socket} 尚未就绪。“重试”会再次准备服务；正在运行的服务没有被停止"
+note = "“Try again” is the button on the same page."

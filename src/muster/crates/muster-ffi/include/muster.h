@@ -64,6 +64,12 @@ void muster_log_init_file(uint32_t level);
 /* The crate version, static. */
 const char *muster_version(void);
 
+/* The display language for Rust-made text, a BCP 47 tag ("en", "zh-Hans";
+ * any other language is English), for messages produced before a core
+ * exists (the desktop startup checks). A core's config "locale" and
+ * Intent.set_locale set the same process-wide value (ADR 0412). */
+void muster_set_locale(const char *tag);
+
 /* Creates and starts a core. `config_json`:
  *   {"dir": "/path/for/state",
  *    "mode": "embedded" | "socket",
@@ -72,7 +78,9 @@ const char *muster_version(void);
  *    "socket": "/path/musterd.sock" (socket mode),
  *    "bind": "0.0.0.0:0", "allow_loopback": false,
  *    "version": "1.0 (16)" (embedded, optional: the app's release version,
- *    shown in settings and sent in the link heartbeat)}
+ *    shown in settings and sent in the link heartbeat),
+ *    "locale": "zh-Hans" | "en" (optional: the display language the shell's
+ *    native catalog resolved; Intent.set_locale changes it later, ADR 0412)}
  * Returns NULL on failure with *error_out set (free with muster_string_free). */
 MusterCore *muster_core_new(const uint8_t *config_json, size_t len, const MusterPlatform *platform, char **error_out);
 

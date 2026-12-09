@@ -3,11 +3,13 @@
 //! locked and alone reports whether every screen is covered; this core only
 //! bridges the tap and the next status poll with a short pending state.
 use super::*;
+use muster_i18n::t;
 use std::time::Instant;
 
 /// How long a requested change shows as pending without the Mac reporting it.
 const PENDING: Duration = Duration::from_secs(12);
-const IDLE_HINT: &str = "开启后遮盖所有屏幕 · 禁止休眠";
+/// The status the Mac reports while the mask is off.
+const MAC_OFF: &str = "已关闭"; // i18n: protocol (musterd status)
 
 pub(crate) fn views(state: &State) -> Vec<app::DeviceBlackoutView> {
     if !state.embedded {
@@ -30,24 +32,23 @@ pub(crate) fn views(state: &State) -> Vec<app::DeviceBlackoutView> {
             let on = pending.unwrap_or(mode.is_some_and(|b| b.enabled));
             let busy = pending.is_some();
             let status = if !m.connected {
-                "设备离线".into()
+                t!(common::DEVICE_OFFLINE)
             } else if info.is_none() {
-                "正在读取状态…".into()
+                t!(common::LOADING_STATUS)
             } else if mode.is_none() {
-                "请更新 Mac 上的 Muster".into()
+                t!(device_blackout::UPDATE_MAC)
             } else if let Some(desired) = pending {
                 if desired {
-                    "正在开启强制遮罩…"
+                    t!(device_blackout::TURNING_ON)
                 } else {
-                    "正在解除强制遮罩…"
+                    t!(device_blackout::TURNING_OFF)
                 }
-                .into()
             } else if !on && locked {
-                "Mac 已锁屏；解锁后才能开启".into()
+                t!(device_blackout::LOCKED)
             } else {
                 match mode {
-                    Some(b) if b.enabled || b.status != "已关闭" => b.status.clone(),
-                    _ => IDLE_HINT.into(),
+                    Some(b) if b.enabled || b.status != MAC_OFF => b.status.clone(),
+                    _ => t!(device_blackout::IDLE_HINT),
                 }
             };
             Some(app::DeviceBlackoutView {
@@ -77,7 +78,7 @@ pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetCover) {
     network::admin_request(
         state,
         ctx,
-        "Forced mask",
+        "Forced mask", // i18n: ID matched in network::msg_done
         r.device_id,
         Req::DeviceSetBlackout(v1::DeviceSetCoverRequest { on: r.on }),
     );
@@ -159,7 +160,7 @@ mod tests {
         let mut s = phone_with_mac();
         let row = &views(&s)[0];
         assert!(row.enabled && !row.on && !row.busy);
-        assert_eq!(row.status, IDLE_HINT);
+        assert_eq!(row.status, t!(device_blackout::IDLE_HINT));
 
         s.manual_devices
             .get_mut("mac")
@@ -170,7 +171,7 @@ mod tests {
             .locked = true;
         let row = &views(&s)[0];
         assert!(!row.enabled, "a locked Mac cannot turn the mask on");
-        assert!(row.status.contains("解锁"));
+        assert_eq!(row.status, t!(device_blackout::LOCKED));
 
         *mode(&mut s) = v1::DisplayBlackout {
             enabled: true,
@@ -185,7 +186,7 @@ mod tests {
 
         s.network.as_mut().unwrap().members[0].connected = false;
         assert!(!views(&s)[0].enabled);
-        assert_eq!(views(&s)[0].status, "设备离线");
+        assert_eq!(views(&s)[0].status, t!(common::DEVICE_OFFLINE));
 
         s.embedded = false;
         assert!(views(&s).is_empty(), "only a phone sets the forced mask");
@@ -198,7 +199,7 @@ mod tests {
             .insert("mac".into(), (true, Instant::now()));
         let row = &views(&s)[0];
         assert!(row.on && row.busy && !row.enabled);
-        assert_eq!(row.status, "正在开启强制遮罩…");
+        assert_eq!(row.status, t!(device_blackout::TURNING_ON));
 
         observed(&mut s, "mac");
         assert!(s.blackout_pending.contains_key("mac"), "not reported yet");
@@ -232,6 +233,6 @@ mod tests {
             .blackout = None;
         let row = &views(&s)[0];
         assert!(!row.enabled);
-        assert_eq!(row.status, "请更新 Mac 上的 Muster");
+        assert_eq!(row.status, t!(device_blackout::UPDATE_MAC));
     }
 }

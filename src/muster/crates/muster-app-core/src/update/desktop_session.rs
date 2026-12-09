@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::DesktopSession;
+use muster_i18n::{k, t};
 use muster_proto::v1::{
     desktop_session_progress::Phase, desktop_session_request::Action, event::Ev,
 };
@@ -29,7 +30,7 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
             {
                 state.desktop_session = None;
                 log::warn!("Desktop viewer input queue could not accept an event");
-                state.toast("Desktop input queue full. Reconnect to continue.", true);
+                state.toast(t!(desktop_session::QUEUE_FULL), true);
             }
         }
         return;
@@ -118,7 +119,7 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
         opened_from: state.screen,
         device: request.device.clone(),
         id,
-        status: "Opening desktop session…".into(),
+        status: t!(desktop_session::OPENING),
         takeover: None,
         _watch: watch,
     });
@@ -188,7 +189,9 @@ pub(super) fn start(state: &mut State, ctx: &Ctx, mut request: v1::DesktopSessio
     });
 }
 /// Shown while a control session carries the mouse but not the keyboard.
-const KEYBOARD_OFF_STATUS: &str = "Viewing desktop · keyboard off. The host was locked when the session started, or runs an older Muster.";
+fn keyboard_off_status() -> &'static str {
+    muster_i18n::text(k::desktop_session::KEYBOARD_OFF)
+}
 pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProgress) {
     let Ok(phase) = Phase::try_from(event.phase) else {
         return;
@@ -202,13 +205,13 @@ pub(super) fn progress(state: &mut State, id: u64, event: v1::DesktopSessionProg
             None
         };
         s.status = match phase {
-            Phase::Occupied => "Desktop in use",
-            Phase::Offered => "Shared with this device · waiting for viewer",
-            Phase::Starting => "Connecting desktop…",
+            Phase::Occupied => muster_i18n::text(k::desktop_session::OCCUPIED),
+            Phase::Offered => muster_i18n::text(k::desktop_session::OFFERED),
+            Phase::Starting => muster_i18n::text(k::desktop_session::STARTING),
             // Keys pressed in a mouse-only session go nowhere; say so rather
             // than leave the viewer guessing.
-            Phase::Visible if s.mouse && !s.keyboard => KEYBOARD_OFF_STATUS,
-            Phase::Visible => "Viewing desktop",
+            Phase::Visible if s.mouse && !s.keyboard => keyboard_off_status(),
+            Phase::Visible => muster_i18n::text(k::desktop_session::VIEWING),
         }
         .into();
     }
@@ -219,7 +222,7 @@ pub(super) fn finish(state: &mut State, id: u64, result: Result<(), Error>) {
     }
     state.desktop_session = None;
     match result {
-        Ok(()) => state.toast("Desktop session ended", false),
+        Ok(()) => state.toast(t!(desktop_session::ENDED), false),
         Err(e) => {
             log::warn!("Desktop session failed: {e}");
             state.toast(e.to_string(), true);
@@ -308,10 +311,11 @@ mod tests {
             phase: Phase::Visible as i32,
             takeover: None,
         };
+        let viewing = muster_i18n::text(k::desktop_session::VIEWING);
         for (mouse, keyboard, status) in [
-            (true, false, KEYBOARD_OFF_STATUS),
-            (true, true, "Viewing desktop"),
-            (false, false, "Viewing desktop"),
+            (true, false, keyboard_off_status()),
+            (true, true, viewing),
+            (false, false, viewing),
         ] {
             progress(&mut state, 3, visible(mouse, keyboard));
             let session = state.desktop_session.as_ref().unwrap();

@@ -1,0 +1,5 @@
+# Typing into a Remote session from a phone (update/remote_type.rs, ADR 0412).
+
+[too_long]
+en = "Too much text for one input; send it in parts"
+zh-Hans = "一次输入的内容过长，请分段发送"

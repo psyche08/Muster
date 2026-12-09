@@ -23,6 +23,8 @@ ALLOWED = {
     "muster-core": set(),
     "muster-proto": set(),
     "muster-paths": set(),
+    # The display-string catalog and the process's display locale (ADR 0412).
+    "muster-i18n": set(),
     "muster-local": set(),
     # File protection's rule model and decision (ADR 0378): pure, like the
     # trust model, so the app core and the extension's ABI share it.
@@ -84,8 +86,9 @@ ALLOWED = {
         "muster-core",
         "muster-net",
         "muster-fileguard",  # Validates the file protection draft (ADR 0378).
+        "muster-i18n",  # ViewModel display strings (ADR 0412).
     },
-    "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal"},
+    "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal", "muster-i18n"},
     # The C ABI of the Endpoint Security system extension, a separate root
     # process (ADR 0378): its storage and the decision, nothing else.
     "muster-fileguard-ffi": {"muster-fileguard"},

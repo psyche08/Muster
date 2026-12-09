@@ -268,11 +268,11 @@ struct MusterTextField: UIViewRepresentable {
     @Binding var text: String
     var placeholder = ""
     var monospace = false
-    var enterLabel = "完成"
+    var enterLabel = String(localized: "完成")
     var onSubmit: (() -> Void)?
     @ObservedObject private var prefs = KeyboardPrefs.shared
 
-    init(_ placeholder: String, text: Binding<String>, monospace: Bool = false, enterLabel: String = "完成", onSubmit: (() -> Void)? = nil) {
+    init(_ placeholder: String, text: Binding<String>, monospace: Bool = false, enterLabel: String = String(localized: "完成"), onSubmit: (() -> Void)? = nil) {
         self.placeholder = placeholder
         _text = text
         self.monospace = monospace
@@ -365,7 +365,7 @@ struct MusterTextEditor: UIViewRepresentable {
         view.autocorrectionType = monospace ? .no : .default
         if autoFocus && !context.coordinator.focused { context.coordinator.focused = true; view.requestKeyboardFocus() }
         if !autoFocus { context.coordinator.focused = false }
-        context.coordinator.keyboard.attach(to: view, systemKeyboard: prefs.systemKeyboard, enterLabel: "换行", compact: compactKeyboard,
+        context.coordinator.keyboard.attach(to: view, systemKeyboard: prefs.systemKeyboard, enterLabel: "换行", compact: compactKeyboard, // i18n: sentinel, never shown (MusterKeyboard.returnHint)
                                             submit: nil, multiline: true, changed: { [weak view] in view.map { context.coordinator.textViewDidChange($0) } })
     }
 

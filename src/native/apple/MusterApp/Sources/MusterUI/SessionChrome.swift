@@ -48,11 +48,11 @@ struct SessionChromeHeader: View {
 
     private var tabs: [(id: String, title: String)] {
         [
-            ("Conversation", "Conversation"),
-            ("Tracing", "Trace"),
-            ("Subagents", model.subagentCount > 0 ? "Subagents (\(model.subagentCount))" : "Subagents"),
-            ("Sessions", model.subsessionCount > 0 ? "Sessions (\(model.subsessionCount))" : "Sessions"),
-            ("Terminal", "Terminal"),
+            ("Conversation", String(localized: "Conversation")),
+            ("Tracing", String(localized: "Trace")),
+            ("Subagents", model.subagentCount > 0 ? String(localized: "Subagents (\(model.subagentCount))") : String(localized: "Subagents")),
+            ("Sessions", model.subsessionCount > 0 ? String(localized: "Sessions (\(model.subsessionCount))") : String(localized: "Sessions")),
+            ("Terminal", String(localized: "Terminal")),
         ]
     }
 
@@ -124,7 +124,7 @@ struct SessionChromeHeader: View {
                     .chatFont(.sessionTitle.weight(.regular))
                     .foregroundStyle(palette.labelCaption)
             }
-            Text(model.title.isEmpty ? "Session" : model.title)
+            Text(model.title.isEmpty ? String(localized: "Session") : model.title)
                 .chatFont(.sessionTitle)
                 .foregroundStyle(palette.labelPrimary)
                 .lineLimit(1)
@@ -148,12 +148,12 @@ struct SessionChromeHeader: View {
                     .help(model.deviceName)
             }
             if model.subagentCount > 0 {
-                SessionChromeChip(title: "\(model.subagentCount) subagents",
+                SessionChromeChip(title: String(localized: "\(model.subagentCount) subagents"),
                                   systemImage: "person.2") { selected = "Subagents" }
                     .accessibilityIdentifier("session-chip-subagents")
             }
             if model.subsessionCount > 0 {
-                SessionChromeChip(title: "\(model.subsessionCount) sessions",
+                SessionChromeChip(title: String(localized: "\(model.subsessionCount) sessions"),
                                   systemImage: "rectangle.stack") { selected = "Sessions" }
                     .accessibilityIdentifier("session-chip-sessions")
             }
@@ -168,11 +168,11 @@ struct SessionChromeHeader: View {
 
     private var stateLabel: String {
         switch model.state {
-        case "running": return "working"
-        case "waiting_approval": return "needs you"
-        case "idle": return "idle"
-        case "ended": return "ended"
-        default: return "unknown"
+        case "running": return String(localized: "working")
+        case "waiting_approval": return String(localized: "needs you")
+        case "idle": return String(localized: "idle")
+        case "ended": return String(localized: "ended")
+        default: return String(localized: "unknown")
         }
     }
 
@@ -190,15 +190,15 @@ struct SessionChromeHeader: View {
         HStack(spacing: 2) {
             styleMenu
             if model.canInterrupt {
-                ChromeIconButton(systemImage: "stop.fill", help: "Stop") { actions.stop() }
+                ChromeIconButton(systemImage: "stop.fill", help: String(localized: "Stop")) { actions.stop() }
                     .accessibilityIdentifier("session-chrome-stop")
             }
             if model.canChooseModel {
-                ChromeIconButton(systemImage: "cpu", help: "Model and effort") { actions.modelOptions() }
+                ChromeIconButton(systemImage: "cpu", help: String(localized: "Model and effort")) { actions.modelOptions() }
                     .accessibilityIdentifier("session-chrome-model")
             }
             if model.canBrowseFiles {
-                ChromeIconButton(systemImage: "folder", help: "Files") { actions.files() }
+                ChromeIconButton(systemImage: "folder", help: String(localized: "Files")) { actions.files() }
                 ChromeIconButton(systemImage: "arrow.triangle.branch", help: "Git") { actions.git() }
             }
         }
@@ -206,7 +206,7 @@ struct SessionChromeHeader: View {
     }
 
     private var styleMenu: some View {
-        ChromeIconMenu(systemImage: "paintpalette", help: "Conversation style") {
+        ChromeIconMenu(systemImage: "paintpalette", help: String(localized: "Conversation style")) {
             ForEach(ConversationStyle.allCases) { option in
                 Button {
                     style = option
@@ -270,7 +270,7 @@ struct SessionChromeHeader: View {
         }
         .buttonStyle(.plain)
         .disabled(id == "Terminal" && !model.terminalAvailable)
-        .help(id == "Terminal" && !model.terminalAvailable ? "Terminal unavailable for this session" : title)
+        .help(id == "Terminal" && !model.terminalAvailable ? String(localized: "Terminal unavailable for this session") : title)
         .accessibilityIdentifier("session-tab-\(id)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }

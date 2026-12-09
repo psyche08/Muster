@@ -5,6 +5,7 @@
 //! which files it as an issue in the owner's private repository.
 
 use super::*;
+use muster_i18n::t;
 
 /// Sessions offered for one device at most.
 const SESSIONS: usize = 50;
@@ -112,11 +113,11 @@ fn prepare(state: &mut State, ctx: &Ctx, a: app::ReportAction) {
         return;
     };
     if !known {
-        report.error = "Choose a device that takes problem reports".into();
+        report.error = t!(report::CHOOSE_DEVICE);
         return;
     }
     if a.sessions.is_empty() && !a.logs {
-        report.error = "Choose a session or include the logs".into();
+        report.error = t!(report::CHOOSE_SESSION_OR_LOGS);
         return;
     }
     report.device_id = a.device_id.clone();
@@ -173,7 +174,7 @@ fn submit(state: &mut State, ctx: &Ctx, title: String) {
         return;
     };
     let Some((device, id, _)) = report.prepared.clone() else {
-        report.error = "Prepare the report first".into();
+        report.error = t!(report::PREPARE_FIRST);
         return;
     };
     if report.submitting {

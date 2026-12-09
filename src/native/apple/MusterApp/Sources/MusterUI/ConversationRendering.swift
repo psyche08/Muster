@@ -15,8 +15,8 @@ enum ConversationRendering: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .rendered: return "Rendered"
-        case .raw: return "Raw"
+        case .rendered: return String(localized: "Rendered")
+        case .raw: return String(localized: "Raw")
         }
     }
 }

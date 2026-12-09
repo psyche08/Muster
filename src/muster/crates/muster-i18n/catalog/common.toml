@@ -1,0 +1,18 @@
+# Words and messages several domains share (ADR 0412). A domain-specific
+# entry belongs in that domain's file instead.
+
+[retry]
+en = "Retry"
+zh-Hans = "重试"
+
+[failed_with]
+en = "Failed: {error}"
+zh-Hans = "失败：{error}"
+
+[device_offline]
+en = "Device offline"
+zh-Hans = "设备离线"
+
+[loading_status]
+en = "Reading status…"
+zh-Hans = "正在读取状态…"

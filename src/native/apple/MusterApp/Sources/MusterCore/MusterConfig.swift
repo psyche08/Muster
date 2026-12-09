@@ -18,9 +18,11 @@ public struct MusterConfig: Codable, Equatable {
     public var allowLoopback: Bool
     /// The app's release version the core reports (settings, heartbeat).
     public var version: String?
+    /// The display language for Rust-made text, "en" or "zh-Hans" (ADR 0412).
+    public var locale: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case dir, mode, relay, name, kind, socket, bind, version
+        case dir, mode, relay, name, kind, socket, bind, version, locale
         case allowLoopback = "allow_loopback"
     }
 
@@ -36,7 +38,8 @@ public struct MusterConfig: Codable, Equatable {
     public static func phone(dir: URL, name: String, relay: String? = nil) -> MusterConfig {
         MusterConfig(
             dir: dir.path, mode: .embedded, relay: relay, name: name, kind: "phone",
-            socket: nil, bind: "0.0.0.0:0", allowLoopback: false, version: bundleVersion
+            socket: nil, bind: "0.0.0.0:0", allowLoopback: false, version: bundleVersion,
+            locale: AppLanguage.launchTag
         )
     }
 
@@ -44,7 +47,8 @@ public struct MusterConfig: Codable, Equatable {
     public static func desktop(dir: URL, socket: URL) -> MusterConfig {
         MusterConfig(
             dir: dir.path, mode: .socket, relay: nil, name: "", kind: "desktop",
-            socket: socket.path, bind: "0.0.0.0:0", allowLoopback: false, version: nil
+            socket: socket.path, bind: "0.0.0.0:0", allowLoopback: false, version: nil,
+            locale: AppLanguage.launchTag
         )
     }
 

@@ -1,6 +1,7 @@
 //! Stable turn presentation assembled by Rust, including legacy transcripts.
 mod diff;
 
+use muster_i18n::{k, t};
 use muster_proto::{
     app::{ChatActivityRow, ChatBlock},
     outline::{self, Class},
@@ -140,9 +141,9 @@ fn window_range(
         let (kind, title) = if message.kind == "turn_status" {
             ("notice", message.text.as_str())
         } else if message.tool_name == "diff" && message.kind == "tool_result" {
-            ("diff", "File changes")
+            ("diff", muster_i18n::text(k::timeline::FILE_CHANGES))
         } else if message.phase == "reasoning" {
-            ("reasoning", "Reasoning")
+            ("reasoning", muster_i18n::text(k::timeline::REASONING))
         } else if message.role == "system" {
             ("notice", message.text.as_str())
         } else {
@@ -234,7 +235,7 @@ fn window_blocks(
 /// active, rather than reopening a completed reply or inventing tool messages.
 pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendants: &str) {
     let title = if own == "waiting_approval" {
-        "Needs you"
+        muster_i18n::text(k::timeline::NEEDS_YOU)
     } else if own == "running" {
         if out
             .iter()
@@ -242,11 +243,11 @@ pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendant
         {
             return;
         }
-        "Working"
+        muster_i18n::text(k::timeline::WORKING)
     } else {
         match descendants {
-            "running" => "Subagents working",
-            "waiting_approval" => "Subagents need attention",
+            "running" => muster_i18n::text(k::timeline::SUBAGENTS_WORKING),
+            "waiting_approval" => muster_i18n::text(k::timeline::SUBAGENTS_NEED_ATTENTION),
             _ => return,
         }
     };
@@ -326,10 +327,11 @@ fn turn(
                         work.push(ChatBlock {
                             id: format!("{}:omitted", message.id),
                             kind: "notice".into(),
-                            title: format!(
-                                "{omitted} earlier {} not shown",
-                                if *omitted == 1 { "step" } else { "steps" }
-                            ),
+                            title: if *omitted == 1 {
+                                t!(timeline::OMITTED_STEP, omitted = omitted)
+                            } else {
+                                t!(timeline::OMITTED_STEPS, omitted = omitted)
+                            },
                             completed: true,
                             ..Default::default()
                         });
@@ -395,7 +397,12 @@ fn turn(
             work.push(ChatBlock {
                 id: message.id.clone(),
                 kind: if reasoning { "reasoning" } else { "message" }.into(),
-                title: if reasoning { "Reasoning" } else { "" }.into(),
+                title: if reasoning {
+                    muster_i18n::text(k::timeline::REASONING)
+                } else {
+                    ""
+                }
+                .into(),
                 default_expanded: false,
                 message: Some(message.clone()),
                 completed,
@@ -444,7 +451,12 @@ fn flush_work(
         out.push(ChatBlock {
             id: format!("working:{id}"),
             kind: "working".into(),
-            title: if completed { "Worked" } else { "Working" }.into(),
+            title: if completed {
+                muster_i18n::text(k::timeline::WORKED)
+            } else {
+                muster_i18n::text(k::timeline::WORKING)
+            }
+            .into(),
             children: std::mem::take(work),
             completed,
             default_expanded: !completed || show_steps,
@@ -493,7 +505,7 @@ fn tool_category(name: &str) -> &'static str {
 fn activity_title(messages: &[AgentMessage]) -> String {
     let calls: Vec<_> = messages.iter().filter(|m| m.kind == "tool_call").collect();
     if calls.is_empty() {
-        return format!("{} tool outputs", messages.len());
+        return t!(timeline::TOOL_OUTPUTS, count = messages.len());
     }
     let reads = calls
         .iter()
@@ -510,15 +522,15 @@ fn activity_title(messages: &[AgentMessage]) -> String {
     let others = calls.len() - reads - searches - commands;
     let mut parts = Vec::new();
     for (count, singular, plural) in [
-        (reads, "file read", "file reads"),
-        (searches, "search", "searches"),
-        (commands, "command", "commands"),
-        (others, "tool call", "tool calls"),
+        (reads, k::timeline::FILE_READ, k::timeline::FILE_READS),
+        (searches, k::timeline::SEARCH, k::timeline::SEARCHES),
+        (commands, k::timeline::COMMAND, k::timeline::COMMANDS),
+        (others, k::timeline::TOOL_CALL, k::timeline::TOOL_CALLS),
     ] {
         if count > 0 {
-            parts.push(format!(
-                "{count} {}",
-                if count == 1 { singular } else { plural }
+            parts.push(muster_i18n::format(
+                if count == 1 { singular } else { plural },
+                &[("count", &count)],
             ));
         }
     }
@@ -578,7 +590,7 @@ fn short_tool_name(message: &AgentMessage) -> &str {
         .rsplit('.')
         .next()
         .filter(|s| !s.is_empty())
-        .unwrap_or("Tool")
+        .unwrap_or(muster_i18n::text(k::timeline::TOOL))
 }
 
 /// A compact label shared by the transcript and trace. History can supply a
@@ -653,7 +665,7 @@ fn activity_row(message: &AgentMessage) -> ChatActivityRow {
     let category = tool_category(name);
     let is_result = message.kind == "tool_result";
     let title = if is_result {
-        format!("{name} output")
+        t!(timeline::TOOL_OUTPUT, name = name)
     } else {
         tool_title(message)
     };
@@ -905,14 +917,15 @@ mod tests {
             work.iter()
                 .all(|child| child.default_expanded == (child.kind != "reasoning"))
         );
+        let one_call = t!(timeline::TOOL_CALL, count = 1);
         assert_eq!(
             work.iter()
                 .map(|b| (b.kind.as_str(), b.title.as_str()))
                 .collect::<Vec<_>>(),
             [
-                ("reasoning", "Reasoning"),
-                ("activity", "1 tool call"),
-                ("reasoning", "Reasoning")
+                ("reasoning", muster_i18n::text(k::timeline::REASONING)),
+                ("activity", one_call.as_str()),
+                ("reasoning", muster_i18n::text(k::timeline::REASONING))
             ]
         );
         // Reasoning right before the reply never takes the reply's place.
@@ -937,7 +950,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("message", ""),
-                ("working", "Worked"),
+                ("working", muster_i18n::text(k::timeline::WORKED)),
                 ("message", ""),
                 ("notice", "Turn: failed\nMISSING_CREDENTIAL: no key"),
                 ("message", "")
@@ -993,7 +1006,7 @@ mod tests {
             ["working"]
         );
         assert!(view[0].default_expanded);
-        assert_eq!(view[0].title, "Working");
+        assert_eq!(view[0].title, t!(timeline::WORKING));
         assert_eq!(
             view[0]
                 .children
@@ -1109,7 +1122,10 @@ mod tests {
         assert_eq!(rows[0].detail, call.text);
         assert_eq!(rows[1].detail, result.text);
         assert!(rows[1].is_result);
-        assert_eq!(rows[1].title, "exec_command output");
+        assert_eq!(
+            rows[1].title,
+            t!(timeline::TOOL_OUTPUT, name = "exec_command")
+        );
         call.text = "{invalid JSON".into();
         assert_eq!(activity_row(&call).title, "exec_command");
         assert_eq!(activity_row(&call).detail, "{invalid JSON");
@@ -1149,7 +1165,7 @@ mod tests {
         let view = blocks(&[a, b, rb, ra], true);
         let groups = &view[0].children;
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].title, "2 commands");
+        assert_eq!(groups[0].title, t!(timeline::COMMANDS, count = 2));
         assert_eq!(groups[0].activity_rows.len(), 2);
         assert_eq!(groups[0].activity_rows[0].title, "exec_command · pwd");
         assert_eq!(groups[0].activity_rows[0].output, "output a");
@@ -1444,6 +1460,9 @@ mod outline_tests {
             .unwrap();
         assert_eq!(group.details, "");
         assert_eq!(group.children[0].kind, "notice");
-        assert_eq!(group.children[0].title, "1 earlier step not shown");
+        assert_eq!(
+            group.children[0].title,
+            t!(timeline::OMITTED_STEP, omitted = 1)
+        );
     }
 }

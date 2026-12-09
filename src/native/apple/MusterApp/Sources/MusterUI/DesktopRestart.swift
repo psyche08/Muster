@@ -95,10 +95,10 @@ enum DesktopRestart {
     static func schedule() throws {
         NSLog("muster: restart: scheduling")
         guard !relaunching else {
-            throw NSError(domain: "Muster", code: 3, userInfo: [NSLocalizedDescriptionKey: "Muster 正在重启，请稍候。"])
+            throw NSError(domain: "Muster", code: 3, userInfo: [NSLocalizedDescriptionKey: String(localized: "Muster 正在重启，请稍候。")])
         }
         guard MacInstall.isInstalled else {
-            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: "请从 /Applications/Muster.app 重启。"])
+            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "请从 /Applications/Muster.app 重启。")])
         }
         // Do not terminate the UI if its launchd service cannot be restarted.
         let service = MacInstall.daemonService
@@ -110,7 +110,7 @@ enum DesktopRestart {
         try probe.run()
         probe.waitUntilExit()
         guard probe.terminationStatus == 0 else {
-            throw NSError(domain: "Muster", code: 2, userInfo: [NSLocalizedDescriptionKey: "Muster 后台服务未注册，请先完成启动。"])
+            throw NSError(domain: "Muster", code: 2, userInfo: [NSLocalizedDescriptionKey: String(localized: "Muster 后台服务未注册，请先完成启动。")])
         }
         let bundle = Bundle.main.bundleURL.path
         let targets = targets(processes(), own: getpid(), uid: getuid(), bundle: bundle)
@@ -152,7 +152,7 @@ enum DesktopUpdateLifecycle {
     private static var stopped = false
     static func prepare() async throws {
         guard MacInstall.isInstalled else {
-            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: "请从 /Applications/Muster.app 安装更新。"])
+            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "请从 /Applications/Muster.app 安装更新。")])
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
@@ -164,7 +164,7 @@ enum DesktopUpdateLifecycle {
             do { try process.run() } catch { continuation.resume(throwing: error) }
         }
         guard status == 0 else {
-            throw NSError(domain: "Muster", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "无法停止 Muster 后台服务，未安装更新。"])
+            throw NSError(domain: "Muster", code: Int(status), userInfo: [NSLocalizedDescriptionKey: String(localized: "无法停止 Muster 后台服务，未安装更新。")])
         }
         stopped = true
     }

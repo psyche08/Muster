@@ -1,5 +1,6 @@
 //! User-selected code execution and result delivery stay bound to their origin.
 use super::*;
+use muster_i18n::t;
 use muster_terminal::commands;
 use std::collections::{HashMap, HashSet};
 
@@ -114,7 +115,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::CodeAction) {
                 state
                     .code
                     .errors
-                    .insert(scope, "Code changed; open its preview again".into());
+                    .insert(scope, t!(code_runs::PREVIEW_STALE));
                 return;
             }
             if !state.code.starting.insert(scope.clone()) {
@@ -208,10 +209,10 @@ pub(super) fn started(
             poll(state, ctx, false);
         }
         Err(e) => {
-            state.code.errors.insert(
-                scope,
-                format!("Run was not confirmed: {e}. Refresh records before starting it again."),
-            );
+            state
+                .code
+                .errors
+                .insert(scope, t!(code_runs::RUN_UNCONFIRMED, error = e));
         }
     }
 }
@@ -297,7 +298,7 @@ pub(super) fn poll(state: &mut State, ctx: &Ctx, explicit: bool) {
                 }
             })
             .await
-            .unwrap_or_else(|_| Err(Error::Unavailable("Run status timed out".into())));
+            .unwrap_or_else(|_| Err(Error::Unavailable(t!(code_runs::STATUS_TIMED_OUT))));
             let result = match result {
                 Ok(Some(records)) => Ok(records),
                 Ok(None) => return Msg::CodeHistoryUnsupported(scope),
@@ -454,9 +455,7 @@ pub(super) fn delivery(
         }
         Err(e) => {
             r.view.delivery = "unknown".into();
-            r.view.error = format!(
-                "Delivery was not confirmed: {e}. Check the original conversation before sending again."
-            );
+            r.view.error = t!(code_runs::DELIVERY_UNCONFIRMED, error = e);
         }
     }
 }
@@ -477,7 +476,7 @@ pub(super) fn cancelled(state: &mut State, device: &str) {
         .filter(|r| r.device == device && r.view.delivery == "sending")
     {
         r.view.delivery = "unknown".into();
-        r.view.error="Return cancelled or unconfirmed. Check the original conversation before sending again.".into();
+        r.view.error = t!(code_runs::RETURN_UNCONFIRMED);
     }
 }
 

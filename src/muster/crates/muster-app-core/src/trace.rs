@@ -1,4 +1,5 @@
 //! Execution evidence, paired only by unambiguous provider tool IDs.
+use muster_i18n::{k, t};
 use muster_proto::{app::TraceSpan, v1::AgentMessage};
 use std::collections::HashMap;
 
@@ -33,7 +34,8 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
             } else {
                 0
             };
-            span.detail.push_str("\n\nOutput\n");
+            span.detail
+                .push_str(&format!("\n\n{}\n", t!(trace::OUTPUT)));
             span.detail.extend(m.text.chars().take(2000));
             continue;
         }
@@ -43,19 +45,21 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
             outcome = None;
         }
         let (kind, title) = match m.kind.as_str() {
-            "tool_call" => ("tool", "Tool"),
-            "tool_result" => ("tool", "Unpaired tool output"),
+            "tool_call" => ("tool", muster_i18n::text(k::timeline::TOOL)),
+            "tool_result" => ("tool", muster_i18n::text(k::trace::UNPAIRED_TOOL_OUTPUT)),
             "turn_summary" => (
                 "turn",
                 match outcome {
-                    Some("failed") => "Turn failed",
-                    Some(_) => "Turn interrupted",
-                    None => "Turn completed",
+                    Some("failed") => muster_i18n::text(k::trace::TURN_FAILED),
+                    Some(_) => muster_i18n::text(k::trace::TURN_INTERRUPTED),
+                    None => muster_i18n::text(k::trace::TURN_COMPLETED),
                 },
             ),
-            "turn_status" => ("status", "Turn status"),
-            _ if m.phase == "reasoning" => ("reasoning", "Reasoning"),
-            _ if m.role == "user" && m.kind == "text" => ("turn", "User message"),
+            "turn_status" => ("status", muster_i18n::text(k::trace::TURN_STATUS)),
+            _ if m.phase == "reasoning" => ("reasoning", muster_i18n::text(k::timeline::REASONING)),
+            _ if m.role == "user" && m.kind == "text" => {
+                ("turn", "User message") // i18n: protocol (shells match this title)
+            }
             _ => continue,
         };
         if m.kind == "tool_call"
@@ -78,9 +82,11 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
                 m.usage
                     .as_ref()
                     .map(|u| {
-                        format!(
-                            "{} · input {} · output {}",
-                            u.model, u.input_tokens, u.output_tokens
+                        t!(
+                            trace::USAGE,
+                            model = u.model,
+                            input = u.input_tokens,
+                            output = u.output_tokens
                         )
                     })
                     .unwrap_or_default()
@@ -131,10 +137,14 @@ mod tests {
         assert_eq!(
             view,
             [
-                ("tool", "Tool", "failed"),
-                ("status", "Turn status", "failed"),
-                ("turn", "Turn failed", "failed"),
-                ("turn", "Turn completed", "completed")
+                ("tool", muster_i18n::text(k::timeline::TOOL), "failed"),
+                ("status", muster_i18n::text(k::trace::TURN_STATUS), "failed"),
+                ("turn", muster_i18n::text(k::trace::TURN_FAILED), "failed"),
+                (
+                    "turn",
+                    muster_i18n::text(k::trace::TURN_COMPLETED),
+                    "completed"
+                )
             ]
         );
     }

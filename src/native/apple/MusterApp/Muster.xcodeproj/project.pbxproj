@@ -22,12 +22,16 @@
 		7C77A8B7393A11E5A131BD2E /* MusterUI in Frameworks */ = {isa = PBXBuildFile; productRef = C29472585E863C1E5242B201 /* MusterUI */; };
 		806A9204B70A835B59F08E1D /* LoopbackHTTP.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */; };
 		853DDFC20C659F17D9236823 /* AppStoreScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = A46533464556DC79B20994C2 /* AppStoreScreenshots.swift */; };
+		8D64D78B61ED5C43ED3A2E17 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E0AE3CF9203DE671F9A957DE /* InfoPlist.xcstrings */; };
 		98ACFC7CAC21E04EFC56A5E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB47E336C4B0F821DAC582EC /* Assets.xcassets */; };
+		A11682630802B1CCC863D043 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B96D8419DC7D028E211E98F1 /* InfoPlist.xcstrings */; };
 		A126AD2B87DBBB3F078C69B6 /* dev.linsheng.musterd.plist in Resources */ = {isa = PBXBuildFile; fileRef = 37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */; };
+		A26B45349A990311E0ECBB9C /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 914C26D46CE26824BEAFA806 /* Localizable.xcstrings */; };
 		A51F470FA317E4A20F2F63EC /* libEndpointSecurity.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 8AF2CE6117DE4BC7AE4715A3 /* libEndpointSecurity.tbd */; };
 		A7BD4DB4A3908E578D8EC0B5 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A2AA4BED9527CD5F79165CAF /* PrivacyInfo.xcprivacy */; };
 		BB785A0107181721F92EE818 /* MusteriOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A6CA8DF8425E0E92DADA433 /* MusteriOSApp.swift */; };
 		C94746625703C02DC25458B4 /* SendDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 244437BDB1B65F6E1587EC00 /* SendDiagnosticsTests.swift */; };
+		D7845F0DE4280375E46705AE /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 914C26D46CE26824BEAFA806 /* Localizable.xcstrings */; };
 		F7A870EF0A1CA0CDD9F6D010 /* HighCPUStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99656EE579CA21332DA833CC /* HighCPUStackTests.swift */; };
 		F80DEA2DE12E660153E3DCA4 /* ConversationLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C033B195290B06FD89A48F /* ConversationLayoutTests.swift */; };
 /* End PBXBuildFile section */
@@ -64,15 +68,18 @@
 		866A6A77F73D61E6F175E951 /* MusteriOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MusteriOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8AF2CE6117DE4BC7AE4715A3 /* libEndpointSecurity.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libEndpointSecurity.tbd; path = usr/lib/libEndpointSecurity.tbd; sourceTree = SDKROOT; };
 		8F505AF4EEBA6FAF84192882 /* MusterMobileTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MusterMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		914C26D46CE26824BEAFA806 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		99656EE579CA21332DA833CC /* HighCPUStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighCPUStackTests.swift; sourceTree = "<group>"; };
 		9F015E5858DD89F76CC3E5A1 /* dev.linsheng.muster.helper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = dev.linsheng.muster.helper.plist; sourceTree = "<group>"; };
 		A2AA4BED9527CD5F79165CAF /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A46533464556DC79B20994C2 /* AppStoreScreenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreScreenshots.swift; sourceTree = "<group>"; };
 		AB47E336C4B0F821DAC582EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B124E50DC9AF58B445A0120E /* Muster.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Muster.entitlements; sourceTree = "<group>"; };
+		B96D8419DC7D028E211E98F1 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		BC79289DBA452A571EE8EA55 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		CB979F0794DAFCD3464CC676 /* LoopbackHTTP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackHTTP.swift; sourceTree = "<group>"; };
 		DBBF261554FA10A43769CFC9 /* KeyboardAndLiveChatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardAndLiveChatTests.swift; sourceTree = "<group>"; };
+		E0AE3CF9203DE671F9A957DE /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		F049F0E01493C44B3F05EC67 /* MusterMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusterMacApp.swift; sourceTree = "<group>"; };
 		F0B0297E5D2B88DD434BD402 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		F7E67A77960C41C832D193C2 /* NativeNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNavigationTests.swift; sourceTree = "<group>"; };
@@ -121,6 +128,7 @@
 			children = (
 				AB47E336C4B0F821DAC582EC /* Assets.xcassets */,
 				FBD101FD059148DA7432DE9A /* Info.plist */,
+				E0AE3CF9203DE671F9A957DE /* InfoPlist.xcstrings */,
 				B124E50DC9AF58B445A0120E /* Muster.entitlements */,
 				0A6CA8DF8425E0E92DADA433 /* MusteriOSApp.swift */,
 				A2AA4BED9527CD5F79165CAF /* PrivacyInfo.xcprivacy */,
@@ -167,6 +175,15 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		87AC2CAE5D530DFD353DC922 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				914C26D46CE26824BEAFA806 /* Localizable.xcstrings */,
+			);
+			name = Shared;
+			path = Apps/Shared;
+			sourceTree = "<group>";
+		};
 		AFE544742E8540E080B99454 /* macOS */ = {
 			isa = PBXGroup;
 			children = (
@@ -175,6 +192,7 @@
 				37F0A01E1DE59F63234EF0F8 /* dev.linsheng.musterd.plist */,
 				5EA4CA9A52B9D2C0E82FA70F /* dev.linsheng.musterd.system.plist */,
 				762B9B169D42CF4A76009936 /* Info.plist */,
+				B96D8419DC7D028E211E98F1 /* InfoPlist.xcstrings */,
 				7B14F972D753686797074EF3 /* Muster.entitlements */,
 				85B39446BC6914F94EC08EE4 /* musterd.entitlements */,
 				6107584A275381F9F1164A84 /* MusterFileGuardHost.entitlements */,
@@ -194,6 +212,7 @@
 				C80B1510F85D37745C363F37 /* MusterMobileTests */,
 				4F8FF748F7579CA658C15DCE /* MusterRemoteDebug */,
 				6CD9BCE8CA479397BE5E2E62 /* Packages */,
+				87AC2CAE5D530DFD353DC922 /* Shared */,
 				6146725092D5E1481286EC38 /* Frameworks */,
 				E8F9E85669E6DA17359F1917 /* Products */,
 			);
@@ -360,6 +379,7 @@
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = BCE5FC953B33E7809E38CEC4;
 			minimizedProjectReferenceProxies = 1;
@@ -386,6 +406,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				98ACFC7CAC21E04EFC56A5E0 /* Assets.xcassets in Resources */,
+				8D64D78B61ED5C43ED3A2E17 /* InfoPlist.xcstrings in Resources */,
+				A26B45349A990311E0ECBB9C /* Localizable.xcstrings in Resources */,
 				A7BD4DB4A3908E578D8EC0B5 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -395,6 +417,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				568AB082BE5CEE3D65E0C42A /* Assets.xcassets in Resources */,
+				A11682630802B1CCC863D043 /* InfoPlist.xcstrings in Resources */,
+				D7845F0DE4280375E46705AE /* Localizable.xcstrings in Resources */,
 				2DD5FB32895647DFC7C73E66 /* dev.linsheng.muster.helper.plist in Resources */,
 				A126AD2B87DBBB3F078C69B6 /* dev.linsheng.musterd.plist in Resources */,
 				6E004EE71A136F3DCD164957 /* dev.linsheng.musterd.system.plist in Resources */,

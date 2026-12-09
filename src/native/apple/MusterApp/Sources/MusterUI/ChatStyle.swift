@@ -59,9 +59,9 @@ enum ConversationStyle: String, CaseIterable, Identifiable {
     // DeepSeek matches DeepSeek Harness's composer hint.
     var placeholder: String {
         switch self {
-        case .codex: return "Do anything"
-        case .claude: return "How can I help you today?"
-        case .deepseek: return "Message or run a task"
+        case .codex: return String(localized: "Do anything")
+        case .claude: return String(localized: "How can I help you today?")
+        case .deepseek: return String(localized: "Message or run a task")
         }
     }
 }

@@ -32,6 +32,19 @@ fn admitted_rows(state: &State) -> Vec<String> {
         .collect()
 }
 
+/// How shells style each admitted send: by state, never by its title,
+/// which is text in the person's language (ADR 0412).
+fn admitted_tones(state: &State) -> Vec<String> {
+    crate::render::view_model(state)
+        .chat
+        .expect("chat view")
+        .timeline
+        .into_iter()
+        .filter(|b| b.kind == "admitted_send")
+        .map(|b| b.tone)
+        .collect()
+}
+
 fn user_message(id: &str, text: &str) -> v1::AgentMessage {
     v1::AgentMessage {
         id: id.into(),
@@ -46,14 +59,25 @@ fn user_message(id: &str, text: &str) -> v1::AgentMessage {
 fn an_inserted_message_stays_visible_until_the_conversation_accounts_for_it() {
     let mut state = running_chat();
     admitted::admit(&mut state, "op-1", "check the failing test");
-    assert_eq!(admitted_rows(&state), ["发送中|check the failing test"]);
+    assert_eq!(
+        admitted_rows(&state),
+        [format!(
+            "{}|check the failing test",
+            t!(render::ADMITTED_SENDING)
+        )]
+    );
+    assert_eq!(admitted_tones(&state), [""]);
     // An applied RPC outcome is delivery evidence (ADR 0046), not the
     // conversation carrying the text. The reader keeps seeing it either way.
     admitted::outcome(&mut state, "op-1", false, "");
     assert_eq!(
         admitted_rows(&state),
-        ["已提交，尚未出现在会话中|check the failing test"]
+        [format!(
+            "{}|check the failing test",
+            t!(render::ADMITTED_SUBMITTED)
+        )]
     );
+    assert_eq!(admitted_tones(&state), ["attention"]);
     // The provider queued it: a message inserted while the agent works.
     state.chat.as_mut().expect("chat").interactions = vec![v1::PendingInteraction {
         id: "queued:000:a".into(),
@@ -65,14 +89,20 @@ fn an_inserted_message_stays_visible_until_the_conversation_accounts_for_it() {
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        ["已排队，本轮结束后发送|check the failing test"]
+        [format!(
+            "{}|check the failing test",
+            t!(render::ADMITTED_QUEUED)
+        )]
     );
     // A queue that stops reporting the row is not evidence it was taken.
     state.chat.as_mut().expect("chat").interactions.clear();
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        ["已提交，尚未出现在会话中|check the failing test"]
+        [format!(
+            "{}|check the failing test",
+            t!(render::ADMITTED_SUBMITTED)
+        )]
     );
     // Only the transcript itself retires the record.
     state.chat.as_mut().expect("chat").messages =
@@ -91,8 +121,9 @@ fn a_repeated_prompt_rejection_and_unknown_outcome_keep_their_own_records() {
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        ["送达未确认，请勿重复发送|run it again"]
+        [format!("{}|run it again", t!(render::ADMITTED_UNKNOWN))]
     );
+    assert_eq!(admitted_tones(&state), ["attention"]);
     state
         .chat
         .as_mut()
@@ -106,8 +137,12 @@ fn a_repeated_prompt_rejection_and_unknown_outcome_keep_their_own_records() {
     admitted::outcome(&mut state, "op-2", false, "Mac refused the send");
     assert_eq!(
         admitted_rows(&state),
-        ["未发送：Mac refused the send|another prompt"]
+        [format!(
+            "{}|another prompt",
+            t!(render::ADMITTED_FAILED, error = "Mac refused the send")
+        )]
     );
+    assert_eq!(admitted_tones(&state), ["failed"]);
     // Records are per conversation and never follow another one.
     let chat = state.chat.as_mut().expect("chat");
     chat.session.id = "other".into();
@@ -228,9 +263,19 @@ fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
     state.screen = Screen::Chat;
     state.chat.as_mut().unwrap().draft.key = "fixture-host-b-child".into();
     assert!(!side_chat::confirmed_child_is_open(&state, Some(&captured)));
-    assert!(crate::render::view_model(&state).chat.unwrap().can_end_side_chat);
+    assert!(
+        crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .can_end_side_chat
+    );
     state.chat.as_mut().unwrap().session.read_only = true;
-    assert!(!crate::render::view_model(&state).chat.unwrap().can_end_side_chat);
+    assert!(
+        !crate::render::view_model(&state)
+            .chat
+            .unwrap()
+            .can_end_side_chat
+    );
 }
 
 #[tokio::test]
@@ -1664,7 +1709,7 @@ async fn an_open_terminal_session_attaches_again() {
     });
     terminals::msg_terminal_lease_opened(&mut state, &ctx, "mac".into(), "s".into());
     let terminal = state.terminal.as_ref().unwrap();
-    assert!(!terminal.ended && terminal.status.contains("遮罩"));
+    assert!(!terminal.ended && terminal.status == t!(terminals::KEPT_UNLOCKED));
     assert!(matches!(
         terminal.kind,
         TerminalKind::Remote {
@@ -3524,7 +3569,10 @@ fn codex_formatted_receipts_retire_only_new_occurrences_and_unknown_is_not_unsen
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        ["送达未确认，请勿重复发送|Read https://example.com/plan"]
+        [format!(
+            "{}|Read https://example.com/plan",
+            t!(render::ADMITTED_UNKNOWN)
+        )]
     );
     state
         .chat
@@ -3554,7 +3602,7 @@ fn formatted_queue_accounting_keeps_old_occurrences_and_unknown_outcomes_separat
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        [format!("已提交，尚未出现在会话中|{text}")]
+        [format!("{}|{text}", t!(render::ADMITTED_SUBMITTED))]
     );
     state.chat.as_mut().unwrap().interactions.push(row(
         "new",
@@ -3563,21 +3611,21 @@ fn formatted_queue_accounting_keeps_old_occurrences_and_unknown_outcomes_separat
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        [format!("已排队，本轮结束后发送|{text}")]
+        [format!("{}|{text}", t!(render::ADMITTED_QUEUED))]
     );
     // A display preview cannot settle a host's unknown receipt outcome.
     admitted::outcome(&mut state, "send", true, "Waiting for receipt");
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        [format!("送达未确认，请勿重复发送|{text}")]
+        [format!("{}|{text}", t!(render::ADMITTED_UNKNOWN))]
     );
     admitted::outcome(&mut state, "send", false, "");
     state.chat.as_mut().unwrap().interactions.clear();
     admitted::settle(&mut state);
     assert_eq!(
         admitted_rows(&state),
-        [format!("已提交，尚未出现在会话中|{text}")]
+        [format!("{}|{text}", t!(render::ADMITTED_SUBMITTED))]
     );
     state
         .chat
@@ -4006,13 +4054,9 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
     );
     assert!(!state.agents.native_creating);
     assert!(state.agents.native_create_draft.is_none());
-    assert!(
-        state
-            .toasts
-            .last()
-            .unwrap()
-            .text
-            .contains("not submitted again")
+    assert_eq!(
+        state.toasts.last().unwrap().text,
+        muster_i18n::text(muster_i18n::k::native::MAY_HAVE_STARTED)
     );
     let view = crate::render::view_model(&state).agents.unwrap();
     assert!(!view.native_creating && view.native_create_draft.is_none());

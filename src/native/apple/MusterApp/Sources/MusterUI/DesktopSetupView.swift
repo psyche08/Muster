@@ -20,7 +20,7 @@ public enum MacInstall {
 public enum DesktopHelper {
     public static func register(openSettings: Bool) throws {
         guard MacInstall.isInstalled else {
-            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: "请从 /Applications 启动 Muster。"])
+            throw NSError(domain: "Muster", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "请从 /Applications 启动 Muster。")])
         }
         let service = SMAppService.daemon(plistName: "dev.linsheng.muster.helper.plist")
         if service.status == .notRegistered || service.status == .notFound {

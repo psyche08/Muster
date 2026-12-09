@@ -1,4 +1,5 @@
 use super::*;
+use muster_i18n::t;
 
 /// The owner's own LLM that looks at a failed native send (ADR 0116). Local
 /// daemon only: the API key goes out once and never comes back.
@@ -9,7 +10,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VisionRequest) 
     if state.vision.busy {
         // A refresh while a save or test runs is simply skipped.
         if request.action != v1::vision_request::Action::Get as i32 {
-            state.toast("正在处理上一个请求，请稍候", true);
+            state.toast(t!(vision::BUSY), true);
         }
         return;
     }

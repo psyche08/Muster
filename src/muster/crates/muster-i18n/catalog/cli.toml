@@ -1,0 +1,29 @@
+# Creating a CLI session on a device (update/cli.rs, ADR 0412).
+
+[choose_provider]
+en = "Choose a supported CLI provider"
+zh-Hans = "请选择受支持的 CLI 提供方"
+
+[choose_device_agent_directory]
+en = "Choose an available device, CLI agent and directory"
+zh-Hans = "请选择可用的设备、CLI 智能体和目录"
+
+[update_for_catboss]
+en = "Update Muster on this device to use CatBoss CLI sessions"
+zh-Hans = "这台设备需更新 Muster 后才能使用 CatBoss CLI 会话"
+
+[update_for_model_choice]
+en = "Update Muster on this device to choose a model when creating"
+zh-Hans = "这台设备需更新 Muster 后才能在创建时选择模型"
+
+[update_for_session_manager]
+en = "Update Muster on this device to use its built-in CLI session manager"
+zh-Hans = "这台设备需更新 Muster 后才能使用内置的 CLI 会话管理器"
+
+[creation_not_confirmed]
+en = "Creation was not confirmed; refresh before creating again"
+zh-Hans = "创建未得到确认；请先刷新，再重新创建"
+
+[created_refresh_to_open]
+en = "Session created; refresh the session list to open it"
+zh-Hans = "会话已创建；刷新会话列表即可打开"

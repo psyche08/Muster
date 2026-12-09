@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use muster_core::locked_use::CancelReason;
+use muster_i18n::t;
 use muster_proto::Message as _;
 use muster_proto::app::{self, Screen, intent::It};
 use muster_proto::v1::{self, request::Req, response::Resp};
@@ -497,6 +498,8 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::Multica(request) => multica::request(state, ctx, request),
         It::Vision(request) => vision::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
+        // Display only: every later render uses it (ADR 0412).
+        It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
         It::VoiceInput(request) => voice::request(state, ctx, request),
         It::VoiceTranscribe(t) => voice::transcribe(state, ctx, t),
         It::Refresh(_) => intent_refresh(state, ctx),
@@ -514,7 +517,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetMemberPresence(r) => network::admin_request(
             state,
             ctx,
-            "Presence enrollment",
+            "Presence enrollment", // i18n: operation id (network::msg_done matches it)
             String::new(),
             Req::NetworkPresence(r),
         ),
@@ -582,7 +585,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
                 && let Err(error) = pref.set(required)
             {
                 state.toast(
-                    format!("Could not save Locked Use preference: {error}"),
+                    t!(update::LOCKED_USE_PREFERENCE_NOT_SAVED, error = error),
                     true,
                 );
             }
@@ -685,7 +688,7 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
         }
     } else if let Ok(screen) = Screen::try_from(n.screen) {
         if screen == Screen::Invite && !state.can_invite() {
-            state.toast("Only an admin device can invite", true);
+            state.toast(t!(update::ONLY_ADMIN_CAN_INVITE), true);
             return;
         }
         if screen == Screen::Multica && !multica::view(state).visible {
@@ -785,7 +788,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::ManualDone(id, result) => {
             state.manual_busy.remove(&id);
             if let Err(error) = result {
-                state.toast(format!("Locked Use: {error}"), true);
+                state.toast(t!(operations::LOCKED_USE_FAILED, error = error), true);
             }
         }
         Msg::DesktopFrame(id, frame) => {
@@ -840,7 +843,9 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             reply,
         } => {
             if epoch != state.chat_call_epoch || !state.foreground || reply.is_closed() {
-                let _ = reply.send(Err(Error::Unavailable("Chat loading cancelled".into())));
+                let _ = reply.send(Err(Error::Unavailable(t!(
+                    operations::CHAT_LOADING_CANCELLED
+                ))));
             } else {
                 let id = state.op_id();
                 match &mut request {
@@ -872,7 +877,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
                 let _ = reply.send(if current {
                     result
                 } else {
-                    Err(Error::Unavailable("Chat loading cancelled".into()))
+                    Err(Error::Unavailable(t!(operations::CHAT_LOADING_CANCELLED)))
                 });
             }
         }

@@ -1,0 +1,143 @@
+# Remote operations that need a presence proof or Locked Use
+# (update/operations.rs, ADR 0412).
+
+[chat_loading_stopped]
+en = "Chat loading stopped"
+zh-Hans = "聊天加载已停止"
+
+[chat_loading_timed_out]
+en = "Chat loading timed out"
+zh-Hans = "聊天加载超时"
+
+[chat_loading_cancelled]
+en = "Chat loading cancelled"
+zh-Hans = "聊天加载已取消"
+
+[chat_loading_cancelled_because]
+en = "Chat loading cancelled: {reason}"
+zh-Hans = "聊天加载已取消：{reason}"
+
+[update_for_locked_cards]
+en = "Update Muster on the target Mac to read permission cards while locked"
+zh-Hans = "目标 Mac 需更新 Muster 后才能在锁屏时读取权限卡片"
+
+[update_for_chat_control]
+en = "Update Muster on the target desktop to enable chat control"
+zh-Hans = "目标桌面设备需更新 Muster 后才能启用聊天控制"
+
+[update_for_attachments]
+en = "Update Muster on the target Mac before sending attachments"
+zh-Hans = "目标 Mac 需更新 Muster 后才能发送附件"
+
+[update_for_question_cards]
+en = "Update Muster on the target Mac to answer question cards"
+zh-Hans = "目标 Mac 需更新 Muster 后才能回答问题卡片"
+
+[mac_locked_reopen_terminal]
+en = "The Mac is locked: open the terminal again"
+zh-Hans = "Mac 已锁屏：请重新打开终端"
+
+[unknown_provider]
+en = "Cannot determine this operation's provider for Locked Use"
+zh-Hans = "无法确定此操作在 Locked Use 下的提供方"
+
+[chat_operation_incomplete]
+en = "Chat operation did not complete"
+zh-Hans = "聊天操作未完成"
+
+[acknowledgement_unavailable]
+en = "Submission acknowledgement unavailable: {error}"
+zh-Hans = "无法获取提交回执：{error}"
+
+[sent_new_chat]
+en = "Sent. The conversation appears in the chat list once {app} names it"
+zh-Hans = "已发送。{app} 为对话命名后，它会出现在聊天列表中"
+
+[authentication_cancelled_before_dispatch]
+en = "Authentication cancelled before dispatch"
+zh-Hans = "身份验证在发出前已取消"
+
+[answer_kept]
+en = "Authentication or Locked Use cancelled; your answer was kept"
+zh-Hans = "身份验证或 Locked Use 已取消；你的回答已保留"
+
+[locked_use_cancelled]
+en = "Locked Use cancelled"
+zh-Hans = "Locked Use 已取消"
+
+[draft_cleanup_not_saved]
+en = "Message sent, but the cleared draft is not saved to disk yet: {error}"
+zh-Hans = "消息已发送，草稿清理暂未写入磁盘：{error}"
+
+[locked_use_failed]
+en = "Locked Use: {error}"
+zh-Hans = "Locked Use 出错：{error}"
+
+[outcome_unknown]
+en = "{what}: outcome unknown, check before retrying"
+zh-Hans = "{what}：结果未知，请先核实再重试"
+note = "what is an operation name such as send or respond."
+
+[picking_another_mac]
+en = "{why}; picking another Mac"
+zh-Hans = "{why}；正在改用另一台 Mac"
+
+[authentication_request_cancelled]
+en = "Authentication request cancelled"
+zh-Hans = "身份验证请求已取消"
+
+[invalid_challenge]
+en = "Invalid Locked Use challenge"
+zh-Hans = "Locked Use 质询无效"
+
+[authorization_busy]
+en = "Another authorization is active or the app is in the background"
+zh-Hans = "另一项授权正在进行，或应用处于后台"
+
+[reason_manual]
+en = "Keep this Mac available under a privacy cover until you end Locked Use from this device, then lock it"
+zh-Hans = "在隐私遮罩下保持这台 Mac 可用，直到你从这台设备结束 Locked Use，然后将其锁定"
+note = "Touch ID / password prompt reason."
+
+[reason_queue]
+en = "Temporarily unlock the Mac under a privacy cover for this provider's queued operations from this device, then lock it when the queue finishes"
+zh-Hans = "在隐私遮罩下临时解锁这台 Mac，执行这台设备为此提供方排队的操作，队列完成后再将其锁定"
+note = "Touch ID / password prompt reason."
+
+[reason_browser]
+en = "Authorize this browser operation on the selected device. Its screen stays locked."
+zh-Hans = "授权在所选设备上执行此浏览器操作。该设备的屏幕保持锁定。"
+note = "Touch ID / password prompt reason."
+
+[reason_policy]
+en = "Change the device's policy"
+zh-Hans = "更改设备的策略"
+note = "Touch ID / password prompt reason."
+
+[reason_remove]
+en = "Remove a device"
+zh-Hans = "移除设备"
+note = "Touch ID / password prompt reason."
+
+[reason_scopes]
+en = "Change a device's permissions"
+zh-Hans = "更改设备的权限"
+note = "Touch ID / password prompt reason."
+
+[reason_decide]
+en = "Approve a device"
+zh-Hans = "批准设备"
+note = "Touch ID / password prompt reason."
+
+[reason_admin]
+en = "Administer the network"
+zh-Hans = "管理网络"
+note = "Touch ID / password prompt reason."
+
+[native_create_update_mac]
+en = "Update Muster on this Mac to create desktop sessions from here"
+zh-Hans = "这台 Mac 需更新 Muster 后才能从这里创建桌面会话"
+
+[native_create_mac_only]
+en = "Desktop sessions can be created only on Mac hosts"
+zh-Hans = "只能在 Mac 主机上创建桌面会话"

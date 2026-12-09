@@ -1,0 +1,84 @@
+# The Multica workspace and its installation (ADR 0412): notices, progress
+# stages and the results of a submitted change.
+
+[busy]
+en = "Multica is still handling the previous request. Please wait."
+zh-Hans = "Multica 正在处理上一个请求，请稍候"
+
+[connecting_installer]
+en = "Connecting to the installer…"
+zh-Hans = "正在连接安装服务…"
+
+[progress_timed_out]
+en = "Multica progress query timed out"
+zh-Hans = "Multica 进度查询超时"
+
+[install_unconfirmed]
+en = "The connection dropped before the installation result was confirmed. Refresh the status; do not install again."
+zh-Hans = "连接中断，安装结果尚未确认；请刷新状态，不要重复安装"
+
+[target_unavailable]
+en = "The target device is offline, or you have no permission to view its Multica."
+zh-Hans = "目标设备离线或没有 Multica 查看权限"
+
+[recheck_in_foreground]
+en = "Multica permissions are checked again when Muster returns to the foreground."
+zh-Hans = "返回前台后重新验证 Multica 权限"
+
+[target_removed]
+en = "The target device was removed or stopped sharing."
+zh-Hans = "目标设备已移除或停止共享"
+
+[target_offline]
+en = "The target device is offline; permissions are checked again when it reconnects."
+zh-Hans = "目标设备离线；重新连接后会重新验证权限"
+
+[this_device]
+en = "This device"
+zh-Hans = "本机"
+note = "The name of the local device in the list of Multica hosts."
+
+[connection_timed_out]
+en = "Multica connection timed out"
+zh-Hans = "Multica 连接超时"
+
+[unavailable_or_revoked]
+en = "Multica is unavailable or access was revoked."
+zh-Hans = "Multica 不可用或权限已撤回"
+
+[manage_on_host]
+en = "Manage sharing on the device where Multica is installed."
+zh-Hans = "请在安装 Multica 的设备上管理共享"
+
+[mutate_on_host]
+en = "Do this on the Mac that provides the Multica service."
+zh-Hans = "请在提供 Multica 服务的 Mac 上操作"
+
+[wait_or_review]
+en = "Wait for the current operation to finish, or check the unconfirmed result first."
+zh-Hans = "请等待当前操作完成，或先核对未确认的结果"
+
+[workspace_changed]
+en = "The workspace changed. Open the details again."
+zh-Hans = "工作区已改变，请重新打开详情"
+
+[submitting]
+en = "Submitting…"
+zh-Hans = "正在提交…"
+
+[session_confirmed]
+en = "DSH App confirmed the task session; no task run was started."
+zh-Hans = "DSH App 已确认任务会话；未启动任务执行。"
+
+[submitted]
+en = "Submitted. See the run history and comments for the task's result."
+zh-Hans = "已提交；任务执行结果请查看执行历史和评论"
+
+[session_unconfirmed]
+en = "The session result is not confirmed yet. Refresh the details, then check with “Resume original session”; it will not be recreated automatically."
+zh-Hans = "会话结果尚未确认。请刷新详情，再使用「恢复原会话」核对；不会自动重新创建。"
+note = "Names the issue action that resumes the original DSH App session."
+
+[result_unconfirmed]
+en = "The result is not confirmed yet. Refresh the details and run history to check; it will not be retried automatically."
+zh-Hans = "操作结果尚未确认。请刷新详情和执行历史核对；不会自动重试。"

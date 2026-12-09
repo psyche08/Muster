@@ -1,6 +1,7 @@
 //! Desktop Chat mode: picking a Mac, the catalog, opening a chat, options.
 
 use super::*;
+use muster_i18n::t;
 
 /// The Chat tab: `provider`'s conversations through a Mac the core picks.
 /// The Mac already picked is kept while it can still show them.
@@ -16,7 +17,7 @@ pub(super) fn open_desktop_chats(state: &mut State, ctx: &Ctx, provider: String)
         provider
     };
     let Some(app) = ChatApp::from_provider(&provider) else {
-        state.toast("Choose Claude or ChatGPT", true);
+        state.toast(t!(desktop_chats::CHOOSE_APP), true);
         return;
     };
     let provider = app.provider().as_str().to_string();
@@ -81,23 +82,19 @@ pub(super) async fn chat_catalog_of(
             return Err(unexpected());
         };
         if !info.services.iter().any(|s| s == "agent.chat") {
-            return Err(Error::Invalid(
-                "does not offer desktop chats (update Muster there)".into(),
-            ));
+            return Err(Error::Invalid(t!(desktop_chats::NO_DESKTOP_CHATS)));
         }
         if provider == "codex" && !info.services.iter().any(|s| s == "agent.chat.catalog.v1") {
-            return Err(Error::Invalid(
-                "update Muster on this desktop for the typed ChatGPT catalog".into(),
-            ));
+            return Err(Error::Invalid(t!(desktop_chats::UPDATE_FOR_TYPED_CATALOG)));
         }
         if !info
             .services
             .iter()
             .any(|s| s == "agent.chat.locked.v1" || s == "agent.chat.interactive.v1")
         {
-            return Err(Error::Unavailable(
-                "update Muster on this desktop to enable chat control".into(),
-            ));
+            return Err(Error::Unavailable(t!(
+                desktop_chats::UPDATE_FOR_CHAT_CONTROL
+            )));
         }
         match unary(
             &client,
@@ -113,7 +110,7 @@ pub(super) async fn chat_catalog_of(
         }
     })
     .await
-    .unwrap_or_else(|_| Err(Error::Unavailable("did not answer in time".into())))
+    .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::DID_NOT_ANSWER))))
 }
 
 /// Keeps the picked Mac while it can show the chats, else asks every
@@ -164,7 +161,12 @@ pub(super) async fn pick_chat_host(
     let answers: Vec<(chat_hosts::Candidate, Result<v1::AgentChatCatalog, String>)> = hosts
         .into_iter()
         .zip(answers)
-        .map(|(host, answer)| (host, answer.unwrap_or_else(|| Err("no answer".into()))))
+        .map(|(host, answer)| {
+            (
+                host,
+                answer.unwrap_or_else(|| Err(t!(desktop_chats::NO_ANSWER))),
+            )
+        })
         .collect();
     let i = chat_hosts::choose(app, &answers).map_err(Error::Unavailable)?;
     let (host, answer) = answers.into_iter().nth(i).expect("chosen index");
@@ -231,11 +233,7 @@ fn load_desktop_chats_preferring(state: &mut State, ctx: &Ctx, preferred: Option
                 ),
             )
             .await
-            .map_err(|_| {
-                Error::Unavailable(
-                    "Chat history list timed out; cached conversations are kept".into(),
-                )
-            })??;
+            .map_err(|_| Error::Unavailable(t!(desktop_chats::HISTORY_TIMED_OUT)))??;
             let Resp::AgentChats(catalog) = response else {
                 return Err(unexpected());
             };
@@ -272,14 +270,11 @@ pub(super) fn move_chat(state: &mut State, ctx: &Ctx, mut session: v1::AgentSess
         return;
     }
     if device.is_empty() || device == from {
-        state.toast("No other Mac can take this chat now", true);
+        state.toast(t!(desktop_chats::NO_OTHER_MAC), true);
         return;
     }
     let name = state.desktop_chats.device_name.clone();
-    state.toast(
-        format!("This chat now goes through {name}; send again"),
-        false,
-    );
+    state.toast(t!(desktop_chats::MOVED_SEND_AGAIN, name = name), false);
     if dc::is_new_session(&session.id) {
         session.device_id = device.clone();
         session.device_name = name;
@@ -321,7 +316,7 @@ pub(super) fn desktop_chat_open(
         let session = v1::AgentSession {
             id: dc::new_session_id(app),
             provider: view.provider.clone(),
-            title: format!("New {} chat", app.name()),
+            title: t!(desktop_chats::NEW_CHAT_TITLE, app = app.name()),
             state: "unknown".into(),
             mode: "chat".into(),
             device_id: device.clone(),
@@ -333,7 +328,7 @@ pub(super) fn desktop_chat_open(
     }
     let chat = if new { String::new() } else { chat };
     if !new && dc::app_of(&chat) != Some(app) {
-        state.toast("This conversation belongs to another app", true);
+        state.toast(t!(desktop_chats::OTHER_APP), true);
         return;
     }
     view.opening = if new { "new".into() } else { chat.clone() };
@@ -370,11 +365,7 @@ pub(super) fn desktop_chat_open(
             }
         })
         .await
-        .unwrap_or_else(|_| {
-            Err(Error::Unavailable(
-                "opening the conversation timed out".into(),
-            ))
-        });
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::OPEN_TIMED_OUT))));
         Msg::DesktopChatOpened {
             view: view_epoch,
             device,
@@ -425,8 +416,9 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == service) {
-                return Err(Error::Invalid(format!(
-                    "update Muster on {name} to choose models and effort for this session"
+                return Err(Error::Invalid(t!(
+                    desktop_chats::UPDATE_FOR_OPTIONS,
+                    name = name
                 )));
             }
             let req = match set {
@@ -447,7 +439,7 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable("the Mac did not answer in time".into())));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::MAC_DID_NOT_ANSWER))));
         Msg::ChatOptions {
             device,
             session,
@@ -531,9 +523,9 @@ pub(super) fn complete(state: &mut State, ctx: &Ctx) {
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.completion.v1") {
-                return Err(Error::Unavailable(
-                    "Update Muster on the Mac to read native suggestions".into(),
-                ));
+                return Err(Error::Unavailable(t!(
+                    desktop_chats::UPDATE_FOR_SUGGESTIONS
+                )));
             }
             let request = Req::AgentComplete(v1::AgentCompleteRequest {
                 session: session.clone(),
@@ -545,7 +537,7 @@ pub(super) fn complete(state: &mut State, ctx: &Ctx) {
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable("The Mac did not answer in time".into())));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::MAC_DID_NOT_ANSWER))));
         Msg::Completion {
             device,
             session,
@@ -571,7 +563,7 @@ pub(super) fn msg_completion(
         Ok(text) if !text.is_empty() && chat.content_revision == turn => {
             chat.completion = Some((turn, text));
         }
-        Ok(_) => chat.completion_error = "The app has no suggestion for this turn".into(),
+        Ok(_) => chat.completion_error = t!(desktop_chats::NO_SUGGESTION),
         Err(error) => chat.completion_error = error.to_string(),
     }
 }
@@ -637,7 +629,12 @@ pub(super) fn msg_desktop_chats(
                 view,
             );
             if let Some((name, why)) = picked.left {
-                let text = format!("{name}: {why}; chats now through {}", view.device_name);
+                let text = t!(
+                    desktop_chats::CHATS_NOW_THROUGH,
+                    name = name,
+                    why = why,
+                    device = view.device_name
+                );
                 state.toast(text, false);
             }
             match state.desktop_chat_retry.take() {
@@ -682,7 +679,7 @@ pub(super) fn msg_desktop_chat_opened(
         }
         Ok(_) => {}
         Err(Error::Busy(why)) if retry.is_some() => {
-            state.toast(format!("{why}; trying another Mac"), false);
+            state.toast(t!(desktop_chats::TRYING_ANOTHER_MAC, why = why), false);
             repick_chat_host(state, ctx, &device, retry.expect("checked"));
         }
         Err(error) => {

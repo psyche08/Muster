@@ -41,7 +41,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         guard !recording else { return }
         let ticket = generation
         guard await permission() else {
-            throw VoiceError("Muster may not use the microphone. Allow it in Settings › Privacy & Security › Microphone.")
+            throw VoiceError(String(localized: "Muster may not use the microphone. Allow it in Settings › Privacy & Security › Microphone."))
         }
         guard !recording, ticket == generation else { return }
         #if os(iOS)
@@ -64,13 +64,13 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
             recorder = try AVAudioRecorder(url: url, settings: settings)
         } catch {
             deactivate()
-            throw VoiceError("The microphone could not start recording.")
+            throw VoiceError(String(localized: "The microphone could not start recording."))
         }
         recorder.delegate = self
         guard recorder.record(forDuration: Self.maxSeconds) else {
             try? FileManager.default.removeItem(at: url)
             deactivate()
-            throw VoiceError("The microphone could not start recording.")
+            throw VoiceError(String(localized: "The microphone could not start recording."))
         }
         self.recorder = recorder
         self.file = url

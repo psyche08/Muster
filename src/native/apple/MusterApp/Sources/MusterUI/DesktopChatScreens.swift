@@ -25,7 +25,7 @@ struct DesktopChatsView: View {
         self.core = core
         view = vm.desktopChats
         shown = vm.screen == .chat ? vm.chat.session.id : ""
-        title = vm.screen == .desktopChats ? "Chat" : ""
+        title = vm.screen == .desktopChats ? String(localized: "Chat") : ""
     }
     private var catalog: Muster_V1_AgentChatCatalog { view.catalog }
     private var app: Muster_App_ChatProvider { view.app }
