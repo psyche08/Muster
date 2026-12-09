@@ -3706,43 +3706,70 @@ public nonisolated struct Muster_App_MulticaDevice: Sendable {
   fileprivate var _service: Muster_V1_MulticaService? = nil
 }
 
-public nonisolated struct Muster_App_MulticaWorkspaceView: Sendable {
+public nonisolated struct Muster_App_MulticaWorkspaceView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var visible: Bool = false
+  public var visible: Bool {
+    get {_storage._visible}
+    set {_uniqueStorage()._visible = newValue}
+  }
 
-  public var selectedDevice: String = String()
+  public var selectedDevice: String {
+    get {_storage._selectedDevice}
+    set {_uniqueStorage()._selectedDevice = newValue}
+  }
 
-  public var devices: [Muster_App_MulticaDevice] = []
+  public var devices: [Muster_App_MulticaDevice] {
+    get {_storage._devices}
+    set {_uniqueStorage()._devices = newValue}
+  }
 
   public var localService: Muster_V1_MulticaService {
-    get {_localService ?? Muster_V1_MulticaService()}
-    set {_localService = newValue}
+    get {_storage._localService ?? Muster_V1_MulticaService()}
+    set {_uniqueStorage()._localService = newValue}
   }
   /// Returns true if `localService` has been explicitly set.
-  public var hasLocalService: Bool {self._localService != nil}
+  public var hasLocalService: Bool {_storage._localService != nil}
   /// Clears the value of `localService`. Subsequent reads from it will return its default value.
-  public mutating func clearLocalService() {self._localService = nil}
+  public mutating func clearLocalService() {_uniqueStorage()._localService = nil}
 
-  public var selectedIsLocal: Bool = false
+  public var selectedIsLocal: Bool {
+    get {_storage._selectedIsLocal}
+    set {_uniqueStorage()._selectedIsLocal = newValue}
+  }
 
-  public var mutationBusy: Bool = false
+  public var mutationBusy: Bool {
+    get {_storage._mutationBusy}
+    set {_uniqueStorage()._mutationBusy = newValue}
+  }
 
-  public var mutationMessage: String = String()
+  public var mutationMessage: String {
+    get {_storage._mutationMessage}
+    set {_uniqueStorage()._mutationMessage = newValue}
+  }
 
-  public var mutationResult: UInt64 = 0
+  public var mutationResult: UInt64 {
+    get {_storage._mutationResult}
+    set {_uniqueStorage()._mutationResult = newValue}
+  }
 
-  public var mutationApplied: Bool = false
+  public var mutationApplied: Bool {
+    get {_storage._mutationApplied}
+    set {_uniqueStorage()._mutationApplied = newValue}
+  }
 
-  public var mutationUncertain: Bool = false
+  public var mutationUncertain: Bool {
+    get {_storage._mutationUncertain}
+    set {_uniqueStorage()._mutationUncertain = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _localService: Muster_V1_MulticaService? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
@@ -4134,71 +4161,99 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
 /// What the selected device's page offers, decided by Shared Rust from the
 /// roster, this device's role and the core's mode. Remote calls are still
 /// authorized by the target; these only decide what is shown.
-public nonisolated struct Muster_App_DeviceActions: Sendable {
+public nonisolated struct Muster_App_DeviceActions: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// another member that is a desktop
-  public var canCover: Bool = false
+  public var canCover: Bool {
+    get {_storage._canCover}
+    set {_uniqueStorage()._canCover = newValue}
+  }
 
   /// in-app SSH from a phone core to another member
-  public var canSsh: Bool = false
+  public var canSsh: Bool {
+    get {_storage._canSsh}
+    set {_uniqueStorage()._canSsh = newValue}
+  }
 
   /// the access summary has something to show
-  public var showAccess: Bool = false
+  public var showAccess: Bool {
+    get {_storage._showAccess}
+    set {_uniqueStorage()._showAccess = newValue}
+  }
 
   /// local network administrator
-  public var canEditAccess: Bool = false
+  public var canEditAccess: Bool {
+    get {_storage._canEditAccess}
+    set {_uniqueStorage()._canEditAccess = newValue}
+  }
 
   /// present when the admin can manage this member’s Presence
   public var presenceEnrolled: Bool {
-    get {_presenceEnrolled ?? false}
-    set {_presenceEnrolled = newValue}
+    get {_storage._presenceEnrolled ?? false}
+    set {_uniqueStorage()._presenceEnrolled = newValue}
   }
   /// Returns true if `presenceEnrolled` has been explicitly set.
-  public var hasPresenceEnrolled: Bool {self._presenceEnrolled != nil}
+  public var hasPresenceEnrolled: Bool {_storage._presenceEnrolled != nil}
   /// Clears the value of `presenceEnrolled`. Subsequent reads from it will return its default value.
-  public mutating func clearPresenceEnrolled() {self._presenceEnrolled = nil}
+  public mutating func clearPresenceEnrolled() {_uniqueStorage()._presenceEnrolled = nil}
 
-  public var canRemove: Bool = false
+  public var canRemove: Bool {
+    get {_storage._canRemove}
+    set {_uniqueStorage()._canRemove = newValue}
+  }
 
-  public var canRename: Bool = false
+  public var canRename: Bool {
+    get {_storage._canRename}
+    set {_uniqueStorage()._canRename = newValue}
+  }
 
-  public var canShareDesktop: Bool = false
+  public var canShareDesktop: Bool {
+    get {_storage._canShareDesktop}
+    set {_uniqueStorage()._canShareDesktop = newValue}
+  }
 
-  public var canViewDesktop: Bool = false
+  public var canViewDesktop: Bool {
+    get {_storage._canViewDesktop}
+    set {_uniqueStorage()._canViewDesktop = newValue}
+  }
 
-  public var desktopSessionOpen: Bool = false
+  public var desktopSessionOpen: Bool {
+    get {_storage._desktopSessionOpen}
+    set {_uniqueStorage()._desktopSessionOpen = newValue}
+  }
 
-  public var desktopSessionText: String = String()
+  public var desktopSessionText: String {
+    get {_storage._desktopSessionText}
+    set {_uniqueStorage()._desktopSessionText = newValue}
+  }
 
   public var desktopTakeover: Muster_V1_DesktopTakeoverPrompt {
-    get {_desktopTakeover ?? Muster_V1_DesktopTakeoverPrompt()}
-    set {_desktopTakeover = newValue}
+    get {_storage._desktopTakeover ?? Muster_V1_DesktopTakeoverPrompt()}
+    set {_uniqueStorage()._desktopTakeover = newValue}
   }
   /// Returns true if `desktopTakeover` has been explicitly set.
-  public var hasDesktopTakeover: Bool {self._desktopTakeover != nil}
+  public var hasDesktopTakeover: Bool {_storage._desktopTakeover != nil}
   /// Clears the value of `desktopTakeover`. Subsequent reads from it will return its default value.
-  public mutating func clearDesktopTakeover() {self._desktopTakeover = nil}
+  public mutating func clearDesktopTakeover() {_uniqueStorage()._desktopTakeover = nil}
 
   /// present for a connected, supported Mac on mobile
   public var blackout: Muster_V1_DisplayBlackout {
-    get {_blackout ?? Muster_V1_DisplayBlackout()}
-    set {_blackout = newValue}
+    get {_storage._blackout ?? Muster_V1_DisplayBlackout()}
+    set {_uniqueStorage()._blackout = newValue}
   }
   /// Returns true if `blackout` has been explicitly set.
-  public var hasBlackout: Bool {self._blackout != nil}
+  public var hasBlackout: Bool {_storage._blackout != nil}
   /// Clears the value of `blackout`. Subsequent reads from it will return its default value.
-  public mutating func clearBlackout() {self._blackout = nil}
+  public mutating func clearBlackout() {_uniqueStorage()._blackout = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _presenceEnrolled: Bool? = nil
-  fileprivate var _desktopTakeover: Muster_V1_DesktopTakeoverPrompt? = nil
-  fileprivate var _blackout: Muster_V1_DisplayBlackout? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Muster_App_DesktopChatsView: @unchecked Sendable {
@@ -12034,76 +12089,130 @@ nonisolated extension Muster_App_MulticaWorkspaceView: SwiftProtobuf.Message, Sw
   public static let protoMessageName: String = _protobuf_package + ".MulticaWorkspaceView"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{3}selected_device\0\u{1}devices\0\u{3}local_service\0\u{3}selected_is_local\0\u{3}mutation_busy\0\u{3}mutation_message\0\u{3}mutation_result\0\u{3}mutation_applied\0\u{3}mutation_uncertain\0")
 
+  fileprivate class _StorageClass {
+    var _visible: Bool = false
+    var _selectedDevice: String = String()
+    var _devices: [Muster_App_MulticaDevice] = []
+    var _localService: Muster_V1_MulticaService? = nil
+    var _selectedIsLocal: Bool = false
+    var _mutationBusy: Bool = false
+    var _mutationMessage: String = String()
+    var _mutationResult: UInt64 = 0
+    var _mutationApplied: Bool = false
+    var _mutationUncertain: Bool = false
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _visible = source._visible
+      _selectedDevice = source._selectedDevice
+      _devices = source._devices
+      _localService = source._localService
+      _selectedIsLocal = source._selectedIsLocal
+      _mutationBusy = source._mutationBusy
+      _mutationMessage = source._mutationMessage
+      _mutationResult = source._mutationResult
+      _mutationApplied = source._mutationApplied
+      _mutationUncertain = source._mutationUncertain
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.visible) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.selectedDevice) }()
-      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.devices) }()
-      case 4: try { try decoder.decodeSingularMessageField(value: &self._localService) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self.selectedIsLocal) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.mutationBusy) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.mutationMessage) }()
-      case 8: try { try decoder.decodeSingularUInt64Field(value: &self.mutationResult) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.mutationApplied) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.mutationUncertain) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._visible) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._selectedDevice) }()
+        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._devices) }()
+        case 4: try { try decoder.decodeSingularMessageField(value: &_storage._localService) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._selectedIsLocal) }()
+        case 6: try { try decoder.decodeSingularBoolField(value: &_storage._mutationBusy) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._mutationMessage) }()
+        case 8: try { try decoder.decodeSingularUInt64Field(value: &_storage._mutationResult) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._mutationApplied) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._mutationUncertain) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.visible != false {
-      try visitor.visitSingularBoolField(value: self.visible, fieldNumber: 1)
-    }
-    if !self.selectedDevice.isEmpty {
-      try visitor.visitSingularStringField(value: self.selectedDevice, fieldNumber: 2)
-    }
-    if !self.devices.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.devices, fieldNumber: 3)
-    }
-    try { if let v = self._localService {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
-    } }()
-    if self.selectedIsLocal != false {
-      try visitor.visitSingularBoolField(value: self.selectedIsLocal, fieldNumber: 5)
-    }
-    if self.mutationBusy != false {
-      try visitor.visitSingularBoolField(value: self.mutationBusy, fieldNumber: 6)
-    }
-    if !self.mutationMessage.isEmpty {
-      try visitor.visitSingularStringField(value: self.mutationMessage, fieldNumber: 7)
-    }
-    if self.mutationResult != 0 {
-      try visitor.visitSingularUInt64Field(value: self.mutationResult, fieldNumber: 8)
-    }
-    if self.mutationApplied != false {
-      try visitor.visitSingularBoolField(value: self.mutationApplied, fieldNumber: 9)
-    }
-    if self.mutationUncertain != false {
-      try visitor.visitSingularBoolField(value: self.mutationUncertain, fieldNumber: 10)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._visible != false {
+        try visitor.visitSingularBoolField(value: _storage._visible, fieldNumber: 1)
+      }
+      if !_storage._selectedDevice.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._selectedDevice, fieldNumber: 2)
+      }
+      if !_storage._devices.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._devices, fieldNumber: 3)
+      }
+      try { if let v = _storage._localService {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
+      } }()
+      if _storage._selectedIsLocal != false {
+        try visitor.visitSingularBoolField(value: _storage._selectedIsLocal, fieldNumber: 5)
+      }
+      if _storage._mutationBusy != false {
+        try visitor.visitSingularBoolField(value: _storage._mutationBusy, fieldNumber: 6)
+      }
+      if !_storage._mutationMessage.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._mutationMessage, fieldNumber: 7)
+      }
+      if _storage._mutationResult != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._mutationResult, fieldNumber: 8)
+      }
+      if _storage._mutationApplied != false {
+        try visitor.visitSingularBoolField(value: _storage._mutationApplied, fieldNumber: 9)
+      }
+      if _storage._mutationUncertain != false {
+        try visitor.visitSingularBoolField(value: _storage._mutationUncertain, fieldNumber: 10)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_MulticaWorkspaceView, rhs: Muster_App_MulticaWorkspaceView) -> Bool {
-    if lhs.visible != rhs.visible {return false}
-    if lhs.selectedDevice != rhs.selectedDevice {return false}
-    if lhs.devices != rhs.devices {return false}
-    if lhs._localService != rhs._localService {return false}
-    if lhs.selectedIsLocal != rhs.selectedIsLocal {return false}
-    if lhs.mutationBusy != rhs.mutationBusy {return false}
-    if lhs.mutationMessage != rhs.mutationMessage {return false}
-    if lhs.mutationResult != rhs.mutationResult {return false}
-    if lhs.mutationApplied != rhs.mutationApplied {return false}
-    if lhs.mutationUncertain != rhs.mutationUncertain {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._visible != rhs_storage._visible {return false}
+        if _storage._selectedDevice != rhs_storage._selectedDevice {return false}
+        if _storage._devices != rhs_storage._devices {return false}
+        if _storage._localService != rhs_storage._localService {return false}
+        if _storage._selectedIsLocal != rhs_storage._selectedIsLocal {return false}
+        if _storage._mutationBusy != rhs_storage._mutationBusy {return false}
+        if _storage._mutationMessage != rhs_storage._mutationMessage {return false}
+        if _storage._mutationResult != rhs_storage._mutationResult {return false}
+        if _storage._mutationApplied != rhs_storage._mutationApplied {return false}
+        if _storage._mutationUncertain != rhs_storage._mutationUncertain {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -12505,91 +12614,151 @@ nonisolated extension Muster_App_DeviceActions: SwiftProtobuf.Message, SwiftProt
   public static let protoMessageName: String = _protobuf_package + ".DeviceActions"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}can_cover\0\u{3}can_ssh\0\u{3}show_access\0\u{3}can_edit_access\0\u{3}can_remove\0\u{1}blackout\0\u{3}can_rename\0\u{3}can_share_desktop\0\u{3}can_view_desktop\0\u{3}desktop_session_open\0\u{3}desktop_session_text\0\u{3}desktop_takeover\0\u{3}presence_enrolled\0")
 
+  fileprivate class _StorageClass {
+    var _canCover: Bool = false
+    var _canSsh: Bool = false
+    var _showAccess: Bool = false
+    var _canEditAccess: Bool = false
+    var _presenceEnrolled: Bool? = nil
+    var _canRemove: Bool = false
+    var _canRename: Bool = false
+    var _canShareDesktop: Bool = false
+    var _canViewDesktop: Bool = false
+    var _desktopSessionOpen: Bool = false
+    var _desktopSessionText: String = String()
+    var _desktopTakeover: Muster_V1_DesktopTakeoverPrompt? = nil
+    var _blackout: Muster_V1_DisplayBlackout? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _canCover = source._canCover
+      _canSsh = source._canSsh
+      _showAccess = source._showAccess
+      _canEditAccess = source._canEditAccess
+      _presenceEnrolled = source._presenceEnrolled
+      _canRemove = source._canRemove
+      _canRename = source._canRename
+      _canShareDesktop = source._canShareDesktop
+      _canViewDesktop = source._canViewDesktop
+      _desktopSessionOpen = source._desktopSessionOpen
+      _desktopSessionText = source._desktopSessionText
+      _desktopTakeover = source._desktopTakeover
+      _blackout = source._blackout
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.canCover) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.canSsh) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.showAccess) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.canEditAccess) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self.canRemove) }()
-      case 6: try { try decoder.decodeSingularMessageField(value: &self._blackout) }()
-      case 7: try { try decoder.decodeSingularBoolField(value: &self.canRename) }()
-      case 8: try { try decoder.decodeSingularBoolField(value: &self.canShareDesktop) }()
-      case 9: try { try decoder.decodeSingularBoolField(value: &self.canViewDesktop) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.desktopSessionOpen) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.desktopSessionText) }()
-      case 12: try { try decoder.decodeSingularMessageField(value: &self._desktopTakeover) }()
-      case 13: try { try decoder.decodeSingularBoolField(value: &self._presenceEnrolled) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularBoolField(value: &_storage._canCover) }()
+        case 2: try { try decoder.decodeSingularBoolField(value: &_storage._canSsh) }()
+        case 3: try { try decoder.decodeSingularBoolField(value: &_storage._showAccess) }()
+        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._canEditAccess) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._canRemove) }()
+        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._blackout) }()
+        case 7: try { try decoder.decodeSingularBoolField(value: &_storage._canRename) }()
+        case 8: try { try decoder.decodeSingularBoolField(value: &_storage._canShareDesktop) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._canViewDesktop) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._desktopSessionOpen) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._desktopSessionText) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._desktopTakeover) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._presenceEnrolled) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.canCover != false {
-      try visitor.visitSingularBoolField(value: self.canCover, fieldNumber: 1)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._canCover != false {
+        try visitor.visitSingularBoolField(value: _storage._canCover, fieldNumber: 1)
+      }
+      if _storage._canSsh != false {
+        try visitor.visitSingularBoolField(value: _storage._canSsh, fieldNumber: 2)
+      }
+      if _storage._showAccess != false {
+        try visitor.visitSingularBoolField(value: _storage._showAccess, fieldNumber: 3)
+      }
+      if _storage._canEditAccess != false {
+        try visitor.visitSingularBoolField(value: _storage._canEditAccess, fieldNumber: 4)
+      }
+      if _storage._canRemove != false {
+        try visitor.visitSingularBoolField(value: _storage._canRemove, fieldNumber: 5)
+      }
+      try { if let v = _storage._blackout {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+      } }()
+      if _storage._canRename != false {
+        try visitor.visitSingularBoolField(value: _storage._canRename, fieldNumber: 7)
+      }
+      if _storage._canShareDesktop != false {
+        try visitor.visitSingularBoolField(value: _storage._canShareDesktop, fieldNumber: 8)
+      }
+      if _storage._canViewDesktop != false {
+        try visitor.visitSingularBoolField(value: _storage._canViewDesktop, fieldNumber: 9)
+      }
+      if _storage._desktopSessionOpen != false {
+        try visitor.visitSingularBoolField(value: _storage._desktopSessionOpen, fieldNumber: 10)
+      }
+      if !_storage._desktopSessionText.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._desktopSessionText, fieldNumber: 11)
+      }
+      try { if let v = _storage._desktopTakeover {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+      try { if let v = _storage._presenceEnrolled {
+        try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
+      } }()
     }
-    if self.canSsh != false {
-      try visitor.visitSingularBoolField(value: self.canSsh, fieldNumber: 2)
-    }
-    if self.showAccess != false {
-      try visitor.visitSingularBoolField(value: self.showAccess, fieldNumber: 3)
-    }
-    if self.canEditAccess != false {
-      try visitor.visitSingularBoolField(value: self.canEditAccess, fieldNumber: 4)
-    }
-    if self.canRemove != false {
-      try visitor.visitSingularBoolField(value: self.canRemove, fieldNumber: 5)
-    }
-    try { if let v = self._blackout {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-    } }()
-    if self.canRename != false {
-      try visitor.visitSingularBoolField(value: self.canRename, fieldNumber: 7)
-    }
-    if self.canShareDesktop != false {
-      try visitor.visitSingularBoolField(value: self.canShareDesktop, fieldNumber: 8)
-    }
-    if self.canViewDesktop != false {
-      try visitor.visitSingularBoolField(value: self.canViewDesktop, fieldNumber: 9)
-    }
-    if self.desktopSessionOpen != false {
-      try visitor.visitSingularBoolField(value: self.desktopSessionOpen, fieldNumber: 10)
-    }
-    if !self.desktopSessionText.isEmpty {
-      try visitor.visitSingularStringField(value: self.desktopSessionText, fieldNumber: 11)
-    }
-    try { if let v = self._desktopTakeover {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
-    } }()
-    try { if let v = self._presenceEnrolled {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 13)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_App_DeviceActions, rhs: Muster_App_DeviceActions) -> Bool {
-    if lhs.canCover != rhs.canCover {return false}
-    if lhs.canSsh != rhs.canSsh {return false}
-    if lhs.showAccess != rhs.showAccess {return false}
-    if lhs.canEditAccess != rhs.canEditAccess {return false}
-    if lhs._presenceEnrolled != rhs._presenceEnrolled {return false}
-    if lhs.canRemove != rhs.canRemove {return false}
-    if lhs.canRename != rhs.canRename {return false}
-    if lhs.canShareDesktop != rhs.canShareDesktop {return false}
-    if lhs.canViewDesktop != rhs.canViewDesktop {return false}
-    if lhs.desktopSessionOpen != rhs.desktopSessionOpen {return false}
-    if lhs.desktopSessionText != rhs.desktopSessionText {return false}
-    if lhs._desktopTakeover != rhs._desktopTakeover {return false}
-    if lhs._blackout != rhs._blackout {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._canCover != rhs_storage._canCover {return false}
+        if _storage._canSsh != rhs_storage._canSsh {return false}
+        if _storage._showAccess != rhs_storage._showAccess {return false}
+        if _storage._canEditAccess != rhs_storage._canEditAccess {return false}
+        if _storage._presenceEnrolled != rhs_storage._presenceEnrolled {return false}
+        if _storage._canRemove != rhs_storage._canRemove {return false}
+        if _storage._canRename != rhs_storage._canRename {return false}
+        if _storage._canShareDesktop != rhs_storage._canShareDesktop {return false}
+        if _storage._canViewDesktop != rhs_storage._canViewDesktop {return false}
+        if _storage._desktopSessionOpen != rhs_storage._desktopSessionOpen {return false}
+        if _storage._desktopSessionText != rhs_storage._desktopSessionText {return false}
+        if _storage._desktopTakeover != rhs_storage._desktopTakeover {return false}
+        if _storage._blackout != rhs_storage._blackout {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

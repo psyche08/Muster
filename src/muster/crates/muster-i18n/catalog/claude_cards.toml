@@ -16,3 +16,36 @@ note = "Header of the question card for Claude's suggested next step."
 en = "Task proposal"
 zh-Hans = "任务提议"
 note = "Header of the question card for a task Claude proposes."
+
+# Headings of the cards Claude desktop's own tools draw in a conversation
+# (claude_cards::title; the app renders them).
+
+[plan]
+en = "Plan"
+zh-Hans = "计划"
+
+[task_withdrawn]
+en = "Task withdrawn"
+zh-Hans = "任务已撤回"
+
+[chapter]
+en = "Chapter"
+zh-Hans = "章节"
+
+[handoff]
+en = "Session handoff"
+zh-Hans = "会话交接"
+
+[start_targets]
+en = "Where sessions can start"
+zh-Hans = "可启动会话"
+
+[file]
+en = "File"
+zh-Hans = "文件"
+
+[artifact]
+en = "Artifact"
+zh-Hans = "Artifact"
+same = true
+note = "Claude's product name for a published page; not translated."

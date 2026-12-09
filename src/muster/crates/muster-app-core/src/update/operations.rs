@@ -281,9 +281,10 @@ pub(super) fn op_request_from(
                     {
                         Ok(Resp::OpResult(r))
                     }
-                    Ok(Resp::OpResult(r)) => Err(Error::Unavailable(if r.message.is_empty() {
+                    Ok(Resp::OpResult(mut r)) => Err(Error::Unavailable(if r.message.is_empty() {
                         t!(operations::CHAT_OPERATION_INCOMPLETE)
                     } else {
+                        crate::daemon_text::op_result(&mut r);
                         r.message
                     })),
                     Ok(response) => Ok(response),
@@ -508,6 +509,7 @@ pub(super) fn msg_op_done(
     mut result: Result<v1::OpResult, Error>,
 ) {
     if let Ok(r) = &mut result {
+        crate::daemon_text::op_result(r);
         add_recovery_hint(r);
     }
     // Capture presentation dismissal before terminal settlement clears its journal.

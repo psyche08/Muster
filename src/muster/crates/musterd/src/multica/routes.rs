@@ -2,6 +2,8 @@
 //! and the read-only projection Settings renders (ADR 0374). Validation and
 //! the destination policy live in `muster_agent::native_runtime`.
 use super::*;
+use muster_agent::display;
+use muster_agent::display_text::{Text, k, keyed_with};
 use native_runtime::{Destination, Inventory, Route, RouteKind};
 use v1::multica_route::Kind;
 
@@ -111,53 +113,53 @@ fn label(provider: &str) -> &str {
         .unwrap_or(provider)
 }
 
-fn describe(destination: &Destination, label: &str) -> String {
+fn describe(destination: &Destination, label: &str) -> Text {
     match destination {
-        Destination::Desktop => format!("{label} 桌面 App"),
-        Destination::Cli(program) => format!("CLI：{}", program.display()),
-        Destination::Gateway { program, model } => {
-            format!("CatBoss 模型 {model} · CLI：{}", program.display())
-        }
-        Destination::Unavailable => "不可用".into(),
+        Destination::Desktop => display!(multica_daemon::ROUTE_DESKTOP, label = label),
+        Destination::Cli(program) => display!(multica_daemon::ROUTE_CLI, path = program.display()),
+        Destination::Gateway { program, model } => display!(
+            multica_daemon::ROUTE_GATEWAY,
+            model = model,
+            path = program.display()
+        ),
+        Destination::Unavailable => display!(multica_daemon::ROUTE_UNAVAILABLE),
     }
 }
 
 /// Whether a choice can take tasks, and its detail: what it runs, or why not.
-type Usable = (bool, String);
+type Usable = (bool, Text);
 
-fn choice(kind: RouteKind, title: impl Into<String>, usable: Usable) -> v1::MulticaRouteChoice {
+fn choice(kind: RouteKind, title: Text, usable: Usable) -> v1::MulticaRouteChoice {
+    let (title, title_text) = title.split();
+    let (detail, detail_text) = usable.1.split();
     v1::MulticaRouteChoice {
         kind: proto_kind(kind) as i32,
-        title: title.into(),
+        title,
         available: usable.0,
-        detail: usable.1,
-        detail_text: None,
-        title_text: None,
+        detail,
+        detail_text,
+        title_text,
     }
 }
 
-const MISSING_CLI: &str = "没有找到原生 CLI（不接受脚本或 Node 包装）";
+fn missing_cli() -> Text {
+    display!(multica_daemon::MISSING_CLI)
+}
 
 /// A host program a choice would run, checked by the rule a pinned task is
 /// resumed under.
-fn program(path: Option<&Path>, roots: &[PathBuf], missing: &str) -> Usable {
+fn program(path: Option<&Path>, roots: &[PathBuf], missing: Text) -> Usable {
     match path {
-        None => (false, missing.to_owned()),
+        None => (false, missing),
         Some(path) if !native_runtime::native_executable(path) => (
             false,
-            format!(
-                "{}：不存在或不是原生可执行文件（不接受脚本或 Node 包装）",
-                path.display()
-            ),
+            display!(multica_daemon::NOT_NATIVE, path = path.display()),
         ),
         Some(path) if !pinnable(path, roots) => (
             false,
-            format!(
-                "{}：位于 Multica 容器可写入的目录中，不能使用",
-                path.display()
-            ),
+            display!(multica_daemon::CONTAINER_WRITABLE, path = path.display()),
         ),
-        Some(path) => (true, path.display().to_string()),
+        Some(path) => (true, Text::plain(path.display().to_string())),
     }
 }
 
@@ -167,32 +169,35 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
     let configured = c.route(provider);
     let route = configured.clone().unwrap_or_default();
     let auto = match resolve(&Route::default(), inventory, &roots) {
-        Ok(destination) => format!("当前：{}", describe(&destination, label)),
-        Err(error) => error.to_string(),
+        Ok(destination) => keyed_with(
+            k::multica_daemon::ROUTE_CURRENT,
+            &[],
+            &[("destination", describe(&destination, label))],
+        ),
+        Err(error) => Text::plain(error.to_string()),
     };
     let mut choices = vec![
         choice(
             RouteKind::Auto,
-            "自动（桌面 App 优先，其次 CLI）",
+            display!(multica_daemon::CHOICE_AUTO),
             (true, auto),
         ),
         choice(
             RouteKind::Desktop,
-            format!("{label} 桌面 App（订阅账号）"),
+            display!(multica_daemon::CHOICE_DESKTOP, label = label),
             (
                 inventory.desktop == Some(true),
                 match inventory.desktop {
-                    Some(true) => "已安装",
-                    Some(false) => "未安装",
-                    None => "无法读取应用清单",
-                }
-                .into(),
+                    Some(true) => display!(multica_daemon::DESKTOP_INSTALLED),
+                    Some(false) => display!(multica_daemon::DESKTOP_NOT_INSTALLED),
+                    None => display!(multica_daemon::APPS_UNREADABLE),
+                },
             ),
         ),
         choice(
             RouteKind::Cli,
-            format!("{label} CLI（本机登录的账号）"),
-            program(inventory.cli.as_deref(), &roots, MISSING_CLI),
+            display!(multica_daemon::CHOICE_CLI, label = label),
+            program(inventory.cli.as_deref(), &roots, missing_cli()),
         ),
     ];
     // Orca bundles no Codex CLI. Offer it only when its codex was found, or
@@ -201,73 +206,87 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
         let (available, detail) = program(
             inventory.orca.as_deref(),
             &roots,
-            "Orca 未安装，或没有找到独立的原生 codex",
+            display!(multica_daemon::ORCA_MISSING),
         );
         let detail = if available {
-            format!("{detail}（Orca 未内置 codex，这是它的终端会运行的独立 codex）")
+            display!(multica_daemon::ORCA_CODEX, path = detail.english)
         } else {
             detail
         };
         choices.push(choice(
             RouteKind::Orca,
-            "Orca 的 codex CLI",
+            display!(multica_daemon::CHOICE_ORCA),
             (available, detail),
         ));
     }
     // CatBoss needs the native CLI and a valid gateway port, the same rule
     // validation and new tasks apply.
     let catboss = match inventory.catboss() {
-        Err(None) => (false, MISSING_CLI.to_owned()),
-        Err(Some(port)) => (false, port.to_owned()),
-        Ok((cli, port)) => match program(Some(cli), &roots, MISSING_CLI) {
+        Err(None) => (false, missing_cli()),
+        Err(Some(port)) => (false, Text::plain(port)),
+        Ok((cli, port)) => match program(Some(cli), &roots, missing_cli()) {
             (true, cli) => (
                 true,
-                format!("经本机 127.0.0.1:{port} 网关，使用独立的 CLI 配置；CLI：{cli}"),
+                display!(
+                    multica_daemon::CATBOSS_DETAIL,
+                    port = port,
+                    path = cli.english
+                ),
             ),
             refused => refused,
         },
     };
-    choices.push(choice(RouteKind::Catboss, "CatBoss 网关", catboss));
+    choices.push(choice(
+        RouteKind::Catboss,
+        display!(multica_daemon::CHOICE_CATBOSS),
+        catboss,
+    ));
     choices.push(choice(
         RouteKind::Custom,
-        "自定义可执行文件",
-        (
-            true,
-            "本机原生可执行文件的绝对路径；不接受脚本或 Node 包装，也不能位于 Multica 数据目录或工作区中".into(),
-        ),
+        display!(multica_daemon::CHOICE_CUSTOM),
+        (true, display!(multica_daemon::CUSTOM_DETAIL)),
     ));
     // Why the stored explicit route cannot take a task now.
     let reason = match route.kind {
-        RouteKind::Custom => program(Some(&route.custom_path), &roots, "").1,
+        RouteKind::Custom => program(Some(&route.custom_path), &roots, Text::default()).1,
         kind => choices
             .iter()
             .find(|choice| choice.kind == proto_kind(kind) as i32 && !choice.available)
-            .map(|choice| choice.detail.clone())
+            .map(|choice| Text {
+                english: choice.detail.clone(),
+                named: choice.detail_text.clone(),
+            })
             .unwrap_or_default(),
     };
+    let unavailable = || describe(&Destination::Unavailable, label);
     let (effective, message) = match configured
         .as_ref()
         .map(|route| resolve(route, inventory, &roots))
     {
-        None => (
-            describe(&Destination::Unavailable, label),
-            "已保存的通道无法识别（可能来自更新版本的 Muster）；新任务会被拒绝，请重新选择".into(),
-        ),
-        Some(Ok(Destination::Unavailable)) if route.kind == RouteKind::Auto => (
-            describe(&Destination::Unavailable, label),
-            "没有可用的桌面 App 或 CLI；新任务会被拒绝".into(),
-        ),
+        None => (unavailable(), display!(multica_daemon::ROUTE_UNRECOGNIZED)),
+        Some(Ok(Destination::Unavailable)) if route.kind == RouteKind::Auto => {
+            (unavailable(), display!(multica_daemon::NOTHING_AVAILABLE))
+        }
         Some(Ok(Destination::Unavailable)) => (
-            describe(&Destination::Unavailable, label),
-            if reason.is_empty() {
-                "所选通道当前不可用；新任务会被拒绝，不会改走其他通道".into()
+            unavailable(),
+            if reason.english.is_empty() {
+                display!(multica_daemon::CHOSEN_UNAVAILABLE)
             } else {
-                format!("所选通道当前不可用；新任务会被拒绝，不会改走其他通道。原因：{reason}")
+                keyed_with(
+                    k::multica_daemon::CHOSEN_UNAVAILABLE_BECAUSE,
+                    &[],
+                    &[("reason", reason)],
+                )
             },
         ),
-        Some(Ok(destination)) => (describe(&destination, label), String::new()),
-        Some(Err(error)) => ("无法判断".into(), error.to_string()),
+        Some(Ok(destination)) => (describe(&destination, label), Text::default()),
+        Some(Err(error)) => (
+            display!(multica_daemon::ROUTE_UNDETERMINED),
+            Text::plain(error.to_string()),
+        ),
     };
+    let (effective, effective_text) = effective.split();
+    let (message, message_text) = message.split();
     v1::MulticaRouteStatus {
         provider: provider.into(),
         title: label.into(),
@@ -280,8 +299,8 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
         choices,
         effective,
         message,
-        effective_text: None,
-        message_text: None,
+        effective_text,
+        message_text,
     }
 }
 
@@ -357,7 +376,7 @@ mod tests {
         let codex = status("codex", &c, &host(Some(true), Some(&f.cli), Some(&f.orca)));
         assert_eq!(codex.title, "Codex");
         assert_eq!(codex.route.as_ref().unwrap().kind, Kind::Auto as i32);
-        assert_eq!(codex.effective, "Codex 桌面 App");
+        assert_eq!(codex.effective, "Codex desktop app");
         assert!(codex.message.is_empty());
         assert_eq!(
             kinds(&codex),
@@ -382,7 +401,7 @@ mod tests {
                 (Kind::Custom, true),
             ]
         );
-        assert_eq!(claude.effective, "不可用");
+        assert_eq!(claude.effective, "Unavailable");
         assert!(!claude.message.is_empty());
     }
 
@@ -405,7 +424,7 @@ mod tests {
         assert_eq!(route.catboss_model, "example/coding");
         assert_eq!(
             codex.effective,
-            format!("CatBoss 模型 example/coding · CLI：{}", f.cli.display())
+            format!("CatBoss model example/coding · CLI: {}", f.cli.display())
         );
         assert!(codex.message.is_empty());
         // Orca was not found and is not the stored choice: it is hidden.
@@ -416,7 +435,7 @@ mod tests {
         let bad_port = status("codex", &c, &installed);
         assert!(kinds(&bad_port).contains(&(Kind::Catboss, false)));
         assert_eq!(detail(&bad_port, Kind::Catboss), "fixture port");
-        assert_eq!(bad_port.effective, "不可用");
+        assert_eq!(bad_port.effective, "Unavailable");
         assert!(bad_port.message.contains("fixture port"), "{bad_port:?}");
         installed.catboss_port = Ok(3425);
 
@@ -424,8 +443,11 @@ mod tests {
         let script = status("codex", &c, &host(Some(true), Some(&f.script), None));
         assert!(kinds(&script).contains(&(Kind::Cli, false)));
         assert!(kinds(&script).contains(&(Kind::Catboss, false)));
-        assert_eq!(script.effective, "不可用");
-        assert!(script.message.contains(MISSING_CLI), "{script:?}");
+        assert_eq!(script.effective, "Unavailable");
+        assert!(
+            script.message.contains(&missing_cli().english),
+            "{script:?}"
+        );
 
         // An explicit route whose runtime disappeared refuses new tasks.
         c.set_route(
@@ -436,9 +458,9 @@ mod tests {
             },
         );
         let codex = status("codex", &c, &installed);
-        assert_eq!(codex.effective, "不可用");
-        assert!(codex.message.contains("不会改走其他通道"));
-        assert!(codex.message.contains("Orca 未安装"), "{codex:?}");
+        assert_eq!(codex.effective, "Unavailable");
+        assert!(codex.message.contains("not sent another way"));
+        assert!(codex.message.contains("Orca is not installed"), "{codex:?}");
         assert!(kinds(&codex).contains(&(Kind::Orca, false)));
 
         // A kind from a newer daemon is refused, never read as automatic.
@@ -450,8 +472,8 @@ mod tests {
             },
         );
         let claude = status("claude", &c, &installed);
-        assert_eq!(claude.effective, "不可用");
-        assert!(claude.message.contains("无法识别"));
+        assert_eq!(claude.effective, "Unavailable");
+        assert!(claude.message.contains("not recognized"));
     }
 
     /// ADR 0374, live: on a Mac with the CatBoss gateway and native CLIs, the
@@ -511,7 +533,7 @@ mod tests {
             );
             assert_eq!(
                 status.effective,
-                format!("CatBoss 模型 {model} · CLI：{}", program.display())
+                format!("CatBoss model {model} · CLI: {}", program.display())
             );
             assert!(status.message.is_empty(), "{status:?}");
             assert_eq!(
@@ -556,10 +578,13 @@ mod tests {
 
         let writable = host(Some(false), Some(&inside), Some(&workspace));
         let codex = status("codex", &c, &writable);
-        assert_eq!(codex.effective, "不可用");
+        assert_eq!(codex.effective, "Unavailable");
         for kind in [Kind::Cli, Kind::Orca, Kind::Catboss] {
             assert!(kinds(&codex).contains(&(kind, false)), "{kind:?}");
-            assert!(detail(&codex, kind).contains("可写入"), "{codex:?}");
+            assert!(
+                detail(&codex, kind).contains("container can write"),
+                "{codex:?}"
+            );
         }
         assert_eq!(
             resolve(&Route::default(), &writable, &roots).unwrap(),
@@ -575,7 +600,7 @@ mod tests {
             },
         );
         let custom = status("codex", &c, &host(Some(true), Some(&f.cli), None));
-        assert_eq!(custom.effective, "不可用");
-        assert!(custom.message.contains("可写入"), "{custom:?}");
+        assert_eq!(custom.effective, "Unavailable");
+        assert!(custom.message.contains("container can write"), "{custom:?}");
     }
 }

@@ -429,7 +429,9 @@ impl Manager {
                 }
             }
             if action == v1::multica_request::Action::Install && !c.managed {
-                self.installation.stage("检查已有容器依赖");
+                self.installation.stage(muster_agent::display!(
+                    multica_daemon::STAGE_CHECKING_DEPENDENCIES
+                ));
                 self.install_command(&["exec", &c.container_name, "sh", "-c",
                     "set -eu; command -v git >/dev/null && command -v ssh >/dev/null && command -v socat >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git openssh-client socat; }"], 300).await?;
             }
@@ -439,7 +441,9 @@ impl Manager {
                 install_host(self, &c).await?;
             }
             if action == v1::multica_request::Action::Install {
-                self.installation.stage("检查容器与服务状态");
+                self.installation.stage(muster_agent::display!(
+                    multica_daemon::STAGE_CHECKING_SERVICE
+                ));
             }
             *self.last_error.lock().unwrap() = if c.keep_alive {
                 self.ensure(&c, socket)
@@ -943,7 +947,9 @@ exit 1"#,
         .is_ok()
 }
 async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Error> {
-    manager.installation.stage("准备数据目录与工作区");
+    manager.installation.stage(muster_agent::display!(
+        multica_daemon::STAGE_PREPARING_DIRECTORIES
+    ));
     image::prepare(manager, c).await?;
     let root = Path::new(&c.data_dir);
     let marker = root.join(".muster-owned");
@@ -975,9 +981,9 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
             &shared_roots(c),
             [root, root.join("config").as_path(), shared.as_path()],
         )?;
-        manager
-            .installation
-            .stage("下载容器镜像并创建容器（可能需要几分钟）");
+        manager.installation.stage(muster_agent::display!(
+            multica_daemon::STAGE_CREATING_CONTAINER
+        ));
         manager
             .install_command(
                 &[
@@ -1004,13 +1010,15 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
             )
             .await?;
     }
-    manager
-        .installation
-        .stage("安装容器依赖与 Multica CLI（可能需要几分钟）");
+    manager.installation.stage(muster_agent::display!(
+        multica_daemon::STAGE_INSTALLING_DEPENDENCIES
+    ));
     manager.install_command(&["exec", &c.container_name, "sh", "-c",
         "set -eu; apt-get update -qq; apt-get install -y -qq curl ca-certificates socat git openssh-client; curl --proto '=https' --proto-redir '=https' -fsSL \"$1\" -o /tmp/multica-install.sh; bash /tmp/multica-install.sh; test -x /usr/local/bin/multica",
         "setup", &c.installer_url], 300).await?;
-    manager.installation.stage("写入 Multica 服务配置");
+    manager
+        .installation
+        .stage(muster_agent::display!(multica_daemon::STAGE_WRITING_CONFIG));
     for (key, value) in [("server_url", &c.server_url), ("app_url", &c.app_url)] {
         if !value.is_empty() {
             manager
@@ -1080,7 +1088,9 @@ async fn provision_local_host_cli(manager: &Manager, c: &Config) -> Result<bool,
 /// Install the host Multica CLI into the host-only store beside the
 /// configuration, never into the data root the container mounts (ADR 0379).
 async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
-    manager.installation.stage("安装本机 Multica CLI");
+    manager.installation.stage(muster_agent::display!(
+        multica_daemon::STAGE_INSTALLING_HOST_CLI
+    ));
     if provision_local_host_cli(manager, c).await? {
         return Ok(());
     }
@@ -1716,11 +1726,11 @@ esac
         assert!(calls.contains("bash /tmp/multica-install.sh"));
         let log = manager.installation.snapshot().log;
         for stage in [
-            "准备数据目录与工作区",
-            "下载容器镜像并创建容器",
-            "安装容器依赖与 Multica CLI",
-            "写入 Multica 服务配置",
-            "安装本机 Multica CLI",
+            "Preparing the data directory and workspaces",
+            "Downloading the container image and creating the container",
+            "Installing the container dependencies and the Multica CLI",
+            "Writing the Multica service configuration",
+            "Installing the Multica CLI on this Mac",
         ] {
             assert!(log.contains(stage), "{stage}");
         }

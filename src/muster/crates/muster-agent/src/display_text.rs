@@ -8,50 +8,89 @@
 //! daemon) shows the English text instead.
 //!
 //! ```
-//! let keyed = muster_agent::display!(device_blackout::MAC_RETRYING, error = "timeout");
-//! assert_eq!(keyed.english, "Blackout is not ready; retrying: timeout");
-//! assert_eq!(keyed.text.key, "device_blackout.mac_retrying");
+//! let text = muster_agent::display!(device_blackout::MAC_RETRYING, error = "timeout");
+//! assert_eq!(text.english, "Blackout is not ready; retrying: timeout");
+//! assert_eq!(text.named.unwrap().key, "device_blackout.mac_retrying");
 //! ```
 
 use muster_proto::v1::DisplayText;
+use muster_proto::v1::display_text::Part;
 
-pub use muster_i18n::{Key, k};
 use muster_i18n::Locale;
+pub use muster_i18n::{Key, k};
 
-/// Text a daemon writes: the English for the plain-text field, and the
-/// catalog name the client renders in its own language.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Keyed {
+/// Text a daemon writes for a person: the English for the plain-text field,
+/// and the catalog name the client renders in its own language. Text no
+/// catalog names (a path, another program's message) has only the English.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Text {
     pub english: String,
-    pub text: DisplayText,
+    pub named: Option<DisplayText>,
 }
 
-impl Keyed {
+impl Text {
+    /// Text the client shows as it is.
+    pub fn plain(english: impl Into<String>) -> Self {
+        Self {
+            english: english.into(),
+            named: None,
+        }
+    }
+
     /// The pair for a message's `<field>` / `<field>_text`.
     pub fn split(self) -> (String, Option<DisplayText>) {
-        (self.english, Some(self.text))
+        (self.english, self.named)
     }
 }
 
-/// Builds [`Keyed`] text; [`display!`](crate::display) is the usual spelling.
-pub fn keyed(key: Key, args: &[(&'static str, String)]) -> Keyed {
-    let shown: Vec<(&str, &dyn std::fmt::Display)> = args
+/// Builds catalog text; [`display!`](crate::display) is the usual spelling.
+pub fn keyed(key: Key, args: &[(&'static str, String)]) -> Text {
+    keyed_with(key, args, &[])
+}
+
+/// Catalog text with placeholders that are text themselves: catalog text is
+/// rendered in the client's language, plain text goes in as it is. Nesting is
+/// one level deep; text that nests text itself goes in as its English.
+pub fn keyed_with(
+    key: Key,
+    args: &[(&'static str, String)],
+    texts: &[(&'static str, Text)],
+) -> Text {
+    let english: Vec<(&str, &dyn std::fmt::Display)> = args
         .iter()
         .map(|(name, value)| (*name, value as &dyn std::fmt::Display))
-        .collect();
-    Keyed {
-        english: muster_i18n::format_in(Locale::En, key, &shown),
-        text: DisplayText {
-            key: key.name().into(),
-            args: args
+        .chain(
+            texts
                 .iter()
-                .map(|(name, value)| ((*name).into(), value.clone()))
-                .collect(),
-        },
+                .map(|(name, text)| (*name, &text.english as &dyn std::fmt::Display)),
+        )
+        .collect();
+    let mut named = DisplayText {
+        key: key.name().into(),
+        args: args
+            .iter()
+            .map(|(name, value)| ((*name).into(), value.clone()))
+            .collect(),
+        ..Default::default()
+    };
+    for (name, text) in texts {
+        if let Some(inner) = text.named.as_ref().filter(|inner| inner.nested.is_empty()) {
+            let part = Part {
+                key: inner.key.clone(),
+                args: inner.args.clone(),
+            };
+            named.nested.insert((*name).into(), part);
+        } else {
+            named.args.insert((*name).into(), text.english.clone());
+        }
+    }
+    Text {
+        english: muster_i18n::format_in(Locale::En, key, &english),
+        named: Some(named),
     }
 }
 
-/// Keyed display text for another process: `display!(domain::KEY)` or
+/// Catalog text for another process: `display!(domain::KEY)` or
 /// `display!(domain::KEY, name = value, …)` where every `value` is `Display`.
 #[macro_export]
 macro_rules! display {
@@ -73,15 +112,30 @@ pub fn shown(text: Option<&DisplayText>, plain: &str) -> String {
     rendered(text).unwrap_or_else(|| plain.to_string())
 }
 
-/// The catalog text for `text`, when this build can render it.
+/// The catalog text for `text`, when this build can render it and all it
+/// nests.
 pub fn rendered(text: Option<&DisplayText>) -> Option<String> {
     let text = text.filter(|t| !t.key.is_empty())?;
+    let nested: Vec<(&str, String)> = text
+        .nested
+        .iter()
+        .map(|(name, part)| Some((name.as_str(), render(&part.key, &part.args)?)))
+        .collect::<Option<_>>()?;
     let args: Vec<(&str, &str)> = text
         .args
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
+        .chain(nested.iter().map(|(name, value)| (*name, value.as_str())))
         .collect();
     muster_i18n::render(&text.key, &args)
+}
+
+fn render(key: &str, args: &std::collections::HashMap<String, String>) -> Option<String> {
+    let args: Vec<(&str, &str)> = args
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    muster_i18n::render(key, &args)
 }
 
 /// Whether `text` names `key`: how a client recognises a state the daemon
@@ -96,20 +150,54 @@ mod tests {
 
     #[test]
     fn a_client_renders_known_names_and_falls_back_otherwise() {
-        let keyed = crate::display!(device_blackout::MAC_RETRYING, error = "timeout");
-        let text = Some(&keyed.text);
+        let text = crate::display!(device_blackout::MAC_RETRYING, error = "timeout");
+        let named = text.named.as_ref();
         assert_eq!(
-            muster_i18n::render_in(Locale::ZhHans, &keyed.text.key, &[("error", "timeout")]).as_deref(),
+            muster_i18n::render_in(Locale::ZhHans, &named.unwrap().key, &[("error", "timeout")])
+                .as_deref(),
             Some("强制遮罩未就绪，正在重试：timeout")
         );
-        assert_eq!(shown(text, &keyed.english), keyed.english);
+        assert_eq!(shown(named, &text.english), text.english);
         let unknown = DisplayText {
             key: "device_blackout.from_a_newer_daemon".into(),
             ..Default::default()
         };
         assert_eq!(shown(Some(&unknown), "plain"), "plain");
         assert_eq!(shown(None, "plain"), "plain");
-        assert!(names(text, k::device_blackout::MAC_RETRYING));
-        assert!(!names(text, k::device_blackout::MAC_OFF));
+        assert!(names(named, k::device_blackout::MAC_RETRYING));
+        assert!(!names(named, k::device_blackout::MAC_OFF));
+    }
+
+    #[test]
+    fn nested_text_renders_inside_out_and_plain_text_goes_in_as_it_is() {
+        let inner = crate::display!(device_blackout::MAC_RETRYING, error = "timeout");
+        let outer = keyed_with(
+            k::device_blackout::MAC_RETRYING,
+            &[],
+            &[("error", inner.clone())],
+        );
+        assert_eq!(
+            outer.english,
+            "Blackout is not ready; retrying: Blackout is not ready; retrying: timeout"
+        );
+        assert_eq!(rendered(outer.named.as_ref()), Some(outer.english.clone()));
+        // Deeper nesting goes in as English.
+        let deeper = keyed_with(
+            k::device_blackout::MAC_RETRYING,
+            &[],
+            &[("error", outer.clone())],
+        );
+        let named = deeper.named.as_ref().unwrap();
+        assert!(named.nested.is_empty());
+        assert_eq!(named.args["error"], outer.english);
+        let plain = keyed_with(
+            k::device_blackout::MAC_RETRYING,
+            &[],
+            &[("error", Text::plain("/usr/bin/x"))],
+        );
+        assert_eq!(plain.named.as_ref().unwrap().args["error"], "/usr/bin/x");
+        let mut unknown = outer.named.unwrap();
+        unknown.nested.get_mut("error").unwrap().key = "device_blackout.newer".into();
+        assert_eq!(rendered(Some(&unknown)), None);
     }
 }

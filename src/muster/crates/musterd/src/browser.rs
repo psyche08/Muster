@@ -115,6 +115,14 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
     )
     .await
     .is_ok();
+    let (message, message_text) = if connected {
+        muster_agent::display!(settings_status::BROWSER_CONNECTED)
+    } else if installed {
+        muster_agent::display!(settings_status::BROWSER_HOST_READY)
+    } else {
+        muster_agent::display!(settings_status::BROWSER_SET_UP)
+    }
+    .split();
     Ok(v1::BrowserStatus {
         installed,
         connected,
@@ -123,15 +131,8 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
         } else {
             String::new()
         },
-        message: if connected {
-            "Chrome extension connected"
-        } else if installed {
-            "Native host ready. Load the extension in Chrome, then Check connection."
-        } else {
-            "Set up the native host, then load the extension in Chrome."
-        }
-        .into(),
-        message_text: None,
+        message,
+        message_text,
     })
 }
 

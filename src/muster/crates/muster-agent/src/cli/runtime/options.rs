@@ -312,6 +312,7 @@ pub(super) fn shown(
 
 /// A CatBoss session's model is fixed at creation (ADR 0336).
 pub(super) fn fixed(session: &str, model: &str) -> AgentChatOptions {
+    let (note, note_text) = crate::display!(chat_options::CATBOSS_MODEL_FIXED).split();
     AgentChatOptions {
         session: session.into(),
         models: vec![AgentChatOption {
@@ -319,8 +320,8 @@ pub(super) fn fixed(session: &str, model: &str) -> AgentChatOptions {
             detail: "CatBoss gateway".into(),
             selected: true,
         }],
-        note: crate::display!(chat_options::CATBOSS_MODEL_FIXED).english,
-        note_text: Some(crate::display!(chat_options::CATBOSS_MODEL_FIXED).text),
+        note,
+        note_text,
         model_fixed: true,
         ..Default::default()
     }

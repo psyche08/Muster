@@ -574,6 +574,408 @@ export const muster = $root.muster = (() => {
             return Error;
         })();
 
+        v1.DisplayText = (function() {
+
+            /**
+             * Properties of a DisplayText.
+             * @memberof muster.v1
+             * @interface IDisplayText
+             * @property {string|null} [key] DisplayText key
+             * @property {Object.<string,string>|null} [args] DisplayText args
+             * @property {Object.<string,muster.v1.DisplayText.IPart>|null} [nested] DisplayText nested
+             */
+
+            /**
+             * Constructs a new DisplayText.
+             * @memberof muster.v1
+             * @classdesc Represents a DisplayText.
+             * @implements IDisplayText
+             * @constructor
+             * @param {muster.v1.IDisplayText=} [properties] Properties to set
+             */
+            function DisplayText(properties) {
+                this.args = {};
+                this.nested = {};
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DisplayText key.
+             * @member {string} key
+             * @memberof muster.v1.DisplayText
+             * @instance
+             */
+            DisplayText.prototype.key = "";
+
+            /**
+             * DisplayText args.
+             * @member {Object.<string,string>} args
+             * @memberof muster.v1.DisplayText
+             * @instance
+             */
+            DisplayText.prototype.args = $util.emptyObject;
+
+            /**
+             * DisplayText nested.
+             * @member {Object.<string,muster.v1.DisplayText.IPart>} nested
+             * @memberof muster.v1.DisplayText
+             * @instance
+             */
+            DisplayText.prototype.nested = $util.emptyObject;
+
+            /**
+             * Creates a new DisplayText instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DisplayText
+             * @static
+             * @param {muster.v1.IDisplayText=} [properties] Properties to set
+             * @returns {muster.v1.DisplayText} DisplayText instance
+             */
+            DisplayText.create = function create(properties) {
+                return new DisplayText(properties);
+            };
+
+            /**
+             * Encodes the specified DisplayText message. Does not implicitly {@link muster.v1.DisplayText.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DisplayText
+             * @static
+             * @param {muster.v1.IDisplayText} message DisplayText message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DisplayText.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.args != null && Object.hasOwnProperty.call(message, "args"))
+                    for (let keys = Object.keys(message.args), i = 0; i < keys.length; ++i)
+                        writer.uint32(/* id 2, wireType 2 =*/18).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 2 =*/18).string(message.args[keys[i]]).ldelim();
+                if (message.nested != null && Object.hasOwnProperty.call(message, "nested"))
+                    for (let keys = Object.keys(message.nested), i = 0; i < keys.length; ++i) {
+                        writer.uint32(/* id 3, wireType 2 =*/26).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]);
+                        $root.muster.v1.DisplayText.Part.encode(message.nested[keys[i]], writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim().ldelim();
+                    }
+                return writer;
+            };
+
+            /**
+             * Decodes a DisplayText message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DisplayText
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DisplayText} DisplayText
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DisplayText.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message, key, value;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DisplayText();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            if (message.args === $util.emptyObject)
+                                message.args = {};
+                            let end2 = reader.uint32() + reader.pos;
+                            if (end2 > reader.len)
+                                throw RangeError("index out of range");
+                            reader.len = end2;
+                            key = "";
+                            value = "";
+                            while (reader.pos < end2) {
+                                let tag2 = reader.uint32();
+                                switch (tag2 >>> 3) {
+                                case 1:
+                                    key = reader.string();
+                                    break;
+                                case 2:
+                                    value = reader.string();
+                                    break;
+                                default:
+                                    reader.skipType(tag2 & 7, long);
+                                    break;
+                                }
+                            }
+                            if (reader.pos !== end2)
+                                throw RangeError("index out of range");
+                            reader.len = end;
+                            if (key === "__proto__")
+                                $util.makeProp(message.args, key);
+                            message.args[key] = value;
+                            break;
+                        }
+                    case 3: {
+                            if (message.nested === $util.emptyObject)
+                                message.nested = {};
+                            let end2 = reader.uint32() + reader.pos;
+                            if (end2 > reader.len)
+                                throw RangeError("index out of range");
+                            reader.len = end2;
+                            key = "";
+                            value = null;
+                            while (reader.pos < end2) {
+                                let tag2 = reader.uint32();
+                                switch (tag2 >>> 3) {
+                                case 1:
+                                    key = reader.string();
+                                    break;
+                                case 2:
+                                    value = $root.muster.v1.DisplayText.Part.decode(reader, reader.uint32(), undefined, long + 1);
+                                    break;
+                                default:
+                                    reader.skipType(tag2 & 7, long);
+                                    break;
+                                }
+                            }
+                            if (reader.pos !== end2)
+                                throw RangeError("index out of range");
+                            reader.len = end;
+                            if (key === "__proto__")
+                                $util.makeProp(message.nested, key);
+                            message.nested[key] = value;
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DisplayText
+             * @function getTypeUrl
+             * @memberof muster.v1.DisplayText
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DisplayText.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DisplayText";
+            };
+
+            DisplayText.Part = (function() {
+
+                /**
+                 * Properties of a Part.
+                 * @memberof muster.v1.DisplayText
+                 * @interface IPart
+                 * @property {string|null} [key] Part key
+                 * @property {Object.<string,string>|null} [args] Part args
+                 */
+
+                /**
+                 * Constructs a new Part.
+                 * @memberof muster.v1.DisplayText
+                 * @classdesc Represents a Part.
+                 * @implements IPart
+                 * @constructor
+                 * @param {muster.v1.DisplayText.IPart=} [properties] Properties to set
+                 */
+                function Part(properties) {
+                    this.args = {};
+                    if (properties)
+                        for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                            if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                                this[keys[i]] = properties[keys[i]];
+                }
+
+                /**
+                 * Part key.
+                 * @member {string} key
+                 * @memberof muster.v1.DisplayText.Part
+                 * @instance
+                 */
+                Part.prototype.key = "";
+
+                /**
+                 * Part args.
+                 * @member {Object.<string,string>} args
+                 * @memberof muster.v1.DisplayText.Part
+                 * @instance
+                 */
+                Part.prototype.args = $util.emptyObject;
+
+                /**
+                 * Creates a new Part instance using the specified properties.
+                 * @function create
+                 * @memberof muster.v1.DisplayText.Part
+                 * @static
+                 * @param {muster.v1.DisplayText.IPart=} [properties] Properties to set
+                 * @returns {muster.v1.DisplayText.Part} Part instance
+                 */
+                Part.create = function create(properties) {
+                    return new Part(properties);
+                };
+
+                /**
+                 * Encodes the specified Part message. Does not implicitly {@link muster.v1.DisplayText.Part.verify|verify} messages.
+                 * @function encode
+                 * @memberof muster.v1.DisplayText.Part
+                 * @static
+                 * @param {muster.v1.DisplayText.IPart} message Part message or plain object to encode
+                 * @param {$protobuf.Writer} [writer] Writer to encode to
+                 * @returns {$protobuf.Writer} Writer
+                 */
+                Part.encode = function encode(message, writer, q) {
+                    if (!writer)
+                        writer = $Writer.create();
+                    if (q === undefined)
+                        q = 0;
+                    if (q > $util.recursionLimit)
+                        throw Error("max depth exceeded");
+                    if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                        writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                    if (message.args != null && Object.hasOwnProperty.call(message, "args"))
+                        for (let keys = Object.keys(message.args), i = 0; i < keys.length; ++i)
+                            writer.uint32(/* id 2, wireType 2 =*/18).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 2 =*/18).string(message.args[keys[i]]).ldelim();
+                    return writer;
+                };
+
+                /**
+                 * Decodes a Part message from the specified reader or buffer.
+                 * @function decode
+                 * @memberof muster.v1.DisplayText.Part
+                 * @static
+                 * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+                 * @param {number} [length] Message length if known beforehand
+                 * @returns {muster.v1.DisplayText.Part} Part
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                Part.decode = function decode(reader, length, error, long) {
+                    if (!(reader instanceof $Reader))
+                        reader = $Reader.create(reader);
+                    if (long === undefined)
+                        long = 0;
+                    if (long > $Reader.recursionLimit)
+                        throw Error("maximum nesting depth exceeded");
+                    let end, message, key, value;
+                    if (length === undefined)
+                        end = reader.len;
+                    else {
+                        end = reader.pos + length;
+                        if (end > reader.len)
+                            throw RangeError("index out of range");
+                        length = reader.len;
+                        reader.len = end;
+                    }
+                    message = new $root.muster.v1.DisplayText.Part();
+                    while (reader.pos < end) {
+                        let tag = reader.uint32();
+                        if (tag === error)
+                            break;
+                        switch (tag >>> 3) {
+                        case 1: {
+                                message.key = reader.string();
+                                break;
+                            }
+                        case 2: {
+                                if (message.args === $util.emptyObject)
+                                    message.args = {};
+                                let end2 = reader.uint32() + reader.pos;
+                                if (end2 > reader.len)
+                                    throw RangeError("index out of range");
+                                reader.len = end2;
+                                key = "";
+                                value = "";
+                                while (reader.pos < end2) {
+                                    let tag2 = reader.uint32();
+                                    switch (tag2 >>> 3) {
+                                    case 1:
+                                        key = reader.string();
+                                        break;
+                                    case 2:
+                                        value = reader.string();
+                                        break;
+                                    default:
+                                        reader.skipType(tag2 & 7, long);
+                                        break;
+                                    }
+                                }
+                                if (reader.pos !== end2)
+                                    throw RangeError("index out of range");
+                                reader.len = end;
+                                if (key === "__proto__")
+                                    $util.makeProp(message.args, key);
+                                message.args[key] = value;
+                                break;
+                            }
+                        default:
+                            reader.skipType(tag & 7, long);
+                            break;
+                        }
+                    }
+                    if (length !== undefined) {
+                        if (reader.pos !== end)
+                            throw RangeError("index out of range");
+                        reader.len = length;
+                    }
+                    return message;
+                };
+
+                /**
+                 * Gets the default type url for Part
+                 * @function getTypeUrl
+                 * @memberof muster.v1.DisplayText.Part
+                 * @static
+                 * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns {string} The default type url
+                 */
+                Part.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                    if (typeUrlPrefix === undefined) {
+                        typeUrlPrefix = "type.googleapis.com";
+                    }
+                    return typeUrlPrefix + "/muster.v1.DisplayText.Part";
+                };
+
+                return Part;
+            })();
+
+            return DisplayText;
+        })();
+
         v1.Ack = (function() {
 
             /**
@@ -704,6 +1106,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [resultId] OpResult resultId
              * @property {string|null} [unconfirmed] OpResult unconfirmed
              * @property {string|null} [recovery] OpResult recovery
+             * @property {muster.v1.IDisplayText|null} [text] OpResult text
              */
 
             /**
@@ -762,6 +1165,14 @@ export const muster = $root.muster = (() => {
             OpResult.prototype.recovery = "";
 
             /**
+             * OpResult text.
+             * @member {muster.v1.IDisplayText|null|undefined} text
+             * @memberof muster.v1.OpResult
+             * @instance
+             */
+            OpResult.prototype.text = null;
+
+            /**
              * Creates a new OpResult instance using the specified properties.
              * @function create
              * @memberof muster.v1.OpResult
@@ -799,6 +1210,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.unconfirmed);
                 if (message.recovery != null && Object.hasOwnProperty.call(message, "recovery"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.recovery);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    $root.muster.v1.DisplayText.encode(message.text, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -854,6 +1267,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.recovery = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.text = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -9344,6 +9761,7 @@ export const muster = $root.muster = (() => {
              * @interface IDisplayBlackout
              * @property {boolean|null} [enabled] DisplayBlackout enabled
              * @property {string|null} [status] DisplayBlackout status
+             * @property {muster.v1.IDisplayText|null} [statusText] DisplayBlackout statusText
              */
 
             /**
@@ -9378,6 +9796,14 @@ export const muster = $root.muster = (() => {
             DisplayBlackout.prototype.status = "";
 
             /**
+             * DisplayBlackout statusText.
+             * @member {muster.v1.IDisplayText|null|undefined} statusText
+             * @memberof muster.v1.DisplayBlackout
+             * @instance
+             */
+            DisplayBlackout.prototype.statusText = null;
+
+            /**
              * Creates a new DisplayBlackout instance using the specified properties.
              * @function create
              * @memberof muster.v1.DisplayBlackout
@@ -9409,6 +9835,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 0 =*/8).bool(message.enabled);
                 if (message.status != null && Object.hasOwnProperty.call(message, "status"))
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.status);
+                if (message.statusText != null && Object.hasOwnProperty.call(message, "statusText"))
+                    $root.muster.v1.DisplayText.encode(message.statusText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -9452,6 +9880,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.status = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.statusText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -22307,6 +22739,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [label] CacheExpiry label
              * @property {string|null} [detail] CacheExpiry detail
              * @property {number|Long|null} [observedGapSeconds] CacheExpiry observedGapSeconds
+             * @property {muster.v1.IDisplayText|null} [labelText] CacheExpiry labelText
+             * @property {muster.v1.IDisplayText|null} [detailText] CacheExpiry detailText
              */
 
             /**
@@ -22365,6 +22799,22 @@ export const muster = $root.muster = (() => {
             CacheExpiry.prototype.observedGapSeconds = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * CacheExpiry labelText.
+             * @member {muster.v1.IDisplayText|null|undefined} labelText
+             * @memberof muster.v1.CacheExpiry
+             * @instance
+             */
+            CacheExpiry.prototype.labelText = null;
+
+            /**
+             * CacheExpiry detailText.
+             * @member {muster.v1.IDisplayText|null|undefined} detailText
+             * @memberof muster.v1.CacheExpiry
+             * @instance
+             */
+            CacheExpiry.prototype.detailText = null;
+
+            /**
              * Creates a new CacheExpiry instance using the specified properties.
              * @function create
              * @memberof muster.v1.CacheExpiry
@@ -22402,6 +22852,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.detail);
                 if (message.observedGapSeconds != null && Object.hasOwnProperty.call(message, "observedGapSeconds"))
                     writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.observedGapSeconds);
+                if (message.labelText != null && Object.hasOwnProperty.call(message, "labelText"))
+                    $root.muster.v1.DisplayText.encode(message.labelText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                if (message.detailText != null && Object.hasOwnProperty.call(message, "detailText"))
+                    $root.muster.v1.DisplayText.encode(message.detailText, writer.uint32(/* id 21, wireType 2 =*/170).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -22457,6 +22911,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.observedGapSeconds = reader.uint64();
+                            break;
+                        }
+                    case 20: {
+                            message.labelText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 21: {
+                            message.detailText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -23470,6 +23932,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IQuestionOption>|null} [options] InteractionQuestion options
              * @property {boolean|null} [multiSelect] InteractionQuestion multiSelect
              * @property {boolean|null} [allowText] InteractionQuestion allowText
+             * @property {muster.v1.IDisplayText|null} [headerText] InteractionQuestion headerText
              */
 
             /**
@@ -23537,6 +24000,14 @@ export const muster = $root.muster = (() => {
             InteractionQuestion.prototype.allowText = false;
 
             /**
+             * InteractionQuestion headerText.
+             * @member {muster.v1.IDisplayText|null|undefined} headerText
+             * @memberof muster.v1.InteractionQuestion
+             * @instance
+             */
+            InteractionQuestion.prototype.headerText = null;
+
+            /**
              * Creates a new InteractionQuestion instance using the specified properties.
              * @function create
              * @memberof muster.v1.InteractionQuestion
@@ -23577,6 +24048,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 0 =*/40).bool(message.multiSelect);
                 if (message.allowText != null && Object.hasOwnProperty.call(message, "allowText"))
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.allowText);
+                if (message.headerText != null && Object.hasOwnProperty.call(message, "headerText"))
+                    $root.muster.v1.DisplayText.encode(message.headerText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -23640,6 +24113,10 @@ export const muster = $root.muster = (() => {
                             message.allowText = reader.bool();
                             break;
                         }
+                    case 20: {
+                            message.headerText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -23680,6 +24157,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [id] QuestionOption id
              * @property {string|null} [label] QuestionOption label
              * @property {string|null} [description] QuestionOption description
+             * @property {muster.v1.IDisplayText|null} [descriptionText] QuestionOption descriptionText
              */
 
             /**
@@ -23722,6 +24200,14 @@ export const muster = $root.muster = (() => {
             QuestionOption.prototype.description = "";
 
             /**
+             * QuestionOption descriptionText.
+             * @member {muster.v1.IDisplayText|null|undefined} descriptionText
+             * @memberof muster.v1.QuestionOption
+             * @instance
+             */
+            QuestionOption.prototype.descriptionText = null;
+
+            /**
              * Creates a new QuestionOption instance using the specified properties.
              * @function create
              * @memberof muster.v1.QuestionOption
@@ -23755,6 +24241,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
                 if (message.description != null && Object.hasOwnProperty.call(message, "description"))
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.description);
+                if (message.descriptionText != null && Object.hasOwnProperty.call(message, "descriptionText"))
+                    $root.muster.v1.DisplayText.encode(message.descriptionText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -23802,6 +24290,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.description = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.descriptionText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -27334,6 +27826,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [effort] AgentChatOptions effort
              * @property {string|null} [note] AgentChatOptions note
              * @property {boolean|null} [modelFixed] AgentChatOptions modelFixed
+             * @property {muster.v1.IDisplayText|null} [noteText] AgentChatOptions noteText
              */
 
             /**
@@ -27402,6 +27895,14 @@ export const muster = $root.muster = (() => {
             AgentChatOptions.prototype.modelFixed = false;
 
             /**
+             * AgentChatOptions noteText.
+             * @member {muster.v1.IDisplayText|null|undefined} noteText
+             * @memberof muster.v1.AgentChatOptions
+             * @instance
+             */
+            AgentChatOptions.prototype.noteText = null;
+
+            /**
              * Creates a new AgentChatOptions instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentChatOptions
@@ -27443,6 +27944,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.note);
                 if (message.modelFixed != null && Object.hasOwnProperty.call(message, "modelFixed"))
                     writer.uint32(/* id 6, wireType 0 =*/48).bool(message.modelFixed);
+                if (message.noteText != null && Object.hasOwnProperty.call(message, "noteText"))
+                    $root.muster.v1.DisplayText.encode(message.noteText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -27506,6 +28009,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.modelFixed = reader.bool();
+                            break;
+                        }
+                    case 20: {
+                            message.noteText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -28160,6 +28667,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [connected] BrowserStatus connected
              * @property {string|null} [extensionPath] BrowserStatus extensionPath
              * @property {string|null} [message] BrowserStatus message
+             * @property {muster.v1.IDisplayText|null} [messageText] BrowserStatus messageText
              */
 
             /**
@@ -28210,6 +28718,14 @@ export const muster = $root.muster = (() => {
             BrowserStatus.prototype.message = "";
 
             /**
+             * BrowserStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.BrowserStatus
+             * @instance
+             */
+            BrowserStatus.prototype.messageText = null;
+
+            /**
              * Creates a new BrowserStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.BrowserStatus
@@ -28245,6 +28761,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 2 =*/26).string(message.extensionPath);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.message);
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -28296,6 +28814,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.message = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -31109,6 +31631,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [canManage] MulticaService canManage
              * @property {Array.<string>|null} [workspaces] MulticaService workspaces
              * @property {string|null} [message] MulticaService message
+             * @property {muster.v1.IDisplayText|null} [messageText] MulticaService messageText
              */
 
             /**
@@ -31184,6 +31707,14 @@ export const muster = $root.muster = (() => {
             MulticaService.prototype.message = "";
 
             /**
+             * MulticaService messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.MulticaService
+             * @instance
+             */
+            MulticaService.prototype.messageText = null;
+
+            /**
              * Creates a new MulticaService instance using the specified properties.
              * @function create
              * @memberof muster.v1.MulticaService
@@ -31226,6 +31757,8 @@ export const muster = $root.muster = (() => {
                         writer.uint32(/* id 6, wireType 2 =*/50).string(message.workspaces[i]);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 7, wireType 2 =*/58).string(message.message);
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -31291,6 +31824,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 7: {
                             message.message = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -31794,6 +32331,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [title] MulticaRouteChoice title
              * @property {boolean|null} [available] MulticaRouteChoice available
              * @property {string|null} [detail] MulticaRouteChoice detail
+             * @property {muster.v1.IDisplayText|null} [titleText] MulticaRouteChoice titleText
+             * @property {muster.v1.IDisplayText|null} [detailText] MulticaRouteChoice detailText
              */
 
             /**
@@ -31844,6 +32383,22 @@ export const muster = $root.muster = (() => {
             MulticaRouteChoice.prototype.detail = "";
 
             /**
+             * MulticaRouteChoice titleText.
+             * @member {muster.v1.IDisplayText|null|undefined} titleText
+             * @memberof muster.v1.MulticaRouteChoice
+             * @instance
+             */
+            MulticaRouteChoice.prototype.titleText = null;
+
+            /**
+             * MulticaRouteChoice detailText.
+             * @member {muster.v1.IDisplayText|null|undefined} detailText
+             * @memberof muster.v1.MulticaRouteChoice
+             * @instance
+             */
+            MulticaRouteChoice.prototype.detailText = null;
+
+            /**
              * Creates a new MulticaRouteChoice instance using the specified properties.
              * @function create
              * @memberof muster.v1.MulticaRouteChoice
@@ -31879,6 +32434,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.available);
                 if (message.detail != null && Object.hasOwnProperty.call(message, "detail"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.detail);
+                if (message.titleText != null && Object.hasOwnProperty.call(message, "titleText"))
+                    $root.muster.v1.DisplayText.encode(message.titleText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                if (message.detailText != null && Object.hasOwnProperty.call(message, "detailText"))
+                    $root.muster.v1.DisplayText.encode(message.detailText, writer.uint32(/* id 21, wireType 2 =*/170).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -31932,6 +32491,14 @@ export const muster = $root.muster = (() => {
                             message.detail = reader.string();
                             break;
                         }
+                    case 20: {
+                            message.titleText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 21: {
+                            message.detailText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -31975,6 +32542,8 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IMulticaRouteChoice>|null} [choices] MulticaRouteStatus choices
              * @property {string|null} [effective] MulticaRouteStatus effective
              * @property {string|null} [message] MulticaRouteStatus message
+             * @property {muster.v1.IDisplayText|null} [effectiveText] MulticaRouteStatus effectiveText
+             * @property {muster.v1.IDisplayText|null} [messageText] MulticaRouteStatus messageText
              */
 
             /**
@@ -32042,6 +32611,22 @@ export const muster = $root.muster = (() => {
             MulticaRouteStatus.prototype.message = "";
 
             /**
+             * MulticaRouteStatus effectiveText.
+             * @member {muster.v1.IDisplayText|null|undefined} effectiveText
+             * @memberof muster.v1.MulticaRouteStatus
+             * @instance
+             */
+            MulticaRouteStatus.prototype.effectiveText = null;
+
+            /**
+             * MulticaRouteStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.MulticaRouteStatus
+             * @instance
+             */
+            MulticaRouteStatus.prototype.messageText = null;
+
+            /**
              * Creates a new MulticaRouteStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.MulticaRouteStatus
@@ -32082,6 +32667,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.effective);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.message);
+                if (message.effectiveText != null && Object.hasOwnProperty.call(message, "effectiveText"))
+                    $root.muster.v1.DisplayText.encode(message.effectiveText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 21, wireType 2 =*/170).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -32145,6 +32734,14 @@ export const muster = $root.muster = (() => {
                             message.message = reader.string();
                             break;
                         }
+                    case 20: {
+                            message.effectiveText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 21: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -32198,6 +32795,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [migrationRequired] MulticaStatus migrationRequired
              * @property {string|null} [version] MulticaStatus version
              * @property {Array.<muster.v1.IMulticaRouteStatus>|null} [routes] MulticaStatus routes
+             * @property {muster.v1.IDisplayText|null} [messageText] MulticaStatus messageText
              */
 
             /**
@@ -32345,6 +32943,14 @@ export const muster = $root.muster = (() => {
             MulticaStatus.prototype.routes = $util.emptyArray;
 
             /**
+             * MulticaStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.MulticaStatus
+             * @instance
+             */
+            MulticaStatus.prototype.messageText = null;
+
+            /**
              * Creates a new MulticaStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.MulticaStatus
@@ -32405,6 +33011,8 @@ export const muster = $root.muster = (() => {
                 if (message.routes != null && message.routes.length)
                     for (let i = 0; i < message.routes.length; ++i)
                         $root.muster.v1.MulticaRouteStatus.encode(message.routes[i], writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -32508,6 +33116,10 @@ export const muster = $root.muster = (() => {
                             message.routes.push($root.muster.v1.MulticaRouteStatus.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
+                    case 20: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -32550,6 +33162,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [succeeded] MulticaInstallation succeeded
              * @property {string|null} [stage] MulticaInstallation stage
              * @property {string|null} [log] MulticaInstallation log
+             * @property {muster.v1.IDisplayText|null} [stageText] MulticaInstallation stageText
              */
 
             /**
@@ -32608,6 +33221,14 @@ export const muster = $root.muster = (() => {
             MulticaInstallation.prototype.log = "";
 
             /**
+             * MulticaInstallation stageText.
+             * @member {muster.v1.IDisplayText|null|undefined} stageText
+             * @memberof muster.v1.MulticaInstallation
+             * @instance
+             */
+            MulticaInstallation.prototype.stageText = null;
+
+            /**
              * Creates a new MulticaInstallation instance using the specified properties.
              * @function create
              * @memberof muster.v1.MulticaInstallation
@@ -32645,6 +33266,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message.stage);
                 if (message.log != null && Object.hasOwnProperty.call(message, "log"))
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.log);
+                if (message.stageText != null && Object.hasOwnProperty.call(message, "stageText"))
+                    $root.muster.v1.DisplayText.encode(message.stageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -32700,6 +33323,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 5: {
                             message.log = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.stageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -35198,6 +35825,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [screenRecording] VisionStatus screenRecording
              * @property {string|null} [message] VisionStatus message
              * @property {boolean|null} [busy] VisionStatus busy
+             * @property {muster.v1.IDisplayText|null} [messageText] VisionStatus messageText
              */
 
             /**
@@ -35288,6 +35916,14 @@ export const muster = $root.muster = (() => {
             VisionStatus.prototype.busy = false;
 
             /**
+             * VisionStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.VisionStatus
+             * @instance
+             */
+            VisionStatus.prototype.messageText = null;
+
+            /**
              * Creates a new VisionStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.VisionStatus
@@ -35333,6 +35969,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.message);
                 if (message.busy != null && Object.hasOwnProperty.call(message, "busy"))
                     writer.uint32(/* id 9, wireType 0 =*/72).bool(message.busy);
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -35404,6 +36042,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 9: {
                             message.busy = reader.bool();
+                            break;
+                        }
+                    case 20: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -35904,6 +36546,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [message] VoiceInputStatus message
              * @property {boolean|null} [busy] VoiceInputStatus busy
              * @property {Array.<muster.v1.IVoiceInputPreset>|null} [presets] VoiceInputStatus presets
+             * @property {muster.v1.IDisplayText|null} [messageText] VoiceInputStatus messageText
              */
 
             /**
@@ -36003,6 +36646,14 @@ export const muster = $root.muster = (() => {
             VoiceInputStatus.prototype.presets = $util.emptyArray;
 
             /**
+             * VoiceInputStatus messageText.
+             * @member {muster.v1.IDisplayText|null|undefined} messageText
+             * @memberof muster.v1.VoiceInputStatus
+             * @instance
+             */
+            VoiceInputStatus.prototype.messageText = null;
+
+            /**
              * Creates a new VoiceInputStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.VoiceInputStatus
@@ -36051,6 +36702,8 @@ export const muster = $root.muster = (() => {
                 if (message.presets != null && message.presets.length)
                     for (let i = 0; i < message.presets.length; ++i)
                         $root.muster.v1.VoiceInputPreset.encode(message.presets[i], writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.messageText != null && Object.hasOwnProperty.call(message, "messageText"))
+                    $root.muster.v1.DisplayText.encode(message.messageText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -36128,6 +36781,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.presets && message.presets.length))
                                 message.presets = [];
                             message.presets.push($root.muster.v1.VoiceInputPreset.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 20: {
+                            message.messageText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:

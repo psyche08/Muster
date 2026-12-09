@@ -237,8 +237,12 @@ fn op_result(status: Status, message: impl Into<String>, result_id: impl Into<St
 }
 
 /// [`op_result`] with text the client renders in its own language.
-fn op_result_keyed(status: Status, keyed: muster_agent::display_text::Keyed, result_id: impl Into<String>) -> Resp {
-    let (message, text) = keyed.split();
+fn op_result_keyed(
+    status: Status,
+    text: muster_agent::display_text::Text,
+    result_id: impl Into<String>,
+) -> Resp {
+    let (message, text) = text.split();
     let mut result = op_result(status, message, result_id);
     if let Resp::OpResult(r) = &mut result {
         r.text = text;

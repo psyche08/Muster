@@ -213,7 +213,9 @@ pub fn render_in(locale: Locale, name: &str, args: &[(&str, &str)]) -> Option<St
     let key = Key::from_name(name)?;
     let template = text_in(locale, key);
     let wanted: Vec<&str> = placeholders(template).collect();
-    let fits = wanted.iter().all(|w| args.iter().any(|(name, _)| name == w))
+    let fits = wanted
+        .iter()
+        .all(|w| args.iter().any(|(name, _)| name == w))
         && args.iter().all(|(name, _)| wanted.contains(name));
     if !fits {
         return None;
@@ -296,13 +298,24 @@ mod tests {
         assert_eq!(Key::from_name(key.name()), Some(key));
         assert_eq!(Key::from_name("common.no_such_entry"), None);
         assert_eq!(
-            render_in(Locale::ZhHans, "common.failed_with", &[("error", "timeout")]).as_deref(),
+            render_in(
+                Locale::ZhHans,
+                "common.failed_with",
+                &[("error", "timeout")]
+            )
+            .as_deref(),
             Some("失败：timeout")
         );
-        assert_eq!(render_in(Locale::En, "common.retry", &[]).as_deref(), Some("Retry"));
+        assert_eq!(
+            render_in(Locale::En, "common.retry", &[]).as_deref(),
+            Some("Retry")
+        );
         // A peer's arguments must fill the entry exactly; otherwise its own text shows.
         assert_eq!(render_in(Locale::En, "common.failed_with", &[]), None);
-        assert_eq!(render_in(Locale::En, "common.retry", &[("extra", "x")]), None);
+        assert_eq!(
+            render_in(Locale::En, "common.retry", &[("extra", "x")]),
+            None
+        );
         assert_eq!(render_in(Locale::En, "nope", &[]), None);
     }
 

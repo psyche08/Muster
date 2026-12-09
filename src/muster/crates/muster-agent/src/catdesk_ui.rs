@@ -34,7 +34,7 @@ pub fn route(url: &str) -> Option<Route> {
 }
 
 /// Badges a sidebar row may show after its title.
-const ROW_BADGES: [&str; 2] = ["等待批准", "Awaiting Approval"];
+const ROW_BADGES: [&str; 2] = ["等待批准", "Awaiting Approval"]; // i18n: protocol (desktop app label)
 
 /// Whether a pressable sidebar row's own text labels (read without nested
 /// controls) name exactly `title`: the title, then at most the approval

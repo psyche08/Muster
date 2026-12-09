@@ -1,5 +1,7 @@
 //! Bounded, transient diagnostics for explicit local-owner installation only.
 use super::*;
+use muster_agent::display;
+use muster_agent::display_text::Text;
 use std::sync::Mutex;
 use tokio::io::AsyncReadExt;
 
@@ -25,18 +27,19 @@ impl Installation {
             busy: true,
             ..Default::default()
         };
-        self.stage("检查安装配置与 Apple 容器环境");
+        self.stage(display!(multica_daemon::STAGE_CHECKING_SETUP));
         Attempt(self)
     }
-    pub fn stage(&self, stage: &str) {
-        self.0.lock().unwrap().stage = stage.into();
-        self.append(&format!("\n── {stage} ──"));
+    pub fn stage(&self, stage: Text) {
+        self.append(&format!("\n── {} ──", stage.english));
+        let mut state = self.0.lock().unwrap();
+        (state.stage, state.stage_text) = stage.split();
     }
     pub fn finish(&self, error: Option<&str>) {
         self.stage(if error.is_some() {
-            "安装未完成，请检查日志后重试"
+            display!(multica_daemon::STAGE_FAILED)
         } else {
-            "安装完成，请在终端登录 Multica"
+            display!(multica_daemon::STAGE_FINISHED)
         });
         if let Some(error) = error {
             self.append(error);

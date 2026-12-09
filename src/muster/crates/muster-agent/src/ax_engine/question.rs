@@ -144,7 +144,7 @@ impl<E> Tree<E> {
                 n.role == "AXButton"
                     && n.enabled
                     && n.labels.iter().any(|label| {
-                        matches!(label.as_str(), "Load earlier messages" | "加载更早的消息")
+                        matches!(label.as_str(), "Load earlier messages" | "加载更早的消息") // i18n: protocol (desktop app label)
                     })
             })
             .map(|(i, _)| i)
@@ -272,7 +272,7 @@ impl<E> Tree<E> {
     ) -> bool {
         let mut allowed = labels.to_vec();
         allowed.extend([normalized(recap), normalized(&q.prompt)]);
-        allowed.extend(["⌘", "↵", "Next step", "下一步"].map(str::to_owned));
+        allowed.extend(["⌘", "↵", "Next step", "下一步"].map(str::to_owned)); // i18n: protocol (desktop app label)
         for option in &q.options {
             allowed.extend(
                 crate::claude_cards::option_labels(option)

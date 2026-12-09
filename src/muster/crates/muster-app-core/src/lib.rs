@@ -10,6 +10,7 @@ pub mod backend;
 mod cache;
 mod catalog;
 mod chat_hosts;
+mod daemon_text;
 mod desktop_preferences;
 pub mod desktop_startup;
 #[cfg(any(target_os = "macos", target_os = "windows"))]

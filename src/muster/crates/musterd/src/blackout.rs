@@ -2,7 +2,7 @@
 //! that the Mac has acquired its assertions and covered the current screens.
 use crate::Error;
 use muster_agent::display;
-use muster_agent::display_text::{Keyed, k, names};
+use muster_agent::display_text::{Text, k, names};
 use muster_proto::v1::DisplayBlackout;
 use muster_store::Store;
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,7 @@ const OFF_STATUS: &str = "已关闭"; // i18n: protocol (compared by released cl
 pub(crate) struct Blackout {
     // Serialize persistence with publishing the corresponding desired state.
     desired: Mutex<watch::Sender<bool>>,
-    observed: Arc<Mutex<Option<Keyed>>>,
+    observed: Arc<Mutex<Option<Text>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -87,7 +87,7 @@ impl Blackout {
 #[cfg(target_os = "macos")]
 async fn supervise(
     mut desired: watch::Receiver<bool>,
-    observed: Arc<Mutex<Option<Keyed>>>,
+    observed: Arc<Mutex<Option<Text>>>,
     path: impl Fn() -> Result<std::path::PathBuf, String>,
 ) {
     use std::time::Duration;
@@ -114,7 +114,7 @@ async fn supervise(
 #[cfg(target_os = "macos")]
 async fn run_panel(
     desired: &mut watch::Receiver<bool>,
-    observed: &Mutex<Option<Keyed>>,
+    observed: &Mutex<Option<Text>>,
     path: Result<std::path::PathBuf, String>,
 ) -> anyhow::Result<()> {
     use muster_platform::macos::blackout::FLAG;

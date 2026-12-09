@@ -60,6 +60,14 @@ message Error {
 message DisplayText {
   string key = 1;
   map<string, string> args = 2;
+  // Placeholders filled by catalog text themselves, one level deep, rendered
+  // in the client's language first. A client that cannot render one shows the
+  // English field.
+  map<string, Part> nested = 3;
+  message Part {
+    string key = 1;
+    map<string, string> args = 2;
+  }
 }
 
 message Ack {}

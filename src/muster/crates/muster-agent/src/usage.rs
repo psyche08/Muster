@@ -306,9 +306,9 @@ impl Tracker {
         }
         if !sum.tokens_known {
             sum.first_request_cache_hit_known = false;
-            sum.cache_expiry = Some(crate::cache::unknown(
-                "Incomplete turn usage; cache expiry cannot be estimated reliably.",
-            ));
+            sum.cache_expiry = Some(crate::cache::unknown(crate::display!(
+                cache_ttl::INCOMPLETE_USAGE
+            )));
         }
         sum.changes = self.changes.snapshot(&self.cwd);
         sum.changes_incomplete = self.changes.incomplete();
@@ -625,8 +625,7 @@ impl Tracker {
                         0,
                         None,
                     );
-                    let expiry =
-                        crate::cache::unknown("DeepSeek Harness records no cache lifetime.");
+                    let expiry = crate::cache::unknown(crate::display!(cache_ttl::DEEPSEEK_NONE));
                     self.record_request(key, next, ts, expiry);
                 } else if !self.requests.contains_key(&key) {
                     self.unknown_requests.insert(key);
