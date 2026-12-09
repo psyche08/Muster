@@ -164,6 +164,20 @@ impl TargetEngine {
         self.streams.get(source).map(|s| &s.injected)
     }
 
+    /// The modifiers and buttons injected down on this Mac and not released,
+    /// over every stream: what the crash-recovery file records (R144).
+    pub fn injected_modifiers_and_buttons(&self) -> (Modifiers, u32) {
+        self.streams
+            .values()
+            .fold((Modifiers::EMPTY, 0), |(mods, buttons), stream| {
+                let held = stream.injected.modifiers();
+                (
+                    Modifiers::from_bits(mods.bits() | held.bits()).unwrap_or(mods),
+                    buttons | stream.injected.buttons(),
+                )
+            })
+    }
+
     /// Caps Lock sync was refused by this Mac (R137).
     pub fn caps_unsupported(&self) -> bool {
         self.caps_unsupported

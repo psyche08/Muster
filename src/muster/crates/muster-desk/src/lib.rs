@@ -30,6 +30,13 @@
 //!   triggers and the keepalive (R96–R100, R120–R122).
 //! - [`click`]: click counting from source capture times (R118).
 //! - [`scroll`]: scroll gesture binding and direction (R126–R128).
+//! - [`policy`]: the engine's safety policy: the heartbeat loop and
+//!   escapes (R83–R90), locked and Locked Use Macs (R91–R95), Secure Input
+//!   (R133–R135), readiness and adapter failure (R143), crash recovery
+//!   (R144), Muster Remote (R146), user activity (R147) and locking the
+//!   desk together (ported from Flowbar's MIT `DeskLock`).
+//! - `sim` (tests and the `sim` feature): an in-memory desk of several
+//!   Macs with a fake shim and a controllable clock.
 //!
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3).
@@ -39,9 +46,12 @@ pub mod event;
 pub mod geometry;
 pub mod held;
 pub mod keymap;
+pub mod policy;
 pub mod rate;
 pub mod scroll;
 pub mod shim;
+#[cfg(any(test, feature = "sim"))]
+pub mod sim;
 pub mod source;
 pub mod target;
 pub mod validate;

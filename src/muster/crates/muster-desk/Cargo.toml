@@ -5,14 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Universal Control's portable desk input model (ADR 0422) and engine (ADR 0423): events, macOS key tables, validation, rate limits, desk geometry, routing, held input, clicks and scroll"
+description = "Universal Control's portable desk input model (ADR 0422) and engine (ADR 0423): events, macOS key tables, validation, rate limits, desk geometry, routing, held input, clicks, scroll, safety policy and a desk simulator"
 
 [dependencies]
 muster-core = { path = "../muster-core" }
 
 [features]
-# Reserved for exporting the simulated shim to engine tests in other crates
-# (ADR 0423); it enables nothing yet.
+# Exports the in-memory desk (`muster_desk::sim`: a fake shim, a
+# controllable clock and several Macs over a fake link) to engine tests in
+# other crates (ADR 0423). This crate's own tests always build it.
 sim = []
 
 [dev-dependencies]
