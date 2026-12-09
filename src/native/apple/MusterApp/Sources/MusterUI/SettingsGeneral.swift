@@ -121,7 +121,7 @@ struct SettingsUpdateSection: View {
             Text("更新")
         } footer: {
             if update.automatic {
-                Text("每 6 小时检查一次签名更新并自动下载；这台 Mac 15 分钟无人操作、没有发送、终端连接或 Locked Use 时自动安装并重启 Muster，锁屏时也会进行。")
+                Text("每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。")
             }
         }
     }
@@ -129,7 +129,7 @@ struct SettingsUpdateSection: View {
     private var statusIcon: String {
         switch update.status {
         case "current": "checkmark.circle.fill"
-        case "available", "ready": "arrow.down.circle.fill"
+        case "available", "ready", "deferred": "arrow.down.circle.fill"
         case "error": "exclamationmark.triangle.fill"
         default: "arrow.triangle.2.circlepath"
         }
@@ -138,7 +138,7 @@ struct SettingsUpdateSection: View {
     private var statusTint: Color {
         switch update.status {
         case "current": .green
-        case "available", "ready": .accentColor
+        case "available", "ready", "deferred": .accentColor
         case "error": .orange
         default: .secondary
         }
@@ -152,6 +152,7 @@ func updateStatusText(_ status: String) -> String {
     case "downloading": String(localized: "正在下载并验证更新…")
     case "ready": String(localized: "更新已就绪，安装将短暂中断远程连接")
     case "waiting": String(localized: "正在等待保护事务结束，后台服务保持运行…")
+    case "deferred": String(localized: "更新已就绪，当前工作结束后自动安装并重启")
     case "installing": String(localized: "正在安装并重启…")
     case "current": String(localized: "已是最新版本")
     case "error": String(localized: "更新未完成，可重试")

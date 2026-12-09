@@ -2269,6 +2269,7 @@ dependencies = [
  "muster-agent",
  "muster-core",
  "muster-fileguard",
+ "muster-i18n",
  "muster-local",
  "muster-net",
  "muster-platform",
@@ -2347,6 +2348,7 @@ dependencies = [
  "env_logger",
  "log",
  "muster-app-core",
+ "muster-i18n",
  "muster-paths",
  "muster-proto",
  "muster-terminal",
@@ -2373,6 +2375,14 @@ dependencies = [
  "muster-fileguard",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "muster-i18n"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
 ]
 
 [[package]]

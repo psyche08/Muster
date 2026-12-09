@@ -29,6 +29,7 @@ use crate::{Ctx, Error, Loop};
 
 pub(crate) mod admitted;
 mod agents;
+mod app_update;
 mod approval_cards;
 mod catalog;
 mod cli;
@@ -77,9 +78,11 @@ pub enum Msg {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateApplied(Result<(), String>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    UpdateLease(Result<crate::desktop_update::Lease, String>),
+    UpdateLease(Result<crate::desktop_update::Lease, crate::desktop_update::LeaseError>),
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     UpdateTick(u64),
+    /// The phone download page's published build (ADR 0417).
+    AppUpdateChecked(Result<crate::app_update::Release, String>),
     BrowserStatus {
         device: String,
         result: Result<v1::BrowserStatus, Error>,
@@ -441,6 +444,7 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     multica::start_discovery(state, ctx);
     vision::request(state, ctx, v1::VisionRequest::default());
     voice::request(state, ctx, v1::VoiceInputRequest::default());
+    app_update::launch(state, ctx);
 }
 
 // ------------------------------------------------------------- intents
@@ -538,6 +542,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::NewSessionBrowse(b) => new_session::browse(state, ctx, b),
         It::NewSessionCreate(c) => new_session::create(state, ctx, c),
         It::Report(a) => report::action(state, ctx, a),
+        It::AppUpdateAction(a) => app_update::action(state, ctx, a),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -739,6 +744,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::UpdateTick(generation) => network::msg_update_tick(state, ctx, generation),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Msg::UpdateLease(result) => network::msg_update_lease(state, ctx, result),
+        Msg::AppUpdateChecked(result) => app_update::checked(state, result),
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         Msg::UpdateApplied(result) => network::msg_update_applied(state, ctx, result),
         Msg::Info(result) => network::msg_info(state, ctx, result),

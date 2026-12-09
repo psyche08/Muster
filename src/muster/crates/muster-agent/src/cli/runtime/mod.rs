@@ -894,6 +894,17 @@ fn db_error(_: rusqlite::Error) -> Error {
 }
 
 impl NativeRuntime {
+    /// Sessions whose live child is in the middle of a turn. A daemon
+    /// restart would stop those children (ADR 0417 defers updates for them).
+    pub fn running_turns(&self) -> usize {
+        self.store
+            .lock()
+            .unwrap()
+            .sessions
+            .values()
+            .filter(|s| s.state == "running" && !s.generation.is_empty())
+            .count()
+    }
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
         // Nothing will be spawned again, so the callers' credentials have no

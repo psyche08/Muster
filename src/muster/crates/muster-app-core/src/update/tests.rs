@@ -4966,3 +4966,78 @@ async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
     );
     assert!(view(&state).is_none());
 }
+
+/// The phone reminder (ADR 0417): the view carries the dialog while it is
+/// open, "Update" opens the platform's fixed download page and closes it,
+/// and a second answer does nothing.
+#[tokio::test]
+async fn the_update_reminder_opens_the_download_page_once() {
+    use crate::app_update::{Platform, Release, Reminder};
+    use app::app_update_action::Action;
+    use muster_proto::Message as _;
+    struct Effects(std::sync::Mutex<Vec<app::Effect>>);
+    impl crate::Shell for Effects {
+        fn on_view(&self, _: &[u8]) {}
+        fn on_effect(&self, _: u64, bytes: &[u8]) {
+            self.0.lock().unwrap().push(app::Effect::decode(bytes).unwrap());
+        }
+        fn hw_public_key(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn hw_sign(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("musterd.sock");
+    let _listener = muster_local::Listener::bind(&path).unwrap();
+    let shell = Arc::new(Effects(std::sync::Mutex::new(Vec::new())));
+    let config = crate::AppConfig {
+        dir: dir.path().into(),
+        mode: crate::Mode::Socket { path },
+        allow_loopback: false,
+    };
+    let backend = Arc::new(
+        crate::backend::Backend::connect(&config, shell.clone())
+            .await
+            .unwrap(),
+    );
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let ctx = Ctx {
+        shell: shell.clone(),
+        backend,
+        tx,
+        cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
+    };
+    let mut state = State::new(true, None);
+    // A desktop core never reminds.
+    assert!(crate::render::view_model(&state).app_update.is_none());
+    state.app_update = Reminder {
+        platform: Some(Platform::Android),
+        own_build: Some(4),
+        dir: dir.path().into(),
+        ..Default::default()
+    };
+    app_update::checked(
+        &mut state,
+        Ok(Release {
+            build: 5,
+            version: "1.6.2".into(),
+        }),
+    );
+    let prompt = crate::render::view_model(&state).app_update.unwrap();
+    assert_eq!(prompt.title, t!(app_update::TITLE));
+    assert_eq!(prompt.open_label, t!(app_update::OPEN));
+    let open = app::AppUpdateAction {
+        action: Action::Open as i32,
+    };
+    app_update::action(&mut state, &ctx, open);
+    assert!(crate::render::view_model(&state).app_update.is_none());
+    app_update::action(&mut state, &ctx, open);
+    let effects = shell.0.lock().unwrap();
+    assert_eq!(effects.len(), 1);
+    assert!(matches!(
+        &effects[0].ef,
+        Some(app::effect::Ef::OpenUrl(o)) if o.url == "https://linsheng.dev:8443/muster/android/"
+    ));
+}

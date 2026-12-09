@@ -40,6 +40,9 @@ pub struct Source {
     events: broadcast::Sender<Event>,
 }
 impl Source {
+    pub fn running_turns(&self) -> usize {
+        self.runtime.running_turns()
+    }
     pub fn shutdown(&self) {
         self.runtime.shutdown();
     }

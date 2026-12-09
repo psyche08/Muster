@@ -181,6 +181,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         browser: Some(state.browser.clone()),
         desktop_setup: Some(desktop_setup(state)),
         desktop_update: Some(state.desktop_update.clone()),
+        app_update: state.app_update.prompt(),
         multica: Some(state.multica.clone()),
         multica_workspace: Some(crate::update::multica::view(state)),
         multica_page: Some(state.multica_page.clone()),

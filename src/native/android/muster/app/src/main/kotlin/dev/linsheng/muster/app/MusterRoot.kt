@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
@@ -74,6 +76,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.linsheng.muster.core.MusterCore
 import kotlinx.coroutines.delay
+import muster.app.AppUpdateAction
 import muster.app.Screen
 import muster.app.Toast
 import muster.app.ViewModel
@@ -221,6 +224,18 @@ fun MusterRoot(model: MusterModel) {
         }
     }
     if (chatOptions) ChatOptionsSheet(core, vm.chat) { chatOptions = false }
+    // The phone update reminder (ADR 0417): Rust decides when it shows and
+    // what it says; "Update" has Rust open the download page.
+    if (vm.hasAppUpdate()) {
+        val prompt = vm.appUpdate
+        AlertDialog(
+            onDismissRequest = { core.appUpdate(AppUpdateAction.Action.LATER_VALUE) },
+            title = { Text(prompt.title) },
+            text = { Text(prompt.message) },
+            confirmButton = { TextButton(onClick = { core.appUpdate(AppUpdateAction.Action.OPEN_VALUE) }) { Text(prompt.openLabel) } },
+            dismissButton = { TextButton(onClick = { core.appUpdate(AppUpdateAction.Action.LATER_VALUE) }) { Text(prompt.laterLabel) } },
+        )
+    }
 }
 
 @Composable
