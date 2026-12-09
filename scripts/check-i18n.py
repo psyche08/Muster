@@ -33,8 +33,35 @@ from __future__ import annotations
 import json
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11, such as macOS's /usr/bin/python3
+    tomllib = None
+
+TABLE = re.compile(r"\[([A-Za-z0-9_-]+)\]")
+PAIR = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*("(?:[^"\\]|\\.)*"|true|false)\s*(?:#.*)?')
+
+
+def load_toml(text: str) -> dict:
+    """The catalog's TOML: tables of basic strings and booleans."""
+    if tomllib is not None:
+        return tomllib.loads(text)
+    data: dict = {}
+    table = data
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if m := TABLE.fullmatch(line):
+            table = data.setdefault(m.group(1), {})
+        elif m := PAIR.fullmatch(line):
+            value = m.group(2)
+            table[m.group(1)] = value == "true" if value in ("true", "false") else json.loads(value)
+        else:
+            raise ValueError(f"line {number}: unsupported TOML (needs Python 3.11): {line[:60]}")
+    return data
 
 ROOT = Path(__file__).resolve().parent.parent
 CRATES = ROOT / "src/muster/crates"
@@ -84,8 +111,8 @@ def rust_catalog() -> dict[str, dict]:
     for path in sorted(CATALOG.glob("*.toml")):
         domain = path.stem
         try:
-            data = tomllib.loads(path.read_text())
-        except tomllib.TOMLDecodeError as e:
+            data = load_toml(path.read_text())
+        except ValueError as e:  # tomllib.TOMLDecodeError is a ValueError
             problem(rel(path), f"invalid TOML: {e}")
             continue
         for key, entry in data.items():
