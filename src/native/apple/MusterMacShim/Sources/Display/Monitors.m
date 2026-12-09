@@ -19,8 +19,10 @@
 // Threads: the helper's main thread makes every call here, except
 // muster_monitors_ddc_open, _ddc_provider, _ddc_close and the
 // muster_monitors_i2c_* calls, which need only IOKit and run on the helper's
-// one serial DDC worker thread. The reconfiguration callback is registered on
-// the main thread and arrives on its run loop.
+// one serial DDC worker thread. Only they create or use an IOAVService; the
+// main thread's muster_monitors_ddc_found looks in the I/O Registry alone.
+// The reconfiguration callback is registered on the main thread and arrives
+// on its run loop.
 //
 // Every private symbol is looked up at run time, so a macOS without one
 // reports that control as unavailable instead of failing to load.
@@ -453,27 +455,28 @@ static MusterDdc *channel_for(io_service_t proxy) {
 }
 
 // ADR 0222's route: the framebuffer at `location`, then the external
-// DCPAVServiceProxy that follows it in the service plane.
-static MusterDdc *open_at_location(const char *location) {
+// DCPAVServiceProxy that follows it in the service plane. Returns the proxy,
+// retained, or MACH_PORT_NULL.
+static io_service_t proxy_at_location(const char *location) {
     CFStringRef path = CFStringCreateWithCString(kCFAllocatorDefault, location, kCFStringEncodingUTF8);
-    if (!path) return NULL;
+    if (!path) return MACH_PORT_NULL;
     io_registry_entry_t adapter = IORegistryEntryCopyFromPath(kIOMainPortDefault, path);
     CFRelease(path);
-    if (adapter == MACH_PORT_NULL) return NULL;
+    if (adapter == MACH_PORT_NULL) return MACH_PORT_NULL;
     uint64_t wanted = 0;
     kern_return_t found_adapter = IORegistryEntryGetRegistryEntryID(adapter, &wanted);
     IOObjectRelease(adapter);
-    if (found_adapter != KERN_SUCCESS) return NULL;
+    if (found_adapter != KERN_SUCCESS) return MACH_PORT_NULL;
     io_registry_entry_t root = IORegistryGetRootEntry(kIOMainPortDefault);
     io_iterator_t entries = MACH_PORT_NULL;
     kern_return_t iterating = IORegistryEntryCreateIterator(root, kIOServicePlane,
                                                             kIORegistryIterateRecursively, &entries);
     IOObjectRelease(root);
-    if (iterating != KERN_SUCCESS) return NULL;
-    MusterDdc *ddc = NULL;
+    if (iterating != KERN_SUCCESS) return MACH_PORT_NULL;
+    io_service_t proxy = MACH_PORT_NULL;
     bool under = false;
     io_service_t entry;
-    while (!ddc && (entry = IOIteratorNext(entries)) != MACH_PORT_NULL) {
+    while (proxy == MACH_PORT_NULL && (entry = IOIteratorNext(entries)) != MACH_PORT_NULL) {
         if (IOObjectConformsTo(entry, "IOMobileFramebuffer")) {
             uint64_t id = 0;
             under = IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS && id == wanted;
@@ -481,13 +484,14 @@ static MusterDdc *open_at_location(const char *location) {
             io_name_t name;
             if (IORegistryEntryGetName(entry, name) == KERN_SUCCESS && strcmp(name, "DCPAVServiceProxy") == 0 &&
                 external_proxy(entry)) {
-                ddc = channel_for(entry);
+                proxy = entry;
+                continue;
             }
         }
         IOObjectRelease(entry);
     }
     IOObjectRelease(entries);
-    return ddc;
+    return proxy;
 }
 
 // Every external AV service proxy, in registry order. The caller releases
@@ -596,13 +600,14 @@ static io_registry_entry_t framebuffer_matching(uint32_t vendor, uint32_t model,
 // Flowbar's route: the external AV service in the framebuffer's
 // display-controller subtree. The framebuffer and its proxy are siblings
 // under one node, so the search starts at the framebuffer and widens up to
-// four levels; two candidates at one level are ambiguous.
-static MusterDdc *open_by_identity(uint32_t vendor, uint32_t model, uint32_t serial) {
+// four levels; two candidates at one level are ambiguous. Returns the proxy,
+// retained, or MACH_PORT_NULL.
+static io_service_t proxy_by_identity(uint32_t vendor, uint32_t model, uint32_t serial) {
     io_registry_entry_t framebuffer = framebuffer_matching(vendor, model, serial);
-    if (framebuffer == MACH_PORT_NULL) return NULL;
+    if (framebuffer == MACH_PORT_NULL) return MACH_PORT_NULL;
     uint32_t count = 0;
     io_service_t *proxies = external_proxies(&count);
-    MusterDdc *ddc = NULL;
+    io_service_t proxy = MACH_PORT_NULL;
     io_registry_entry_t cursor = framebuffer;
     for (int level = 0; level < 4 && proxies && cursor != MACH_PORT_NULL; level++) {
         io_service_t found = MACH_PORT_NULL;
@@ -615,7 +620,8 @@ static MusterDdc *open_by_identity(uint32_t vendor, uint32_t model, uint32_t ser
         }
         if (matches > 1) break;
         if (matches == 1) {
-            ddc = channel_for(found);
+            IOObjectRetain(found);
+            proxy = found;
             break;
         }
         io_registry_entry_t parent = MACH_PORT_NULL;
@@ -625,32 +631,69 @@ static MusterDdc *open_by_identity(uint32_t vendor, uint32_t model, uint32_t ser
     }
     if (cursor != MACH_PORT_NULL) IOObjectRelease(cursor);
     if (proxies) release_all(proxies, count);
-    return ddc;
+    return proxy;
 }
 
 // The last resort: the only external display and the only external AV
 // service belong together. Registry order cannot tell identical monitors
-// apart, so it is used only when both sides are unique.
-static MusterDdc *open_sole(void) {
+// apart, so it is used only when both sides are unique. Returns the proxy,
+// retained, or MACH_PORT_NULL.
+static io_service_t proxy_sole(void) {
     uint32_t count = 0;
     io_service_t *proxies = external_proxies(&count);
-    MusterDdc *ddc = proxies && count == 1 ? channel_for(proxies[0]) : NULL;
+    io_service_t proxy = MACH_PORT_NULL;
+    if (proxies && count == 1) {
+        IOObjectRetain(proxies[0]);
+        proxy = proxies[0];
+    }
     if (proxies) release_all(proxies, count);
+    return proxy;
+}
+
+// Takes a retained proxy from one of the routes above.
+static bool release_found(io_service_t proxy) {
+    if (proxy == MACH_PORT_NULL) return false;
+    IOObjectRelease(proxy);
+    return true;
+}
+
+// Takes a retained proxy from one of the routes above.
+static MusterDdc *channel_from(io_service_t proxy) {
+    if (proxy == MACH_PORT_NULL) return NULL;
+    MusterDdc *ddc = channel_for(proxy);
+    IOObjectRelease(proxy);
     return ddc;
+}
+
+// Whether a display, described by a muster_monitors_ddc_route, has an
+// external AV service proxy: the routes of muster_monitors_ddc_open, looked
+// up in the I/O Registry only. No IOAVService is created and no I2C traffic
+// is sent, so the main thread may ask while it lists the displays.
+bool muster_monitors_ddc_found(const char *location, uint32_t vendor, uint32_t model, uint32_t serial,
+                               bool sole_external) {
+    if (!muster_monitors_ddc_loaded()) return false;
+    bool found = false;
+    @autoreleasepool {
+        if (location && location[0]) found = release_found(proxy_at_location(location));
+        if (!found && model != 0) found = release_found(proxy_by_identity(vendor, model, serial));
+        if (!found && sole_external) found = release_found(proxy_sole());
+    }
+    return found;
 }
 
 // The display's DDC/CI channel, found from a muster_monitors_ddc_route, or
 // NULL. A waking display creates its I2C service again and the old handle
 // stops answering; opening again finds the new one once it exists. No I2C
-// traffic. Any thread.
+// traffic. Any thread, but it creates an IOAVService, so the helper calls it
+// only on its DDC worker.
 void *muster_monitors_ddc_open(const char *location, uint32_t vendor, uint32_t model, uint32_t serial,
                                bool sole_external) {
     if (!muster_monitors_ddc_loaded()) return NULL;
     MusterDdc *ddc = NULL;
     @autoreleasepool {
-        if (location && location[0]) ddc = open_at_location(location);
-        if (!ddc && model != 0) ddc = open_by_identity(vendor, model, serial);
-        if (!ddc && sole_external) ddc = open_sole();
+        if (location && location[0]) ddc = channel_from(proxy_at_location(location));
+        if (!ddc && model != 0) ddc = channel_from(proxy_by_identity(vendor, model, serial));
+        if (!ddc && sole_external) ddc = channel_from(proxy_sole());
     }
     return ddc;
 }

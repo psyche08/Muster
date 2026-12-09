@@ -50,7 +50,7 @@ use muster_monitors::inventory::{Change, Coalescer, DisplayRecord, Inventory, in
 use muster_monitors::outcome::RestoreOutcome;
 use muster_monitors::quiet::{Quiet, ReadDecision, Signal as QuietSignal};
 use muster_monitors::restore::{
-    Answer, DdcReach, Origin, Reach, Reapply, Record, RestoreRun, Step, Written,
+    Answer, DdcReach, Entry, Hardware, Origin, Reach, Reapply, Record, RestoreRun, Step, Written,
 };
 use muster_platform::monitors_wire::{
     Body, CallError, Display, Read, Value, write_result, written,
@@ -444,16 +444,43 @@ struct DimNeed {
     retry_at: Option<Mono>,
 }
 
+/// The restore being finished. It lives only as long as the helper it
+/// started with: when that helper stops or is lost the run is cut
+/// ([`Actor::cut_run`]), so no step of it ever reaches another helper.
 struct ActiveRun {
     id: u64,
     generation: u64,
     uuid: String,
     run: RestoreRun,
-    helper: Arc<dyn Helper>,
+    /// The record's entry when the run started. A commit goes in only over
+    /// that same entry.
+    start: Option<Entry>,
+    /// A DDC write waiting for the controller's spacing; it is checked
+    /// against the quiet rules again when it is due.
+    ddc_due: Option<(Mono, Hardware)>,
+}
+
+/// Why a restore ended before its last step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cut {
+    /// The helper crashed or was killed. As for a step past its deadline
+    /// (`RESTORE_UNVERIFIED`, §7.2) the record keeps the restore, which is
+    /// tried again after [`RETRY`].
+    Lost,
+    /// The helper stopped before a cover. The record keeps the restore; it
+    /// finishes once the cover is gone and the displays have settled (§7.4).
+    Covered,
+    /// A person's level arrived for the display and replaced the restore
+    /// (§7.8): nothing of the run is committed or tried again.
+    Superseded,
 }
 
 /// What a restore step's call returned.
 struct RunReply {
+    /// The helper generation and display the step went to: the controller
+    /// hears about it even after the run was cut.
+    generation: u64,
+    uuid: String,
     answer: Answer,
     /// The DDC request it made: its log entry and result.
     ddc: Option<(u64, Result<(), Failure>)>,
@@ -650,6 +677,13 @@ impl Actor {
                         if on { "on" } else { "off" },
                         if on { "stop" } else { "resume" }
                     );
+                    // Dims and restores wait while it syncs; they stay in
+                    // the record and go back once it stops.
+                    if on {
+                        for uuid in self.dim_needs.keys() {
+                            log::info!("monitors: the dim on {uuid} waits for Flowbar's sync");
+                        }
+                    }
                     self.flowbar = on;
                 }
             }
@@ -788,7 +822,12 @@ impl Actor {
             })?;
         if request.commit {
             // Latest wins by arrival: the person's level replaces a dim still
-            // in effect and drops a restore still waiting (§7.5).
+            // in effect and drops a restore still waiting (§7.5), the one
+            // being finished included: none of its steps follow, and it
+            // commits nothing over the person's level (§7.8).
+            if self.run.as_ref().is_some_and(|active| active.uuid == uuid) {
+                self.cut_run(Cut::Superseded, now);
+            }
             if let Some(method) = self.controller.method(&uuid) {
                 if self
                     .record
@@ -865,7 +904,7 @@ impl Actor {
             // displays have settled after the release (§7.4).
             self.stopped_for_cover = true;
             if matches!(self.helper, HelperState::Running { .. }) {
-                self.stop_helper();
+                self.stop_helper(now);
             }
             if let Some(ack) = ack {
                 if matches!(self.helper, HelperState::Down) {
@@ -953,21 +992,23 @@ impl Actor {
         };
         if self.quiet.frozen().is_some() {
             // A cover rose while it started: `cover` already marked it.
-            self.stop_helper();
+            self.stop_helper(now);
             return;
         }
         self.lists.wanted = true;
     }
 
-    /// Closes the helper's stdin; it is killed if it has not exited after
-    /// `STOP_GRACE`. [`Msg::Stopped`] follows once it has exited.
-    fn stop_helper(&mut self) {
+    /// Closes the helper's stdin before a cover; it is killed if it has not
+    /// exited after `STOP_GRACE`. [`Msg::Stopped`] follows once it has
+    /// exited. A restore being finished stops here: nothing more is sent.
+    fn stop_helper(&mut self, now: Mono) {
         let state = std::mem::replace(&mut self.helper, HelperState::Stopping);
         let HelperState::Running { helper, ping, .. } = state else {
             self.helper = state;
             return;
         };
         ping.abort();
+        self.cut_run(Cut::Covered, now);
         let (tx, generation) = (self.tx.clone(), self.generation);
         tokio::spawn(async move {
             helper.stop().await;
@@ -1010,8 +1051,11 @@ impl Actor {
 
     /// The helper is gone, stopped or crashed: its gamma tables reverted to
     /// ColorSync. A DDC request in flight counts as a breaker failure and is
-    /// not replayed (§7.2); the record says what each display needs.
+    /// not replayed (§7.2); the record says what each display needs. A
+    /// restore still running ends here (a helper stopped for a cover has cut
+    /// it already) and keeps its record entry.
     fn lost(&mut self, now: Mono) {
+        self.cut_run(Cut::Lost, now);
         self.controller.helper_lost(&self.record, now);
         self.revert_record();
         let generation = self.generation;
@@ -1361,7 +1405,7 @@ impl Actor {
 
     /// Finishes one restore the record still holds, once the displays have
     /// settled; DDC-only ones wait for the quiet window.
-    fn start_restore(&mut self, helper: &Arc<dyn Helper>, now: Mono) {
+    fn start_restore(&mut self, now: Mono) {
         if self.run.is_some() {
             return;
         }
@@ -1389,8 +1433,9 @@ impl Actor {
                 continue;
             }
             log::info!("monitors: finishing the restore on {uuid}");
+            let start = self.record.get(&uuid).copied();
             let mut run = RestoreRun::new(
-                self.record.get(&uuid),
+                start.as_ref(),
                 pending.requester,
                 pending.request,
                 reach,
@@ -1404,10 +1449,42 @@ impl Actor {
                 generation: self.generation,
                 uuid,
                 run,
-                helper: helper.clone(),
+                start,
+                ddc_due: None,
             });
             self.drive(step, now);
             return;
+        }
+    }
+
+    /// Ends the restore being finished before its last step. Its record
+    /// entry stays as it was; a step still in flight is accounted for when
+    /// its reply comes ([`Actor::run_reply`]) or when the helper is lost.
+    fn cut_run(&mut self, cut: Cut, now: Mono) {
+        let Some(active) = self.run.take() else {
+            return;
+        };
+        log::info!(
+            "monitors: the restore on {} stops: {}",
+            active.uuid,
+            match cut {
+                Cut::Lost => "the helper was lost; it is tried again later",
+                Cut::Covered => "a cover rises; it finishes after the cover",
+                Cut::Superseded => "a person's level replaced it",
+            }
+        );
+        if cut == Cut::Lost {
+            self.restore_retry.insert(active.uuid, now.after(RETRY));
+        }
+    }
+
+    /// The running helper, if it is generation `generation`.
+    fn helper_of(&self, generation: u64) -> Option<Arc<dyn Helper>> {
+        match &self.helper {
+            HelperState::Running { helper, .. } if generation == self.generation => {
+                Some(helper.clone())
+            }
+            _ => None,
         }
     }
 
@@ -1419,9 +1496,20 @@ impl Actor {
             match step {
                 Step::Commit(entry) => {
                     let before = self.record.get(&active.uuid).copied();
+                    if before != active.start {
+                        // Only this run writes its entry while it runs; a
+                        // change from elsewhere wins, and the run ends.
+                        log::warn!(
+                            "monitors: the record of {} changed during its restore; the restore stops",
+                            active.uuid
+                        );
+                        return;
+                    }
                     self.record.set(&active.uuid, entry);
                     let committed = self.commit_record();
-                    if !committed {
+                    if committed {
+                        active.start = entry;
+                    } else {
                         self.record.set(&active.uuid, before);
                     }
                     step = active.run.next(Answer::Committed(committed));
@@ -1438,39 +1526,66 @@ impl Actor {
                     return;
                 }
                 io => {
-                    self.run_io(&active, io, now);
+                    let Some(helper) = self.helper_of(active.generation) else {
+                        // A run is cut when its helper stops, so this does not
+                        // happen; if it did, no step goes to another helper.
+                        log::warn!("monitors: the restore on {} lost its helper", active.uuid);
+                        self.restore_retry.insert(active.uuid, now.after(RETRY));
+                        return;
+                    };
+                    let answered = self.run_io(&mut active, &helper, io, now);
+                    match answered {
+                        Some(answer) => step = active.run.next(answer),
+                        None => {
+                            self.run = Some(active);
+                            return;
+                        }
+                    }
                     self.run = Some(active);
-                    return;
                 }
             }
         }
     }
 
-    /// Sends a restore step that reaches the display. The controller hears
-    /// about each one: DDC steps are bracketed, a DDC write keeps the 250 ms
-    /// spacing, and a gamma write is reported.
-    fn run_io(&mut self, active: &ActiveRun, step: Step<RestoreOutcome>, now: Mono) {
-        let (id, uuid, helper, tx) = (
+    /// Sends a restore step that reaches the display, or answers it here
+    /// when it may not go. The controller hears about each one: DDC steps
+    /// are bracketed, a DDC write keeps the 250 ms spacing, and a gamma write
+    /// is reported.
+    fn run_io(
+        &mut self,
+        active: &mut ActiveRun,
+        helper: &Arc<dyn Helper>,
+        step: Step<RestoreOutcome>,
+        now: Mono,
+    ) -> Option<Answer> {
+        let (id, generation, uuid, helper, tx) = (
             active.id,
+            active.generation,
             active.uuid.clone(),
-            active.helper.clone(),
+            helper.clone(),
             self.tx.clone(),
         );
         match step {
             Step::ReadHardware(method) => {
-                let seq = (method == Method::Ddc).then(|| {
+                let ddc = method == Method::Ddc;
+                if ddc && !self.ddc_ready(&uuid, now) {
+                    return Some(Answer::Hardware(None));
+                }
+                let seq = ddc.then(|| {
                     self.controller.ddc_started(&uuid, DdcOp::Read, now);
                     self.log_start(&uuid, DdcOp::Read, DdcCause::Restore, now)
                 });
                 tokio::spawn(async move {
                     let answer = helper.read(&uuid, method).await;
                     let reply = RunReply {
+                        generation,
                         answer: Answer::Hardware(answer.as_ref().ok().and_then(|r| r.hardware())),
                         ddc: seq.map(|seq| {
                             (seq, answer.as_ref().map(|_| ()).map_err(CallError::failure))
                         }),
                         observed: answer.ok().map(Read::level),
                         gamma: None,
+                        uuid,
                     };
                     post(&tx, Msg::Run { id, reply });
                 });
@@ -1479,6 +1594,8 @@ impl Actor {
                 tokio::spawn(async move {
                     let answer = helper.read(&uuid, Method::Gamma).await;
                     let reply = RunReply {
+                        generation,
+                        uuid,
                         answer: Answer::Gamma(answer.ok().map(Read::level)),
                         ddc: None,
                         observed: None,
@@ -1487,26 +1604,18 @@ impl Actor {
                     post(&tx, Msg::Run { id, reply });
                 });
             }
+            Step::WriteHardware(hardware) if hardware.method() == Method::Ddc => {
+                return self.write_run_ddc(active, &helper, hardware, now);
+            }
             Step::WriteHardware(hardware) => {
-                let ddc = hardware.method() == Method::Ddc;
-                let send_at = if ddc {
-                    self.controller.ddc_write_at(&uuid, now)
-                } else {
-                    now
-                };
-                let seq = ddc.then(|| {
-                    self.controller.ddc_started(&uuid, DdcOp::Write, send_at);
-                    self.log_start(&uuid, DdcOp::Write, DdcCause::Restore, send_at)
-                });
-                let at = self.instant(send_at);
                 tokio::spawn(async move {
-                    tokio::time::sleep_until(at).await;
-                    let body = helper.set(&uuid, Value::of_hardware(hardware), true).await;
-                    let result = result_of(write_result(body.clone()));
-                    let written = written(body);
+                    let written =
+                        written(helper.set(&uuid, Value::of_hardware(hardware), true).await);
                     let reply = RunReply {
+                        generation,
+                        uuid,
                         answer: Answer::Written(written),
-                        ddc: seq.map(|seq| (seq, result)),
+                        ddc: None,
                         observed: (written == Written::Verified).then(|| hardware.level()),
                         gamma: None,
                     };
@@ -1517,6 +1626,8 @@ impl Actor {
                 tokio::spawn(async move {
                     let written = written(helper.set(&uuid, Value::Gamma(scale), true).await);
                     let reply = RunReply {
+                        generation,
+                        uuid,
                         answer: Answer::Written(written),
                         ddc: None,
                         observed: None,
@@ -1527,11 +1638,111 @@ impl Actor {
             }
             Step::Commit(_) | Step::Done(_) => {}
         }
+        None
+    }
+
+    /// Whether a run may send a DDC request to `uuid` now: the quiet rules
+    /// and the breaker as they are at the moment it would go (§7.3), not as
+    /// they were when the run started.
+    fn ddc_ready(&self, uuid: &str, now: Mono) -> bool {
+        let ready = self.controller.ddc_reach(uuid, &self.quiet, now) == DdcReach::Ready;
+        if !ready {
+            log::info!("monitors: DDC is paused on {uuid}; the restore's DDC step waits");
+        }
+        ready
+    }
+
+    /// A run's DDC write: checked against the quiet rules and the breaker,
+    /// held until the controller's spacing allows it (the actor wakes for
+    /// it and checks again), then bracketed and sent. A write that may not
+    /// go is answered as not written, so the run keeps the restore in the
+    /// record for later.
+    fn write_run_ddc(
+        &mut self,
+        active: &mut ActiveRun,
+        helper: &Arc<dyn Helper>,
+        hardware: Hardware,
+        now: Mono,
+    ) -> Option<Answer> {
+        let uuid = active.uuid.clone();
+        if !self.ddc_ready(&uuid, now) {
+            return Some(Answer::Written(Written::Failed));
+        }
+        let at = self.controller.ddc_write_at(&uuid, now);
+        if at > now {
+            active.ddc_due = Some((at, hardware));
+            return None;
+        }
+        self.controller.ddc_started(&uuid, DdcOp::Write, now);
+        let seq = self.log_start(&uuid, DdcOp::Write, DdcCause::Restore, now);
+        let (id, generation, helper, tx) = (
+            active.id,
+            active.generation,
+            helper.clone(),
+            self.tx.clone(),
+        );
+        tokio::spawn(async move {
+            let body = helper.set(&uuid, Value::of_hardware(hardware), true).await;
+            let result = result_of(write_result(body.clone()));
+            let written = written(body);
+            let reply = RunReply {
+                generation,
+                uuid,
+                answer: Answer::Written(written),
+                ddc: Some((seq, result)),
+                observed: (written == Written::Verified).then(|| hardware.level()),
+                gamma: None,
+            };
+            post(&tx, Msg::Run { id, reply });
+        });
+        None
+    }
+
+    /// Sends the run's DDC write that waited for its spacing, once it is due.
+    fn run_due(&mut self, now: Mono) {
+        let Some(mut active) = self.run.take() else {
+            return;
+        };
+        let due = match active.ddc_due {
+            Some((at, hardware)) if at <= now => hardware,
+            _ => {
+                self.run = Some(active);
+                return;
+            }
+        };
+        active.ddc_due = None;
+        let Some(helper) = self.helper_of(active.generation) else {
+            self.run = Some(active);
+            self.cut_run(Cut::Lost, now);
+            return;
+        };
+        match self.write_run_ddc(&mut active, &helper, due, now) {
+            Some(answer) => {
+                let step = active.run.next(answer);
+                self.run = Some(active);
+                self.drive(step, now);
+            }
+            None => self.run = Some(active),
+        }
     }
 
     fn run_reply(&mut self, id: u64, reply: RunReply, now: Mono) {
         if let Some((seq, result)) = reply.ddc {
             self.log_end(seq, result);
+        }
+        // The controller hears about every step its helper answered, also
+        // one of a run that has since been cut. A lost helper's steps were
+        // settled by `helper_lost`.
+        if self.live(reply.generation) {
+            if let Some((_, result)) = reply.ddc {
+                self.controller.ddc_finished(&reply.uuid, result, now);
+            }
+            if let Some(level) = reply.observed {
+                self.observed(&reply.uuid, level, now);
+            }
+            if let Some((scale, verified)) = reply.gamma {
+                self.controller.gamma_written(&reply.uuid, scale, verified);
+            }
         }
         let Some(mut active) = self.run.take() else {
             return;
@@ -1539,17 +1750,6 @@ impl Actor {
         if active.id != id {
             self.run = Some(active);
             return;
-        }
-        if self.live(active.generation) {
-            if let Some((_, result)) = reply.ddc {
-                self.controller.ddc_finished(&active.uuid, result, now);
-            }
-            if let Some(level) = reply.observed {
-                self.observed(&active.uuid, level, now);
-            }
-            if let Some((scale, verified)) = reply.gamma {
-                self.controller.gamma_written(&active.uuid, scale, verified);
-            }
         }
         let step = active.run.next(reply.answer);
         self.run = Some(active);
@@ -1597,13 +1797,10 @@ impl Actor {
             self.launch();
         }
         if self.flowbar {
+            // Stored levels are dropped. Dims and restores stay in the record
+            // and wait (below), so they go back once the sync stops.
             for uuid in self.controller.drop_reapplies() {
                 log::info!("monitors: Flowbar syncs brightness; not putting {uuid}'s level back");
-            }
-            for uuid in std::mem::take(&mut self.dim_needs).into_keys() {
-                log::info!(
-                    "monitors: Flowbar syncs brightness; not putting the dim back on {uuid}"
-                );
             }
         }
         let HelperState::Running { helper, .. } = &self.helper else {
@@ -1621,12 +1818,13 @@ impl Actor {
             // written, so no stored level goes back over Flowbar's sync.
             return;
         }
+        self.run_due(now);
         for write in self.controller.next_writes(&self.quiet, now) {
             self.send_write(&helper, write, now);
         }
         if !self.flowbar && self.quiet.settled(now) {
             self.reapply_dims(&helper, now);
-            self.start_restore(&helper, now);
+            self.start_restore(now);
         }
     }
 
@@ -1653,6 +1851,9 @@ impl Actor {
                 wakes.push(self.controller.next_due(&self.quiet, now));
                 if self.lists.running.is_none() {
                     wakes.push(self.coalescer.due());
+                }
+                if let Some(active) = &self.run {
+                    wakes.push(active.ddc_due.map(|(at, _)| at));
                 }
                 if !self.flowbar {
                     wakes.extend(self.dim_needs.values().map(|need| need.retry_at));

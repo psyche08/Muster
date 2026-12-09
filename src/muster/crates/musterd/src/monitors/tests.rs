@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use muster_core::DeviceId;
 use muster_monitors::control::decode_saved;
 use muster_monitors::quiet::SETTLE;
-use muster_monitors::restore::{Entry, Hardware, PendingRestore};
+use muster_monitors::restore::PendingRestore;
 use v1::monitors_request::Op;
 
 use super::*;
@@ -43,6 +43,8 @@ struct Shared {
     hang_ddc: AtomicBool,
     /// DDC writes fail with no reply.
     fail_ddc: AtomicBool,
+    /// Writes by these methods wait until they are let go.
+    held: watch::Sender<Vec<Method>>,
 }
 
 impl Shared {
@@ -60,7 +62,17 @@ impl Shared {
             answer_pings: AtomicBool::new(true),
             hang_ddc: AtomicBool::new(false),
             fail_ddc: AtomicBool::new(false),
+            held: watch::channel(Vec::new()).0,
         })
+    }
+
+    /// Writes by `method` wait in the helper until [`Shared::let_go`].
+    fn hold(&self, method: Method) {
+        self.held.send_modify(|held| held.push(method));
+    }
+
+    fn let_go(&self, method: Method) {
+        self.held.send_modify(|held| held.retain(|m| *m != method));
     }
 
     fn record(&self, call: Call) {
@@ -129,6 +141,25 @@ impl FakeHelper {
             let _ = self.notices.send(Notice::Exited);
         }
     }
+
+    /// Waits while writes by `method` are held; a helper that goes away
+    /// ends the wait with `Gone`.
+    async fn wait_while_held(&self, method: Method) -> Result<(), CallError> {
+        let mut held = self.shared.held.subscribe();
+        let mut gone = self.gone.subscribe();
+        loop {
+            if *gone.borrow_and_update() {
+                return Err(CallError::Gone);
+            }
+            if !held.borrow_and_update().contains(&method) {
+                return Ok(());
+            }
+            tokio::select! {
+                _ = held.changed() => {}
+                _ = gone.changed() => {}
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -194,6 +225,7 @@ impl Helper for FakeHelper {
         }
         self.shared
             .record(Call::Set(self.generation, uuid.to_owned(), value));
+        self.wait_while_held(value.method()).await?;
         if value.method() == Method::Ddc {
             if self.shared.hang_ddc.load(Ordering::SeqCst) {
                 return Err(self.until_gone().await);
@@ -408,6 +440,52 @@ fn stored_record(store: &Store) -> Record {
 
 fn stored_desired(store: &Store) -> BTreeMap<String, Saved> {
     decode_saved(&store.kv_get(record::DESIRED).unwrap().unwrap_or_default())
+}
+
+/// A desk dim of a DDC display being restored: its saved DDC level, and its
+/// software scale when `gamma_scale` holds one, still to go back.
+fn restoring(gamma_scale: Option<f32>, ddc_only: bool) -> Entry {
+    let requester = DeviceId([7; 32]);
+    Entry {
+        hardware: Some(Hardware::Ddc { raw: 60, max: 100 }),
+        gamma_scale,
+        gamma_applied: false,
+        origin: Origin::DeskDim {
+            requester,
+            request: 9,
+        },
+        pending_restore: Some(PendingRestore {
+            requester,
+            request: 9,
+            ddc_only,
+            at: 1,
+        }),
+        at: 1,
+    }
+}
+
+/// A rig whose record holds `entry` for its one display, a DDC display.
+fn rig_restoring(entry: Entry) -> Rig {
+    let disk = disk();
+    let mut record = Record::default();
+    record.set(DDC, Some(entry));
+    disk.store
+        .kv_set(record::RESTORE, &record.encode())
+        .unwrap();
+    rig_on(disk, vec![display(DDC, 3, false, true, None)], false)
+}
+
+/// Holds a restore's gamma write in flight on helper 1, then lets that
+/// helper miss its pings until it is killed. Returns when it was killed.
+async fn crash_during_the_restores_gamma_step(rig: &Rig) -> Duration {
+    rig.shared.hold(Method::Gamma);
+    let gamma = Call::Set(1, DDC.into(), Value::Gamma(1.0));
+    until_called(&rig.shared, "the restore's gamma write", &gamma).await;
+    rig.shared.answer_pings.store(false, Ordering::SeqCst);
+    until_called(&rig.shared, "kill", &Call::Kill(1)).await;
+    rig.shared.answer_pings.store(true, Ordering::SeqCst);
+    rig.shared.let_go(Method::Gamma);
+    rig.shared.when(&Call::Kill(1)).unwrap()
 }
 
 fn dimmed(at: u64) -> Entry {
@@ -804,6 +882,179 @@ async fn session_lock_holds_ddc_until_settled() {
     });
     status_until(&rig.monitors, "locked row", |s| {
         panel(s, DDC).block == v1::MonitorBlock::Locked as i32
+    })
+    .await;
+}
+
+/// §7.2: a crash in the middle of a restore ends it. Nothing more of it is
+/// sent, to the dead helper or to the next one, and its record entry stays
+/// as it was; the restore is tried again after the retry delay.
+#[tokio::test(start_paused = true)]
+async fn restore_cut_by_a_crash_is_tried_again() {
+    let rig = rig_restoring(restoring(Some(1.0), false));
+    let killed = crash_during_the_restores_gamma_step(&rig).await;
+    until_called(&rig.shared, "restart", &Call::Launch(2)).await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(
+        rig.shared.sets_to(DDC),
+        [(1, Value::Gamma(1.0))],
+        "the restore stopped with its helper"
+    );
+    assert_eq!(rig.monitors.ddc_log().await, [], "no DDC request was sent");
+    assert_eq!(
+        stored_record(&rig.store).get(DDC),
+        Some(&restoring(Some(1.0), false)),
+        "the record keeps the restore"
+    );
+
+    let again = Call::Set(2, DDC.into(), Value::DdcRaw(60));
+    until_called(&rig.shared, "the restore tried again", &again).await;
+    assert!(
+        rig.shared.when(&again).unwrap() >= killed + RETRY,
+        "tried again {:?} after a crash at {killed:?}",
+        rig.shared.when(&again)
+    );
+    assert_eq!(
+        rig.shared.sets_to(DDC),
+        [
+            (1, Value::Gamma(1.0)),
+            (2, Value::Gamma(1.0)),
+            (2, Value::DdcRaw(60))
+        ]
+    );
+    until("entry removed", || stored_record(&rig.store).is_empty()).await;
+    let log = rig.monitors.ddc_log().await;
+    assert_eq!(
+        log.iter()
+            .map(|e| (e.generation, e.op, e.cause, e.result))
+            .collect::<Vec<_>>(),
+        [(2, DdcOp::Write, DdcCause::Restore, Some(Ok(())))]
+    );
+}
+
+/// §7.2: a restore cut by a crash leaves the display's DDC channel free, so
+/// a person's level on the new helper is written, and it replaces the
+/// restore.
+#[tokio::test(start_paused = true)]
+async fn persons_level_after_a_restore_cut_by_a_crash_is_written() {
+    let rig = rig_restoring(restoring(Some(1.0), false));
+    crash_during_the_restores_gamma_step(&rig).await;
+    until_called(&rig.shared, "list on the new helper", &Call::List(2)).await;
+
+    set(&rig.monitors, DDC, 0.3).await;
+    let person = Call::Set(2, DDC.into(), Value::Ddc(0.3));
+    until_called(&rig.shared, "the person's level", &person).await;
+    let entry = *stored_record(&rig.store).get(DDC).unwrap();
+    assert_eq!(entry.origin, Origin::Slider);
+    assert!(entry.pending_restore.is_none());
+    tokio::time::sleep(RETRY * 3).await;
+    assert_eq!(
+        rig.shared.sets_to(DDC),
+        [(1, Value::Gamma(1.0)), (2, Value::Ddc(0.3))],
+        "the person's level stays"
+    );
+}
+
+/// §7.5 and §7.8: a person's level that arrives while a restore of the same
+/// display is being finished replaces it. The restore's DDC write then
+/// fails to verify, yet the restore commits nothing over the person's level
+/// and is not tried again.
+#[tokio::test(start_paused = true)]
+async fn persons_commit_during_a_restore_replaces_it() {
+    let rig = rig_restoring(restoring(None, true));
+    rig.shared.hold(Method::Ddc);
+    rig.shared.fail_ddc.store(true, Ordering::SeqCst);
+    let restore = Call::Set(1, DDC.into(), Value::DdcRaw(60));
+    until_called(&rig.shared, "the restore's DDC write", &restore).await;
+
+    set(&rig.monitors, DDC, 0.3).await;
+    let entry = *stored_record(&rig.store).get(DDC).unwrap();
+    assert_eq!(entry.origin, Origin::Slider);
+    assert!(entry.pending_restore.is_none());
+
+    rig.shared.let_go(Method::Ddc);
+    log_until(&rig.monitors, "the restore's write failed", |log| {
+        log.first().is_some_and(|e| {
+            e.cause == DdcCause::Restore && e.result == Some(Err(Failure::NoReply))
+        })
+    })
+    .await;
+    rig.shared.fail_ddc.store(false, Ordering::SeqCst);
+    // The failure backs the breaker off; then the person's level goes.
+    let person = Call::Set(1, DDC.into(), Value::Ddc(0.3));
+    until_called(&rig.shared, "the person's level", &person).await;
+    tokio::time::sleep(RETRY * 3).await;
+    assert_eq!(
+        rig.shared.sets_to(DDC),
+        [(1, Value::DdcRaw(60)), (1, Value::Ddc(0.3))],
+        "no restore write after the person's level"
+    );
+    let entry = *stored_record(&rig.store).get(DDC).unwrap();
+    assert_eq!(entry.origin, Origin::Slider);
+    assert!(entry.pending_restore.is_none());
+}
+
+/// §7.3: a restore's DDC step is checked against the quiet rules when it
+/// would go, not when the restore started. A lock that comes during the
+/// gamma step holds the DDC write until the displays have settled after
+/// the unlock; the gamma part is kept in the record meanwhile.
+#[tokio::test(start_paused = true)]
+async fn restore_ddc_step_waits_for_a_lock_that_came_mid_run() {
+    let rig = rig_restoring(restoring(Some(1.0), false));
+    rig.shared.hold(Method::Gamma);
+    let gamma = Call::Set(1, DDC.into(), Value::Gamma(1.0));
+    until_called(&rig.shared, "the restore's gamma write", &gamma).await;
+    rig.monitors.session(SessionSignal::ScreenLocked);
+    status_until(&rig.monitors, "locked row", |s| {
+        panel(s, DDC).block == v1::MonitorBlock::Locked as i32
+    })
+    .await;
+    rig.shared.let_go(Method::Gamma);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(
+        rig.shared.sets_to(DDC),
+        [(1, Value::Gamma(1.0))],
+        "no DDC while locked"
+    );
+    assert_eq!(rig.monitors.ddc_log().await, []);
+    let entry = *stored_record(&rig.store).get(DDC).unwrap();
+    assert_eq!(entry.gamma_scale, None, "the software part is back");
+    assert!(entry.pending_restore.is_some(), "the DDC part waits");
+
+    let unlocked = rig.shared.start.elapsed();
+    rig.monitors.session(SessionSignal::ScreenUnlocked);
+    let restore = Call::Set(1, DDC.into(), Value::DdcRaw(60));
+    until_called(&rig.shared, "the restore's DDC write", &restore).await;
+    assert!(rig.shared.when(&restore).unwrap() >= unlocked + SETTLE);
+    until("entry removed", || stored_record(&rig.store).is_empty()).await;
+}
+
+/// §10: while Flowbar syncs brightness a dim that a revert took away is not
+/// put back, but it stays in the record, so the row still says dimmed, and
+/// it goes back once the sync stops.
+#[tokio::test(start_paused = true)]
+async fn flowbar_sync_holds_a_dim_until_it_ends() {
+    let disk = disk();
+    let mut record = Record::default();
+    record.set(GAMMA, Some(dimmed(1)));
+    disk.store
+        .kv_set(record::RESTORE, &record.encode())
+        .unwrap();
+    let rig = rig_on(disk, vec![display(GAMMA, 2, false, false, None)], true);
+    status_until(&rig.monitors, "conflict", |s| {
+        s.flowbar_brightness_sync && s.panels.len() == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(rig.shared.sets_to(GAMMA), [], "no dim while Flowbar syncs");
+    let status = rig.monitors.request(Op::Watch(false)).await.unwrap();
+    assert!(panel(&status, GAMMA).dimmed);
+
+    rig.env.flowbar.store(false, Ordering::SeqCst);
+    let dim = Call::Set(1, GAMMA.into(), Value::Gamma(0.0));
+    until_called(&rig.shared, "dim put back", &dim).await;
+    until("applied mark", || {
+        stored_record(&rig.store).get(GAMMA).unwrap().gamma_applied
     })
     .await;
 }

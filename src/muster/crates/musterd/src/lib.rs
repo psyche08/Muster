@@ -37,7 +37,9 @@ mod directories;
 mod idle_compact;
 mod inspection;
 // Display brightness through the monitors helper (ADR 0432). It runs on
-// macOS only; elsewhere its OS-free actor is built for its tests.
+// macOS only. Every other target compiles its OS-free actor, phones
+// included, and never starts it; ADR 0432 records why the phone builds do
+// not cfg it out yet (desk-and-displays §2.3).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod monitors;
 #[cfg(target_os = "macos")]
@@ -278,8 +280,9 @@ pub struct Daemon {
     blackout: Option<blackout::Blackout>,
     /// This Mac's display brightness (ADR 0432): a Desktop that listens.
     monitors: Option<monitors::Monitors>,
-    /// Holds the monitors helper stopped while the privacy cover is up.
-    privacy_monitors: Mutex<Option<monitors::CoverHold>>,
+    /// Holds the monitors helper stopped while the privacy cover is up. The
+    /// async lock also takes cover requests one at a time.
+    privacy_monitors: tokio::sync::Mutex<Option<monitors::CoverHold>>,
     /// Sleep, wake, lock and session signals on their own run-loop thread
     /// (ADR 0427), logged and fed to the monitors actor.
     #[cfg(target_os = "macos")]
@@ -587,7 +590,7 @@ impl Daemon {
             desktop_confirmation: Default::default(),
             blackout,
             monitors,
-            privacy_monitors: Mutex::new(None),
+            privacy_monitors: tokio::sync::Mutex::new(None),
             #[cfg(target_os = "macos")]
             session_signals,
             #[cfg(windows)]
@@ -1167,18 +1170,25 @@ impl Daemon {
         self.monitors.as_ref()
     }
 
-    /// Raises or lowers the privacy cover. The monitors helper stops before
-    /// it goes up and restarts after it comes down (§7.4, ADR 0432).
+    /// Raises or lowers the privacy cover, then stops the monitors helper
+    /// while it is up and lets it restart after it comes down (§7.4,
+    /// ADR 0432).
+    ///
+    /// The cover is recorded first, in arrival order, so it gates access at
+    /// once. The app draws it as a window and writes no gamma table, so it
+    /// need not wait for the helper to exit. Requests then take the monitors
+    /// hold one at a time, each matching it to the cover as it is by then,
+    /// so the last request decides both.
     pub(crate) async fn set_privacy_cover(&self, on: bool) {
-        if let Some(monitors) = &self.monitors {
-            if on {
-                let hold = monitors.raise(monitors::Cover::Privacy).await;
-                self.privacy_monitors.lock().unwrap().replace(hold);
-            }
-        }
         self.set_cover(on);
-        if !on {
-            self.privacy_monitors.lock().unwrap().take();
+        let Some(monitors) = &self.monitors else {
+            return;
+        };
+        let mut hold = self.privacy_monitors.lock().await;
+        if !self.covered() {
+            hold.take();
+        } else if hold.is_none() {
+            *hold = Some(monitors.raise(monitors::Cover::Privacy).await);
         }
     }
 
@@ -1282,7 +1292,7 @@ impl Daemon {
         if let Some(signals) = &self.session_signals {
             signals.stop();
         }
-        self.privacy_monitors.lock().unwrap().take();
+        self.privacy_monitors.lock().await.take();
         if let Some(monitors) = &self.monitors {
             monitors.shutdown().await;
         }

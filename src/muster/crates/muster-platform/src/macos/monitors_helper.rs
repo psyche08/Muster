@@ -14,9 +14,10 @@
 //!
 //! - **The main thread** runs AppKit's event loop. It answers pings, lists
 //!   the displays (NSScreen names, sizes, refresh rate, physical size, the
-//!   main flag, DisplayServices levels; never DDC), holds the
-//!   reconfiguration callback, and makes every DisplayServices and gamma
-//!   call. A DisplayServices read-back waits on a timer, not in a sleep, so
+//!   main flag, DisplayServices levels; whether a DDC/CI channel exists is
+//!   looked up in the I/O Registry, without opening an IOAVService), holds
+//!   the reconfiguration callback, and makes every DisplayServices and gamma
+//!   call. It never creates or uses an IOAVService. A DisplayServices read-back waits on a timer, not in a sleep, so
 //!   the main thread keeps answering pings.
 //! - **One serial DDC worker thread** moves DDC/CI frames over IOAVService
 //!   I2C. Framing and the reply check are `muster-monitors::ddc`'s. Each
@@ -141,6 +142,13 @@ unsafe extern "C" {
         model: *mut u32,
         serial: *mut u32,
         sole_external: *mut bool,
+    ) -> bool;
+    fn muster_monitors_ddc_found(
+        location: *const c_char,
+        vendor: u32,
+        model: u32,
+        serial: u32,
+        sole_external: bool,
     ) -> bool;
     fn muster_monitors_ddc_open(
         location: *const c_char,
@@ -406,8 +414,9 @@ impl Main {
         }
     }
 
-    /// Every online display. No DDC request is sent: whether a display has
-    /// a DDC/CI channel is found in the I/O Registry.
+    /// Every online display. No DDC request is sent and no IOAVService is
+    /// opened: whether a display has a DDC/CI channel is found in the I/O
+    /// Registry ([`ddc_found`]), so a wedged I2C bus cannot hold this thread.
     fn list(&self) -> Vec<Display> {
         let mut raw = vec![RawMonitor::EMPTY; MAX_DISPLAYS];
         let capacity = u32::try_from(raw.len()).unwrap_or(u32::MAX);
@@ -426,7 +435,7 @@ impl Main {
                     None
                 };
                 let ddc =
-                    !display_services && route(monitor.id).is_some_and(|route| Ioav.found(&route));
+                    !display_services && route(monitor.id).is_some_and(|route| ddc_found(&route));
                 // SAFETY: as above.
                 let gamma = unsafe { muster_monitors_gamma_capacity(monitor.id) } > 0;
                 Some(Display {
@@ -806,17 +815,22 @@ impl Ioav {
             )
         })
     }
+}
 
-    /// Whether a channel can be opened, without any I2C traffic.
-    fn found(&self, route: &Route) -> bool {
-        match Ioav::handle(route) {
-            Some(handle) => {
-                // SAFETY: a handle from `muster_monitors_ddc_open`, closed once.
-                unsafe { muster_monitors_ddc_close(handle.as_ptr()) };
-                true
-            }
-            None => false,
-        }
+/// Whether `route` leads to an external AV service proxy, found in the I/O
+/// Registry alone: no IOAVService is created and no I2C traffic is sent, so
+/// the main thread may ask. Opening the channel is the DDC worker's.
+fn ddc_found(route: &Route) -> bool {
+    let location = route.location.as_ref().map_or(null(), |path| path.as_ptr());
+    // SAFETY: `location` is NULL or NUL-terminated; registry lookups only.
+    unsafe {
+        muster_monitors_ddc_found(
+            location,
+            route.vendor,
+            route.model,
+            route.serial,
+            route.sole_external,
+        )
     }
 }
 
