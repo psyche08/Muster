@@ -227,6 +227,12 @@ impl crate::provider::AppDriver for Driver {
         })
     }
 
+    /// Claude Desktop keeps its suggestion in memory only; a watched
+    /// session gets one from a fork Muster never persists (ADR 0413).
+    fn predicts(&self) -> bool {
+        true
+    }
+
     fn side_chat(&self) -> Option<crate::provider::SideChat> {
         let ask: crate::provider::SideChat = crate::side_chat::claude_answer;
         Some(ask)

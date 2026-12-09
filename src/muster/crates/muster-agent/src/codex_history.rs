@@ -66,6 +66,21 @@ pub(crate) fn receipt_rollout(session: &Discovered) -> Option<PathBuf> {
     (header["type"] == "session_meta" && id.eq_ignore_ascii_case(&session.id)).then_some(path)
 }
 
+/// A paginated thread's newest turn and its status (`completed`,
+/// `inProgress`, `interrupted`, `failed`), read-only from the shared
+/// history; `None` when the store has no turn table or row for it.
+pub(crate) fn latest_turn(session: &Discovered) -> Option<(String, String)> {
+    open(&session.path)
+        .ok()?
+        .query_row(
+            "SELECT turn_id, status FROM thread_turns WHERE thread_id=?1 \
+             ORDER BY rollout_ordinal DESC LIMIT 1",
+            [&session.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .ok()
+}
+
 pub(crate) fn merge(home: &Path, found: &mut Vec<Discovered>) {
     if let Ok(rows) = RecencyCache::default().scan(home) {
         for d in rows {
@@ -1520,6 +1535,68 @@ mod item_gap_tests {
         .unwrap();
         assert_eq!(shown[0].text, "Edited /elsewhere/x.rs (declined)");
         assert_eq!(shown[1].tool_status, "failed");
+    }
+
+    /// ADR 0413: a paginated thread's catalog path is the shared history
+    /// database, so its newest turn comes from `thread_turns`, and a store
+    /// without that table falls back to the thread's own rollout.
+    #[test]
+    fn a_paginated_thread_reports_its_newest_turn_from_the_history() {
+        use crate::prediction::{Turn, session_turn};
+        let dir = tempfile::tempdir().unwrap();
+        let event = |payload: Value| json!({"type":"event_msg","payload":payload}).to_string();
+        std::fs::write(
+            dir.path().join("rollout-example.jsonl"),
+            [
+                json!({"type":"session_meta","payload":{"id":ID}}).to_string(),
+                event(json!({"type":"task_started","turn_id":"r1"})),
+                event(json!({"type":"task_complete","turn_id":"r1"})),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        let (db, thread) = store(
+            dir.path(),
+            "rollout-example.jsonl",
+            &[("u", user("Run the tests"))],
+        );
+        assert!(is(&thread));
+        // No turn table yet: the rollout decides.
+        assert_eq!(latest_turn(&thread), None);
+        assert_eq!(session_turn(&thread), Turn::Completed("r1".into()));
+        db.execute_batch(
+            "CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT,rollout_ordinal INTEGER,status TEXT);",
+        )
+        .unwrap();
+        let turn = |id: &str, ordinal: i64, status: &str| {
+            db.execute(
+                "INSERT INTO thread_turns VALUES(?1,?2,?3,?4)",
+                (ID, id, ordinal, status),
+            )
+            .unwrap();
+        };
+        turn("t1", 1, "completed");
+        turn("t0", 0, "completed");
+        // Another thread's newer turn does not count.
+        db.execute(
+            "INSERT INTO thread_turns VALUES('44444444-4444-4444-8444-444444444444','x',9,'inProgress')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            latest_turn(&thread),
+            Some(("t1".to_owned(), "completed".to_owned()))
+        );
+        assert_eq!(session_turn(&thread), Turn::Completed("t1".into()));
+        turn("t2", 2, "inProgress");
+        assert_eq!(session_turn(&thread), Turn::Other);
+        db.execute(
+            "UPDATE thread_turns SET status='interrupted' WHERE turn_id='t2'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(session_turn(&thread), Turn::Other);
     }
 
     #[test]

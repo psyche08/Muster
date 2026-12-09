@@ -524,4 +524,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0407](0407-product-version-1-6-1.md) | Accepted; released | Release 1.6.1 from main |
 | [0408](0408-windows-remote-stream-settings.md) | Accepted | Configure the embedded Windows Remote viewer |
 | [0410](0410-cli-resume-on-continue.md) | Accepted; source tests and live CLI checks recorded, installed-host acceptance pending | Resume the provider conversation in every later CLI child |
+| [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
 | [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slice 1 source tests passed, device acceptance, Windows slice and recovery-key transport pending | Align Accessibility failure handling with Orca computer use |

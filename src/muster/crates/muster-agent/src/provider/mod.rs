@@ -212,7 +212,7 @@ pub(crate) trait AppDriver: Send + Sync {
     }
 
     /// Whether a finished turn of a watched session gets a suggested
-    /// next prompt.
+    /// next prompt (ADR 0413).
     fn predicts(&self) -> bool {
         false
     }

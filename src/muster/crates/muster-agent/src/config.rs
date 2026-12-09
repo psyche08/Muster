@@ -28,8 +28,8 @@ pub struct AgentConfig {
     pub cloud_http: Option<Arc<dyn cloud::Http>>,
     /// Owned native CLI runtime, separate from desktop controls.
     pub cli_runtime: Option<Arc<cli::runtime::NativeRuntime>>,
-    /// Suggests the next message after a watched Codex session's completed
-    /// turn (the composer placeholder); `None` suggests nothing.
+    /// Suggests the next message after a watched session's completed turn
+    /// (the composer's ghost text, ADR 0413); `None` suggests nothing.
     pub predictor: Option<Arc<dyn prediction::Predictor>>,
     /// Muster's own archive of CLI-started sessions (ADR 0212); `None` keeps
     /// it in memory.

@@ -173,7 +173,26 @@ struct Inner {
 /// for or when there is none.
 struct Prediction {
     turn: String,
-    text: Option<String>,
+    /// `None` while asked; then the provider's answer or failure class.
+    outcome: Option<Result<Option<String>, prediction::Failure>>,
+}
+
+impl Prediction {
+    fn text(&self) -> Option<&str> {
+        match &self.outcome {
+            Some(Ok(Some(text))) => Some(text),
+            _ => None,
+        }
+    }
+    /// `AgentSession.composer_suggestion_state` (ADR 0413).
+    fn state(&self) -> String {
+        match &self.outcome {
+            None => "pending".into(),
+            Some(Ok(Some(_))) => "ready".into(),
+            Some(Ok(None)) => "empty".into(),
+            Some(Err(class)) => format!("unavailable:{class}"),
+        }
+    }
 }
 
 /// Keeps a transcript alive only while an authorized RPC watch is open.
