@@ -68,9 +68,12 @@ update reminder looks for it (ADR 0419):
   --hap entry/build/default/outputs/default/entry-default-signed.hap   # add --publish to upload
 ```
 
-Consumer phones cannot install a downloaded HAP. With the automatic debug
-signature it installs, through `hdc install` or DevEco, only on the phones
-its profile names and only for 14 days.
+Publish a HAP signed with the owner's Huawei release certificate and a
+release profile of distribution type `internaltesting`, not DevEco's
+automatic debug signature. The signing material stays on the release Mac,
+outside the repository. Only the devices that profile lists can install it;
+`hdc install` works for them. Installing a HAP downloaded from the release
+page without `hdc` is unverified.
 
 ### Emulator
 
