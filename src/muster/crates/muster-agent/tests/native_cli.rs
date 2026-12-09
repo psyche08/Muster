@@ -1123,3 +1123,101 @@ async fn a_model_change_replaces_an_effort_the_new_model_lacks() {
         source.shutdown();
     }
 }
+
+/// ADR 0413: a watched CLI session shows the CLI's own suggestion after a
+/// completed turn (Codex `thread/sample`, Claude `--prompt-suggestions`);
+/// a send takes it away, and a Claude child nobody watches pauses them.
+#[tokio::test]
+async fn a_watched_cli_session_gets_the_clis_own_suggestion() {
+    for agent in ["codex", "claude"] {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = NativeRuntime::with_programs(dir.path(), programs()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(64);
+        let source = Source::new(runtime.clone(), events);
+        let id = source
+            .create(
+                cwd.path().to_str().unwrap(),
+                agent,
+                "create",
+                &HashMap::new(),
+            )
+            .await
+            .unwrap();
+        source.watch(std::slice::from_ref(&id));
+        source
+            .operation(&id, "send-one", Action::Send("hello".into()))
+            .await
+            .unwrap();
+        let prompt = wait_prompt(&source, &id).await;
+        source
+            .operation(
+                &id,
+                "approve",
+                Action::Respond {
+                    interaction: prompt.id,
+                    option: "Allow once".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let deadline = std::time::Instant::now() + SETTLE;
+        let row = loop {
+            source.refresh(&id).await.unwrap();
+            let row = source.session(&id).unwrap();
+            if row.composer_suggestion_state == "ready" {
+                break row;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{agent}: no suggestion"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(row.composer_suggestion, "Run the fixture tests", "{agent}");
+        assert_eq!(row.state, "idle");
+        let logged = frames(cwd.path());
+        let argv = logged.iter().find_map(|f| f["argv"].as_array()).unwrap();
+        if agent == "claude" {
+            assert!(argv.iter().any(|a| a == "--prompt-suggestions"));
+        } else {
+            // The sample's usage is not the user's turn.
+            let history = source
+                .history(&AgentMessagesRequest {
+                    session: id.clone(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert!(
+                history
+                    .messages
+                    .iter()
+                    .filter_map(|m| m.usage.as_ref())
+                    .all(|u| u.input_tokens != 999),
+                "{agent}"
+            );
+        }
+        // Nobody watches any more: Claude's child stops asking.
+        source.watch(&[]);
+        if agent == "claude" {
+            let deadline = std::time::Instant::now() + SETTLE;
+            while !frames(cwd.path()).iter().any(|f| {
+                f["request"]["subtype"] == "set_prompt_suggestions_paused"
+                    && f["request"]["paused"] == true
+            }) {
+                assert!(std::time::Instant::now() < deadline, "not paused");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        // A send makes it stale at once.
+        source
+            .operation(&id, "send-two", Action::Send("again".into()))
+            .await
+            .unwrap();
+        source.refresh(&id).await.unwrap();
+        let row = source.session(&id).unwrap();
+        assert_eq!(row.composer_suggestion, "", "{agent}");
+        runtime.shutdown();
+    }
+}

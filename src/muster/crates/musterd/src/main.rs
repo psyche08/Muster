@@ -252,11 +252,11 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     if let Some(agent) = config.agent.as_mut() {
         agent.orca.home = muster_agent::orca_ide::store::home();
     }
-    // Codex composer suggestions: one short-lived app-server per completed
-    // turn of a watched session.
+    // Composer suggestions (ADR 0413): one temporary Codex or Claude fork
+    // per completed turn of a watched desktop session.
     if let Some(agent) = config.agent.as_mut() {
         agent.predictor = Some(std::sync::Arc::new(
-            muster_agent::prediction::AppServer::default(),
+            muster_agent::prediction::Providers::default(),
         ));
     }
     config.cloud = !args.no_cloud;

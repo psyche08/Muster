@@ -4278,8 +4278,9 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
     set {_uniqueStorage()._transcriptNotice = newValue}
   }
 
-  /// Codex: the next message the provider suggests after the newest completed
-  /// turn, shown as the composer placeholder; empty when there is none.
+  /// The next message the provider suggests after the newest completed turn
+  /// (Codex and Claude, desktop and CLI), shown as ghost text in the empty
+  /// composer; empty when there is none (ADR 0413).
   public var composerSuggestion: String {
     get {_storage._composerSuggestion}
     set {_uniqueStorage()._composerSuggestion = newValue}
@@ -4358,6 +4359,14 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
   public var lastTurnUnix: UInt64 {
     get {_storage._lastTurnUnix}
     set {_uniqueStorage()._lastTurnUnix = newValue}
+  }
+
+  /// Display-only diagnosis of composer_suggestion (ADR 0413): empty (not
+  /// asked: unwatched, running, or unsupported) | pending | ready | empty
+  /// (the provider had none) | unavailable:<class>. Never input authority.
+  public var composerSuggestionState: String {
+    get {_storage._composerSuggestionState}
+    set {_uniqueStorage()._composerSuggestionState = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -14465,7 +14474,7 @@ nonisolated extension Muster_V1_TerminalLines: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentSession"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0\u{3}last_turn_outcome\0\u{3}last_turn_unix\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}provider\0\u{1}title\0\u{1}cwd\0\u{1}state\0\u{3}updated_unix\0\u{3}message_count\0\u{1}controller\0\u{1}archived\0\u{3}device_id\0\u{3}device_name\0\u{3}process_state\0\u{1}mode\0\u{3}parent_session_id\0\u{1}subagents\0\u{3}read_only\0\u{3}transcript_notice\0\u{3}composer_suggestion\0\u{3}descendant_activity\0\u{1}relationship\0\u{1}subsessions\0\u{3}section_id\0\u{3}section_position\0\u{3}search_snippet\0\u{3}parent_title\0\u{1}pinned\0\u{1}launch\0\u{3}muster_archivable\0\u{3}last_turn_outcome\0\u{3}last_turn_unix\0\u{4}\u{2}composer_suggestion_state\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -14498,6 +14507,7 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
     var _musterArchivable: Bool = false
     var _lastTurnOutcome: String = String()
     var _lastTurnUnix: UInt64 = 0
+    var _composerSuggestionState: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -14538,6 +14548,7 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       _musterArchivable = source._musterArchivable
       _lastTurnOutcome = source._lastTurnOutcome
       _lastTurnUnix = source._lastTurnUnix
+      _composerSuggestionState = source._composerSuggestionState
     }
   }
 
@@ -14586,6 +14597,7 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         case 28: try { try decoder.decodeSingularBoolField(value: &_storage._musterArchivable) }()
         case 29: try { try decoder.decodeSingularStringField(value: &_storage._lastTurnOutcome) }()
         case 30: try { try decoder.decodeSingularUInt64Field(value: &_storage._lastTurnUnix) }()
+        case 32: try { try decoder.decodeSingularStringField(value: &_storage._composerSuggestionState) }()
         default: break
         }
       }
@@ -14684,6 +14696,9 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
       if _storage._lastTurnUnix != 0 {
         try visitor.visitSingularUInt64Field(value: _storage._lastTurnUnix, fieldNumber: 30)
       }
+      if !_storage._composerSuggestionState.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._composerSuggestionState, fieldNumber: 32)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14723,6 +14738,7 @@ nonisolated extension Muster_V1_AgentSession: SwiftProtobuf.Message, SwiftProtob
         if _storage._musterArchivable != rhs_storage._musterArchivable {return false}
         if _storage._lastTurnOutcome != rhs_storage._lastTurnOutcome {return false}
         if _storage._lastTurnUnix != rhs_storage._lastTurnUnix {return false}
+        if _storage._composerSuggestionState != rhs_storage._composerSuggestionState {return false}
         return true
       }
       if !storagesAreEqual {return false}

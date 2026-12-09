@@ -99,26 +99,6 @@ struct ChatComposer: View {
                     Text(chat.completionError).chatFont(.caption).foregroundStyle(.secondary)
                 }
             }
-            if text.isEmpty && !chat.composerSuggestion.isEmpty {
-                HStack(alignment: .center, spacing: 8) {
-                    Text(chat.composerSuggestion).textSelection(.enabled)
-                        .chatFont(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        draftText.wrappedValue = chat.composerSuggestion
-                        #if os(iOS)
-                        keyboardFocusRequest += 1
-                        #endif
-                    } label: {
-                        Label("Use", systemImage: "arrow.down.to.line").chatFont(.control)
-                            .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("Use suggestion")
-                    .disabled(busy).help("Use suggestion")
-                }
-                .padding(.leading, 12).padding(.vertical, 4)
-                .background(palette.composer, in: RoundedRectangle(cornerRadius: 16))
-            }
             VStack(alignment: .leading, spacing: 12) {
                 if !attachments.isEmpty {
                     ScrollView(.horizontal) {
@@ -498,34 +478,72 @@ struct ChatComposer: View {
         }
     }
 
-    /// The core's empty-composer hint, else the style's.
+    /// The core's empty-composer hint, else the style's. When the provider
+    /// suggests a next prompt, the core's hint is that suggestion (ADR 0413).
     private var placeholder: String {
         if !chat.composerPlaceholder.isEmpty { return chat.composerPlaceholder }
         return compact && style == .codex ? "Follow up" : style.placeholder
     }
 
+    /// The suggestion shows as ghost text in the empty composer.
+    private var suggesting: Bool { text.isEmpty && !chat.composerSuggestion.isEmpty }
+
+    /// Tab, or the accept control, copies the suggestion into the draft.
+    @discardableResult private func acceptSuggestion() -> Bool {
+        guard suggesting, !busy else { return false }
+        draftText.wrappedValue = chat.composerSuggestion
+        #if os(iOS)
+        keyboardFocusRequest += 1
+        #endif
+        return true
+    }
+
+    private var acceptControl: some View {
+        Button { acceptSuggestion() } label: {
+            #if os(iOS)
+            Label("Use", systemImage: "arrow.right.to.line").chatFont(.control)
+                .frame(minWidth: 44, minHeight: 32).contentShape(Rectangle())
+            #else
+            Label("Tab", systemImage: "arrow.right.to.line").chatFont(.badge)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .overlay(Capsule().stroke(palette.border))
+            #endif
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .accessibilityLabel("Use suggestion").help("Use suggestion (Tab)")
+        .disabled(busy)
+    }
+
     @ViewBuilder private var editor: some View {
         #if os(macOS)
-        TextField(placeholder, text: draftText, axis: .vertical)
-            // Avoid SwiftUI recursively deriving the multiline field's AX label.
-            .accessibilityLabel("Message")
-            .chatFont(style.composer).textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
-            .frame(minHeight: style == .claude ? 28 : 60, alignment: .topLeading)
-            .disabled(busy).onSubmit(send)
-            .modifier(ComposerReturnKey(send: send))
-            .onPasteCommand(of: [.image, .fileURL], perform: load)
+        HStack(alignment: .top, spacing: 8) {
+            TextField(placeholder, text: draftText, axis: .vertical)
+                // Avoid SwiftUI recursively deriving the multiline field's AX label.
+                .accessibilityLabel("Message")
+                .chatFont(style.composer).textFieldStyle(.plain).lineLimit((style == .claude ? 1 : 3)...8)
+                .frame(minHeight: style == .claude ? 28 : 60, alignment: .topLeading)
+                .disabled(busy).onSubmit(send)
+                .modifier(ComposerReturnKey(send: send))
+                .onKeyPress(.tab, phases: .down) { _ in acceptSuggestion() ? .handled : .ignored }
+                .onPasteCommand(of: [.image, .fileURL], perform: load)
+            if suggesting { acceptControl }
+        }
         #else
-        ZStack(alignment: .topLeading) {
-            if text.isEmpty { Text(placeholder).chatFont(style.composer).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
-            // Top and bottom: the keyboard is up from the start, below the crease.
-            PasteTextEditor(text: draftText, disabled: busy, fontSize: style.composer.pointSize(), minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
-                            inAppKeyboard: !keyboardPrefs.systemKeyboard, compactKeyboard: layout.flex, autoFocus: layout.flex, focusRequest: keyboardFocusRequest, dock: keyboardDock) { images in
-                for (index, data) in images.enumerated() {
-                    do { try add(data, name: "Pasted image \(index + 1).png", type: .png) }
-                    catch { self.error = error.localizedDescription }
+        HStack(alignment: .top, spacing: 6) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty { Text(placeholder).chatFont(style.composer).lineLimit(2).foregroundStyle(.secondary).padding(.top, 1) }
+                // Top and bottom: the keyboard is up from the start, below the crease.
+                PasteTextEditor(text: draftText, disabled: busy, fontSize: style.composer.pointSize(), minimumHeight: compact ? 26 : (style == .claude ? 28 : 60),
+                                inAppKeyboard: !keyboardPrefs.systemKeyboard, compactKeyboard: layout.flex, autoFocus: layout.flex, focusRequest: keyboardFocusRequest, dock: keyboardDock,
+                                tab: { acceptSuggestion() }) { images in
+                    for (index, data) in images.enumerated() {
+                        do { try add(data, name: "Pasted image \(index + 1).png", type: .png) }
+                        catch { self.error = error.localizedDescription }
+                    }
                 }
-            }
-        }.fixedSize(horizontal: false, vertical: true)
+            }.fixedSize(horizontal: false, vertical: true)
+            if suggesting { acceptControl }
+        }
         #endif
     }
 
@@ -685,6 +703,8 @@ struct PasteTextEditor: UIViewRepresentable {
     var autoFocus = false
     var focusRequest = 0
     var dock: KeyboardDock? = nil
+    /// A hardware Tab in the empty field; true when it was used (ADR 0413).
+    var tab: (() -> Bool)? = nil
     let images: ([Data]) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -736,6 +756,10 @@ struct PasteTextEditor: UIViewRepresentable {
         var focusRequest = 0
         init(_ parent: PasteTextEditor) { self.parent = parent }
         func textViewDidChange(_ textView: UITextView) { parent.text = textView.text }
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            // Tab in the empty field accepts the suggested prompt instead.
+            !(text == "\t" && textView.text.isEmpty && parent.tab?() == true)
+        }
     }
 }
 

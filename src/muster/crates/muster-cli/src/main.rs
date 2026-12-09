@@ -1375,10 +1375,15 @@ async fn main() -> anyhow::Result<()> {
                             },
                             s.state,
                             s.controller,
-                            if s.composer_suggestion.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" suggestion={:?}", s.composer_suggestion)
+                            // ADR 0413: why there is none, too.
+                            match (
+                                s.composer_suggestion.is_empty(),
+                                s.composer_suggestion_state.is_empty(),
+                            ) {
+                                (true, true) => String::new(),
+                                (true, false) =>
+                                    format!(" suggestion:{}", s.composer_suggestion_state),
+                                (false, _) => format!(" suggestion={:?}", s.composer_suggestion),
                             }
                         ),
                         v1::agent_event::Ev::Interaction(i) => println!(

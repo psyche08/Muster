@@ -108,6 +108,7 @@ impl AgentService {
                         .filter(|id| Domain::of(id) == Domain::Cli)
                         .cloned()
                         .collect();
+                    source.watch(&watched);
                     for id in watched {
                         let _ = source.refresh(&id).await;
                     }

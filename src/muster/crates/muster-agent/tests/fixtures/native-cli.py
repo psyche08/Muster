@@ -36,6 +36,9 @@ def end():
         emit({'type':'stream_event','event':{'type':'content_block_delta','index':0,'delta':{'type':'text_delta','text':'Partial'}}})
         emit({'type':'assistant','message':{'id':'answer','content':[{'type':'text','text':'Verified **Rust** response'}]}})
         emit({'type':'result','uuid':'turn-1','is_error':False})
+        # Claude Code's own next-prompt suggestion (ADR 0413).
+        if '--prompt-suggestions' in sys.argv:
+            emit({'type':'prompt_suggestion','suggestion':'Run the fixture tests','uuid':'suggestion-1','session_id':'claude-session-1'})
     else:
         emit({'method':'item/started','params':{'threadId':'thread-1','turnId':'turn-1','item':{'type':'agentMessage','id':'answer','text':''}}})
         emit({'method':'item/agentMessage/delta','params':{'threadId':'thread-1','turnId':'turn-1','itemId':'answer','delta':'Partial'}})
@@ -111,6 +114,15 @@ for line in sys.stdin:
                 emit({'id':99,'method':'item/tool/requestUserInput','params':{'threadId':'thread-1','turnId':'turn-1','questions':[{'id':'0','question':'Choose mode','header':'Mode','isOther':True,'options':[{'label':'Safe','description':'default'}]}]}})
             else:
                 emit({'id':99,'method':'item/commandExecution/requestApproval','params':{'threadId':'thread-1','turnId':'turn-1','itemId':'command-1','command':'echo requested','availableDecisions':['accept','decline']}})
+        elif method == 'thread/sample':
+            # The composer prediction on the loaded thread (ADR 0413). Its
+            # usage report is Muster's request, never the user's turn.
+            p = f['params']
+            assert p['threadId'] == 'thread-1' and p['expectedTurnId'] == 'turn-1'
+            assert p['threadSource'] == 'composer_predictions' and p['disableMcp'] is True
+            assert 'suggestion' in p['prompt']
+            emit({'method':'thread/tokenUsage/updated','params':{'threadId':'thread-1','turnId':'turn-1','tokenUsage':{'total':{'totalTokens':999999},'last':{'inputTokens':999,'outputTokens':9,'totalTokens':1008}}}})
+            emit({'id':f['id'],'result':{'sourceTurnId':'turn-1','responseId':'response-1','text':json.dumps({'suggestion':'Run the fixture tests'})}})
         elif method == 'turn/interrupt':
             emit({'id':f['id'],'result':{}})
             emit({'method':'turn/completed','params':{'threadId':'thread-1','turn':{'id':'turn-1','status':'interrupted'}}})
