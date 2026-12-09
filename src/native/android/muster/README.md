@@ -28,6 +28,24 @@ scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a and x86_64
 The Gradle protobuf plugin runs protoc; CMake links the JNI library
 against the archive by ABI (`core/src/main/cpp/CMakeLists.txt`).
 
+## Release on GitHub
+
+The APK for people outside development is an asset of the product's GitHub
+release, where the update reminder looks for it (ADR 0419). Build it with the
+release key, which stays on the release Mac:
+
+```sh
+export MUSTER_ANDROID_SIGNING=~/.config/muster-release/android-signing.properties
+./gradlew :app:assembleRelease
+../../../muster/deploy/phone/publish-github.py v1.6.2 \
+  --apk app/build/outputs/apk/release/app-release.apk          # checks and stages
+# the same with --publish uploads it next to the Mac package
+```
+
+The properties file names `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword` (mode 0600). A phone with a debug build installed must uninstall
+it once before the first release APK installs, since the signatures differ.
+
 ## Pieces
 
 - QR scanning: Play Services code scanner (no camera permission in the

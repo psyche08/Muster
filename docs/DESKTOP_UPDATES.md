@@ -75,24 +75,38 @@ but stopped iTerm2 remains a distinct observation.
   it restores the service. Velopack waits for the UI to exit, replaces the
   bundle and relaunches. Startup re-registers musterd when necessary.
 
-## Phone update reminder (ADR 0417)
+## Phone update reminder (ADR 0417, ADR 0419)
 
 Phones do not update themselves. At launch and on return to the foreground
-(at most once an hour) the app reads
-`https://linsheng.dev:8443/muster/<ios|android|harmonyos>/version.json`:
+(at most once an hour) the app asks where its platform's packages are
+published whether a newer one exists. If one does, it shows a dialog at most
+once per local calendar day. TestFlight installations never remind.
 
-```json
-{"build": 190, "version": "1.6.2"}
-```
+- **iOS** reads `https://linsheng.dev:8443/muster/ios/version.json`:
 
-`build` is the iOS `CFBundleVersion` or the Android/HarmonyOS `versionCode`;
-`version` is display only. When `build` is greater than the installed app's,
-the app shows a dialog at most once per local calendar day; **Update** opens
-the directory's page (`index.html`). TestFlight installations never remind.
-`package-ota.py` writes `ios/version.json` from the packaged `Info.plist`;
-publish it with the manifest and page. Android and HarmonyOS have no page yet:
-publishing one means placing the installable package, an `index.html` and
-`version.json` under `${MUSTER_RELEASE_ROOT}/android/` or `harmonyos/`.
+  ```json
+  {"build": 190, "version": "1.6.2"}
+  ```
+
+  It reminds when `build` is greater than the installed `CFBundleVersion`.
+  **Update** opens the OTA page. `version` is display only.
+  `package-ota.py` writes this file from the packaged `Info.plist`; publish
+  it with the manifest and page.
+- **Android and HarmonyOS** list the ten newest releases of
+  `psyche08/Muster` through the GitHub API.
+  - The newest `v<x.y.z>` release that is neither a draft nor a prerelease
+    and carries `Muster-<x.y.z>-android.apk` or
+    `Muster-<x.y.z>-harmonyos.hap` is compared with the installed version
+    name.
+  - **Update** opens that release's page.
+  - Attach the packages with
+    `src/muster/deploy/phone/publish-github.py v<x.y.z> --apk … --hap …`.
+    It checks and stages; `--publish` uploads.
+  - The release must already exist, created by the Mac release at the build
+    commit. The APK must be signed with the release key
+    (`MUSTER_ANDROID_SIGNING`, see the Android README). The publisher merges
+    the packages' digests into the release's `SHA256SUMS` and checks
+    GitHub's digests after uploading.
 
 ## Multica container: install, version and manual upgrade
 
