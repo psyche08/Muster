@@ -114,8 +114,9 @@ pub struct Configuration {
     /// names another display.
     #[serde(default)]
     pub last_id: u32,
-    /// Displays musterd disconnected and has not seen come back. The guard
-    /// counts them gone even while the system still lists them active.
+    /// Displays musterd disconnected that its latest display list still
+    /// showed, so at most [`MAX_DISPLAYS`]. The guard counts them gone even
+    /// while the system still lists them active.
     #[serde(default)]
     pub gone: Vec<String>,
 }

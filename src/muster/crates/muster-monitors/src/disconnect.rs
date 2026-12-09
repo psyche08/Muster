@@ -11,10 +11,13 @@
 //! keyed by UUID and persisted in kv `monitors.disconnected`; the last
 //! `CGDirectDisplayID` is kept only as the handle to try first.
 //!
-//! Disconnecting is local only, and never leaves the Mac without an active
-//! display: musterd checks its own list with [`check`] first, and the
-//! helper re-reads the active list immediately before the call, in the same
-//! main-thread turn, and passes it to [`guard`].
+//! Disconnecting is local only, and never removes the last active display:
+//! musterd checks its own list with [`check`] first, and the helper re-reads
+//! the active display IDs immediately before the call, in the same
+//! main-thread turn, and passes them to [`guard`]. The guard holds at the
+//! moment of the call only. If the displays that stayed go away later
+//! (unplugged, or a lid closed), nothing here brings the disconnected one
+//! back; the configuration lasts for the login session, so a logout does.
 
 use std::collections::BTreeSet;
 
@@ -63,7 +66,9 @@ pub fn leaves_a_display(removing: &str, active: &BTreeSet<String>) -> bool {
     active.iter().any(|uuid| uuid != removing)
 }
 
-/// The guard before a disconnect, against the active list re-read just now.
+/// The check before a disconnect against a list of active UUIDs, all spelled
+/// as the same display list gives them: musterd's own list, and what a panel
+/// offers. The helper's last word is [`guard`], by display ID.
 pub fn check(
     removing: &str,
     active: &BTreeSet<String>,
@@ -79,18 +84,28 @@ pub fn check(
 }
 
 /// The guard the helper runs immediately before the call, against the
-/// active list it has just read: `gone` are displays this Mac disconnected
-/// and has not seen come back. They count as gone even while the system
-/// still lists them active, so two disconnects in a row cannot both pass
-/// before the first has landed.
+/// active display IDs it has just read. It compares IDs, the handle the call
+/// takes, so neither a UUID spelled in another case nor a display whose
+/// UUID cannot be read can pass for a display that stays. `gone` are the
+/// IDs of displays this Mac disconnected and still counts as away: they
+/// count as gone even while the system still lists them active, so two
+/// disconnects in a row cannot both pass before the first has landed.
 pub fn guard(
-    removing: &str,
-    active: &BTreeSet<String>,
-    gone: &BTreeSet<String>,
+    removing: u32,
+    active: &[u32],
+    gone: &BTreeSet<u32>,
     configurator_available: bool,
 ) -> Result<(), Refused> {
-    let staying: BTreeSet<String> = active.difference(gone).cloned().collect();
-    check(removing, &staying, configurator_available)
+    if !configurator_available {
+        Err(Refused::Unavailable)
+    } else if active
+        .iter()
+        .any(|id| *id != removing && !gone.contains(id))
+    {
+        Ok(())
+    } else {
+        Err(Refused::LastDisplay)
+    }
 }
 
 /// The `CGDirectDisplayID` a reconnect configures.
@@ -247,19 +262,27 @@ mod tests {
         assert_eq!(kept, [remembered(D4, true)]);
     }
 
-    /// The helper's guard: a display this Mac already disconnected counts as
-    /// gone even while the system still lists it active.
+    /// The helper's guard, by display ID: a display this Mac already
+    /// disconnected counts as gone even while the system still lists it
+    /// active, and the display being removed never stays.
     #[test]
     fn guard_counts_displays_disconnected_here_as_gone() {
-        let gone = active(&[D4]);
+        let gone = BTreeSet::from([4]);
+        assert_eq!(guard(3, &[3, 4], &gone, true), Err(Refused::LastDisplay));
+        assert_eq!(guard(3, &[3, 4, 5], &gone, true), Ok(()));
+        assert_eq!(guard(3, &[3, 4], &BTreeSet::new(), true), Ok(()));
         assert_eq!(
-            guard(D3, &active(&[D3, D4]), &gone, true),
+            guard(3, &[3], &BTreeSet::new(), true),
             Err(Refused::LastDisplay)
         );
-        assert_eq!(guard(D3, &active(&[D3, D4, D5]), &gone, true), Ok(()));
-        assert_eq!(guard(D3, &active(&[D3, D4]), &active(&[]), true), Ok(()));
         assert_eq!(
-            guard(D3, &active(&[D3, D4]), &active(&[]), false),
+            guard(3, &[], &BTreeSet::new(), true),
+            Err(Refused::LastDisplay)
+        );
+        // Not active itself: removing it leaves whatever is.
+        assert_eq!(guard(5, &[3], &BTreeSet::new(), true), Ok(()));
+        assert_eq!(
+            guard(3, &[3, 4], &BTreeSet::new(), false),
             Err(Refused::Unavailable)
         );
     }

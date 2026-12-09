@@ -1,8 +1,7 @@
 // Portions of this file are ported from Flowbar's
 // Sources/Flowbar/Displays/DisplayController.swift (a disconnected display
-// left out of the display list and reconciled on every refresh, and dropped
-// from the disconnected list once its reconnect succeeds) under the MIT
-// License; the copyright notice and license text are in
+// left out of the display list and reconciled on every refresh) under the
+// MIT License; the copyright notice and license text are in
 // docs/third-party/flowbar-MIT.txt.
 
 //! This Mac's display brightness (ADR 0432) and the displays it
@@ -37,7 +36,9 @@
 //!   reads the active list again and runs the configuration in one
 //!   main-thread turn, for the login session only. A disconnected display
 //!   is listed as disconnected, not as a panel, and is not controlled until
-//!   it comes back. The ping allows 10 s while a configuration runs.
+//!   a display list shows it active again. The ping allows 10 s while a
+//!   configuration runs, and no DDC request goes out from the moment one is
+//!   queued until 3 s after the last one ends (§7.3).
 //! - **Local operations**: Request/Response 347 `MonitorsRequest`, and
 //!   Event 347 streaming `MonitorsStatus`. All are the local owner's.
 //!
@@ -584,6 +585,9 @@ struct Actor {
 
     /// Displays this Mac disconnected (kv `monitors.disconnected`).
     disconnected: Vec<Disconnected>,
+    /// The UUID of every display the latest list showed, disconnected ones
+    /// included.
+    shown: BTreeSet<String>,
     /// The last helper found the display configuration call.
     can_configure: bool,
     configs: VecDeque<(ConfigRequest, Reply)>,
@@ -640,6 +644,7 @@ impl Actor {
             ddc_log: VecDeque::new(),
             ddc_seq: 0,
             disconnected: loaded.disconnected,
+            shown: BTreeSet::new(),
             can_configure: false,
             configs: VecDeque::new(),
             config: None,
@@ -712,7 +717,7 @@ impl Actor {
             Msg::Request(op, reply) => match self.apply(op, now) {
                 Ok(Wait::Now) => self.replies.push(reply),
                 Ok(Wait::List) => self.lists.next.push(reply),
-                Ok(Wait::Configure(request)) => self.queue_config(request, reply),
+                Ok(Wait::Configure(request)) => self.queue_config(request, reply, now),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
@@ -796,7 +801,7 @@ impl Actor {
                 answer,
             } => self.dim_wrote(generation, uuid, answer, now),
             Msg::Run { id, reply } => self.run_reply(id, reply, now),
-            Msg::Configured { id, answer } => self.configured(id, answer),
+            Msg::Configured { id, answer } => self.configured(id, answer, now),
             Msg::DdcLog(reply) => {
                 let _ = reply.send(self.ddc_log.iter().cloned().collect());
             }
@@ -1175,6 +1180,7 @@ impl Actor {
                 request.uuid
             ))));
         }
+        self.sync_configuring(now);
     }
 
     /// Gamma tables went back to ColorSync: the record marks nothing applied
@@ -1275,6 +1281,10 @@ impl Actor {
     }
 
     fn apply_list(&mut self, displays: Vec<Display>, now: Mono) {
+        self.shown = displays
+            .iter()
+            .map(|display| display.uuid.clone())
+            .collect();
         // The disconnected list against every display the system lists
         // active: one seen gone and active again came back (§7.6).
         let active: BTreeSet<String> = displays
@@ -1882,8 +1892,8 @@ impl Actor {
 
     /// Queues a disconnect or reconnect. None is sent while a cover is up
     /// (a display change would count against it, ADR 0223) or without a
-    /// running helper.
-    fn queue_config(&mut self, request: ConfigRequest, reply: Reply) {
+    /// running helper. DDC pauses from here (§7.3).
+    fn queue_config(&mut self, request: ConfigRequest, reply: Reply, now: Mono) {
         let refused = if self.quiet.frozen().is_some() {
             Some(Error::Conflict(
                 "displays are not changed while a cover is up".into(),
@@ -1901,6 +1911,23 @@ impl Actor {
             }
             None => self.configs.push_back((request, reply)),
         }
+        self.sync_configuring(now);
+    }
+
+    /// A reconfiguration Muster issues pauses DDC from before it is sent,
+    /// as a Muster-issued lock does, not from its callback: from the moment
+    /// a configuration is queued until the last one is answered, and then
+    /// for the settle time (§7.3).
+    fn sync_configuring(&mut self, now: Mono) {
+        let running = self.config.is_some() || !self.configs.is_empty();
+        self.quiet.signal(QuietSignal::Configuring(running), now);
+    }
+
+    /// Whether a DDC request sent to this helper is unanswered.
+    fn ddc_in_flight(&self) -> bool {
+        self.ddc_log
+            .iter()
+            .any(|entry| entry.generation == self.generation && entry.result.is_none())
     }
 
     /// Whether a disconnect or reconnect of `uuid` is waiting or running.
@@ -1921,11 +1948,14 @@ impl Actor {
             .collect()
     }
 
-    /// Sends the next configuration, one at a time.
-    fn start_config(&mut self, helper: &Arc<dyn Helper>) {
-        while self.config.is_none() {
+    /// Sends the next configuration, one at a time, once no DDC request is
+    /// unanswered: none is sent while one waits, and one already sent
+    /// finishes before the display configuration starts, so no I2C
+    /// transaction runs during it (§7.3).
+    fn start_config(&mut self, helper: &Arc<dyn Helper>, now: Mono) {
+        while self.config.is_none() && !self.configs.is_empty() && !self.ddc_in_flight() {
             let Some((request, reply)) = self.configs.pop_front() else {
-                return;
+                break;
             };
             let configuration = match self.prepare_config(&request) {
                 Ok(configuration) => configuration,
@@ -1958,6 +1988,7 @@ impl Actor {
                 post(&tx, Msg::Configured { id, answer });
             });
         }
+        self.sync_configuring(now);
     }
 
     /// Checks a request against musterd's own list and, for a disconnect,
@@ -2000,6 +2031,11 @@ impl Actor {
         );
         self.records.save_disconnected(&list)?;
         self.disconnected = list;
+        // Only a remembered display the latest list showed can still be
+        // listed active without having come back; one it did not show was
+        // away, so if the helper finds it active it is back and does stay.
+        // That also keeps `gone` within the helper's limit however many
+        // displays are remembered.
         Ok(Configuration {
             uuid: uuid.clone(),
             enabled: false,
@@ -2007,25 +2043,36 @@ impl Actor {
             gone: self
                 .disconnected
                 .iter()
-                .filter(|d| d.uuid != *uuid)
+                .filter(|d| d.uuid != *uuid && self.shown.contains(&d.uuid))
                 .map(|d| d.uuid.clone())
                 .collect(),
         })
     }
 
-    fn configured(&mut self, id: u64, answer: Result<Body, CallError>) {
+    fn configured(&mut self, id: u64, answer: Result<Body, CallError>, now: Mono) {
         let Some(InFlight { request, reply, .. }) = self.config.take_if(|flight| flight.id == id)
         else {
             return;
         };
         self.configuring.store(false, Ordering::Release);
+        self.sync_configuring(now);
         let uuid = request.uuid.as_str();
         match configured(answer) {
             Ok(display) => {
                 if request.enabled {
-                    log::info!("monitors: display {uuid} reconnected");
-                    if disconnect::forget(&mut self.disconnected, uuid) {
-                        self.save_disconnected();
+                    log::info!(
+                        "monitors: display {uuid} (id {display}) reconnected; it leaves the list once a display list shows it active"
+                    );
+                    // A call that succeeded does not prove the display came
+                    // back (an ID the system no longer gives it). Marked seen
+                    // gone, the next list drops it if it shows the display
+                    // active, and keeps it for Try Again or Forget if not.
+                    if let Some(entry) = self.disconnected.iter_mut().find(|d| d.uuid == uuid) {
+                        if !entry.seen_gone || entry.last_id != display {
+                            entry.seen_gone = true;
+                            entry.last_id = display;
+                            self.save_disconnected();
+                        }
                     }
                 } else {
                     log::info!(
@@ -2137,7 +2184,7 @@ impl Actor {
             }
         }
         if self.listed_once {
-            self.start_config(&helper);
+            self.start_config(&helper, now);
         }
         if !self.flowbar_known {
             // The first look at Flowbar takes moments; until then nothing is

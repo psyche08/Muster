@@ -652,24 +652,13 @@ fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
         return Body::Configured { display };
     }
     if !request.enabled {
-        // An active display the system gives no UUID still stays, so it
-        // counts under a name no UUID has.
-        let active: BTreeSet<String> = system
-            .active()
-            .into_iter()
-            .map(|id| {
-                system
-                    .uuid_of(id)
-                    .unwrap_or_else(|| format!("display {id}"))
-            })
-            .collect();
-        let gone: BTreeSet<String> = request
-            .gone
-            .iter()
-            .filter(|uuid| **uuid != request.uuid)
-            .cloned()
-            .collect();
-        if disconnect::guard(&request.uuid, &active, &gone, true).is_err() {
+        // By ID, the handle the call takes: the display resolved above never
+        // counts as staying, whatever case its UUID was sent in and whether
+        // or not its UUID can be read; an active display with no UUID still
+        // stays.
+        let active = system.active();
+        let gone = gone_ids(system, &active, &request.gone);
+        if disconnect::guard(display, &active, &gone, true).is_err() {
             return Body::Refused(Refusal::LastDisplay);
         }
     }
@@ -677,6 +666,24 @@ fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
         Ok(()) => Body::Configured { display },
         Err((step, error)) => Body::NotConfigured { step, error },
     }
+}
+
+/// The IDs of the displays musterd already disconnected (`gone`): what
+/// each UUID resolves to, and every active display whose UUID matches one,
+/// ignoring case as the system's UUID parsing does. Either way of finding
+/// one counts, so a display that no longer resolves by UUID while it is
+/// still listed active is still counted as gone. Counting a display too
+/// many as gone can only refuse a disconnect, never allow one.
+fn gone_ids(system: &dyn Configurator, active: &[u32], gone: &[String]) -> BTreeSet<u32> {
+    let listed = active.iter().copied().filter(|id| {
+        system
+            .uuid_of(*id)
+            .is_some_and(|uuid| gone.iter().any(|gone| gone.eq_ignore_ascii_case(&uuid)))
+    });
+    gone.iter()
+        .filter_map(|uuid| system.known(uuid))
+        .chain(listed)
+        .collect()
 }
 
 /// The online display with `uuid`, resolved again for every operation.
@@ -1738,12 +1745,17 @@ mod tests {
     const THIRD: &str = "0C000000-0000-4000-8000-0000000000C3";
 
     /// Displays by ID and UUID, which are active, and every configuration
-    /// call made. Nothing here reaches a real display.
+    /// call made. Nothing here reaches a real display. A UUID resolves
+    /// whatever its case, as `CFUUIDCreateFromString` parses it.
     struct FakeDisplays {
         available: bool,
         /// (id, uuid, online)
         known: Vec<(u32, &'static str, bool)>,
         active: Vec<u32>,
+        /// IDs whose UUID cannot be read.
+        unnamed: Vec<u32>,
+        /// UUIDs that no longer resolve to an ID.
+        unresolved: Vec<&'static str>,
         fail: Option<(ConfigurationStep, i32)>,
         calls: std::cell::RefCell<Vec<(u32, bool)>>,
     }
@@ -1754,9 +1766,27 @@ mod tests {
                 available: true,
                 known,
                 active,
+                unnamed: Vec::new(),
+                unresolved: Vec::new(),
                 fail: None,
                 calls: std::cell::RefCell::new(Vec::new()),
             }
+        }
+
+        fn find(&self, uuid: &str, online_only: bool) -> Option<u32> {
+            if self
+                .unresolved
+                .iter()
+                .any(|gone| gone.eq_ignore_ascii_case(uuid))
+            {
+                return None;
+            }
+            self.known
+                .iter()
+                .find(|(_, known, online)| {
+                    known.eq_ignore_ascii_case(uuid) && (*online || !online_only)
+                })
+                .map(|(id, ..)| *id)
         }
 
         fn calls(&self) -> Vec<(u32, bool)> {
@@ -1772,22 +1802,19 @@ mod tests {
             self.active.clone()
         }
         fn uuid_of(&self, display: u32) -> Option<String> {
+            if self.unnamed.contains(&display) {
+                return None;
+            }
             self.known
                 .iter()
                 .find(|(id, ..)| *id == display)
                 .map(|(_, uuid, _)| (*uuid).to_owned())
         }
         fn online(&self, uuid: &str) -> Option<u32> {
-            self.known
-                .iter()
-                .find(|(_, known, online)| *known == uuid && *online)
-                .map(|(id, ..)| *id)
+            self.find(uuid, true)
         }
         fn known(&self, uuid: &str) -> Option<u32> {
-            self.known
-                .iter()
-                .find(|(_, known, _)| *known == uuid)
-                .map(|(id, ..)| *id)
+            self.find(uuid, false)
         }
         fn configure(&self, display: u32, enabled: bool) -> Result<(), (ConfigurationStep, i32)> {
             self.calls.borrow_mut().push((display, enabled));
@@ -1844,6 +1871,49 @@ mod tests {
             Body::Refused(Refusal::UnknownDisplay)
         );
         assert_eq!(unnamed.calls(), [(1, false)]);
+    }
+
+    /// The guard compares display IDs: a UUID sent in lower case, or a
+    /// display whose UUID cannot be read, never makes the display being
+    /// removed count as one that stays. A display musterd already
+    /// disconnected counts as gone in any case, and also when its UUID no
+    /// longer resolves while it is still listed active.
+    #[test]
+    fn the_guard_compares_display_ids_not_uuid_text() {
+        let lower_left = LEFT.to_ascii_lowercase();
+        let lone = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        assert_eq!(
+            configure(&lone, &disconnecting(&lower_left, &[])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        let mut unreadable = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        unreadable.unnamed = vec![1];
+        assert_eq!(
+            configure(&unreadable, &disconnecting(LEFT, &[])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        assert_eq!(lone.calls(), []);
+        assert_eq!(unreadable.calls(), []);
+
+        let two = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        assert_eq!(
+            configure(&two, &disconnecting(RIGHT, &[lower_left.as_str()])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        let mut stale = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![1, 2]);
+        stale.unresolved = vec![LEFT];
+        assert_eq!(
+            configure(&stale, &disconnecting(RIGHT, &[LEFT])),
+            Body::Refused(Refusal::LastDisplay)
+        );
+        assert_eq!(two.calls(), []);
+        assert_eq!(stale.calls(), []);
+        // A lower-case request for a display that may go resolves to it.
+        assert_eq!(
+            configure(&two, &disconnecting(&RIGHT.to_ascii_lowercase(), &[])),
+            Body::Configured { display: 2 }
+        );
+        assert_eq!(two.calls(), [(2, false)]);
     }
 
     #[test]
