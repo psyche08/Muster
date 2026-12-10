@@ -135,8 +135,11 @@ struct InteractionCard: View {
             }
             if interaction.questions.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(interaction.options, id: \.self) { option in
-                        Button(option) { respond(option, []) }.buttonStyle(.bordered)
+                    // The core's actions: the label in this app's language, the id sent back.
+                    ForEach(interaction.actions, id: \.id) { action in
+                        Button(action.label, role: action.role == .destructive ? .destructive : nil) {
+                            respond(action.id, [])
+                        }.buttonStyle(.bordered)
                     }
                 }
             } else {

@@ -11588,6 +11588,9 @@ export namespace muster {
 
             /** PendingInteraction optional */
             optional?: (boolean|null);
+
+            /** PendingInteraction actions */
+            actions?: (muster.v1.IInteractionAction[]|null);
         }
 
         /** Represents a PendingInteraction. */
@@ -11620,6 +11623,9 @@ export namespace muster {
             /** PendingInteraction optional. */
             public optional: boolean;
 
+            /** PendingInteraction actions. */
+            public actions: muster.v1.IInteractionAction[];
+
             /**
              * Creates a new PendingInteraction instance using the specified properties.
              * @param [properties] Properties to set
@@ -11651,6 +11657,85 @@ export namespace muster {
              * @returns The default type url
              */
             public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an InteractionAction. */
+        interface IInteractionAction {
+
+            /** InteractionAction id */
+            id?: (string|null);
+
+            /** InteractionAction label */
+            label?: (string|null);
+
+            /** InteractionAction role */
+            role?: (muster.v1.InteractionAction.Role|null);
+
+            /** InteractionAction labelText */
+            labelText?: (muster.v1.IDisplayText|null);
+        }
+
+        /** Represents an InteractionAction. */
+        class InteractionAction implements IInteractionAction {
+
+            /**
+             * Constructs a new InteractionAction.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IInteractionAction);
+
+            /** InteractionAction id. */
+            public id: string;
+
+            /** InteractionAction label. */
+            public label: string;
+
+            /** InteractionAction role. */
+            public role: muster.v1.InteractionAction.Role;
+
+            /** InteractionAction labelText. */
+            public labelText?: (muster.v1.IDisplayText|null);
+
+            /**
+             * Creates a new InteractionAction instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns InteractionAction instance
+             */
+            public static create(properties?: muster.v1.IInteractionAction): muster.v1.InteractionAction;
+
+            /**
+             * Encodes the specified InteractionAction message. Does not implicitly {@link muster.v1.InteractionAction.verify|verify} messages.
+             * @param message InteractionAction message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IInteractionAction, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an InteractionAction message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns InteractionAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.InteractionAction;
+
+            /**
+             * Gets the default type url for InteractionAction
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace InteractionAction {
+
+            /** Role enum. */
+            enum Role {
+                NORMAL = 0,
+                DESTRUCTIVE = 1
+            }
         }
 
         /** Properties of an InteractionQuestion. */

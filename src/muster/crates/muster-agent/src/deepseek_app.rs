@@ -361,6 +361,18 @@ impl Snapshot {
                     options: vec![ALLOW.into(), REJECT.into()],
                     questions: Vec::new(),
                     optional: false,
+                    actions: vec![
+                        crate::queue::action(
+                            ALLOW,
+                            crate::display_text::k::interactions::APPROVAL_ALLOW_ONCE,
+                            muster_proto::v1::interaction_action::Role::Normal,
+                        ),
+                        crate::queue::action(
+                            REJECT,
+                            crate::display_text::k::interactions::APPROVAL_REJECT,
+                            muster_proto::v1::interaction_action::Role::Normal,
+                        ),
+                    ],
                 }
             });
         let questions = self
@@ -375,6 +387,7 @@ impl Snapshot {
                 options: Vec::new(),
                 questions: q.questions.clone(),
                 optional: false,
+                actions: Vec::new(),
             });
         approvals.chain(questions).collect()
     }

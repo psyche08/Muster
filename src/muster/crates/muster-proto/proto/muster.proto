@@ -1678,6 +1678,20 @@ message PendingInteraction {
   repeated string options = 5;  // exactly what the provider offers
   repeated InteractionQuestion questions = 6;
   bool optional = 7; // Nonblocking provider question; collapsed by default.
+  // The options as a shell shows them (ADR 0412 slice 3b): a shell shows
+  // `label`, styles by `role` and answers with `id`, which is the option
+  // string AgentRespond has always carried. Set where Muster wrote the
+  // options (a queued message's Send now and Delete); app-core fills it
+  // from `options` otherwise, so shells read only this.
+  repeated InteractionAction actions = 20;
+}
+
+message InteractionAction {
+  string id = 1;
+  string label = 2;
+  enum Role { NORMAL = 0; DESTRUCTIVE = 1; }
+  Role role = 3;
+  DisplayText label_text = 20; // when Muster wrote the label
 }
 
 message InteractionQuestion {

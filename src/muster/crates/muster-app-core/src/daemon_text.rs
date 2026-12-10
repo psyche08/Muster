@@ -85,6 +85,7 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
         let queued = chat.queue.iter_mut().flat_map(|q| q.messages.iter_mut());
         for pending in chat.interactions.iter_mut().chain(queued) {
             questions(&mut pending.questions);
+            actions(pending);
         }
         for block in &mut chat.timeline {
             for message in block.message.iter_mut().chain(block.activity.iter_mut()) {
@@ -142,6 +143,26 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
         for service in remote.chain(workspace.local_service.as_mut()) {
             put(&mut service.message, service.message_text.as_ref());
         }
+    }
+}
+
+/// The options a shell shows: the daemon's actions with their labels in this
+/// app's language, or, from a daemon that sends none (and for options a
+/// provider worded), each option as itself.
+fn actions(pending: &mut v1::PendingInteraction) {
+    if pending.actions.is_empty() {
+        pending.actions = pending
+            .options
+            .iter()
+            .map(|option| v1::InteractionAction {
+                id: option.clone(),
+                label: option.clone(),
+                ..Default::default()
+            })
+            .collect();
+    }
+    for action in &mut pending.actions {
+        put(&mut action.label, action.label_text.as_ref());
     }
 }
 
@@ -234,6 +255,40 @@ mod tests {
         }
         .into();
         assert_eq!(older.shown(), older.to_string());
+    }
+
+    /// Shells read only `actions`: named ones render in this app's
+    /// language, and options a daemon sent alone become actions as worded.
+    #[test]
+    fn interaction_actions_show_in_this_app_and_fill_in_for_older_daemons() {
+        let (label, label_text) = display!(interactions::QUEUE_DELETE).split();
+        let mut named = v1::PendingInteraction {
+            options: vec!["Delete".into()],
+            actions: vec![v1::InteractionAction {
+                id: "Delete".into(),
+                label,
+                role: v1::interaction_action::Role::Destructive as i32,
+                label_text,
+            }],
+            ..Default::default()
+        };
+        actions(&mut named);
+        assert_eq!(named.actions[0].id, "Delete");
+        assert_eq!(
+            named.actions[0].label,
+            muster_i18n::t!(interactions::QUEUE_DELETE)
+        );
+        let mut worded = v1::PendingInteraction {
+            options: vec!["Yes".into(), "No".into()],
+            ..Default::default()
+        };
+        actions(&mut worded);
+        let shown: Vec<(&str, &str)> = worded
+            .actions
+            .iter()
+            .map(|a| (a.id.as_str(), a.label.as_str()))
+            .collect();
+        assert_eq!(shown, [("Yes", "Yes"), ("No", "No")]);
     }
 
     #[test]

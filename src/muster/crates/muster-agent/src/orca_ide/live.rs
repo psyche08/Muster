@@ -144,6 +144,7 @@ impl View {
                         options: Vec::new(),
                         questions: prompt.questions.clone(),
                         optional: false,
+                        actions: Vec::new(),
                     };
                 }
                 let card = prompt.questions.first();
@@ -170,6 +171,7 @@ impl View {
                         .unwrap_or_default(),
                     questions: Vec::new(),
                     optional: false,
+                    actions: Vec::new(),
                 }
             })
             .collect()

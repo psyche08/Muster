@@ -264,6 +264,7 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
                 allow_text: true,
             }
         }],
+        actions: Vec::new(),
     })
 }
 
@@ -316,6 +317,7 @@ pub fn proposal(
                 })
                 .collect(),
         }],
+        actions: Vec::new(),
     })
 }
 fn output(v: &Value) -> String {

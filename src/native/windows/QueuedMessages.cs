@@ -58,14 +58,16 @@ internal sealed class QueuedMessages : UserControl
         if (selected != null)
         {
             var origin = scope;
-            foreach (var option in selected.Options)
+            // The core's actions: the label in this app's language, the id sent back.
+            foreach (var action in selected.Actions)
             {
-                var button = new Button { Text = option, AutoSize = true }; // Rust supplies the queue actions (protocol literals until ADR 0412 slice 3)
+                var button = new Button { Text = action.Label, AutoSize = true };
                 button.Click += (_, _) =>
                 {
                     if (origin == scope && view is { Submitting: false, OutcomeUnknown: false } &&
-                        list.SelectedItem is PendingInteraction row && row.Id == selected.Id && row.Options.Contains(option))
-                        Intent?.Invoke(new() { AgentRespond = new() { Interaction = row.Id, Option = option } });
+                        list.SelectedItem is PendingInteraction row && row.Id == selected.Id &&
+                        row.Actions.Any(a => a.Id == action.Id))
+                        Intent?.Invoke(new() { AgentRespond = new() { Interaction = row.Id, Option = action.Id } });
                 };
                 options.Controls.Add(button);
             }

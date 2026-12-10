@@ -11,6 +11,9 @@ use std::{
 pub const KIND: &str = "queued_message";
 pub const SEND_NOW: &str = "Send now";
 pub const DELETE: &str = "Delete";
+
+use crate::display_text::k;
+use muster_proto::v1::interaction_action::Role;
 pub type Source = Arc<dyn Fn() -> Result<Vec<QueuedMessage>, Error> + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,13 +100,50 @@ impl QueuedMessage {
                 crate::text::clip(&preview, 8192)
             },
             optional: true,
-            options: [(self.can_send, SEND_NOW), (self.can_delete, DELETE)]
-                .into_iter()
-                .filter(|&(offered, _)| offered)
-                .map(|(_, option)| option.into())
+            options: self.offered().map(|(option, ..)| option.into()).collect(),
+            actions: self
+                .offered()
+                .map(|(option, key, role)| action(option, key, role))
                 .collect(),
             ..Default::default()
         }
+    }
+
+    /// The options this message offers now, with their labels and roles.
+    fn offered(&self) -> impl Iterator<Item = (&'static str, muster_i18n::Key, Role)> {
+        [
+            (
+                self.can_send,
+                SEND_NOW,
+                k::interactions::QUEUE_SEND_NOW,
+                Role::Normal,
+            ),
+            (
+                self.can_delete,
+                DELETE,
+                k::interactions::QUEUE_DELETE,
+                Role::Destructive,
+            ),
+        ]
+        .into_iter()
+        .filter(|&(offered, ..)| offered)
+        .map(|(_, option, key, role)| (option, key, role))
+    }
+}
+
+/// An option Muster wrote, as a shell shows it (ADR 0412 slice 3b): the id
+/// is the option string AgentRespond carries; the label is catalog text.
+pub(crate) fn action(
+    option: &str,
+    label: muster_i18n::Key,
+    role: Role,
+) -> muster_proto::v1::InteractionAction {
+    let (label, label_text) = crate::display_text::keyed(label, &[]).split();
+    muster_proto::v1::InteractionAction {
+        id: option.into(),
+        label,
+        role: role as i32,
+        label_text,
     }
 }
 
@@ -613,6 +653,24 @@ pub fn normalize(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::codex_global_state::fixture::Backend;
+
+    /// A queued message's options go out as actions too: the id is the
+    /// option AgentRespond carries, the label is catalog text and Delete is
+    /// destructive (ADR 0412 slice 3b).
+    #[test]
+    fn queue_options_are_actions_a_shell_can_show_in_its_language() {
+        let shown = QueuedMessage::test("codex:1", "run the tests").interaction("s");
+        assert_eq!(shown.options, [SEND_NOW, DELETE]);
+        let ids: Vec<&str> = shown.actions.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, shown.options);
+        assert_eq!(
+            shown.actions[0].label,
+            muster_i18n::t!(interactions::QUEUE_SEND_NOW)
+        );
+        assert_eq!(shown.actions[0].role, Role::Normal as i32);
+        assert_eq!(shown.actions[1].role, Role::Destructive as i32);
+        assert!(shown.actions.iter().all(|a| a.label_text.is_some()));
+    }
     fn item(id: &str, text: &str) -> Value {
         serde_json::json!({"id":id,"text":text,"context":{"prompt":text}})
     }

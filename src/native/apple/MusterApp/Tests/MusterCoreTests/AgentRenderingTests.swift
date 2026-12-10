@@ -224,6 +224,9 @@ final class AgentRenderingTests: XCTestCase {
             Muster_V1_PendingInteraction.with {
                 $0.id = "queued:\(index)"; $0.kind = "queued_message"; $0.prompt = text
                 $0.options = ["Send now", "Delete"]; $0.optional = true
+                $0.actions = [("Send now", "立即发送", .normal), ("Delete", "删除", .destructive)].map { id, label, role in
+                    Muster_V1_InteractionAction.with { $0.id = id; $0.label = label; $0.role = role }
+                }
             }
         }
         let content = QueuedMessages(messages: messages, submitting: false, error: "", outcomeUnknown: false, respond: { _, _ in })

@@ -29880,6 +29880,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<string>|null} [options] PendingInteraction options
              * @property {Array.<muster.v1.IInteractionQuestion>|null} [questions] PendingInteraction questions
              * @property {boolean|null} [optional] PendingInteraction optional
+             * @property {Array.<muster.v1.IInteractionAction>|null} [actions] PendingInteraction actions
              */
 
             /**
@@ -29893,6 +29894,7 @@ export const muster = $root.muster = (() => {
             function PendingInteraction(properties) {
                 this.options = [];
                 this.questions = [];
+                this.actions = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -29956,6 +29958,14 @@ export const muster = $root.muster = (() => {
             PendingInteraction.prototype.optional = false;
 
             /**
+             * PendingInteraction actions.
+             * @member {Array.<muster.v1.IInteractionAction>} actions
+             * @memberof muster.v1.PendingInteraction
+             * @instance
+             */
+            PendingInteraction.prototype.actions = $util.emptyArray;
+
+            /**
              * Creates a new PendingInteraction instance using the specified properties.
              * @function create
              * @memberof muster.v1.PendingInteraction
@@ -29999,6 +30009,9 @@ export const muster = $root.muster = (() => {
                         $root.muster.v1.InteractionQuestion.encode(message.questions[i], writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
                 if (message.optional != null && Object.hasOwnProperty.call(message, "optional"))
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.optional);
+                if (message.actions != null && message.actions.length)
+                    for (let i = 0; i < message.actions.length; ++i)
+                        $root.muster.v1.InteractionAction.encode(message.actions[i], writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -30068,6 +30081,12 @@ export const muster = $root.muster = (() => {
                             message.optional = reader.bool();
                             break;
                         }
+                    case 20: {
+                            if (!(message.actions && message.actions.length))
+                                message.actions = [];
+                            message.actions.push($root.muster.v1.InteractionAction.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -30097,6 +30116,199 @@ export const muster = $root.muster = (() => {
             };
 
             return PendingInteraction;
+        })();
+
+        v1.InteractionAction = (function() {
+
+            /**
+             * Properties of an InteractionAction.
+             * @memberof muster.v1
+             * @interface IInteractionAction
+             * @property {string|null} [id] InteractionAction id
+             * @property {string|null} [label] InteractionAction label
+             * @property {muster.v1.InteractionAction.Role|null} [role] InteractionAction role
+             * @property {muster.v1.IDisplayText|null} [labelText] InteractionAction labelText
+             */
+
+            /**
+             * Constructs a new InteractionAction.
+             * @memberof muster.v1
+             * @classdesc Represents an InteractionAction.
+             * @implements IInteractionAction
+             * @constructor
+             * @param {muster.v1.IInteractionAction=} [properties] Properties to set
+             */
+            function InteractionAction(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * InteractionAction id.
+             * @member {string} id
+             * @memberof muster.v1.InteractionAction
+             * @instance
+             */
+            InteractionAction.prototype.id = "";
+
+            /**
+             * InteractionAction label.
+             * @member {string} label
+             * @memberof muster.v1.InteractionAction
+             * @instance
+             */
+            InteractionAction.prototype.label = "";
+
+            /**
+             * InteractionAction role.
+             * @member {muster.v1.InteractionAction.Role} role
+             * @memberof muster.v1.InteractionAction
+             * @instance
+             */
+            InteractionAction.prototype.role = 0;
+
+            /**
+             * InteractionAction labelText.
+             * @member {muster.v1.IDisplayText|null|undefined} labelText
+             * @memberof muster.v1.InteractionAction
+             * @instance
+             */
+            InteractionAction.prototype.labelText = null;
+
+            /**
+             * Creates a new InteractionAction instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.InteractionAction
+             * @static
+             * @param {muster.v1.IInteractionAction=} [properties] Properties to set
+             * @returns {muster.v1.InteractionAction} InteractionAction instance
+             */
+            InteractionAction.create = function create(properties) {
+                return new InteractionAction(properties);
+            };
+
+            /**
+             * Encodes the specified InteractionAction message. Does not implicitly {@link muster.v1.InteractionAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.InteractionAction
+             * @static
+             * @param {muster.v1.IInteractionAction} message InteractionAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            InteractionAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.id != null && Object.hasOwnProperty.call(message, "id"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.id);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                if (message.role != null && Object.hasOwnProperty.call(message, "role"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.role);
+                if (message.labelText != null && Object.hasOwnProperty.call(message, "labelText"))
+                    $root.muster.v1.DisplayText.encode(message.labelText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an InteractionAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.InteractionAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.InteractionAction} InteractionAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            InteractionAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.InteractionAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.id = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.role = reader.int32();
+                            break;
+                        }
+                    case 20: {
+                            message.labelText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for InteractionAction
+             * @function getTypeUrl
+             * @memberof muster.v1.InteractionAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            InteractionAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.InteractionAction";
+            };
+
+            /**
+             * Role enum.
+             * @name muster.v1.InteractionAction.Role
+             * @enum {number}
+             * @property {number} NORMAL=0 NORMAL value
+             * @property {number} DESTRUCTIVE=1 DESTRUCTIVE value
+             */
+            InteractionAction.Role = (function() {
+                const valuesById = {}, values = Object.create(valuesById);
+                values[valuesById[0] = "NORMAL"] = 0;
+                values[valuesById[1] = "DESTRUCTIVE"] = 1;
+                return values;
+            })();
+
+            return InteractionAction;
         })();
 
         v1.InteractionQuestion = (function() {

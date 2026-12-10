@@ -2195,6 +2195,7 @@ impl NativeAppController {
                         prompt: prompt.clone().unwrap_or_default(),
                         options: labels,
                         questions: Vec::new(),
+                        actions: Vec::new(),
                     };
                     shared.interaction = Some(interaction.clone());
                     to_send.push(ControllerEvent::Interaction(interaction));

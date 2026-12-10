@@ -23,11 +23,17 @@ internal static class QueuedMessagesTests
         var error = (TextBox)panel.Controls.Find("QueueError", true).Single();
         var options = prompt.Parent!.Controls.OfType<FlowLayoutPanel>().Single();
         Button Option(string label) => options.Controls.OfType<Button>().Single(b => b.Text == label);
+        // Labels differ from ids: the panel shows the label and sends the id back.
+        static InteractionAction Action(string id, string label, InteractionAction.Types.Role role) =>
+            new() { Id = id, Label = label, Role = role };
         var first = new PendingInteraction { Id = "queued:first", Prompt = "Check the example report",
-            Options = { "Send now", "Delete" } };
+            Options = { "Send now", "Delete" },
+            Actions = { Action("Send now", "立即发送", InteractionAction.Types.Role.Normal),
+                        Action("Delete", "删除", InteractionAction.Types.Role.Destructive) } };
         var second = first.Clone();
         second.Id = "queued:second";
         second.Options.Remove("Send now");
+        second.Actions.RemoveAt(0);
         var chat = new ChatView { DeviceId = "host-a", Session = new() { Id = "session" },
             Queue = new() { Messages = { first, second } } };
         panel.Display(chat);
@@ -35,13 +41,13 @@ internal static class QueuedMessagesTests
             prompt.Text == first.Prompt && prompt.ReadOnly, "visible queue with complete selected prompt");
         Check(prompt.Height >= prompt.Font.Height && options.Bottom <= options.Parent!.ClientSize.Height &&
             list.Height >= list.ItemHeight * 2, "queue viewport and actions fit");
-        Option("Send now").PerformClick();
+        Option("立即发送").PerformClick();
         Check(intents.Single().AgentRespond is { Interaction: "queued:first", Option: "Send now" },
             "send now carries projected identity and option");
         Check(list.Items.Count == 2, "action alone cannot remove the row");
         list.SelectedIndex = 1;
         Check(options.Controls.Count == 1, "only selected row options");
-        Option("Delete").PerformClick();
+        Option("删除").PerformClick();
         Check(intents.Last().AgentRespond is { Interaction: "queued:second", Option: "Delete" }, "equal prompts on different rows");
         var reordered = chat.Clone();
         reordered.Queue.Messages.RemoveAt(0);
@@ -57,14 +63,14 @@ internal static class QueuedMessagesTests
         var busy = reordered.Clone();
         busy.Queue.Submitting = true;
         panel.Display(busy);
-        Option("Delete").PerformClick();
-        Check(!Option("Delete").Enabled && intents.Count == 2, "submission gated");
+        Option("删除").PerformClick();
+        Check(!Option("删除").Enabled && intents.Count == 2, "submission gated");
         var unknown = reordered.Clone();
         unknown.Queue.OutcomeUnknown = true;
         unknown.Queue.Error = "Fixture could not confirm the operation";
         panel.Display(unknown);
-        Option("Delete").PerformClick();
-        Check(!Option("Delete").Enabled && intents.Count == 2 && error.Visible && error.Text == unknown.Queue.Error,
+        Option("删除").PerformClick();
+        Check(!Option("删除").Enabled && intents.Count == 2 && error.Visible && error.Text == unknown.Queue.Error,
             "unknown outcome remains gated and readable");
         var removed = reordered.Clone();
         removed.Queue.Messages.RemoveAt(0);
@@ -73,6 +79,7 @@ internal static class QueuedMessagesTests
         var other = chat.Clone();
         other.DeviceId = "host-b";
         other.Queue.Messages[0].Options.Clear();
+        other.Queue.Messages[0].Actions.Clear();
         other.Queue.Messages[0].Prompt = "Read-only fixture\r\nsecond line";
         panel.Display(other);
         Check(list.SelectedIndex == 0 && prompt.Text == other.Queue.Messages[0].Prompt && options.Controls.Count == 0,

@@ -419,6 +419,7 @@ pub(crate) fn parse(args: &Value, call_id: &str, session: &str) -> Option<Pendin
         prompt: String::new(),
         options: Vec::new(),
         questions,
+        actions: Vec::new(),
     })
 }
 
