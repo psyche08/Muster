@@ -56,5 +56,24 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('版本 ', html)
 
 
+class MacVersionArgumentTests(unittest.TestCase):
+    def run_packager(self, version):
+        import subprocess, sys, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            return subprocess.run([sys.executable, str(Path(__file__).parents[1] / 'package-ota.py'),
+                                   str(Path(tmp) / 'missing.app'), str(Path(tmp) / 'out'), '--mac-version', version],
+                                  capture_output=True, text=True)
+
+    def test_accepts_a_prerelease_label(self):
+        self.assertNotIn('--mac-version must look like', self.run_packager('1.7.0-beta1').stderr)
+        self.assertIn('版本 1.7.0-beta1', page('1.7.0-beta1'))
+
+    def test_rejects_build_metadata_and_text(self):
+        for version in ('1.7.0+5', 'beta', '1.7.0-'):
+            result = self.run_packager(version)
+            self.assertEqual(result.returncode, 2, version)
+            self.assertIn('--mac-version must look like', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()
