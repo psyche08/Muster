@@ -18,7 +18,7 @@ use muster_core::policy::{DeskRight, LocalPolicy, Permission, TargetState, autho
 use muster_core::roster::State;
 use muster_core::{DeviceId, DeviceKind};
 use muster_desk::admission::{Conditions, Granted, Path};
-use muster_desk::policy::ReadinessState;
+use muster_desk::policy::{Availability, ReadinessState};
 
 use crate::Daemon;
 
@@ -141,11 +141,16 @@ fn remote_host(daemon: &Daemon) -> bool {
     }
 }
 
-/// This Mac's state for the seat (§5.8). Lock, sleep and console signals
-/// reach the desk with the real adapter (S9); until then the session record
-/// carries Locked Use only.
-pub(crate) fn conditions(daemon: &Daemon, adapter: ReadinessState, run_active: bool) -> Conditions {
-    let mut session = muster_desk::policy::Availability::default();
+/// This Mac's state for the seat (§5.8): the adapter's readiness, the
+/// `session` the signals and the adapter's displays give (ADR 0429), and
+/// Locked Use, the covers, Remote control and the owner's switch from the
+/// daemon.
+pub(crate) fn conditions(
+    daemon: &Daemon,
+    adapter: ReadinessState,
+    mut session: Availability,
+    run_active: bool,
+) -> Conditions {
     session.set_locked_use(daemon.locked_use.active());
     let enabled = daemon.policy().read().unwrap().desk.enabled;
     Conditions {

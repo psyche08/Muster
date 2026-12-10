@@ -1,0 +1,26 @@
+# Keyboard-and-mouse sharing between Macs (ADR 0429). The entries so far are
+# musterd's: the first-admission banner on this Mac's own screen, and two
+# answers sent over RPC (the update deferral and the Flowbar refusal), which
+# render in the daemon's language until ADR 0412 slice 3 sends keys for the
+# client to render. app-core's panel and Settings text joins this domain in
+# S16 (menu-bar-ui sections 10 and 11).
+
+[update_deferred]
+en = "keyboard and mouse are being shared with {mac}"
+zh-Hans = "正在与 {mac} 共享键盘和鼠标"
+note = "Why an unattended update waits (ADR 0417); {mac} is the other Mac's name."
+
+[disconnect_flowbar]
+en = "Disconnect Universal Control in Flowbar"
+zh-Hans = "请在 Flowbar 中断开 Universal Control"
+note = "Flowbar's own labels are English only, so Universal Control stays as Flowbar shows it. Never ask to quit Flowbar."
+
+[admission_notice_title]
+en = "{mac} is using this Mac's keyboard and mouse"
+zh-Hans = "{mac} 正在使用这台 Mac 的键盘和鼠标"
+note = "A banner on the Mac being driven, at the first admission from {mac} each day."
+
+[admission_notice_body]
+en = "Press ⌃⌥⇧X on it to return."
+zh-Hans = "在那台 Mac 上按 ⌃⌥⇧X 即可返回。"
+note = "The release chord is the same on every Mac."

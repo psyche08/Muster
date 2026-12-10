@@ -2,7 +2,8 @@
 //! live in the local policy (`LocalPolicy.desk`). This module keeps what the
 //! policy does not: pending invites, the members' identity colour slots,
 //! this Mac's inventory counter, the last desk document and the other Macs'
-//! inventories (desk-and-displays §9).
+//! inventories (desk-and-displays §9), and the day each Mac was last told
+//! about at its first admission here (ADR 0429).
 //!
 //! Each record is one JSON value that a write reads, changes and writes
 //! back, so every writer takes an [`Edit`], the desk's one write lock: two
@@ -29,6 +30,9 @@ pub(crate) const DOC: &str = "desk.doc";
 /// Each Mac's last inventory, for its tiles while it is disconnected:
 /// `desk.inventory.<device id>`.
 pub(crate) const INVENTORY_PREFIX: &str = "desk.inventory.";
+/// The local day of each source Mac's last first-admission notice on this
+/// Mac (ADR 0429; menu-bar-ui §4.11): one notice per Mac per day.
+pub(crate) const NOTICED: &str = "desk.noticed";
 /// An invite nobody answers is gone after a day.
 pub(crate) const INVITE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -184,6 +188,25 @@ impl<'a> DeskStore<'a> {
         Ok((slot, true))
     }
 
+    /// Records that `source` was admitted here on local day `day`,
+    /// answering whether that is its first admission that day. Only that
+    /// day's records are kept.
+    pub(crate) fn first_admission(
+        &self,
+        edit: &Edit<'_>,
+        source: DeviceId,
+        day: i64,
+    ) -> Result<bool, Error> {
+        let mut noticed: BTreeMap<DeviceId, i64> = self.read(NOTICED)?;
+        if noticed.get(&source) == Some(&day) {
+            return Ok(false);
+        }
+        noticed.retain(|_, seen| *seen == day);
+        noticed.insert(source, day);
+        self.write(edit, NOTICED, &noticed)?;
+        Ok(true)
+    }
+
     /// Frees `peer`'s slot, answering whether it had one.
     pub(crate) fn release_color_slot(
         &self,
@@ -229,6 +252,24 @@ mod tests {
         assert_eq!(slots[&mac(1)], 0);
         assert_eq!(slots[&mac(3)], 2);
         assert!(!slots.contains_key(&mac(2)));
+    }
+
+    /// The first-admission notice comes once per source Mac per local day
+    /// (ADR 0429), and only that day's records stay.
+    #[test]
+    fn first_admission_is_once_per_mac_per_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        let lock = Desk::default();
+        let edit = lock.edit();
+        let desk = DeskStore::new(&store);
+        assert!(desk.first_admission(&edit, mac(1), 100).unwrap());
+        assert!(!desk.first_admission(&edit, mac(1), 100).unwrap());
+        assert!(desk.first_admission(&edit, mac(2), 100).unwrap());
+        assert!(desk.first_admission(&edit, mac(1), 101).unwrap());
+        let kept: BTreeMap<DeviceId, i64> = desk.read(NOTICED).unwrap();
+        assert_eq!(kept.into_iter().collect::<Vec<_>>(), [(mac(1), 101)]);
+        assert!(desk.first_admission(&edit, mac(2), 101).unwrap());
     }
 
     #[test]

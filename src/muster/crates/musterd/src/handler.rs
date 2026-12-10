@@ -95,6 +95,7 @@ fn access_for(req: &Req) -> Access {
         | Req::DeviceRequestAccessibility(_)
         | Req::DeviceRequestAutomation(_)
         | Req::DeviceRequestScreenRecording(_)
+        | Req::DeviceRequestInputMonitoring(_)
         | Req::DeviceDebug(_)
         | Req::DesktopSession(_)
         | Req::AuthorizeLoginKey(_)
@@ -1828,6 +1829,22 @@ async fn dispatch(
             let granted = daemon.platform().request_accessibility();
             log::info!("accessibility requested: {granted:?}");
             Resp::DeviceInfo(daemon.device_info())
+        }
+        // Input Monitoring for keyboard-and-mouse sharing is musterd's too
+        // (ADR 0429, input-spec R102): the desk input adapter asks.
+        Req::DeviceRequestInputMonitoring(_) => {
+            #[cfg(target_os = "macos")]
+            {
+                let after = crate::desk::request_permission(
+                    daemon,
+                    muster_desk::shim::PermissionRequest::InputMonitoring,
+                )
+                .await?;
+                log::info!("input monitoring requested: {:?}", after.input_monitoring);
+                Resp::DeviceInfo(daemon.device_info())
+            }
+            #[cfg(not(target_os = "macos"))]
+            return Err(Error::Unavailable("Requires macOS".into()));
         }
         // The prompt belongs to musterd, not the app: Screen Recording is
         // granted per process, and musterd is the one that captures.
@@ -4133,12 +4150,19 @@ mod setup_permission_tests {
     }
 
     /// A permission prompt appears on this Mac's own screen, so no member may
-    /// raise one; Screen Recording is no different from Accessibility here.
+    /// raise one; Screen Recording and Input Monitoring are no different
+    /// from Accessibility here.
     #[test]
     fn screen_recording_prompt_is_local_only() {
         assert!(matches!(
             access_for(&Req::DeviceRequestScreenRecording(
                 v1::DeviceRequestScreenRecordingRequest {}
+            )),
+            Access::LocalOnly
+        ));
+        assert!(matches!(
+            access_for(&Req::DeviceRequestInputMonitoring(
+                v1::DeviceRequestInputMonitoringRequest {}
             )),
             Access::LocalOnly
         ));
