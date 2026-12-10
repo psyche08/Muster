@@ -320,11 +320,15 @@ muster-platform -p musterd -p muster-cli`.
   - `a_failing_list_delays_the_recovery`.
 - `cargo test -p muster-cli monitors`: no test matches; muster-cli is
   unchanged (`muster debug monitors-recovery` passes through).
-- `cargo check -p musterd --tests --target x86_64-pc-windows-gnu`,
-  `scripts/check-adr.sh origin/main`, `python3
-  scripts/check-public-content.py`, `python3 scripts/check-i18n.py` and
-  `(cd src/muster && python3 scripts/check-layers.py)`: see the slice
-  report.
+- `cargo check -p musterd --tests --target x86_64-pc-windows-gnu`:
+  complete. Its warnings are in files this slice does not touch; none is
+  in `monitors/` or `handler.rs`.
+- `scripts/check-adr.sh origin/main` (after the commit), `python3
+  scripts/check-public-content.py` (0 findings), `python3
+  scripts/check-i18n.py` and `(cd src/muster && python3
+  scripts/check-layers.py)`: pass.
+- `Monitors.m` did not change, so no `clang -fsyntax-only` ran. No proto
+  changed, so no generator or Swift build ran.
 
 ### For the coordinator
 
