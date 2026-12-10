@@ -202,6 +202,7 @@ async fn send_clipboard_option_written_alone() {
         follow_desk_locks: None,
         allow_relay: None,
         send_clipboard,
+        interface: None,
     };
     let start = daemon.desk.generation();
     apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
@@ -217,6 +218,57 @@ async fn send_clipboard_option_written_alone() {
     assert_eq!(daemon.desk.generation(), start + 1);
     apply(daemon, Op::SetOptions(options(Some(false)))).unwrap();
     assert!(!desk(daemon).send_clipboard);
+    daemon.shutdown().await;
+}
+
+/// `set_options.interface` (ADR 0452): checked before anything is written,
+/// stored in its canonical form (`vnet` is `peerlink`, `auto` is stored as
+/// nothing), shown in `DeskPolicy.interface`, and every write, even of the
+/// same value, counts for the engine to forget what it learned, while only
+/// a change bumps the lease generation.
+#[tokio::test]
+async fn interface_option_checked_and_stored() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    let options = |interface: &str| v1::DeskOptions {
+        interface: Some(interface.into()),
+        ..Default::default()
+    };
+    assert_eq!(status(daemon).unwrap().policy.unwrap().interface, "auto");
+    let start = daemon.desk.generation();
+    let writes = daemon.desk.interface_writes();
+    for bad in ["Wifi", "bluetooth", "en0x", ""] {
+        let refused = apply(daemon, Op::SetOptions(options(bad)));
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{bad:?}");
+    }
+    assert_eq!(daemon.desk.generation(), start);
+    assert_eq!(daemon.desk.interface_writes(), writes);
+    apply(daemon, Op::SetOptions(options("bridge0"))).unwrap();
+    assert_eq!(desk(daemon).interface_choice(), "bridge0");
+    assert_eq!(daemon.desk.generation(), start + 1);
+    assert_eq!(daemon.desk.interface_writes(), writes + 1);
+
+    apply(daemon, Op::SetOptions(options("vnet"))).unwrap();
+    assert_eq!(desk(daemon).interface.as_deref(), Some("peerlink"));
+    assert_eq!(daemon.store().policy().unwrap().desk, desk(daemon));
+    assert_eq!(
+        status(daemon).unwrap().policy.unwrap().interface,
+        "peerlink"
+    );
+    assert_eq!(daemon.desk.generation(), start + 2);
+    // The same value again writes nothing, and still forgets.
+    apply(daemon, Op::SetOptions(options("peerlink"))).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 2);
+    assert_eq!(daemon.desk.interface_writes(), writes + 3);
+    // `auto` is the default and stored as nothing.
+    apply(daemon, Op::SetOptions(options("auto"))).unwrap();
+    assert!(desk(daemon).interface.is_none());
+    assert_eq!(daemon.desk.interface_writes(), writes + 4);
+    // An absent field keeps the interface and forgets nothing.
+    apply(daemon, Op::SetOptions(options("thunderbolt"))).unwrap();
+    apply(daemon, Op::SetOptions(v1::DeskOptions::default())).unwrap();
+    assert_eq!(desk(daemon).interface_choice(), "thunderbolt");
+    assert_eq!(daemon.desk.interface_writes(), writes + 5);
     daemon.shutdown().await;
 }
 
@@ -338,7 +390,7 @@ async fn set_policy_preserves_desk() {
     else {
         panic!("expected the policy");
     };
-    assert_eq!(saved.desk, Some(Box::new(view(&kept))));
+    assert_eq!(saved.desk, Some(Box::new(view(&kept, false))));
 
     saved.allow_locked_control = true;
     let mut dropped = saved.clone();
@@ -359,7 +411,7 @@ async fn set_policy_preserves_desk() {
         else {
             panic!("expected the policy");
         };
-        assert_eq!(answer.desk, Some(Box::new(view(&kept))));
+        assert_eq!(answer.desk, Some(Box::new(view(&kept, false))));
         assert_eq!(desk(daemon), kept);
         assert_eq!(daemon.store().policy().unwrap().desk, kept);
         assert_eq!(daemon.desk.generation(), generation);
@@ -446,8 +498,11 @@ async fn desk_requests_refused_from_a_member() {
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
             send_clipboard: Some(true),
+            interface: Some("peerlink".into()),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
+        // So is a placement (ADR 0451).
+        Op::Place(v1::DeskPlace::default()),
         Op::ResetDiagnostics(true),
         // So is a permission prompt (ADR 0429).
         Op::RequestPermission(1),
@@ -475,7 +530,7 @@ async fn desk_policy_shown_to_the_local_owner_only() {
     let f = fixture().await;
     let daemon = &f.daemon;
     apply(daemon, Op::AddMember(entry(f.mac_c, true, false, true))).unwrap();
-    let shown = Some(Box::new(view(&desk(daemon))));
+    let shown = Some(Box::new(view(&desk(daemon), false)));
     assert_eq!(daemon.policy_view_for(Principal::Local).desk, shown);
     let remote = daemon.policy_view_for(Principal::Remote(f.mac_b));
     assert_eq!(remote.desk, None);
@@ -532,10 +587,77 @@ async fn target_names_this_mac_and_follows_the_cover() {
     let unlocked = target(daemon, false);
     assert_eq!(unlocked.host, Some(daemon.device_id()));
     assert!(!unlocked.locked && !unlocked.covered && !unlocked.run_active);
+    assert!(!unlocked.held);
     assert!(target(daemon, true).locked);
     daemon.set_cover(true);
     assert!(target(daemon, false).covered);
     daemon.set_cover(false);
     assert!(!target(daemon, false).covered);
     daemon.shutdown().await;
+}
+
+/// The wire's view of sharing (ADR 0450): on by default with no choice
+/// stored; while Flowbar's Universal Control holds that default it reads
+/// off with `stopped_reason` "flowbar"; the hold changes nothing for an
+/// owner's choice, and a stored stop shows as stored.
+#[test]
+fn view_shows_the_default_and_flowbar_hold() {
+    let unchosen = DeskPolicy::default();
+    let shown = view(&unchosen, false);
+    assert!(shown.enabled && shown.enabled_by_default && shown.stopped_reason.is_empty());
+    let held = view(&unchosen, true);
+    assert!(!held.enabled && held.enabled_by_default);
+    assert_eq!(held.stopped_reason, flowbar::STOPPED_REASON);
+
+    let mut on = DeskPolicy::default();
+    on.choose(true);
+    let shown = view(&on, true);
+    assert!(shown.enabled && !shown.enabled_by_default && shown.stopped_reason.is_empty());
+    let mut off = DeskPolicy::default();
+    off.choose(false);
+    let shown = view(&off, true);
+    assert!(!shown.enabled && !shown.enabled_by_default && shown.stopped_reason.is_empty());
+
+    let mut interrupted = DeskPolicy::default();
+    interrupted.stop("interrupted");
+    let shown = view(&interrupted, true);
+    assert!(!shown.enabled && shown.enabled_by_default);
+    assert_eq!(shown.stopped_reason, "interrupted");
+}
+
+/// The switch builds before ADR 0450 stored is read once at start: an off
+/// with a Mac added stays the owner's off and is stored again in the new
+/// form; a policy already in the new form is not written.
+#[test]
+fn stored_switch_read_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+    let pairing = DesktopPairing {
+        network: muster_core::roster::EntryHash([1; 32]),
+        host: muster_core::roster::EntryHash([2; 32]),
+        viewer: muster_core::roster::EntryHash([3; 32]),
+    };
+    let mut legacy = serde_json::to_value(LocalPolicy::default()).unwrap();
+    legacy["desk"]["enabled"] = serde_json::json!(false);
+    legacy["desk"]["grants"] = serde_json::to_value(std::collections::BTreeMap::from([(
+        DeviceId([9; 32]),
+        DeskGrant::new_entry(pairing),
+    )]))
+    .unwrap();
+    store
+        .set_meta("policy", &serde_json::to_vec(&legacy).unwrap())
+        .unwrap();
+    let policy = store.policy().unwrap();
+    assert_eq!(policy.desk.sharing, Some(false));
+    note_stored_switch(&store, &policy).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+    assert_eq!(raw["desk"]["sharing"], serde_json::json!(false));
+    assert!(raw["desk"].get("enabled").is_none(), "{raw}");
+    assert_eq!(store.policy().unwrap(), policy);
+
+    let pretty = serde_json::to_vec_pretty(&policy).unwrap();
+    store.set_meta("policy", &pretty).unwrap();
+    note_stored_switch(&store, &policy).unwrap();
+    assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
 }

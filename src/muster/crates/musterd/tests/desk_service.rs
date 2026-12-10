@@ -14,13 +14,15 @@
 //! stream binding, liveness and per-target admission, the replicated
 //! layout and run register, invites, Take Back, resume after a lost link
 //! and the diagnostics, with the fake input adapter on every Mac; and
-//! clipboard sharing (ADR 0431) over a board in memory. Mac-A,
-//! Mac-B and Mac-C are synthetic; a test that needs a phone or a
-//! controlled-only member joins Mac-B as one.
+//! clipboard sharing (ADR 0431) over a board in memory; and desk lanes
+//! (ADR 0452) over a fake interface table whose one interface holds
+//! 127.0.0.1. Mac-A, Mac-B and Mac-C are synthetic; a test that needs a
+//! phone or a controlled-only member joins Mac-B as one.
 //!
 //! Some tests speak the wire format themselves over a raw `desk.v1`
 //! stream, so that they control exactly which frame arrives when.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,9 @@ use muster_desk::event::{
 use muster_desk::source::{Escape, EscapeKind};
 use muster_desk::wire::{self, Framer, StreamRole};
 use muster_desk::{Outgoing, ReleaseTrigger, Stamp};
+use muster_net::lane::{
+    InterfaceChange, InterfaceSource, LaneBinding, LaneKind, LaneWants, LocalInterface, PeerWant,
+};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1::{self, desk_request::Op, request::Req};
@@ -42,10 +47,12 @@ use muster_proto::v1::{self, desk_request::Op, request::Req};
 use musterd::desk_testing::FakeHardware;
 use musterd::desk_testing::{
     CLIP_ABORTED_CODE, CLIP_REFUSED_CODE, Crossing, DeskHandle, DeskSnapshot, Diagnostics,
-    Direction, FLOWBAR_BUNDLE_ID, FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay, FakePasteboard,
-    Injected, ProcessLister, RunningProcess, SourceView, UNBOUND_CODE, UNKNOWN_ROLE_CODE,
+    Direction, Diverted, FLOWBAR_BUNDLE_ID, FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay,
+    FakePasteboard, Injected, ProcessLister, RunningProcess, SourceView, UNBOUND_CODE,
+    UNKNOWN_ROLE_CODE,
 };
 use musterd::{Daemon, DaemonConfig};
+use tokio::sync::mpsc;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -161,11 +168,12 @@ async fn network(members: &[(&str, &str)]) -> Vec<Mac> {
     macs
 }
 
-/// This Mac's owner turns "Share keyboard and mouse" on or off. Relayed
-/// paths are allowed, so the tests do not depend on hole punching.
+/// This Mac's owner turns "Share keyboard and mouse" on or off, an
+/// explicit choice (ADR 0450; sharing is on before any). Relayed paths are
+/// allowed, so the tests do not depend on hole punching.
 fn share(mac: &Mac, on: bool) {
     let mut policy = mac.policy().write().unwrap();
-    policy.desk.enabled = on;
+    policy.desk.choose(on);
     policy.desk.allow_relay = true;
     mac.store().set_policy(&policy).unwrap();
 }
@@ -452,8 +460,36 @@ impl Raw {
             echo: 0,
             rtt_us: 0,
             generation,
+            echo_held_us: None,
         });
         self.write(heartbeat, StreamRole::Control).await;
+    }
+
+    /// A heartbeat under no admission that echoes `echo`, which waited
+    /// here `held_us` (ADR 0449); `None` as a peer older than ADR 0449
+    /// sends it.
+    async fn echo(&mut self, seq: u64, echo: u64, held_us: Option<u32>) {
+        let heartbeat = F::Heartbeat(proto::Heartbeat {
+            seq,
+            echo,
+            rtt_us: 0,
+            generation: 0,
+            echo_held_us: held_us,
+        });
+        self.write(heartbeat, StreamRole::Control).await;
+    }
+
+    /// The `seq` of the first heartbeat that arrives from now on, and when
+    /// it was read; the frames already here are read and dropped first.
+    async fn fresh_heartbeat(&mut self) -> (u64, Instant) {
+        while let Next::Frame(_) = self.next(Duration::from_millis(20)).await {}
+        let seq = self
+            .expect("a heartbeat", |f| match f {
+                F::Heartbeat(heartbeat) => Some(heartbeat.seq),
+                _ => None,
+            })
+            .await;
+        (seq, Instant::now())
     }
 
     /// Sends an `Enter` at `at` under the target's current stamps; the
@@ -618,6 +654,89 @@ async fn raw_fixture() -> (Vec<Mac>, DeskHandle, DeskHandle, DeskSnapshot) {
     (macs, a_desk, b_desk, snapshot)
 }
 
+/// Mac-A shares and holds an entry for Mac-B with input. Mac-B's desk runs,
+/// so it advertises `desk.v1`, but every desk stream to it comes to the
+/// test, which plays Mac-B's side of Mac-A's link: the `Hello` reply, one
+/// display and a free `Status` that grants input. Returns that link once
+/// Mac-A's layout places Mac-B, with the streams diverted after it (Mac-A's
+/// input stream), which stay open while they wait in the receiver. Nothing
+/// keeps the link alive after that: the test heartbeats.
+async fn raw_target() -> (
+    Vec<Mac>,
+    DeskHandle,
+    Raw,
+    tokio::sync::mpsc::UnboundedReceiver<Diverted>,
+) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let b_desk = desk(b, "B").await;
+    let mut diverted = b_desk.divert();
+    share(a, true);
+    add(a, b.id(), true).await;
+    let a_desk = desk(a, "A").await;
+    let (peer, send, recv) = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's link")
+        .expect("the desk service runs");
+    assert_eq!(peer, a.id());
+    let mut raw = Raw {
+        send,
+        recv,
+        framer: Framer::new(wire::MAX_CONTROL_FRAME),
+    };
+    let nonce = raw
+        .expect("Mac-A's Hello", |f| match f {
+            F::Hello(hello) => Some(hello.link_nonce),
+            _ => None,
+        })
+        .await;
+    raw.hello(proto::Role::Control as i32, nonce).await;
+    let inventory = muster_desk::Inventory {
+        rev: 1,
+        panels: vec![muster_desk::doc::InventoryPanel {
+            uuid: "B-display".into(),
+            name: String::new(),
+            local: muster_desk::Rect::new(0.0, 0.0, 1000.0, 700.0),
+            built_in: false,
+        }],
+    };
+    raw.write(
+        F::Inventory(wire::inventory_to_wire(&inventory)),
+        StreamRole::Control,
+    )
+    .await;
+    let free = proto::Status {
+        availability: proto::Availability::Available as i32,
+        reasons: Vec::new(),
+        occupancy: proto::Occupancy::Free as i32,
+        rights_for_you: Some(proto::Rights {
+            input: true,
+            ..proto::Rights::default()
+        }),
+        accepts_placement: false,
+    };
+    raw.write(F::Status(free), StreamRole::Control).await;
+    let started = Instant::now();
+    let mut beat = Instant::now();
+    loop {
+        let snapshot = a_desk.snapshot().await;
+        if snapshot.panels.len() == 2 && snapshot.peer(&b.id()).is_some_and(|p| p.outbound) {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "Mac-A never placed Mac-B: {snapshot:#?}"
+        );
+        if beat.elapsed() > Duration::from_millis(500) {
+            raw.heartbeat(1, 0).await;
+            beat = Instant::now();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(b_desk);
+    (macs, a_desk, raw, diverted)
+}
+
 /// An input stream that arrives before its control stream's `Hello` waits
 /// for the slot and is bound to it; one that binds to nothing is closed
 /// after about 500 ms.
@@ -735,6 +854,37 @@ async fn old_peer_ack_then_drop_marks_incompatible() {
     c.shutdown().await;
 }
 
+/// Mac-C, marked incompatible after it stopped its desk service, starts it
+/// again and links to Mac-A: its `Hello` shows it speaks `desk.v1`, so
+/// Mac-A links back on its next tick instead of after `INCOMPATIBLE_FOR`
+/// (a minute, beyond `PATIENCE`). A daemon that restarts can be caught the
+/// same way between stopping its desk service and closing its node.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn incompatible_peer_that_links_again_is_linked_back() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-C", "desktop")]).await;
+    let (a, c) = (&macs[0], &macs[1]);
+    mesh(&[a, c]).await;
+    let a_desk = desk(a, "A").await;
+    let _c_desk = desk(c, "C").await;
+    until("Mac-A's link to Mac-C", &a_desk, |s| {
+        s.peer(&c.id()).is_some_and(|p| p.outbound)
+    })
+    .await;
+    c.stop_desk().await;
+    until("Mac-C marked incompatible", &a_desk, |s| {
+        s.peer(&c.id()).is_some_and(|p| p.incompatible)
+    })
+    .await;
+    let _c_desk = desk(c, "C").await;
+    until("Mac-A linked both ways to Mac-C again", &a_desk, |s| {
+        s.peer(&c.id())
+            .is_some_and(|p| p.inbound && p.outbound && !p.incompatible)
+    })
+    .await;
+    a.shutdown().await;
+    c.shutdown().await;
+}
+
 // ---------------------------------------------------------------------------
 // Admission and liveness
 // ---------------------------------------------------------------------------
@@ -816,6 +966,365 @@ async fn late_admit_after_enter_timeout_frees_seat() {
         s.visitor == Some((a.id(), next))
     })
     .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Heartbeat round trip and the `Enter` timeout (ADR 0449)
+// ---------------------------------------------------------------------------
+
+/// What this Mac reads of its round trip with `peer`: the peer status, then
+/// the diagnostics of this Mac's link and of the peer's.
+fn rtts(status: &v1::DeskStatus, peer: DeviceId) -> [u32; 3] {
+    let shown = status
+        .peers
+        .iter()
+        .find(|p| p.device_id == peer.to_hex())
+        .map_or(0, |p| p.rtt_us);
+    [
+        shown,
+        link(status, peer, false).rtt_us,
+        link(status, peer, true).rtt_us,
+    ]
+}
+
+/// The last crossing this Mac recorded into `peer`.
+async fn last_crossing(mac: &Mac, peer: DeviceId) -> v1::DeskCrossing {
+    link(&status(mac).await, peer, false)
+        .last_crossings
+        .last()
+        .cloned()
+        .expect("a crossing was recorded")
+}
+
+/// The heartbeats' round trip leaves out how long each side held the
+/// other's `seq` before echoing it (ADR 0449): on loopback every link's
+/// RTT is known within 2.5 s and stays far below a heartbeat interval. The
+/// echo used to wait for the peer's next heartbeat, so one side of each
+/// link read up to a whole second.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn heartbeat_rtt_is_the_round_trip() {
+    let (macs, _a_desk, _b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let started = Instant::now();
+    loop {
+        let (on_a, on_b) = (
+            rtts(&status(a).await, b.id()),
+            rtts(&status(b).await, a.id()),
+        );
+        if on_a.iter().chain(&on_b).all(|rtt| *rtt > 0) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(2_500),
+            "not measured yet: Mac-A {on_a:?}, Mac-B {on_b:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let sampling = Instant::now();
+    while sampling.elapsed() < Duration::from_secs(3) {
+        let (on_a, on_b) = (
+            rtts(&status(a).await, b.id()),
+            rtts(&status(b).await, a.id()),
+        );
+        assert!(
+            on_a.iter()
+                .chain(&on_b)
+                .all(|rtt| *rtt > 0 && *rtt < 100_000),
+            "Mac-A {on_a:?}, Mac-B {on_b:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A link's first heartbeat leaves at the next tick rather than a second
+/// after link-up (ADR 0449), so the RTT is known a second sooner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_heartbeat_at_link_up() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 51).await;
+    let replied = Instant::now();
+    control
+        .expect("the first heartbeat", |f| {
+            matches!(f, F::Heartbeat(_)).then_some(())
+        })
+        .await;
+    assert!(
+        replied.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        replied.elapsed()
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A peer older than ADR 0449 echoes without saying how long it held the
+/// `seq`: its round trip is not measured. One that says so is measured
+/// without its hold, however long it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn old_peer_heartbeat_gives_no_rtt() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 61).await;
+    for seq in 1..=2 {
+        let (echo, _) = control.fresh_heartbeat().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        control.echo(seq, echo, None).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(link(&status(a).await, b.id(), true).rtt_us, 0);
+
+    // Held for 300 ms and said so: the round trip is loopback's.
+    let (echo, read) = control.fresh_heartbeat().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let held = u32::try_from(read.elapsed().as_micros()).unwrap();
+    control.echo(3, echo, Some(held)).await;
+    let started = Instant::now();
+    let rtt = loop {
+        let rtt = link(&status(a).await, b.id(), true).rtt_us;
+        if rtt > 0 {
+            break rtt;
+        }
+        assert!(started.elapsed() < PATIENCE, "never measured");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(rtt < 100_000, "{rtt} us");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A hold longer than the round trip it is part of gives no sample.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn implausible_hold_is_ignored() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 71).await;
+    for seq in 1..=2 {
+        let (echo, _) = control.fresh_heartbeat().await;
+        control.echo(seq, echo, Some(10_000_000)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(link(&status(a).await, b.id(), true).rtt_us, 0);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Before its `Admit` a target heartbeats only once a second, so the gap
+/// since the source last heard it passes 1 s for a moment each second. An
+/// `Enter` pending then waits for its own deadline and times out; it no
+/// longer goes Home as a lost link at once (§4.6, ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unanswered_enter_times_out_not_link_lost() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let at = |t0: Instant, ms: u64| {
+        tokio::time::sleep_until(tokio::time::Instant::from_std(
+            t0 + Duration::from_millis(ms),
+        ))
+    };
+
+    // Mac-B's heartbeats 1.2 s apart, the `Enter` 950 ms after the first:
+    // Mac-A hears nothing for over a second while it waits.
+    raw.heartbeat(2, 0).await;
+    let t0 = Instant::now();
+    at(t0, 950).await;
+    let entered = Instant::now();
+    let enter = tokio::spawn({
+        let a_desk = a_desk.clone();
+        let target = b.id();
+        async move { a_desk.enter(target).await }
+    });
+    at(t0, 1_200).await;
+    raw.heartbeat(3, 0).await;
+    let answer = enter.await.unwrap();
+    let took = entered.elapsed();
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
+
+    // Then 20 `Enter`s while Mac-B heartbeats every 1.05 s, as a target
+    // whose tick falls just after the second does: each times out.
+    let Raw {
+        mut send,
+        recv: _recv,
+        ..
+    } = raw;
+    let beats = tokio::spawn(async move {
+        for seq in 4.. {
+            let heartbeat = F::Heartbeat(proto::Heartbeat {
+                seq,
+                ..proto::Heartbeat::default()
+            });
+            let bytes =
+                wire::encode(&proto::Frame { f: Some(heartbeat) }, StreamRole::Control).unwrap();
+            if send.write_all(&bytes).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1_050)).await;
+        }
+    });
+    for _ in 0..20 {
+        let entered = Instant::now();
+        let answer = a_desk.enter(b.id()).await;
+        let took = entered.elapsed();
+        assert!(answer.is_err(), "{answer:?}");
+        assert!(took >= Duration::from_millis(300), "{took:?}");
+    }
+    let crossings = link(&status(a).await, b.id(), false).last_crossings;
+    assert_eq!(crossings.len(), 21);
+    for crossing in &crossings {
+        assert_eq!(
+            crossing.result,
+            v1::DeskCrossingResult::TimedOut as i32,
+            "{crossings:#?}"
+        );
+        assert!(crossing.took_us >= 300_000, "{crossings:#?}");
+    }
+    beats.abort();
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// An `Enter` on a path with a 2 s round trip waits 1 s, not 4 s: the
+/// timeout is capped (ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_path_enter_waits_at_most_a_second() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    // Mac-B echoes Mac-A's heartbeat 2 s later and says it held it for
+    // nothing: a 2 s round trip. It heartbeats meanwhile.
+    let (echo, read) = raw.fresh_heartbeat().await;
+    for seq in 2..=4 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        raw.heartbeat(seq, 0).await;
+    }
+    tokio::time::sleep_until(tokio::time::Instant::from_std(
+        read + Duration::from_secs(2),
+    ))
+    .await;
+    raw.echo(5, echo, Some(0)).await;
+    let started = Instant::now();
+    loop {
+        let [shown, out, _] = rtts(&status(a).await, b.id());
+        if out > 0 {
+            assert!(out >= 2_000_000, "{out} us");
+            assert_eq!(shown, out);
+            break;
+        }
+        assert!(started.elapsed() < PATIENCE, "never measured");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let Raw {
+        mut send,
+        recv: _recv,
+        ..
+    } = raw;
+    let beats = tokio::spawn(async move {
+        for seq in 6.. {
+            let heartbeat = F::Heartbeat(proto::Heartbeat {
+                seq,
+                ..proto::Heartbeat::default()
+            });
+            let bytes =
+                wire::encode(&proto::Frame { f: Some(heartbeat) }, StreamRole::Control).unwrap();
+            if send.write_all(&bytes).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    });
+    let entered = Instant::now();
+    let answer = a_desk.enter(b.id()).await;
+    let took = entered.elapsed();
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(
+        took >= Duration::from_secs(1) && took < Duration::from_millis(1_500),
+        "{took:?}"
+    );
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
+    beats.abort();
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A peer older than ADR 0449 gives no round trip to show, but its echo
+/// still sets the `Enter` timeout, as before: a Mac that echoes after
+/// 300 ms and admits 400 ms after the `Enter` is admitted, not timed out
+/// at 300 ms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn old_peer_slow_admit_is_admitted() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let (echo, _) = raw.fresh_heartbeat().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    raw.echo(2, echo, None).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rtts(&status(a).await, b.id()), [0, 0, 0]);
+
+    let enter = tokio::spawn({
+        let a_desk = a_desk.clone();
+        let target = b.id();
+        async move { a_desk.enter(target).await }
+    });
+    let request = raw
+        .expect("Mac-A's Enter", |f| match f {
+            F::Enter(enter) => Some(enter.request),
+            _ => None,
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    raw.write(
+        F::Admit(proto::Admit {
+            request,
+            generation: 1,
+            pointer_only: false,
+        }),
+        StreamRole::Control,
+    )
+    .await;
+    assert_eq!(enter.await.unwrap(), Ok(1));
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// An `Enter` into a Mac that has been silent for over a second waits for
+/// its deadline, and then counts as a lost link: the Mac is a wall until it
+/// links again and sends its `Status`, not only for the refusal hold, which
+/// would end while its silent link and old `Status` are still there
+/// (ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enter_into_a_silent_mac_is_a_lost_link() {
+    let (macs, a_desk, _b_desk, desk_view) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    a_desk.deafen(b.id()).await;
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let entered = Instant::now();
+    a_desk
+        .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
+        .await;
+    let recalled = until("Mac-A recalled from Mac-B", &a_desk, |s| {
+        s.capture
+            .recalls
+            .contains(&(b.id(), ReleaseTrigger::PeerLost))
+    })
+    .await;
+    let took = entered.elapsed();
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert_eq!(recalled.source, SourceView::Home);
+    assert!(
+        recalled.capture.resume_walls.contains(&b.id()),
+        "{recalled:#?}"
+    );
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -1033,6 +1542,7 @@ fn tile(device: DeviceId, uuid: &str, x: f64, width: f64, height: f64) -> v1::De
             height,
         }),
         local: None,
+        built_in: false,
     }
 }
 
@@ -1261,7 +1771,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
     .await;
 
     let a = restart(a).await;
-    assert!(a.policy().read().unwrap().desk.enabled);
+    assert_eq!(a.policy().read().unwrap().desk.sharing, Some(true));
     let a_desk = desk(&a, "A").await;
     let restored = a_desk.snapshot().await;
     assert_eq!(restored.layout, original.layout);
@@ -1297,8 +1807,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
     // adapter reports from S9 on) stays off across a restart.
     {
         let mut policy = a.policy().write().unwrap();
-        policy.desk.enabled = false;
-        policy.desk.stopped_reason = Some("interrupted".into());
+        assert!(policy.desk.stop("interrupted"));
         a.store().set_policy(&policy).unwrap();
     }
     let a = restart(a).await;
@@ -1394,6 +1903,98 @@ async fn invite_never_grants() {
     }
 }
 
+/// What Mac-A sees after adding Mac-B, both sharing, until Mac-B's owner
+/// allows it (desk-and-displays §13 A2, ADR 0449): Mac-B available with no
+/// input right for Mac-A, so a wall; no crossing tried and the capture not
+/// armed while Mac-B is the only peer. A forced `Enter` is refused
+/// `NOT_MEMBER`. Once allowed it is admitted; once Mac-B's owner turns its
+/// input right off again, a forced `Enter` is refused `NOT_GRANTED`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_for_the_peer_to_allow() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    let (a_desk, b_desk) = (desk(a, "A").await, desk(b, "B").await);
+    add(a, b.id(), true).await;
+    let peer_on_a = |status: &v1::DeskStatus| {
+        status
+            .peers
+            .iter()
+            .find(|p| p.device_id == b.id().to_hex())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let started = Instant::now();
+    let waiting = loop {
+        let shown = status(a).await;
+        let peer = peer_on_a(&shown);
+        let invited = !status(b).await.invites.is_empty();
+        if invited && peer.linked_out && peer.availability == v1::DeskAvailability::Available as i32
+        {
+            break shown;
+        }
+        assert!(started.elapsed() < PATIENCE, "{shown:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let peer = peer_on_a(&waiting);
+    assert!(peer.rights_for_you.is_some_and(|r| !r.input), "{peer:#?}");
+    assert!(link(&waiting, b.id(), false).last_crossings.is_empty());
+    let snapshot = until("Mac-A's layout to place Mac-B", &a_desk, |s| {
+        s.panels.iter().any(|p| p.device == b.id())
+    })
+    .await;
+    assert!(snapshot.capture.armed.is_none(), "{snapshot:#?}");
+    assert!(snapshot.capture.view.is_none(), "{snapshot:#?}");
+    assert_eq!(snapshot.source, SourceView::Home);
+    let refused = a_desk.enter(b.id()).await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("NotMember")),
+        "{refused:?}"
+    );
+
+    // Mac-B's owner allows Mac-A: its `Status` grants input, and Mac-A
+    // gets in.
+    owner(b, Op::AcceptInvite(grant(a.id(), true)))
+        .await
+        .unwrap();
+    let started = Instant::now();
+    while !peer_on_a(&status(a).await)
+        .rights_for_you
+        .is_some_and(|r| r.input)
+    {
+        assert!(started.elapsed() < PATIENCE, "Mac-B never let Mac-A in");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    armed(&a_desk).await;
+    converge(
+        "Mac-A and Mac-B",
+        &[(&a_desk, a.id()), (&b_desk, b.id())],
+        |s| s.panels.len() == 2,
+    )
+    .await;
+    a_desk.enter(b.id()).await.expect("Mac-B admits Mac-A");
+    a_desk.leave().await;
+
+    // Mac-B's owner takes the input right back.
+    owner(b, Op::SetRights(grant(a.id(), false))).await.unwrap();
+    let started = Instant::now();
+    while peer_on_a(&status(a).await)
+        .rights_for_you
+        .is_some_and(|r| r.input)
+    {
+        assert!(started.elapsed() < PATIENCE, "Mac-B's right never went");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let refused = a_desk.enter(b.id()).await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("NotGranted")),
+        "{refused:?}"
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
 /// A desk document, and the run register in it, counts only from a Mac
 /// this Mac holds an entry for: Mac-A's chord does not stop Mac-B until
 /// Mac-B's owner adds Mac-A.
@@ -1441,7 +2042,8 @@ async fn invite_from_candidate_without_entry_kept_pending() {
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
     let (_a_desk, _b_desk) = (desk(a, "A").await, desk(b, "B").await);
-    // Mac-B's owner has not turned sharing on and holds no entry.
+    // Mac-B's owner made no choice (sharing is on by default, ADR 0450)
+    // and holds no entry.
     add(a, b.id(), true).await;
     let started = Instant::now();
     let pending = loop {
@@ -2525,7 +3127,7 @@ async fn flowbar_input_helper_blocks_arm() {
     until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
     let stopped = status(a).await;
     let policy = stopped.policy.unwrap();
-    assert!(!policy.enabled);
+    assert!(!policy.enabled && !policy.enabled_by_default);
     assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
     // Not the repeated-interruptions mode, whose action would be refused.
     assert_eq!(stopped.mode, v1::DeskMode::Paused as i32);
@@ -2545,6 +3147,419 @@ async fn flowbar_input_helper_blocks_arm() {
     let policy = on.policy.unwrap();
     assert!(policy.enabled && policy.stopped_reason.is_empty());
     a_desk.enter(b.id()).await.expect("admitted again");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Sharing on by default (ADR 0450)
+// ---------------------------------------------------------------------------
+
+/// Relayed paths allowed, and nothing else: this Mac's owner makes no
+/// choice about sharing, which is on by default (ADR 0450).
+async fn allow_relay(mac: &Mac) {
+    let options = v1::DeskOptions {
+        allow_relay: Some(true),
+        ..Default::default()
+    };
+    owner(mac, Op::SetOptions(options)).await.unwrap();
+}
+
+/// Two Macs that hold entries for each other, with input, whose owners
+/// never chose anything about sharing; Mac-A's guard lists processes with
+/// `lister`.
+async fn default_pair(lister: Arc<dyn ProcessLister>) -> (Vec<Mac>, DeskHandle, DeskHandle) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.set_desk_processes(lister);
+    for (mac, peer) in [(a, b), (b, a)] {
+        allow_relay(mac).await;
+        add(mac, peer.id(), true).await;
+    }
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    (macs, a_desk, b_desk)
+}
+
+/// A Mac whose owner never chose shares by default (ADR 0450,
+/// desk-and-displays §13 A1): its status reads on, by default, and its
+/// mode is READY, not PAUSED. With no Mac added nothing arms and no
+/// pasteboard helper runs, and nothing is written until the owner chooses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fresh_daemon_shares_by_default() {
+    let macs = network(&[("Mac-A", "desktop")]).await;
+    let a = &macs[0];
+    let board = FakePasteboard::new();
+    let a_desk = clip_desk(a, "A", &board).await;
+    ready(a).await;
+    let shown = status(a).await;
+    assert_eq!(shown.mode, v1::DeskMode::Ready as i32, "{shown:#?}");
+    let policy = shown.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let snapshot = a_desk.snapshot().await;
+    assert_eq!(snapshot.capture.armed, None, "{snapshot:#?}");
+    assert!(!snapshot.clip.helper, "{snapshot:#?}");
+    assert!(!board.running());
+    assert_eq!(a.store().policy().unwrap().desk.sharing, None);
+    a.shutdown().await;
+}
+
+/// An explicit off on a Mac sharing by default is the owner's choice
+/// (ADR 0450): it is written, it drops a stop that came by itself, and a
+/// restart on the same store keeps it. Turning sharing on again is a
+/// choice too, no longer the default.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explicit_off_survives_restart() {
+    let a = network(&[("Mac-A", "desktop")])
+        .await
+        .into_iter()
+        .next()
+        .unwrap();
+    let _a_desk = desk(&a, "A").await;
+    // A stop that came by itself while sharing was on by default.
+    {
+        let mut policy = a.policy().write().unwrap();
+        assert!(policy.desk.stop("interrupted"));
+        a.store().set_policy(&policy).unwrap();
+    }
+    let off = owner(&a, Op::SetEnabled(false)).await.unwrap();
+    let policy = off.policy.unwrap();
+    assert!(!policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    assert_eq!(off.mode, v1::DeskMode::Paused as i32);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!((stored.sharing, stored.stopped_reason), (Some(false), None));
+
+    let a = restart(a).await;
+    let _a_desk = desk(&a, "A").await;
+    let shown = status(&a).await;
+    let policy = shown.policy.unwrap();
+    assert!(!policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(shown.mode, v1::DeskMode::Paused as i32);
+
+    let on = owner(&a, Op::SetEnabled(true)).await.unwrap();
+    let policy = on.policy.unwrap();
+    assert!(policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(a.store().policy().unwrap().desk.sharing, Some(true));
+    a.shutdown().await;
+}
+
+/// Sharing on by default arms once both Macs hold entries for each other,
+/// with no command run. The third interruption within 60 s stops it as it
+/// stops an owner's on (R87): sticky and stored, the default kept, until
+/// the owner turns sharing on, which is a choice from then on (ADR 0450).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupted_stop_is_sticky_with_default_sharing() {
+    let (macs, a_desk, _b_desk) = default_pair(Arc::new(Processes::default())).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    for kind in [EscapeKind::Watchdog, EscapeKind::Overflow] {
+        a_desk.capture(escape(kind)).await;
+        armed(&a_desk).await;
+    }
+    a_desk
+        .capture(escape(EscapeKind::TapDisabled { by_user: false }))
+        .await;
+    let off = status(a).await;
+    let policy = off.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, "interrupted");
+    assert_eq!(off.mode, v1::DeskMode::Interrupted as i32);
+    disarmed(&a_desk).await;
+    // Nothing turns it on again by itself, a guard round included.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(!status(a).await.policy.unwrap().enabled);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!(stored.sharing, None);
+    assert_eq!(stored.stopped_reason.as_deref(), Some("interrupted"));
+
+    let on = owner(a, Op::SetEnabled(true)).await.unwrap();
+    let policy = on.policy.unwrap();
+    assert!(policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    armed(&a_desk).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// While its owner never chose, Flowbar's Universal Control holds this
+/// Mac's sharing off instead of stopping it (ADR 0450): the guard sees the
+/// helper within a round, the capture disarms, and the status reads off
+/// with `stopped_reason` "flowbar" while nothing is written. Turning
+/// sharing on is refused meanwhile. Once Universal Control is disconnected
+/// sharing is on again by itself, still the default.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_holds_default_sharing_until_it_ends() {
+    let processes = Arc::new(Processes::default());
+    let (macs, a_desk, _b_desk) = default_pair(processes.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+
+    processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    disarmed(&a_desk).await;
+    let held = status(a).await;
+    let policy = held.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert_eq!(held.mode, v1::DeskMode::Paused as i32);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!((stored.sharing, stored.stopped_reason), (None, None));
+    let refused = owner(a, Op::SetEnabled(true))
+        .await
+        .expect_err("refused while Universal Control is connected");
+    assert!(
+        refused.ends_with("Disconnect Universal Control in Flowbar"),
+        "{refused}"
+    );
+
+    processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's processes on a Mac where Flowbar is not installed: how often
+/// they were listed, and how often the guard asked whether it is.
+#[derive(Default)]
+struct Uninstalled {
+    listed: Counted,
+    looked_up: std::sync::atomic::AtomicUsize,
+}
+
+impl ProcessLister for Uninstalled {
+    fn named(&self, name: &str) -> Vec<RunningProcess> {
+        self.listed.named(name)
+    }
+
+    fn installed(&self, _: &str) -> bool {
+        self.looked_up
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        false
+    }
+}
+
+/// With sharing on by default on every Mac, the guard lists processes
+/// every 2 s only where Flowbar is installed (ADR 0450): on a Mac without
+/// it the guard only asks, and lists nothing; where it is installed it
+/// lists them as soon as the desk service starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_guard_lists_only_with_flowbar_installed() {
+    let macs = network(&[("Mac-A", "desktop")]).await;
+    let a = &macs[0];
+    let uninstalled = Arc::new(Uninstalled::default());
+    a.set_desk_processes(uninstalled.clone());
+    let _a_desk = desk(a, "A").await;
+    ready(a).await;
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(uninstalled.listed.calls(), 0, "listed without Flowbar");
+    assert!(
+        uninstalled
+            .looked_up
+            .load(std::sync::atomic::Ordering::SeqCst)
+            >= 1
+    );
+
+    a.stop_desk().await;
+    let installed = Arc::new(Counted::default());
+    a.set_desk_processes(installed.clone());
+    let _a_desk = desk(a, "A").await;
+    wait("the guard's first look", || installed.calls() >= 1).await;
+    a.shutdown().await;
+}
+
+/// Where Flowbar is not installed, every arm still looks for its Universal
+/// Control (ADR 0450): one that finds it holds sharing on by default off,
+/// and the guard watches that hold until the helper ends. While the helper
+/// runs, the guard's own rounds keep the hold, with no gap in which a
+/// visitor could be let in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_found_by_an_arm_ends_with_the_helper() {
+    let lister = Arc::new(Uninstalled::default());
+    let (macs, a_desk, _b_desk) = default_pair(lister.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    let listed = lister.listed.calls();
+    assert!(listed >= 1, "the arm lists the processes");
+
+    lister.listed.processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    a_desk.capture(escape(EscapeKind::Watchdog)).await;
+    let started = Instant::now();
+    let policy = loop {
+        let policy = status(a).await.policy.unwrap();
+        if !policy.enabled {
+            break policy;
+        }
+        assert!(started.elapsed() < PATIENCE, "sharing never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert!(lister.listed.calls() > listed, "the re-arm listed them");
+    disarmed(&a_desk).await;
+
+    // The guard watches the hold itself. For longer than one of its 2 s
+    // rounds the hold stays and the capture stays disarmed; meanwhile the
+    // processes are listed again, and only the guard lists them while
+    // sharing is held off (an arm needs sharing on).
+    let listed = lister.listed.calls();
+    let held = |policy: &v1::DeskPolicy| {
+        !policy.enabled
+            && policy.enabled_by_default
+            && policy.stopped_reason == FLOWBAR_STOPPED_REASON
+    };
+    let watched = Instant::now();
+    while watched.elapsed() < Duration::from_millis(2_500) {
+        let policy = status(a).await.policy.unwrap();
+        assert!(held(&policy), "{policy:#?}");
+        let snapshot = a_desk.snapshot().await;
+        assert_eq!(snapshot.capture.armed, None, "{snapshot:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    wait("the guard's look", || lister.listed.calls() > listed).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(held(&policy), "{policy:#?}");
+
+    lister.listed.processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's processes on a Mac where Flowbar is not installed, whose
+/// first lookup of the install waits until the test lets it answer.
+#[derive(Default)]
+struct SlowLookup {
+    listed: Counted,
+    asking: std::sync::atomic::AtomicBool,
+    answer: std::sync::atomic::AtomicBool,
+    answered: std::sync::atomic::AtomicBool,
+}
+
+impl ProcessLister for SlowLookup {
+    fn named(&self, name: &str) -> Vec<RunningProcess> {
+        self.listed.named(name)
+    }
+
+    fn installed(&self, _: &str) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        if !self.asking.swap(true, SeqCst) {
+            let asked = Instant::now();
+            while !self.answer.load(SeqCst) && asked.elapsed() < PATIENCE {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            self.answered.store(true, SeqCst);
+        }
+        false
+    }
+}
+
+/// A guard round that did not look at the processes never ends a hold an
+/// arm set meanwhile (ADR 0450). Here the round is still asking whether
+/// Flowbar is installed, on a Mac where it is not, when a re-arm finds
+/// Universal Control and holds sharing on by default off. The hold
+/// outlasts that round, and the guard then watches it until the helper
+/// ends. A new lister is asked afresh, not answered from the last one's
+/// lookup.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_outlasts_a_guard_round_that_did_not_look() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let (macs, a_desk, _b_desk) = default_pair(Arc::new(Uninstalled::default())).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    // A new lister: the guard's next round asks it whether Flowbar is
+    // installed, and waits for the answer.
+    let lister = Arc::new(SlowLookup::default());
+    a.set_desk_processes(lister.clone());
+    wait("the guard's lookup", || lister.asking.load(SeqCst)).await;
+
+    // Meanwhile Universal Control connects, and a re-arm finds it and
+    // holds sharing off.
+    lister.listed.processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    a_desk.capture(escape(EscapeKind::Watchdog)).await;
+    let held = |policy: &v1::DeskPolicy| {
+        !policy.enabled
+            && policy.enabled_by_default
+            && policy.stopped_reason == FLOWBAR_STOPPED_REASON
+    };
+    let started = Instant::now();
+    while !held(&status(a).await.policy.unwrap()) {
+        assert!(started.elapsed() < PATIENCE, "sharing never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The round ends without looking at the processes; the hold stays.
+    lister.answer.store(true, SeqCst);
+    wait("the lookup's answer", || lister.answered.load(SeqCst)).await;
+    let watched = Instant::now();
+    while watched.elapsed() < Duration::from_millis(1_000) {
+        let policy = status(a).await.policy.unwrap();
+        assert!(held(&policy), "{policy:#?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    disarmed(&a_desk).await;
+
+    lister.listed.processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A Flowbar hold lasts only while a desk service watches it (ADR 0450):
+/// once the service stops, this Mac reads on by default again, with mode
+/// OFF, and the next service's guard looks again at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_ends_with_the_desk_service() {
+    let processes = Arc::new(Processes::default());
+    let (macs, a_desk, _b_desk) = default_pair(processes.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    disarmed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+
+    a.stop_desk().await;
+    let off = status(a).await;
+    assert_eq!(off.mode, v1::DeskMode::Off as i32, "{off:#?}");
+    let policy = off.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty(), "{policy:#?}");
+
+    let _a_desk = desk(a, "A").await;
+    let started = Instant::now();
+    let policy = loop {
+        let policy = status(a).await.policy.unwrap();
+        if !policy.enabled {
+            break policy;
+        }
+        assert!(started.elapsed() < PATIENCE, "the next guard never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -3819,6 +4834,7 @@ async fn share_clipboard(mac: &Mac, peers: &[DeviceId]) {
         follow_desk_locks: None,
         allow_relay: None,
         send_clipboard: Some(true),
+        interface: None,
     };
     owner(mac, Op::SetOptions(options)).await.unwrap();
 }
@@ -4361,4 +5377,1264 @@ async fn no_clip_stream_without_feature_bit() {
     for mac in &macs {
         mac.shutdown().await;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Live displays and placement (ADR 0451)
+// ---------------------------------------------------------------------------
+
+/// The display of a Mac set up by [`desk`], on the desk.
+fn frame_of(snapshot: &DeskSnapshot, mac: &Mac) -> muster_desk::Rect {
+    panel(snapshot, mac.id(), &format!("{}-display", &mac.name[4..])).frame
+}
+
+/// One `place`, run on either Mac, puts a Mac on any side of the other, in
+/// either order, and both Macs hold it at once: no poll or hold to wait
+/// for (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn place_reaches_both_macs_at_once() {
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
+    for (on, moved, side, of) in [
+        (a, b, v1::DeskSide::Left, a),
+        (b, b, v1::DeskSide::Above, a),
+        (a, a, v1::DeskSide::Right, b),
+        (b, a, v1::DeskSide::Below, b),
+    ] {
+        let before = a_desk.snapshot().await.layout;
+        let started = Instant::now();
+        owner(
+            on,
+            Op::Place(v1::DeskPlace {
+                device_id: moved.id().to_hex(),
+                side: side as i32,
+                of: of.id().to_hex(),
+            }),
+        )
+        .await
+        .expect("placed");
+        let placed = converge("the placement", &desks, |s| {
+            s.layout.lamport > before.lamport
+        })
+        .await;
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{} {side:?} of {}: {:?}",
+            moved.name,
+            of.name,
+            started.elapsed()
+        );
+        // One revision: the Mac that placed a moment ago on the other side
+        // does not place over a newer placement (ADR 0451).
+        assert_eq!(
+            placed.layout.lamport,
+            before.lamport + 1,
+            "{} {side:?} of {}: {placed:#?}",
+            moved.name,
+            of.name
+        );
+        let (m, o) = (frame_of(&placed, moved), frame_of(&placed, of));
+        let beside = match side {
+            v1::DeskSide::Left => m.max_x() == o.x && m.y == o.y,
+            v1::DeskSide::Right => m.x == o.max_x() && m.y == o.y,
+            v1::DeskSide::Above => m.max_y() == o.y && m.x == o.x,
+            v1::DeskSide::Below => m.y == o.max_y() && m.x == o.x,
+            v1::DeskSide::Unknown => unreachable!(),
+        };
+        assert!(
+            beside,
+            "{} {side:?} of {}: {placed:#?}",
+            moved.name, of.name
+        );
+    }
+
+    // A Mac beside itself, a Mac not on the desk and no side are refused.
+    let refused = [
+        v1::DeskPlace {
+            device_id: a.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: a.id().to_hex(),
+        },
+        v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: DeviceId([9; 32]).to_hex(),
+        },
+        v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Unknown as i32,
+            of: a.id().to_hex(),
+        },
+    ];
+    let before = a_desk.snapshot().await.layout;
+    for place in refused {
+        let answer = owner(a, Op::Place(place.clone())).await;
+        assert!(answer.is_err(), "{place:?}: {answer:?}");
+    }
+    assert_eq!(a_desk.snapshot().await.layout, before);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The target's half of a crossing right after a new layout revision
+/// (ADR 0451). A source refused for stale geometry holds the target off
+/// until it hears a `Status` from it (`Holds::status`, tested in
+/// `capture.rs`); this raw source keeps no hold, so the test checks what
+/// the target sends. A new revision sends `Status` again on every inbound
+/// link, even unchanged, and an `Enter` refused under an older revision
+/// is followed by a `Status` too, since the one for the new revision may
+/// have gone out before that `Enter` came. An `Enter` under the new
+/// revision is admitted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_layout_sends_status_again() {
+    let (macs, a_desk, _b_desk, before) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut raw = Raw::link(b, a.id(), 31).await;
+    raw.expect("Mac-A's Status", |f| {
+        matches!(f, F::Status(_)).then_some(())
+    })
+    .await;
+
+    let started = Instant::now();
+    owner(
+        a,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    raw.expect("Mac-A's Status again", |f| {
+        matches!(f, F::Status(_)).then_some(())
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // An Enter under the old revision, after that Status, is refused for
+    // stale geometry, and a Status follows the Refuse within a few ticks.
+    raw.heartbeat(1, 0).await;
+    assert_eq!(
+        raw.enter(1, center(&before, a.id()), &before).await,
+        Err(proto::Reason::StaleGeometry as i32)
+    );
+    let refused = Instant::now();
+    let deadline = refused + Duration::from_secs(1);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match raw.next(left).await {
+            Next::Frame(F::Status(_)) => break,
+            Next::Frame(_) => {}
+            other => panic!(
+                "no Status within {:?} of the Refuse: {other:?}",
+                refused.elapsed()
+            ),
+        }
+    }
+    assert!(
+        refused.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        refused.elapsed()
+    );
+
+    // One under the new revision is admitted.
+    let after = until("the placement on Mac-A", &a_desk, |s| {
+        s.layout != before.layout
+    })
+    .await;
+    raw.enter(2, center(&after, a.id()), &after)
+        .await
+        .expect("admitted under the new revision");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The first document above `lamport` that Mac-A sends on a raw link
+/// within `within`, if any; its other frames are read and dropped.
+async fn doc_above(raw: &mut Raw, lamport: u64, within: Duration) -> Option<muster_desk::DeskDoc> {
+    let deadline = Instant::now() + within;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match raw.next(left).await {
+            Next::Frame(F::Doc(doc)) => {
+                let doc = wire::doc_from_wire(&doc).unwrap();
+                if doc.layout.lamport > lamport {
+                    return Some(doc);
+                }
+            }
+            Next::Frame(_) => {}
+            Next::Timeout => return None,
+            other => panic!("the link ended: {other:?}"),
+        }
+    }
+}
+
+/// Mac-A's owner places Mac-B above Mac-A; the document Mac-A sends for it
+/// on a raw link, one lamport above `held`.
+async fn place_b_above_a(a: &Mac, b: &Mac, raw: &mut Raw, held: Stamp) -> muster_desk::DeskDoc {
+    owner(
+        a,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Above as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    let placed = doc_above(raw, held.lamport, Duration::from_secs(5))
+        .await
+        .expect("Mac-A's placement");
+    assert_eq!(
+        placed.layout,
+        Stamp {
+            lamport: held.lamport + 1,
+            author: a.id(),
+        }
+    );
+    placed
+}
+
+/// Mac-B, played by the test, sends `doc`: Mac-A writes no layout over it
+/// for 500 ms, and holds it. A Mac that adopts and places again does both
+/// in one step, so it never holds `doc`.
+async fn stands(raw: &mut Raw, a_desk: &DeskHandle, doc: &muster_desk::DeskDoc, what: &str) {
+    raw.write(F::Doc(wire::doc_to_wire(doc)), StreamRole::Control)
+        .await;
+    let over = doc_above(raw, doc.layout.lamport, Duration::from_millis(500)).await;
+    assert_eq!(over, None, "{what}");
+    until(what, a_desk, |s| s.layout == doc.layout).await;
+}
+
+/// The placement guard (ADR 0451, critic U3-1), with the test playing
+/// Mac-B. A re-arrange of the layout before a placement, written without
+/// seeing it at the placement's lamport and winning on its author, is
+/// placed over once, above both; a second one is left. A layout Mac-B's
+/// owner applied at the same time, a layout written above the placement,
+/// and a re-arrange from before it that arrives after the guard's 2 s all
+/// stand: the guard never undoes another Mac's later or deliberate write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn placement_guard_places_again_only_over_an_unseen_rearrange() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    // An author above every Mac's, so that Mac-B's layout wins a tie.
+    let high = |lamport| Stamp {
+        lamport,
+        author: DeviceId([0xff; 32]),
+    };
+    let held = a_desk.snapshot().await.layout;
+    let row = loop {
+        let doc = doc_above(
+            &mut raw,
+            held.lamport.saturating_sub(1),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("Mac-A's layout of both Macs");
+        if doc.layout == held {
+            break doc;
+        }
+    };
+    // Mac-B's layout of the two Macs side by side, as of `lamport`.
+    let from_b = |lamport, applied: &[muster_desk::doc::AppliedTile], run| muster_desk::DeskDoc {
+        layout: high(lamport),
+        tiles: row.tiles.clone(),
+        applied: applied.to_vec(),
+        run,
+    };
+
+    // Mac-B re-arranges the row before it hears of the placement: Mac-A
+    // places again, once, one lamport above both.
+    let placed = place_b_above_a(a, b, &mut raw, row.layout).await;
+    let undo = from_b(placed.layout.lamport, &row.applied, placed.run);
+    raw.write(F::Doc(wire::doc_to_wire(&undo)), StreamRole::Control)
+        .await;
+    let again = doc_above(&mut raw, placed.layout.lamport, Duration::from_secs(1))
+        .await
+        .expect("Mac-A places again");
+    assert_eq!(
+        again.layout,
+        Stamp {
+            lamport: placed.layout.lamport + 1,
+            author: a.id(),
+        }
+    );
+    assert_eq!(again.tiles, placed.tiles);
+    until("Mac-A holds the placement again", &a_desk, |s| {
+        s.layout == again.layout
+    })
+    .await;
+    raw.heartbeat(2, 0).await;
+
+    // A second one, still from before the placement, is left.
+    let undo = from_b(again.layout.lamport, &row.applied, again.run);
+    stands(&mut raw, &a_desk, &undo, "a second undo").await;
+    raw.heartbeat(3, 0).await;
+
+    // Mac-B's owner applies the row at the same time as a placement: an
+    // arrangement of its own, with an applied layer of its own.
+    let placed = place_b_above_a(a, b, &mut raw, undo.layout).await;
+    let applied: Vec<muster_desk::doc::AppliedTile> = row
+        .tiles
+        .iter()
+        .map(|t| muster_desk::doc::AppliedTile {
+            device: t.device,
+            uuid: t.uuid.clone(),
+            frame: t.frame,
+            local: muster_desk::Rect::new(0.0, 0.0, t.frame.width, t.frame.height),
+        })
+        .collect();
+    assert_ne!(applied, row.applied);
+    let apply = from_b(placed.layout.lamport, &applied, placed.run);
+    stands(&mut raw, &a_desk, &apply, "Mac-B's Apply").await;
+    raw.heartbeat(4, 0).await;
+
+    // A layout written above a placement stands, whatever its applied layer.
+    let placed = place_b_above_a(a, b, &mut raw, apply.layout).await;
+    let later = from_b(placed.layout.lamport + 1, &applied, placed.run);
+    stands(&mut raw, &a_desk, &later, "a later layout").await;
+
+    // After the guard's 2 s, a re-arrange from before a placement stands.
+    let placed = place_b_above_a(a, b, &mut raw, later.layout).await;
+    for seq in 5..10 {
+        raw.heartbeat(seq, 0).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    raw.heartbeat(10, 0).await;
+    let late = from_b(placed.layout.lamport, &applied, placed.run);
+    stands(&mut raw, &a_desk, &late, "a re-arrange after the guard").await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// `DeskStatus` shows every layout and applied tile with its native
+/// rectangle and built-in flag, on both Macs: from this Mac's own displays
+/// and from the other Mac's inventory. `muster desk status` prints the
+/// layout in this Mac's coordinates from them. A built-in flag read late
+/// reaches the other Mac without a new layout revision (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn status_tiles_carry_native_rectangles_and_built_in() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    mesh(&[a, b]).await;
+    // Mac-A's first read does not say which display is built in yet.
+    let a_desk = a
+        .start_desk(FakeAdapter::ready(vec![
+            display("A-display", 0.0, 1000.0, 700.0),
+            display("A-side", 1000.0, 800.0, 600.0),
+        ]))
+        .await;
+    let b_desk = desk(b, "B").await;
+    let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
+    let met = converge("both Macs", &desks, |s| s.panels.len() == 3).await;
+
+    // The flag comes: Mac-B hears it with Mac-A's next inventory, and
+    // neither Mac writes a layout revision for it.
+    a_desk
+        .set_displays(vec![
+            FakeDisplay {
+                built_in: true,
+                ..display("A-display", 0.0, 1000.0, 700.0)
+            },
+            display("A-side", 1000.0, 800.0, 600.0),
+        ])
+        .await;
+    assert_eq!(a_desk.snapshot().await.layout, met.layout);
+    let started = Instant::now();
+    loop {
+        let doc = status(b).await.doc.expect("the layout");
+        if doc
+            .tiles
+            .iter()
+            .any(|t| t.uuid == "A-display" && t.built_in)
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "Mac-B never heard of the flag: {doc:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(a_desk.snapshot().await.layout, met.layout);
+    assert_eq!(b_desk.snapshot().await.layout, met.layout);
+
+    let rect = |x, width, height| {
+        Some(v1::DeskRect {
+            x,
+            y: 0.0,
+            width,
+            height,
+        })
+    };
+    let native = [
+        (a.id(), "A-display", rect(0.0, 1000.0, 700.0), true),
+        (a.id(), "A-side", rect(1000.0, 800.0, 600.0), false),
+        (b.id(), "B-display", rect(0.0, 1000.0, 700.0), false),
+    ];
+    let check = |tiles: &[v1::DeskTile], on: &Mac, what: &str| {
+        assert_eq!(
+            tiles.len(),
+            native.len(),
+            "{what} on {}: {tiles:#?}",
+            on.name
+        );
+        for (device, uuid, local, built_in) in &native {
+            let tile = tiles
+                .iter()
+                .find(|t| t.device_id == device.to_hex() && t.uuid == *uuid)
+                .unwrap_or_else(|| panic!("{uuid} not in the {what} on {}: {tiles:#?}", on.name));
+            assert_eq!(tile.local, *local, "{uuid} in the {what} on {}", on.name);
+            assert_eq!(
+                tile.built_in, *built_in,
+                "{uuid} in the {what} on {}",
+                on.name
+            );
+        }
+    };
+    for mac in [a, b] {
+        let doc = status(mac).await.doc.expect("the layout");
+        check(&doc.tiles, mac, "layout");
+    }
+
+    // Applied tiles carry them too.
+    owner(
+        b,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Right as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    converge("the placement", &desks, |s| {
+        s.layout.lamport > met.layout.lamport
+    })
+    .await;
+    for mac in [a, b] {
+        let doc = status(mac).await.doc.expect("the layout");
+        check(&doc.tiles, mac, "layout");
+        check(&doc.applied, mac, "applied layer");
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Two Macs that meet with layouts of their own end with the same layout,
+/// the lower `DeviceId` at its native coordinates and the other beside it,
+/// even when the other's own layout is newer (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pair_layout_converges_whatever_lamport() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    let (a_desk, b_desk) = (desk(a, "A").await, desk(b, "B").await);
+    let (low, high) = if a.id() < b.id() { (a, b) } else { (b, a) };
+    let (low_desk, high_desk) = if a.id() < b.id() {
+        (&a_desk, &b_desk)
+    } else {
+        (&b_desk, &a_desk)
+    };
+    // The higher Mac writes newer layouts of its own first.
+    let low_solo = until("the lower Mac's own layout", low_desk, |s| {
+        s.panels.len() == 1
+    })
+    .await;
+    let name = format!("{}-display", &high.name[4..]);
+    for width in [1001.0, 1002.0, 1003.0, 1004.0, 1000.0] {
+        high_desk
+            .set_displays(vec![display(&name, 0.0, width, 700.0)])
+            .await;
+    }
+    until("the higher Mac's newer layouts", high_desk, |s| {
+        s.panels.len() == 1
+            && s.panels[0].frame.width == 1000.0
+            && s.layout.lamport > low_solo.layout.lamport + 2
+    })
+    .await;
+
+    add(a, b.id(), true).await;
+    add(b, a.id(), true).await;
+    let met = paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    assert_eq!(
+        frame_of(&met, low),
+        muster_desk::Rect::new(0.0, 0.0, 1000.0, 700.0)
+    );
+    assert_eq!(
+        frame_of(&met, high),
+        muster_desk::Rect::new(1000.0, 0.0, 1000.0, 700.0)
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A display plugged into a Mac whose sharing is off reaches the other
+/// Mac's layout within the 1 s poll, with no restart, and the Mac stays
+/// paused (ADR 0451).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_paused_hotplug_reaches_peer() {
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(b, false);
+    reasons(b, "Mac-B paused", has(v1::DeskReason::Paused)).await;
+    let before = a_desk.snapshot().await.layout;
+
+    let started = Instant::now();
+    b_desk
+        .set_displays(vec![
+            display("B-display", 0.0, 1000.0, 700.0),
+            display("B-side", 1000.0, 800.0, 600.0),
+        ])
+        .await;
+    let plugged = until("Mac-B's second display on Mac-A", &a_desk, |s| {
+        s.panels
+            .iter()
+            .any(|p| p.device == b.id() && uuid(p) == "B-side")
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(plugged.layout.lamport > before.lamport);
+    // Mac-B holds the same layout, and it is still paused.
+    let started = Instant::now();
+    loop {
+        let (sa, sb) = (a_desk.snapshot().await, b_desk.snapshot().await);
+        if sa.layout == sb.layout && sa.panels == sb.panels && sb.panels.len() == 3 {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "the layouts never agreed: {sa:#?} {sb:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(status(b).await.mode, v1::DeskMode::Paused as i32);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Desk lanes (ADR 0452)
+// ---------------------------------------------------------------------------
+
+/// The interface each Mac's fake table names: on loopback, 127.0.0.1 stands
+/// in for a Thunderbolt Bridge address, as in muster-net's lane tests.
+const LANE: &str = "lo0";
+
+/// A Mac's interface table with one interface on loopback, whose link the
+/// test unplugs and plugs back in.
+struct Interfaces {
+    interfaces: std::sync::Mutex<Vec<LocalInterface>>,
+    changes: std::sync::Mutex<Option<mpsc::UnboundedSender<InterfaceChange>>>,
+}
+
+impl Interfaces {
+    fn new(name: &str, kind: LaneKind) -> Arc<Self> {
+        Arc::new(Self {
+            interfaces: std::sync::Mutex::new(vec![LocalInterface {
+                index: 1,
+                name: name.into(),
+                kind,
+                up: true,
+                v4: vec![Ipv4Addr::LOCALHOST],
+                v6_link_local: Vec::new(),
+                members: Vec::new(),
+            }]),
+            changes: std::sync::Mutex::new(None),
+        })
+    }
+
+    fn thunderbolt() -> Arc<Self> {
+        Self::new(LANE, LaneKind::Thunderbolt)
+    }
+
+    /// The link goes down or comes back, and the kernel says so.
+    fn set_up(&self, up: bool) {
+        let name = {
+            let mut interfaces = self.interfaces.lock().unwrap();
+            interfaces[0].up = up;
+            interfaces[0].name.clone()
+        };
+        if let Some(changes) = self.changes.lock().unwrap().as_ref() {
+            let _ = changes.send(InterfaceChange {
+                touched: vec![name],
+            });
+        }
+    }
+}
+
+impl InterfaceSource for Interfaces {
+    fn snapshot(&self) -> Vec<LocalInterface> {
+        self.interfaces.lock().unwrap().clone()
+    }
+
+    fn watch(&self) -> Option<mpsc::UnboundedReceiver<InterfaceChange>> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        *self.changes.lock().unwrap() = Some(sender);
+        Some(receiver)
+    }
+}
+
+/// Both Macs' links to each other run on the desk lane, input streams
+/// included, and each Mac learned the pair's Thunderbolt binding.
+async fn on_lane(a: &DeskHandle, a_id: DeviceId, b: &DeskHandle, b_id: DeviceId) {
+    let laned = |peer: DeviceId| {
+        move |s: &DeskSnapshot| {
+            s.peer(&peer).is_some_and(|p| {
+                p.outbound
+                    && p.outbound_input
+                    && p.inbound
+                    && p.inbound_input
+                    && p.outbound_carrier.as_deref() == Some(LANE)
+                    && p.inbound_carrier.as_deref() == Some(LANE)
+                    && p.learned
+            })
+        }
+    };
+    until("Mac-A's links on the lane", a, laned(b_id)).await;
+    until("Mac-B's links on the lane", b, laned(a_id)).await;
+}
+
+/// Both Macs' links to each other run over PeerLink.
+async fn on_peerlink(a: &DeskHandle, a_id: DeviceId, b: &DeskHandle, b_id: DeviceId) {
+    let linked = |peer: DeviceId| {
+        move |s: &DeskSnapshot| {
+            s.peer(&peer).is_some_and(|p| {
+                p.outbound
+                    && p.inbound
+                    && p.outbound_carrier.as_deref() == Some("peerlink")
+                    && p.inbound_carrier.as_deref() == Some("peerlink")
+            })
+        }
+    };
+    until("Mac-A's links over PeerLink", a, linked(b_id)).await;
+    until("Mac-B's links over PeerLink", b, linked(a_id)).await;
+}
+
+/// Mac-A and Mac-B, each with a Thunderbolt interface on loopback, paired
+/// on their desk lane; Mac-A's interface table, to unplug.
+async fn laned_pair() -> (
+    Vec<Mac>,
+    DeskHandle,
+    DeskHandle,
+    DeskSnapshot,
+    Arc<Interfaces>,
+) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let a_lo0 = Interfaces::thunderbolt();
+    a.node().set_interface_source(a_lo0.clone());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    let desk_view = paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    (macs, a_desk, b_desk, desk_view, a_lo0)
+}
+
+/// This Mac's `DeskPeerStatus` for `peer`.
+fn peer_status(status: &v1::DeskStatus, peer: DeviceId) -> v1::DeskPeerStatus {
+    status
+        .peers
+        .iter()
+        .find(|p| p.device_id == peer.to_hex())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// This Mac's `DeskPeerStatus` for `peer` once `check` holds.
+async fn peer_until(
+    mac: &Mac,
+    peer: DeviceId,
+    what: &str,
+    check: impl Fn(&v1::DeskPeerStatus) -> bool,
+) -> v1::DeskPeerStatus {
+    let started = Instant::now();
+    loop {
+        let shown = peer_status(&status(mac).await, peer);
+        if check(&shown) {
+            return shown;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{} never read {what}: {shown:#?}",
+            mac.name
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// This Mac's `DeskStatus`, diagnostics included, once `check` holds.
+async fn status_until(
+    mac: &Mac,
+    what: &str,
+    check: impl Fn(&v1::DeskStatus) -> bool,
+) -> v1::DeskStatus {
+    let started = Instant::now();
+    loop {
+        let shown = status(mac).await;
+        if check(&shown) {
+            return shown;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{} never read {what}: {:#?}",
+            mac.name,
+            shown.diagnostics
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Unavailable, `INTERFACE_DOWN` first.
+fn reads_interface_down(shown: &v1::DeskPeerStatus) -> bool {
+    shown.availability == v1::DeskAvailability::Unavailable as i32
+        && shown.reasons.first() == Some(&(v1::DeskReason::InterfaceDown as i32))
+}
+
+/// `peer` reads unavailable on this Mac, `INTERFACE_DOWN` first.
+async fn interface_down(mac: &Mac, peer: DeviceId) -> v1::DeskPeerStatus {
+    peer_until(mac, peer, "INTERFACE_DOWN", reads_interface_down).await
+}
+
+/// The link's history has an interruption by its lane going down.
+fn lane_went_down(status: &v1::DeskStatus, peer: DeviceId, inbound: bool) -> bool {
+    link(status, peer, inbound).history.iter().any(|h| {
+        h.kind == v1::DeskHistoryKind::Interruption as i32
+            && h.reason == v1::DeskReason::InterfaceDown as i32
+    })
+}
+
+/// A pair with Thunderbolt moves its links onto the lane and learns it
+/// (ADR 0452). The lane going down under a crossing sends the source home
+/// with `INTERFACE_DOWN`, its capture recalled, and the target releases
+/// everything; neither counts against sharing (R87). Strict once learned,
+/// the pair does not fall back to PeerLink: both Macs read unavailable with
+/// `INTERFACE_DOWN`. When the link returns the pair links over the lane
+/// again and the next push crosses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lane_down_mid_crossing_comes_home_with_interface_down() {
+    let (macs, a_desk, b_desk, desk_view, a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    // The link's diagnostics appear with its first sample.
+    let shown = status_until(a, "the link's carrier", |s| {
+        link(s, b.id(), false).carrier == LANE
+    })
+    .await;
+    let lane = peer_status(&shown, b.id()).lane.expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::Up as i32);
+    assert_eq!(lane.interface, LANE);
+    assert_eq!(lane.kind, v1::DeskInterfaceKind::Thunderbolt as i32);
+    assert_eq!(
+        (lane.binding.as_str(), lane.peer_binding.as_str()),
+        ("auto", "auto")
+    );
+    assert!(lane.learned && lane.required, "{lane:#?}");
+    assert!(
+        shown
+            .interfaces
+            .iter()
+            .any(|i| i.name == LANE && i.up && i.lane_port != 0),
+        "{:#?}",
+        shown.interfaces
+    );
+
+    armed(&a_desk).await;
+    a_desk
+        .capture_all(vec![
+            captured(b.id(), motion(center(&desk_view, b.id()), 5.0)),
+            captured(b.id(), key(0x04, true)),
+        ])
+        .await;
+    let first = sending(&a_desk, b.id()).await;
+    wait("the key down", || keys(&b_desk.injected()).len() == 1).await;
+
+    // The Thunderbolt cable comes out: with a kernel event the source is
+    // home in about 0.15 s (OPEN-U2).
+    let pulled = Instant::now();
+    a_lo0.set_up(false);
+    let home = until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert!(
+        pulled.elapsed() < Duration::from_secs(1),
+        "home {:?} after the pull",
+        pulled.elapsed()
+    );
+    assert_eq!(
+        home.capture.recalls,
+        [(b.id(), ReleaseTrigger::PeerLost)],
+        "{home:#?}"
+    );
+    let freed = until("Mac-B's seat to free", &b_desk, |s| s.visitor.is_none()).await;
+    assert_eq!(freed.last_end, Some(EndCause::LinkEnded));
+    assert!(b_desk.injected().contains(&Injected::ReleaseAll));
+    a_desk.capture(released(b.id())).await;
+    assert!(lane_went_down(&status(a).await, b.id(), false));
+    assert!(lane_went_down(&status(b).await, a.id(), true));
+
+    // Strict: nothing moves to PeerLink.
+    let on_a = interface_down(a, b.id()).await;
+    assert!(on_a.lane.as_ref().is_some_and(|l| l.required && l.learned));
+    interface_down(b, a.id()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        let p = view.peer(&peer).expect("the peer");
+        assert!(!p.outbound && !p.inbound && p.learned, "{p:#?}");
+    }
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.stopped_reason.is_empty());
+
+    // The cable goes back in: the pair links over the lane at once, with
+    // no backoff left from waiting for it (that reaches 8 s), well within
+    // OPEN-U2's 5 s; once Mac-B has sent its `Status` the next push
+    // crosses.
+    let plugged = Instant::now();
+    a_lo0.set_up(true);
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    until("Mac-B open again", &a_desk, |s| open(s, b.id())).await;
+    assert!(
+        plugged.elapsed() < Duration::from_secs(2),
+        "usable {:?} after the link returned",
+        plugged.elapsed()
+    );
+    a_desk
+        .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
+        .await;
+    let again = sending(&a_desk, b.id()).await;
+    assert!(again > first, "{again} {first}");
+    assert_eq!(
+        peer_status(&status(a).await, b.id()).availability,
+        v1::DeskAvailability::Available as i32
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Only a desk control link whose `Hello` completed over a Thunderbolt
+/// lane teaches the pair its binding; a lane alone does not (ADR 0452).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn learned_only_after_a_desk_hello_over_the_lane() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    // Mac-B's node wants the lane, but no desk runs there to answer.
+    b.node().set_lane_wants(LaneWants {
+        binding: LaneBinding::Auto,
+        peers: [(a.id(), PeerWant::default())].into_iter().collect(),
+    });
+    wait("the lane", || a.node().lane(&b.id()).is_some()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let bare = a_desk.snapshot().await;
+    assert!(
+        bare.peer(&b.id()).is_none_or(|p| !p.learned && !p.outbound),
+        "{bare:#?}"
+    );
+    let lane = peer_status(&status(a).await, b.id())
+        .lane
+        .expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::Up as i32);
+    assert!(!lane.learned && !lane.required, "{lane:#?}");
+
+    // With the desk on Mac-B the first `Hello` over the lane teaches both.
+    let b_desk = desk(b, "B").await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// `--interface` written on one Mac, even the value it holds, forgets what
+/// both Macs learned (ADR 0452). The links stay on the lane, and when it
+/// then goes down the pair uses PeerLink instead of reading
+/// `INTERFACE_DOWN`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interface_write_forgets_on_both_macs() {
+    let (macs, a_desk, b_desk, _, a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let auto = v1::DeskOptions {
+        interface: Some("auto".into()),
+        ..v1::DeskOptions::default()
+    };
+    let written = owner(a, Op::SetOptions(auto)).await.unwrap();
+    assert_eq!(written.policy.unwrap().interface, "auto");
+    until("Mac-A forgot", &a_desk, |s| {
+        s.peer(&b.id()).is_some_and(|p| !p.learned)
+    })
+    .await;
+    until("Mac-B forgot", &b_desk, |s| {
+        s.peer(&a.id()).is_some_and(|p| !p.learned)
+    })
+    .await;
+    let kept = a_desk.snapshot().await;
+    let p = kept.peer(&b.id()).unwrap();
+    assert_eq!(p.outbound_carrier.as_deref(), Some(LANE), "{p:#?}");
+    assert!(!peer_status(&status(b).await, a.id()).lane.unwrap().required);
+
+    a_lo0.set_up(false);
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        let shown = peer_status(&status(mac).await, peer);
+        assert!(
+            !shown
+                .reasons
+                .contains(&(v1::DeskReason::InterfaceDown as i32)),
+            "{shown:#?}"
+        );
+        assert!(shown.lane.is_some_and(|l| !l.required && !l.learned));
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A restart of either Mac forgets what both learned (ADR 0452): with the
+/// lane down the pair reads `INTERFACE_DOWN` until Mac-B restarts, then
+/// uses PeerLink, and moves back onto the lane, learning it again, once
+/// the link returns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_forgets_the_binding() {
+    let (macs, a_desk, b_desk, _, a_lo0) = laned_pair().await;
+    let mut macs = macs.into_iter();
+    let (a, b) = (macs.next().unwrap(), macs.next().unwrap());
+    a_lo0.set_up(false);
+    interface_down(&a, b.id()).await;
+    drop(b_desk);
+    let b = restart(b).await;
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    let b_desk = desk(&b, "B").await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        assert!(view.peer(&peer).is_some_and(|p| !p.learned), "{view:#?}");
+    }
+    a_lo0.set_up(true);
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Bindings are per end, and an explicit one is strict from the first
+/// moment (ADR 0452): Mac-A bound to Wi-Fi, with no Wi-Fi lane between
+/// them, links with Mac-B neither way; both read unavailable with
+/// `INTERFACE_DOWN` and show both bindings. `--interface peerlink` on
+/// Mac-A brings PeerLink back at both ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explicit_binding_is_strict_at_both_ends() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let interface = |choice: &str| {
+        Op::SetOptions(v1::DeskOptions {
+            interface: Some(choice.into()),
+            ..v1::DeskOptions::default()
+        })
+    };
+    owner(a, interface("wifi")).await.unwrap();
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+
+    // Each Mac shows both bindings once it has the other's offer.
+    let bound = |mine: &'static str, theirs: &'static str| {
+        move |shown: &v1::DeskPeerStatus| {
+            reads_interface_down(shown)
+                && shown.lane.as_ref().is_some_and(|l| {
+                    l.binding == mine
+                        && l.peer_binding == theirs
+                        && l.required
+                        && l.state != v1::DeskLaneState::Up as i32
+                })
+        }
+    };
+    peer_until(a, b.id(), "both bindings", bound("wifi", "auto")).await;
+    peer_until(b, a.id(), "both bindings", bound("auto", "wifi")).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        assert!(
+            view.peer(&peer).is_none_or(|p| !p.outbound && !p.inbound),
+            "{view:#?}"
+        );
+    }
+
+    owner(a, interface("peerlink")).await.unwrap();
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        let lane = peer_status(&status(mac).await, peer).lane.unwrap();
+        assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+        assert!(!lane.required);
+    }
+    assert!(a.node().lanes_up().is_empty() && b.node().lanes_up().is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A pair without Thunderbolt is as before ADR 0452: with only a Wi-Fi
+/// interface at each end, `auto` opens no lane endpoint and forms no lane,
+/// the links run over PeerLink, and the status lists the interface with no
+/// lane port and the pair's lane as not used.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_thunderbolt_no_lane() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node()
+        .set_interface_source(Interfaces::new("en0", LaneKind::Wifi));
+    b.node()
+        .set_interface_source(Interfaces::new("en0", LaneKind::Wifi));
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        assert!(mac.node().lanes_up().is_empty());
+        let shown = status(mac).await;
+        assert_eq!(
+            shown.interfaces,
+            [v1::DeskInterface {
+                name: "en0".into(),
+                kind: v1::DeskInterfaceKind::Wifi as i32,
+                up: true,
+                lane_port: 0,
+            }]
+        );
+        let lane = peer_status(&shown, peer).lane.unwrap();
+        assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+        assert!(!lane.required && !lane.learned);
+        assert_eq!(lane.binding, "auto");
+        assert_eq!(link(&shown, peer, false).carrier, "peerlink");
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+impl Raw {
+    /// A `desk.v1` stream from `from` to `to` over their desk lane.
+    async fn open_lane(from: &Mac, to: DeviceId) -> Raw {
+        let (send, recv, _) = tokio::time::timeout(
+            PATIENCE,
+            from.node().open_lane(to, muster_proto::DESK, wire::VERSION),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        Raw {
+            send,
+            recv,
+            framer: Framer::new(wire::MAX_CONTROL_FRAME),
+        }
+    }
+}
+
+/// A link's input and clip streams use its carrier (ADR 0452). On a pair
+/// whose links run on the lane, a copy crosses over it; an input or clip
+/// stream over PeerLink that names the lane link is reset as unbound and
+/// binds nothing; a control link over PeerLink is refused with
+/// `INTERFACE_DOWN`; and an input stream parked over PeerLink is reset when
+/// its link then comes over the lane.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn streams_follow_their_links_carrier() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    share_clipboard(a, &[b.id()]).await;
+    share_clipboard(b, &[a.id()]).await;
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    clip_ready("Mac-A sharing its clipboard", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
+
+    // A copy crosses on the links' lane: a clip stream over PeerLink would
+    // be reset.
+    board_a.copy_text("over the lane");
+    wait("Mac-A's copy on Mac-B", || {
+        board_b.text().as_deref() == Some("over the lane")
+    })
+    .await;
+
+    // Streams over PeerLink that name Mac-A's link to Mac-B, which runs on
+    // the lane.
+    let nonce = b_desk
+        .snapshot()
+        .await
+        .peer(&a.id())
+        .and_then(|p| p.inbound_nonce)
+        .expect("Mac-A's link to Mac-B");
+    let mut input = Raw::open(a, b.id()).await;
+    input.hello(proto::Role::Input as i32, nonce).await;
+    input
+        .expect_reset("an input stream over PeerLink", UNBOUND_CODE)
+        .await;
+    let epoch = a_desk.snapshot().await.epoch;
+    let mut clip = Raw::clip(a, b.id(), nonce, epoch, &Clip::text("over PeerLink"), false).await;
+    clip.expect_reset("a clip stream over PeerLink", UNBOUND_CODE)
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(board_b.text().as_deref(), Some("over the lane"));
+    let kept = b_desk.snapshot().await;
+    let link_view = kept.peer(&a.id()).expect("Mac-A");
+    assert!(
+        link_view.inbound_input && link_view.inbound_nonce == Some(nonce),
+        "{link_view:#?}"
+    );
+
+    // A control link over PeerLink: the pair is bound to its lane.
+    let mut control = Raw::open(a, b.id()).await;
+    control.hello(proto::Role::Control as i32, 452).await;
+    match control.next(Duration::from_secs(10)).await {
+        Next::Frame(F::Refuse(refuse)) => {
+            assert_eq!(refuse.reason, proto::Reason::InterfaceDown as i32);
+        }
+        other => panic!("expected Refuse{{INTERFACE_DOWN}}, got {other:?}"),
+    }
+    let end = control.next(Duration::from_secs(10)).await;
+    assert!(
+        matches!(end, Next::Finished | Next::Reset(_) | Next::Lost),
+        "{end:?}"
+    );
+
+    // An input stream parked over PeerLink, then its control link over the
+    // lane (real nonces are odd): reset, not bound.
+    let mut parked = Raw::open(a, b.id()).await;
+    let parked_at = Instant::now();
+    parked.hello(proto::Role::Input as i32, 454).await;
+    until("the input stream to park", &b_desk, |s| s.parked == 1).await;
+    let mut laned = Raw::open_lane(a, b.id()).await;
+    laned.hello(proto::Role::Control as i32, 454).await;
+    laned
+        .expect("the Hello reply", |f| match f {
+            F::Hello(hello) if hello.link_nonce == 454 => Some(()),
+            _ => None,
+        })
+        .await;
+    // The reply goes out as the link takes its parked streams: within the
+    // 500 ms a stream stays parked, the reset is the carrier's, not the
+    // expiry's (both reset as unbound).
+    assert!(
+        parked_at.elapsed() < Duration::from_millis(500),
+        "the link came {:?} after the parked stream",
+        parked_at.elapsed()
+    );
+    parked
+        .expect_reset("an input stream parked over PeerLink", UNBOUND_CODE)
+        .await;
+    for mac in &macs {
+        mac.shutdown().await;
+    }
+}
+
+/// A refusal for the interface reaches the dialer's status (ADR 0452):
+/// Mac-B's gate, played by the test, refuses Mac-A's link with
+/// `INTERFACE_DOWN`. Mac-A reads Mac-B unavailable with `INTERFACE_DOWN`
+/// first, though no lane is in play on Mac-A, and not as incompatible.
+/// Its next attempt, which nothing answers, ends that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refusal_for_the_interface_shows_until_another_failure() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let b_desk = desk(b, "B").await;
+    let mut diverted = b_desk.divert();
+    share(a, true);
+    add(a, b.id(), true).await;
+    let _a_desk = desk(a, "A").await;
+    let (peer, send, recv) = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's link")
+        .expect("the desk service runs");
+    assert_eq!(peer, a.id());
+    let mut raw = Raw {
+        send,
+        recv,
+        framer: Framer::new(wire::MAX_CONTROL_FRAME),
+    };
+    raw.expect("Mac-A's Hello", |f| matches!(f, F::Hello(_)).then_some(()))
+        .await;
+    let refuse = F::Refuse(proto::Refuse {
+        request: 0,
+        reason: proto::Reason::InterfaceDown as i32,
+        occupancy: 0,
+    });
+    raw.write(refuse, StreamRole::Control).await;
+    let _ = raw.send.finish();
+    let refused = peer_until(
+        a,
+        b.id(),
+        "the refusal's INTERFACE_DOWN",
+        reads_interface_down,
+    )
+    .await;
+    assert!(!refused.incompatible, "{refused:#?}");
+    assert!(
+        refused
+            .lane
+            .as_ref()
+            .is_some_and(|l| !l.required && !l.learned),
+        "{refused:#?}"
+    );
+
+    // The next attempt comes to the test, which keeps it and does not
+    // answer: no reply, and no refusal any more.
+    let _next = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's next attempt")
+        .expect("the desk service runs");
+    peer_until(a, b.id(), "INTERFACE_DOWN to end", |p| {
+        !p.reasons.contains(&(v1::DeskReason::InterfaceDown as i32))
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Mac-B takes Mac-A off its desk while their lane is up (ADR 0452). Mac-B
+/// closes the lane as unwanted and tells Mac-A so: its offer says
+/// `peerlink`. Mac-A forgets the pair's Thunderbolt binding, does not dial
+/// the lane again, and reads Mac-B as it would without lanes: linked over
+/// PeerLink, never `INTERFACE_DOWN`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taken_off_the_peers_desk_the_pair_forgets_its_lane() {
+    let (macs, a_desk, _b_desk, _, _a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    owner(b, Op::RemoveMember(a.id().to_hex())).await.unwrap();
+    until("Mac-A to forget and link over PeerLink", &a_desk, |s| {
+        s.peer(&b.id()).is_some_and(|p| {
+            !p.learned && p.outbound && p.outbound_carrier.as_deref() == Some("peerlink")
+        })
+    })
+    .await;
+    let shown = peer_status(&status(a).await, b.id());
+    assert!(
+        !shown
+            .reasons
+            .contains(&(v1::DeskReason::InterfaceDown as i32)),
+        "{shown:#?}"
+    );
+    let lane = shown.lane.expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+    assert_eq!(lane.peer_binding, "peerlink");
+    assert!(!lane.required && !lane.learned, "{lane:#?}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(a.node().lanes_up().is_empty() && b.node().lanes_up().is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
 }

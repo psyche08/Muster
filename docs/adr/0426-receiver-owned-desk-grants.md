@@ -54,7 +54,9 @@ adapter arrive in later slices.
   before this change reads as the default): `enabled`, `follow_desk_locks`,
   `allow_relay`, `send_clipboard`, `grants: BTreeMap<DeviceId, DeskGrant>`
   and `stopped_reason`. All switches start off: a Mac whose owner has not
-  turned sharing on is a wall.
+  turned sharing on is a wall. (ADR 0450 replaces `enabled` with the
+  owner's choice `sharing: Option<bool>`: a Mac shares by default until its
+  owner turns sharing off. The other switches still start off.)
 - `DeskGrant { input, clipboard, displays, pairing: DesktopPairing }`.
   `DeskGrant::new_entry` carries the D12 defaults (on, off, off).
 - `TargetState` gains `covered`, `host: Option<DeviceId>` and `run_active`.

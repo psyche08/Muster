@@ -10,14 +10,20 @@
 //! - **Lifecycle and readiness (R143).** The engine thread starts with the
 //!   desk service, whether or not sharing is on, so this Mac's displays are
 //!   known; it posts nothing without a visitor and runs no tap until this
-//!   Mac's capture is armed. It starts preparing; a job replays the crash
-//!   record (R144), applies a recorded inhibit (R94) and measures the
-//!   capabilities, which make it ready. Five seconds without readiness are
-//!   reported once. A failure ends the thread, which destroys the handle and
-//!   restores local control; only the owner restarts it, by turning sharing
-//!   off and on, never a loop. A thread that ends without reporting (a
-//!   panic, whose unwinding destroys the handle) is the same failure: the
-//!   end of its sink tells this side ([`ThreadEnd`]).
+//!   Mac's capture is armed. Displays and Secure Input are polled whenever
+//!   the engine thread runs, paused or not, so a display change on a Mac
+//!   whose sharing is off or stopped still reaches its peers (ADR 0451).
+//!   Which displays are built in is read from the shim's display list on
+//!   the engine thread at the start and after every display change
+//!   (`built_in_flags`); the engine thread's panels do not say. It starts
+//!   preparing; a job replays the crash record (R144), applies a recorded
+//!   inhibit (R94) and measures the capabilities, which make it ready.
+//!   Five seconds without readiness are reported once. A failure ends the
+//!   thread, which destroys the handle and restores local control; only
+//!   the owner restarts it, by turning sharing off and on, never a loop.
+//!   A thread that ends without reporting (a panic, whose unwinding
+//!   destroys the handle) is the same failure: the end of its sink tells
+//!   this side ([`ThreadEnd`]).
 //! - **Inbound input (R32).** One `InboundQueue` per stream between PeerLink
 //!   and the engine thread, moved with one job when it goes from empty to
 //!   non-empty; at most one such job per stream is pending. A pointer-only
@@ -93,8 +99,9 @@ pub(crate) trait Side {
     fn now_ns(&mut self) -> u64;
     /// Readiness: permissions and, when `capture`, the filtering tap (R143).
     fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities>;
-    /// Secure Input and displays are polled while the desk is active (R73,
-    /// R133).
+    /// Secure Input and displays are polled while `active` (R73, R133).
+    /// This side keeps it true for the whole run of the engine thread,
+    /// whatever the desk's run state (ADR 0451).
     fn set_active(&mut self, active: bool);
     /// An adapter failure: the thread stops and destroys the handle.
     fn fail(&mut self, failure: AdapterFailure);
@@ -442,6 +449,8 @@ enum Kind {
         generation: u64,
     },
     TapStarted(ShimResult<u64>),
+    /// Which displays are built in, by display UUID ([`built_in_flags`]).
+    BuiltIn(HashMap<String, bool>),
     /// The engine thread's sink was dropped: the thread ended ([`ThreadEnd`]).
     Ended,
 }
@@ -546,11 +555,15 @@ pub(crate) struct ThreadSide {
     /// readiness does not: it measures no tap.
     measured: Option<InputCapabilities>,
     panels: Vec<Panel>,
+    /// Which of [`ThreadSide::panels`] are built in, by display UUID
+    /// (ADR 0451).
+    built_in: HashMap<String, bool>,
     inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
     held: Arc<Mutex<HeldFile>>,
     inhibit: Arc<Mutex<Inhibit>>,
     feed: Arc<Feed>,
-    /// What the engine thread was last told about the desk being active.
+    /// Whether the current engine thread was told to poll (it is told
+    /// once per run, ADR 0451).
     active: Option<bool>,
     /// The engine thread's last permission read, which `Reach` shares.
     permissions: Arc<Mutex<Option<InputPermissions>>>,
@@ -587,6 +600,7 @@ impl ThreadSide {
             capture: Capture::default(),
             measured: None,
             panels: Vec::new(),
+            built_in: HashMap::new(),
             inbound: HashMap::new(),
             held: Arc::new(Mutex::new(held)),
             inhibit,
@@ -652,7 +666,7 @@ impl ThreadSide {
     }
 
     pub(crate) fn inventory_panels(&self) -> Vec<InventoryPanel> {
-        inventory(&self.me, &self.panels)
+        inventory(&self.me, &self.panels, &self.built_in)
     }
 
     /// The fake adapter's displays change; its engine thread notices them
@@ -673,8 +687,9 @@ impl ThreadSide {
     }
 
     /// Starts the engine thread with the desk service and waits for its
-    /// first display read, so this Mac's first inventory is its real
-    /// display set. A thread that does not start is an adapter failure.
+    /// first display read, and up to a second for which displays are built
+    /// in, so this Mac's first inventory is its real display set. A thread
+    /// that does not start is an adapter failure.
     pub(crate) async fn start(&mut self) {
         let now = self.now_ns();
         if !self.readiness.start(now) {
@@ -695,6 +710,34 @@ impl ThreadSide {
         }
         for message in early {
             let _ = self.message(message);
+        }
+        if let Some(runner) = self.current() {
+            let read = tokio::task::spawn_blocking(move || {
+                call(&*runner, built_in_flags, Duration::from_secs(1))
+            })
+            .await;
+            match read {
+                Ok(Ok(Some(flags))) => self.built_in = flags,
+                // The refresh `spawned` queued reports it later.
+                _ => log::debug!("desk: which displays are built in is not known yet"),
+            }
+        }
+    }
+
+    /// Queues a read of which displays are built in; the answer comes back
+    /// as [`Kind::BuiltIn`].
+    fn refresh_built_in(&self, runner: &dyn Runner) {
+        let (tx, run) = (self.tx.clone(), self.run);
+        let job: Job = Box::new(move |side| {
+            if let Some(flags) = built_in_flags(side) {
+                let _ = tx.send(Message {
+                    run,
+                    kind: Kind::BuiltIn(flags),
+                });
+            }
+        });
+        if let Err(error) = runner.run(job) {
+            log::debug!("desk: the built-in display read was not queued: {error:?}");
         }
     }
 
@@ -726,6 +769,7 @@ impl ThreadSide {
             Ok(runner) => {
                 *lock(&self.runner) = Some(runner.clone());
                 self.prepare(&*runner);
+                self.refresh_built_in(&*runner);
             }
             Err(error) => {
                 log::warn!("desk: the input adapter did not start: {error}");
@@ -736,9 +780,10 @@ impl ThreadSide {
 
     /// Every tick: a failed adapter restarts when the owner turns sharing
     /// on again (R143), readiness has a deadline, a tap retry may be due,
-    /// the engine thread learns whether the desk is active (R73), and a
-    /// buffer a full job queue left behind is moved.
-    pub(crate) fn tick(&mut self, enabled: bool, active: bool) {
+    /// a new engine thread is told to poll displays and Secure Input for
+    /// its whole run (R73, R133, ADR 0451), and a buffer a full job queue
+    /// left behind is moved.
+    pub(crate) fn tick(&mut self, enabled: bool) {
         let now_ns = self.now_ns();
         let turned_on = enabled && self.enabled == Some(false);
         self.enabled = Some(enabled);
@@ -777,12 +822,17 @@ impl ThreadSide {
             }
         }
         self.flush_capture();
-        if self.active != Some(active)
+        // Polled whatever the desk's run state: a paused or stopped Mac's
+        // display changes still reach its peers (ADR 0451). R73 asks for a
+        // read at least every second while the desk is active; the reads
+        // while it is not are extra. Nothing is armed or seated then, so
+        // a read never releases anything in use.
+        if self.active != Some(true)
             && runner
-                .run(Box::new(move |side| side.set_active(active)))
+                .run(Box::new(move |side| side.set_active(true)))
                 .is_ok()
         {
-            self.active = Some(active);
+            self.active = Some(true);
         }
         let read_due = self
             .permissions_read_ns
@@ -922,6 +972,15 @@ impl ThreadSide {
                 None
             }
             Kind::Engine(event) => self.engine_event(event),
+            Kind::BuiltIn(flags) => {
+                let before = self.inventory_panels();
+                self.built_in = flags;
+                let after = self.inventory_panels();
+                (after != before).then(|| {
+                    log::info!("desk: which displays are built in changed");
+                    Effect::Panels(after)
+                })
+            }
             Kind::Ended => {
                 self.thread_ended();
                 // Nothing polls Secure Input until a new thread runs.
@@ -955,6 +1014,12 @@ impl ThreadSide {
             EngineEvent::Panels(panels) => {
                 log::info!("desk: {} usable displays", panels.len());
                 self.panels = panels;
+                // At once with the flags known, so nothing waits on the
+                // read; a display that changed whether it is built in (a
+                // lid opened in clamshell) is reported again after it.
+                if let Some(runner) = self.current() {
+                    self.refresh_built_in(&*runner);
+                }
                 Some(Effect::Panels(self.inventory_panels()))
             }
             EngineEvent::Stopped { failure, destroyed } => {
@@ -1495,23 +1560,39 @@ fn stop_runner(runner: &dyn Runner, held: &Mutex<HeldFile>) {
 }
 
 /// This Mac's inventory from the engine thread's panels: each display's
-/// UUID (the panel id after this Mac's id) and its local rectangle.
-fn inventory(me: &DeviceId, panels: &[Panel]) -> Vec<InventoryPanel> {
+/// UUID (the panel id after this Mac's id), its local rectangle, and
+/// whether `built_in` says it is built in (ADR 0451).
+fn inventory(
+    me: &DeviceId,
+    panels: &[Panel],
+    built_in: &HashMap<String, bool>,
+) -> Vec<InventoryPanel> {
     let prefix = format!("{me}:");
     panels
         .iter()
-        .map(|panel| InventoryPanel {
-            uuid: panel
-                .id
-                .strip_prefix(&prefix)
-                .unwrap_or(&panel.id)
-                .to_string(),
-            name: panel.name.clone(),
-            local: panel.local,
-            // Not reported by the engine thread's panels.
-            built_in: false,
+        .map(|panel| {
+            let uuid = panel.id.strip_prefix(&prefix).unwrap_or(&panel.id);
+            InventoryPanel {
+                uuid: uuid.to_string(),
+                name: panel.name.clone(),
+                local: panel.local,
+                built_in: built_in.get(uuid).copied().unwrap_or(false),
+            }
         })
         .collect()
+}
+
+/// Which of this Mac's displays are built in, by display UUID, from the
+/// shim's display list (ADR 0451). Runs on the engine thread, the only one
+/// that uses the handle (R37).
+fn built_in_flags(side: &mut dyn Side) -> Option<HashMap<String, bool>> {
+    let displays = side.parts().1.displays().ok()?;
+    Some(
+        displays
+            .into_iter()
+            .map(|d| (d.uuid, d.is_builtin))
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -1648,7 +1729,7 @@ mod tests {
         let mut rx = side.take_messages().unwrap();
         until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
         assert!(taps().is_empty(), "no tap before capture is armed");
-        side.tick(true, true);
+        side.tick(true);
         caught_up(&side);
         assert_eq!(side.permissions().map(|(_, restart)| restart), Some(false));
 
@@ -1666,12 +1747,12 @@ mod tests {
             resumes: true,
         })));
         wait("the tap stopped", || taps() == [true, false]).await;
-        side.tick(true, true);
+        side.tick(true);
         assert_eq!(taps(), [true, false], "not before 3 s");
 
         for attempt in 1..=3 {
             advance(&mut side, Duration::from_secs(3));
-            side.tick(true, true);
+            side.tick(true);
             let failed = |s: &ThreadSide| {
                 s.retry.pending().is_some()
                     || matches!(s.readiness.state(), ReadinessState::Failed(_))
@@ -1687,10 +1768,10 @@ mod tests {
 
         // Still failed while sharing stays on; the owner turns it off and
         // on, and a new engine thread starts.
-        side.tick(true, true);
+        side.tick(true);
         assert!(!side.starting);
-        side.tick(false, false);
-        side.tick(true, true);
+        side.tick(false);
+        side.tick(true);
         until(&mut side, &mut rx, "the owner's restart", |s| {
             s.readiness.is_ready()
         })
@@ -1711,7 +1792,7 @@ mod tests {
         let _messages = side.take_messages();
         assert!(matches!(side.readiness(), ReadinessState::Preparing { .. }));
         advance(&mut side, Duration::from_secs(5));
-        side.tick(true, true);
+        side.tick(true);
         assert_eq!(side.readiness(), ReadinessState::TimedOut);
         // A readiness that comes late is taken.
         let capabilities = InputCapabilities {
@@ -1766,10 +1847,10 @@ mod tests {
             "no destination"
         );
 
-        side.tick(true, true);
+        side.tick(true);
         assert!(!side.starting, "no restart while sharing stays on");
-        side.tick(false, false);
-        side.tick(true, true);
+        side.tick(false);
+        side.tick(true);
         until(&mut side, &mut rx, "the owner's restart", |s| {
             s.readiness.is_ready()
         })
@@ -1873,7 +1954,7 @@ mod tests {
         );
         assert_eq!(taps(), [true, false, true]);
         advance(&mut side, Duration::from_secs(3));
-        side.tick(true, true);
+        side.tick(true);
         caught_up(&side);
         assert_eq!(taps(), [true, false, true], "the running tap is kept");
         assert!(side.retry.pending().is_none());
@@ -1886,7 +1967,7 @@ mod tests {
         side.capture_disarm(ReleaseTrigger::AdapterStopped, true);
         assert_eq!(acks(&mut side, &mut rx, 1).await, [CaptureAck::Disarmed]);
         advance(&mut side, Duration::from_secs(3));
-        side.tick(true, true);
+        side.tick(true);
         caught_up(&side);
         assert_eq!(
             taps(),
@@ -1925,7 +2006,7 @@ mod tests {
         assert_eq!(side.capture_arm(RUN, &view(), false), None);
         drop(release);
         caught_up(&side);
-        side.tick(true, true);
+        side.tick(true);
         assert_eq!(
             acks(&mut side, &mut rx, 2).await,
             [CaptureAck::Disarmed, CaptureAck::Armed { epoch: RUN }]
@@ -1996,6 +2077,92 @@ mod tests {
             kind: Kind::Ended,
         });
         assert!(matches!(ended, Some(Effect::SecureInput(false))));
+        side.stop().await;
+    }
+
+    /// The inventory says which displays are built in from the first one
+    /// on; a later read reports the inventory again only if that changed
+    /// (ADR 0451).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn inventory_carries_built_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut built_in = FakeDisplay::new("A-built-in", 1728.0, 1117.0);
+        built_in.built_in = true;
+        let mut external = FakeDisplay::new("A-external", 1920.0, 1080.0);
+        external.bounds = muster_desk::Rect::new(0.0, -1080.0, 1920.0, 1080.0);
+        let mut side = side(FakeAdapter::ready(vec![built_in, external]), dir.path());
+        side.start().await;
+        let flags = |panels: Vec<InventoryPanel>| -> std::collections::BTreeMap<String, bool> {
+            panels.into_iter().map(|p| (p.uuid, p.built_in)).collect()
+        };
+        assert_eq!(
+            flags(side.inventory_panels()),
+            std::collections::BTreeMap::from([
+                ("A-built-in".to_owned(), true),
+                ("A-external".to_owned(), false),
+            ])
+        );
+
+        let run = side.run;
+        let same = HashMap::from([
+            ("A-built-in".to_owned(), true),
+            ("A-external".to_owned(), false),
+        ]);
+        assert!(
+            side.message(Message {
+                run,
+                kind: Kind::BuiltIn(same),
+            })
+            .is_none()
+        );
+        let lid_closed = HashMap::from([("A-external".to_owned(), false)]);
+        let Some(Effect::Panels(panels)) = side.message(Message {
+            run,
+            kind: Kind::BuiltIn(lid_closed),
+        }) else {
+            panic!("a changed flag reports the inventory again");
+        };
+        assert!(panels.iter().all(|p| !p.built_in));
+        // An earlier start's read is dropped.
+        let stale = HashMap::from([("A-built-in".to_owned(), true)]);
+        assert!(
+            side.message(Message {
+                run: run - 1,
+                kind: Kind::BuiltIn(stale),
+            })
+            .is_none()
+        );
+        assert!(side.inventory_panels().iter().all(|p| !p.built_in));
+        side.stop().await;
+    }
+
+    /// Displays are polled with sharing off too: a display plugged into a
+    /// paused Mac reaches the desk engine within the 1 s poll (ADR 0451).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn paused_hotplug_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let display = FakeDisplay::new("A-display", 1000.0, 700.0);
+        let mut side = side(FakeAdapter::ready(vec![display.clone()]), dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        side.tick(false);
+        caught_up(&side);
+        let mut plugged = FakeDisplay::new("A-plugged", 1920.0, 1080.0);
+        plugged.bounds = muster_desk::Rect::new(1000.0, 0.0, 1920.0, 1080.0);
+        side.set_displays(vec![display, plugged]);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let message = tokio::time::timeout_at(deadline, rx.recv())
+                .await
+                .expect("the plugged display within 3 s")
+                .expect("the channel stays open");
+            if let Some(Effect::Panels(panels)) = side.message(message) {
+                if panels.iter().any(|p| p.uuid == "A-plugged") {
+                    break;
+                }
+            }
+        }
+        assert_eq!(side.inventory_panels().len(), 2);
         side.stop().await;
     }
 }

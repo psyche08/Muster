@@ -52,6 +52,8 @@ struct World {
     local: Option<LocalUse>,
     path: Path,
     allow_relay: bool,
+    lane_required: bool,
+    on_lane: bool,
     link_current: bool,
     candidate: bool,
     entry: bool,
@@ -71,6 +73,8 @@ impl World {
             local: None,
             path: Path::Direct,
             allow_relay: false,
+            lane_required: false,
+            on_lane: false,
             link_current: true,
             candidate: true,
             entry: true,
@@ -101,6 +105,8 @@ impl World {
             entry: self.entry,
             path: self.path,
             allow_relay: self.allow_relay,
+            lane_required: self.lane_required,
+            on_lane: self.on_lane,
             run_epoch: EPOCH,
             layout: self.layout,
             topology: &self.topology,
@@ -167,7 +173,7 @@ fn reason_codes_round_trip() {
         assert_eq!(reason.code() as usize, code);
         assert_eq!(Reason::from_code(reason.code()), Some(*reason));
     }
-    assert_eq!(Reason::from_code(31), None);
+    assert_eq!(Reason::from_code(32), None);
     assert_eq!(Reason::from_code(u32::MAX), None);
 }
 
@@ -186,7 +192,8 @@ fn check_order() {
     request.epoch = OTHER_EPOCH; // check 3
     request.layout = stamp(0); // check 3
     w.link_current = false; // check 1
-    w.path = Path::Relay; // check 2
+    w.lane_required = true; // check 2, the lane
+    w.path = Path::Relay; // check 2, the path
     w.granted = Granted::default(); // check 4
     w.conditions.session.set(Suspension::Sleep, true); // check 5
     w.local = Some(LocalUse {
@@ -207,17 +214,18 @@ fn check_order() {
         walk.push(reason);
         match walk.len() {
             1 => w.link_current = true,
-            2 => w.allow_relay = true,
-            3 => request.epoch = EPOCH,
-            4 => request.layout = stamp(1),
-            5 => w.granted.input = true,
-            6 => {
+            2 => w.lane_required = false,
+            3 => w.allow_relay = true,
+            4 => request.epoch = EPOCH,
+            5 => request.layout = stamp(1),
+            6 => w.granted.input = true,
+            7 => {
                 w.conditions.session.set(Suspension::Sleep, false);
             }
-            7 => assert!(seat.leave(&C, LINK, generation_c, Reason::None).is_some()),
-            8 => w.local = None,
-            9 => w.conditions.remote_host = false,
-            10 => request.at.x = 150.0,
+            8 => assert!(seat.leave(&C, LINK, generation_c, Reason::None).is_some()),
+            9 => w.local = None,
+            10 => w.conditions.remote_host = false,
+            11 => request.at.x = 150.0,
             _ => panic!("too many refusals: {walk:?}"),
         }
     }
@@ -225,6 +233,7 @@ fn check_order() {
         walk,
         [
             Reason::NotMember,
+            Reason::InterfaceDown,
             Reason::RelayPath,
             Reason::StaleEpoch,
             Reason::StaleGeometry,
@@ -532,6 +541,40 @@ fn relay_path_refused_unless_allowed() {
     let mut w = World::new();
     w.allow_relay = false;
     admitted(&Seat::new(A).enter(&w.facts(B), &enter(150.0)));
+}
+
+/// §5.5 check 2, ADR 0452: a pair bound to a desk lane admits only over
+/// the lane; a lane is never relayed, so `allow_relay` does not apply.
+#[test]
+fn bound_pair_admits_only_over_the_lane() {
+    let mut w = World::new();
+    w.lane_required = true;
+    assert_eq!(
+        refused(&Seat::new(A).enter(&w.facts(B), &enter(150.0))),
+        Reason::InterfaceDown
+    );
+    // Relay allowed or not, the PeerLink carrier is still the wrong one.
+    w.path = Path::Relay;
+    w.allow_relay = true;
+    assert_eq!(
+        refused(&Seat::new(A).enter(&w.facts(B), &enter(150.0))),
+        Reason::InterfaceDown
+    );
+    // Over the lane, the PeerLink path does not count.
+    w.on_lane = true;
+    w.allow_relay = false;
+    admitted(&Seat::new(A).enter(&w.facts(B), &enter(150.0)));
+    // A lane the pair does not require admits as well: auto, not learned.
+    w.lane_required = false;
+    admitted(&Seat::new(A).enter(&w.facts(B), &enter(150.0)));
+    // The link check still comes first.
+    w.lane_required = true;
+    w.on_lane = false;
+    w.entry = false;
+    assert_eq!(
+        refused(&Seat::new(A).enter(&w.facts(B), &enter(150.0))),
+        Reason::NotMember
+    );
 }
 
 /// §5.10: an admission keeps the layout it was admitted under; a newer

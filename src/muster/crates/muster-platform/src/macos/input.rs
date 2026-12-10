@@ -78,6 +78,11 @@ fn count(types: &[u32]) -> u64 {
         .sum()
 }
 
+/// The longest idle time [`user_input_idle`] reports; a longer one reads as
+/// this. A consumer that compares it with a clock must read this value as
+/// "at least this long", not as a time (ADR 0448).
+pub const USER_INPUT_IDLE_CAP: Duration = Duration::from_secs(86_400);
+
 fn idle_of(types: &[u32]) -> Duration {
     let seconds = types
         .iter()
@@ -87,7 +92,7 @@ fn idle_of(types: &[u32]) -> Duration {
         })
         .fold(f64::MAX, f64::min);
     if seconds.is_finite() && seconds >= 0.0 {
-        Duration::from_secs_f64(seconds.min(86400.0))
+        Duration::from_secs_f64(seconds.min(USER_INPUT_IDLE_CAP.as_secs_f64()))
     } else {
         Duration::ZERO
     }

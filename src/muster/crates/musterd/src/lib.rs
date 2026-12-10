@@ -44,8 +44,8 @@ pub mod desk_testing {
     };
     pub use crate::desk::held::FILE as HELD_FILE;
     pub use crate::desk::service::{
-        CLOSE_CODE, CaptureSnapshot, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView,
-        UNBOUND_CODE, UNKNOWN_ROLE_CODE,
+        CLOSE_CODE, CaptureSnapshot, DeskHandle, DeskSnapshot, Diverted, PROTOCOL_CODE, PeerView,
+        SourceView, UNBOUND_CODE, UNKNOWN_ROLE_CODE,
     };
 }
 mod desktop_session;
@@ -55,6 +55,9 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+// This Mac's interfaces for the desk lanes (ADR 0452).
+#[cfg(target_os = "macos")]
+mod lanes;
 // Display brightness through the monitors helper (ADR 0432). It runs on
 // macOS only. Every other target compiles its OS-free actor, phones
 // included, and never starts it; ADR 0432 records why the phone builds do
@@ -514,6 +517,7 @@ impl Daemon {
             })?;
         }
         let mut stored_policy = store.policy()?;
+        desk::note_stored_switch(&store, &stored_policy)?;
         desktop_session::permissions::migrate(
             &store,
             roster.read().unwrap().state(),
@@ -1341,6 +1345,10 @@ impl Daemon {
         // Only this daemon looks at the real processes for Flowbar's
         // Universal Control helper.
         self.desk.set_processes(desk::flowbar::libproc());
+        // Where desk lanes find this Mac's interfaces (ADR 0452). Nothing
+        // is read until the desk wants a lane.
+        self.node()
+            .set_interface_source(Arc::new(lanes::MacInterfaces::default()));
         let pasteboard: Arc<dyn desk::clip::Launcher> = Arc::new(desk::clip::panel::PanelLauncher);
         desk::start_service(self, desk::adapter::Spec::Mac, Some(pasteboard)).await;
     }
@@ -1522,7 +1530,9 @@ impl ServiceHandler for RemoteService {
             if hello.service == muster_proto::DESK {
                 if let Some(daemon) = daemon.upgrade() {
                     if let Some(desk) = daemon.desk.service() {
-                        desk.accept(&daemon, peer, hello.version, send, recv).await;
+                        let carrier = desk::binding::Carrier::PeerLink;
+                        desk.accept(&daemon, peer, hello.version, carrier, send, recv)
+                            .await;
                         return;
                     }
                 }
@@ -1543,6 +1553,43 @@ impl ServiceHandler for RemoteService {
                 handler,
             )
             .await;
+        })
+    }
+
+    /// A desk lane carries `desk.v1` only, and only while the desk service
+    /// runs (ADR 0452); muster-net refuses anything else on it.
+    fn accepts_lane(&self, _peer: DeviceId, hello: &Hello) -> bool {
+        hello.service == muster_proto::DESK
+            && self
+                .daemon
+                .upgrade()
+                .is_some_and(|daemon| daemon.desk.service().is_some())
+    }
+
+    fn handle_lane(
+        &self,
+        _node: Arc<Node>,
+        lane: muster_net::lane::LaneInfo,
+        hello: Hello,
+        send: SendStream,
+        recv: RecvStream,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        let daemon = self.daemon.clone();
+        Box::pin(async move {
+            let Some(daemon) = daemon.upgrade() else {
+                return;
+            };
+            if hello.service != muster_proto::DESK {
+                return;
+            }
+            // The service stopped since the lane took the stream: dropped,
+            // as on PeerLink.
+            if let Some(desk) = daemon.desk.service() {
+                let peer = lane.peer;
+                let carrier = desk::binding::Carrier::Lane(lane);
+                desk.accept(&daemon, peer, hello.version, carrier, send, recv)
+                    .await;
+            }
         })
     }
 }
