@@ -96,16 +96,16 @@ pub(crate) struct Rights {
 #[derive(clap::Args, Debug)]
 #[group(required = true, multiple = false)]
 pub(crate) struct Beside {
-    /// Right of this Mac
+    /// Put it right of MAC
     #[arg(long, value_name = "MAC")]
     right_of: Option<String>,
-    /// Left of this Mac
+    /// Put it left of MAC
     #[arg(long, value_name = "MAC")]
     left_of: Option<String>,
-    /// Above this Mac
+    /// Put it above MAC
     #[arg(long, value_name = "MAC")]
     above: Option<String>,
-    /// Below this Mac
+    /// Put it below MAC
     #[arg(long, value_name = "MAC")]
     below: Option<String>,
 }
@@ -755,6 +755,18 @@ mod tests {
         assert!(desk(&["place", "Mac-B"]).is_err());
         assert!(desk(&["place", "Mac-B", "--right-of", "Mac-A", "--below", "Mac-A"]).is_err());
         assert!(desk(&["place", "--right-of", "Mac-A"]).is_err());
+        // The side flags name the Mac given to them, which need not be the
+        // Mac the command runs on.
+        let help = desk(&["place", "--help"]).unwrap_err().to_string();
+        for line in [
+            "Put it right of MAC",
+            "Put it left of MAC",
+            "Put it above MAC",
+            "Put it below MAC",
+        ] {
+            assert!(help.contains(line), "{help}");
+        }
+        assert!(!help.contains("this Mac"), "{help}");
     }
 
     fn tile(

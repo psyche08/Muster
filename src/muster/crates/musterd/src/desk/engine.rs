@@ -68,7 +68,7 @@ use muster_desk::admission::{
 use muster_desk::arrange::Side;
 use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::InventoryPanel;
-use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
+use muster_desk::doc::{AppliedTile, DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
 use muster_desk::policy::{
     MacState, Member, PauseReason, ReadinessState, Sharing, SharingCommand, Suspension,
@@ -344,18 +344,35 @@ enum Captured {
 }
 
 /// A placement this Mac's owner asked for a moment ago (ADR 0451). A Mac
-/// that had not seen it yet may write a newer layout from the one before,
-/// at the same time; adopting that would undo the placement after the
-/// command reported success. While it is watched, such an adoption places
-/// again, once.
-#[derive(Clone, Copy, Debug)]
+/// that had not seen it yet may re-arrange the layout before it in the same
+/// round; that layout wins on the author alone, and adopting it would undo
+/// the placement after the command reported success. While it is watched,
+/// such an adoption places again, once. A layout the owner wrote on
+/// another Mac, an Apply or a placement, is never placed over.
+#[derive(Clone, Debug)]
 struct PendingPlace {
     device: DeviceId,
     side: Side,
     of: DeviceId,
+    /// The layout revision the placement was written as.
+    placed: Stamp,
+    /// The applied layer held before the placement. An automatic
+    /// re-arrange copies the applied layer of the layout it starts from;
+    /// an Apply or a placement writes its own.
+    before: Vec<AppliedTile>,
     until: Instant,
     /// It was placed again already.
     retried: bool,
+}
+
+impl PendingPlace {
+    /// Whether the adopted layout `layout`, with applied layer `applied`,
+    /// is a re-arrange written without seeing the placement: no newer than
+    /// it (a Mac that saw it writes above it) and with the applied layer of
+    /// the layout before it.
+    fn unseen_rearrange(&self, layout: Stamp, applied: &[AppliedTile]) -> bool {
+        layout.lamport <= self.placed.lamport && applied == self.before.as_slice()
+    }
 }
 
 /// When the visitor's input was last seen here (ADR 0429).
@@ -1374,6 +1391,12 @@ impl Engine {
             LayoutMerge::Older => answer = true,
             LayoutMerge::Same | LayoutMerge::Rejected(_) => {}
         }
+        // The adopted layout as the placement guard judges it, before a
+        // re-arrange below can write over it.
+        let guarded = (adopted && self.placing.is_some()).then(|| {
+            let doc = self.replica.doc();
+            (doc.layout, doc.applied)
+        });
         if answer {
             self.push(id, F::Doc(wire::doc_to_wire(&self.replica.doc())));
         }
@@ -1383,26 +1406,38 @@ impl Engine {
         if self.replica.rearrange_due() {
             self.rearrange();
         }
-        if adopted {
-            self.keep_placement();
+        if let Some((layout, applied)) = guarded {
+            self.keep_placement(layout, &applied);
         }
     }
 
-    /// After a layout from a peer was adopted: if it undid the placement
-    /// this Mac wrote a moment ago, places again, once (ADR 0451). The new
-    /// layout is above both, so every Mac adopts it.
-    fn keep_placement(&mut self) {
-        let Some(pending) = self.placing else {
+    /// After a layout from a peer was adopted (`layout`, with the applied
+    /// layer `applied`): if it is a re-arrange written without seeing the
+    /// placement this Mac wrote a moment ago, and it undid that placement,
+    /// places again, once (ADR 0451). The new layout is above both, so
+    /// every Mac adopts it. Any other layout that moves the placed Mac was
+    /// written after the placement, or is the owner's own Apply or
+    /// placement on another Mac, and last-writer-wins stands: placing over
+    /// it would undo a command that reported success there.
+    fn keep_placement(&mut self, layout: Stamp, applied: &[AppliedTile]) {
+        let Some(pending) = self.placing.take() else {
             return;
         };
         if pending.until <= Instant::now() {
-            self.placing = None;
             return;
         }
-        let PendingPlace {
-            device, side, of, ..
-        } = pending;
+        let (device, side, of) = (pending.device, pending.side, pending.of);
         if self.replica.placement_holds(device, side, of) {
+            self.placing = Some(pending);
+            return;
+        }
+        if !pending.unseen_rearrange(layout, applied) {
+            log::info!(
+                "desk: a newer layout moved {} from {side:?} of {}; it was written after \
+                 the placement or is the owner's own arrangement, so it stands",
+                device.short(),
+                of.short()
+            );
             return;
         }
         if pending.retried {
@@ -1412,15 +1447,10 @@ impl Engine {
                 device.short(),
                 of.short()
             );
-            self.placing = None;
             return;
         }
-        self.placing = Some(PendingPlace {
-            retried: true,
-            ..pending
-        });
         match self.replica.place(device, side, of) {
-            Ok((_, slid)) => {
+            Ok((doc, slid)) => {
                 log::info!(
                     "desk: a newer layout undid the placement of {} {side:?} of {}; \
                      placed again (slid {slid} points)",
@@ -1428,6 +1458,11 @@ impl Engine {
                     of.short()
                 );
                 self.broadcast_doc(None);
+                self.placing = Some(PendingPlace {
+                    placed: doc.layout,
+                    retried: true,
+                    ..pending
+                });
             }
             Err(error) => log::info!(
                 "desk: the placement of {} {side:?} of {} was undone and cannot be \
@@ -1641,6 +1676,15 @@ impl Engine {
             Answer::Refuse { reason, .. } => {
                 log::info!("desk: refused {}: {reason:?}", peer.short());
                 self.push(id, frame);
+                // A source refused under an older layout revision holds
+                // this Mac off until it hears a `Status`. The one the new
+                // revision sent may have left before this `Enter` came, so
+                // the next tick sends one after the `Refuse` (ADR 0451).
+                if reason == Reason::StaleGeometry && enter.layout != self.replica.layout_stamp() {
+                    if let Some(link) = self.links.get_mut(&id) {
+                        link.status_sent = None;
+                    }
+                }
             }
         }
     }
@@ -2844,7 +2888,7 @@ impl Engine {
             }
         }
         self.publish_status(daemon, &status);
-        if self.placing.is_some_and(|p| p.until <= now) {
+        if self.placing.as_ref().is_some_and(|p| p.until <= now) {
             self.placing = None;
         }
         if self.enabled && !conditions.enabled {
@@ -3294,6 +3338,9 @@ impl Engine {
             Ok(_) => {
                 log::info!("desk: applied a layout of {} displays", tiles.len());
                 self.broadcast_doc(None);
+                // The owner's newer arrangement replaces a placement still
+                // watched (ADR 0451).
+                self.placing = None;
                 Ok(())
             }
             Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
@@ -3308,8 +3355,9 @@ impl Engine {
     /// Apply and published (ADR 0451). It is watched for a while
     /// ([`PendingPlace`]).
     fn place(&mut self, device: DeviceId, side: Side, of: DeviceId) -> Result<(), Error> {
+        let before = self.replica.doc().applied;
         match self.replica.place(device, side, of) {
-            Ok((_, slid)) => {
+            Ok((doc, slid)) => {
                 log::info!(
                     "desk: placed {} {side:?} of {} (slid {slid} points)",
                     device.short(),
@@ -3320,6 +3368,8 @@ impl Engine {
                     device,
                     side,
                     of,
+                    placed: doc.layout,
+                    before,
                     until: Instant::now() + PLACE_GUARD,
                     retried: false,
                 });
@@ -4184,6 +4234,46 @@ mod tests {
         assert_eq!(rtt_sample(ms(5), Some(5_001)), None);
         assert_eq!(rtt_sample(ms(5), Some(u32::MAX)), None);
         assert_eq!(rtt_sample(ms(1_003), None), None);
+    }
+
+    /// The placement guard places again only over a re-arrange written
+    /// without seeing the placement: no newer than it, and with the applied
+    /// layer held before it. A layout written above it, or another Mac's
+    /// Apply or placement at the same time, stands (ADR 0451).
+    #[test]
+    fn placement_guard_judges_only_unseen_rearranges() {
+        let tile = |device: DeviceId, uuid: &str, x: f64| AppliedTile {
+            device,
+            uuid: uuid.to_owned(),
+            frame: Rect::new(x, 0.0, 1000.0, 700.0),
+            local: Rect::new(0.0, 0.0, 1000.0, 700.0),
+        };
+        let before = vec![
+            tile(MAC_A, "A-display", 0.0),
+            tile(MAC_B, "B-display", 1000.0),
+        ];
+        let theirs = vec![
+            tile(MAC_A, "A-display", 0.0),
+            tile(MAC_B, "B-display", -1000.0),
+        ];
+        let stamp = |lamport: u64, author: DeviceId| Stamp { lamport, author };
+        let pending = PendingPlace {
+            device: MAC_B,
+            side: Side::Above,
+            of: MAC_A,
+            placed: stamp(7, MAC_A),
+            before: before.clone(),
+            until: Instant::now(),
+            retried: false,
+        };
+        // A re-arrange of the layout before it, in the same round.
+        assert!(pending.unseen_rearrange(stamp(7, MAC_B), &before));
+        // Written above it: its writer saw it, or wrote after it.
+        assert!(!pending.unseen_rearrange(stamp(8, MAC_B), &before));
+        assert!(!pending.unseen_rearrange(stamp(8, MAC_B), &theirs));
+        // Mac-B's owner's Apply or placement at the same time.
+        assert!(!pending.unseen_rearrange(stamp(7, MAC_B), &theirs));
+        assert!(!pending.unseen_rearrange(stamp(7, MAC_B), &[]));
     }
 
     /// An `Enter` waits twice the RTT, at least 300 ms and at most 1 s;

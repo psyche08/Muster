@@ -5387,6 +5387,15 @@ async fn place_reaches_both_macs_at_once() {
             of.name,
             started.elapsed()
         );
+        // One revision: the Mac that placed a moment ago on the other side
+        // does not place over a newer placement (ADR 0451).
+        assert_eq!(
+            placed.layout.lamport,
+            before.lamport + 1,
+            "{} {side:?} of {}: {placed:#?}",
+            moved.name,
+            of.name
+        );
         let (m, o) = (frame_of(&placed, moved), frame_of(&placed, of));
         let beside = match side {
             v1::DeskSide::Left => m.max_x() == o.x && m.y == o.y,
@@ -5430,10 +5439,15 @@ async fn place_reaches_both_macs_at_once() {
     b.shutdown().await;
 }
 
-/// A new layout revision sends `Status` again on every inbound link, even
-/// unchanged, so a source that this Mac refused for stale geometry, and
-/// that holds off until it hears a `Status`, can cross under the new
-/// revision at once instead of after its 2 s hold (ADR 0451).
+/// The target's half of a crossing right after a new layout revision
+/// (ADR 0451). A source refused for stale geometry holds the target off
+/// until it hears a `Status` from it (`Holds::status`, tested in
+/// `capture.rs`); this raw source keeps no hold, so the test checks what
+/// the target sends. A new revision sends `Status` again on every inbound
+/// link, even unchanged, and an `Enter` refused under an older revision
+/// is followed by a `Status` too, since the one for the new revision may
+/// have gone out before that `Enter` came. An `Enter` under the new
+/// revision is admitted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn new_layout_sends_status_again() {
     let (macs, a_desk, _b_desk, before) = raw_fixture().await;
@@ -5465,12 +5479,33 @@ async fn new_layout_sends_status_again() {
         started.elapsed()
     );
 
-    // An Enter under the old revision is refused for stale geometry, and
-    // one under the new revision is admitted.
+    // An Enter under the old revision, after that Status, is refused for
+    // stale geometry, and a Status follows the Refuse within a few ticks.
+    raw.heartbeat(1, 0).await;
     assert_eq!(
         raw.enter(1, center(&before, a.id()), &before).await,
         Err(proto::Reason::StaleGeometry as i32)
     );
+    let refused = Instant::now();
+    let deadline = refused + Duration::from_secs(1);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match raw.next(left).await {
+            Next::Frame(F::Status(_)) => break,
+            Next::Frame(_) => {}
+            other => panic!(
+                "no Status within {:?} of the Refuse: {other:?}",
+                refused.elapsed()
+            ),
+        }
+    }
+    assert!(
+        refused.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        refused.elapsed()
+    );
+
+    // One under the new revision is admitted.
     let after = until("the placement on Mac-A", &a_desk, |s| {
         s.layout != before.layout
     })
@@ -5478,6 +5513,278 @@ async fn new_layout_sends_status_again() {
     raw.enter(2, center(&after, a.id()), &after)
         .await
         .expect("admitted under the new revision");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The first document above `lamport` that Mac-A sends on a raw link
+/// within `within`, if any; its other frames are read and dropped.
+async fn doc_above(raw: &mut Raw, lamport: u64, within: Duration) -> Option<muster_desk::DeskDoc> {
+    let deadline = Instant::now() + within;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match raw.next(left).await {
+            Next::Frame(F::Doc(doc)) => {
+                let doc = wire::doc_from_wire(&doc).unwrap();
+                if doc.layout.lamport > lamport {
+                    return Some(doc);
+                }
+            }
+            Next::Frame(_) => {}
+            Next::Timeout => return None,
+            other => panic!("the link ended: {other:?}"),
+        }
+    }
+}
+
+/// Mac-A's owner places Mac-B above Mac-A; the document Mac-A sends for it
+/// on a raw link, one lamport above `held`.
+async fn place_b_above_a(a: &Mac, b: &Mac, raw: &mut Raw, held: Stamp) -> muster_desk::DeskDoc {
+    owner(
+        a,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Above as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    let placed = doc_above(raw, held.lamport, Duration::from_secs(5))
+        .await
+        .expect("Mac-A's placement");
+    assert_eq!(
+        placed.layout,
+        Stamp {
+            lamport: held.lamport + 1,
+            author: a.id(),
+        }
+    );
+    placed
+}
+
+/// Mac-B, played by the test, sends `doc`: Mac-A writes no layout over it
+/// for 500 ms, and holds it. A Mac that adopts and places again does both
+/// in one step, so it never holds `doc`.
+async fn stands(raw: &mut Raw, a_desk: &DeskHandle, doc: &muster_desk::DeskDoc, what: &str) {
+    raw.write(F::Doc(wire::doc_to_wire(doc)), StreamRole::Control)
+        .await;
+    let over = doc_above(raw, doc.layout.lamport, Duration::from_millis(500)).await;
+    assert_eq!(over, None, "{what}");
+    until(what, a_desk, |s| s.layout == doc.layout).await;
+}
+
+/// The placement guard (ADR 0451, critic U3-1), with the test playing
+/// Mac-B. A re-arrange of the layout before a placement, written without
+/// seeing it at the placement's lamport and winning on its author, is
+/// placed over once, above both; a second one is left. A layout Mac-B's
+/// owner applied at the same time, a layout written above the placement,
+/// and a re-arrange from before it that arrives after the guard's 2 s all
+/// stand: the guard never undoes another Mac's later or deliberate write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn placement_guard_places_again_only_over_an_unseen_rearrange() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    // An author above every Mac's, so that Mac-B's layout wins a tie.
+    let high = |lamport| Stamp {
+        lamport,
+        author: DeviceId([0xff; 32]),
+    };
+    let held = a_desk.snapshot().await.layout;
+    let row = loop {
+        let doc = doc_above(
+            &mut raw,
+            held.lamport.saturating_sub(1),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("Mac-A's layout of both Macs");
+        if doc.layout == held {
+            break doc;
+        }
+    };
+    // Mac-B's layout of the two Macs side by side, as of `lamport`.
+    let from_b = |lamport, applied: &[muster_desk::doc::AppliedTile], run| muster_desk::DeskDoc {
+        layout: high(lamport),
+        tiles: row.tiles.clone(),
+        applied: applied.to_vec(),
+        run,
+    };
+
+    // Mac-B re-arranges the row before it hears of the placement: Mac-A
+    // places again, once, one lamport above both.
+    let placed = place_b_above_a(a, b, &mut raw, row.layout).await;
+    let undo = from_b(placed.layout.lamport, &row.applied, placed.run);
+    raw.write(F::Doc(wire::doc_to_wire(&undo)), StreamRole::Control)
+        .await;
+    let again = doc_above(&mut raw, placed.layout.lamport, Duration::from_secs(1))
+        .await
+        .expect("Mac-A places again");
+    assert_eq!(
+        again.layout,
+        Stamp {
+            lamport: placed.layout.lamport + 1,
+            author: a.id(),
+        }
+    );
+    assert_eq!(again.tiles, placed.tiles);
+    until("Mac-A holds the placement again", &a_desk, |s| {
+        s.layout == again.layout
+    })
+    .await;
+    raw.heartbeat(2, 0).await;
+
+    // A second one, still from before the placement, is left.
+    let undo = from_b(again.layout.lamport, &row.applied, again.run);
+    stands(&mut raw, &a_desk, &undo, "a second undo").await;
+    raw.heartbeat(3, 0).await;
+
+    // Mac-B's owner applies the row at the same time as a placement: an
+    // arrangement of its own, with an applied layer of its own.
+    let placed = place_b_above_a(a, b, &mut raw, undo.layout).await;
+    let applied: Vec<muster_desk::doc::AppliedTile> = row
+        .tiles
+        .iter()
+        .map(|t| muster_desk::doc::AppliedTile {
+            device: t.device,
+            uuid: t.uuid.clone(),
+            frame: t.frame,
+            local: muster_desk::Rect::new(0.0, 0.0, t.frame.width, t.frame.height),
+        })
+        .collect();
+    assert_ne!(applied, row.applied);
+    let apply = from_b(placed.layout.lamport, &applied, placed.run);
+    stands(&mut raw, &a_desk, &apply, "Mac-B's Apply").await;
+    raw.heartbeat(4, 0).await;
+
+    // A layout written above a placement stands, whatever its applied layer.
+    let placed = place_b_above_a(a, b, &mut raw, apply.layout).await;
+    let later = from_b(placed.layout.lamport + 1, &applied, placed.run);
+    stands(&mut raw, &a_desk, &later, "a later layout").await;
+
+    // After the guard's 2 s, a re-arrange from before a placement stands.
+    let placed = place_b_above_a(a, b, &mut raw, later.layout).await;
+    for seq in 5..10 {
+        raw.heartbeat(seq, 0).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    raw.heartbeat(10, 0).await;
+    let late = from_b(placed.layout.lamport, &applied, placed.run);
+    stands(&mut raw, &a_desk, &late, "a re-arrange after the guard").await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// `DeskStatus` shows every layout and applied tile with its native
+/// rectangle and built-in flag, on both Macs: from this Mac's own displays
+/// and from the other Mac's inventory. `muster desk status` prints the
+/// layout in this Mac's coordinates from them. A built-in flag read late
+/// reaches the other Mac without a new layout revision (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn status_tiles_carry_native_rectangles_and_built_in() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    mesh(&[a, b]).await;
+    // Mac-A's first read does not say which display is built in yet.
+    let a_desk = a
+        .start_desk(FakeAdapter::ready(vec![
+            display("A-display", 0.0, 1000.0, 700.0),
+            display("A-side", 1000.0, 800.0, 600.0),
+        ]))
+        .await;
+    let b_desk = desk(b, "B").await;
+    let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
+    let met = converge("both Macs", &desks, |s| s.panels.len() == 3).await;
+
+    // The flag comes: Mac-B hears it with Mac-A's next inventory, and
+    // neither Mac writes a layout revision for it.
+    a_desk
+        .set_displays(vec![
+            FakeDisplay {
+                built_in: true,
+                ..display("A-display", 0.0, 1000.0, 700.0)
+            },
+            display("A-side", 1000.0, 800.0, 600.0),
+        ])
+        .await;
+    assert_eq!(a_desk.snapshot().await.layout, met.layout);
+    let started = Instant::now();
+    loop {
+        let doc = status(b).await.doc.expect("the layout");
+        if doc
+            .tiles
+            .iter()
+            .any(|t| t.uuid == "A-display" && t.built_in)
+        {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "Mac-B never heard of the flag: {doc:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(a_desk.snapshot().await.layout, met.layout);
+    assert_eq!(b_desk.snapshot().await.layout, met.layout);
+
+    let rect = |x, width, height| {
+        Some(v1::DeskRect {
+            x,
+            y: 0.0,
+            width,
+            height,
+        })
+    };
+    let native = [
+        (a.id(), "A-display", rect(0.0, 1000.0, 700.0), true),
+        (a.id(), "A-side", rect(1000.0, 800.0, 600.0), false),
+        (b.id(), "B-display", rect(0.0, 1000.0, 700.0), false),
+    ];
+    let check = |tiles: &[v1::DeskTile], on: &Mac, what: &str| {
+        assert_eq!(
+            tiles.len(),
+            native.len(),
+            "{what} on {}: {tiles:#?}",
+            on.name
+        );
+        for (device, uuid, local, built_in) in &native {
+            let tile = tiles
+                .iter()
+                .find(|t| t.device_id == device.to_hex() && t.uuid == *uuid)
+                .unwrap_or_else(|| panic!("{uuid} not in the {what} on {}: {tiles:#?}", on.name));
+            assert_eq!(tile.local, *local, "{uuid} in the {what} on {}", on.name);
+            assert_eq!(
+                tile.built_in, *built_in,
+                "{uuid} in the {what} on {}",
+                on.name
+            );
+        }
+    };
+    for mac in [a, b] {
+        let doc = status(mac).await.doc.expect("the layout");
+        check(&doc.tiles, mac, "layout");
+    }
+
+    // Applied tiles carry them too.
+    owner(
+        b,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Right as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    converge("the placement", &desks, |s| {
+        s.layout.lamport > met.layout.lamport
+    })
+    .await;
+    for mac in [a, b] {
+        let doc = status(mac).await.doc.expect("the layout");
+        check(&doc.tiles, mac, "layout");
+        check(&doc.applied, mac, "applied layer");
+    }
     a.shutdown().await;
     b.shutdown().await;
 }

@@ -79,6 +79,12 @@ Three more gaps showed up while reading the path:
   clamshell).
 - `Inventory` panels carry `built_in` on the wire (`desk.proto`
   `Panel.built_in = 4`, unchanged). A peer older than this ADR sends false.
+- A flag that changes alone (read late, or a lid opened) goes out in the
+  next `Inventory` but writes no layout revision: `Replica::rearrange_due`
+  compares this Mac's displays with the basis its tiles were laid out
+  against by UUID and native rectangle only, in any order, so a new flag
+  or name moves no tile. The same holds for the first start after this
+  ADR, whose stored basis has every flag false.
 
 ### Deterministic automatic placement
 
@@ -126,11 +132,20 @@ Three more gaps showed up while reading the path:
   layout, a Mac beside itself, an unknown side or an unreachable result
   answer `INVALID`.
 - **Keeping it (critic U3-1).** Another Mac that had not seen the
-  placement may write a newer layout from the one before in the same
-  round, and adopting that would undo the placement after the command
-  reported success. For 2 s after a placement, the Mac that wrote it checks
-  every layout it adopts; if one undoes the placement, it places again,
-  once, and logs it. A second undo in the window is logged and left.
+  placement may re-arrange the layout before it in the same round. That
+  layout has the placement's lamport and wins on the author alone, and
+  adopting it would undo the placement after the command reported
+  success. For 2 s after a placement, the Mac that wrote it checks every
+  layout it adopts. It places again, once, and logs it, only over such a
+  re-arrange: a layout no newer than the placement (a Mac that saw it
+  writes above it) whose applied layer is the one held before the
+  placement (a re-arrange copies its base's applied layer; an Apply or a
+  placement writes its own). A second undo in the window is logged and
+  left. Any other layout that moves the placed Mac, one written above the
+  placement or another Mac's Apply or placement at the same time, stands
+  by last-writer-wins and ends the watch: placing over it would undo a
+  command that reported success on that Mac. A local Apply ends the watch
+  too.
 
 ### Status after a new revision
 
@@ -140,6 +155,12 @@ Three more gaps showed up while reading the path:
   lifts its refusal hold on the next `Status`, so a crossing right after an
   Apply or a placement waits about one 50 ms tick and a round trip, not
   2 s.
+- That `Status` may leave before an `Enter` under the older revision
+  arrives. So a `Refuse{STALE_GEOMETRY}` for an `Enter` whose layout stamp
+  is not this Mac's also makes the next tick send `Status` again on that
+  link, after the `Refuse`. A refusal for an entry point off this Mac's
+  displays does not, so a source with a bad point still waits out its
+  hold.
 
 ### Showing the layout
 
@@ -181,6 +202,10 @@ Three more gaps showed up while reading the path:
 - The owner sets any side in one command, and every Mac shows it within
   one apply round.
 - A crossing right after an Apply or a placement is no longer held for 2 s.
+- Two placements, or a placement and an Apply, run on different Macs at the
+  same moment resolve by last-writer-wins, as concurrent Applies do: the
+  guard never places over another Mac's deliberate write, and one command
+  of the two is undone although it reported success.
 - Known limit: a member removed and added again is arranged from scratch,
   because no layout places it any more, so the automatic placement comes
   back. Running `place` again restores the owner's choice.
@@ -215,6 +240,50 @@ coordinator's round.
   `src/muster/scripts/check-layers.py` and `scripts/check-adr.sh
   origin/main`.
 
+### Review findings (2026-12-10, checked by reading, without compiling)
+
+- **The guard placed over the owner's writes on another Mac** (two
+  reports). Confirmed by tracing `place_reaches_both_macs_at_once`: a
+  `place` on Mac-B within 2 s of one on Mac-A made Mac-A place again and
+  Mac-B answer, three revisions instead of one; a `layout --apply` on
+  Mac-B would have been undone outright. Fixed: `PendingPlace` keeps the
+  placement's stamp and the applied layer held before it, and
+  `keep_placement` places again only over a layout no newer than the
+  placement with that applied layer; anything else ends the watch. A
+  local Apply clears the watch. `apply_doc` takes the adopted layout's
+  stamp and applied layer before a re-arrange can write over it.
+- **A built-in flag change alone wrote a layout revision.** Confirmed:
+  `rearrange_due` compared whole `InventoryPanel`s. Fixed: it compares UUIDs
+  and native rectangles only (`same_geometry`).
+- **The engine half of the guard was untested.** Fixed with a pure test of
+  `PendingPlace::unseen_rearrange` and a `desk_service` test in which the
+  test plays Mac-B on a raw link.
+- **`new_layout_sends_status_again` did not exercise a refusal hold.**
+  Confirmed: the raw source keeps no hold, and the test hook
+  `DeskHandle::enter` takes none either. Reading it also showed a race:
+  the `Status` for a new revision can leave before an `Enter` under the
+  older revision arrives, and then nothing follows the `Refuse`. Fixed: a
+  `Refuse{STALE_GEOMETRY}` for an older stamp sends `Status` again on that
+  link, and the test now checks that a `Status` follows the `Refuse`. A
+  two-Mac test that crosses right after a placement was not added: whether
+  the source has adopted the new layout before its `Enter` goes out is a
+  race the test cannot set, so such a test passes with or without the
+  change; the source half (`Holds::status` lifting a hold) is covered by
+  the `capture.rs` unit tests.
+- **Nothing tested `DeskTile.local` and `built_in` in `DeskStatus`.** Fixed
+  with a `desk_service` test on both Macs, layout and applied tiles, which
+  also covers the flag change above.
+- **`muster desk place` help said "this Mac" for the named Mac.** Fixed:
+  "Put it right of MAC" and so on, with a help-text assertion.
+- Read for compilation: every use of `PendingPlace` and `self.placing`
+  (no longer `Copy`), the `keep_placement` caller, the `AppliedTile`
+  import, `Reason` and `Enter::layout` in `target_enter`, every
+  `rearrange_due` caller, and the new test helpers' types. No clean-room
+  module was edited, and no `.proto` changed. Rerun: `rustfmt --edition
+  2024 --check` on the four touched Rust files, `check-public-content.py`,
+  `check-i18n.py`, `check-layers.py` and `check-adr.sh origin/main`. Build
+  and tests are pending the coordinator's round.
+
 ### Written, not run
 
 - `muster-desk`: `arrange::place_tests::place_single_displays_on_every_side`,
@@ -226,16 +295,21 @@ coordinator's round.
   `place_on_every_side_in_both_orders`,
   `place_falls_back_to_the_main_display`, `place_refusals`,
   `placement_survives_display_changes`,
-  `placement_holds_until_a_concurrent_rearrange_undoes_it`.
-- `musterd` unit (macOS): `desk::mac::tests::inventory_carries_built_in`,
-  `desk::mac::tests::paused_hotplug_is_reported`; `desk::tests::
-  desk_requests_refused_from_a_member` (extended with `Place`).
-- `musterd` `desk_service`: `place_reaches_both_macs_at_once`,
-  `new_layout_sends_status_again`,
+  `placement_holds_until_a_concurrent_rearrange_undoes_it`,
+  `flag_or_name_change_needs_no_rearrange`.
+- `musterd` unit: `desk::mac::tests::inventory_carries_built_in` and
+  `desk::mac::tests::paused_hotplug_is_reported` (macOS);
+  `desk::tests::desk_requests_refused_from_a_member` (extended with
+  `Place`); `desk::engine::tests::placement_guard_judges_only_unseen_rearranges`.
+- `musterd` `desk_service`: `place_reaches_both_macs_at_once` (now also
+  one revision per placement), `new_layout_sends_status_again` (now also
+  a `Status` after a stale `Refuse`),
+  `placement_guard_places_again_only_over_an_unseen_rearrange`,
+  `status_tiles_carry_native_rectangles_and_built_in`,
   `pair_layout_converges_whatever_lamport`,
   `threaded_paused_hotplug_reaches_peer` (macOS).
-- `muster-cli`: `desk::tests::desk_place_takes_one_side`,
-  `desk::tests::layout_prints_in_this_macs_coordinates`.
+- `muster-cli`: `desk::tests::desk_place_takes_one_side` (now also the
+  help text), `desk::tests::layout_prints_in_this_macs_coordinates`.
 
 ### Pending
 

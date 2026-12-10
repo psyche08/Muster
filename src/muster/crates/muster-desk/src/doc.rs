@@ -736,7 +736,9 @@ impl Replica {
     /// Whether this Mac must re-arrange and publish: its own displays
     /// changed since it last wrote the layout, the layout it holds
     /// misrepresents them, or it refused a newer layout that misrepresents
-    /// a connected member (nobody else may correct that one).
+    /// a connected member (nobody else may correct that one). Only the
+    /// displays and their native rectangles count: a new name or built-in
+    /// flag moves no tile, so it writes no new layout revision (ADR 0451).
     pub fn rearrange_due(&self) -> bool {
         let Some(own) = &self.own else {
             return false;
@@ -745,7 +747,7 @@ impl Replica {
             || self
                 .own_basis
                 .as_ref()
-                .is_some_and(|basis| basis.panels != own.panels)
+                .is_some_and(|basis| !same_geometry(basis, own))
             || !matches(&tiles_in(&self.tiles, &self.this), own)
     }
 
@@ -1318,6 +1320,16 @@ fn panel(device: &DeviceId, uuid: &str, name: &str, local: Rect, frame: Rect) ->
 fn display_uuid(panel: &Panel) -> &str {
     let prefix_len = 2 * AUTHOR_LEN + 1;
     panel.id.get(prefix_len..).unwrap_or("")
+}
+
+/// Whether two inventories of one Mac have the same displays at the same
+/// native rectangles, in any order; names and built-in flags aside. UUIDs
+/// are unique within a validated inventory.
+fn same_geometry(a: &Inventory, b: &Inventory) -> bool {
+    a.panels.len() == b.panels.len()
+        && a.panels
+            .iter()
+            .all(|p| b.panel(&p.uuid).is_some_and(|q| q.local == p.local))
 }
 
 /// Whether `tiles` are exactly the displays of `inventory`: the same UUIDs,
@@ -2796,5 +2808,51 @@ mod tests {
         // Where no placement can be computed there is nothing to restore.
         a.link_up(B, 2);
         assert!(a.placement_holds(B, Side::Left, A));
+    }
+
+    /// A display's new name or built-in flag moves no tile, so no
+    /// re-arrange is due and no layout revision is written, also against a
+    /// basis stored before ADR 0451 with every flag false. Only the
+    /// displays and their native rectangles count, in any order.
+    #[test]
+    fn flag_or_name_change_needs_no_rearrange() {
+        let before = inventory(
+            1,
+            &[
+                screen("a1", 0.0, 0.0, 1728.0, 1117.0, false),
+                screen("a2", 1728.0, 0.0, 1920.0, 1080.0, false),
+            ],
+        );
+        let mut a = met(A, &before, B, &laptop('b', 0.0), 0);
+        let auto = a.rearrange().unwrap();
+        assert!(!a.rearrange_due());
+
+        // The built-in flag is read late (a lid opened, or the first read
+        // after an upgrade), a display is renamed, and the displays come in
+        // another order.
+        let mut renamed = screen("a2", 1728.0, 0.0, 1920.0, 1080.0, false);
+        renamed.name = "Studio".to_owned();
+        let flagged = inventory(2, &[renamed, screen("a1", 0.0, 0.0, 1728.0, 1117.0, true)]);
+        a.set_own_inventory(flagged.clone()).unwrap();
+        assert!(!a.rearrange_due());
+        assert_eq!(a.layout_stamp(), auto.layout);
+
+        // The same after a restart, against the basis stored with every
+        // flag false.
+        let mut restored = Replica::restore(A, a.stored()).unwrap();
+        assert_eq!(restored.own_basis(), Some(&before));
+        restored.set_own_inventory(flagged).unwrap();
+        assert!(!restored.rearrange_due());
+
+        // A display that moved in this Mac's own coordinates re-arranges.
+        a.set_own_inventory(inventory(
+            3,
+            &[
+                screen("a1", 0.0, 0.0, 1728.0, 1117.0, true),
+                screen("a2", 1728.0, 100.0, 1920.0, 1080.0, false),
+            ],
+        ))
+        .unwrap();
+        assert!(a.rearrange_due());
     }
 }
