@@ -72,6 +72,12 @@ pub(crate) const INCOMPATIBLE_FOR: Duration = Duration::from_secs(60);
 pub(crate) const PARK: Duration = Duration::from_millis(500);
 /// How long an advertised service set is trusted on one connection.
 const ADVERT_TTL: Duration = Duration::from_secs(60);
+/// How long an advert without a compatible `desk.v1` is trusted. The peer
+/// advertises `desk.v1` only while its desk service runs, so one that
+/// starts or restarts its service on the same connection is asked again
+/// within this, by the next reconnect attempt either way, and not a minute
+/// later.
+const UNADVERTISED_TTL: Duration = Duration::from_secs(2);
 const ADVERT_TIMEOUT: Duration = Duration::from_secs(3);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 /// The control outbox (§4.7): 64 queued frames besides the latest-wins
@@ -389,7 +395,8 @@ async fn first_hello(recv: &mut RecvStream, reader: &mut Reader) -> Result<wire:
 }
 
 /// Per-peer `DeviceInfo` adverts, trusted for one connection and at most
-/// [`ADVERT_TTL`]. Compatibility only: the roster is the security check.
+/// [`ADVERT_TTL`] ([`UNADVERTISED_TTL`] without a compatible `desk.v1`).
+/// Compatibility only: the roster is the security check.
 #[derive(Default)]
 pub(crate) struct Adverts {
     cache: Mutex<HashMap<DeviceId, Cached>>,
@@ -401,6 +408,20 @@ struct Cached {
     advert: Advert,
 }
 
+impl Cached {
+    /// Whether this advert still answers for `connection` at `now`: a
+    /// compatible one for [`ADVERT_TTL`], any other for
+    /// [`UNADVERTISED_TTL`].
+    fn fresh(&self, connection: usize, now: Instant) -> bool {
+        let ttl = if self.advert.compatible() {
+            ADVERT_TTL
+        } else {
+            UNADVERTISED_TTL
+        };
+        self.connection == connection && now.saturating_duration_since(self.at) < ttl
+    }
+}
+
 impl Adverts {
     pub(crate) async fn get(&self, daemon: &Arc<Daemon>, peer: DeviceId) -> Option<Advert> {
         let node = daemon.node();
@@ -408,7 +429,7 @@ impl Adverts {
         if let Some(connection) = connection {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(cached) = cache.get(&peer) {
-                if cached.connection == connection && cached.at.elapsed() < ADVERT_TTL {
+                if cached.fresh(connection, Instant::now()) {
                     return Some(cached.advert.clone());
                 }
             }
@@ -1457,6 +1478,39 @@ impl DeskHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A peer that did not advertise a compatible `desk.v1` is asked again
+    /// after [`UNADVERTISED_TTL`], so a desk service it starts later is
+    /// seen on the next attempt; a compatible advert holds for
+    /// [`ADVERT_TTL`], and only on the connection it came over.
+    #[test]
+    fn unadvertised_desk_is_asked_again_soon() {
+        let at = Instant::now();
+        let cached = |desk| Cached {
+            connection: 7,
+            at,
+            advert: Advert {
+                desk,
+                platform: std::env::consts::OS.into(),
+            },
+        };
+        let after = |d: Duration| at + d;
+        let without = cached(false);
+        assert!(without.fresh(7, after(Duration::from_millis(1_900))));
+        assert!(!without.fresh(7, after(UNADVERTISED_TTL)));
+        let with = cached(true);
+        assert!(with.fresh(7, after(Duration::from_secs(59))));
+        assert!(!with.fresh(7, after(ADVERT_TTL)));
+        assert!(!with.fresh(8, after(Duration::ZERO)));
+        let elsewhere = Cached {
+            advert: Advert {
+                desk: true,
+                platform: "windows-or-linux".into(),
+            },
+            ..cached(true)
+        };
+        assert!(!elsewhere.fresh(7, after(UNADVERTISED_TTL)));
+    }
 
     /// A `Hello` reply that is late is retried with the backoff; only a
     /// stream taken and dropped marks the peer incompatible for a minute.

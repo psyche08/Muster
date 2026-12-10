@@ -1,8 +1,8 @@
 # ADR 0451: Live display inventory and adjustable Mac placement
 
 - Date: 2026-12-10
-- Status: Proposed; source written and checked by reading only, build, tests
-  and device acceptance pending
+- Status: Proposed; built and tested on macOS; other platforms and device
+  acceptance pending
 - Related: [ADR 0424](0424-macos-desk-input-adapter.md) (the engine
   thread's cadence); [ADR 0425](0425-desk-arrangement-layout-document-and-run-register.md)
   (the replica, the applied layer and re-arrange);
@@ -216,6 +216,27 @@ Three more gaps showed up while reading the path:
   HarmonyOS copies are regenerated; no Swift or ArkTS code reads them yet.
 
 ## Verification
+
+### Built and tested (2026-12-10, one Mac, after main was merged in)
+
+ADRs 0449 to 0452 were built and tested together on macOS at the branch
+head, with main merged in. The tests listed below as written, not run, ran
+in this round.
+
+- `cargo check --workspace --all-targets`: no warnings.
+- `cargo clippy --no-deps --all-targets` on muster-core, muster-proto,
+  muster-desk, muster-net, muster-platform, musterd and muster-cli: only
+  the lints main already has.
+- `cargo fmt --all -- --check`: only the three files main already has.
+- Tests passed: muster-core 132, muster-proto 33, muster-desk 202,
+  muster-platform 145, muster-net 118, muster-cli 17, the musterd library
+  333, musterd's `desk_service` 96 in each of five runs, and musterd's
+  other integration tests 39. The ignored tests are the existing device
+  and manual ones; none is new.
+- The Swift `MusterCore` target builds with the regenerated copy, and
+  regenerating the Swift and HarmonyOS copies again changes nothing.
+- Not covered here: Linux, Windows, Android and HarmonyOS builds, signed
+  builds and device acceptance.
 
 ### Checked by the author (2026-12-10, this Mac, without compiling)
 

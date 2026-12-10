@@ -854,6 +854,37 @@ async fn old_peer_ack_then_drop_marks_incompatible() {
     c.shutdown().await;
 }
 
+/// Mac-C, marked incompatible after it stopped its desk service, starts it
+/// again and links to Mac-A: its `Hello` shows it speaks `desk.v1`, so
+/// Mac-A links back on its next tick instead of after `INCOMPATIBLE_FOR`
+/// (a minute, beyond `PATIENCE`). A daemon that restarts can be caught the
+/// same way between stopping its desk service and closing its node.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn incompatible_peer_that_links_again_is_linked_back() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-C", "desktop")]).await;
+    let (a, c) = (&macs[0], &macs[1]);
+    mesh(&[a, c]).await;
+    let a_desk = desk(a, "A").await;
+    let _c_desk = desk(c, "C").await;
+    until("Mac-A's link to Mac-C", &a_desk, |s| {
+        s.peer(&c.id()).is_some_and(|p| p.outbound)
+    })
+    .await;
+    c.stop_desk().await;
+    until("Mac-C marked incompatible", &a_desk, |s| {
+        s.peer(&c.id()).is_some_and(|p| p.incompatible)
+    })
+    .await;
+    let _c_desk = desk(c, "C").await;
+    until("Mac-A linked both ways to Mac-C again", &a_desk, |s| {
+        s.peer(&c.id())
+            .is_some_and(|p| p.inbound && p.outbound && !p.incompatible)
+    })
+    .await;
+    a.shutdown().await;
+    c.shutdown().await;
+}
+
 // ---------------------------------------------------------------------------
 // Admission and liveness
 // ---------------------------------------------------------------------------

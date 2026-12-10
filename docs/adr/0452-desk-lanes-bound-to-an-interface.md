@@ -3,8 +3,8 @@
 - Date: 2026-12-10
 - Status: Proposed. Phase A (interface classification and the lane
   transport in muster-net) and phase B (the desk's binding, status, CLI
-  and wire fields) are written and checked by reading only; build, tests
-  and device acceptance are pending.
+  and wire fields) are built and tested on macOS; other platforms and
+  device acceptance are pending.
 - Related: [ADR 0428](0428-desk-v1-service-over-peerlink.md) (`desk.v1`
   over PeerLink, admission); [ADR 0429](0429-macos-keyboard-and-mouse-sharing.md);
   [ADR 0450](0450-share-keyboard-and-mouse-by-default.md) and
@@ -387,12 +387,59 @@ Field numbers are the next free ones, append only:
 - The desk still learns a peer's `desk.v1` advert over PeerLink, so a pair
   whose only path is the lane does not link; this is the same limit as the
   offers' above.
+- Two fixes to ADR 0428's gate and links come with this change (see
+  Verification): an advert without `desk.v1` is trusted for 2 s, not a
+  minute, and a control `Hello` from a peer marked incompatible clears the
+  mark.
 
 ## Verification
 
-Phase A and phase B were checked by reading only. Build, clippy and the
-tests below are pending the main session's build round; device acceptance
-is pending too.
+### Built and tested (2026-12-10, one Mac, after main was merged in)
+
+ADRs 0449 to 0452 were built and tested together on macOS at the branch
+head, with main merged in. The tests listed below as written, not run, ran
+in this round, after the two fixes that follow.
+
+- `cargo check --workspace --all-targets`: no warnings.
+- `cargo clippy --no-deps --all-targets` on muster-core, muster-proto,
+  muster-desk, muster-net, muster-platform, musterd and muster-cli: only
+  the lints main already has.
+- `cargo fmt --all -- --check`: only the three files main already has.
+- Tests passed: muster-core 132, muster-proto 33, muster-desk 202,
+  muster-platform 145, muster-net 118, muster-cli 17, the musterd library
+  333, musterd's `desk_service` 96 in each of five runs, and musterd's
+  other integration tests 39. The ignored tests are the existing device
+  and manual ones; none is new.
+- The Swift `MusterCore` target builds with the regenerated copy, and
+  regenerating the Swift and HarmonyOS copies again changes nothing.
+- Not covered here: Linux, Windows, Android and HarmonyOS builds, signed
+  builds and device acceptance.
+
+### Fixed in the build round
+
+Two failures in `desk_service` came from the desk gate and links of ADR
+0428; the lane tests were the first to start a desk service after its
+peer's, or to restart a daemon mid-link.
+
+- `learned_only_after_a_desk_hello_over_the_lane` failed in every run. The
+  gate trusted a peer's advert for a minute even when it lacked `desk.v1`,
+  so a peer whose desk service started after this Mac first asked was
+  refused until the advert expired. An advert without a compatible
+  `desk.v1` is now trusted for 2 s (`UNADVERTISED_TTL`); a compatible one
+  still for 60 s. Unit test: `unadvertised_desk_is_asked_again_soon`.
+- `restart_forgets_the_binding` failed in one run of three. Mac-A dialed
+  Mac-B while Mac-B's daemon was stopping, after its desk service stopped
+  and before its node closed, and marked Mac-B incompatible for 60 s. When
+  Mac-B came back and linked to Mac-A, Mac-A still did not link back. A
+  control `Hello` from a peer marked incompatible now clears the mark, and
+  this Mac dials it on the next tick. New test:
+  `incompatible_peer_that_links_again_is_linked_back`, which times out
+  without the change.
+
+### Checked by reading (before the build round)
+
+Phase A and phase B were first checked by reading only, without a
+compiler.
 
 ### Phase A
 

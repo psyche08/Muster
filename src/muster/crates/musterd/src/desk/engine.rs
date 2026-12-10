@@ -939,6 +939,17 @@ impl Engine {
             }
         }
         log::info!("desk: {} linked to this Mac", peer.short());
+        // Its `Hello` shows it speaks `desk.v1` now. A mark from a stream it
+        // took and dropped (a peer whose daemon was stopping its desk
+        // service, say) no longer holds this Mac's own link back for
+        // `INCOMPATIBLE_FOR`; the dial follows on the next tick.
+        if let Some(state) = self.peers.get_mut(&peer) {
+            if state.incompatible_until.take().is_some() {
+                log::info!("desk: {} speaks desk.v1 again", peer.short());
+                state.attempts = 0;
+                state.next_attempt = None;
+            }
+        }
         if let Some(lane) = lane {
             self.learn(daemon, peer, &lane);
         }

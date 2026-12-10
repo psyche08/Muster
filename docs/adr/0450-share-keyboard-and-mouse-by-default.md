@@ -1,8 +1,8 @@
 # ADR 0450: Share keyboard and mouse by default
 
 - Date: 2026-12-10
-- Status: Proposed; source written and checked by reading only, build, tests
-  and device acceptance pending
+- Status: Proposed; built and tested on macOS; other platforms and device
+  acceptance pending
 - Related: [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (owner
   decision D12, overridden here for this switch only);
   [ADR 0426](0426-receiver-owned-desk-grants.md) (`DeskPolicy` and its
@@ -206,6 +206,27 @@ reads the owner's choice as stored. The old key is never written again.
   Single Macs and Macs without entries arm nothing either way.
 
 ## Verification
+
+### Built and tested (2026-12-10, one Mac, after main was merged in)
+
+ADRs 0449 to 0452 were built and tested together on macOS at the branch
+head, with main merged in. The tests listed below as written, not run, ran
+in this round.
+
+- `cargo check --workspace --all-targets`: no warnings.
+- `cargo clippy --no-deps --all-targets` on muster-core, muster-proto,
+  muster-desk, muster-net, muster-platform, musterd and muster-cli: only
+  the lints main already has.
+- `cargo fmt --all -- --check`: only the three files main already has.
+- Tests passed: muster-core 132, muster-proto 33, muster-desk 202,
+  muster-platform 145, muster-net 118, muster-cli 17, the musterd library
+  333, musterd's `desk_service` 96 in each of five runs, and musterd's
+  other integration tests 39. The ignored tests are the existing device
+  and manual ones; none is new.
+- The Swift `MusterCore` target builds with the regenerated copy, and
+  regenerating the Swift and HarmonyOS copies again changes nothing.
+- Not covered here: Linux, Windows, Android and HarmonyOS builds, signed
+  builds and device acceptance.
 
 ### Checked by the author (2026-12-10, this Mac, without compiling)
 
