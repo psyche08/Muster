@@ -3460,6 +3460,119 @@ async fn capture_not_armed_while_off_stopped_unready_or_flowbar() {
     b.shutdown().await;
 }
 
+/// A target that goes silent under a crossing, its link still open, is a
+/// wall until it links again and sends its `Status` first, as one whose
+/// link closed (§4.6 step 5, bridge 4.10): its link and its last `Status`
+/// outlive the silence by up to 2 s, and the source engine must not cross
+/// back into it meanwhile, even when that `Status` still showed it free.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn capture_silent_target_walled_until_it_links_again() {
+    let (macs, a_desk, _b_desk, desk_view) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    // Mac-B's `Status` after the admission is lost: Mac-A last heard it
+    // free.
+    a_desk.lose_status(b.id()).await;
+    a_desk
+        .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
+        .await;
+    sending(&a_desk, b.id()).await;
+
+    // Then every frame from Mac-B is lost; its link stays open for 3 s.
+    a_desk.deafen(b.id()).await;
+    let silent = until("Mac-A recalled from Mac-B", &a_desk, |s| {
+        s.capture
+            .recalls
+            .contains(&(b.id(), ReleaseTrigger::PeerLost))
+    })
+    .await;
+    assert_eq!(silent.source, SourceView::Home);
+    assert!(
+        silent
+            .peer(&b.id())
+            .is_some_and(|p| p.outbound && p.status.is_some())
+    );
+    assert!(walled(&silent, b.id()), "{silent:#?}");
+    // Then its link times out and its displays leave the layout until it
+    // links again; it is never a destination meanwhile.
+    let started = Instant::now();
+    let mut unlinked = false;
+    while started.elapsed() < Duration::from_millis(4_500) {
+        let snapshot = a_desk.snapshot().await;
+        assert!(!open(&snapshot, b.id()), "{snapshot:#?}");
+        unlinked |= snapshot.peer(&b.id()).is_some_and(|p| !p.outbound);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(unlinked, "the silent link timed out");
+
+    // Heard again on new links, whose first frame is its `Status`.
+    a_desk.hear(b.id()).await;
+    until("Mac-B open again", &a_desk, |s| open(s, b.id())).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's running processes, and how often they were listed.
+#[derive(Default)]
+struct Counted {
+    processes: Processes,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl Counted {
+    fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl ProcessLister for Counted {
+    fn named(&self, name: &str) -> Vec<RunningProcess> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.processes.named(name)
+    }
+}
+
+/// Every arm looks for Flowbar's Universal Control itself (D2, §14 item
+/// 16), not only the guard every 2 s: the helper connects right after one
+/// of the guard's checks and an interruption re-arms the capture at once;
+/// that arm stops sharing, well before the guard looks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn capture_rearm_checks_flowbar_before_the_guard() {
+    let (macs, a_desk, _b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let processes = Arc::new(Counted::default());
+    a.set_desk_processes(processes.clone());
+    armed(&a_desk).await;
+    let listed = processes.calls();
+    wait("one of the guard's checks", || processes.calls() > listed).await;
+
+    let checked = Instant::now();
+    let listed = processes.calls();
+    processes.processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    a_desk.capture(escape(EscapeKind::Watchdog)).await;
+    let policy = loop {
+        let policy = status(a).await.policy.unwrap();
+        if !policy.enabled {
+            break policy;
+        }
+        assert!(checked.elapsed() < PATIENCE, "sharing never stopped");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(
+        checked.elapsed() < Duration::from_millis(1_500),
+        "stopped by the guard, not the arm: {:?}",
+        checked.elapsed()
+    );
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert!(processes.calls() > listed, "the arm listed the processes");
+    disarmed(&a_desk).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
 /// Pointing is its own mode (menu-bar-ui §8.2: `DeskMode` POINTING); the
 /// target shows it receives a pointer only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -1109,6 +1109,19 @@ pub(crate) enum Command {
     /// A Muster Remote host session holds this Mac, or no longer does
     /// (§5.5 check 6).
     RemoteHost(bool, oneshot::Sender<()>),
+    /// What of a peer's frames is lost on the way here while its links
+    /// stay open.
+    Lose(DeviceId, Lost, oneshot::Sender<()>),
+}
+
+/// What of a peer's frames a test loses on the way to this Mac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lost {
+    Nothing,
+    /// Its `Status` frames.
+    Status,
+    /// Every frame, so it goes silent.
+    Everything,
 }
 
 /// Drives a running desk service from tests: the source side stands in for
@@ -1231,6 +1244,30 @@ impl DeskHandle {
     pub async fn remote_host(&self, on: bool) {
         self.service
             .ask(|reply| Command::RemoteHost(on, reply))
+            .await;
+    }
+
+    /// Every frame from `peer` is lost on the way to this Mac while its
+    /// links stay open, as on a path that stalls, until [`DeskHandle::hear`].
+    pub async fn deafen(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Everything).await;
+    }
+
+    /// Only the `Status` frames from `peer` are lost on the way to this
+    /// Mac, until [`DeskHandle::hear`].
+    pub async fn lose_status(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Status).await;
+    }
+
+    /// Frames from `peer` arrive again. What was lost is not sent again, so
+    /// its links close and it links again, sending its `Status` first.
+    pub async fn hear(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Nothing).await;
+    }
+
+    async fn lose(&self, peer: DeviceId, lost: Lost) {
+        self.service
+            .ask(|reply| Command::Lose(peer, lost, reply))
             .await;
     }
 

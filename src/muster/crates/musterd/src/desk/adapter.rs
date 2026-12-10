@@ -510,6 +510,19 @@ impl Adapter {
         }
     }
 
+    /// The desk engine no longer recalls `target`: a recall of it not
+    /// queued yet is dropped, so it cannot undo a crossing into `target`
+    /// that comes after.
+    pub(crate) fn forget_recall(&mut self, target: &DeviceId) {
+        match self {
+            Adapter::Fake(_) => {
+                let _ = target;
+            }
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(side) => side.forget_recall(target),
+        }
+    }
+
     /// This Mac's own use of its keyboard and mouse at home (R8 item 1,
     /// R151), when the adapter knows it at once: the fake adapter in the
     /// task has no own input; an engine thread is asked for a sample, which

@@ -33,19 +33,26 @@
 //!   after a request; the last read is kept for `DeviceState` and
 //!   `DeskStatus`. It never prompts by itself.
 //! - **This Mac's capture (S9 part 3).** Arming, disarming, the view and
-//!   recalls travel as jobs. An arm or disarm, the latest view and a recall
-//!   that a full job queue refused wait here and are queued again at the
-//!   next tick; a view equal to the one queued last is not queued again.
-//!   The engine thread's answers, its outputs and its samples of this
-//!   Mac's own use come back as [`Effect`]s. A visitor's stream is seated
-//!   in the engine thread's arbitration when it opens and unseated when it
-//!   closes, so this Mac's own input takes it back (R8 item 1, R149).
+//!   recalls travel as jobs. A disarm, the arm asked for after it, the
+//!   latest view and a recall that a full job queue refused wait here, in
+//!   that order, and are queued again at the next tick: an arm never
+//!   overtakes a disarm (R96), and a view equal to the one queued last is
+//!   not queued again. The engine thread's answers, its outputs and its
+//!   samples of this Mac's own use come back as [`Effect`]s; the answer to
+//!   an arm that a later disarm overtook is dropped. A visitor's stream is
+//!   seated in the engine thread's arbitration when it opens and unseated
+//!   when it closes, so this Mac's own input takes it back (R8 item 1,
+//!   R149).
+//! - **The desk engine's end.** A desk engine that ends without its orderly
+//!   stop (its task panicked) drops this side, which stops the engine
+//!   thread: it must not keep this Mac's capture armed, and its input
+//!   suppressed, with nobody reading what it reports.
 //!
 //! The same wiring drives the fake adapter on an engine thread of the same
 //! kind ([`Spawner::Fake`]), so tests cover it without a tap, a posted
 //! event or a permission.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -93,6 +100,8 @@ pub(crate) trait Side {
     fn fail(&mut self, failure: AdapterFailure);
     /// The tap retry: the filtering tap starts again (R87).
     fn start_tap(&mut self) -> ShimResult<u64>;
+    /// A filtering tap runs (a second `tap_start` would be refused).
+    fn tap_running(&self) -> bool;
     /// This Mac's capture (S9 part 3); see `desk_input::Engine`.
     fn capture_arm(&mut self, epoch: Epoch, topology: Topology, members: &[Member], fresh: bool);
     fn capture_disarm(&mut self, trigger: ReleaseTrigger, stop_tap: bool);
@@ -131,6 +140,10 @@ impl<S: EngineShim + 'static, C: Clock + 'static> Side for desk_input::Engine<S,
 
     fn start_tap(&mut self) -> ShimResult<u64> {
         desk_input::Engine::start_tap(self)
+    }
+
+    fn tap_running(&self) -> bool {
+        desk_input::EngineShim::tap_running(&self.shim)
     }
 
     fn capture_arm(&mut self, epoch: Epoch, topology: Topology, members: &[Member], fresh: bool) {
@@ -453,18 +466,10 @@ pub(crate) enum Effect {
     CaptureAck(CaptureAck),
     /// This Mac's own use of its input at home (R151).
     LocalUse(LocalSample),
-    /// Secure Input on this Mac turned on or off (R133).
+    /// Secure Input on this Mac turned on or off (R133). Only a running
+    /// engine thread polls it, and a new one reports it only once it is
+    /// on, so the end of a thread reports it off.
     SecureInput(bool),
-}
-
-/// An arm or a disarm the engine thread has not been given yet.
-#[derive(Clone, Copy, Debug)]
-enum CaptureCommand {
-    Arm(Epoch),
-    Disarm {
-        trigger: ReleaseTrigger,
-        stop_tap: bool,
-    },
 }
 
 /// This Mac's capture as the desk engine last asked for it, and what is
@@ -477,14 +482,27 @@ struct Capture {
     view: Option<CaptureView>,
     /// The view last queued; an equal one is not queued again.
     queued: Option<CaptureView>,
-    /// An arm or disarm a full job queue refused.
-    command: Option<CaptureCommand>,
+    /// A disarm a full job queue refused: the first trigger asked for (it
+    /// releases the crossing) and whether the latest one stops the tap. It
+    /// is queued before [`Capture::arm`].
+    disarm: Option<(ReleaseTrigger, bool)>,
+    /// An arm asked for after every disarm, which a full job queue refused.
+    arm: Option<Epoch>,
     /// The owner started sharing since the last arm was queued (R87).
     fresh: bool,
+    /// The filtering tap is wanted: capture was armed since the last
+    /// disarm that ended sharing. Only then is a failed tap retried (R87).
+    tap: bool,
     /// A recall a full job queue refused.
     recall: Option<(DeviceId, ReleaseTrigger)>,
     /// A sample of this Mac's own use is queued and has not run.
     sampling: Arc<AtomicBool>,
+    /// Disarms asked for so far.
+    disarms: u64,
+    /// The arms queued and not answered yet, oldest first, each with
+    /// [`Capture::disarms`] when it was queued: an arm a later disarm
+    /// overtook is stale, and its answer is dropped.
+    arms: VecDeque<u64>,
 }
 
 /// One stream's buffer between PeerLink and the engine thread (R32), with
@@ -524,6 +542,9 @@ pub(crate) struct ThreadSide {
     /// This Mac's capture (S9 part 3). The filtering tap starts with the
     /// first arm, never at readiness.
     capture: Capture,
+    /// What the last arm that could not send measured (R44, R104), which
+    /// readiness does not: it measures no tap.
+    measured: Option<InputCapabilities>,
     panels: Vec<Panel>,
     inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
     held: Arc<Mutex<HeldFile>>,
@@ -564,6 +585,7 @@ impl ThreadSide {
             readiness: Readiness::default(),
             retry: TapRetry::default(),
             capture: Capture::default(),
+            measured: None,
             panels: Vec::new(),
             inbound: HashMap::new(),
             held: Arc::new(Mutex::new(held)),
@@ -591,11 +613,12 @@ impl ThreadSide {
     }
 
     /// The last permission read, and whether musterd must restart before
-    /// it takes effect (R104).
+    /// it takes effect (R104): from what the last arm that could not send
+    /// measured of its tap, otherwise from readiness.
     pub(crate) fn permissions(&self) -> Option<(InputPermissions, bool)> {
         let read = (*lock(&self.permissions))?;
-        let restart =
-            super::adapter::restart_required(&read, self.readiness.capabilities().as_ref());
+        let measured = self.measured.or_else(|| self.readiness.capabilities());
+        let restart = super::adapter::restart_required(&read, measured.as_ref());
         Some((read, restart))
     }
 
@@ -737,9 +760,17 @@ impl ThreadSide {
         let Some(runner) = self.current() else {
             return;
         };
-        if self.retry.take_due(now_ns) {
+        // A retry due after sharing ended is dropped: the next arm starts
+        // the tap.
+        if self.retry.take_due(now_ns) && self.capture.tap {
             let (tx, run) = (self.tx.clone(), self.run);
             let job: Job = Box::new(move |side| {
+                // An arm since the failure started the tap already: a
+                // second `tap_start` would be refused (R140 item 12) and
+                // count as a failed retry that stops the working tap.
+                if side.tap_running() {
+                    return;
+                }
                 let started = side.start_tap();
                 let _ = tx.send(Message {
                     run,
@@ -791,8 +822,9 @@ impl ThreadSide {
         self.inbound.clear();
         self.active = None;
         self.retry = TapRetry::default();
-        // Its source engine went with it.
+        // Its source engine and its tap went with it.
         self.capture = Capture::default();
+        self.measured = None;
         lock(&self.inhibit).adapter_stopped();
         lock(&self.runner).take()
     }
@@ -884,9 +916,7 @@ impl ThreadSide {
                 // `TAP_REENABLE_FAILED` disarmed the source engine; capture
                 // that is still wanted arms again over the running tap.
                 if let Some(epoch) = self.capture.epoch {
-                    if self.capture.command.is_none() {
-                        self.capture.command = Some(CaptureCommand::Arm(epoch));
-                    }
+                    self.capture.arm.get_or_insert(epoch);
                     self.flush_capture();
                 }
                 None
@@ -899,7 +929,8 @@ impl ThreadSide {
             Kind::Engine(event) => self.engine_event(event),
             Kind::Ended => {
                 self.thread_ended();
-                None
+                // Nothing polls Secure Input until a new thread runs.
+                Some(Effect::SecureInput(false))
             }
         }
     }
@@ -941,7 +972,9 @@ impl ThreadSide {
                     tokio::task::spawn_blocking(move || stop_runner(&*runner, &held));
                 }
                 self.failed(failure);
-                None
+                // Nothing polls Secure Input until a new thread runs, and a
+                // new one reports it only once it is on.
+                Some(Effect::SecureInput(false))
             }
             EngineEvent::Output(Outgoing::Escape(escape)) => {
                 if escape.kind == EscapeKind::TapReenableFailed {
@@ -954,11 +987,7 @@ impl ThreadSide {
             }
             EngineEvent::Output(output) => Some(Effect::Capture(output)),
             EngineEvent::SecureInput(on) => Some(Effect::SecureInput(on)),
-            EngineEvent::Capture(ack) => Some(Effect::CaptureAck(match ack {
-                desk_input::CaptureAck::Armed { epoch } => CaptureAck::Armed { epoch },
-                desk_input::CaptureAck::NotArmed { caps } => CaptureAck::NotArmed { caps },
-                desk_input::CaptureAck::Disarmed => CaptureAck::Disarmed,
-            })),
+            EngineEvent::Capture(ack) => self.capture_ack(ack),
             EngineEvent::LocalUse { age_ns, holds } => {
                 Some(Effect::LocalUse(LocalSample { age_ns, holds }))
             }
@@ -1019,18 +1048,26 @@ impl ThreadSide {
     }
 
     /// `TAP_REENABLE_FAILED`, or a retry that did not start the tap (R87).
+    /// After sharing ended the tap is only stopped: nothing retries it, and
+    /// the next arm starts it.
     fn tap_failed(&mut self) {
         let Some(runner) = self.current() else {
             return;
         };
-        let job: Job = match self.retry.failed(self.now_ns()) {
-            TapRetryPlan::RetryAt(_) => {
-                log::warn!("desk: the event tap stays disabled; retrying in 3 s");
+        let now_ns = self.now_ns();
+        let plan = self.capture.tap.then(|| self.retry.failed(now_ns));
+        let job: Job = match plan {
+            Some(TapRetryPlan::GiveUp) => {
+                Box::new(|side| side.fail(AdapterFailure::TapReenableFailed))
+            }
+            Some(TapRetryPlan::RetryAt(_)) | None => {
+                if plan.is_some() {
+                    log::warn!("desk: the event tap stays disabled; retrying in 3 s");
+                }
                 Box::new(|side| {
                     let _ = side.parts().1.tap_stop();
                 })
             }
-            TapRetryPlan::GiveUp => Box::new(|side| side.fail(AdapterFailure::TapReenableFailed)),
         };
         if let Err(error) = runner.run(job) {
             log::warn!("desk: the tap retry was not queued: {error:?}");
@@ -1267,14 +1304,19 @@ impl ThreadSide {
         self.capture.epoch = Some(epoch);
         self.capture.view = Some(view.clone());
         self.capture.fresh |= fresh;
-        self.capture.command = Some(CaptureCommand::Arm(epoch));
+        self.capture.tap = true;
+        // After a disarm still waiting to be queued, never instead of it.
+        self.capture.arm = Some(epoch);
         self.flush_capture();
         None
     }
 
     /// Disarms this Mac's capture; the engine thread answers after the
-    /// releases it causes. Without an engine thread it is answered at once:
-    /// its end disarmed everything (R143).
+    /// releases it causes. An arm not queued yet is dropped, and one queued
+    /// before is answered to nobody. Without an engine thread it is
+    /// answered at once: its end disarmed everything (R143). A disarm that
+    /// ends sharing (`stop_tap`) also ends a pending tap retry (R87): the
+    /// tap runs only while capture is wanted, and the next arm starts it.
     pub(crate) fn capture_disarm(
         &mut self,
         trigger: ReleaseTrigger,
@@ -1286,9 +1328,45 @@ impl ThreadSide {
         }
         self.capture.epoch = None;
         self.capture.recall = None;
-        self.capture.command = Some(CaptureCommand::Disarm { trigger, stop_tap });
+        self.capture.arm = None;
+        self.capture.disarms += 1;
+        let first = self.capture.disarm.map_or(trigger, |(first, _)| first);
+        self.capture.disarm = Some((first, stop_tap));
+        if stop_tap {
+            self.capture.tap = false;
+            self.retry = TapRetry::default();
+        }
         self.flush_capture();
         None
+    }
+
+    /// The engine thread's answer to the oldest arm or disarm queued. What
+    /// an arm measured is kept for `restart_required` (R104); the answer to
+    /// an arm a later disarm overtook is not the desk engine's any more,
+    /// since the engine thread is disarmed again right after it.
+    fn capture_ack(&mut self, ack: desk_input::CaptureAck) -> Option<Effect> {
+        let ack = match ack {
+            desk_input::CaptureAck::Disarmed => {
+                return Some(Effect::CaptureAck(CaptureAck::Disarmed));
+            }
+            // It can send; what its tap measured beyond that is not
+            // reported (ADR 0429, clean-room follow-up).
+            desk_input::CaptureAck::Armed { epoch } => {
+                self.measured = None;
+                CaptureAck::Armed { epoch }
+            }
+            desk_input::CaptureAck::NotArmed { caps } => {
+                if caps.is_some() {
+                    self.measured = caps;
+                }
+                CaptureAck::NotArmed { caps }
+            }
+        };
+        let current = self.capture.arms.pop_front() == Some(self.capture.disarms);
+        if !current {
+            log::debug!("desk: an arm a later disarm overtook was answered: {ack:?}");
+        }
+        current.then_some(Effect::CaptureAck(ack))
     }
 
     /// The source engine routes over `view` from now on; only the latest
@@ -1299,10 +1377,22 @@ impl ThreadSide {
     }
 
     /// Takes this Mac's stream back from `target`, if it is still there
-    /// when the job runs; retried while the job queue refuses it.
+    /// when the job runs; retried while the job queue refuses it and the
+    /// desk engine still recalls it ([`ThreadSide::forget_recall`]). The
+    /// source engine is on one Mac at most, so the latest recall wins.
     pub(crate) fn recall(&mut self, target: &DeviceId, trigger: ReleaseTrigger) {
         self.capture.recall = Some((*target, trigger));
         self.flush_capture();
+    }
+
+    /// The desk engine no longer recalls `target`: the source engine was
+    /// seen leaving it or routing elsewhere. A recall of it that is still
+    /// waiting for room in the job queue would only undo a later crossing
+    /// into it, so it is dropped.
+    pub(crate) fn forget_recall(&mut self, target: &DeviceId) {
+        if self.capture.recall.is_some_and(|(t, _)| t == *target) {
+            self.capture.recall = None;
+        }
     }
 
     /// Asks the engine thread for a sample of this Mac's own use (R151),
@@ -1328,40 +1418,40 @@ impl ThreadSide {
         }
     }
 
-    /// Queues what the capture still needs, in order: the arm or disarm,
-    /// then the latest view while capture is wanted, then a recall. A full
-    /// job queue leaves the rest for the next tick.
+    /// Queues what the capture still needs, in order: the disarm, the arm
+    /// asked for after it, then the latest view while capture is wanted,
+    /// then a recall. A full job queue leaves the rest for the next tick.
     fn flush_capture(&mut self) {
         let Some(runner) = self.current() else {
             return;
         };
-        if let Some(command) = self.capture.command {
-            let job: Job = match (command, self.capture.view.clone()) {
-                (CaptureCommand::Arm(epoch), Some(view)) => {
-                    let fresh = self.capture.fresh;
-                    Box::new(move |side| {
-                        side.capture_arm(epoch, view.topology, &view.members, fresh);
-                    })
-                }
-                (CaptureCommand::Arm(_), None) => {
-                    self.capture.command = None;
-                    return;
-                }
-                (CaptureCommand::Disarm { trigger, stop_tap }, _) => {
-                    Box::new(move |side| side.capture_disarm(trigger, stop_tap))
-                }
-            };
-            if runner.run(job).is_err() {
+        if let Some((trigger, stop_tap)) = self.capture.disarm {
+            if runner
+                .run(Box::new(move |side| side.capture_disarm(trigger, stop_tap)))
+                .is_err()
+            {
                 return;
             }
-            self.capture.command = None;
-            match command {
-                CaptureCommand::Arm(_) => {
+            self.capture.disarm = None;
+            self.capture.queued = None;
+        }
+        if let Some(epoch) = self.capture.arm {
+            match self.capture.view.clone() {
+                Some(view) => {
+                    let fresh = self.capture.fresh;
+                    let job: Job = Box::new(move |side| {
+                        side.capture_arm(epoch, view.topology, &view.members, fresh);
+                    });
+                    if runner.run(job).is_err() {
+                        return;
+                    }
+                    self.capture.arms.push_back(self.capture.disarms);
                     self.capture.fresh = false;
                     self.capture.queued = self.capture.view.clone();
                 }
-                CaptureCommand::Disarm { .. } => self.capture.queued = None,
+                None => log::warn!("desk: capture not armed: no view to arm over"),
             }
+            self.capture.arm = None;
         }
         if self.capture.epoch.is_some() && self.capture.view != self.capture.queued {
             if let Some(view) = self.capture.view.clone() {
@@ -1380,6 +1470,24 @@ impl ThreadSide {
             {
                 self.capture.recall = None;
             }
+        }
+    }
+}
+
+/// A desk engine that ends without [`ThreadSide::stop`] (its task panicked
+/// or was dropped) stops the engine thread here: `Reach` shares the runner,
+/// so the thread would otherwise outlive the engine with this Mac's capture
+/// armed and its input suppressed (R96, R143). The stop joins the thread,
+/// as the orderly one does, so nothing it held stays down.
+impl Drop for ThreadSide {
+    fn drop(&mut self) {
+        if lock(&self.runner).is_none() {
+            return;
+        }
+        self.run += 1;
+        if let Some(runner) = self.forget() {
+            log::warn!("desk: the desk engine ended without stopping its input engine thread");
+            stop_runner(&*runner, &self.held);
         }
     }
 }
@@ -1467,9 +1575,73 @@ mod tests {
         }
     }
 
+    const RUN: Epoch = Epoch([4; 16]);
+
+    /// A view with no other Mac: arming only measures the tap.
+    fn view() -> CaptureView {
+        CaptureView {
+            stamp: muster_desk::Stamp::ZERO,
+            topology: Topology::default(),
+            members: Vec::new(),
+            walls: std::collections::BTreeSet::new(),
+        }
+    }
+
+    /// Hands the engine thread's messages to `side` until `count` answers
+    /// to arms and disarms reached the desk engine; those answers.
+    async fn acks(
+        side: &mut ThreadSide,
+        rx: &mut mpsc::UnboundedReceiver<Message>,
+        count: usize,
+    ) -> Vec<CaptureAck> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut acks = Vec::new();
+        while acks.len() < count {
+            let message = tokio::time::timeout_at(deadline, rx.recv())
+                .await
+                .unwrap_or_else(|_| panic!("timed out waiting for {count} answers: {acks:?}"))
+                .expect("the channel stays open");
+            if let Some(Effect::CaptureAck(ack)) = side.message(message) {
+                acks.push(ack);
+            }
+        }
+        acks
+    }
+
+    /// Returns once the engine thread ran every job queued before.
+    fn caught_up(side: &ThreadSide) {
+        let runner = side.current().expect("a running engine thread");
+        let started = std::time::Instant::now();
+        loop {
+            match call(&*runner, |_| (), Duration::from_secs(5)) {
+                Ok(()) => return,
+                Err(CallError::Full) if started.elapsed() < Duration::from_secs(5) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("the thread did not catch up: {error:?}"),
+            }
+        }
+    }
+
+    /// Blocks the engine thread and fills its job queue; dropping the
+    /// sender lets it run again.
+    fn stall(side: &ThreadSide) -> std_mpsc::Sender<()> {
+        let runner = side.current().expect("a running engine thread");
+        let (release, released) = std_mpsc::channel::<()>();
+        runner
+            .run(Box::new(move |_| {
+                let _ = released.recv();
+            }))
+            .expect("queued");
+        while runner.run(Box::new(|_| {})).is_ok() {}
+        release
+    }
+
     /// R87: after `TAP_REENABLE_FAILED` the tap is stopped and started again
     /// 3 s later; a retry that fails is retried, three times a minute, and
-    /// then the adapter fails (R143), which only the owner undoes.
+    /// then the adapter fails (R143), which only the owner undoes. R104: an
+    /// arm whose tap did not start under granted Accessibility asks for a
+    /// restart, which readiness, measuring no tap, cannot tell.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn tap_retry_then_failure() {
         let dir = tempfile::tempdir().unwrap();
@@ -1481,14 +1653,26 @@ mod tests {
         let mut rx = side.take_messages().unwrap();
         until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
         assert!(taps().is_empty(), "no tap before capture is armed");
+        side.tick(true, true);
+        caught_up(&side);
+        assert_eq!(side.permissions().map(|(_, restart)| restart), Some(false));
+
+        assert_eq!(side.capture_arm(RUN, &view(), true), None);
+        let answered = acks(&mut side, &mut rx, 1).await;
+        assert!(
+            matches!(answered[..], [CaptureAck::NotArmed { caps: Some(caps) }] if caps.restart_required),
+            "{answered:?}"
+        );
+        assert_eq!(taps(), [true]);
+        assert_eq!(side.permissions().map(|(_, restart)| restart), Some(true));
 
         side.engine_event(EngineEvent::Output(Outgoing::Escape(Escape {
             kind: EscapeKind::TapReenableFailed,
             resumes: true,
         })));
-        wait("the tap stopped", || taps() == [false]).await;
+        wait("the tap stopped", || taps() == [true, false]).await;
         side.tick(true, true);
-        assert_eq!(taps(), [false], "not before 3 s");
+        assert_eq!(taps(), [true, false], "not before 3 s");
 
         for attempt in 1..=3 {
             advance(&mut side, Duration::from_secs(3));
@@ -1498,7 +1682,7 @@ mod tests {
                     || matches!(s.readiness.state(), ReadinessState::Failed(_))
             };
             until(&mut side, &mut rx, "the retry's answer", failed).await;
-            assert_eq!(taps().iter().filter(|t| **t).count(), attempt);
+            assert_eq!(taps().iter().filter(|t| **t).count(), attempt + 1);
         }
         until(&mut side, &mut rx, "the failure", |s| {
             s.readiness.state() == ReadinessState::Failed(AdapterFailure::TapReenableFailed)
@@ -1657,6 +1841,166 @@ mod tests {
                 y: expected.y
             }]
         );
+        side.stop().await;
+    }
+    /// R87: a retry finds the tap an arm started since the failure and
+    /// leaves it running: a second `tap_start` would be refused and count
+    /// as a failure that stops it. Once sharing ends, nothing retries the
+    /// tap: a tap failure then only stops it, and the next arm starts it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tap_retry_follows_sharing() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let taps = taps(&adapter);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        let reenable_failed = || {
+            EngineEvent::Output(Outgoing::Escape(Escape {
+                kind: EscapeKind::TapReenableFailed,
+                resumes: true,
+            }))
+        };
+
+        side.capture_arm(RUN, &view(), true);
+        assert_eq!(
+            acks(&mut side, &mut rx, 1).await,
+            [CaptureAck::Armed { epoch: RUN }]
+        );
+        side.engine_event(reenable_failed());
+        wait("the tap stopped", || taps() == [true, false]).await;
+        // The desk re-arms before the retry is due: the arm starts the tap.
+        side.capture_arm(RUN, &view(), false);
+        assert_eq!(
+            acks(&mut side, &mut rx, 1).await,
+            [CaptureAck::Armed { epoch: RUN }]
+        );
+        assert_eq!(taps(), [true, false, true]);
+        advance(&mut side, Duration::from_secs(3));
+        side.tick(true, true);
+        caught_up(&side);
+        assert_eq!(taps(), [true, false, true], "the running tap is kept");
+        assert!(side.retry.pending().is_none());
+        assert!(side.readiness.is_ready());
+
+        // Sharing ends while a retry is pending: it is dropped.
+        side.engine_event(reenable_failed());
+        wait("the tap stopped", || taps().len() == 4).await;
+        assert!(side.retry.pending().is_some());
+        side.capture_disarm(ReleaseTrigger::AdapterStopped, true);
+        assert_eq!(acks(&mut side, &mut rx, 1).await, [CaptureAck::Disarmed]);
+        advance(&mut side, Duration::from_secs(3));
+        side.tick(true, true);
+        caught_up(&side);
+        assert_eq!(
+            taps(),
+            [true, false, true, false],
+            "no retry after sharing ended"
+        );
+        // A failure reported after it stops the tap and retries nothing.
+        side.engine_event(reenable_failed());
+        assert!(side.retry.pending().is_none());
+        caught_up(&side);
+        side.stop().await;
+    }
+
+    /// R96: a disarm that waits for room in the job queue is not replaced
+    /// by the arm asked for after it: the engine thread disarms, releasing
+    /// the crossing, then arms. The answer to an arm a later disarm
+    /// overtook is dropped, so the desk engine never takes the capture
+    /// for armed after it asked for the disarm.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn disarm_then_arm_in_order_and_stale_answers_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        side.capture_arm(RUN, &view(), true);
+        assert_eq!(
+            acks(&mut side, &mut rx, 1).await,
+            [CaptureAck::Armed { epoch: RUN }]
+        );
+
+        // An interruption with the job queue full: disarm, then arm again.
+        let release = stall(&side);
+        assert_eq!(side.capture_disarm(ReleaseTrigger::Escape, false), None);
+        assert_eq!(side.capture_arm(RUN, &view(), false), None);
+        drop(release);
+        caught_up(&side);
+        side.tick(true, true);
+        assert_eq!(
+            acks(&mut side, &mut rx, 2).await,
+            [CaptureAck::Disarmed, CaptureAck::Armed { epoch: RUN }]
+        );
+
+        // An arm queued, then a disarm before its answer arrived: only the
+        // disarm's answer, which comes after it, reaches the desk engine.
+        side.capture_arm(RUN, &view(), false);
+        side.capture_disarm(ReleaseTrigger::Escape, false);
+        assert_eq!(acks(&mut side, &mut rx, 1).await, [CaptureAck::Disarmed]);
+        side.stop().await;
+    }
+
+    /// R143: a desk engine that ends without its orderly stop (its task
+    /// panicked) does not leave the engine thread running with this Mac's
+    /// capture armed: dropping this side stops it, although `Reach` still
+    /// holds the runner's slot.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn dropped_side_stops_the_engine_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        side.capture_arm(RUN, &view(), true);
+        assert_eq!(
+            acks(&mut side, &mut rx, 1).await,
+            [CaptureAck::Armed { epoch: RUN }]
+        );
+        let slot = side.runner_slot();
+        let runner = side.current().expect("a running engine thread");
+
+        drop(side);
+        assert!(lock(&slot).is_none(), "the slot is emptied");
+        assert!(
+            matches!(runner.run(Box::new(|_| {})), Err(CallError::Stopped)),
+            "the engine thread ended"
+        );
+    }
+
+    /// R133: Secure Input is polled only on a running engine thread, and a
+    /// new one reports it only once it is on, so the end of a thread turns
+    /// it off for the desk engine.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn secure_input_off_when_the_engine_thread_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FakeAdapter::ready(vec![FakeDisplay::new("A-display", 1000.0, 700.0)]);
+        let mut side = side(adapter, dir.path());
+        side.start().await;
+        let mut rx = side.take_messages().unwrap();
+        until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
+        let on = side.message(Message {
+            run: side.run,
+            kind: Kind::Engine(EngineEvent::SecureInput(true)),
+        });
+        assert!(matches!(on, Some(Effect::SecureInput(true))));
+        let stopped = side.message(Message {
+            run: side.run,
+            kind: Kind::Engine(EngineEvent::Stopped {
+                failure: Some(AdapterFailure::Internal),
+                destroyed: Ok(()),
+            }),
+        });
+        assert!(matches!(stopped, Some(Effect::SecureInput(false))));
+        let ended = side.message(Message {
+            run: side.run,
+            kind: Kind::Ended,
+        });
+        assert!(matches!(ended, Some(Effect::SecureInput(false))));
         side.stop().await;
     }
 }

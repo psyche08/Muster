@@ -49,9 +49,9 @@ decision. This record covers all three, and part 3 below.
 This Mac's own capture was not part of any of them. The coordinator
 decided, under the approved plan, that it lands in S9 as part 3 under this
 ADR (Departures). Part 3a is the musterd half on every platform with the
-fake adapter; part 3b, this record's last commit, runs it on the engine
-thread (Decision §6). With it a Mac running this build sends its keyboard
-and mouse to another Mac.
+fake adapter; part 3b runs it on the engine thread (Decision §6), and a
+round of review fixes on part 3, this record's last commit, follows. With
+it a Mac running this build sends its keyboard and mouse to another Mac.
 
 ## Decision
 
@@ -135,7 +135,12 @@ and mouse to another Mac.
   (`InputCapabilities.restart_required`), or measured no injection while
   Post Event now reads as granted: macOS caches grants per process, so
   only a restarted musterd (the ADR 0227 full restart) sees them. Absent
-  while no adapter runs.
+  while no adapter runs. The tap is measured by an arm, not at readiness
+  (§6): `ThreadSide` keeps what the last arm that could not send measured
+  and uses readiness only until then. An arm that can send answers
+  without its measurement, so key bits cleared under a granted key
+  preflight on a pointer-only arm (R104, R105) are not reported yet
+  (Verification, clean-room follow-up).
 
 ### 3. The first-admission notice (menu-bar-ui §4.11 item 2)
 
@@ -233,8 +238,10 @@ sharing members and the walls):
     `Enter`, lifted early by the Mac's next `Status`, a new layout stamp or
     a new run epoch;
   - a resume wall (`RESUME_WALL`, 10 s) after the link to the Mac this Mac
-    was entering or on was lost, lifted early once it links again and
-    sends its `Status` (§4.6 step 5). It replaces ADR 0428's
+    was entering or on was lost, or went silent under a captured crossing
+    (its link and its last `Status` outlive the silence until the link
+    times out), lifted early once it links again and sends its `Status`
+    (§4.6 step 5). It replaces ADR 0428's
     `RESUME_WINDOW`: no `Enter` goes out by itself; the person still
     pushing into that Mac crosses again, under a new generation.
 - **Offline members** are skipped, not walls (§5.8, R91): an `UNAVAILABLE`
@@ -260,20 +267,22 @@ Sending(T, generation) and Pointing(T, generation):
 - **Restamping.** `Admit` flushes them in order, restamped for the
   admission: T's generation, sequences from 1, the run's epoch, and their
   source time in nanoseconds of the engine clock (R13). Later events take
-  the next sequence; `ReleaseAll` and `Leave` carry the last one sent,
-  the same in both. The engine thread's stamps are informational. A
+  the next sequence; `ReleaseAll`, which shares the events' counter (R28
+  item 2), and `Leave` both carry the one after the last event sent. The engine thread's stamps are informational. A
   discrete event that does not fit the input stream goes Home with
   `OVERLOADED` (R32, §4.7).
 - **Leaving.** The source engine leaving T sends `ReleaseAll` and `Leave`;
   an event for another Mac stands for that release if it was not seen. A
   late `Admit` is answered with `ReleaseAll` and `Leave` as before.
 - **Guarded recall and holds.** A refusal or the `Enter` timeout recalls
-  the source engine and holds T (`REFUSAL_HOLD`); a revoke, silence, a
-  lost link (with the resume wall) and a run stop recall it. The engine
+  the source engine and holds T (`REFUSAL_HOLD`); a revoke, silence and a
+  lost link (both with the resume wall) and a run stop recall it. The engine
   thread recalls only if this Mac's stream is still on T
   (`SourceEngine::target() == Some(T)`), so a recall that crosses a newer
   route does nothing. Outputs for a Mac the desk engine recalled from are
-  dropped until it is seen leaving it or routing elsewhere. Keystrokes
+  dropped until it is seen leaving it or routing elsewhere; then a recall
+  still waiting for room on the engine thread is dropped too, so it cannot
+  undo a later crossing into that Mac. Keystrokes
   typed while Entering are dropped with a refusal (Departures).
 - **Pointing.** A pointer-only admission is `DeskMode` `POINTING`: only
   motion goes (R92, R93); a placement (`Outgoing::Place`) becomes a motion
@@ -335,12 +344,29 @@ capture calls, which `desk::mac::ThreadSide` sends as jobs:
   Mac's own use every tick (`Streams::last_input` and the physically held
   set, R151), which feeds its seat's occupancy; the sample also brings
   the crash record up to date (R144).
-- `ThreadSide` keeps one pending arm or disarm, the latest view (an equal
-  one is not queued again) and one recall, and queues them again at the
-  next tick when the job queue is full. Without an engine thread an arm
-  is answered `NotArmed` and a disarm `Disarmed` at once. `adapter_message`
-  routes the engine thread's outputs, acknowledgements, samples and
-  Secure Input to the desk engine.
+- `ThreadSide` keeps a pending disarm, the arm asked for after it, the
+  latest view (an equal one is not queued again) and one recall, and
+  queues them again in that order at the next tick when the job queue is
+  full: an arm never replaces a disarm, which must release the crossing
+  first (R96), since `capture_arm` re-arms an armed source engine without
+  disarming it. The desk engine takes its capture as disarmed when it asks
+  for the disarm, and `ThreadSide` drops the answer to an arm that a
+  later disarm overtook, so a late `Armed` never re-marks it armed.
+  Without an engine thread an arm is answered `NotArmed` and a disarm
+  `Disarmed` at once. `adapter_message` routes the engine thread's
+  outputs, acknowledgements, samples and Secure Input to the desk engine.
+- **The tap retry (R87)** runs only while the tap is wanted (armed since
+  the last disarm that ended sharing): a disarm that ends sharing drops a
+  pending retry, a tap failure after it only stops the tap, and a retry
+  that finds the tap running (an arm started it since) leaves it, where a
+  second `tap_start` would be refused and counted as a failure.
+- **The end of the engine thread.** Only a running engine thread polls
+  Secure Input, and a new one reports it only once it is on, so its end
+  (`Stopped`, or the thread's `Ended`) reports Secure Input off. A desk
+  engine whose task ends without its orderly stop (a panic) drops
+  `ThreadSide`, which stops and joins the engine thread: `Reach` shares
+  the runner, and the thread must not keep this Mac's capture armed and
+  its input suppressed with nobody reading it.
 
 **Secure Input (R133, R134; owner decision D9).** The engine thread polls
 it; while it is on, this Mac's edges are solid and a crossing comes home
@@ -442,7 +468,14 @@ already a wall (`REMOTE_CONTROLLED`).
     pauses (a display or availability change) keeps it running, and one
     that ends sharing stops it.
   - Readiness no longer starts the tap (`ThreadSide` prepares with capture
-    off); the first arm starts and measures it.
+    off); the first arm starts and measures it. `restart_required` comes
+    from the last arm that could not send (§2).
+  - A captured crossing whose link went silent leaves the resume wall, as
+    one whose link closed: the design's silence rule (§4.6) names no hold,
+    and the Mac's last `Status` may still show it free.
+  - The test handle's `deafen`, `lose_status` and `hear` stand in for a
+    path that loses a peer's frames, or only its `Status`, while its
+    links stay open.
   - The engine thread's Secure Input report reaches the desk engine
     (`Effect::SecureInput`) in place of the test handle's stand-in.
 - **`DeskStatus.permissions`** is one `DeskPermissions` message rather than
@@ -600,7 +633,7 @@ Its unit tests `desk::mac::tests::tap_retry_then_failure`,
 - `scripts/check-adr.sh origin/main`, `scripts/check-public-content.py`,
   `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py`: pass.
 
-**Review fixes (this record's last commit):**
+**Review fixes:**
 
 - `cargo check -p muster-platform -p musterd --tests`: pass, no warnings.
 - `cargo clippy --no-deps -p muster-platform -p musterd --tests`: no
@@ -666,7 +699,7 @@ only `musterd` changed, so every cargo run followed
   3b), and whole-crate tests of `musterd` beyond the `desk_service` binary
   and the `desk::` unit tests.
 
-**Part 3b (this record's last commit):** `muster-platform` and `musterd`
+**Part 3b:** `muster-platform` and `musterd`
 changed. The first check after the edits failed to resolve
 `muster_core::policy::DeskRight` and `muster_proto::desk` from another
 worktree's stale artifacts in the shared target directory; every cargo
@@ -722,6 +755,62 @@ the previous run) in the same build lock.
 - Not run: anything off macOS, a real tap, posted events or a TCC prompt
   (every test uses a fake shim or the fake adapter), and whole-crate
   tests of `muster-platform` and `musterd`.
+
+**Review fixes on part 3 (this record's last commit):** only `musterd`
+changed. Two reviews of part 3 found that a disarm waiting for room in
+the job queue could be replaced by the arm after it, leaving a crossing on
+its target; that a late `Armed` re-marked a disarmed capture armed; that a
+recall waiting for room could undo a later crossing; that a captured
+crossing whose link went silent left no wall while the Mac's last
+`Status` still showed it free; that a panicked desk task left the engine
+thread running with capture armed; that Secure Input stayed on in the
+desk engine after its engine thread ended; that a tap retry could restart
+an unwanted tap, or stop a running one; that `restart_required` ignored
+what an arm measured; and that no test showed the arm's own Flowbar
+check. Decision §2 and §6 and the Departures record the fixes.
+
+Clean-room follow-up (`desk_input.rs`, not changed here):
+- `desk_input::Engine::capture_arm` should disarm a source engine that is
+  not disarmed before it re-arms, in both its `Armed` and `NotArmed`
+  branches, so an arm alone never leaves this Mac's stream on its target
+  (R96). `ThreadSide` now always queues the disarm before the arm, so
+  this is defence in depth.
+- `desk_input::CaptureAck::Armed` should carry the `InputCapabilities`
+  the arm measured (R44, R104, R105), so `restart_required` also reports
+  key bits cleared under a granted key preflight on a pointer-only arm.
+
+Every cargo run followed `cargo clean -p` of the crates it checks in the
+same build lock (muster-core, muster-proto, muster-desk, muster-platform,
+musterd and muster-cli for the first, musterd and muster-cli after).
+
+- `cargo check -p muster-desk -p muster-platform -p musterd -p muster-cli
+  --tests`: pass, no warnings.
+- `cargo clippy -p muster-desk -p muster-platform -p musterd --no-deps
+  --tests -- -D warnings` stops at the existing findings in untouched
+  files (`build_info.rs:37`, `desktop_session/host.rs:420`,
+  `service_access.rs:151-152`, `desktop_tasks.rs:120`); without `-D
+  warnings` it also lists `tests/access.rs:719-724` and nothing in a
+  changed file.
+- `cargo test -p muster-desk`: 182 pass. `cargo test -p muster-platform
+  desk_input`: 32 pass.
+- `cargo test -p musterd desk::`: 43 unit tests pass, with the new
+  `desk::mac::tests::tap_retry_follows_sharing`,
+  `disarm_then_arm_in_order_and_stale_answers_dropped`,
+  `dropped_side_stops_the_engine_thread` and
+  `secure_input_off_when_the_engine_thread_ends`, and
+  `tap_retry_then_failure`, which now arms first and checks
+  `restart_required` after an arm whose tap did not start.
+- `cargo test -p musterd --test desk_service`: 60 pass, with the new
+  `capture_silent_target_walled_until_it_links_again` and
+  `capture_rearm_checks_flowbar_before_the_guard`. The first failed at its
+  wall assertion with the silence hold taken out, and its first version,
+  without `lose_status`, passed either way (Mac-B's last `Status` showed
+  it busy), so it was rewritten.
+- `rustfmt --edition 2024` on the changed files: applied.
+- `scripts/check-adr.sh origin/main`, `scripts/check-public-content.py`,
+  `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py`: pass.
+- Not run: anything off macOS, a real tap, and whole-crate tests of
+  `muster-platform` and `musterd`.
 
 ### Coordinator checks still to run
 

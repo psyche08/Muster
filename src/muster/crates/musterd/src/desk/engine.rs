@@ -48,7 +48,7 @@
 //! (§5.9, §9). `Invite`s go out after an Add and are kept pending here,
 //! granting nothing (§6.5).
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -87,7 +87,7 @@ use super::diagnostics::{self, Crossing, Diagnostics, Direction};
 use super::policy;
 use super::service::{
     self, Adverts, CLOSE_CODE, CaptureSnapshot, Command, DeskSnapshot, EngineStatus, Event,
-    Failure, InputOutbox, Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream,
+    Failure, InputOutbox, Lost, Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream,
     UNBOUND_CODE,
 };
 use super::session::Feed;
@@ -400,6 +400,9 @@ pub(crate) struct Engine {
     forced_cursor: Option<DeviceId>,
     /// A test's stand-in for a Remote host session on this Mac.
     remote_host: bool,
+    /// A test's stand-in for Macs whose frames, or only whose `Status`
+    /// frames, are lost on the way here while their links stay open.
+    lost: BTreeMap<DeviceId, Lost>,
     /// A step of the sharing policy is due after this event.
     step_due: bool,
 }
@@ -505,6 +508,7 @@ impl Engine {
             fresh: false,
             forced_cursor: None,
             remote_host: false,
+            lost: BTreeMap::new(),
             step_due: true,
         };
         engine.refresh_members(daemon);
@@ -1004,8 +1008,15 @@ impl Engine {
         let Some(link) = self.links.get_mut(&id) else {
             return;
         };
+        let lost = self.lost.get(&link.peer).copied();
+        if lost == Some(Lost::Everything) {
+            return;
+        }
         link.heard = Instant::now();
         let (peer, dir) = (link.peer, link.dir);
+        if lost == Some(Lost::Status) && matches!(incoming, Incoming::Frame(F::Status(_))) {
+            return;
+        }
         match incoming {
             Incoming::Hello(_) => {}
             Incoming::Ignored { first } => {
@@ -2136,7 +2147,7 @@ impl Engine {
             return;
         }
         // Routing to another Mac, it has left the one it was recalled from.
-        self.recalling = None;
+        self.end_recall();
         // The source engine releases a Mac before it enters the next; if
         // that was not seen, this event stands for it.
         if let Some(current) = self.source_target() {
@@ -2294,7 +2305,7 @@ impl Engine {
     /// answered as one.
     fn capture_release(&mut self, target: DeviceId) {
         if self.recalling == Some(target) {
-            self.recalling = None;
+            self.end_recall();
         }
         let why = if self.secure_input {
             Reason::SecureInput
@@ -2323,6 +2334,16 @@ impl Engine {
         self.recalls.push_back((target, trigger));
         self.adapter.recall(&target, trigger);
         self.step_due = true;
+    }
+
+    /// The source engine was seen leaving the Mac it was recalled from, or
+    /// routing elsewhere, or capture was disarmed: it is recalled no more.
+    /// A recall still waiting for room on the engine thread is dropped, or
+    /// it would undo a later crossing into that Mac.
+    fn end_recall(&mut self) {
+        if let Some(target) = self.recalling.take() {
+            self.adapter.forget_recall(&target);
+        }
     }
 
     /// An escape: local control was restored on this Mac (R87, R90). The
@@ -2512,8 +2533,14 @@ impl Engine {
             };
             self.go_home(why, true);
         }
-        self.recalling = None;
+        self.end_recall();
         self.pushed = None;
+        // Capture is off from the request on: what the source engine
+        // emits until the engine thread runs the disarm no longer counts
+        // (R96), and an arm the disarm overtook is answered to nobody.
+        if self.armed.take().is_some() {
+            log::info!("desk: this Mac's capture is disarmed");
+        }
         if let Some(ack) = self.adapter.capture_disarm(trigger, stop_tap) {
             self.capture_ack(ack);
         }
@@ -2529,11 +2556,8 @@ impl Engine {
                 log::info!("desk: this Mac's capture is not armed: it cannot send ({caps:?})");
                 self.armed = None;
             }
-            CaptureAck::Disarmed => {
-                if self.armed.take().is_some() {
-                    log::info!("desk: this Mac's capture is disarmed");
-                }
-            }
+            // `capture_disarm` already took it.
+            CaptureAck::Disarmed => log::debug!("desk: the source engine is disarmed"),
         }
     }
 
@@ -2672,29 +2696,35 @@ impl Engine {
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
         // silence, Pause. A captured crossing that timed out or went silent
-        // recalls the source engine, and a Mac that never answered is a
-        // wall for a while (bridge 4.10); a pause disarms the capture.
+        // recalls the source engine (bridge 4.10); a Mac that never
+        // answered is a wall for a while, and one whose link went silent
+        // is a wall until it links again and sends its `Status` first
+        // (§4.6 step 5), as if the link had closed: its link and its last
+        // `Status`, which may still show it free, stay until the link times
+        // out. A pause disarms the capture.
         let home = match &self.source {
-            Source::Entering { deadline, .. } if *deadline <= now => Some(Reason::Silence),
+            Source::Entering { deadline, .. } if *deadline <= now => Some((Reason::Silence, false)),
             Source::Entering { link, .. } | Source::Sending { link, .. } => {
                 let silent = self
                     .links
                     .get(link)
                     .is_none_or(|l| now.saturating_duration_since(l.heard) > SOURCE_SILENCE);
                 if silent {
-                    Some(Reason::Silence)
+                    Some((Reason::Silence, true))
                 } else if !conditions.enabled {
-                    Some(Reason::Paused)
+                    Some((Reason::Paused, false))
                 } else {
                     None
                 }
             }
             Source::Home => None,
         };
-        if let Some(why) = home {
+        if let Some((why, link_silent)) = home {
             if let Some(left) = self.go_home(why, true) {
                 if left.captured && why == Reason::Silence {
-                    if left.entering {
+                    if link_silent {
+                        self.holds.link_lost(left.target, now);
+                    } else if left.entering {
                         self.holds.timed_out(left.target, now);
                     }
                     self.capture_recall(left.target, ReleaseTrigger::PeerLost);
@@ -3013,6 +3043,24 @@ impl Engine {
             }
             Command::RemoteHost(on, reply) => {
                 self.remote_host = on;
+                let _ = reply.send(());
+            }
+            Command::Lose(peer, lost, reply) => {
+                if lost != Lost::Nothing {
+                    self.lost.insert(peer, lost);
+                } else if self.lost.remove(&peer).is_some() {
+                    // What was lost, its `Status` among it, is not sent
+                    // again on these links: the peer links again.
+                    let links: Vec<u64> = self
+                        .links
+                        .iter()
+                        .filter(|(_, link)| link.peer == peer)
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for id in links {
+                        self.abort_link(id, CLOSE_CODE, "its frames were lost");
+                    }
+                }
                 let _ = reply.send(());
             }
         }
