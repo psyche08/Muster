@@ -3,6 +3,14 @@
   "strings" : {
     "CFBundleDisplayName" : {
       "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster"
+          }
+        }
+      },
       "shouldTranslate" : false
     },
     "NSCameraUsageDescription" : {
