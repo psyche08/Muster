@@ -339,11 +339,14 @@ pub struct LocalPolicy {
 /// This Mac's own say over keyboard-and-mouse sharing (ADR 0426). It never
 /// replicates: each Mac decides who may come in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredDeskPolicy")]
 pub struct DeskPolicy {
-    /// "Share keyboard and mouse on this Mac". Off until the owner turns it
-    /// on: a Mac that does not share is a wall.
-    pub enabled: bool,
+    /// The owner's choice for "Share keyboard and mouse on this Mac"
+    /// (ADR 0450). `None`, never chosen, is on: sharing is on by default,
+    /// and admits nobody until the owner adds a Mac. Read it through
+    /// [`DeskPolicy::enabled`]; write it through [`DeskPolicy::choose`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sharing: Option<bool>,
     pub follow_desk_locks: bool,
     pub allow_relay: bool,
     /// The sender's master switch for its own clipboard; never widens a grant.
@@ -352,9 +355,64 @@ pub struct DeskPolicy {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub grants: BTreeMap<DeviceId, DeskGrant>,
     /// Why sharing stopped by itself (a sticky local stop the owner clears).
+    /// It keeps sharing off whatever `sharing` says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped_reason: Option<String>,
+    /// Which interface this Mac's desk uses (ADR 0452), as
+    /// `muster desk options --interface` stores it: `thunderbolt`, `wifi`,
+    /// `ethernet`, `peerlink` or a BSD name. `None` is `auto`, the default,
+    /// and is never stored. Read it through [`DeskPolicy::interface_choice`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
 }
+
+/// [`DeskPolicy`] as stored, with the switch builds before ADR 0450 wrote.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredDeskPolicy {
+    sharing: Option<bool>,
+    /// The switch before ADR 0450. It started off and every policy save
+    /// wrote it, so a `false` there may never have been chosen.
+    enabled: Option<bool>,
+    follow_desk_locks: bool,
+    allow_relay: bool,
+    send_clipboard: bool,
+    grants: BTreeMap<DeviceId, DeskGrant>,
+    stopped_reason: Option<String>,
+    interface: Option<String>,
+}
+
+impl From<StoredDeskPolicy> for DeskPolicy {
+    /// Reads the switch written before ADR 0450 once (ADR 0450): an off
+    /// with entries stored was very likely the owner's and stays off; an
+    /// off with no entry, or an on, reads as never chosen. A stop stored
+    /// then was written only while sharing was on, so it reads as the stop
+    /// of an owner's on and stays sticky.
+    fn from(stored: StoredDeskPolicy) -> Self {
+        let sharing = match (stored.sharing, stored.enabled) {
+            (Some(chosen), _) => Some(chosen),
+            (None, None) => None,
+            (None, Some(_)) if stored.stopped_reason.is_some() => Some(true),
+            (None, Some(false)) if !stored.grants.is_empty() => Some(false),
+            (None, Some(_)) => None,
+        };
+        DeskPolicy {
+            sharing,
+            follow_desk_locks: stored.follow_desk_locks,
+            allow_relay: stored.allow_relay,
+            send_clipboard: stored.send_clipboard,
+            grants: stored.grants,
+            stopped_reason: stored.stopped_reason,
+            // An `auto` written by hand reads as the default it is.
+            interface: stored
+                .interface
+                .filter(|text| !text.is_empty() && text != AUTO_INTERFACE),
+        }
+    }
+}
+
+/// [`DeskPolicy::interface`]'s default (ADR 0452).
+pub const AUTO_INTERFACE: &str = "auto";
 
 /// What one member may do on this Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,11 +450,60 @@ impl DeskGrant {
 }
 
 impl DeskPolicy {
+    /// The interface this Mac's desk uses, as the owner chose it (ADR
+    /// 0452): `auto` unless the owner chose another.
+    pub fn interface_choice(&self) -> &str {
+        self.interface.as_deref().unwrap_or(AUTO_INTERFACE)
+    }
+
+    /// Stores the owner's interface choice, already checked and in its
+    /// canonical form; `auto` is stored as nothing. Whether it changed.
+    pub fn set_interface(&mut self, choice: &str) -> bool {
+        let next = (choice != AUTO_INTERFACE && !choice.is_empty()).then(|| choice.to_string());
+        let changed = self.interface != next;
+        self.interface = next;
+        changed
+    }
+
+    /// "Share keyboard and mouse on this Mac" as stored (ADR 0450): on
+    /// unless the owner turned it off or it stopped by itself.
+    pub fn enabled(&self) -> bool {
+        self.stopped_reason.is_none() && self.sharing != Some(false)
+    }
+
+    /// Whether this Mac shares now: [`DeskPolicy::enabled`], except that
+    /// while the owner never chose, `held` (Flowbar's Universal Control
+    /// runs) turns it off for as long as it lasts, with nothing written
+    /// (ADR 0450).
+    pub fn shares(&self, held: bool) -> bool {
+        self.enabled() && !(held && self.sharing.is_none())
+    }
+
+    /// Records the owner's choice. Either choice clears a stop that came by
+    /// itself: an off is the owner's from then on. Whether anything changed.
+    pub fn choose(&mut self, on: bool) -> bool {
+        let changed = self.sharing != Some(on) || self.stopped_reason.is_some();
+        self.sharing = Some(on);
+        self.stopped_reason = None;
+        changed
+    }
+
+    /// Stops sharing by itself with `reason`, a sticky stop until the owner
+    /// turns sharing on; the owner's choice is left as it is. Only sharing
+    /// that is on stops. Whether it was on.
+    pub fn stop(&mut self, reason: &str) -> bool {
+        if !self.enabled() {
+            return false;
+        }
+        self.stopped_reason = Some(reason.into());
+        true
+    }
+
     /// The local half of a desk decision, for a subject whose entry and
     /// pairing `authorize` has already checked. `allow_locked_control` plays
     /// no part: it must never let keys into a locked Mac.
     fn allows(&self, right: DeskRight, grant: &DeskGrant, target: &TargetState) -> bool {
-        let sharing = self.enabled && target.run_active && !target.covered;
+        let sharing = self.shares(target.held) && target.run_active && !target.covered;
         grant.holds(right)
             && match right {
                 DeskRight::Input | DeskRight::Clipboard => sharing && !target.locked,
@@ -549,6 +656,10 @@ pub struct TargetState {
     /// This Mac's desk run register is active. False refuses keyboard,
     /// pointer placement and clipboard.
     pub run_active: bool,
+    /// Flowbar's Universal Control runs on this Mac (ADR 0450). While the
+    /// owner never chose to share, true refuses keyboard, pointer placement
+    /// and clipboard, as sharing off does ([`DeskPolicy::shares`]).
+    pub held: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1277,10 +1388,10 @@ mod tests {
         (roster, host, record)
     }
 
-    /// Sharing on, with an entry for `peer` under its current pairing.
+    /// Sharing on as it starts, never chosen (ADR 0450), with an entry for
+    /// `peer` under its current pairing.
     fn desk_policy(state: &State, host: DeviceId, peer: DeviceId, grant: DeskGrant) -> LocalPolicy {
         let mut policy = LocalPolicy::default();
-        policy.desk.enabled = true;
         let pairing = DesktopPairing::current(state, host, peer).unwrap();
         policy
             .desk
@@ -1361,7 +1472,7 @@ mod tests {
             },
             ..LocalPolicy::default()
         };
-        policy.desk.enabled = true;
+        policy.desk.choose(true);
         let locked = TargetState {
             locked: true,
             ..sharing(host)
@@ -1434,7 +1545,7 @@ mod tests {
         let (roster, host, record) = desk_roster(&["desktop.mouse", "locked.control"]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
         let mut policy = LocalPolicy::default();
-        policy.desk.enabled = true;
+        policy.desk.choose(true);
         let other = SoftSigner::generate().public_key().device_id();
         policy.desk.grants.insert(
             other,
@@ -1635,14 +1746,20 @@ mod tests {
     }
 
     /// Keyboard, pointer and clipboard need this Mac's switch and an active
-    /// run; displays need neither. A cover refuses all four.
+    /// run; displays need neither. A cover refuses all four. A stop that
+    /// came by itself is off whatever the owner chose, and Flowbar's hold
+    /// turns off only a default the owner never chose (ADR 0450).
     #[test]
     fn desk_arms_need_run_active() {
         let (roster, host, record) = desk_roster(&[]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
         let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
         let mut off = policy.clone();
-        off.desk.enabled = false;
+        off.desk.choose(false);
+        let mut interrupted = policy.clone();
+        assert!(interrupted.desk.stop("interrupted"));
+        let mut chosen = policy.clone();
+        chosen.desk.choose(true);
         let stopped = TargetState {
             run_active: false,
             ..sharing(host)
@@ -1651,11 +1768,22 @@ mod tests {
             locked: true,
             ..target
         };
+        let held = TargetState {
+            held: true,
+            ..sharing(host)
+        };
+        assert_eq!(
+            allowed(roster.state(), &peer, &chosen, &held),
+            [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
+        );
         for (policy, target) in [
             (&policy, stopped),
             (&policy, locked(stopped)),
             (&off, sharing(host)),
             (&off, locked(sharing(host))),
+            (&interrupted, sharing(host)),
+            (&policy, held),
+            (&policy, locked(held)),
         ] {
             assert_eq!(
                 allowed(roster.state(), &peer, policy, &target),
@@ -1671,9 +1799,9 @@ mod tests {
         assert!(allowed(roster.state(), &peer, &policy, &locked(covered)).is_empty());
     }
 
-    /// New entries start with keyboard and mouse only; a Mac starts not
-    /// sharing, with relay and lock-following off; a policy stored before
-    /// the desk existed reads as that.
+    /// New entries start with keyboard and mouse only; a Mac starts sharing
+    /// by default with no entry (ADR 0450), with relay and lock-following
+    /// off; a policy stored before the desk existed reads as that.
     #[test]
     fn desk_defaults_and_storage() {
         let pairing = DesktopPairing {
@@ -1684,8 +1812,12 @@ mod tests {
         let entry = DeskGrant::new_entry(pairing);
         assert!(entry.input && !entry.clipboard && !entry.displays);
         let desk = LocalPolicy::default().desk;
-        assert!(!desk.enabled && !desk.allow_relay && !desk.follow_desk_locks);
+        assert!(desk.enabled() && desk.sharing.is_none());
+        assert!(!desk.allow_relay && !desk.follow_desk_locks);
         assert!(!desk.send_clipboard && desk.grants.is_empty());
+        // ADR 0452: the interface is `auto` and stored as nothing.
+        assert_eq!(desk.interface_choice(), "auto");
+        assert!(desk.interface.is_none());
         let stored = serde_json::json!({
             "open_ports": [],
             "allow_locked_control": false,
@@ -1696,12 +1828,144 @@ mod tests {
         let policy: LocalPolicy = serde_json::from_value(stored).unwrap();
         assert_eq!(policy.desk, DeskPolicy::default());
         let mut policy = LocalPolicy::default();
-        policy.desk.enabled = true;
+        policy.desk.choose(true);
         policy
             .desk
             .grants
             .insert(DeviceId([9; 32]), DeskGrant::new_entry(pairing));
         let text = serde_json::to_string(&policy).unwrap();
         assert_eq!(serde_json::from_str::<LocalPolicy>(&text).unwrap(), policy);
+        assert!(!text.contains("\"interface\""), "{text}");
+
+        // An explicit interface is stored and read back; `auto` again
+        // stores nothing (ADR 0452).
+        assert!(policy.desk.set_interface("bridge0"));
+        assert!(!policy.desk.set_interface("bridge0"));
+        assert_eq!(policy.desk.interface_choice(), "bridge0");
+        let text = serde_json::to_string(&policy).unwrap();
+        assert!(text.contains("\"interface\":\"bridge0\""), "{text}");
+        let read = serde_json::from_str::<LocalPolicy>(&text).unwrap();
+        assert_eq!(read.desk.interface_choice(), "bridge0");
+        assert_eq!(read, policy);
+        assert!(policy.desk.set_interface("auto"));
+        assert!(policy.desk.interface.is_none());
+        let text = serde_json::to_string(&policy).unwrap();
+        assert!(!text.contains("\"interface\""), "{text}");
+        // An `auto` stored by hand reads as the default.
+        let mut value = serde_json::to_value(&policy).unwrap();
+        value["desk"]["interface"] = serde_json::json!("auto");
+        let read = serde_json::from_value::<LocalPolicy>(value).unwrap();
+        assert!(read.desk.interface.is_none());
+    }
+
+    /// Sharing on by default (ADR 0450): a fresh policy is on and stores no
+    /// choice; an explicit off is stored as `"sharing": false` and reads
+    /// back off; the owner's choices and the stops follow §5.9; the switch
+    /// builds before ADR 0450 wrote is read once (critic U1-2); and the
+    /// Access page's whole-policy save keeps the choice.
+    #[test]
+    fn desk_sharing_default_and_storage() {
+        let read = |desk: serde_json::Value| -> DeskPolicy {
+            let stored = serde_json::json!({
+                "open_ports": [],
+                "allow_locked_control": false,
+                "ax_allowlist": [],
+                "offer_agent": true,
+                "offer_terminal": true,
+                "desk": desk,
+            });
+            serde_json::from_value::<LocalPolicy>(stored).unwrap().desk
+        };
+        let pairing = DesktopPairing {
+            network: crate::roster::EntryHash([1; 32]),
+            host: crate::roster::EntryHash([2; 32]),
+            viewer: crate::roster::EntryHash([3; 32]),
+        };
+        let grants = serde_json::to_value(BTreeMap::from([(
+            DeviceId([9; 32]),
+            DeskGrant::new_entry(pairing),
+        )]))
+        .unwrap();
+
+        // A fresh policy is on and stores no choice.
+        let fresh = LocalPolicy::default();
+        assert!(fresh.desk.enabled());
+        let text = serde_json::to_value(&fresh).unwrap();
+        assert!(text["desk"].get("sharing").is_none(), "{text}");
+        assert!(text["desk"].get("enabled").is_none(), "{text}");
+
+        // v1.6.x stored no desk key at all: on.
+        assert_eq!(read(serde_json::json!({})), DeskPolicy::default());
+
+        // Dev builds wrote `"enabled": false` on every save. Without an
+        // entry it reads as never chosen; with one, as the owner's off.
+        let never = read(serde_json::json!({ "enabled": false }));
+        assert_eq!(never.sharing, None);
+        assert!(never.enabled());
+        let kept_off = read(serde_json::json!({ "enabled": false, "grants": grants }));
+        assert_eq!(kept_off.sharing, Some(false));
+        assert!(!kept_off.enabled() && kept_off.grants.len() == 1);
+        assert_eq!(read(serde_json::json!({ "enabled": true })).sharing, None);
+        // A stop stored then stays a sticky stop of an owner's on.
+        for reason in ["flowbar", "interrupted"] {
+            let stopped = read(serde_json::json!({
+                "enabled": false,
+                "stopped_reason": reason,
+            }));
+            assert_eq!(stopped.sharing, Some(true));
+            assert_eq!(stopped.stopped_reason.as_deref(), Some(reason));
+            assert!(!stopped.enabled());
+        }
+
+        // An explicit off is stored and reads back off; the old key is
+        // never written again.
+        let mut policy = LocalPolicy::default();
+        assert!(policy.desk.choose(false));
+        assert!(!policy.desk.choose(false));
+        let text = serde_json::to_value(&policy).unwrap();
+        assert_eq!(text["desk"]["sharing"], serde_json::json!(false));
+        assert!(text["desk"].get("enabled").is_none(), "{text}");
+        let back: LocalPolicy = serde_json::from_value(text).unwrap();
+        assert_eq!(back, policy);
+        assert!(!back.desk.enabled());
+        // `sharing` wins over a stale old key.
+        assert_eq!(
+            read(serde_json::json!({ "sharing": false, "enabled": true })).sharing,
+            Some(false)
+        );
+
+        // A stop keeps the choice and is sticky; only sharing that is on
+        // stops. Either choice clears it, and writes.
+        let mut desk = DeskPolicy::default();
+        assert!(desk.stop("interrupted"));
+        assert!(!desk.enabled() && desk.sharing.is_none());
+        assert!(!desk.stop("flowbar"));
+        assert_eq!(desk.stopped_reason.as_deref(), Some("interrupted"));
+        assert!(desk.choose(true));
+        assert!(desk.enabled() && desk.stopped_reason.is_none());
+        assert!(!desk.choose(true));
+        assert!(desk.stop("flowbar"));
+        assert!(desk.choose(false));
+        assert!(!desk.enabled() && desk.stopped_reason.is_none());
+        assert!(!desk.stop("interrupted"));
+
+        // Flowbar's hold turns off only a default never chosen.
+        let unchosen = DeskPolicy::default();
+        assert!(unchosen.shares(false) && !unchosen.shares(true));
+        let mut on = DeskPolicy::default();
+        on.choose(true);
+        assert!(on.shares(true));
+
+        // The Access page saves the whole policy with the desk carried
+        // over: the choice survives the round trip through the store.
+        let mut saved = LocalPolicy {
+            allow_locked_control: true,
+            ..LocalPolicy::default()
+        };
+        saved.desk = policy.desk.clone();
+        let text = serde_json::to_string(&saved).unwrap();
+        let back: LocalPolicy = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.desk.sharing, Some(false));
+        assert!(back.allow_locked_control);
     }
 }

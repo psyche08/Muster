@@ -84,7 +84,11 @@ Rules, as the design states them:
 - **Re-arrange.** `rearrange` calls `arrange(peers, remembered: [applied,
   tiles])` and publishes one lamport above everything seen. It is due when
   this Mac's own displays changed or are misrepresented (decision 3), or
-  when this Mac refused a newer layout (decision 9).
+  when this Mac refused a newer layout (decision 9). (Since ADR 0451 the
+  held layer follows the refused one's as a source, and a source that
+  places fewer than two Macs is left out, so two Macs that meet with
+  layouts of their own arrive at the same layout whichever was newer. A
+  placement, `Replica::place`, is the owner's one-step Apply.)
 - **Run register.** The chord writes `active = false`, reason `Chord`, and
   keeps the epoch. Resume writes `active = true` in a new epoch above the
   highest lamport seen, so a stale or hostile stop never outranks it. Adopting

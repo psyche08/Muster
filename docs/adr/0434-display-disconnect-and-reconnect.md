@@ -286,6 +286,9 @@ rule (§7.7).
   that nobody asked to change, and whether it is needed depends on what
   the window server does by itself (M6, last sub-step). Decide before S14
   merges, or record it as a follow-up.
+  - 2026-12-10: the owner decided to recover automatically; implemented by
+    [ADR 0448](0448-reconnect-a-display-when-none-is-left-active.md), with
+    a stricter rule than the sketch above.
 
 ## Verification
 

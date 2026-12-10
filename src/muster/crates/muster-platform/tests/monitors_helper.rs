@@ -10,7 +10,8 @@
 //! client. No test sends a DDC request: listing finds DDC channels in the
 //! I/O Registry only. No test disconnects or reconnects a display: the only
 //! configuration requests sent name a display no Mac has, and are refused
-//! before any display call. Each test skips when no display is online (a
+//! before any display call (ADR 0448 adds a recovery's reconnect, refused
+//! the same way). Each test skips when no display is online (a
 //! headless host).
 
 #![cfg(target_os = "macos")]
@@ -155,7 +156,8 @@ mod monitors_helper {
     /// has, with no last ID, so each is refused before any display call. As
     /// a second guard, every display listed is named gone, so even a
     /// disconnect that resolved to a real display would be refused as the
-    /// last one.
+    /// last one. A recovery's reconnect for that UUID is refused too
+    /// (ADR 0448).
     #[tokio::test]
     async fn configuration_symbol_resolves() {
         if online_displays().is_empty() {
@@ -180,6 +182,7 @@ mod monitors_helper {
                 enabled,
                 last_id: 0,
                 gone: gone.clone(),
+                recover: false,
             };
             assert_eq!(
                 client.configure(&request).await,
@@ -187,6 +190,26 @@ mod monitors_helper {
                 "enabled: {enabled}"
             );
         }
+        // ADR 0448: a recovery's reconnect is refused while any display is
+        // active, before the helper even looks for the display; with none
+        // active, the UUID no display has is refused as unknown. Either way
+        // no display call is made.
+        let any_active = listed(&client).await.iter().any(|display| display.active);
+        let recovery = Configuration {
+            uuid: NOWHERE.into(),
+            enabled: true,
+            last_id: 0,
+            gone: Vec::new(),
+            recover: true,
+        };
+        assert_eq!(
+            client.configure(&recovery).await,
+            Ok(Body::Refused(if any_active {
+                Refusal::DisplayActive
+            } else {
+                Refusal::UnknownDisplay
+            }))
+        );
         client.stop().await;
     }
 

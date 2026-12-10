@@ -5,11 +5,12 @@
 // aLoneDisplayCannotBeDisconnected) under the MIT License; the copyright
 // notice and license text are in docs/third-party/flowbar-MIT.txt.
 
-//! The monitors actor against an in-process helper (ADR 0432, ADR 0434).
-//! Time is tokio's paused clock, so the 1 s ping, the 2 s and 10 s
-//! deadlines, the 3 s settle and the restart backoff run as they do on a
-//! Mac, without waiting. The fake helper disconnects nothing: a
-//! configuration only flips its own display's `active` flag.
+//! The monitors actor against an in-process helper (ADR 0432, ADR 0434,
+//! ADR 0448). Time is tokio's paused clock, so the 1 s ping, the 2 s and
+//! 10 s deadlines, the 3 s settle, the restart backoff and the recovery's
+//! 30 s grace run as they do on a Mac, without waiting. The fake helper
+//! disconnects nothing: a configuration only flips its own display's
+//! `active` flag. Nobody touches the fake Mac unless a test says so.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -17,6 +18,7 @@ use async_trait::async_trait;
 use muster_core::DeviceId;
 use muster_monitors::control::decode_saved;
 use muster_monitors::quiet::SETTLE;
+use muster_monitors::recover::{BACKOFF, GRACE, IDLE_CAP, RELIST};
 use muster_monitors::restore::PendingRestore;
 use muster_platform::monitors_wire::{CONFIGURATION_PING_DEADLINE, MAX_DISPLAYS};
 use v1::monitors_request::Op;
@@ -63,6 +65,10 @@ struct Shared {
     configure_held: watch::Sender<bool>,
     /// The next configuration is answered with this instead of running.
     configure_answer: Mutex<Option<Body>>,
+    /// Configurations are answered as made and change nothing.
+    configure_stuck: AtomicBool,
+    /// Lists fail.
+    fail_lists: AtomicBool,
 }
 
 impl Shared {
@@ -84,6 +90,8 @@ impl Shared {
             configuration: AtomicBool::new(true),
             configure_held: watch::channel(false).0,
             configure_answer: Mutex::new(None),
+            configure_stuck: AtomicBool::new(false),
+            fail_lists: AtomicBool::new(false),
         })
     }
 
@@ -224,6 +232,9 @@ impl Helper for FakeHelper {
             return Err(CallError::Gone);
         }
         self.shared.record(Call::List(self.generation));
+        if self.shared.fail_lists.load(Ordering::SeqCst) {
+            return Err(CallError::Timeout);
+        }
         let levels = self.shared.levels.lock().unwrap();
         let displays = self.shared.displays.lock().unwrap();
         Ok(displays
@@ -332,6 +343,23 @@ impl Helper for FakeHelper {
             return Ok(body);
         }
         let mut displays = self.shared.displays.lock().unwrap();
+        // A recovery's reconnect is refused while any other display is
+        // active, as the helper's `configure` does (ADR 0448).
+        if configuration.recover
+            && !displays
+                .iter()
+                .any(|display| display.uuid == configuration.uuid && display.active)
+            && displays.iter().any(|display| display.active)
+        {
+            return Ok(Body::Refused(Refusal::DisplayActive));
+        }
+        if self.shared.configure_stuck.load(Ordering::SeqCst) {
+            let id = displays
+                .iter()
+                .find(|display| display.uuid == configuration.uuid)
+                .map_or(0, |display| display.id);
+            return Ok(Body::Configured { display: id });
+        }
         match displays
             .iter_mut()
             .find(|display| display.uuid == configuration.uuid)
@@ -381,11 +409,33 @@ impl Launcher for FakeLauncher {
 #[derive(Default)]
 struct FakeEnv {
     flowbar: AtomicBool,
+    /// Someone types at the Mac all the time.
+    typing: AtomicBool,
+    /// Otherwise the last touch ([`FakeEnv::touch`]); with none, nobody has
+    /// touched it for as long as the HID idle time can tell (its cap).
+    touched: Mutex<Option<Instant>>,
+}
+
+impl FakeEnv {
+    /// One key press now.
+    fn touch(&self) {
+        *self.touched.lock().unwrap() = Some(Instant::now());
+    }
 }
 
 impl Env for FakeEnv {
     fn flowbar_brightness_sync(&self) -> bool {
         self.flowbar.load(Ordering::SeqCst)
+    }
+
+    fn input_idle(&self) -> Duration {
+        if self.typing.load(Ordering::SeqCst) {
+            return Duration::ZERO;
+        }
+        self.touched
+            .lock()
+            .unwrap()
+            .map_or(IDLE_CAP, |at| at.elapsed().min(IDLE_CAP))
     }
 }
 
@@ -1180,6 +1230,7 @@ fn disconnecting(uuid: &str, last_id: u32, gone: &[&str]) -> Configuration {
         enabled: false,
         last_id,
         gone: gone.iter().map(|uuid| (*uuid).to_owned()).collect(),
+        recover: false,
     }
 }
 
@@ -1340,6 +1391,7 @@ async fn disconnect_and_reconnect_round_trip() {
             enabled: true,
             last_id: 3,
             gone: Vec::new(),
+            recover: false,
         }
     );
     assert_eq!(uuids(&status.disconnected), [DDC]);
@@ -1450,6 +1502,7 @@ async fn a_failed_reconnect_keeps_the_display_listed() {
             enabled: true,
             last_id: 3,
             gone: Vec::new(),
+            recover: false,
         }]
     );
     assert_eq!(stored_disconnected(&rig.store), [listed(SECOND, 3, true)]);
@@ -1757,4 +1810,506 @@ async fn a_configuration_pauses_ddc_until_it_settles() {
         rig.shared.when(&second)
     );
     assert!(!rig.shared.calls().contains(&Call::Kill(1)));
+}
+
+// ---- ADR 0448: reconnecting a display when none is left active
+
+/// The built-in display (ID 1) and an external one (ID 2).
+fn built_in_and_external() -> Vec<Display> {
+    vec![
+        display(NATIVE, 1, true, false, Some(0.5)),
+        display(GAMMA, 2, false, false, None),
+    ]
+}
+
+/// The built-in display, disconnected and listed inactive.
+fn built_in_disconnected() -> Vec<Display> {
+    let mut built_in = display(NATIVE, 1, true, false, Some(0.5));
+    built_in.active = false;
+    vec![built_in]
+}
+
+/// The session as the signals read it at start: on the console, logged in
+/// and unlocked.
+fn at_the_console(screens_asleep: bool) -> Observed {
+    Observed {
+        on_console: true,
+        login_done: true,
+        screen_locked: false,
+        screens_asleep,
+    }
+}
+
+/// The built-in display disconnected, then the external one unplugged:
+/// nothing is left to draw on.
+async fn stranded(rig: &Rig) {
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    rig.monitors
+        .request(Op::Disconnect(NATIVE.into()))
+        .await
+        .unwrap();
+    rig.shared
+        .displays
+        .lock()
+        .unwrap()
+        .retain(|display| display.uuid != GAMMA);
+    let status = rig.monitors.request(Op::List(true)).await.unwrap();
+    assert!(status.panels.is_empty(), "{status:?}");
+    assert_eq!(uuids(&status.disconnected), [NATIVE]);
+}
+
+/// The reconnect a recovery asks the helper for.
+fn recovering(uuid: &str, last_id: u32) -> Configuration {
+    Configuration {
+        uuid: uuid.into(),
+        enabled: true,
+        last_id,
+        gone: Vec::new(),
+        recover: true,
+    }
+}
+
+fn recoveries(shared: &Shared) -> Vec<Configuration> {
+    shared
+        .configurations()
+        .into_iter()
+        .filter(|configuration| configuration.recover)
+        .collect()
+}
+
+/// When each recovery's reconnect reached the helper.
+fn recovery_times(shared: &Shared) -> Vec<Duration> {
+    shared
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(at, call)| match call {
+            Call::Configure(_, configuration) if configuration.recover => Some(*at),
+            _ => None,
+        })
+        .collect()
+}
+
+fn built_in_back(status: &v1::MonitorsStatus) -> bool {
+    status.disconnected.is_empty() && uuids(&status.panels) == [NATIVE]
+}
+
+fn recovery_count(store: &Store) -> u8 {
+    stored_disconnected(store)
+        .first()
+        .map_or(0, |entry| entry.recoveries)
+}
+
+/// ADR 0448: with the built-in display disconnected, unplugging the last
+/// external display leaves nothing to draw on. Nothing happens while nobody
+/// is at the Mac; 30 s after the first touch musterd reconnects the built-in
+/// display by itself, and once a list shows it active it is a panel again
+/// and nothing is left counted. The session reads the screens asleep (the
+/// disconnected display counts), which holds back neither the recovery nor
+/// anything it needs.
+#[tokio::test(start_paused = true)]
+async fn recovers_the_built_in_display_when_the_last_external_one_goes() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(true));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(recoveries(&rig.shared), [], "nobody at the Mac");
+
+    let touched = rig.shared.start.elapsed();
+    rig.env.typing.store(true, Ordering::SeqCst);
+    let status = status_until(&rig.monitors, "built-in display back", built_in_back).await;
+    assert_eq!(panel(&status, NATIVE).name, "Test display");
+    assert_eq!(recoveries(&rig.shared), [recovering(NATIVE, 1)]);
+    let made = recovery_times(&rig.shared)[0];
+    assert!(
+        made >= touched + GRACE && made <= touched + GRACE + Duration::from_secs(10),
+        "reconnected at {made:?} after a first touch at {touched:?}"
+    );
+    assert!(stored_disconnected(&rig.store).is_empty());
+    let text = rig.monitors.recovery_text().await;
+    assert!(
+        text.contains("recovery 1: reconnecting the built-in display")
+            && text.contains("is active again; done"),
+        "{text}"
+    );
+    assert!(
+        !rig.shared
+            .calls()
+            .iter()
+            .any(|call| matches!(call, Call::Kill(_)))
+    );
+}
+
+/// ADR 0448: nothing is reconnected while a display is active, or while a
+/// display this Mac did not disconnect is listed asleep: it wakes by
+/// itself. Once it is unplugged, input from after that counts.
+#[tokio::test(start_paused = true)]
+async fn no_recovery_while_a_display_is_active_or_asleep() {
+    let rig = rig(built_in_and_external());
+    status_until(&rig.monitors, "displays", |s| s.panels.len() == 2).await;
+    rig.monitors
+        .request(Op::Disconnect(NATIVE.into()))
+        .await
+        .unwrap();
+    rig.monitors.observed(at_the_console(false));
+    rig.env.typing.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(
+        recoveries(&rig.shared),
+        [],
+        "the external display is active"
+    );
+
+    {
+        let mut displays = rig.shared.displays.lock().unwrap();
+        let external = displays.iter_mut().find(|d| d.uuid == GAMMA).unwrap();
+        external.active = false;
+        external.asleep = true;
+    }
+    rig.monitors.request(Op::List(true)).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(
+        recoveries(&rig.shared),
+        [],
+        "the external display is asleep"
+    );
+
+    rig.shared
+        .displays
+        .lock()
+        .unwrap()
+        .retain(|display| display.uuid != GAMMA);
+    let unplugged = rig.shared.start.elapsed();
+    rig.monitors.request(Op::List(true)).await.unwrap();
+    status_until(&rig.monitors, "built-in display back", built_in_back).await;
+    assert!(recovery_times(&rig.shared)[0] >= unplugged + GRACE);
+}
+
+/// ADR 0448: with nobody at the Mac nothing is reconnected, however long,
+/// and a musterd that starts while no display is active counts no input
+/// from before it either. The first touch after the start does.
+#[tokio::test(start_paused = true)]
+async fn recovery_needs_someone_at_the_mac_also_after_a_restart() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(false));
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(recoveries(&rig.shared), []);
+
+    rig.monitors.shutdown().await;
+    let again = rig_on(rig.disk.clone(), built_in_disconnected(), false);
+    status_until(&again.monitors, "disconnected display", |s| {
+        s.disconnected.len() == 1
+    })
+    .await;
+    again.monitors.observed(at_the_console(false));
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(recoveries(&again.shared), [], "no input since the start");
+
+    again.env.typing.store(true, Ordering::SeqCst);
+    status_until(&again.monitors, "built-in display back", built_in_back).await;
+    assert_eq!(recoveries(&again.shared), [recovering(NATIVE, 1)]);
+}
+
+/// ADR 0448: nothing is reconnected before the session is known, off the
+/// console, while the session logs out or while the system sleeps, and not
+/// sooner than 30 s after the wake. A locked screen holds nothing:
+/// unlocking needs a display. That a touch from before a wake, a return to
+/// the console or a login does not count is
+/// `a_touch_while_held_does_not_count`.
+#[tokio::test(start_paused = true)]
+async fn recovery_waits_for_the_session_but_not_for_an_unlock() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.env.typing.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), [], "the session is not known");
+
+    rig.monitors.observed(Observed {
+        on_console: false,
+        screen_locked: true,
+        ..at_the_console(false)
+    });
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), [], "off the console");
+    rig.monitors.session(SessionSignal::SessionBecameActive);
+    rig.monitors.session(SessionSignal::LoginEnded);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), [], "logging out");
+    rig.monitors.session(SessionSignal::LoginDone);
+    rig.monitors.session(SessionSignal::WillSleep);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), [], "asleep");
+
+    let woke = rig.shared.start.elapsed();
+    rig.monitors.session(SessionSignal::DidWake);
+    status_until(&rig.monitors, "built-in display back", built_in_back).await;
+    assert!(recovery_times(&rig.shared)[0] >= woke + GRACE);
+    assert_eq!(recoveries(&rig.shared), [recovering(NATIVE, 1)]);
+}
+
+/// ADR 0448: a person's reconnect queued or running holds the recovery,
+/// and once it brings the display back there is nothing left to recover.
+#[tokio::test(start_paused = true)]
+async fn a_persons_reconnect_holds_the_recovery() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(false));
+    rig.env.typing.store(true, Ordering::SeqCst);
+    tokio::time::sleep(GRACE - Duration::from_secs(2)).await;
+
+    rig.shared.configure_held.send_replace(true);
+    let monitors = rig.monitors.clone();
+    let asked = tokio::spawn(async move { monitors.request(Op::Connect(NATIVE.into())).await });
+    until("the person's reconnect sent", || {
+        rig.shared.configurations().len() == 2
+    })
+    .await;
+    // Past the recovery's due time, short of the 10 s ping deadline.
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    rig.shared.configure_held.send_replace(false);
+    let status = asked.await.unwrap().unwrap();
+    assert!(built_in_back(&status), "{status:?}");
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), []);
+    assert_eq!(rig.shared.configurations().len(), 2);
+}
+
+/// ADR 0448: nothing is reconnected under a cover. After the release the
+/// helper starts again once the displays have been steady, though the
+/// session reads the screens asleep (only the disconnected display is
+/// online), and the reconnect comes 30 s after the release at the
+/// earliest. That a touch under the cover does not count is
+/// `a_touch_while_held_does_not_count`.
+#[tokio::test(start_paused = true)]
+async fn no_recovery_under_a_cover_and_the_helper_restarts_after_it() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(true));
+    rig.env.typing.store(true, Ordering::SeqCst);
+    let hold = rig.monitors.raise(Cover::LockedUse).await;
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), []);
+    assert_eq!(rig.shared.launches.load(Ordering::SeqCst), 1);
+
+    let released = rig.shared.start.elapsed();
+    drop(hold);
+    status_until(&rig.monitors, "built-in display back", built_in_back).await;
+    let restarted = rig.shared.when(&Call::Launch(2)).unwrap();
+    assert!(restarted >= released + SETTLE, "restarted at {restarted:?}");
+    assert!(recovery_times(&rig.shared)[0] >= released + GRACE);
+    assert!(
+        rig.shared
+            .calls()
+            .contains(&Call::Configure(2, recovering(NATIVE, 1)))
+    );
+}
+
+/// What holds a recovery in [`a_touch_while_held_does_not_count`].
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    /// The system sleeps until `DidWake`.
+    Asleep,
+    /// Another session is on the console until `SessionBecameActive`.
+    OffConsole,
+    /// The session logs out until `LoginDone`.
+    LoggingOut,
+    /// Locked Use is up until its release.
+    Covered,
+}
+
+/// ADR 0448: input counts only after the anchor. One key press while the
+/// recovery is held (the key that wakes the Mac, a key in another user's
+/// session, during a logout or under a cover) comes before the wake, the
+/// return, the login or the release that ends the hold, so it does not
+/// count, and the reconnect comes 30 s after the first touch after it. Were
+/// the anchor not moved there, the press would count, its grace would have
+/// passed, and the next touch would reconnect at once.
+#[tokio::test(start_paused = true)]
+async fn a_touch_while_held_does_not_count() {
+    for held in [
+        Held::Asleep,
+        Held::OffConsole,
+        Held::LoggingOut,
+        Held::Covered,
+    ] {
+        let rig = rig(built_in_and_external());
+        stranded(&rig).await;
+        rig.monitors.observed(at_the_console(false));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let cover = match held {
+            Held::Asleep => {
+                rig.monitors.session(SessionSignal::WillSleep);
+                None
+            }
+            Held::OffConsole => {
+                rig.monitors.session(SessionSignal::SessionResignedActive);
+                None
+            }
+            Held::LoggingOut => {
+                rig.monitors.session(SessionSignal::LoginEnded);
+                None
+            }
+            Held::Covered => Some(rig.monitors.raise(Cover::LockedUse).await),
+        };
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        rig.env.touch();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        match held {
+            Held::Asleep => rig.monitors.session(SessionSignal::DidWake),
+            Held::OffConsole => rig.monitors.session(SessionSignal::SessionBecameActive),
+            Held::LoggingOut => rig.monitors.session(SessionSignal::LoginDone),
+            Held::Covered => drop(cover),
+        }
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(recoveries(&rig.shared), [], "{held:?}: no touch since");
+
+        let touched = rig.shared.start.elapsed();
+        rig.env.typing.store(true, Ordering::SeqCst);
+        status_until(&rig.monitors, "built-in display back", built_in_back).await;
+        let made = recovery_times(&rig.shared)[0];
+        assert!(
+            made >= touched + GRACE,
+            "{held:?}: reconnected at {made:?}; the first touch after the hold was at {touched:?}"
+        );
+        rig.monitors.shutdown().await;
+    }
+}
+
+/// ADR 0448: a reconnect that changes nothing is made at most three times,
+/// 10 s and then 30 s apart. Each is counted with the display before the
+/// call, so a musterd that starts again does not try again; a list with a
+/// display active clears the count.
+#[tokio::test(start_paused = true)]
+async fn recovery_attempts_are_bounded_across_restarts() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.shared.configure_stuck.store(true, Ordering::SeqCst);
+    rig.monitors.observed(at_the_console(false));
+    rig.env.typing.store(true, Ordering::SeqCst);
+    until("three attempts", || recoveries(&rig.shared).len() == 3).await;
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(recoveries(&rig.shared).len(), 3);
+    let times = recovery_times(&rig.shared);
+    assert!(times[1] >= times[0] + BACKOFF[0], "{times:?}");
+    assert!(times[2] >= times[1] + BACKOFF[1], "{times:?}");
+    assert_eq!(recovery_count(&rig.store), 3);
+
+    rig.monitors.shutdown().await;
+    let again = rig_on(rig.disk.clone(), built_in_disconnected(), false);
+    status_until(&again.monitors, "disconnected display", |s| {
+        s.disconnected.len() == 1
+    })
+    .await;
+    again.monitors.observed(at_the_console(false));
+    again.env.typing.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    assert_eq!(recoveries(&again.shared), [], "no call left for it");
+    let text = again.monitors.recovery_text().await;
+    assert!(text.contains("no attempt or display is left"), "{text}");
+
+    again
+        .shared
+        .displays
+        .lock()
+        .unwrap()
+        .push(display(GAMMA, 2, false, false, None));
+    again.monitors.request(Op::List(true)).await.unwrap();
+    assert_eq!(recovery_count(&again.store), 0);
+    assert_eq!(uuids_of(&stored_disconnected(&again.store)), [NATIVE]);
+}
+
+fn uuids_of(list: &[Disconnected]) -> Vec<&str> {
+    list.iter().map(|entry| entry.uuid.as_str()).collect()
+}
+
+/// ADR 0448: an external display plugged back while the recovery's
+/// reconnect waits for the helper's main thread is found active in the
+/// same turn as the call, which is then not made. The count, saved before
+/// the call, is given back, and the built-in display stays disconnected.
+#[tokio::test(start_paused = true)]
+async fn a_display_plugged_back_during_the_recovery_wins() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(false));
+    rig.shared.configure_held.send_replace(true);
+    rig.env.typing.store(true, Ordering::SeqCst);
+    until("recovery sent", || recoveries(&rig.shared).len() == 1).await;
+    assert_eq!(recovery_count(&rig.store), 1, "counted before the call");
+
+    rig.shared
+        .displays
+        .lock()
+        .unwrap()
+        .push(display(GAMMA, 2, false, false, None));
+    rig.shared.configure_held.send_replace(false);
+    let status = status_until(&rig.monitors, "external display back", |s| {
+        s.panels.len() == 1
+    })
+    .await;
+    assert_eq!(uuids(&status.panels), [GAMMA]);
+    assert_eq!(uuids(&status.disconnected), [NATIVE]);
+    until("count given back", || recovery_count(&rig.store) == 0).await;
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared).len(), 1);
+    assert!(
+        rig.shared
+            .displays
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|d| d.uuid == NATIVE && !d.active)
+    );
+}
+
+/// ADR 0448: an active display no list shows (one whose UUID cannot be
+/// read) makes the helper refuse. The recovery then waits for the displays
+/// to change or a wake, and each refusal uses one of its three attempts, so
+/// it cannot loop; the display's own count is given back each time.
+#[tokio::test(start_paused = true)]
+async fn refusals_for_an_unlisted_active_display_are_bounded() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(false));
+    rig.env.typing.store(true, Ordering::SeqCst);
+    for attempt in 1..=3 {
+        *rig.shared.configure_answer.lock().unwrap() = Some(Body::Refused(Refusal::DisplayActive));
+        until("refused attempt", || {
+            recoveries(&rig.shared).len() == attempt
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(300)).await;
+        assert_eq!(recoveries(&rig.shared).len(), attempt, "held until a wake");
+        rig.monitors.session(SessionSignal::ScreensDidWake);
+    }
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    assert_eq!(recoveries(&rig.shared).len(), 3);
+    assert_eq!(recovery_count(&rig.store), 0);
+    assert_eq!(uuids_of(&stored_disconnected(&rig.store)), [NATIVE]);
+}
+
+/// ADR 0448: a list that fails neither ends the recovery nor lets it go on:
+/// the reading before the reconnect is asked for again every 5 s, and only
+/// a list that succeeds lets the display be reconnected.
+#[tokio::test(start_paused = true)]
+async fn a_failing_list_delays_the_recovery() {
+    let rig = rig(built_in_and_external());
+    stranded(&rig).await;
+    rig.monitors.observed(at_the_console(false));
+    rig.shared.fail_lists.store(true, Ordering::SeqCst);
+    rig.env.typing.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(recoveries(&rig.shared), []);
+    let text = rig.monitors.recovery_text().await;
+    assert!(text.contains("episode 1"), "{text}");
+
+    let fixed = rig.shared.start.elapsed();
+    rig.shared.fail_lists.store(false, Ordering::SeqCst);
+    status_until(&rig.monitors, "built-in display back", built_in_back).await;
+    let made = recovery_times(&rig.shared)[0];
+    assert!(
+        made >= fixed && made <= fixed + RELIST + Duration::from_secs(1),
+        "reconnected at {made:?}; lists work again from {fixed:?}"
+    );
 }

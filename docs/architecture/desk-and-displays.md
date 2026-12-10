@@ -74,7 +74,7 @@ Delivery is 21 slices, ADR 0421–0441 (provisional). `desk-plan.md` is canonica
 | Crate | Contents (modules) | I/O | Depends on |
 |---|---|---|---|
 | `muster-desk` | **Clean-room modules** (slices S2–S3, written only from `DESK_INPUT_SPEC.md` and its R2 sources):<br>- `geometry` (`DeskRect`, panels, R12 mapping, validation, edge traversal R109; ported MIT from `F:Universal/DeskTopology.swift`);<br>- `event` (R14–R16), `keymap` (R17–R27, Appendix A), `validate` (R28, R29), `rate` (R30–R32);<br>- `source` and `target` (R8 modes, crossing order R112/R113, arbitration and takeover, R145);<br>- `held` (R96–R100, R120–R122);<br>- `policy`: chord, Secure Input, lock and Locked Use input policy, lock-together policy (Flowbar `DeskLock`), interruptions (R87) and readiness (R143);<br>- `click` (R118), `scroll` (R127);<br>- `sim` (in-memory N-Mac harness, behind the `sim` feature).<br>**Open modules** (S5, S8, S11):<br>- `arrange` (deterministic arranger; port of `F:Universal/DeskArranger.swift`);<br>- `doc` (LWW layout and inventory authority, §5.10) and `run` (run register, §5.9);<br>- `admission` (the §5.5 checks around the target's occupancy answer);<br>- `clipboard` (value rules and chunking);<br>- `wire` (proto↔Rust conversion and bounds for `muster.desk.v1`). | none | `muster-core` (`DeviceId`); `muster-proto` from S8 (`wire`) |
-| `muster-monitors` | `inventory` (display records keyed by UUID, refresh coalescing); `control` (DisplayServices, then DDC, then gamma; verification; latest-wins per panel; circuit breaker); `ddc` (VCP 0x10 frames and checksums, chip address 0x37/0xB7); `quiet` (DDC pause rules, §7.3); `restore` (the record and its state machine); `disconnect` (guard and reconcile); `outcome` (typed dim/restore results) | none | `muster-core` |
+| `muster-monitors` | `inventory` (display records keyed by UUID, refresh coalescing); `control` (DisplayServices, then DDC, then gamma; verification; latest-wins per panel; circuit breaker); `ddc` (VCP 0x10 frames and checksums, chip address 0x37/0xB7); `quiet` (DDC pause rules, §7.3); `restore` (the record and its state machine); `disconnect` (guard and reconcile); `recover` (when and which display to reconnect once none is left active, ADR 0448); `outcome` (typed dim/restore results) | none | `muster-core` |
 
 Both crates build and test on Linux CI and on macOS. The ported Swift is MIT (D7): each ported file carries a header citing `docs/third-party/flowbar-MIT.txt`, which S1 adds. `orca-MIT.txt` is the precedent. Open-module authors may read the clean-room code; clean-room authors read only the input spec and its R2 sources.
 
@@ -127,7 +127,7 @@ Cargo:
 |---|---|---|---|
 | Desk state machines, admission, policy, links, layout, run register | `musterd`, tokio runtime (`musterd-runtime` thread, ADR 0164) plus one dedicated **desk engine thread** (R7) | Shared Rust owns the logic. The engine thread drains the adapter queue and heartbeats every 200 ms (R83) without waiting on tokio. | none |
 | Event tap, injection, cursor, Secure Input and console reads | `musterd`, shim threads T1/T2 created by the adapter (R6, R42, R56). **Never the main thread**, which serves the window server (ADR 0164). | Keeps musterd's own Accessibility entry (`A:MusterApp/Sources/MusterUI/DesktopSetupView.swift:60-64`; signed `dev.linsheng.musterd`, `A:MusterApp/project.yml:105`). musterd already posts HID events for Remote (`A:MusterMacShim/Sources/Display/Remote.m:106-120`). | Accessibility: musterd's entry. Input Monitoring: open (OPEN-7; device step A1). Post Event: preflighted by musterd (R103). Screen Recording is unaffected and remains the bundle's (ADR 0125). |
-| Desk panel geometry (IDs, UUIDs, bounds, mirror sets) | `musterd` engine thread, through the shim's handle-less `muster_input_displays` (R72, R37). It is re-read at least once per second while the desk is active, and on every `DISPLAYS_CHANGED` (R73). | One enumeration path for the desk. CG queries are not window-server UI work. | none |
+| Desk panel geometry (IDs, UUIDs, bounds, mirror sets) | `musterd` engine thread, through the shim's handle-less `muster_input_displays` (R72, R37). It is re-read at least once per second while the desk is active, and on every `DISPLAYS_CHANGED` (R73). Since ADR 0451 musterd keeps the engine thread polling for its whole run, sharing on or off, so a paused or stopped Mac's display changes still reach its peers; which displays are built in is read from the same handle on the same thread at start and after every change. | One enumeration path for the desk. CG queries are not window-server UI work. | none |
 | Monitors inventory (names, built-in, control method, online, asleep) | `muster-panel --monitors` main thread, reported to musterd over the helper pipe | display names come from `NSScreen.localizedName`, and the helper already holds the main thread that the display calls need | none |
 | DisplayServices, DDC/CI, gamma scale, display (dis)connect | **`muster-panel --monitors`**, a long-lived child of musterd running on its own **main thread**. This is this design's decision: musterd's main thread serves the window server (ADR 0164). Superseded ADR 0222 (decision 5) put Locked Use's display calls in a helper for the same reason, and ADR 0223 decision 6 removed that helper. JSON lines on stdin/stdout. | A gamma table lives only as long as the process that set it (ADR 0223 decision 4), so a long-lived owner is needed. IOAV I2C runs on a serial DDC worker thread inside the helper with a per-operation deadline, and musterd pings the helper's main thread and SIGKILLs it on a miss (§7.2), so a stuck I2C call stalls neither musterd nor the helper's other displays. | none; identity `dev.linsheng.muster.panel` (`project.yml:119-121`, ADR 0128) |
 | Clipboard read and write | **`muster-panel --desk-pasteboard`**, its main thread, alive only while this Mac takes part (`enabled && run.active`, no stop reason) and some pair has clipboard rights (§6.3) | A stalled pasteboard owner cannot block the input path. Flowbar isolated the same risk in `F:Universal/DeskClipboardWorker.swift`. | spawned by musterd with ordinary responsibility, like the other panel modes (`locked_use.rs:111`, `blackout.rs:113`), so a pasteboard privacy prompt or grant is expected to go to musterd's responsible identity (the Muster bundle per ADR 0125/0128, or musterd's own entry if A1 shows that), not to `muster.panel`, which has no bundle id. A14 records the identity shown (§14 item 5) |
@@ -228,7 +228,12 @@ message Hello {
   uint64 features = 7;            // LOCK = 1 (S10), CLIP = 2 (S11), MOTION_DATAGRAM = 4 (S21); §4.1
 }
 // generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
-message Heartbeat { uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4; }
+// echo_held_us: µs from receiving `echo` to queueing this heartbeat; present whenever echo != 0 (ADR 0449)
+// rtt_us: the sender's own RTT, informational; receivers ignore it
+message Heartbeat {
+  uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4;
+  optional uint32 echo_held_us = 5;
+}
 
 message Rect  { double x = 1; double y = 2; double w = 3; double h = 4; }
 message Point { double x = 1; double y = 2; }
@@ -255,6 +260,7 @@ enum Reason {
   STALE_GEOMETRY = 18; STALE_EPOCH = 19; RATE_LIMITED = 20; LOCAL_INPUT = 21; SILENCE = 22;
   OVERLOADED = 23; GRANT_REVOKED = 24; RELEASED = 25; DISPLAY_CHANGED = 26; CHORD = 27;
   SECURE_INPUT = 28; INTERRUPTED = 29; INCOMPATIBLE = 30;
+  INTERFACE_DOWN = 31;   // the pair's desk is bound to a lane that is down (ADR 0452)
 }
 enum Occupancy { FREE = 0; LOCAL_ACTIVE = 1; REMOTE = 2; }
 message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool relay = 4; } // informational
@@ -380,7 +386,7 @@ message DeskDiagnostics {
   uint64 window_started_unix_ms = 2;           // reset by `muster desk status --json --reset`
 }
 message LinkDiagnostics {
-  string peer = 1; uint32 rtt_us = 2; uint32 path = 3;     // from Heartbeat and PeerInfo.rtt/.path
+  string peer = 1; uint32 rtt_us = 2; uint32 path = 3;     // the heartbeat RTT (§4.6; 0 when not measured) and PeerInfo.path
   Percentiles crossing_ms = 4;                 // source: edge contact → Admit
   Percentiles enter_admit_ms = 5;
   Percentiles motion_interarrival_ms = 6;      // target, on arrival
@@ -429,16 +435,17 @@ QUIC alone detects a dead peer late: keepalive is 5 s and the idle timeout is 15
 
 | Condition | Interval / deadline | Action |
 |---|---|---|
-| A stream is admitted or entering on the link | `Heartbeat` every **250 ms** each way on control | — |
+| A stream is admitted on the link | `Heartbeat` every **250 ms** each way on control | — |
+| The source is entering on the link | every **250 ms** from the source; the target keeps **1 s** until it admits | — |
 | Otherwise | every **1 s** | — |
 | Target receives no `Heartbeat` or `InputBatch` carrying the admitted generation for **1 s** | — | end the admission whether or not anything is held: `release_all`, `Revoke{SILENCE}`, generation +1 (matches R120's 1 s and R83's 1 s watchdog; §5.7 uses the same rule). Link heartbeats with another generation never keep an admission alive |
 | Target receives a `Heartbeat` whose `generation` is not the admitted one | — | end that admission at once as a `Leave`: `release_all`, generation +1 |
 | Source hears nothing for **1 s** while Sending or Pointing | — | return Home (R113); local control restored |
 | Either side hears nothing for **3 s** | — | close the link and reopen with backoff 1/2/4/8 s |
-| `Enter` unanswered for **max(300 ms, 2 × the link's RTT)** | — | treated as `Refuse`; the cursor slides along the edge. The RTT term keeps relay paths (allowed by §5.5 check 2) from timing out on every crossing |
+| `Enter` unanswered for **2 × the link's RTT, at least 300 ms and at most 1 s** (ADR 0449) | — | treated as `Refuse`; the cursor slides along the edge. The RTT term keeps relay paths (allowed by §5.5 check 2) from timing out on every crossing; the cap keeps a timed-out `Enter` shorter than the silence rules even on a slow path. The source's 1 s silence rule does not apply while Entering: before its `Admit` the target heartbeats only every second, so the gap since the source last heard it passes 1 s for a moment each second. At the deadline the `Enter` counts as a lost link (a wall until the target's `Status`, step 5) if the link has been silent for 1 s by then, otherwise as a refusal (a 2 s hold) |
 | Source receives an `Admit` whose `request` is not its current pending `Enter` (late, or for an older request) | — | send `ReleaseAll{gen}` and then `Leave{gen}` on control at once, so the target's seat frees within one RTT |
 
-Per-link round-trip time (RTT) comes from `Heartbeat.echo`, and the path kind (direct or relay) from `Node::peers()` (`PeerInfo.path`, `.rtt`; `C:muster-net/src/node.rs:91-103, 546`).
+Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = now − sent(echo) − echo_held_us**, the last sample, unsmoothed. Each side echoes the peer's latest `seq` in its next periodic heartbeat, so without the hold a sample would add up to a whole peer interval (250 ms or 1 s). A sample whose hold is longer than the round trip is dropped. A peer older than ADR 0449 sends no `echo_held_us`: its round trip is not measured (`rtt_us` 0), and its unadjusted sample only sets the `Enter` timeout, as it did before. A link's first heartbeat leaves at the next tick after link-up, so its RTT is known about a second after link-up. The path kind (direct or relay) comes from `Node::peers()` (`PeerInfo.path`; `C:muster-net/src/node.rs:91-103, 546`). quinn's own `PeerInfo.rtt` is per connection and mixes every PeerLink service; it misses the desk engine's own queueing and is not used.
 
 **Reconnect and connection replacement.** A replaced connection closes every stream on it (`node.rs:783`, `close(.., b"replaced")`). Recovery:
 1. **Target.** A control stream that ends is treated as `Leave`. The target releases everything injected for that source and bumps the generation.
@@ -473,6 +480,15 @@ Per-link round-trip time (RTT) comes from `Heartbeat.echo`, and the path kind (d
 - **Stamps.** `LayoutStamp.author` and `RunStamp.author` are an unauthenticated LWW tie-break that must be exactly a DeviceId's length. They are never shown as who did something: a run stop is attributed to the connection peer that delivered it (§5.9). Signing stamps with the author's device key is a possible later hardening, not v1 (§14 item 21).
 - **Attribution.** Invites, lock requests and clipboard transfers are attributed to the connection's peer (R14 note).
 
+### 4.9 Carriers: PeerLink or a desk lane (ADR 0452)
+
+- **Lanes.** A desk lane is a QUIC connection to one member on a socket bound to one interface, beside PeerLink (`muster_net::lane`). It carries `desk.v1` only; the relay never carries one. A pair without Thunderbolt and without an explicit binding opens none and behaves exactly as above.
+- **Binding.** `DeskPolicy.interface` (`muster desk options --interface`) is per Mac: `auto` (default), `thunderbolt`, `wifi`, `ethernet`, `peerlink` (alias `vnet`) or a BSD name. An explicit binding at either end makes the pair strict: its desk runs only over a lane. Under `auto` a pair prefers a Thunderbolt lane while one is up, and learns it, strict for the rest of the musterd run on both Macs, when a desk control link completes its `Hello` over it. An `--interface` write or a musterd restart on either Mac forgets; so does the peer, while PeerLink is up, when one Mac stops its desk or removes the other from it (its lane offer then says `peerlink`).
+- **Carrier per link.** Each link runs on PeerLink or on one lane, and its input and clip streams open on the same one; the target resets a stream on another carrier. A strict pair's control link over PeerLink is refused with `Refuse{INTERFACE_DOWN}`, and a strict pair whose lane is down is not dialed.
+- **Lane down.** Its links close: the source comes home with `INTERFACE_DOWN` (history `INTERRUPTION`) and recalls its capture, the target releases what it injected, and neither counts toward R87. Nothing moves to another path; the peer reads unavailable with `INTERFACE_DOWN` until the lane returns, and the pair links at once when it does.
+- **Moving onto a lane.** A Mac's own link over PeerLink moves onto the pair's Thunderbolt lane once neither its crossing nor a visit from that peer is on it.
+- **Status.** `DeskPeerStatus.lane` (binding, learned, state, interface, the peer's binding and interface, lane RTT, `required`: the pair's, an explicit binding at either end or a learned mark), `DeskLinkDiagnostics.carrier` and `DeskStatus.interfaces` (as the lane driver last read them; status never reads the system).
+
 ---
 
 ## 5. Desk model and arbitration
@@ -491,7 +507,7 @@ The desk gate at `Hello` (§4.1) applies this predicate to every desk.v1 peer. `
 
 **The desk.** The desk seen from X is the connected component of the pair graph that contains X.
 - The layout (`DeskDoc`) is replicated within the component.
-- Crossing into Mac T always needs T's own grant for the source. A tile whose owner did not grant input to X is a wall for X: X's `Enter` is refused with `NOT_GRANTED`, and the member row says so.
+- Crossing into Mac T always needs T's own grant for the source. A tile whose owner shares but did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 
 **Membership is not replicated.** Each Mac's entries are local policy. When a member leaves the roster, `enforce_membership` closes its links (`C:muster-net/src/node.rs:1261`), and its entry is void (§6.1).
 
@@ -545,7 +561,7 @@ Target (one per Mac). The occupant is one of:
 ### 5.5 Admission (checked in order; the first failure answers `Refuse{reason}`)
 
 1. **Link.** The link is current for the peer (§4.6) and the peer is a candidate (§4.1, §5.1) with an entry here. Otherwise `NOT_MEMBER`.
-2. **Path.** The path is direct, or this Mac's `allow_relay` is on. Otherwise `RELAY_PATH`.
+2. **Carrier and path.** A pair bound to a lane (§4.9) admits only over the lane, else `INTERFACE_DOWN`. Over PeerLink the path is direct, or this Mac's `allow_relay` is on; otherwise `RELAY_PATH`. A lane is never relayed.
 3. **Stamps.** `epoch` equals the local `run.epoch`, else `STALE_EPOCH`. The layout stamp matches, else `STALE_GEOMETRY`.
 4. **Grant.** `authorize(peer, Desk(Input))`, or `Desk(PointerPlacement)` when locked, on a fresh `TargetState`. Otherwise `NOT_GRANTED`.
 5. **Availability** (§5.8). `AVAILABLE`; or `POINTER_ONLY` with `pointer_only` requested and `accepts_placement`. Otherwise the first suspension reason.
@@ -642,7 +658,11 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 ### 5.9 Run state: enabled, run, pause, interrupt, resume
 
-- **`DeskPolicy.enabled`.** "Share keyboard and mouse on this Mac". It is local and persisted, and only this Mac's owner changes it.
+- **`DeskPolicy.enabled`.** "Share keyboard and mouse on this Mac". It is local and persisted, and only this Mac's owner changes it (ADR 0450):
+  - **On by default.** The stored choice is `sharing`, absent until the owner chooses, and an absent choice reads on. Sharing on admits nobody: a Mac still has to be added here, with its own rights (§4.1). `DeskPolicy.enabled_by_default` (wire field 7) says the owner never chose.
+  - **An explicit off** is stored as `"sharing": false` and survives restarts, upgrades and reinstalls of the build. Either choice clears a stop that came by itself.
+  - **The old key.** Builds before ADR 0450 wrote `"enabled"` on every save. It is read once: an off with at least one entry stays the owner's off; an off with no entry, an on, and no desk key at all (v1.6.0, v1.6.1) read as never chosen; a stored stop stays sticky. At start musterd logs what it read and stores the policy in the new form.
+  - **Flowbar's hold.** While the owner never chose, Flowbar's Universal Control holds sharing off for as long as it is connected (ADR 0429, ADR 0450): nothing is written, `enabled` reads false with `stopped_reason` "flowbar", and sharing is on again by itself once it is disconnected. After the owner chose on, the Flowbar stop is sticky.
 - **The run register.** `DeskDoc.run{stamp, active, epoch, reason}` is a replicated LWW register with no authority. In v1 it has two writers: the release chord (`active = false, reason = CHORD`, R90) and Resume after such a stop (`active = true`, new epoch, `DeskRequest.resume`). Resume is offered on every member whose `enabled` is on.
   - It is accepted only in a `DeskDoc` from a connection peer that is a candidate with an entry here (§4.1). Stamps are bounded (§5.10).
   - It cannot widen anything: a Mac takes part only while `enabled && run.active`.
@@ -652,7 +672,7 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 - **Pause.** The panel's switch is this Mac's `enabled` (menu-bar-ui §4.2). Turning it off revokes this Mac's visitors with `PAUSED`, returns this Mac's own pointer home, makes its tiles traversable for others, **and stops clipboard sharing in both directions**: the pasteboard helper stops, transfers in flight are aborted and partial assemblies are dropped (§6.3). It writes nothing to the run register. v1 has no desk-wide Pause or Start control (owner decision 12, §14 item 8). Links stay open.
 - **The chord.** It writes `active = false, reason = CHORD`. There is no automatic resume (R90). Like Pause, `run.active = false` (from the chord or a received `DeskDoc`) and the sticky interruption stop also stop the clipboard on every member (§6.3). Every other member shows which Mac stopped the desk, and offers Resume (menu-bar-ui §3.6 `DESK_ENDED`).
 - **Interruption.** This covers a tap disabled by macOS (R86), a watchdog expiry, the overflow escape, and adapter readiness lost then regained. Each is a **local** suspension that preserves intent and resumes automatically when the adapter is ready again (R87).
-- **Interruption limit.** Three interruptions in 60 s set `enabled = false` with `stopped_reason = "interrupted"`. That is a sticky local stop that the owner clears (R87).
+- **Interruption limit.** Three interruptions in 60 s set `stopped_reason = "interrupted"`, so `enabled` reads false. That is a sticky local stop that the owner clears (R87), whether the owner chose on or sharing was on by default.
 - **Unrecoverable adapter failure** (permission revoked). `enabled` stays on, availability becomes `ADAPTER_DOWN`, and the panel shows the permission row.
 - **Restart and wake.** musterd restores `enabled` and the last `DeskDoc` from the store. Flowbar's relaunch retry loop is not needed, because musterd starts at login (ADR 0227). Wake follows the signals, and links reopen.
 - **Resume after a drop.** A source returns to a target after reconnect only if it was on that target before the drop (§4.6 step 5; a Muster rule, tested by `desk_service::resume_only_previous_target_after_reconnect`).
@@ -672,8 +692,20 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 **Convergence.**
 - A Mac whose live inventory is misrepresented in the winning doc re-runs `arrange(peers, remembered: [doc.applied, doc.tiles])`, with `applied` first as in Flowbar, then publishes `lamport + 1`. A display unplugged and plugged back in therefore returns to where the person put it.
+- When that doc is a newer layout this Mac refused (decision 9 of ADR 0425), the layout it holds follows as a source: `[doc.applied, doc.tiles, held.applied, held.tiles]`, so an arrangement of Macs that a newer layout of one Mac alone left out is kept (ADR 0451).
+- A source that places fewer than two Macs is left out: a layout one Mac wrote alone says nothing about where the others go. Two Macs that meet with layouts of their own are therefore both new to the arranger: the lower `DeviceId` keeps its native coordinates and the other joins it with Flowbar's join, the same on both Macs whichever solo layout was newer. This automatic placement is only a starting point; nothing in it is preferred, and `place` (below) changes it (ADR 0451).
 - The arranger is deterministic and idempotent (arranger test 8), so concurrent rewrites converge.
 - An arrangement edit is a new revision by the editing Mac. A conflict refreshes the editor's draft.
+
+**Placement (ADR 0451).**
+- `muster desk place <mac> --right-of|--left-of|--above|--below <mac>` (`DeskRequest.place`) puts one Mac beside another in one step, run on any member. Either Mac can go on any side; it is the one arrangement action, and `muster desk layout --apply FILE [--force]` stays for any other layout.
+- Each Mac's anchor is its only built-in display (`Inventory` `built_in`), else its display at native (0,0) (its main display), else its first display by (y, x). A peer that does not report `built_in` falls back to its main display.
+- The moved Mac keeps its own arrangement and is translated so that its anchor touches the other Mac's anchor on that side: right and left align the tops, above and below align the left edges. Every other Mac keeps its frame. If a moved display would overlap a fixed one, the moved Mac slides away from the other along that axis by the smallest distance that clears it, and the slide is logged.
+- The result is an Apply (`Replica::apply_layout`): it is validated, must leave every display reachable, records the applied layer for every Mac in it, and is written one lamport above everything seen. Later hotplugs, scale and arrangement changes keep it through the applied layer, as for any Apply.
+- A Mac that had not yet seen the placement may re-arrange the layout before it at the same moment; that layout has the placement's lamport and wins on the author alone. For 2 s after a placement the Mac that wrote it checks every layout it adopts. One that undoes the placement is placed over again, once, and logged, only if it is such a re-arrange: no newer than the placement, with the applied layer held before it (a re-arrange copies its base's applied layer; an Apply or a placement writes its own). A layout written above the placement, or another Mac's Apply or placement at the same time, stands by last-writer-wins, so the guard never undoes the owner's command on another Mac. A local Apply ends the watch.
+- Known limit: a member removed and added again is arranged from scratch (its pair layout no longer places it), so the automatic placement comes back. Run `place` again.
+
+**Status after a new revision (ADR 0451).** When this Mac's layout revision changes (adopted, re-arranged, applied or placed), the next tick sends `Status` again on every inbound link, even unchanged. That `Status` may leave before an `Enter` under the older revision arrives, so a `Refuse{STALE_GEOMETRY}` for an older revision also makes the next tick send `Status` again on that link, after the `Refuse`. A source refused with `STALE_GEOMETRY` holds that Mac off for 2 s unless a `Status` from it arrives first, so a crossing right after an Apply or a placement waits about one tick and one round trip instead of the whole hold. (The source's own new revision also lifts the hold, when it adopts the layout first.)
 
 **Edits during a stream.** An admitted stream keeps the layout revision it was admitted under. The target converts that stream's points with the tiles pinned at `Enter`, and the source computes exits from T with the same revision. A newer revision applies from the next `Enter`, so the pointer never jumps when someone applies an arrangement (menu-bar-ui §4.6). The pinned copy is bounded by the `DeskDoc` limits (≤ 64 tiles) and dropped when the admission ends.
 
@@ -769,7 +801,7 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
 | T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
 | T's monitors: restore | an active, non-controlled-only Desktop member that holds `Desk(Displays)` (cover and lock ignored) **or** is the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
 | Lock together | `Desk(Input)` on the receiver plus its `follow_desk_locks` | receiver | — | refused |
-| Relay path | T's `allow_relay` | T at `Enter` and on path change | — | — |
+| Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452) | T at `Enter` and on path change | — | — |
 
 ### 6.4 Locked and covered targets
 
@@ -934,6 +966,7 @@ Per-display outcome: `HARDWARE_ZERO`, `SOFTWARE_BLACK`, `SOFTWARE_BLACK_UNVERIFI
 - **The transaction.** The helper runs the display configuration with `.forSession` scope on its main thread, so logout or reboot recovers.
 - **The last-display guard.** musterd **re-reads the active list atomically** in the helper, immediately before the call. It refuses if no other display would stay active (DisplayDisconnect tests 2, 3).
 - **Bookkeeping.** `muster-monitors::disconnect::reconcile` ports Flowbar's keep / mark gone / forget logic (tests 4–6). The list persists by UUID (test 7).
+- **No display left** (ADR 0448). The guard holds at the moment of the call only. When a later list shows no display active, nothing Muster did not disconnect asleep, and the disconnected list not empty, musterd reconnects one display by itself (`muster-monitors::recover`): one the latest list shows first, then the built-in entry, else the newest; one already tried in the episode last. It waits for someone at the Mac (input after the last list change, wake, return to the console or cover release), then 30 s, then a fresh list that still shows no display active. It never runs under a cover, off the console, while logging out or asleep, or while a configuration is queued; a locked screen does not hold it. At most 3 calls per episode and 3 per display, counted in `monitors.disconnected` before each call. The helper reads the active IDs again in the call's turn and refuses if any display is active.
 - **The callback.** The reconfiguration callback is registered once and removed at shutdown.
 
 ### 7.7 Remote monitors RPC
@@ -1151,6 +1184,7 @@ Nothing the panel shows is stored only in Swift. The icon preference is the one 
 | Helper writes gamma while a cover rises | impossible by order: stop before cover (§7.4) | — |
 | Dim to black on all Macs | — | chord restores own dims; "Restore desk" always local; per-Mac outcomes shown |
 | Disconnect of the last active display | atomic re-read in the helper | refused |
+| No display left active after a disconnect (the displays that stayed went away) | a successful list: no display active, nothing Muster did not disconnect asleep, the disconnected list not empty | 30 s after someone first touches the Mac, musterd reconnects one display (one the list shows, then the built-in entry, else the newest); bounded, and refused by the helper if a display is active (ADR 0448) |
 | A disconnected display unresolvable after reboot | UUID key, ID hint | `.forSession` scope restores it; list reconciles |
 | Pasteboard owner stalls | helper timeout of 2 s | transfer aborted; input unaffected |
 | Concealed or transient clipboard types | value rules | never sent |
@@ -1288,6 +1322,8 @@ Ported Rust tests carry the MIT notice (D7).
 - **Dd** (S13): `monitors::chord_restores_only_own_dim`, `monitors::cross_requester_dim_keeps_original_level` (Mac-A's chord no longer restores after Mac-C's dim), `monitors::retry_after_partial_failure_keeps_saved_level`, `monitors::arrival_order_not_id_order` (ids in reverse order, one `u64::MAX`), `monitors::requester_counter_reset_restore_applies`, `monitors::restore_undoes_other_requesters_dim`, `remote_set_level_refused_while_locked`, `restore_deferred_under_cover_then_applied_on_release`, `restore_own_dim_after_displays_revoked`, `restore_of_other_requesters_dim_needs_displays`, `monitors::remote_group_updates_after_peer_change`, `monitors::remote_watch_cancelled_on_displays_revoke`, `monitors::panel_open_rereads_remote_display_services_without_ddc`.
 - **AC** (S15): `menu_bar::ambient_watch_survives_background`, `menu_bar::feed_survives_background_while_main_list_watches_all`, `menu_bar::feed_survives_filter_change`, `menu_bar::open_feed_only_session_opens_chat`, `menu_bar::open_after_background_opens_chat`, `menu_bar::open_from_panel_uses_same_draft_key`.
 - **Dd, PL** (S19): `login_handoff::guard_matrix` (flag off and app running both write the record; a later check in the same session does not launch; a hand-off launch in flight; an app pid present but not ready), `handoff::open_arguments_login`, `handoff::reopen_queued_during_windowless_launch`.
+- **D, Dd** (ADR 0449; one `muster-cli` test): `wire::tests::heartbeat_hold_round_trips`, `engine::tests::rtt_sample_leaves_out_the_peers_hold`, `engine::tests::enter_timeout_is_twice_the_rtt_within_bounds`, `engine::tests::source_exit_entering_waits_for_its_deadline`, `desk_service::heartbeat_rtt_is_the_round_trip`, `desk_service::first_heartbeat_at_link_up`, `desk_service::old_peer_heartbeat_gives_no_rtt`, `desk_service::implausible_hold_is_ignored`, `desk_service::unanswered_enter_times_out_not_link_lost`, `desk_service::slow_path_enter_waits_at_most_a_second`, `desk_service::old_peer_slow_admit_is_admitted`, `desk_service::enter_into_a_silent_mac_is_a_lost_link`, `desk_service::waiting_for_the_peer_to_allow`, `muster-cli` `desk::tests::entry_waits_for_the_peer_to_allow`.
+- **D, Dd** (ADR 0451; two `muster-cli` tests): `arrange::place_tests::place_single_displays_on_every_side`, `place_mac_b_on_every_side_of_mac_a`, `place_mac_a_on_every_side_of_mac_b`, `place_follows_the_other_desk_frame`, `place_uses_the_anchor_named`; `doc::tests::solo_layouts_converge_with_the_lower_id_native`, `lone_mac_rearranges_to_native`, `refused_newer_solo_layout_keeps_the_held_pair`, `place_on_every_side_in_both_orders`, `place_falls_back_to_the_main_display`, `place_refusals`, `placement_survives_display_changes`, `placement_holds_until_a_concurrent_rearrange_undoes_it`, `flag_or_name_change_needs_no_rearrange`; `desk::mac::tests::inventory_carries_built_in`, `desk::mac::tests::paused_hotplug_is_reported`; `desk::engine::tests::placement_guard_judges_only_unseen_rearranges`; `desk_service::place_reaches_both_macs_at_once`, `desk_service::new_layout_sends_status_again`, `desk_service::placement_guard_places_again_only_over_an_unseen_rearrange`, `desk_service::status_tiles_carry_native_rectangles_and_built_in`, `desk_service::pair_layout_converges_whatever_lamport`, `desk_service::threaded_paused_hotplug_reaches_peer`; `muster-cli` `desk::tests::desk_place_takes_one_side`, `desk::tests::layout_prints_in_this_macs_coordinates`.
 
 ---
 
@@ -1357,14 +1393,19 @@ Every step runs on the installed, signed build with `musterd` from the system La
 - **A1.** Fresh install on A and B. Grant Accessibility to musterd.
   - Record whether a filtering keyboard tap also needs Input Monitoring (OPEN-7), and which identity each privacy pane lists.
   - Readiness must arrive within 5 s (R143).
-- **A2.** On A, add B.
-  - Before B approves, A cannot enter B, with reason `NOT_GRANTED`.
+  - With no command run, `muster desk status` reads `sharing: on (default)` on both Macs, and nothing arms until a Mac is added (ADR 0450).
+  - `muster desk sharing off` on B reads `sharing: off` and survives a musterd restart (`launchctl kickstart -k`) and a reinstall of the same build; `muster desk sharing on` turns it back on, now reading `sharing: on`.
+  - With Flowbar's Universal Control connected on A and no choice made there, A reads `sharing: off (flowbar connected)` within 2 s. After Disconnect in Flowbar it reads `sharing: on (default)` again, with no command run. After `muster desk sharing on` on A, connecting Universal Control again reads `off (stopped: flowbar)`, and that stays until `sharing on` once it is disconnected.
+- **A2.** With sharing on on both Macs, on A, add B.
+  - Before B allows A: A's `muster desk status` shows B available and "waiting for Mac-B to allow this Mac" (`rights_for_you.input` false); A's pointer stops at the shared edge; A's diagnostics show no crossing to B, and A's capture is not armed while B is its only peer; B lists A's invite. (With B's sharing off, B shows paused, and the line asks Mac-B to turn sharing on and, if it has not, to allow this Mac.)
   - B's approve sheet grants A only, with its own toggles (defaults on, off, off). With C paired to A, C stays a wall on B and is listed as a candidate.
+  - After B allows A, crossing works within 1 s with no command on A.
   - Declining leaves no entry.
+  - `NOT_MEMBER` and `NOT_GRANTED` themselves are covered by `desk_service::waiting_for_the_peer_to_allow`, not by this run.
 - **A3.** Cross A→B→A 50 times at both edges.
   - No stuck keys and no lost clicks.
-  - Record `muster desk status --json` fields `LinkDiagnostics.crossing_ms` and `.enter_admit_ms` (p50/p99/max), `.motion_interarrival_ms` p99, `.rtt_us` and `.path` (§4.4).
-- **A4.** With C: build an interleaved three-Mac arrangement, then hotplug an external display on B. The arrangement re-arranges and the desk resumes.
+  - Record `muster desk status --json` fields `LinkDiagnostics.crossing_ms` and `.enter_admit_ms` (p50/p99/max), `.motion_interarrival_ms` p99, `.rtt_us` and `.path` (§4.4). Since ADR 0449 `rtt_us` is the true round trip (about 0.3–2 ms on a Thunderbolt bridge); before it, readings of 0.3–1 s included the peer's heartbeat interval.
+- **A4.** With C: build an interleaved three-Mac arrangement, then hotplug an external display on B. The arrangement re-arranges and the desk resumes. Also with B's sharing off: the hotplug reaches A's and C's layouts within 2 s, with no restart (ADR 0451, A19).
 - **A5.** Busy rules:
   - B's own mouse takes B back from A while B is Home; B's Take Back button does the same;
   - A and C pushing into B together: the second is refused;
@@ -1383,11 +1424,17 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - The desk stops and does not auto-resume. B shows that A stopped the desk, and Resume on B starts it again.
   - A desk-wide dim that A requested is restored.
 - **A11.** Run `kill -9` on musterd on B while A holds Command on B. After launchd restarts musterd, no modifier is stuck (R144, D22).
-- **A12.** Force the relay path (block the LAN).
+- **A12a.** Thunderbolt (ADR 0452). Join A and B with a Thunderbolt cable, both on Wi-Fi too and both `auto`.
+  - `muster desk status` on each shows the lane up on the Thunderbolt Bridge, learned, and each link's carrier is the bridge.
+  - Hold a key on B from A and pull the cable: A comes home within about 0.15 s, nothing stays down on B, and both read B or A unavailable with `INTERFACE_DOWN`; input does not continue over Wi-Fi.
+  - Plug it back in: the desk is usable within 5 s of the link passing traffic.
+  - `muster desk options --interface auto` on A, then pull the cable: the pair uses Wi-Fi.
+  - Restart musterd on B with the cable out: the pair uses Wi-Fi until the cable is back.
+- **A12b.** Force the relay path (block the LAN) under `muster desk options --interface peerlink` on both Macs.
   - `Enter` is refused with `RELAY_PATH` until B allows relay.
   - Measure the latency over relay.
   - Replace the connection (toggle Wi-Fi) mid-stream: nothing is stuck, and no stale frame acts.
-- **A13.** Run `muster desk status --json --reset`, measure a quiet baseline, reset again, then measure while a vnet bulk transfer runs. Compare `motion_interarrival_ms.p99` (125 Hz motion), the one-way estimate (`rtt_us`/2 + `one_way_variation_ms.p99`) and `crossing_ms`. These are the decision input for S21 (§4.5).
+- **A13.** Run `muster desk status --json --reset`, measure a quiet baseline, reset again, then measure while a vnet bulk transfer runs. Compare `motion_interarrival_ms.p99` (125 Hz motion), the one-way estimate (`rtt_us`/2 + `one_way_variation_ms.p99`) and `crossing_ms`. These are the decision input for S21 (§4.5). Both Macs run ADR 0449 or later: an older peer's `rtt_us` reads 0.
 - **A14.** Clipboard across three Macs: text, RTF, PNG, and an 8 MiB item.
   - There is no echo.
   - Concealed (password manager) copies are not sent.
@@ -1398,6 +1445,16 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - The viewer shows Remote's takeover prompt naming A. Declining leaves A on B.
   - Confirming Replace ends A's session first: A goes Home and shows that B is controlled with Muster Remote, no key or button stays down on B, and only then do Remote's picture and input start.
   - While Remote holds B, A's pointer stops at B's edge (`REMOTE_CONTROLLED`). After the viewer disconnects, A can enter B again.
+- **A19.** Live displays while paused (ADR 0451). Run it twice: with `muster desk sharing off` on B, and again after a chord stop.
+  - One at a time: plug a display into B; change one of B's displays' "Looks like" size; drag B's external display in System Settings › Displays; unplug it.
+  - After each change, A's `muster desk status` shows B's new displays in its layout within 2 s, under a new revision, with no restart of either musterd.
+  - Turning sharing on (or Resume) afterwards writes no new revision.
+- **A20.** Placement (ADR 0451). A and B each have a built-in display and one external display, and neither has been placed before.
+  - Add each Mac on the other and record the automatic placement both print (`muster desk status`, layout in that Mac's coordinates). It is a starting point only: either side is acceptable.
+  - Adjust it with one `muster desk place` run on either Mac, for example `muster desk place Mac-B --right-of Mac-A`. Both Macs print the new layout within about 150 ms.
+  - Cross both shared edges, between the built-in displays and between the external displays, both ways.
+  - Re-arrange: `muster desk place Mac-B --left-of Mac-A`, then an above-right arrangement through `muster desk layout --apply FILE`. After each, both Macs print the same layout, and both shared edges cross both ways.
+  - Then a hotplug on B, a "Looks like" change on B and a change of B's arrangement in System Settings each keep B where it was placed, on both Macs, within 2 s.
 
 **Monitors**
 - **M1.** Use per-display sliders on the built-in display (DisplayServices), an external DDC display and an external non-DDC display (gamma). Each read-back verifies; DDC is written only on release.
@@ -1422,7 +1479,7 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - The list survives a musterd restart.
   - A logout brings the display back (`.forSession` scope); its entry is gone after the first list (ADR 0434).
   - A reboot brings the display back.
-  - With the built-in display disconnected, unplug the external one and record whether the built-in display comes back by itself (ADR 0434's open item).
+  - With the built-in display disconnected, unplug the external one. Record whether the built-in display comes back by itself; if it does not, press a key now and then: it comes back about 30 to 40 s after the first press (ADR 0448, device steps there).
 - **M7.** Chord after a desk-wide dim restores only A's own dim. A dim requested by B stays.
 
 **UI**

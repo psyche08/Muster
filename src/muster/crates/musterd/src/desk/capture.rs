@@ -303,6 +303,16 @@ impl Holds {
             .map(|(device, _)| *device)
             .collect()
     }
+
+    /// The Macs held at `now` because their link was lost under a crossing:
+    /// walls until they link again and send their `Status`.
+    pub(crate) fn resume_walls(&self, now: Instant) -> BTreeSet<DeviceId> {
+        self.held
+            .iter()
+            .filter(|(_, h)| h.until > now && h.kind == HoldKind::ResumeWall)
+            .map(|(device, _)| *device)
+            .collect()
+    }
 }
 
 // ---------------------------------------------------------------------------

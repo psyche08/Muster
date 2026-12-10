@@ -16,6 +16,8 @@
 //! - [`restore`]: the restore record, guarded capture, latest-wins origin,
 //!   pending restores, and the dim and restore state machines.
 //! - [`disconnect`]: the last-display guard and the disconnected list.
+//! - [`recover`]: when and which display to reconnect once no display is
+//!   left active (ADR 0448).
 //! - [`inventory`]: display records keyed by UUID, refresh coalescing and
 //!   the Settings detail line.
 //! - [`outcome`]: typed per-display and per-Mac results.
@@ -30,6 +32,7 @@ pub mod disconnect;
 pub mod inventory;
 pub mod outcome;
 pub mod quiet;
+pub mod recover;
 pub mod restore;
 
 use std::time::Duration;
