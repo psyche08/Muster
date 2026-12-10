@@ -123,8 +123,9 @@ impl Actor {
     /// saved is logged, and the display is reconnected anyway.
     pub(super) fn recovery_sending(&mut self, episode: u64, uuid: &str) -> Result<(), Error> {
         if !self.recovering.rule.current(episode) {
-            return Err(Error::Conflict(format!(
-                "the recovery that asked for display {uuid} has ended"
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DISPLAY_RECOVERY_ENDED,
+                uuid = uuid
             )));
         }
         if recover::spend(&mut self.disconnected, uuid) {

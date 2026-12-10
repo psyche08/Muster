@@ -1007,7 +1007,9 @@ pub(crate) async fn open_via(
             let (connection, _) = node
                 .lane(&peer)
                 .filter(|(_, lane)| lane.stable_id == id)
-                .ok_or_else(|| Error::Unavailable("the desk lane is down".into()))?;
+                .ok_or_else(|| {
+                    Error::Unavailable(muster_agent::display!(daemon_errors::DESK_LANE_DOWN))
+                })?;
             Ok(node
                 .open_on(&connection, muster_proto::DESK, VERSION)
                 .await?)

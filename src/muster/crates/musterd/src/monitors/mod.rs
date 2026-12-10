@@ -2525,8 +2525,9 @@ fn configuration_error(request: &ConfigRequest, error: ConfigureError) -> Error 
             muster_agent::display!(daemon_errors::DISPLAY_NOT_FOUND, uuid = uuid),
         ),
         ConfigureError::Refused(Refusal::NoControl) => no_configuration(),
-        ConfigureError::Refused(Refusal::DisplayActive) => Error::Conflict(format!(
-            "display {uuid} was not reconnected: another display is active"
+        ConfigureError::Refused(Refusal::DisplayActive) => Error::Conflict(muster_agent::display!(
+            daemon_errors::DISPLAY_NOT_RECONNECTED_OTHER_ACTIVE,
+            uuid = uuid
         )),
         ConfigureError::Failed {
             step: ConfigurationStep::Complete,

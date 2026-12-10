@@ -632,8 +632,9 @@ fn side(value: i32) -> Result<muster_desk::arrange::Side, Error> {
         Ok(v1::DeskSide::Left) => Ok(Side::Left),
         Ok(v1::DeskSide::Above) => Ok(Side::Above),
         Ok(v1::DeskSide::Below) => Ok(Side::Below),
-        Ok(v1::DeskSide::Unknown) | Err(_) => Err(Error::Invalid(format!(
-            "no placement side numbered {value}"
+        Ok(v1::DeskSide::Unknown) | Err(_) => Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NO_PLACEMENT_SIDE_NUMBERED,
+            value = value
         ))),
     }
 }
@@ -789,8 +790,9 @@ fn parse_interface(text: &str) -> Result<String, Error> {
     muster_net::lane::LaneBinding::parse(text)
         .map(|binding| binding.to_string())
         .ok_or_else(|| {
-            Error::Invalid(format!(
-                "no interface {text:?}: use auto, thunderbolt, wifi, ethernet, peerlink or a BSD name such as bridge0"
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::NO_INTERFACE,
+                text = format!("{text:?}")
             ))
         })
 }

@@ -1742,7 +1742,9 @@ async fn dispatch(
                 // active: its state and latest events (ADR 0448).
                 "monitors-recovery" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
-                        Error::Unavailable("this device does not control display brightness".into())
+                        Error::Unavailable(muster_agent::display!(
+                            daemon_errors::DEVICE_DOES_NOT_CONTROL_DISPLAY_BRIGHTNESS
+                        ))
                     })?;
                     monitors.recovery_text().await
                 }

@@ -2247,3 +2247,33 @@ note = "Sent as conflict."
 en = "The virtual adapter did not start. Check Windows authorization and retry."
 zh-Hans = "虚拟网卡未启动。请检查 Windows 授权后重试。"
 note = "Sent as unavailable."
+
+[placement_refused]
+en = "placement refused: {error}"
+zh-Hans = "放置被拒绝：{error}"
+note = "Sent as invalid. The owner placed a device's displays beside another's (ADR 0451)."
+
+[no_placement_side_numbered]
+en = "no placement side numbered {value}"
+zh-Hans = "没有编号为 {value} 的放置方向"
+note = "Sent as invalid."
+
+[no_interface]
+en = "no interface {text}: use auto, thunderbolt, wifi, ethernet, peerlink or a BSD name such as bridge0"
+zh-Hans = "没有接口 {text}：请使用 auto、thunderbolt、wifi、ethernet、peerlink 或 BSD 名称（如 bridge0）"
+note = "Sent as invalid. {text} is what was typed, quoted; the options are values the policy accepts and stay as typed."
+
+[desk_lane_down]
+en = "the desk lane is down"
+zh-Hans = "desk 通道已断开"
+note = "Sent as unavailable."
+
+[display_not_reconnected_other_active]
+en = "display {uuid} was not reconnected: another display is active"
+zh-Hans = "显示器 {uuid} 未重新连接：另一台显示器处于活动状态"
+note = "Sent as conflict."
+
+[display_recovery_ended]
+en = "the recovery that asked for display {uuid} has ended"
+zh-Hans = "为显示器 {uuid} 发起的恢复已结束"
+note = "Sent as conflict. The reconnect musterd makes when no display is left active (ADR 0448)."

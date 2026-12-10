@@ -3856,11 +3856,14 @@ impl Engine {
                 });
                 Ok(())
             }
-            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
-                "the displays of {} are not known yet",
-                device.short()
+            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::DISPLAYS_NOT_KNOWN,
+                device = device.short()
             ))),
-            Err(error) => Err(Error::Invalid(format!("placement refused: {error}"))),
+            Err(error) => Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::PLACEMENT_REFUSED,
+                error = error
+            ))),
         }
     }
 
