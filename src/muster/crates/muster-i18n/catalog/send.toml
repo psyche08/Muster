@@ -68,3 +68,9 @@ zh-Hans = "消息结果待确认：{error}。不会自动重发。"
 [checking]
 en = "The message result is unconfirmed; checking read-only. It is not resent automatically."
 zh-Hans = "消息结果待确认，正在只读查询；不会自动重发。"
+
+# musterd's answer to a receipt check for a send the person confirmed
+# themselves (ADR 0412 slice 3).
+[user_confirmed_no_receipt]
+en = "You confirmed it was delivered. It was not resent, and the provider has not confirmed it yet"
+zh-Hans = "已由用户确认送达；没有重发，尚无提供方回执"

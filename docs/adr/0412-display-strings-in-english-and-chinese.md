@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple) and slice 2 (Android, HarmonyOS, Windows) implemented, daemon-originated text (slice 3) pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b (daemon errors, actions, card bodies) pending
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -36,7 +36,20 @@ Slices:
 
 - **Slice 1 (this change):** `muster-i18n` and the ABI; every display string in `muster-app-core` (about 420 literals); the Apple String Catalog (about 700 UI strings plus usage descriptions); the language picker; the checker.
 - **Slice 2:** Android, HarmonyOS and Windows native catalogs, with their locale passed in the core configuration and `set_locale`, and each shell's language choice.
-- **Slice 3:** display text that `muster-agent` and `musterd` produce and send over RPC (for example blackout status, errors). Today it renders in the daemon's language. The target is to carry a key and arguments that the client's `muster-i18n` renders. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. The stable AX recovery keys that ADR 0414 attaches to operation results render from a `recovery` domain. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
+- **Slice 3a:** display text that `muster-agent` and `musterd` write for a person and send over RPC travels as a catalog name, described below. It covers blackout status, the two results musterd wrote in Chinese (a send the person confirmed, answered questions), Multica installation stages, runtime routes and service access, the Chrome extension, Vision and Voice input status lines, the chat options note, cache lifetime estimates, and the headings and option text of Claude desktop's cards. The stable AX recovery keys that ADR 0414 attaches to operation results render from the `recovery` domain.
+- **Slice 3b:** the rest of what the daemon writes. Its English error and refusal text (about 1,200 literals, through `fail()` and `settle`) gains names. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. Claude card bodies, which are message text, gain a keyed form. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
+
+### Daemon text (slice 3)
+
+The daemon has no way to know the client's language: one daemon serves phones and desktops in different languages, and the handshake carries no locale. So the client renders daemon text.
+
+- `muster.v1.DisplayText` holds a catalog name (`<domain>.<key>`), its arguments, and `nested` arguments that are catalog text themselves, rendered first. Nesting is one level deep. `DisplayText.Part` has no nested field, so the message is not recursive, and text that nests text goes in as its English.
+- A message carries it beside the plain-text field it describes: `OpResult.text` beside `message`, `<field>_text` beside `<field>`. These fields are numbered from 20 so concurrent schema changes keep their numbers. The plain field holds the English. Clients without the name show it: released apps, and a newer daemon's names in an older app. Where musterd used to write Chinese, released apps now show English.
+- In `muster-agent`, `display_text::Text` pairs the English with the name. `display!(domain::KEY, name = value)` builds it, and `keyed_with` builds text with nested text. musterd and the `muster-agent` code it runs build text that way and write both fields.
+- `muster-app-core` decides on the English, then renders. `daemon_text::view` replaces each plain field in the finished ViewModel with the name rendered in the app's language. Operation results are rendered where toasts and cards quote them. A name or argument this build cannot render leaves the English in place, so a peer's text never panics the client.
+- A daemon state that clients compared as text keeps its old value in the plain field: blackout's off state still sends `已关闭`, which released apps match. New clients recognise it by name (`display_text::names`).
+- What the client can derive from an identifier needs no schema change. The headings of Claude desktop's cards render from the tool name (`claude_cards::title`), and Multica issue statuses from their key (`multica_daemon.status_<key>`).
+- Labels that the daemon matches in another app's UI, such as Claude desktop's button labels and history controls, are protocol literals in both languages. The checker skips them by an `// i18n: protocol` marker.
 
 ## Alternatives
 
@@ -44,11 +57,13 @@ Slices:
 - **Literal-as-key in Rust**, as gettext does. It gives smaller diffs, but every wording fix would break the key and the Chinese source text would become the English lookup key.
 - **Rewriting Swift's Chinese literals to English keys.** It is cleaner in the long run but touches several hundred lines that concurrent work also edits. String Catalog keys need not be English, so the rewrite can happen as files change.
 - **A Rust-owned language preference.** The platform's native catalog has to know the language before the core exists, and Apple's per-app language setting already owns the choice. Rust receives the resolved language instead of storing a second copy.
-- **Translating daemon text in place.** musterd runs as another process, often on another device with a different language. Localizing there would show the Mac's language on the phone, so keyed RPC text is deferred to slice 3 instead.
+- **Translating daemon text in place.** musterd runs as another process, often on another device with a different language. Localizing there would show the Mac's language on the phone. Sending the client's language with each request would make a daemon reply differently per caller, and would still fail for text it pushes to every watcher. Keyed text renders once, on the screen that shows it.
+- **Recursive nesting** (`map<string, DisplayText> nested`). Every message containing `DisplayText` would have joined a cycle, and the generated Swift moves cyclic messages to heap storage. One level covers every composite the daemon writes today.
 
 ## Consequences
 
-- A person sees one language on every shell's screens and in Rust-produced text. Daemon-originated text still renders in the daemon's language until slice 3.
+- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names. Daemon errors (slice 3b) are still English, and Claude card bodies still Chinese.
+- Adding `DisplayText` fields moved a number of generated Swift messages, `Envelope` among them, to heap storage. SwiftProtobuf chooses this by message size. The Swift API is unchanged.
 - New display text needs a catalog entry in both languages. The checker and `build.rs` fail the build or CI otherwise. Translations are reviewed in the catalog files rather than at call sites.
 - Tests compare against catalog text (`t!(…)`), never against a hardcoded language, and never change the process-wide locale.
 - A language change while the app runs leaves menus, `String(localized:)` text and existing toasts in the old language until relaunch or re-render.
@@ -77,3 +92,13 @@ Run on this Mac before the branch was handed to the coordinating session:
 
 - Passed: `scripts/check-i18n.py` (471 Rust, 858 Apple, 346 Android, 394 HarmonyOS and 518 Windows entries; also under Python 3.9); `./gradlew :app:compileDebugKotlin :app:testDebugUnitTest` for Android; `dotnet build` of `Muster.csproj` and `tests/windows-agent-catalog` on macOS with Windows targeting, which produced the `zh-Hans` satellite assembly; both HarmonyOS `string.json` files parse and every `app.string.…` and `$string:…` reference resolves.
 - Not yet run: the HarmonyOS build (no DevEco toolchain on this Mac; the APIs least certain on SDK 26 are `$r` at module scope, `$r` with arguments in `SelectOption` and `accessibilityText`, whether `UIAbility.onConfigurationUpdate` fires on an app-language change, and `Intl.DateTimeFormat` with `zh-Hans`) and its host tests; the Windows tests and a single-file publish (the portable build now fails if the satellite is left beside the executable); Android lint; installed-device acceptance of each shell's language choice and screens in both languages.
+
+### Slice 3a
+
+Run on this Mac after merging `main` at 1158aca1, before the branch was handed to the coordinating session:
+
+- Passed: `cargo test` of `muster-i18n`, `muster-agent`, `musterd`, `muster-app-core` and `muster-ffi`, including the doctests; `cargo check --workspace --tests`; `cargo clippy --workspace --tests`, with no warning in a changed file; `scripts/check-i18n.py` (613 Rust, 859 Apple, 346 Android, 394 HarmonyOS and 540 Windows entries), which now also rejects Chinese literals in `muster-agent` and `musterd`; `scripts/check-layers.py`; `scripts/check-public-content.py`; `swift build --target MusterCore` with the regenerated Swift protos.
+- `cargo fmt --all --check` reports only the three diffs that `main` already has.
+- Swift protos regenerated with `protoc` 36.2 and `protoc-gen-swift` 1.38.1. HarmonyOS protos regenerated with `protobufjs-cli` 1.3.3, adding lines only. Android and Windows generate theirs at build time.
+- Reported on `main` 1158aca1: Settings › Runtime routing on an English Mac showed Chinese values from `musterd/src/multica/routes.rs`, such as "自动（桌面 App 优先，其次 CLI）" and "当前：Codex 桌面 App". Those values are now named text. MulticaView's own bilingual-looking literals, such as "通道适配 / Runtime routing", are String Catalog keys with an English and a Chinese value, so each renders one language.
+- Not yet run: the HarmonyOS, Android and Windows builds against the new schema; app builds and installed-device acceptance of daemon text in both languages, including Runtime routing on an English Mac, a released app against this daemon (English where it showed Chinese), and blackout's off state on a released app; the Linux container job; GitHub Actions (disabled on the repository).

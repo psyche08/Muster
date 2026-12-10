@@ -147,13 +147,17 @@ impl Handler for Server {
                         assert_eq!(r.answers.len(), self.manual_count);
                         assert!(r.answers.iter().all(|a| a.option_ids == ["0"]));
                         self.submissions.fetch_add(1, Ordering::SeqCst);
+                        // As musterd writes it: English beside the catalog name.
+                        let (message, text) = muster_agent::display!(
+                            agents::QUESTIONS_ANSWERED,
+                            count = self.manual_count
+                        )
+                        .split();
                         return Resp::OpResult(v1::OpResult {
                             status: v1::op_result::Status::Applied as i32,
                             result_id: r.interaction,
-                            message: format!(
-                                "已执行 {} 道题的答题操作，请在原会话确认结果。",
-                                self.manual_count
-                            ),
+                            message,
+                            text,
                             ..Default::default()
                         });
                     }
@@ -741,11 +745,15 @@ async fn one_or_many_answers_return_manual_confirmation_without_provider_receipt
         // deliberately absent. Action completion alone must return a notice.
         tokio::time::timeout(Duration::from_secs(3), async {
             loop {
-                if shell.latest.lock().unwrap().toasts.iter().any(|t| {
-                    !t.error
-                        && t.text.contains(&format!("{count} 道题"))
-                        && t.text.contains("请在原会话确认")
-                }) {
+                let answered = muster_i18n::t!(agents::QUESTIONS_ANSWERED, count = count);
+                if shell
+                    .latest
+                    .lock()
+                    .unwrap()
+                    .toasts
+                    .iter()
+                    .any(|t| !t.error && t.text == answered)
+                {
                     break;
                 }
                 shell.changed.notified().await;

@@ -21,19 +21,23 @@ pub fn card_name(name: &str) -> &str {
         other => other,
     }
 }
-pub fn title(name: &str) -> &'static str {
-    match name {
-        WRAP => "下一步",
-        PLAN | TASK_CREATE | TASK_UPDATE => "计划",
-        START | SPAWN => "任务提议",
-        DISMISS => "任务已撤回",
-        CHAPTER => "章节",
-        "mcp__ccd_session__hand_off_to_session" => "会话交接",
-        "mcp__ccd_session__list_start_targets" => "可启动会话",
-        "SendUserFile" => "文件",
-        "Artifact" => "Artifact",
-        _ => "",
-    }
+/// A card's heading in this process's language (the app renders it), or
+/// `None` for a tool that draws no card.
+pub fn title(name: &str) -> Option<&'static str> {
+    use muster_i18n::k::claude_cards;
+    let key = match name {
+        WRAP => claude_cards::NEXT_STEP,
+        PLAN | TASK_CREATE | TASK_UPDATE => claude_cards::PLAN,
+        START | SPAWN => claude_cards::TASK_PROPOSAL,
+        DISMISS => claude_cards::TASK_WITHDRAWN,
+        CHAPTER => claude_cards::CHAPTER,
+        "mcp__ccd_session__hand_off_to_session" => claude_cards::HANDOFF,
+        "mcp__ccd_session__list_start_targets" => claude_cards::START_TARGETS,
+        "SendUserFile" => claude_cards::FILE,
+        "Artifact" => claude_cards::ARTIFACT,
+        _ => return None,
+    };
+    Some(muster_i18n::text(key))
 }
 fn md(s: &str) -> String {
     s.replace('\\', "\\\\")
@@ -73,7 +77,7 @@ impl Presentation {
         self.plan_body()
     }
     pub fn call(&mut self, id: &str, name: &str, args: &Value) {
-        if !id.is_empty() && !title(name).is_empty() {
+        if !id.is_empty() && title(name).is_some() {
             self.calls.insert(id.into(), (name.into(), args.clone()));
         }
     }
@@ -210,22 +214,22 @@ impl Presentation {
                 }
             }
             START | SPAWN => {
-                let title = text(&args["title"], 300).unwrap_or_else(|| "任务".into());
+                let title = text(&args["title"], 300).unwrap_or_else(|| "任务".into()); // i18n: pending slice 3b (a card body is message text, not yet keyed)
                 let detail = ["tldr", "prompt", "background", "context"]
                     .iter()
                     .find_map(|k| text(&args[*k], 16384))
                     .unwrap_or_default();
                 let status =
                     if args["initiation"] == "user_asked" || args["proposal_id"].is_string() {
-                        "已启动"
+                        "已启动" // i18n: pending slice 3b (a card body is message text, not yet keyed)
                     } else if args["initiation"] == "offer" {
-                        "已选择"
+                        "已选择" // i18n: pending slice 3b (a card body is message text, not yet keyed)
                     } else {
-                        "等待选择"
+                        "等待选择" // i18n: pending slice 3b (a card body is message text, not yet keyed)
                     };
                 format!("**{}** · {status}\n\n{detail}", md(&title))
             }
-            DISMISS => text(&args["reason"], 1200).unwrap_or_else(|| "任务提议已撤回".into()),
+            DISMISS => text(&args["reason"], 1200).unwrap_or_else(|| "任务提议已撤回".into()), // i18n: pending slice 3b (a card body is message text, not yet keyed)
             "Artifact" => {
                 let url = metadata["url"].as_str()?;
                 let url = url::Url::parse(url).ok()?;

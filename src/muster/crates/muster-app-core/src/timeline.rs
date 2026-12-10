@@ -448,7 +448,9 @@ fn turn(
             out.push(ChatBlock {
                 id: message.id.clone(),
                 title: if message.kind == "provider_card" {
-                    muster_agent::claude_cards::title(&message.tool_name).into()
+                    muster_agent::claude_cards::title(&message.tool_name)
+                        .unwrap_or_default()
+                        .into()
                 } else {
                     String::new()
                 },
@@ -1442,8 +1444,8 @@ mod tests {
             cards.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
             ["plan2", "chapter", "file", "wrap"]
         );
-        assert_eq!(cards[0].title, "计划");
-        assert_eq!(cards[2].title, "文件");
+        assert_eq!(cards[0].title, t!(claude_cards::PLAN));
+        assert_eq!(cards[2].title, t!(claude_cards::FILE));
         assert!(
             blocks
                 .iter()

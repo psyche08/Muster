@@ -202,6 +202,7 @@ pub(super) fn project(
                                 prompt: string(q, "question")?,
                                 multi_select: q["multiSelect"] == true,
                                 allow_text: q["freeTextQuestionId"].is_string(),
+                                header_text: None,
                                 options: q["options"]
                                     .as_array()
                                     .ok_or_else(invalid)?
@@ -214,6 +215,7 @@ pub(super) fn project(
                                                 .as_str()
                                                 .unwrap_or_default()
                                                 .into(),
+                                            description_text: None,
                                         })
                                     })
                                     .collect::<Result<Vec<_>, Error>>()?,

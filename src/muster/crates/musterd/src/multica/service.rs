@@ -88,6 +88,11 @@ pub(crate) async fn configure(
     // This protocol version exposes the read-only workbench. A stored control
     // grant does not advertise an operation path that has not been accepted.
     let control = false;
+    let (message, message_text) = if view {
+        Default::default()
+    } else {
+        muster_agent::display!(multica_daemon::SERVICE_NOT_SHARED).split()
+    };
     Ok(v1::MulticaService {
         version: 1,
         offered: local && policy.offer_multica || !local && view,
@@ -99,10 +104,7 @@ pub(crate) async fn configure(
         } else {
             Vec::new()
         },
-        message: if view {
-            String::new()
-        } else {
-            "此设备未开放 Multica，或当前设备没有查看权限".into()
-        },
+        message,
+        message_text,
     })
 }

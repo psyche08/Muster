@@ -1,0 +1,75 @@
+# The cache lifetime estimate under a turn's usage (muster-agent cache;
+# ADR 0412 slice 3). Estimates from provider policy, never server state.
+
+[unknown]
+en = "Cache TTL unknown"
+zh-Hans = "缓存有效期未知"
+
+[at_least]
+en = "Estimated cache TTL: at least {from}"
+zh-Hans = "预计缓存有效期：至少 {from}"
+
+[exactly]
+en = "Estimated cache TTL: {from}"
+zh-Hans = "预计缓存有效期：{from}"
+
+[range]
+en = "Estimated cache TTL: {from}–{until}"
+zh-Hans = "预计缓存有效期：{from}–{until}"
+
+[hours]
+en = "{count} h"
+zh-Hans = "{count} 小时"
+
+[minutes]
+en = "{count} min"
+zh-Hans = "{count} 分钟"
+
+[window_detail]
+en = "{policy} Based on the last request's usage timestamp, not turn completion. Later reuse may refresh matching prefixes; this is not live server cache state."
+zh-Hans = "{policy}依据上一次请求的用量时间，而不是轮次结束时间。之后的复用可能刷新匹配的前缀；这不是服务器上的实时缓存状态。"
+note = "{policy} is one of the policy sentences below, ending in its own full stop."
+
+[no_timestamp]
+en = "Cache access timestamp unavailable."
+zh-Hans = "没有缓存访问时间。"
+
+[no_evidence]
+en = "No cache read/write evidence in the last request. A miss does not establish cache expiry."
+zh-Hans = "上一次请求没有缓存读写记录。未命中并不说明缓存已过期。"
+
+[incomplete_usage]
+en = "Incomplete turn usage; cache expiry cannot be estimated reliably."
+zh-Hans = "这一轮的用量不完整，无法可靠估计缓存过期时间。"
+
+[deepseek_none]
+en = "DeepSeek Harness records no cache lifetime."
+zh-Hans = "DeepSeek Harness 不记录缓存有效期。"
+
+[openai_at_least]
+en = "OpenAI model API policy: at least 30 minutes after write/reuse; desktop retention is not exposed."
+zh-Hans = "OpenAI 模型 API 策略：写入或复用后至少 30 分钟；桌面端的保留策略未公开。"
+
+[openai_typical]
+en = "OpenAI model API policy: typically around 30 minutes, possibly up to 24 hours; desktop retention is not exposed."
+zh-Hans = "OpenAI 模型 API 策略：通常约 30 分钟，最长可能 24 小时；桌面端的保留策略未公开。"
+
+[in_memory]
+en = "Recorded in-memory policy: typically 5–10 minutes idle, possibly up to 1 hour."
+zh-Hans = "记录的内存缓存策略：通常空闲 5–10 分钟，最长可能 1 小时。"
+
+[extended]
+en = "Recorded extended policy: typically around 30 minutes, possibly up to 24 hours."
+zh-Hans = "记录的延长缓存策略：通常约 30 分钟，最长可能 24 小时。"
+
+[not_recorded]
+en = "Retention policy is not recorded for this model. Hit percentage alone cannot determine a TTL."
+zh-Hans = "没有记录这个模型的保留策略；仅凭命中率无法确定有效期。"
+
+[claude_recorded]
+en = "Recorded Claude write TTLs for newly cached prefixes. Previously read prefixes can have different expiry times."
+zh-Hans = "这是新缓存前缀记录的 Claude 写入有效期；之前读取的前缀可能有不同的过期时间。"
+
+[claude_unidentified]
+en = "Claude supports 5-minute and 1-hour TTLs; this request does not identify the TTL of its cached prefixes."
+zh-Hans = "Claude 支持 5 分钟和 1 小时两种有效期；这次请求没有说明其缓存前缀的有效期。"

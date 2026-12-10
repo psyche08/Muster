@@ -10,6 +10,7 @@ description = "Agent service: Codex and Claude session viewers with change push,
 [dependencies]
 muster-proto = { path = "../muster-proto" }
 muster-core = { path = "../muster-core" }
+muster-i18n = { path = "../muster-i18n" }
 thiserror.workspace = true
 serde.workspace = true
 # raw_value: Claude's config is edited without re-encoding what it does not change.

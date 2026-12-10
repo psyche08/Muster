@@ -553,7 +553,7 @@ fn claude_code_tasks_are_one_plan_card() {
     assert!(cards.iter().all(|m| m.tool_name == PLAN));
     assert_eq!(cards[0].text, "- ○ Write the parser");
     assert_eq!(cards[4].text, "- ✓ Write the parser\n- ◉ Run the tests");
-    assert_eq!(title(&cards[4].tool_name), "计划");
+    assert_eq!(title(&cards[4].tool_name), Some("Plan"));
     // The turn shows one plan card; the task calls it stands for are hidden.
     let classes = muster_proto::outline::classify(&messages, false);
     let visible: Vec<_> = messages

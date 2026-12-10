@@ -1,0 +1,14 @@
+# Why a conversation's model or effort cannot be chosen, as the daemon
+# reports it beside the options (AgentChatOptions.note; ADR 0412 slice 3).
+
+[cli_no_effort]
+en = "The CLI offers no effort choice for this model"
+zh-Hans = "CLI 没有为这个模型提供推理强度选项"
+
+[orca_no_effort]
+en = "Orca offers no effort choice for this model"
+zh-Hans = "Orca 没有为这个模型提供推理强度选项"
+
+[catboss_model_fixed]
+en = "A CatBoss session keeps the model chosen when it was created"
+zh-Hans = "CatBoss 会话会保留创建时选择的模型"

@@ -62,3 +62,9 @@ zh-Hans = "会话已不在 Agents 中，请从 Multica 任务打开"
 [live_updates_stopped]
 en = "live updates stopped: {error}"
 zh-Hans = "实时更新已停止：{error}"
+
+# musterd's result after answering a desktop app's question card
+# (ADR 0412 slice 3).
+[questions_answered]
+en = "Questions answered: {count}. Check the result in the original conversation."
+zh-Hans = "已执行 {count} 道题的答题操作，请在原会话确认结果。"

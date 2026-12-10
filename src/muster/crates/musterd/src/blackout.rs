@@ -1,16 +1,21 @@
 //! The phone sets a durable preference. Only the panel process can report
 //! that the Mac has acquired its assertions and covered the current screens.
 use crate::Error;
+use muster_agent::display;
+use muster_agent::display_text::{Text, k, names};
 use muster_proto::v1::DisplayBlackout;
 use muster_store::Store;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
 const KEY: &str = "display.blackout";
+/// `status` while the mask is off: released phone apps compare it, so it
+/// keeps this text rather than the English one (ADR 0412 slice 3).
+const OFF_STATUS: &str = "已关闭"; // i18n: protocol (compared by released clients)
 pub(crate) struct Blackout {
     // Serialize persistence with publishing the corresponding desired state.
     desired: Mutex<watch::Sender<bool>>,
-    observed: Arc<Mutex<String>>,
+    observed: Arc<Mutex<Option<Text>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
@@ -32,7 +37,7 @@ impl Blackout {
         monitors: Option<crate::monitors::Monitors>,
     ) -> Result<Self, Error> {
         let (desired, rx) = watch::channel(store.kv_get(KEY)?.as_deref() == Some(b"on"));
-        let observed = Arc::new(Mutex::new(String::new()));
+        let observed = Arc::new(Mutex::new(None));
         let task = tokio::spawn(supervise(rx, observed.clone(), path, monitors));
         Ok(Self {
             desired: Mutex::new(desired),
@@ -74,15 +79,20 @@ impl Blackout {
     pub fn view(&self) -> DisplayBlackout {
         let enabled = *self.desired.lock().unwrap().borrow();
         let observation = self.observed.lock().unwrap();
-        let status = match (enabled, observation.is_empty()) {
-            (true, true) => "正在开启强制遮罩…",
-            (true, false) => observation.as_str(),
-            (false, false) => "正在解除强制遮罩…",
-            (false, true) => "已关闭",
+        let keyed = match (enabled, observation.as_ref()) {
+            (true, None) => display!(device_blackout::TURNING_ON),
+            (true, Some(report)) => report.clone(),
+            (false, Some(_)) => display!(device_blackout::TURNING_OFF),
+            (false, None) => display!(device_blackout::MAC_OFF),
         };
+        let (mut status, status_text) = keyed.split();
+        if names(status_text.as_ref(), k::device_blackout::MAC_OFF) {
+            status = OFF_STATUS.into();
+        }
         DisplayBlackout {
             enabled,
-            status: status.into(),
+            status,
+            status_text,
         }
     }
 
@@ -98,7 +108,7 @@ impl Blackout {
 #[cfg(target_os = "macos")]
 async fn supervise(
     mut desired: watch::Receiver<bool>,
-    observed: Arc<Mutex<String>>,
+    observed: Arc<Mutex<Option<Text>>>,
     path: impl Fn() -> Result<std::path::PathBuf, String>,
     monitors: Option<crate::monitors::Monitors>,
 ) {
@@ -118,14 +128,15 @@ async fn supervise(
         }
         let result = run_panel(&mut desired, &observed, path()).await;
         match result {
-            Ok(()) => observed.lock().unwrap().clear(),
+            Ok(()) => *observed.lock().unwrap() = None,
             Err(error) => {
-                *observed.lock().unwrap() = format!("强制遮罩未就绪，正在重试：{error}");
+                *observed.lock().unwrap() =
+                    Some(display!(device_blackout::MAC_RETRYING, error = error));
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(3)) => {}
                     changed = desired.changed() => if changed.is_err() { return; }
                 }
-                observed.lock().unwrap().clear();
+                *observed.lock().unwrap() = None;
             }
         }
         if !*desired.borrow() {
@@ -137,7 +148,7 @@ async fn supervise(
 #[cfg(target_os = "macos")]
 async fn run_panel(
     desired: &mut watch::Receiver<bool>,
-    observed: &Mutex<String>,
+    observed: &Mutex<Option<Text>>,
     path: Result<std::path::PathBuf, String>,
 ) -> anyhow::Result<()> {
     use muster_platform::macos::blackout::FLAG;
@@ -162,11 +173,11 @@ async fn run_panel(
                 return Ok(());
             }
             report = reports.read_u8() => {
-                *observed.lock().unwrap() = match report? {
-                    b'1' => "所有屏幕已遮盖 · Mac 保持唤醒".into(),
-                    b'0' => "正在等待可遮盖的屏幕…".into(),
+                *observed.lock().unwrap() = Some(match report? {
+                    b'1' => display!(device_blackout::MAC_COVERED),
+                    b'0' => display!(device_blackout::MAC_WAITING),
                     _ => anyhow::bail!("invalid panel status"),
-                };
+                });
                 first = false;
             }
             _ = tokio::time::sleep(Duration::from_secs(5)), if first => {
@@ -181,14 +192,14 @@ mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
 
-    async fn await_status(mode: &Blackout, expected: &str) {
+    async fn await_status(mode: &Blackout, expected: muster_agent::display_text::Key) {
         tokio::time::timeout(Duration::from_secs(5), async {
-            while !mode.view().status.contains(expected) {
+            while !names(mode.view().status_text.as_ref(), expected) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("expected {expected}, got {:?}", mode.view()));
+        .unwrap_or_else(|_| panic!("expected {}, got {:?}", expected.name(), mode.view()));
     }
 
     #[tokio::test]
@@ -209,14 +220,15 @@ mod tests {
         assert!(!first.view().enabled);
         first.set(&store, true, false).unwrap();
         first.set(&store, true, true).unwrap();
-        await_status(&first, "所有屏幕已遮盖").await;
+        await_status(&first, k::device_blackout::MAC_COVERED).await;
         first.stop().await;
 
         let restarted = start();
         assert!(restarted.view().enabled);
-        await_status(&restarted, "所有屏幕已遮盖").await;
+        await_status(&restarted, k::device_blackout::MAC_COVERED).await;
         restarted.set(&store, false, true).unwrap();
-        await_status(&restarted, "已关闭").await;
+        await_status(&restarted, k::device_blackout::MAC_OFF).await;
+        assert_eq!(restarted.view().status, OFF_STATUS);
         assert_eq!(store.kv_get(KEY).unwrap().unwrap(), b"off");
         restarted.stop().await;
     }

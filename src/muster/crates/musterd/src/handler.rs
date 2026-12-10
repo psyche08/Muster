@@ -237,9 +237,22 @@ fn op_result(status: Status, message: impl Into<String>, result_id: impl Into<St
         status: status as i32,
         message: message.into(),
         result_id: result_id.into(),
-        unconfirmed: String::new(),
-        recovery: String::new(),
+        ..Default::default()
     })
+}
+
+/// [`op_result`] with text the client renders in its own language.
+fn op_result_keyed(
+    status: Status,
+    text: muster_agent::display_text::Text,
+    result_id: impl Into<String>,
+) -> Resp {
+    let (message, text) = text.split();
+    let mut result = op_result(status, message, result_id);
+    if let Resp::OpResult(r) = &mut result {
+        r.text = text;
+    }
+    result
 }
 
 /// A rejected or undecidable result names what the person can do next when
@@ -3032,9 +3045,9 @@ fn send_status(daemon: &Daemon, request: &v1::AgentSendRequest) -> Result<Resp, 
             .ledger()
             .outcome(&request.op_id, "agent.send", &request.encode_to_vec())?;
     Ok(match outcome {
-        muster_store::Outcome::UserConfirmed => op_result(
+        muster_store::Outcome::UserConfirmed => op_result_keyed(
             Status::UserConfirmed,
-            "已由用户确认送达；没有重发，尚无提供方回执",
+            muster_agent::display!(send::USER_CONFIRMED_NO_RECEIPT),
             request.session.clone(),
         ),
         muster_store::Outcome::Applied(id) => op_result(
@@ -3316,8 +3329,9 @@ async fn native_operation(
                         Ok(Status::Applied | Status::Duplicate)
                     )
                 {
-                    result.message =
-                        format!("已执行 {question_count} 道题的答题操作，请在原会话确认结果。");
+                    (result.message, result.text) =
+                        muster_agent::display!(agents::QUESTIONS_ANSWERED, count = question_count)
+                            .split();
                 }
                 response
             }
