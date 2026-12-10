@@ -424,6 +424,7 @@ Hint text is never greyed by `.disabled`. Flowbar greyed its own hint.
 - **Apply never pauses sharing.** This fixes Flowbar's "Apply pauses sharing; editing is impossible while sharing".
 - **The tile under the pointer** shows the pointer glyph. If the person drags that tile, Rust adds an info issue (`TONE_PLAIN`): "The pointer is on this display now; the new edges apply to your next move."
 - **Disconnected members** can still be arranged. Their tiles come from their last cached inventory (a connected member's come only from the inventory sent on the current link, desk-and-displays §4.6), and Apply is allowed, so Flowbar's "dragging works while disconnected but Apply does not" goes away. Arranging one's own Mac's inventory needs nothing remote.
+- **Put one Mac beside another** (ADR 0451; not built yet). A Mac tile's menu offers "Put Mac-B on the Right of Mac-A", and the same for left, above and below, for any Mac and any side. It sends `DeskRequest.place`, the same request as `muster desk place`: one step, no drag and no Apply, and every Mac shows the result at once. The automatic placement of two Macs that meet is only a starting point (desk-and-displays §5.10); this action and dragging both change it, and later display changes keep what the person chose.
 
 ### 4.7 When a brightness slider applies
 

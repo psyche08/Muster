@@ -1130,6 +1130,13 @@ pub(crate) enum Command {
         force: bool,
         reply: oneshot::Sender<Result<(), Error>>,
     },
+    /// `DeskRequest.place` (ADR 0451): `device` on `side` of `of`.
+    Place {
+        device: DeviceId,
+        side: muster_desk::arrange::Side,
+        of: DeviceId,
+        reply: oneshot::Sender<Result<(), Error>>,
+    },
     /// `DeskRequest.reset_diagnostics`.
     ResetDiagnostics(oneshot::Sender<()>),
     /// `DeskRequest.add_member` stored an entry for `peer`: send it an

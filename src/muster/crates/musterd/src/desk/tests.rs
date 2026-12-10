@@ -448,6 +448,8 @@ async fn desk_requests_refused_from_a_member() {
             send_clipboard: Some(true),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
+        // So is a placement (ADR 0451).
+        Op::Place(v1::DeskPlace::default()),
         Op::ResetDiagnostics(true),
         // So is a permission prompt (ADR 0429).
         Op::RequestPermission(1),

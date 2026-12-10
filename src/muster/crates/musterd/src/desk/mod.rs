@@ -479,8 +479,8 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
 }
 
 /// One of the local owner's requests other than `Watch`: the writes go
-/// through [`apply`]; Take Back, Resume, Apply and the diagnostics reset are
-/// the running engine's, and a permission request the adapter's. An
+/// through [`apply`]; Take Back, Resume, Apply, Place and the diagnostics
+/// reset are the running engine's, and a permission request the adapter's. An
 /// `AddMember` also sends the Mac an `Invite` (§6.5). A `false` release,
 /// resume or reset asks nothing. Turning sharing on and Resume are refused
 /// while Flowbar's Universal Control is connected ([`flowbar`]).
@@ -540,6 +540,20 @@ pub(crate) async fn request(daemon: &Daemon, op: Op) -> Result<(), Error> {
                 .await
                 .ok_or_else(stopped)??;
         }
+        Op::Place(place) => {
+            let moved = device(&place.device_id)?;
+            let of = device(&place.of)?;
+            let side = side(place.side)?;
+            running(daemon)?
+                .ask(|reply| service::Command::Place {
+                    device: moved,
+                    side,
+                    of,
+                    reply,
+                })
+                .await
+                .ok_or_else(stopped)??;
+        }
         Op::AddMember(grant) => {
             let peer = device(&grant.device_id)?;
             apply(daemon, Op::AddMember(grant))?;
@@ -593,6 +607,20 @@ fn stopped() -> Error {
     Error::Unavailable("the desk service is not running on this Mac".into())
 }
 
+/// The side of `DeskRequest.place` (ADR 0451).
+fn side(value: i32) -> Result<muster_desk::arrange::Side, Error> {
+    use muster_desk::arrange::Side;
+    match v1::DeskSide::try_from(value) {
+        Ok(v1::DeskSide::Right) => Ok(Side::Right),
+        Ok(v1::DeskSide::Left) => Ok(Side::Left),
+        Ok(v1::DeskSide::Above) => Ok(Side::Above),
+        Ok(v1::DeskSide::Below) => Ok(Side::Below),
+        Ok(v1::DeskSide::Unknown) | Err(_) => Err(Error::Invalid(format!(
+            "no placement side numbered {value}"
+        ))),
+    }
+}
+
 /// A tile of an Apply, in desk coordinates.
 fn tile(tile: &v1::DeskTile) -> Result<muster_desk::Tile, Error> {
     let frame = tile
@@ -617,6 +645,7 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
         Op::Release(_)
         | Op::Resume(_)
         | Op::ApplyLayout(_)
+        | Op::Place(_)
         | Op::ResetDiagnostics(_)
         | Op::RequestPermission(_) => {
             return Err(Error::Invalid(

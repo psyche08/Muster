@@ -61,6 +61,13 @@ pub(crate) enum DeskCommand {
         #[arg(long)]
         send_clipboard: Option<Switch>,
     },
+    /// Place a Mac beside another, keeping its own arrangement of displays
+    Place {
+        /// The Mac to move: a name, fingerprint or device id prefix
+        device: String,
+        #[command(flatten)]
+        beside: Beside,
+    },
     /// Print the layout as JSON, or apply one from a JSON file (- for stdin)
     Layout {
         #[arg(long)]
@@ -82,6 +89,39 @@ pub(crate) struct Rights {
     /// Let it dim and restore this Mac's displays
     #[arg(long)]
     displays: bool,
+}
+
+/// Where `muster desk place` puts a Mac: exactly one side of another Mac
+/// (ADR 0451).
+#[derive(clap::Args, Debug)]
+#[group(required = true, multiple = false)]
+pub(crate) struct Beside {
+    /// Right of this Mac
+    #[arg(long, value_name = "MAC")]
+    right_of: Option<String>,
+    /// Left of this Mac
+    #[arg(long, value_name = "MAC")]
+    left_of: Option<String>,
+    /// Above this Mac
+    #[arg(long, value_name = "MAC")]
+    above: Option<String>,
+    /// Below this Mac
+    #[arg(long, value_name = "MAC")]
+    below: Option<String>,
+}
+
+impl Beside {
+    /// The side and the Mac named.
+    fn side(&self) -> Option<(v1::DeskSide, &str)> {
+        [
+            (v1::DeskSide::Right, &self.right_of),
+            (v1::DeskSide::Left, &self.left_of),
+            (v1::DeskSide::Above, &self.above),
+            (v1::DeskSide::Below, &self.below),
+        ]
+        .into_iter()
+        .find_map(|(side, of)| of.as_deref().map(|of| (side, of)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -198,6 +238,22 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             )
             .await?
         }
+        DeskCommand::Place { device, beside } => {
+            let (side, of) = beside.side().ok_or_else(|| {
+                anyhow::anyhow!("say where: --right-of, --left-of, --above or --below")
+            })?;
+            let device_id = crate::resolve_device(client, &device).await?;
+            let of = crate::resolve_device(client, of).await?;
+            call(
+                client,
+                Op::Place(v1::DeskPlace {
+                    device_id,
+                    side: side as i32,
+                    of,
+                }),
+            )
+            .await?
+        }
         DeskCommand::Layout { apply: None, .. } => {
             let status = call(client, Op::Watch(false)).await?;
             let doc = status.doc.unwrap_or_default();
@@ -227,19 +283,80 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
     Ok(())
 }
 
-/// Member names by device id, for the text output.
-async fn names(client: &Client) -> BTreeMap<String, String> {
+/// Member names by device id, for the text output, and this Mac's id
+/// (empty if the network status is not available).
+async fn names(client: &Client) -> (BTreeMap<String, String>, String) {
     match client
         .call(Req::NetworkStatus(v1::NetworkStatusRequest {}))
         .await
     {
-        Ok(Resp::NetworkStatus(status)) => status
-            .members
-            .into_iter()
-            .map(|m| (m.device_id, m.name))
-            .collect(),
-        _ => BTreeMap::new(),
+        Ok(Resp::NetworkStatus(status)) => (
+            status
+                .members
+                .into_iter()
+                .map(|m| (m.device_id, m.name))
+                .collect(),
+            status.self_id,
+        ),
+        _ => (BTreeMap::new(), String::new()),
     }
+}
+
+/// The layout as the owner reads it (ADR 0451): every display's rectangle
+/// in this Mac's coordinates, measured from this Mac's display at its
+/// native origin (its main display), as macOS's Displays settings show this
+/// Mac's own. Each display is labelled built-in or external with the start
+/// of its UUID; this Mac's come first, then the others by name. Without a
+/// display of this Mac at its native origin on the layout, desk coordinates
+/// are shown as they are.
+fn layout_lines(doc: &v1::DeskDocSummary, me: &str, name: impl Fn(&str) -> String) -> Vec<String> {
+    let at_origin = |t: &&v1::DeskTile| {
+        t.device_id == me && t.local.as_ref().is_some_and(|l| l.x == 0.0 && l.y == 0.0)
+    };
+    let origin = doc
+        .tiles
+        .iter()
+        .find(at_origin)
+        .and_then(|t| t.frame.as_ref())
+        .map(|f| (f.x, f.y));
+    let mut tiles: Vec<(bool, String, &v1::DeskTile)> = doc
+        .tiles
+        .iter()
+        .map(|t| (t.device_id != me, name(&t.device_id), t))
+        .collect();
+    tiles.sort_by(|a, b| {
+        let at = |t: &v1::DeskTile| t.frame.as_ref().map_or((0.0, 0.0), |f| (f.y, f.x));
+        (a.0, &a.1)
+            .cmp(&(b.0, &b.1))
+            .then(at(a.2).0.total_cmp(&at(b.2).0))
+            .then(at(a.2).1.total_cmp(&at(b.2).1))
+    });
+    let (dx, dy) = origin.unwrap_or((0.0, 0.0));
+    let header = if origin.is_some() {
+        "layout in this Mac's coordinates:"
+    } else {
+        "layout in desk coordinates:"
+    };
+    std::iter::once(header.to_owned())
+        .chain(tiles.into_iter().filter_map(|(_, name, t)| {
+            let f = t.frame.as_ref()?;
+            let kind = if t.built_in { "built-in" } else { "external" };
+            let uuid: String = t.uuid.chars().take(8).collect();
+            Some(format!(
+                "  {name} {kind} {uuid}: {}, {}, {}x{}",
+                number(f.x - dx),
+                number(f.y - dy),
+                number(f.width),
+                number(f.height)
+            ))
+        }))
+        .collect()
+}
+
+/// A coordinate as the owner reads it: no "-0", no ".0".
+fn number(value: f64) -> String {
+    let value = if value == 0.0 { 0.0 } else { value };
+    format!("{value}")
 }
 
 fn mode(code: i32) -> String {
@@ -372,7 +489,7 @@ fn sharing(policy: &v1::DeskPolicy) -> String {
 }
 
 async fn print_status(client: &Client, status: &v1::DeskStatus) {
-    let names = names(client).await;
+    let (names, me) = names(client).await;
     let name = |id: &str| {
         names
             .get(id)
@@ -414,6 +531,9 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
             },
             if run.active { "active" } else { "stopped" }
         );
+        for line in layout_lines(doc, &me, name) {
+            println!("{line}");
+        }
     }
 }
 
@@ -614,6 +734,146 @@ mod tests {
         assert_eq!(mode_line(&paused), "desk: paused (paused)");
     }
 
+    /// `muster desk place <mac>` takes exactly one of the four sides
+    /// (ADR 0451).
+    #[test]
+    fn desk_place_takes_one_side() {
+        for (flag, want) in [
+            ("--right-of", v1::DeskSide::Right),
+            ("--left-of", v1::DeskSide::Left),
+            ("--above", v1::DeskSide::Above),
+            ("--below", v1::DeskSide::Below),
+        ] {
+            let DeskCommand::Place { device, beside } =
+                desk(&["place", "Mac-B", flag, "Mac-A"]).unwrap()
+            else {
+                unreachable!()
+            };
+            assert_eq!(device, "Mac-B");
+            assert_eq!(beside.side(), Some((want, "Mac-A")));
+        }
+        assert!(desk(&["place", "Mac-B"]).is_err());
+        assert!(desk(&["place", "Mac-B", "--right-of", "Mac-A", "--below", "Mac-A"]).is_err());
+        assert!(desk(&["place", "--right-of", "Mac-A"]).is_err());
+    }
+
+    fn tile(
+        device: &str,
+        uuid: &str,
+        frame: (f64, f64, f64, f64),
+        local: Option<(f64, f64)>,
+        built_in: bool,
+    ) -> v1::DeskTile {
+        let (x, y, width, height) = frame;
+        v1::DeskTile {
+            device_id: device.into(),
+            uuid: uuid.into(),
+            frame: Some(v1::DeskRect {
+                x,
+                y,
+                width,
+                height,
+            }),
+            local: local.map(|(x, y)| v1::DeskRect {
+                x,
+                y,
+                width,
+                height,
+            }),
+            built_in,
+        }
+    }
+
+    /// `muster desk status` prints the layout in this Mac's coordinates,
+    /// from its display at the native origin, this Mac first, each display
+    /// labelled built-in or external (ADR 0451). The same layout reads the
+    /// same way from either Mac, each measuring from its own display.
+    #[test]
+    fn layout_prints_in_this_macs_coordinates() {
+        let (a, b) = ("aa".repeat(32), "bb".repeat(32));
+        let doc = v1::DeskDocSummary {
+            tiles: vec![
+                tile(
+                    &b,
+                    "B1000000-0001",
+                    (3840.0, 0.0, 1728.0, 1117.0),
+                    Some((0.0, 0.0)),
+                    true,
+                ),
+                tile(
+                    &b,
+                    "B2000000-0002",
+                    (3840.0, -1080.0, 1920.0, 1080.0),
+                    Some((0.0, -1080.0)),
+                    false,
+                ),
+                tile(
+                    &a,
+                    "A1000000-0001",
+                    (2112.0, 0.0, 1728.0, 1117.0),
+                    Some((0.0, 0.0)),
+                    true,
+                ),
+                tile(
+                    &a,
+                    "A2000000-0002",
+                    (1920.0, -1080.0, 1920.0, 1080.0),
+                    Some((-192.0, -1080.0)),
+                    false,
+                ),
+            ],
+            ..v1::DeskDocSummary::default()
+        };
+        let name = |id: &str| {
+            if id == a {
+                "Mac-A".to_owned()
+            } else {
+                "Mac-B".to_owned()
+            }
+        };
+        assert_eq!(
+            layout_lines(&doc, &a, name),
+            [
+                "layout in this Mac's coordinates:",
+                "  Mac-A external A2000000: -192, -1080, 1920x1080",
+                "  Mac-A built-in A1000000: 0, 0, 1728x1117",
+                "  Mac-B external B2000000: 1728, -1080, 1920x1080",
+                "  Mac-B built-in B1000000: 1728, 0, 1728x1117",
+            ]
+        );
+        assert_eq!(
+            layout_lines(&doc, &b, name),
+            [
+                "layout in this Mac's coordinates:",
+                "  Mac-B external B2000000: 0, -1080, 1920x1080",
+                "  Mac-B built-in B1000000: 0, 0, 1728x1117",
+                "  Mac-A external A2000000: -1920, -1080, 1920x1080",
+                "  Mac-A built-in A1000000: -1728, 0, 1728x1117",
+            ]
+        );
+        // Without this Mac's native origin on the layout (no `local` from
+        // an older daemon), desk coordinates as they are.
+        let older = v1::DeskDocSummary {
+            tiles: vec![tile(
+                &a,
+                "A1000000-0001",
+                (2112.0, 0.0, 1728.0, 1117.0),
+                None,
+                false,
+            )],
+            ..v1::DeskDocSummary::default()
+        };
+        assert_eq!(
+            layout_lines(&older, &a, name),
+            [
+                "layout in desk coordinates:",
+                "  Mac-A external A1000000: 2112, 0, 1728x1117",
+            ]
+        );
+        assert_eq!(number(-0.0), "0");
+        assert_eq!(number(-192.5), "-192.5");
+    }
+
     /// What `muster desk layout` prints, `--apply` reads back unchanged.
     #[test]
     fn printed_layout_applies_as_is() {
@@ -628,6 +888,7 @@ mod tests {
                     height: 700.0,
                 }),
                 local: None,
+                built_in: false,
             }],
             base: Some(v1::DeskStamp {
                 lamport: 7,

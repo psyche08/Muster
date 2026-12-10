@@ -893,6 +893,7 @@ message DeskRequest {
     // re-read.
     uint32 request_permission = 14;
     bool reset_diagnostics = 15;     // starts a new diagnostics window
+    DeskPlace place = 16;            // one Mac beside another (ADR 0451); answers DeskStatus
   }
 }
 
@@ -911,9 +912,31 @@ message DeskOptions {
 // displays each Mac reported and publishes it one revision above every
 // layout seen. A stream already admitted keeps the layout it entered under.
 message DeskLayoutApply {
-  repeated DeskTile tiles = 1;  // desk coordinates; `local` is ignored
+  repeated DeskTile tiles = 1;  // desk coordinates; `local` and `built_in` are ignored
   DeskStamp base = 2;           // the layout the draft started from; absent: not checked
   bool force = 3;               // apply even if the layout changed since `base`
+}
+
+// The owner's one arrangement action (ADR 0451): `device_id` keeps its
+// native arrangement and moves as a whole so that its anchor display (its
+// only built-in display, else its main display) touches the anchor display
+// of `of` on `side`, sliding further only as far as clears the other
+// displays. Every other Mac stays where it is. musterd writes the result
+// as an Apply, so later re-arranges keep it, and refuses it as it would
+// refuse that Apply.
+message DeskPlace {
+  string device_id = 1;  // the Mac that moves
+  DeskSide side = 2;
+  string of = 3;         // device id of the Mac it is placed beside
+}
+
+// Desk coordinates grow downward, as macOS's do.
+enum DeskSide {
+  DESK_SIDE_UNKNOWN = 0;
+  DESK_SIDE_RIGHT = 1;
+  DESK_SIDE_LEFT = 2;
+  DESK_SIDE_ABOVE = 3;
+  DESK_SIDE_BELOW = 4;
 }
 
 message DeskRect {
@@ -928,7 +951,11 @@ message DeskTile {
   string device_id = 1;
   string uuid = 2;       // the display's UUID on that Mac
   DeskRect frame = 3;    // desk coordinates
-  DeskRect local = 4;    // applied tiles only: the display's own rectangle at Apply
+  // The display's own rectangle in its Mac's coordinates: for an applied
+  // tile, at Apply; for a layout tile, from the newest inventory this Mac
+  // holds of that Mac, absent if it holds none (ADR 0451).
+  DeskRect local = 4;
+  bool built_in = 5;     // that inventory reports it built in (ADR 0451)
 }
 
 // A layout or run revision: a lamport count and the Mac that wrote it.

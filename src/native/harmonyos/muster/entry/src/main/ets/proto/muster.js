@@ -17110,6 +17110,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IDeskLayoutApply|null} [applyLayout] DeskRequest applyLayout
              * @property {number|null} [requestPermission] DeskRequest requestPermission
              * @property {boolean|null} [resetDiagnostics] DeskRequest resetDiagnostics
+             * @property {muster.v1.IDeskPlace|null} [place] DeskRequest place
              */
 
             /**
@@ -17231,17 +17232,25 @@ export const muster = $root.muster = (() => {
              */
             DeskRequest.prototype.resetDiagnostics = null;
 
+            /**
+             * DeskRequest place.
+             * @member {muster.v1.IDeskPlace|null|undefined} place
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.place = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * DeskRequest op.
-             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|undefined} op
+             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place"|undefined} op
              * @memberof muster.v1.DeskRequest
              * @instance
              */
             Object.defineProperty(DeskRequest.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "requestPermission", "resetDiagnostics"]),
+                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "requestPermission", "resetDiagnostics", "place"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17299,6 +17308,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 14, wireType 0 =*/112).uint32(message.requestPermission);
                 if (message.resetDiagnostics != null && Object.hasOwnProperty.call(message, "resetDiagnostics"))
                     writer.uint32(/* id 15, wireType 0 =*/120).bool(message.resetDiagnostics);
+                if (message.place != null && Object.hasOwnProperty.call(message, "place"))
+                    $root.muster.v1.DeskPlace.encode(message.place, writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -17386,6 +17397,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 15: {
                             message.resetDiagnostics = reader.bool();
+                            break;
+                        }
+                    case 16: {
+                            message.place = $root.muster.v1.DeskPlace.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -17772,6 +17787,190 @@ export const muster = $root.muster = (() => {
             return DeskLayoutApply;
         })();
 
+        v1.DeskPlace = (function() {
+
+            /**
+             * Properties of a DeskPlace.
+             * @memberof muster.v1
+             * @interface IDeskPlace
+             * @property {string|null} [deviceId] DeskPlace deviceId
+             * @property {muster.v1.DeskSide|null} [side] DeskPlace side
+             * @property {string|null} [of] DeskPlace of
+             */
+
+            /**
+             * Constructs a new DeskPlace.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskPlace.
+             * @implements IDeskPlace
+             * @constructor
+             * @param {muster.v1.IDeskPlace=} [properties] Properties to set
+             */
+            function DeskPlace(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskPlace deviceId.
+             * @member {string} deviceId
+             * @memberof muster.v1.DeskPlace
+             * @instance
+             */
+            DeskPlace.prototype.deviceId = "";
+
+            /**
+             * DeskPlace side.
+             * @member {muster.v1.DeskSide} side
+             * @memberof muster.v1.DeskPlace
+             * @instance
+             */
+            DeskPlace.prototype.side = 0;
+
+            /**
+             * DeskPlace of.
+             * @member {string} of
+             * @memberof muster.v1.DeskPlace
+             * @instance
+             */
+            DeskPlace.prototype.of = "";
+
+            /**
+             * Creates a new DeskPlace instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskPlace
+             * @static
+             * @param {muster.v1.IDeskPlace=} [properties] Properties to set
+             * @returns {muster.v1.DeskPlace} DeskPlace instance
+             */
+            DeskPlace.create = function create(properties) {
+                return new DeskPlace(properties);
+            };
+
+            /**
+             * Encodes the specified DeskPlace message. Does not implicitly {@link muster.v1.DeskPlace.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskPlace
+             * @static
+             * @param {muster.v1.IDeskPlace} message DeskPlace message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskPlace.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.side != null && Object.hasOwnProperty.call(message, "side"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.side);
+                if (message.of != null && Object.hasOwnProperty.call(message, "of"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.of);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskPlace message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskPlace
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskPlace} DeskPlace
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskPlace.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskPlace();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.side = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.of = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskPlace
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskPlace
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskPlace.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskPlace";
+            };
+
+            return DeskPlace;
+        })();
+
+        /**
+         * DeskSide enum.
+         * @name muster.v1.DeskSide
+         * @enum {number}
+         * @property {number} DESK_SIDE_UNKNOWN=0 DESK_SIDE_UNKNOWN value
+         * @property {number} DESK_SIDE_RIGHT=1 DESK_SIDE_RIGHT value
+         * @property {number} DESK_SIDE_LEFT=2 DESK_SIDE_LEFT value
+         * @property {number} DESK_SIDE_ABOVE=3 DESK_SIDE_ABOVE value
+         * @property {number} DESK_SIDE_BELOW=4 DESK_SIDE_BELOW value
+         */
+        v1.DeskSide = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_SIDE_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_SIDE_RIGHT"] = 1;
+            values[valuesById[2] = "DESK_SIDE_LEFT"] = 2;
+            values[valuesById[3] = "DESK_SIDE_ABOVE"] = 3;
+            values[valuesById[4] = "DESK_SIDE_BELOW"] = 4;
+            return values;
+        })();
+
         v1.DeskRect = (function() {
 
             /**
@@ -17961,6 +18160,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [uuid] DeskTile uuid
              * @property {muster.v1.IDeskRect|null} [frame] DeskTile frame
              * @property {muster.v1.IDeskRect|null} [local] DeskTile local
+             * @property {boolean|null} [builtIn] DeskTile builtIn
              */
 
             /**
@@ -18011,6 +18211,14 @@ export const muster = $root.muster = (() => {
             DeskTile.prototype.local = null;
 
             /**
+             * DeskTile builtIn.
+             * @member {boolean} builtIn
+             * @memberof muster.v1.DeskTile
+             * @instance
+             */
+            DeskTile.prototype.builtIn = false;
+
+            /**
              * Creates a new DeskTile instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskTile
@@ -18046,6 +18254,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DeskRect.encode(message.frame, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
                 if (message.local != null && Object.hasOwnProperty.call(message, "local"))
                     $root.muster.v1.DeskRect.encode(message.local, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.builtIn != null && Object.hasOwnProperty.call(message, "builtIn"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.builtIn);
                 return writer;
             };
 
@@ -18097,6 +18307,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 4: {
                             message.local = $root.muster.v1.DeskRect.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.builtIn = reader.bool();
                             break;
                         }
                     default:

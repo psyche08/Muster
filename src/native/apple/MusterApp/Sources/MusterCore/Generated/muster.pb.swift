@@ -72,6 +72,53 @@ public nonisolated enum Muster_V1_DesktopAccess: SwiftProtobuf.Enum, Swift.CaseI
 
 }
 
+/// Desk coordinates grow downward, as macOS's do.
+public nonisolated enum Muster_V1_DeskSide: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unknown // = 0
+  case right // = 1
+  case left // = 2
+  case above // = 3
+  case below // = 4
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unknown
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unknown
+    case 1: self = .right
+    case 2: self = .left
+    case 3: self = .above
+    case 4: self = .below
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unknown: return 0
+    case .right: return 1
+    case .left: return 2
+    case .above: return 3
+    case .below: return 4
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Muster_V1_DeskSide] = [
+    .unknown,
+    .right,
+    .left,
+    .above,
+    .below,
+  ]
+
+}
+
 /// Where this Mac's desk stands, most specific first. Codes only: the
 /// shells render text from them.
 public nonisolated enum Muster_V1_DeskMode: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -4934,6 +4981,15 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .resetDiagnostics(newValue)}
   }
 
+  /// one Mac beside another (ADR 0451); answers DeskStatus
+  public var place: Muster_V1_DeskPlace {
+    get {
+      if case .place(let v)? = op {return v}
+      return Muster_V1_DeskPlace()
+    }
+    set {op = .place(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
@@ -4965,6 +5021,8 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     case requestPermission(UInt32)
     /// starts a new diagnostics window
     case resetDiagnostics(Bool)
+    /// one Mac beside another (ADR 0451); answers DeskStatus
+    case place(Muster_V1_DeskPlace)
 
   }
 
@@ -5025,7 +5083,7 @@ public nonisolated struct Muster_V1_DeskLayoutApply: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// desk coordinates; `local` is ignored
+  /// desk coordinates; `local` and `built_in` are ignored
   public var tiles: [Muster_V1_DeskTile] = []
 
   /// the layout the draft started from; absent: not checked
@@ -5046,6 +5104,31 @@ public nonisolated struct Muster_V1_DeskLayoutApply: Sendable {
   public init() {}
 
   fileprivate var _base: Muster_V1_DeskStamp? = nil
+}
+
+/// The owner's one arrangement action (ADR 0451): `device_id` keeps its
+/// native arrangement and moves as a whole so that its anchor display (its
+/// only built-in display, else its main display) touches the anchor display
+/// of `of` on `side`, sliding further only as far as clears the other
+/// displays. Every other Mac stays where it is. musterd writes the result
+/// as an Apply, so later re-arranges keep it, and refuses it as it would
+/// refuse that Apply.
+public nonisolated struct Muster_V1_DeskPlace: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// the Mac that moves
+  public var deviceID: String = String()
+
+  public var side: Muster_V1_DeskSide = .unknown
+
+  /// device id of the Mac it is placed beside
+  public var of: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Muster_V1_DeskRect: Sendable {
@@ -5087,7 +5170,9 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
   /// Clears the value of `frame`. Subsequent reads from it will return its default value.
   public mutating func clearFrame() {self._frame = nil}
 
-  /// applied tiles only: the display's own rectangle at Apply
+  /// The display's own rectangle in its Mac's coordinates: for an applied
+  /// tile, at Apply; for a layout tile, from the newest inventory this Mac
+  /// holds of that Mac, absent if it holds none (ADR 0451).
   public var local: Muster_V1_DeskRect {
     get {_local ?? Muster_V1_DeskRect()}
     set {_local = newValue}
@@ -5096,6 +5181,9 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
   public var hasLocal: Bool {self._local != nil}
   /// Clears the value of `local`. Subsequent reads from it will return its default value.
   public mutating func clearLocal() {self._local = nil}
+
+  /// that inventory reports it built in (ADR 0451)
+  public var builtIn: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9563,6 +9651,10 @@ fileprivate nonisolated let _protobuf_package = "muster.v1"
 
 nonisolated extension Muster_V1_DesktopAccess: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESKTOP_ACCESS_NONE\0\u{1}DESKTOP_ACCESS_VIEW\0\u{1}DESKTOP_ACCESS_MOUSE\0")
+}
+
+nonisolated extension Muster_V1_DeskSide: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0DESK_SIDE_UNKNOWN\0\u{1}DESK_SIDE_RIGHT\0\u{1}DESK_SIDE_LEFT\0\u{1}DESK_SIDE_ABOVE\0\u{1}DESK_SIDE_BELOW\0")
 }
 
 nonisolated extension Muster_V1_DeskMode: SwiftProtobuf._ProtoNameProviding {
@@ -16164,7 +16256,7 @@ nonisolated extension Muster_V1_DeskInvite: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{3}set_enabled\0\u{3}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0\u{1}release\0\u{1}resume\0\u{3}set_options\0\u{3}apply_layout\0\u{4}\u{3}request_permission\0\u{3}reset_diagnostics\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{3}set_enabled\0\u{3}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0\u{1}release\0\u{1}resume\0\u{3}set_options\0\u{3}apply_layout\0\u{4}\u{3}request_permission\0\u{3}reset_diagnostics\0\u{1}place\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16301,6 +16393,19 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
           self.op = .resetDiagnostics(v)
         }
       }()
+      case 16: try {
+        var v: Muster_V1_DeskPlace?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .place(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .place(v)
+        }
+      }()
       default: break
       }
     }
@@ -16363,6 +16468,10 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
     case .resetDiagnostics?: try {
       guard case .resetDiagnostics(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularBoolField(value: v, fieldNumber: 15)
+    }()
+    case .place?: try {
+      guard case .place(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
     }()
     case nil: break
     }
@@ -16464,6 +16573,46 @@ nonisolated extension Muster_V1_DeskLayoutApply: SwiftProtobuf.Message, SwiftPro
   }
 }
 
+nonisolated extension Muster_V1_DeskPlace: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskPlace"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}side\0\u{1}of\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.side) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.of) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.side != .unknown {
+      try visitor.visitSingularEnumField(value: self.side, fieldNumber: 2)
+    }
+    if !self.of.isEmpty {
+      try visitor.visitSingularStringField(value: self.of, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskPlace, rhs: Muster_V1_DeskPlace) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.side != rhs.side {return false}
+    if lhs.of != rhs.of {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_DeskRect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskRect"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}x\0\u{1}y\0\u{1}width\0\u{1}height\0")
@@ -16511,7 +16660,7 @@ nonisolated extension Muster_V1_DeskRect: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskTile"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0\u{3}built_in\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16523,6 +16672,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
       case 2: try { try decoder.decodeSingularStringField(value: &self.uuid) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._frame) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._local) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.builtIn) }()
       default: break
       }
     }
@@ -16545,6 +16695,9 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     try { if let v = self._local {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 4)
     } }()
+    if self.builtIn != false {
+      try visitor.visitSingularBoolField(value: self.builtIn, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16553,6 +16706,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs.uuid != rhs.uuid {return false}
     if lhs._frame != rhs._frame {return false}
     if lhs._local != rhs._local {return false}
+    if lhs.builtIn != rhs.builtIn {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

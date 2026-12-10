@@ -1505,6 +1505,7 @@ fn tile(device: DeviceId, uuid: &str, x: f64, width: f64, height: f64) -> v1::De
             height,
         }),
         local: None,
+        built_in: false,
     }
 }
 
@@ -5338,4 +5339,243 @@ async fn no_clip_stream_without_feature_bit() {
     for mac in &macs {
         mac.shutdown().await;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Live displays and placement (ADR 0451)
+// ---------------------------------------------------------------------------
+
+/// The display of a Mac set up by [`desk`], on the desk.
+fn frame_of(snapshot: &DeskSnapshot, mac: &Mac) -> muster_desk::Rect {
+    panel(snapshot, mac.id(), &format!("{}-display", &mac.name[4..])).frame
+}
+
+/// One `place`, run on either Mac, puts a Mac on any side of the other, in
+/// either order, and both Macs hold it at once: no poll or hold to wait
+/// for (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn place_reaches_both_macs_at_once() {
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let desks = [(&a_desk, a.id()), (&b_desk, b.id())];
+    for (on, moved, side, of) in [
+        (a, b, v1::DeskSide::Left, a),
+        (b, b, v1::DeskSide::Above, a),
+        (a, a, v1::DeskSide::Right, b),
+        (b, a, v1::DeskSide::Below, b),
+    ] {
+        let before = a_desk.snapshot().await.layout;
+        let started = Instant::now();
+        owner(
+            on,
+            Op::Place(v1::DeskPlace {
+                device_id: moved.id().to_hex(),
+                side: side as i32,
+                of: of.id().to_hex(),
+            }),
+        )
+        .await
+        .expect("placed");
+        let placed = converge("the placement", &desks, |s| {
+            s.layout.lamport > before.lamport
+        })
+        .await;
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{} {side:?} of {}: {:?}",
+            moved.name,
+            of.name,
+            started.elapsed()
+        );
+        let (m, o) = (frame_of(&placed, moved), frame_of(&placed, of));
+        let beside = match side {
+            v1::DeskSide::Left => m.max_x() == o.x && m.y == o.y,
+            v1::DeskSide::Right => m.x == o.max_x() && m.y == o.y,
+            v1::DeskSide::Above => m.max_y() == o.y && m.x == o.x,
+            v1::DeskSide::Below => m.y == o.max_y() && m.x == o.x,
+            v1::DeskSide::Unknown => unreachable!(),
+        };
+        assert!(
+            beside,
+            "{} {side:?} of {}: {placed:#?}",
+            moved.name, of.name
+        );
+    }
+
+    // A Mac beside itself, a Mac not on the desk and no side are refused.
+    let refused = [
+        v1::DeskPlace {
+            device_id: a.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: a.id().to_hex(),
+        },
+        v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: DeviceId([9; 32]).to_hex(),
+        },
+        v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Unknown as i32,
+            of: a.id().to_hex(),
+        },
+    ];
+    let before = a_desk.snapshot().await.layout;
+    for place in refused {
+        let answer = owner(a, Op::Place(place.clone())).await;
+        assert!(answer.is_err(), "{place:?}: {answer:?}");
+    }
+    assert_eq!(a_desk.snapshot().await.layout, before);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A new layout revision sends `Status` again on every inbound link, even
+/// unchanged, so a source that this Mac refused for stale geometry, and
+/// that holds off until it hears a `Status`, can cross under the new
+/// revision at once instead of after its 2 s hold (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn new_layout_sends_status_again() {
+    let (macs, a_desk, _b_desk, before) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut raw = Raw::link(b, a.id(), 31).await;
+    raw.expect("Mac-A's Status", |f| {
+        matches!(f, F::Status(_)).then_some(())
+    })
+    .await;
+
+    let started = Instant::now();
+    owner(
+        a,
+        Op::Place(v1::DeskPlace {
+            device_id: b.id().to_hex(),
+            side: v1::DeskSide::Left as i32,
+            of: a.id().to_hex(),
+        }),
+    )
+    .await
+    .expect("placed");
+    raw.expect("Mac-A's Status again", |f| {
+        matches!(f, F::Status(_)).then_some(())
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // An Enter under the old revision is refused for stale geometry, and
+    // one under the new revision is admitted.
+    assert_eq!(
+        raw.enter(1, center(&before, a.id()), &before).await,
+        Err(proto::Reason::StaleGeometry as i32)
+    );
+    let after = until("the placement on Mac-A", &a_desk, |s| {
+        s.layout != before.layout
+    })
+    .await;
+    raw.enter(2, center(&after, a.id()), &after)
+        .await
+        .expect("admitted under the new revision");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Two Macs that meet with layouts of their own end with the same layout,
+/// the lower `DeviceId` at its native coordinates and the other beside it,
+/// even when the other's own layout is newer (ADR 0451).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pair_layout_converges_whatever_lamport() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    let (a_desk, b_desk) = (desk(a, "A").await, desk(b, "B").await);
+    let (low, high) = if a.id() < b.id() { (a, b) } else { (b, a) };
+    let (low_desk, high_desk) = if a.id() < b.id() {
+        (&a_desk, &b_desk)
+    } else {
+        (&b_desk, &a_desk)
+    };
+    // The higher Mac writes newer layouts of its own first.
+    let low_solo = until("the lower Mac's own layout", low_desk, |s| {
+        s.panels.len() == 1
+    })
+    .await;
+    let name = format!("{}-display", &high.name[4..]);
+    for width in [1001.0, 1002.0, 1003.0, 1004.0, 1000.0] {
+        high_desk
+            .set_displays(vec![display(&name, 0.0, width, 700.0)])
+            .await;
+    }
+    until("the higher Mac's newer layouts", high_desk, |s| {
+        s.panels.len() == 1
+            && s.panels[0].frame.width == 1000.0
+            && s.layout.lamport > low_solo.layout.lamport + 2
+    })
+    .await;
+
+    add(a, b.id(), true).await;
+    add(b, a.id(), true).await;
+    let met = paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    assert_eq!(
+        frame_of(&met, low),
+        muster_desk::Rect::new(0.0, 0.0, 1000.0, 700.0)
+    );
+    assert_eq!(
+        frame_of(&met, high),
+        muster_desk::Rect::new(1000.0, 0.0, 1000.0, 700.0)
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A display plugged into a Mac whose sharing is off reaches the other
+/// Mac's layout within the 1 s poll, with no restart, and the Mac stays
+/// paused (ADR 0451).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_paused_hotplug_reaches_peer() {
+    let (macs, a_desk, b_desk) = pair_with(one_display("B")).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(b, false);
+    reasons(b, "Mac-B paused", has(v1::DeskReason::Paused)).await;
+    let before = a_desk.snapshot().await.layout;
+
+    let started = Instant::now();
+    b_desk
+        .set_displays(vec![
+            display("B-display", 0.0, 1000.0, 700.0),
+            display("B-side", 1000.0, 800.0, 600.0),
+        ])
+        .await;
+    let plugged = until("Mac-B's second display on Mac-A", &a_desk, |s| {
+        s.panels
+            .iter()
+            .any(|p| p.device == b.id() && uuid(p) == "B-side")
+    })
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(plugged.layout.lamport > before.lamport);
+    // Mac-B holds the same layout, and it is still paused.
+    let started = Instant::now();
+    loop {
+        let (sa, sb) = (a_desk.snapshot().await, b_desk.snapshot().await);
+        if sa.layout == sb.layout && sa.panels == sb.panels && sb.panels.len() == 3 {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "the layouts never agreed: {sa:#?} {sb:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(status(b).await.mode, v1::DeskMode::Paused as i32);
+    a.shutdown().await;
+    b.shutdown().await;
 }

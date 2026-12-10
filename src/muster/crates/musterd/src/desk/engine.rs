@@ -65,6 +65,7 @@ use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::arrange::Side;
 use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::InventoryPanel;
 use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
@@ -108,6 +109,9 @@ use crate::{Daemon, Error};
 const OCCUPANT_IDLE: Duration = Duration::from_secs(5 * 60);
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
+/// How long a placement asked for here is watched after it is written
+/// ([`PendingPlace`]).
+const PLACE_GUARD: Duration = Duration::from_secs(2);
 /// Heartbeats while a stream is admitted or entering on the link, and
 /// otherwise (§4.6).
 const HEARTBEAT_BUSY: Duration = Duration::from_millis(250);
@@ -339,6 +343,21 @@ enum Captured {
     Place(DeskPoint),
 }
 
+/// A placement this Mac's owner asked for a moment ago (ADR 0451). A Mac
+/// that had not seen it yet may write a newer layout from the one before,
+/// at the same time; adopting that would undo the placement after the
+/// command reported success. While it is watched, such an adoption places
+/// again, once.
+#[derive(Clone, Copy, Debug)]
+struct PendingPlace {
+    device: DeviceId,
+    side: Side,
+    of: DeviceId,
+    until: Instant,
+    /// It was placed again already.
+    retried: bool,
+}
+
 /// When the visitor's input was last seen here (ADR 0429).
 struct VisitorInput {
     source: DeviceId,
@@ -430,6 +449,11 @@ pub(crate) struct Engine {
     lost: BTreeMap<DeviceId, Lost>,
     /// A step of the sharing policy is due after this event.
     step_due: bool,
+    /// The layout revision `Status` was last published under: a new one
+    /// sends `Status` again on every inbound link (ADR 0451).
+    status_layout: Stamp,
+    /// The placement watched after this Mac wrote it (ADR 0451).
+    placing: Option<PendingPlace>,
 }
 
 impl Engine {
@@ -537,6 +561,8 @@ impl Engine {
             remote_host: false,
             lost: BTreeMap::new(),
             step_due: true,
+            status_layout: Stamp::ZERO,
+            placing: None,
         };
         engine.refresh_members(daemon);
         engine.publish_run();
@@ -1342,6 +1368,7 @@ impl Engine {
             RunMerge::Older => answer = true,
             RunMerge::Same => {}
         }
+        let adopted = received.layout == LayoutMerge::Adopted;
         match received.layout {
             LayoutMerge::Adopted => forward = true,
             LayoutMerge::Older => answer = true,
@@ -1355,6 +1382,59 @@ impl Engine {
         }
         if self.replica.rearrange_due() {
             self.rearrange();
+        }
+        if adopted {
+            self.keep_placement();
+        }
+    }
+
+    /// After a layout from a peer was adopted: if it undid the placement
+    /// this Mac wrote a moment ago, places again, once (ADR 0451). The new
+    /// layout is above both, so every Mac adopts it.
+    fn keep_placement(&mut self) {
+        let Some(pending) = self.placing else {
+            return;
+        };
+        if pending.until <= Instant::now() {
+            self.placing = None;
+            return;
+        }
+        let PendingPlace {
+            device, side, of, ..
+        } = pending;
+        if self.replica.placement_holds(device, side, of) {
+            return;
+        }
+        if pending.retried {
+            log::info!(
+                "desk: a newer layout undid the placement of {} {side:?} of {} again; \
+                 run the placement again to restore it",
+                device.short(),
+                of.short()
+            );
+            self.placing = None;
+            return;
+        }
+        self.placing = Some(PendingPlace {
+            retried: true,
+            ..pending
+        });
+        match self.replica.place(device, side, of) {
+            Ok((_, slid)) => {
+                log::info!(
+                    "desk: a newer layout undid the placement of {} {side:?} of {}; \
+                     placed again (slid {slid} points)",
+                    device.short(),
+                    of.short()
+                );
+                self.broadcast_doc(None);
+            }
+            Err(error) => log::info!(
+                "desk: the placement of {} {side:?} of {} was undone and cannot be \
+                 restored: {error}",
+                device.short(),
+                of.short()
+            ),
         }
     }
 
@@ -2752,7 +2832,21 @@ impl Engine {
             }
         }
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
+        // A new layout revision sends `Status` again on every inbound link,
+        // even unchanged: a source that this Mac refused for stale geometry
+        // a moment ago holds it off until a `Status` arrives, and can now
+        // cross under the revision both hold (ADR 0451).
+        let layout = self.replica.layout_stamp();
+        if layout != self.status_layout {
+            self.status_layout = layout;
+            for link in self.links.values_mut().filter(|l| l.dir == Dir::In) {
+                link.status_sent = None;
+            }
+        }
         self.publish_status(daemon, &status);
+        if self.placing.is_some_and(|p| p.until <= now) {
+            self.placing = None;
+        }
         if self.enabled && !conditions.enabled {
             self.diagnostics
                 .history_all(now_ns, v1::DeskHistoryKind::Pause, Reason::Paused);
@@ -3079,6 +3173,14 @@ impl Engine {
             } => {
                 let _ = reply.send(self.apply_layout(&tiles, base, force));
             }
+            Command::Place {
+                device,
+                side,
+                of,
+                reply,
+            } => {
+                let _ = reply.send(self.place(device, side, of));
+            }
             Command::ResetDiagnostics(reply) => {
                 let now_ns = self.now_ns();
                 self.diagnostics.reset(now_ns, super::now_ms());
@@ -3199,6 +3301,35 @@ impl Engine {
                 device.short()
             ))),
             Err(error) => Err(Error::Invalid(format!("layout refused: {error}"))),
+        }
+    }
+
+    /// The owner's placement: `device` on `side` of `of`, written as an
+    /// Apply and published (ADR 0451). It is watched for a while
+    /// ([`PendingPlace`]).
+    fn place(&mut self, device: DeviceId, side: Side, of: DeviceId) -> Result<(), Error> {
+        match self.replica.place(device, side, of) {
+            Ok((_, slid)) => {
+                log::info!(
+                    "desk: placed {} {side:?} of {} (slid {slid} points)",
+                    device.short(),
+                    of.short()
+                );
+                self.broadcast_doc(None);
+                self.placing = Some(PendingPlace {
+                    device,
+                    side,
+                    of,
+                    until: Instant::now() + PLACE_GUARD,
+                    retried: false,
+                });
+                Ok(())
+            }
+            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
+                "the displays of {} are not known yet",
+                device.short()
+            ))),
+            Err(error) => Err(Error::Invalid(format!("placement refused: {error}"))),
         }
     }
 
@@ -3470,6 +3601,18 @@ impl Engine {
             })
             .collect();
         let doc = self.replica.doc();
+        // A display's native rectangle and built-in flag, from the newest
+        // inventory known for its Mac (ADR 0451).
+        let native = |device: &DeviceId, uuid: &str| {
+            let inventory = if *device == self.me {
+                Some(&self.inventory)
+            } else {
+                self.replica.cached_inventory(device)
+            };
+            inventory
+                .and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
+                .map_or((None, false), |p| (Some(rect(&p.local)), p.built_in))
+        };
         let run = self.replica.run();
         // Secure Input is reported, never a condition of this Mac's seat
         // or its `Status`, and leaves the mode as it is (R133, R134).
@@ -3488,11 +3631,15 @@ impl Engine {
                 tiles: doc
                     .tiles
                     .iter()
-                    .map(|t| v1::DeskTile {
-                        device_id: t.device.to_hex(),
-                        uuid: t.uuid.clone(),
-                        frame: Some(rect(&t.frame)),
-                        local: None,
+                    .map(|t| {
+                        let (local, built_in) = native(&t.device, &t.uuid);
+                        v1::DeskTile {
+                            device_id: t.device.to_hex(),
+                            uuid: t.uuid.clone(),
+                            frame: Some(rect(&t.frame)),
+                            local,
+                            built_in,
+                        }
                     })
                     .collect(),
                 applied: doc
@@ -3503,6 +3650,7 @@ impl Engine {
                         uuid: t.uuid.clone(),
                         frame: Some(rect(&t.frame)),
                         local: Some(rect(&t.local)),
+                        built_in: native(&t.device, &t.uuid).1,
                     })
                     .collect(),
                 run: Some(v1::DeskRun {

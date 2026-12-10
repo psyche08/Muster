@@ -6693,6 +6693,9 @@ export namespace muster {
 
             /** DeskRequest resetDiagnostics */
             resetDiagnostics?: (boolean|null);
+
+            /** DeskRequest place */
+            place?: (muster.v1.IDeskPlace|null);
         }
 
         /** Represents a DeskRequest. */
@@ -6743,8 +6746,11 @@ export namespace muster {
             /** DeskRequest resetDiagnostics. */
             public resetDiagnostics?: (boolean|null);
 
+            /** DeskRequest place. */
+            public place?: (muster.v1.IDeskPlace|null);
+
             /** DeskRequest op. */
-            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics");
+            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place");
 
             /**
              * Creates a new DeskRequest instance using the specified properties.
@@ -6907,6 +6913,79 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a DeskPlace. */
+        interface IDeskPlace {
+
+            /** DeskPlace deviceId */
+            deviceId?: (string|null);
+
+            /** DeskPlace side */
+            side?: (muster.v1.DeskSide|null);
+
+            /** DeskPlace of */
+            of?: (string|null);
+        }
+
+        /** Represents a DeskPlace. */
+        class DeskPlace implements IDeskPlace {
+
+            /**
+             * Constructs a new DeskPlace.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskPlace);
+
+            /** DeskPlace deviceId. */
+            public deviceId: string;
+
+            /** DeskPlace side. */
+            public side: muster.v1.DeskSide;
+
+            /** DeskPlace of. */
+            public of: string;
+
+            /**
+             * Creates a new DeskPlace instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskPlace instance
+             */
+            public static create(properties?: muster.v1.IDeskPlace): muster.v1.DeskPlace;
+
+            /**
+             * Encodes the specified DeskPlace message. Does not implicitly {@link muster.v1.DeskPlace.verify|verify} messages.
+             * @param message DeskPlace message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskPlace, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskPlace message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskPlace
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskPlace;
+
+            /**
+             * Gets the default type url for DeskPlace
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** DeskSide enum. */
+        enum DeskSide {
+            DESK_SIDE_UNKNOWN = 0,
+            DESK_SIDE_RIGHT = 1,
+            DESK_SIDE_LEFT = 2,
+            DESK_SIDE_ABOVE = 3,
+            DESK_SIDE_BELOW = 4
+        }
+
         /** Properties of a DeskRect. */
         interface IDeskRect {
 
@@ -6991,6 +7070,9 @@ export namespace muster {
 
             /** DeskTile local */
             local?: (muster.v1.IDeskRect|null);
+
+            /** DeskTile builtIn */
+            builtIn?: (boolean|null);
         }
 
         /** Represents a DeskTile. */
@@ -7013,6 +7095,9 @@ export namespace muster {
 
             /** DeskTile local. */
             public local?: (muster.v1.IDeskRect|null);
+
+            /** DeskTile builtIn. */
+            public builtIn: boolean;
 
             /**
              * Creates a new DeskTile instance using the specified properties.
