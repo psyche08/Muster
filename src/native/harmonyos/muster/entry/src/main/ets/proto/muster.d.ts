@@ -16506,6 +16506,12 @@ export namespace muster {
 
             /** VoiceInputPreset hint */
             hint?: (string|null);
+
+            /** VoiceInputPreset labelText */
+            labelText?: (muster.v1.IDisplayText|null);
+
+            /** VoiceInputPreset hintText */
+            hintText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a VoiceInputPreset. */
@@ -16534,6 +16540,12 @@ export namespace muster {
 
             /** VoiceInputPreset hint. */
             public hint: string;
+
+            /** VoiceInputPreset labelText. */
+            public labelText?: (muster.v1.IDisplayText|null);
+
+            /** VoiceInputPreset hintText. */
+            public hintText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new VoiceInputPreset instance using the specified properties.

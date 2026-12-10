@@ -9187,6 +9187,7 @@ public nonisolated struct Muster_V1_VoiceInputPreset: Sendable {
   /// openai | deepseek | custom
   public var id: String = String()
 
+  /// English; label_text names it
   public var label: String = String()
 
   public var apiFormat: String = String()
@@ -9195,11 +9196,35 @@ public nonisolated struct Muster_V1_VoiceInputPreset: Sendable {
 
   public var model: String = String()
 
+  /// English; hint_text names it
   public var hint: String = String()
+
+  /// The label and hint as catalog text, shown in the client's language
+  /// (ADR 0412, ADR 0454).
+  public var labelText: Muster_V1_DisplayText {
+    get {_labelText ?? Muster_V1_DisplayText()}
+    set {_labelText = newValue}
+  }
+  /// Returns true if `labelText` has been explicitly set.
+  public var hasLabelText: Bool {self._labelText != nil}
+  /// Clears the value of `labelText`. Subsequent reads from it will return its default value.
+  public mutating func clearLabelText() {self._labelText = nil}
+
+  public var hintText: Muster_V1_DisplayText {
+    get {_hintText ?? Muster_V1_DisplayText()}
+    set {_hintText = newValue}
+  }
+  /// Returns true if `hintText` has been explicitly set.
+  public var hasHintText: Bool {self._hintText != nil}
+  /// Clears the value of `hintText`. Subsequent reads from it will return its default value.
+  public mutating func clearHintText() {self._hintText = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
+
+  fileprivate var _labelText: Muster_V1_DisplayText? = nil
+  fileprivate var _hintText: Muster_V1_DisplayText? = nil
 }
 
 public nonisolated struct Muster_V1_VoiceInputStatus: Sendable {
@@ -23907,7 +23932,7 @@ nonisolated extension Muster_V1_VoiceInputRequest.Action: SwiftProtobuf._ProtoNa
 
 nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".VoiceInputPreset"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{3}api_format\0\u{3}base_url\0\u{1}model\0\u{1}hint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{3}api_format\0\u{3}base_url\0\u{1}model\0\u{1}hint\0\u{4}\u{e}label_text\0\u{3}hint_text\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23921,12 +23946,18 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
       case 4: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.hint) }()
+      case 20: try { try decoder.decodeSingularMessageField(value: &self._labelText) }()
+      case 21: try { try decoder.decodeSingularMessageField(value: &self._hintText) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if !self.id.isEmpty {
       try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
     }
@@ -23945,6 +23976,12 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
     if !self.hint.isEmpty {
       try visitor.visitSingularStringField(value: self.hint, fieldNumber: 6)
     }
+    try { if let v = self._labelText {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+    } }()
+    try { if let v = self._hintText {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 21)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -23955,6 +23992,8 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
     if lhs.baseURL != rhs.baseURL {return false}
     if lhs.model != rhs.model {return false}
     if lhs.hint != rhs.hint {return false}
+    if lhs._labelText != rhs._labelText {return false}
+    if lhs._hintText != rhs._hintText {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
