@@ -5,15 +5,15 @@ use muster_proto::v1;
 pub async fn list(r: v1::DirectoryListRequest) -> Result<v1::DirectoryList, Error> {
     tokio::task::spawn_blocking(move || {
         let home = home();
-        let mut list =
-            muster_agent::places::list(&r.path, home.as_deref()).map_err(Error::Invalid)?;
+        let mut list = muster_agent::places::list(&r.path, home.as_deref())
+            .map_err(|e| Error::Invalid(e.into()))?;
         if r.places {
             list.places = muster_agent::places::known();
         }
         Ok(list)
     })
     .await
-    .map_err(|e| Error::Unavailable(e.to_string()))?
+    .map_err(|e| Error::Unavailable(e.to_string().into()))?
 }
 
 fn home() -> Option<std::path::PathBuf> {

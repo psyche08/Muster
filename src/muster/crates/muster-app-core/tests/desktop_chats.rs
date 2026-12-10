@@ -131,6 +131,7 @@ impl Handler for Server {
                             return Resp::Error(v1::Error {
                                 code: v1::error::Code::LockedUseRequired as i32,
                                 message: "Mac locked".into(),
+                                text: None,
                             });
                         }
                     }
@@ -173,6 +174,7 @@ impl Handler for Server {
                     Resp::Error(v1::Error {
                         code: v1::error::Code::Unauthorized as i32,
                         message: "Locked Use denied".into(),
+                        text: None,
                     })
                 }
                 Req::AgentChatOpen(_) if self.agent_busy.load(Ordering::SeqCst) => {
@@ -181,6 +183,7 @@ impl Handler for Server {
                         code: v1::error::Code::Busy as i32,
                         message: "Studio: Claude is in use by an agent operation (send 1234)"
                             .into(),
+                        text: None,
                     })
                 }
                 Req::AgentChatOpen(r) => {
@@ -250,6 +253,7 @@ impl Handler for Server {
                 Req::AgentChatSetOptions(r) if r.model == "not-offered" => Resp::Error(v1::Error {
                     code: v1::error::Code::Invalid as i32,
                     message: "refresh choices".into(),
+                    text: None,
                 }),
                 Req::AgentChatSetOptions(r) => {
                     let mut result = options(&r.session, &r.model);

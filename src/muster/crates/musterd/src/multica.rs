@@ -80,8 +80,11 @@ impl Config {
 /// Read a stored configuration; a missing file is the default one.
 fn read_config(path: &Path) -> Result<Config, Error> {
     match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|_| Error::Invalid("Multica configuration is unreadable".into())),
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::MULTICA_CONFIGURATION_UNREADABLE
+            ))
+        }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config {
             data_dir: default_root(),
             container_name: "muster-multica".into(),
@@ -145,7 +148,7 @@ impl Manager {
         read_config(&self.path)
     }
     fn save(&self, config: &Config) -> Result<(), Error> {
-        let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string()))?;
+        let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string().into()))?;
         let temp = self.path.with_extension("json.tmp");
         private_write(&temp, &bytes)?;
         std::fs::rename(temp, &self.path).map_err(io)
@@ -159,14 +162,16 @@ impl Manager {
         inventory: impl Fn(&str) -> native_runtime::Inventory,
     ) -> Result<(), Error> {
         if !self.path.is_file() {
-            return Err(Error::Invalid(
-                "Install or adopt Multica before choosing a runtime route".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::INSTALL_ADOPT_MULTICA_BEFORE_CHOOSING_RUNTIME
+            )));
         }
         let kind = v1::multica_route::Kind::try_from(r.kind)
             .ok()
             .map(routes::route_kind)
-            .ok_or_else(|| Error::Invalid("Unknown runtime route".into()))?;
+            .ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(daemon_errors::UNKNOWN_RUNTIME_ROUTE))
+            })?;
         let route = native_runtime::Route {
             kind,
             catboss_model: r.catboss_model.trim().into(),
@@ -181,9 +186,9 @@ impl Manager {
             && routes::resolve(&route, &inventory, &routes::mounted_roots(&c))?
                 == native_runtime::Destination::Unavailable
         {
-            return Err(Error::Invalid(
-                "The selected runtime is inside a directory the Multica container can write".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::SELECTED_RUNTIME_INSIDE_DIRECTORY_MULTICA_CONTAI
+            )));
         }
         c.set_route(&r.provider, &route);
         self.save(&c)
@@ -192,8 +197,11 @@ impl Manager {
         let list = self
             .command(&["list", "--all", "--format", "json"], 10)
             .await?;
-        let rows: Vec<serde_json::Value> = serde_json::from_slice(&list)
-            .map_err(|_| Error::Unavailable("Could not decode Apple container inventory".into()))?;
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&list).map_err(|_| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::COULD_NOT_DECODE_APPLE_CONTAINER_INVENTORY
+            ))
+        })?;
         let row = rows
             .iter()
             .find(|r| r["id"].as_str() == Some(c.container_name.as_str()))
@@ -261,8 +269,11 @@ impl Manager {
         if !cfg!(target_os = "macos") {
             return Ok(v1::MulticaStatus::default());
         }
-        let action = v1::multica_request::Action::try_from(r.action)
-            .map_err(|_| Error::Invalid("Unknown Multica action".into()))?;
+        let action = v1::multica_request::Action::try_from(r.action).map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::UNKNOWN_MULTICA_ACTION
+            ))
+        })?;
         if action == v1::multica_request::Action::Progress {
             return Ok(v1::MulticaStatus {
                 installation: Some(self.installation.snapshot()),
@@ -273,10 +284,11 @@ impl Manager {
         if action == v1::multica_request::Action::Check {
             return self.status().await;
         }
-        let _guard = self
-            .gate
-            .try_lock()
-            .map_err(|_| Error::Busy("Multica setup is already running".into()))?;
+        let _guard = self.gate.try_lock().map_err(|_| {
+            Error::Busy(muster_agent::display!(
+                daemon_errors::MULTICA_SETUP_ALREADY_RUNNING
+            ))
+        })?;
         if action == v1::multica_request::Action::Route {
             // Boxed so a second reconciliation future does not enlarge the
             // RPC dispatch future, which already runs close to its stack.
@@ -352,13 +364,17 @@ impl Manager {
                 c.runtime_bridge = true;
             }
             if row.is_some() && c.container_name != old.container_name {
-                return Err(Error::Invalid("Keep the installed container name".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::KEEP_INSTALLED_CONTAINER_NAME
+                )));
             }
             if let Some(row) = row.as_ref()
                 && c.data_dir != old.data_dir
             {
                 if row["status"]["state"] == "running" {
-                    return Err(Error::Conflict("Turn off keep-alive and stop the container before moving its data directory".into()));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::TURN_OFF_KEEP_ALIVE_STOP_CONTAINER
+                    )));
                 }
                 accept_migrated_root(&old, &c, row)?;
                 c.mount_dir = c.data_dir.clone();
@@ -367,9 +383,9 @@ impl Manager {
                 && (row.is_none() || (c.managed && !c.installed))
             {
                 if c.installer_url.is_empty() {
-                    return Err(Error::Invalid(
-                        "Enter the trusted HTTPS Multica installer URL".into(),
-                    ));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::ENTER_TRUSTED_HTTPS_MULTICA_INSTALLER_URL
+                    )));
                 }
                 c.managed = true;
                 c.mount_dir = c.data_dir.clone();
@@ -610,7 +626,11 @@ impl Manager {
             .as_array()
             .and_then(|ns| ns.first())
             .and_then(|n| n["ipv4Gateway"].as_str())
-            .ok_or_else(|| Error::Unavailable("Container bridge address is unavailable".into()))?;
+            .ok_or_else(|| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::CONTAINER_BRIDGE_ADDRESS_UNAVAILABLE
+                ))
+            })?;
         bridge::ensure(
             self,
             c,
@@ -631,7 +651,9 @@ impl Manager {
             }
         };
         let row = row.ok_or_else(|| {
-            Error::Unavailable("Multica container is missing; use Install".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_CONTAINER_MISSING_USE_INSTALL
+            ))
         })?;
         if row["status"]["state"] != "running" {
             image::prepare(self, c).await?;
@@ -641,7 +663,9 @@ impl Manager {
         if c.managed || c.runtime_bridge {
             let (_, row) = self.observed(c.clone()).await?;
             let row = row.ok_or_else(|| {
-                Error::Unavailable("Multica container is missing; use Install".into())
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MULTICA_CONTAINER_MISSING_USE_INSTALL
+                ))
             })?;
             self.ensure_bridge(c, socket, &row).await?;
         }
@@ -680,7 +704,7 @@ fn default_root() -> String {
         .into_owned()
 }
 fn io(e: std::io::Error) -> Error {
-    Error::Unavailable(e.to_string())
+    Error::Unavailable(e.to_string().into())
 }
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -691,9 +715,9 @@ fn binary() -> Result<PathBuf, Error> {
         .map(PathBuf::from)
         .find(|p| p.is_file())
         .ok_or_else(|| {
-            Error::Unavailable(
-                "Install Apple container first: https://github.com/apple/container/releases".into(),
-            )
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::INSTALL_APPLE_CONTAINER_FIRST_HTTPS_GITHUB
+            ))
         })
 }
 fn valid_https(text: &str) -> bool {
@@ -723,9 +747,9 @@ fn validate(r: v1::MulticaRequest, old: &Config) -> Result<Config, Error> {
             .any(|c| matches!(c, std::path::Component::ParentDir))
         || r.data_dir.contains(['\n', '\r', ':', ','])
     {
-        return Err(Error::Invalid(
-            "Choose a dedicated absolute data directory without .., colons or commas".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CHOOSE_DEDICATED_ABSOLUTE_DATA_DIRECTORY_WITHOUT
+        )));
     }
     if !r
         .container_name
@@ -738,22 +762,25 @@ fn validate(r: v1::MulticaRequest, old: &Config) -> Result<Config, Error> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
-        return Err(Error::Invalid("Use a simple Multica container name".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::USE_SIMPLE_MULTICA_CONTAINER_NAME
+        )));
     }
     for text in [&r.installer_url, &r.server_url, &r.app_url] {
         if text.is_empty() {
             continue;
         }
-        let url =
-            url::Url::parse(text).map_err(|_| Error::Invalid("Enter a valid HTTPS URL".into()))?;
+        let url = url::Url::parse(text).map_err(|_| {
+            Error::Invalid(muster_agent::display!(daemon_errors::ENTER_VALID_HTTPS_URL))
+        })?;
         if url.scheme() != "https"
             || url.host_str().is_none()
             || !url.username().is_empty()
             || url.password().is_some()
         {
-            return Err(Error::Invalid(
-                "Multica URLs must use HTTPS without embedded credentials".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::MULTICA_URLS_MUST_USE_HTTPS_WITHOUT
+            )));
         }
     }
     Ok(Config {
@@ -781,9 +808,9 @@ fn accept_migrated_root(old: &Config, new: &Config, row: &serde_json::Value) -> 
         || !new_path.is_dir()
         || new_path.is_symlink()
     {
-        return Err(Error::Conflict(
-            "Complete the offline data migration and remove the old path before saving; no compatibility link is created".into(),
-        ));
+        return Err(Error::Conflict(muster_agent::display!(
+            daemon_errors::COMPLETE_OFFLINE_DATA_MIGRATION_REMOVE_OLD
+        )));
     }
     let retains_old = row["configuration"]["mounts"]
         .as_array()
@@ -797,9 +824,9 @@ fn accept_migrated_root(old: &Config, new: &Config, row: &serde_json::Value) -> 
             })
         });
     if !mounts_match(new, row) || retains_old {
-        return Err(Error::Conflict(
-            "Update the stopped container's bind mounts to the new data root before saving".into(),
-        ));
+        return Err(Error::Conflict(muster_agent::display!(
+            daemon_errors::UPDATE_STOPPED_CONTAINER_BIND_MOUNTS_NEW
+        )));
     }
     Ok(())
 }
@@ -862,9 +889,11 @@ fn version_text(bytes: &[u8]) -> String {
 /// link at `path` instead of writing through it (ADR 0379).
 fn private_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     use std::io::Write;
-    let name = path
-        .file_name()
-        .ok_or_else(|| Error::Invalid("A private file needs a name".into()))?;
+    let name = path.file_name().ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::PRIVATE_FILE_NEEDS_NAME
+        ))
+    })?;
     let temp = path.with_file_name(format!(
         ".{}.{}.tmp",
         name.to_string_lossy(),
@@ -898,16 +927,16 @@ async fn run(executable: &Path, args: &[&str], seconds: u64) -> Result<Vec<u8>, 
     let out = tokio::time::timeout(Duration::from_secs(seconds), command.output())
         .await
         .map_err(|_| {
-            Error::Unavailable(
-                "Multica container operation timed out; check status before retrying".into(),
-            )
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_CONTAINER_OPERATION_TIMED_OUT_CHECK
+            ))
         })?
         .map_err(io)?;
     if !out.status.success() {
-        return Err(Error::Unavailable(format!(
-            "Apple container {} failed ({}); inspect its local logs",
-            args.first().unwrap_or(&"operation"),
-            out.status
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::APPLE_CONTAINER_FAILED,
+            operation = args.first().unwrap_or(&"operation"),
+            status = out.status
         )));
     }
     Ok(out.stdout)
@@ -957,9 +986,9 @@ async fn install(manager: &Manager, c: &Config, create: bool) -> Result<(), Erro
         && std::fs::read_dir(root).map_err(io)?.next().is_some()
         && std::fs::read(&marker).ok().as_deref() != Some(b"muster-multica-v1")
     {
-        return Err(Error::Invalid(
-            "Choose an empty data directory for a new installation".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CHOOSE_EMPTY_DATA_DIRECTORY_NEW_INSTALLATION
+        )));
     }
     std::fs::create_dir_all(root).map_err(io)?;
     private_write(&marker, b"muster-multica-v1")?;
@@ -1095,9 +1124,9 @@ async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
         return Ok(());
     }
     if c.installer_url.is_empty() {
-        return Err(Error::Invalid(
-            "Enter the trusted HTTPS Multica installer URL".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::ENTER_TRUSTED_HTTPS_MULTICA_INSTALLER_URL
+        )));
     }
     let roots = routes::mounted_roots(c);
     let bin = host_state::host_bin(&manager.path, &roots)?;
@@ -1135,9 +1164,9 @@ async fn install_host(manager: &Manager, c: &Config) -> Result<(), Error> {
     let _ = std::fs::remove_file(&installer);
     result?;
     if !bin.join("multica").is_file() {
-        return Err(Error::Unavailable(
-            "Host Multica CLI installation failed".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::HOST_MULTICA_CLI_INSTALLATION_FAILED
+        )));
     }
     Ok(())
 }

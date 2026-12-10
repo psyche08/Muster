@@ -69,11 +69,13 @@ impl From<CallError> for Error {
     fn from(error: CallError) -> Self {
         match error {
             CallError::NotSent(why) => {
-                Error::Unavailable(format!("DeepSeek Harness: {why}; nothing was sent"))
+                Error::Unavailable(crate::display!(agent_errors::DEEPSEEK_NOT_SENT, why = why))
             }
-            CallError::Unknown(why) => Error::UnknownOutcome(format!("DeepSeek Harness: {why}")),
+            CallError::Unknown(why) => {
+                Error::UnknownOutcome(crate::display!(agent_errors::DEEPSEEK_FAILED, why = why))
+            }
             CallError::Refused(why) => {
-                Error::Unavailable(format!("DeepSeek Harness refused: {why}"))
+                Error::Unavailable(crate::display!(agent_errors::DEEPSEEK_REFUSED, why = why))
             }
         }
     }
@@ -359,6 +361,18 @@ impl Snapshot {
                     options: vec![ALLOW.into(), REJECT.into()],
                     questions: Vec::new(),
                     optional: false,
+                    actions: vec![
+                        crate::queue::action(
+                            ALLOW,
+                            crate::display_text::k::interactions::APPROVAL_ALLOW_ONCE,
+                            muster_proto::v1::interaction_action::Role::Normal,
+                        ),
+                        crate::queue::action(
+                            REJECT,
+                            crate::display_text::k::interactions::APPROVAL_REJECT,
+                            muster_proto::v1::interaction_action::Role::Normal,
+                        ),
+                    ],
                 }
             });
         let questions = self
@@ -373,6 +387,7 @@ impl Snapshot {
                 options: Vec::new(),
                 questions: q.questions.clone(),
                 optional: false,
+                actions: Vec::new(),
             });
         approvals.chain(questions).collect()
     }
@@ -538,9 +553,9 @@ impl Link {
     /// Negotiate the exact signed App instance before the caller reserves an ID.
     pub fn task_host(&self) -> Result<TaskHost, Error> {
         let Status::Live(process, snapshot) = self.status.lock().unwrap().clone() else {
-            return Err(Error::Unavailable(
-                "Open DSH App with the Muster plugin".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::OPEN_DSH_APP_MUSTER_PLUGIN
+            )));
         };
         let contract = snapshot
             .contract
@@ -550,7 +565,9 @@ impl Link {
                     .all(|op| c.offers(op))
             })
             .ok_or_else(|| {
-                Error::Unavailable("Update the DSH desktop profile's Muster plugin".into())
+                Error::Unavailable(crate::display!(
+                    agent_errors::UPDATE_DSH_DESKTOP_PROFILE_MUSTER_PLUGIN
+                ))
             })?;
         Ok(TaskHost { process, contract })
     }
@@ -575,9 +592,9 @@ impl Link {
         host.contract.bind(session, operation, &mut request)?;
         let result = self.operate(host.process, request, PROMPT_TIMEOUT)?;
         if result["sessionId"] != session || result["cwd"] != cwd || result["store"] != store {
-            return Err(Error::UnknownOutcome(
-                "DSH App did not confirm the reserved identity and directory".into(),
-            ));
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::DSH_APP_DID_NOT_CONFIRM_RESERVED
+            )));
         }
         Ok(())
     }
@@ -611,15 +628,16 @@ impl Link {
         match self.operate(host.process, request, PROMPT_TIMEOUT) {
             Ok(result) if result["accepted"] == true => Ok(()),
             Err(CallError::NotSent(why) | CallError::Refused(why)) => {
-                Err(Error::Unavailable(format!(
-                    "DeepSeek Harness created {session}, but its first message was not \
-                     sent ({why})"
+                Err(Error::Unavailable(crate::display!(
+                    agent_errors::DEEPSEEK_FIRST_MESSAGE_NOT_SENT,
+                    session = session,
+                    why = why
                 )))
             }
             _ if self.lookup(host.process, session, operation)? => Ok(()),
-            _ => Err(Error::UnknownOutcome(
-                "DeepSeek Harness did not acknowledge the first message; no replay".into(),
-            )),
+            _ => Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::DEEPSEEK_HARNESS_DID_NOT_ACKNOWLEDGE_FIRST
+            ))),
         }
     }
 
@@ -673,15 +691,15 @@ impl PluginController {
         }
         crate::control_guard::spawn_blocking(move || link.operate(process, request, timeout))
             .await
-            .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+            .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
             .map_err(Error::from)
             .and_then(|value| {
                 if value["accepted"] == true {
                     Ok(value)
                 } else {
-                    Err(Error::UnknownOutcome(
-                        "App did not acknowledge acceptance".into(),
-                    ))
+                    Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::APP_DID_NOT_ACKNOWLEDGE_ACCEPTANCE
+                    )))
                 }
             })
     }
@@ -690,7 +708,12 @@ impl PluginController {
         self.pending()
             .into_iter()
             .find(|i| i.id == id)
-            .ok_or_else(|| Error::NotFound(format!("interaction {id}")))
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_MISSING,
+                    interaction = id
+                ))
+            })
     }
 }
 
@@ -770,7 +793,7 @@ impl Controller for PluginController {
                 if !link.lookup(process, &session, &old.operation)? {
                     return Err(Error::Unconfirmed {
                         operation: old.operation,
-                        message: "The previous App send is still unconfirmed".into(),
+                        message: crate::display!(agent_errors::PREVIOUS_APP_SEND_UNCONFIRMED),
                     });
                 }
                 if old.operation == operation {
@@ -795,21 +818,21 @@ impl Controller for PluginController {
                 }
                 Err(CallError::NotSent(reason) | CallError::Refused(reason)) => {
                     link.pending.lock().unwrap().remove(&session);
-                    Err(Error::Unavailable(reason))
+                    Err(Error::Unavailable(reason.into()))
                 }
                 _ => {
                     if link.lookup(process, &session, &operation)? {
                         Ok(())
                     } else {
-                        Err(Error::UnknownOutcome(
-                            "Waiting for the App's send receipt; no replay".into(),
-                        ))
+                        Err(Error::UnknownOutcome(crate::display!(
+                            agent_errors::WAITING_APP_SEND_RECEIPT_NO_REPLAY
+                        )))
                     }
                 }
             }
         })
         .await
-        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+        .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
     }
 
     async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
@@ -821,7 +844,7 @@ impl Controller for PluginController {
         );
         tokio::task::spawn_blocking(move || link.lookup(process, &session, &operation))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?
     }
 
     fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
@@ -834,9 +857,9 @@ impl Controller for PluginController {
                 .get(&self.session)
                 .is_some_and(|op| op == operation)
         {
-            return Err(Error::Conflict(
-                "The original App send was already accepted".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::ORIGINAL_APP_SEND_ALREADY_ACCEPTED
+            )));
         }
         let mut pending = self.link.pending.lock().unwrap();
         match pending.get(&self.session) {
@@ -844,19 +867,27 @@ impl Controller for PluginController {
                 pending.remove(&self.session);
                 Ok(())
             }
-            Some(_) => Err(Error::Conflict("Another App send is unconfirmed".into())),
+            Some(_) => Err(Error::Conflict(crate::display!(
+                agent_errors::ANOTHER_APP_SEND_UNCONFIRMED
+            ))),
             None => Ok(()),
         }
     }
     async fn respond(&self, interaction: &str, option: &str, answer: &str) -> Result<(), Error> {
         let pending = self.interaction(interaction)?;
         if pending.kind != "approval" {
-            return Err(Error::Invalid("Use the structured question card".into()));
+            return Err(Error::Invalid(crate::display!(
+                daemon_errors::USE_STRUCTURED_QUESTION_CARD
+            )));
         }
         let outcome = match option {
             ALLOW if answer.is_empty() => "allowed-once",
             REJECT if answer.is_empty() => "rejected",
-            _ => return Err(Error::Invalid("This option is not offered".into())),
+            _ => {
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::OPTION_NOT_OFFERED_2
+                )));
+            }
         };
         let id = &interaction[APPROVAL.len()..];
         self.operate(

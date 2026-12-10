@@ -9,7 +9,10 @@ const MAX_REPLY: usize = 2 * 1024 * 1024;
 const ISSUE_PREFIX: &str = "Your assigned issue ID is: ";
 
 fn deny(why: &str) -> Error {
-    Error::Unauthorized(format!("Trusted Multica dispatch: {why}"))
+    Error::Unauthorized(muster_agent::display!(
+        daemon_errors::TRUSTED_DISPATCH_REFUSED,
+        why = why
+    ))
 }
 
 #[derive(Deserialize, PartialEq)]

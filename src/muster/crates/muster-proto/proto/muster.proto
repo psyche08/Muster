@@ -49,6 +49,9 @@ message Error {
   }
   Code code = 1;
   string message = 2;
+  // `message` without its kind prefix, as catalog text, when the daemon
+  // named it (ADR 0412 slice 3b). The kind is `code`.
+  DisplayText text = 20;
 }
 
 // Display text a daemon sends for the client to show in the client's own
@@ -1672,6 +1675,7 @@ message AgentMessage {
   repeated InteractionQuestion questions = 13; // Recorded prompts. Only a matching pending interaction can receive an answer.
   repeated bytes preview_jpegs = 12; // bounded thumbnails in provider order
   AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0160)
+  DisplayText text_text = 20; // `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0412)
 }
 
 // The records a `work` outline record stands for. `hash` is SHA-256 over the
@@ -1766,6 +1770,20 @@ message PendingInteraction {
   repeated string options = 5;  // exactly what the provider offers
   repeated InteractionQuestion questions = 6;
   bool optional = 7; // Nonblocking provider question; collapsed by default.
+  // The options as a shell shows them (ADR 0412 slice 3b): a shell shows
+  // `label`, styles by `role` and answers with `id`, which is the option
+  // string AgentRespond has always carried. Set where Muster wrote the
+  // options (a queued message's Send now and Delete); app-core fills it
+  // from `options` otherwise, so shells read only this.
+  repeated InteractionAction actions = 20;
+}
+
+message InteractionAction {
+  string id = 1;
+  string label = 2;
+  enum Role { NORMAL = 0; DESTRUCTIVE = 1; }
+  Role role = 3;
+  DisplayText label_text = 20; // when Muster wrote the label
 }
 
 message InteractionQuestion {

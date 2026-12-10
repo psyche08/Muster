@@ -209,6 +209,7 @@ impl Hooks for DeepseekHooks {
             tool_call_id: String::new(),
             questions: Vec::new(),
             preview_jpegs: Vec::new(),
+            text_text: None,
             tool_status: status.into(),
         })
     }

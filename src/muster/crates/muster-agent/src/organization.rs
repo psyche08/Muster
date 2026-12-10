@@ -49,7 +49,9 @@ fn organizer(provider: &str) -> Result<&'static dyn Organizer, Error> {
     Provider::parse(provider)
         .and_then(|provider| provider.driver().organizer())
         .ok_or_else(|| {
-            Error::Unavailable("This provider has no native organization controls".into())
+            Error::Unavailable(crate::display!(
+                agent_errors::PROVIDER_HAS_NO_NATIVE_ORGANIZATION_CONTROLS
+            ))
         })
 }
 
@@ -57,10 +59,9 @@ fn organizer(provider: &str) -> Result<&'static dyn Organizer, Error> {
 pub(crate) struct CodexThreads;
 
 fn codex_threads(config: &AgentConfig) -> Result<rusqlite::Connection, Error> {
-    let home = config
-        .codex_home
-        .as_ref()
-        .ok_or_else(|| Error::Unavailable("Codex metadata unavailable".into()))?;
+    let home = config.codex_home.as_ref().ok_or_else(|| {
+        Error::Unavailable(crate::display!(agent_errors::CODEX_METADATA_UNAVAILABLE))
+    })?;
     let db = rusqlite::Connection::open_with_flags(
         home.join("state_5.sqlite"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -116,16 +117,19 @@ impl Organizer for ClaudeRegistry {
         native_id: &str,
         source: Option<&PathBuf>,
     ) -> Result<bool, Error> {
-        let path = source
-            .ok_or_else(|| Error::Unavailable("Claude native registry unavailable".into()))?;
+        let path = source.ok_or_else(|| {
+            Error::Unavailable(crate::display!(
+                agent_errors::CLAUDE_NATIVE_REGISTRY_UNAVAILABLE
+            ))
+        })?;
         if std::fs::metadata(path)
             .map_err(|e| Error::Io(e.to_string()))?
             .len()
             > 4 << 20
         {
-            return Err(Error::Unavailable(
-                "Claude registry exceeds read limit".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLAUDE_REGISTRY_EXCEEDS_READ_LIMIT
+            )));
         }
         let v: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).map_err(|e| Error::Io(e.to_string()))?)
@@ -139,12 +143,16 @@ impl Organizer for ClaudeRegistry {
 }
 
 fn claude_source(config: &AgentConfig, session: &str) -> Result<(String, PathBuf, String), Error> {
-    let root = config
-        .claude_desktop
-        .as_ref()
-        .ok_or_else(|| Error::Unavailable("Claude local registry is unavailable".into()))?;
-    let native = crate::claude_identity::desktop_for_cli(root, session)
-        .ok_or_else(|| Error::Conflict("Claude session has no unique local UUID mapping".into()))?;
+    let root = config.claude_desktop.as_ref().ok_or_else(|| {
+        Error::Unavailable(crate::display!(
+            agent_errors::CLAUDE_LOCAL_REGISTRY_UNAVAILABLE
+        ))
+    })?;
+    let native = crate::claude_identity::desktop_for_cli(root, session).ok_or_else(|| {
+        Error::Conflict(crate::display!(
+            agent_errors::CLAUDE_SESSION_HAS_NO_UNIQUE_LOCAL
+        ))
+    })?;
     let mut matches = Vec::new();
     for org in std::fs::read_dir(root)
         .map_err(|e| Error::Io(e.to_string()))?
@@ -171,7 +179,9 @@ fn claude_source(config: &AgentConfig, session: &str) -> Result<(String, PathBuf
     }
     match matches.as_slice() {
         [one] => Ok(one.clone()),
-        _ => Err(Error::Conflict("Claude local account is ambiguous".into())),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::CLAUDE_LOCAL_ACCOUNT_AMBIGUOUS
+        ))),
     }
 }
 
@@ -185,28 +195,30 @@ pub fn prepare(
         || session.read_only
         || session.mode != "code"
     {
-        return Err(Error::Invalid(
-            "Choose a local native session by UUID".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::CHOOSE_LOCAL_NATIVE_SESSION_UUID
+        )));
     }
     let action = Action::try_from(request.action)
-        .map_err(|_| Error::Invalid("Unknown organization action".into()))?;
+        .map_err(|_| Error::Invalid(crate::display!(agent_errors::UNKNOWN_ORGANIZATION_ACTION)))?;
     let organizer = organizer(&session.provider)?;
     if request.name.len() > 512
         || request.name.chars().any(char::is_control)
         || (action == Action::CreateSection && request.name.trim().is_empty())
     {
-        return Err(Error::Invalid(
-            "Enter a section name of at most 512 bytes".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ENTER_SECTION_NAME_AT_MOST_512
+        )));
     }
     if action != Action::CreateSection && !request.name.is_empty() {
-        return Err(Error::Invalid(
-            "A name is only valid when creating a section".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::NAME_ONLY_VALID_WHEN_CREATING_SECTION
+        )));
     }
     if !matches!(action, Action::Move | Action::DeleteSection) && !request.section_id.is_empty() {
-        return Err(Error::Invalid("Unexpected native section target".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::UNEXPECTED_NATIVE_SECTION_TARGET
+        )));
     }
     let (native_id, source, scope) = match organizer.source(config, &session.id) {
         Some(found) => {
@@ -221,9 +233,9 @@ pub fn prepare(
         .iter()
         .any(|(provider, _)| provider == &session.provider)
     {
-        return Err(Error::Unavailable(
-            "Native organization metadata is unavailable".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_ORGANIZATION_METADATA_UNAVAILABLE
+        )));
     }
     let candidates: Vec<_> = catalog
         .sections
@@ -234,9 +246,9 @@ pub fn prepare(
         })
         .collect();
     if source.is_some() && candidates.is_empty() {
-        return Err(Error::Unavailable(
-            "Open this local Claude account before managing its sections".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::OPEN_LOCAL_CLAUDE_ACCOUNT_BEFORE_MANAGING
+        )));
     }
     let mut request = request.clone();
     request.name = request.name.trim().into();
@@ -263,10 +275,14 @@ pub fn prepare(
             no_op = true;
         } else {
             let g = section.ok_or_else(|| {
-                Error::Conflict("Native section is no longer available in this account".into())
+                Error::Conflict(crate::display!(
+                    agent_errors::NATIVE_SECTION_NO_LONGER_AVAILABLE_ACCOUNT
+                ))
             })?;
             if !matches!(g.kind.as_str(), "section" | "project") {
-                return Err(Error::Invalid("Use Pin/Unpin for the pinned group".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::USE_PIN_UNPIN_PINNED_GROUP
+                )));
             }
             if candidates
                 .iter()
@@ -274,9 +290,9 @@ pub fn prepare(
                 .count()
                 != 1
             {
-                return Err(Error::Conflict(
-                    "Native group labels are ambiguous; no group was changed".into(),
-                ));
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::NATIVE_GROUP_LABELS_AMBIGUOUS_NO_GROUP
+                )));
             }
             if action == Action::Move && current == g.id {
                 no_op = true;
@@ -284,9 +300,9 @@ pub fn prepare(
         }
     }
     if action == Action::CreateSection && candidates.iter().any(|g| g.title == request.name) {
-        return Err(Error::Conflict(
-            "A section with this name already exists on this native source".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::SECTION_NAME_ALREADY_EXISTS_NATIVE_SOURCE
+        )));
     }
     let title = sections::native_title(config, &session.provider, &session.id)
         .unwrap_or_else(|| session.title.clone());
@@ -328,9 +344,9 @@ pub fn confirmed(config: &AgentConfig, plan: &Plan) -> Result<Option<String>, Er
     }
     let catalog = sections::read(config);
     if catalog.notices.iter().any(|(p, _)| p == &plan.provider) {
-        return Err(Error::Unavailable(
-            "Native organization readback is unavailable".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_ORGANIZATION_READBACK_UNAVAILABLE
+        )));
     }
     if !plan.scope.is_empty()
         && !catalog
@@ -338,16 +354,16 @@ pub fn confirmed(config: &AgentConfig, plan: &Plan) -> Result<Option<String>, Er
             .iter()
             .any(|g| g.provider == plan.provider && g.id.starts_with(&format!("{}:", plan.scope)))
     {
-        return Err(Error::Conflict(
-            "Native account changed before organization readback".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::NATIVE_ACCOUNT_CHANGED_BEFORE_ORGANIZATION
+        )));
     }
     if let Some(found) = organizer.source(config, &plan.request.session) {
         let (native, path, scope) = found?;
         if native != plan.native_id || Some(&path) != plan.source.as_ref() || scope != plan.scope {
-            return Err(Error::Conflict(
-                "Claude UUID mapping changed before readback".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::CLAUDE_UUID_MAPPING_CHANGED_BEFORE_READBACK
+            )));
         }
     }
     let key = (plan.provider.clone(), plan.request.session.clone());

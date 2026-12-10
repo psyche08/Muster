@@ -15,7 +15,9 @@ pub fn is_cli(id: &str) -> bool {
     crate::session_ref::Domain::of(id) == crate::session_ref::Domain::Cli
 }
 fn invalid() -> Error {
-    Error::Unavailable("Invalid native CLI session record".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::INVALID_NATIVE_CLI_SESSION_RECORD
+    ))
 }
 fn string(v: &Value, key: &str) -> Result<String, Error> {
     v.get(key)
@@ -86,7 +88,11 @@ impl Source {
             runtime.create(&directory, &agent, &op, &env, &options)
         })
         .await
-        .map_err(|_| Error::UnknownOutcome("CLI creation stopped before it answered".into()))??;
+        .map_err(|_| {
+            Error::UnknownOutcome(crate::display!(
+                agent_errors::CLI_CREATION_STOPPED_BEFORE_ANSWERED
+            ))
+        })??;
         let key = self.runtime.session_key(&remote)?;
         // Creation is already durable even if a later catalog refresh fails.
         let _ = self.discover().await;
@@ -138,7 +144,11 @@ impl Source {
             .unwrap()
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::NotFound("CLI session; refresh the session list".into()))
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    daemon_errors::CLI_SESSION_REFRESH_SESSION_LIST
+                ))
+            })
     }
 
     pub async fn discover(&self) -> Result<(), Error> {
@@ -201,7 +211,9 @@ impl Source {
     fn read(&self, id: &str) -> Result<(), Error> {
         let entry = self.entry(id)?;
         if entry.info.read_only {
-            return Err(Error::Unavailable("CLI session is unavailable".into()));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLI_SESSION_UNAVAILABLE
+            )));
         }
         let (state, items) = self.runtime.snapshot(&entry.remote)?;
         let (messages, pending) = render::project(id, &items)?;
@@ -297,9 +309,11 @@ impl Source {
             let entries = self.entries.lock().unwrap();
             let entry = entries
                 .get(id)
-                .ok_or_else(|| Error::NotFound("CLI session".into()))?;
+                .ok_or_else(|| Error::NotFound(crate::display!(agent_errors::CLI_SESSION)))?;
             if entry.info.read_only {
-                return Err(Error::Unavailable("CLI session is unavailable".into()));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::CLI_SESSION_UNAVAILABLE
+                )));
             }
             entry.remote.clone()
         };
@@ -318,9 +332,11 @@ impl Source {
             let entries = self.entries.lock().unwrap();
             let entry = entries
                 .get(id)
-                .ok_or_else(|| Error::NotFound("CLI session".into()))?;
+                .ok_or_else(|| Error::NotFound(crate::display!(agent_errors::CLI_SESSION)))?;
             if entry.info.read_only {
-                return Err(Error::Unavailable("CLI session is unavailable".into()));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::CLI_SESSION_UNAVAILABLE
+                )));
             }
             entry.remote.clone()
         };

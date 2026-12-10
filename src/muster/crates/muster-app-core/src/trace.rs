@@ -44,6 +44,7 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
         } else if m.role == "user" && m.kind == "text" {
             outcome = None;
         }
+        let opens_turn = m.role == "user" && m.kind == "text" && m.phase != "reasoning";
         let (kind, title) = match m.kind.as_str() {
             "tool_call" => ("tool", muster_i18n::text(k::timeline::TOOL)),
             "tool_result" => ("tool", muster_i18n::text(k::trace::UNPAIRED_TOOL_OUTPUT)),
@@ -57,9 +58,7 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
             ),
             "turn_status" => ("status", muster_i18n::text(k::trace::TURN_STATUS)),
             _ if m.phase == "reasoning" => ("reasoning", muster_i18n::text(k::timeline::REASONING)),
-            _ if m.role == "user" && m.kind == "text" => {
-                ("turn", "User message") // i18n: protocol (shells match this title)
-            }
+            _ if opens_turn => ("turn", muster_i18n::text(k::trace::USER_MESSAGE)),
             _ => continue,
         };
         if m.kind == "tool_call"
@@ -99,6 +98,7 @@ pub fn spans(messages: &[AgentMessage], own: &str) -> Vec<TraceSpan> {
                 status.into()
             },
             started_unix: m.ts_unix,
+            user_message: opens_turn,
             ..Default::default()
         });
     }
@@ -118,6 +118,28 @@ mod tests {
             ..Default::default()
         }
     }
+    /// A turn opens with the person's message: shells find it by the flag,
+    /// and its title is catalog text (ADR 0412 slice 3b).
+    #[test]
+    fn the_message_that_opens_a_turn_is_flagged_not_named() {
+        let ask = AgentMessage {
+            id: "ask".into(),
+            role: "user".into(),
+            kind: "text".into(),
+            text: "run the tests".into(),
+            ..Default::default()
+        };
+        let mut thought = ask.clone();
+        thought.id = "thought".into();
+        thought.phase = "reasoning".into();
+        let spans = spans(&[ask, thought], "idle");
+        assert_eq!(spans.len(), 2);
+        assert!(spans[0].user_message);
+        assert_eq!(spans[0].kind, "turn");
+        assert_eq!(spans[0].title, muster_i18n::text(k::trace::USER_MESSAGE));
+        assert!(!spans[1].user_message);
+    }
+
     #[test]
     fn a_turn_that_did_not_complete_keeps_its_outcome() {
         let mut end = tool("end", "turn_status", "", 20, "failed");

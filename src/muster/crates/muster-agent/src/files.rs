@@ -17,7 +17,11 @@ fn confine(root: &Path, rel: &str) -> Result<PathBuf, Error> {
         match component {
             Component::Normal(part) => out.push(part),
             Component::CurDir => {}
-            _ => return Err(Error::Invalid("path escapes the session directory".into())),
+            _ => {
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::PATH_ESCAPES_SESSION_DIRECTORY
+                )));
+            }
         }
     }
     // Symlinks pointing outside are refused too.
@@ -25,7 +29,9 @@ fn confine(root: &Path, rel: &str) -> Result<PathBuf, Error> {
         let canonical = out.canonicalize().map_err(|e| Error::Io(e.to_string()))?;
         let root_canonical = root.canonicalize().map_err(|e| Error::Io(e.to_string()))?;
         if !canonical.starts_with(&root_canonical) {
-            return Err(Error::Invalid("path escapes the session directory".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::PATH_ESCAPES_SESSION_DIRECTORY
+            )));
         }
     }
     Ok(out)
@@ -73,7 +79,7 @@ pub async fn read(root: &Path, rel: &str, max_bytes: u64) -> Result<FileContent,
         .await
         .map_err(|e| Error::Io(e.to_string()))?;
     if meta.is_dir() {
-        return Err(Error::Invalid("is a directory".into()));
+        return Err(Error::Invalid(crate::display!(agent_errors::DIRECTORY)));
     }
     let mut file = tokio::fs::File::open(&path)
         .await
@@ -98,7 +104,9 @@ pub async fn git(root: &Path, limit: u32, diff_commit: &str) -> Result<GitLog, E
             || diff_commit.len() < 7
             || diff_commit.len() > 64
         {
-            return Err(Error::Invalid("commit must be a hex hash".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::COMMIT_MUST_HEX_HASH
+            )));
         }
         let out = tokio::process::Command::new("git")
             .args(["show", "--stat", "--patch", "--no-color", diff_commit])

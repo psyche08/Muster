@@ -95,7 +95,7 @@ pub enum CloudError {
 
 impl From<CloudError> for crate::Error {
     fn from(error: CloudError) -> Self {
-        crate::Error::Unavailable(error.to_string())
+        crate::Error::Unavailable(error.to_string().into())
     }
 }
 
@@ -956,6 +956,7 @@ fn message(id: &str, role: Role, kind: MessageKind, text: String, ts_unix: u64) 
         tool_call_id: String::new(),
         questions: Vec::new(),
         preview_jpegs: Vec::new(),
+        text_text: None,
         tool_status: String::new(),
     }
 }

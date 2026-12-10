@@ -28,13 +28,15 @@ pub(super) fn inside(path: &Path, roots: &[PathBuf]) -> bool {
 pub(super) fn private_dir(config: &Path, name: &str, roots: &[PathBuf]) -> Result<PathBuf, Error> {
     let dir = config.with_file_name(name);
     if inside(&dir, roots) || config.parent().is_some_and(|parent| inside(parent, roots)) {
-        return Err(Error::Unavailable(format!(
-            "Multica host state {name} would be inside the container's data directory; choose a data directory outside Muster's own"
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::HOST_STATE_INSIDE_DATA,
+            name = name
         )));
     }
     let refused = || {
-        Error::Unavailable(format!(
-            "Multica host state {name} is not a private directory"
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::HOST_STATE_NOT_PRIVATE,
+            name = name
         ))
     };
     let mut builder = std::fs::DirBuilder::new();
@@ -135,9 +137,9 @@ pub(super) fn plain_mount_sources<'a>(
             let plain = matches!(component, std::path::Component::Normal(_))
                 && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir());
             if !plain {
-                return Err(Error::Unavailable(format!(
-                    "{} is not a plain directory; it may have been replaced from inside the Multica container. Restore it as a directory before starting Multica",
-                    path.display()
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::NOT_PLAIN_DIRECTORY,
+                    path = path.display()
                 )));
             }
         }

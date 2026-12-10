@@ -526,7 +526,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0409](0409-working-turn-send-confirmation-sources.md) | Accepted; source tests verified, live desktop acceptance pending | Confirm working-turn Codex sends from the composer's controls and encoding |
 | [0410](0410-cli-resume-on-continue.md) | Accepted; source tests and live CLI checks recorded, installed-host acceptance pending | Resume the provider conversation in every later CLI child |
 | [0411](0411-working-turn-elapsed-time-and-tokens.md) | Accepted; source tests recorded, integration build and installed-device acceptance pending | Show a running turn's elapsed time and tokens on its Working block |
-| [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slices 1, 2 and 3a implemented, app builds and device acceptance pending, slice 3b pending | Display strings in English and Simplified Chinese |
+| [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slices 1, 2 and 3a implemented, app builds and device acceptance pending, slice 3b in progress | Display strings in English and Simplified Chinese |
 | [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
 | [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending | Align Accessibility failure handling with Orca computer use |
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |

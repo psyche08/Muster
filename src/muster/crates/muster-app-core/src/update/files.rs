@@ -1,6 +1,7 @@
 //! A session's files and git history.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::{k, t, text};
 
 pub(super) fn open_files(state: &mut State, ctx: &Ctx, path: String) {
@@ -330,7 +331,7 @@ pub(super) fn msg_file(
             file.content = content.content;
             file.truncated = content.truncated;
         }
-        Err(error) => file.error = error.to_string(),
+        Err(error) => file.error = error.shown(),
     }
 }
 

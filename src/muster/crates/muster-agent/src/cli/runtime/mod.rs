@@ -242,7 +242,9 @@ impl NativeRuntime {
     }
     fn program(&self, agent: &str) -> Result<PathBuf, Error> {
         if muster_core::apps::native_cli_for_agent(agent).is_none() {
-            return Err(Error::Invalid("Unsupported CLI agent".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::UNSUPPORTED_CLI_AGENT
+            )));
         }
         if let Some(path) = self.programs.get(agent) {
             return Ok(path.clone());
@@ -261,7 +263,7 @@ impl NativeRuntime {
             .sessions
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::NotFound("CLI session".into()))
+            .ok_or_else(|| Error::NotFound(crate::display!(agent_errors::CLI_SESSION)))
     }
     fn update(&self, id: &str, change: impl FnOnce(&mut Session)) -> Result<(), Error> {
         let mut store = self.store.lock().unwrap();
@@ -269,7 +271,7 @@ impl NativeRuntime {
             .sessions
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::NotFound("CLI session".into()))?;
+            .ok_or_else(|| Error::NotFound(crate::display!(agent_errors::CLI_SESSION)))?;
         change(&mut s);
         store
             .db
@@ -350,18 +352,22 @@ impl NativeRuntime {
     ) -> Result<String, Error> {
         self.ensure_active()?;
         if operation.is_empty() || operation.len() > 8192 {
-            return Err(Error::Invalid("Invalid CLI creation operation id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_CLI_CREATION_OPERATION_ID
+            )));
         }
         self.program(agent)?;
         catboss::validate(&options.catboss_model, options.trust)?;
         if !options.model.is_empty() {
             if !options::valid_value(&options.model) {
-                return Err(Error::Invalid("Choose a model the CLI names".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::CHOOSE_MODEL_CLI_NAMES
+                )));
             }
             if !options.catboss_model.is_empty() {
-                return Err(Error::Invalid(
-                    "A CatBoss session's model is its CatBoss model".into(),
-                ));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::CATBOSS_SESSION_MODEL_CATBOSS_MODEL
+                )));
             }
         }
         let env = session_env(vars)?;
@@ -370,20 +376,20 @@ impl NativeRuntime {
             workspace::check_name(&options.worktree)?;
         }
         if options.trust && agent != "claude" {
-            return Err(Error::Invalid(
-                "Folder trust applies to Claude sessions only".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::FOLDER_TRUST_APPLIES_CLAUDE_SESSIONS_ONLY
+            )));
         }
         let path = Path::new(directory);
         if !path.is_absolute() || !path.is_dir() {
-            return Err(Error::Invalid(
-                "Choose an existing absolute directory on the target device".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::CHOOSE_EXISTING_ABSOLUTE_DIRECTORY_TARGET_DEVICE
+            )));
         }
         let requested = crate::local_path::canonicalize(path)
             .map_err(|_| unavailable("Directory unavailable"))?
             .to_str()
-            .ok_or_else(|| Error::Invalid("Directory must be UTF-8".into()))?
+            .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::DIRECTORY_MUST_UTF_8)))?
             .to_owned();
         let wanted = Wanted {
             operation,
@@ -404,7 +410,9 @@ impl NativeRuntime {
         } else {
             workspace::worktree(path, &options.worktree)?
                 .to_str()
-                .ok_or_else(|| Error::Invalid("Worktree path must be UTF-8".into()))?
+                .ok_or_else(|| {
+                    Error::Invalid(crate::display!(agent_errors::WORKTREE_PATH_MUST_UTF_8))
+                })?
                 .to_owned()
         };
         if options.trust {
@@ -491,7 +499,9 @@ impl NativeRuntime {
         if same_dir && provider == wanted.agent && same_session {
             Ok(Some(id))
         } else {
-            Err(Error::Conflict("Creation operation was reused".into()))
+            Err(Error::Conflict(crate::display!(
+                agent_errors::CREATION_OPERATION_REUSED
+            )))
         }
     }
     /// A replayed create answers with the session it already made. Its
@@ -778,7 +788,9 @@ impl NativeRuntime {
         );
         let thread = string(&reply["thread"], "id")?;
         if resumed && thread != s.provider_id {
-            return Err(Error::Conflict("Codex resumed a different thread".into()));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::CODEX_RESUMED_DIFFERENT_THREAD
+            )));
         }
         // What the turns of this thread are priced at.
         let (model, tier) = (
@@ -868,8 +880,9 @@ async fn child_path() -> Option<std::ffi::OsString> {
 
 fn session_env(map: &HashMap<String, String>) -> Result<Vec<(String, String)>, Error> {
     if map.len() > MAX_ENV_ENTRIES {
-        return Err(Error::Invalid(format!(
-            "Session environment holds at most {MAX_ENV_ENTRIES} entries"
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ENV_TOO_MANY_ENTRIES,
+            max = MAX_ENV_ENTRIES
         )));
     }
     let mut env = Vec::with_capacity(map.len());
@@ -878,24 +891,29 @@ fn session_env(map: &HashMap<String, String>) -> Result<Vec<(String, String)>, E
             && !name.starts_with(|c: char| c.is_ascii_digit())
             && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         if !valid_name {
-            return Err(Error::Invalid(format!(
-                "Environment name {name:?} must match [A-Za-z_][A-Za-z0-9_]*"
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ENV_NAME_PATTERN,
+                name = format!("{:?}", name)
             )));
         }
         if name.starts_with("DYLD_") || name.starts_with("LD_") {
-            return Err(Error::Invalid(format!(
-                "Environment name {name:?} would redirect dynamic linking and is refused"
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ENV_NAME_REDIRECTS_LINKING,
+                name = format!("{:?}", name)
             )));
         }
         let text = value;
         if text.len() > MAX_ENV_VALUE {
-            return Err(Error::Invalid(format!(
-                "Environment value for {name:?} exceeds {MAX_ENV_VALUE} bytes"
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ENV_VALUE_TOO_LONG,
+                name = format!("{:?}", name),
+                max = MAX_ENV_VALUE
             )));
         }
         if text.contains('\0') {
-            return Err(Error::Invalid(format!(
-                "Environment value for {name:?} must not contain a NUL"
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ENV_VALUE_HAS_NUL,
+                name = format!("{:?}", name)
             )));
         }
         env.push((name.clone(), text.to_owned()));
@@ -994,9 +1012,9 @@ fn unavailable(message: &str) -> Error {
     Error::Unavailable(message.into())
 }
 fn unknown() -> Error {
-    Error::UnknownOutcome(
-        "CLI operation has no verified receipt; do not resend automatically".into(),
-    )
+    Error::UnknownOutcome(crate::display!(
+        agent_errors::CLI_OPERATION_HAS_NO_VERIFIED_RECEIPT
+    ))
 }
 fn db_error(_: rusqlite::Error) -> Error {
     unavailable("CLI session store unavailable")
@@ -1180,7 +1198,7 @@ impl NativeRuntime {
         let state = store
             .sessions
             .get(id)
-            .ok_or_else(|| Error::NotFound("CLI session".into()))?
+            .ok_or_else(|| Error::NotFound(crate::display!(agent_errors::CLI_SESSION)))?
             .state
             .clone();
         Ok((state, Self::read_items(&store, id)?))
@@ -1214,9 +1232,9 @@ impl NativeRuntime {
     }
     async fn send(&self, id: &str, operation: &str, text: &str) -> Result<(), Error> {
         if text.trim().is_empty() || text.len() > 256 * 1024 {
-            return Err(Error::Invalid(
-                "CLI messages must contain text and fit within 256 KiB".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::CLI_MESSAGES_MUST_CONTAIN_TEXT_FIT
+            )));
         }
         if self.session(id)?.state == "running"
             || self
@@ -1224,9 +1242,9 @@ impl NativeRuntime {
                 .iter()
                 .any(|i| i["body"]["resolution"]["state"] == "pending")
         {
-            return Err(Error::Conflict(
-                "Wait for the current turn, answer its prompt, or interrupt it".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::WAIT_CURRENT_TURN_ANSWER_PROMPT_INTERRUPT
+            )));
         }
         let process = self.process(id).await?;
         if self.session(id)?.agent == "codex" {
@@ -1292,9 +1310,9 @@ impl NativeRuntime {
         let s = self.session(id)?;
         if !s.catboss_model.is_empty() {
             if set.is_some_and(|(model, effort)| !model.is_empty() || !effort.is_empty()) {
-                return Err(Error::Invalid(
-                    "A CatBoss session keeps the model chosen when it was created".into(),
-                ));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::CATBOSS_SESSION_KEEPS_MODEL_CHOSEN_WHEN
+                )));
             }
             return Ok(options::fixed(key, &s.catboss_model));
         }
@@ -1320,8 +1338,9 @@ impl NativeRuntime {
             let effort_value = if effort_name.is_empty() {
                 None
             } else {
-                let current = target
-                    .ok_or_else(|| Error::Invalid("Choose a model before its effort".into()))?;
+                let current = target.ok_or_else(|| {
+                    Error::Invalid(crate::display!(agent_errors::CHOOSE_MODEL_BEFORE_EFFORT))
+                })?;
                 Some(options::pick_effort(current, effort_name)?)
             };
             if let Some(picked) = picked {
@@ -1484,12 +1503,16 @@ impl NativeRuntime {
             .items(id)?
             .into_iter()
             .find(|item| render::interaction_id(item) == interaction)
-            .ok_or_else(|| Error::Conflict("Prompt changed or was already answered".into()))?;
+            .ok_or_else(|| {
+                Error::Conflict(crate::display!(
+                    agent_errors::PROMPT_CHANGED_ALREADY_ANSWERED
+                ))
+            })?;
         let item_id = string(&item, "itemId")?;
         let (_, prompts) = render::project(&self.session_key(id)?, std::slice::from_ref(&item))?;
-        let prompt = prompts
-            .first()
-            .ok_or_else(|| Error::Conflict("Prompt is no longer actionable".into()))?;
+        let prompt = prompts.first().ok_or_else(|| {
+            Error::Conflict(crate::display!(agent_errors::PROMPT_NO_LONGER_ACTIONABLE))
+        })?;
         let option = match reply {
             PromptReply::Approval(label) if prompt.kind == "approval" => {
                 let options = item["body"]["options"]
@@ -1502,12 +1525,18 @@ impl NativeRuntime {
                     .next()
                     .filter(|_| matches.next().is_none())
                     .ok_or_else(|| {
-                        Error::Invalid("Choose one of the offered approval options".into())
+                        Error::Invalid(crate::display!(
+                            agent_errors::CHOOSE_ONE_OFFERED_APPROVAL_OPTIONS
+                        ))
                     })?;
                 Some(string(choice, "id")?)
             }
             PromptReply::Answers(_) if prompt.kind == "question" => None,
-            _ => return Err(Error::Invalid("Reply does not match this prompt".into())),
+            _ => {
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::REPLY_DOES_NOT_MATCH_PROMPT
+                )));
+            }
         };
         let mut body = item["body"].clone();
         if body["async"] == true {
@@ -1515,9 +1544,9 @@ impl NativeRuntime {
         }
         let s = self.session(id)?;
         if body["resolution"]["state"] != "pending" || body["generation"] != s.generation {
-            return Err(Error::Conflict(
-                "Prompt changed or its process ended".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::PROMPT_CHANGED_PROCESS_ENDED
+            )));
         }
         let process = self
             .running
@@ -1530,7 +1559,9 @@ impl NativeRuntime {
             || process.generation != s.generation
             || process.dead.load(Ordering::Acquire)
         {
-            return Err(Error::Conflict("Prompt process changed".into()));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::PROMPT_PROCESS_CHANGED
+            )));
         }
         let result = translate::response(&s, &body, option.as_deref(), reply)?;
         // Consume the callback before writing; an ambiguous write cannot enable a second answer.
@@ -1543,7 +1574,9 @@ impl NativeRuntime {
                 params![body.to_string(),now() as i64,id,item_id,item["revision"].as_i64().ok_or_else(unknown)?]
             ).map_err(db_error)?;
             if changed != 1 {
-                return Err(Error::Conflict("Prompt was resolved concurrently".into()));
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::PROMPT_RESOLVED_CONCURRENTLY
+                )));
             }
         }
         process.write(result).await.map_err(|_| unknown())?;
@@ -1565,7 +1598,9 @@ impl NativeRuntime {
                 && i["itemId"].as_str().is_some_and(|k| k.starts_with("user:"))
         });
         if body["resolution"]["state"] != "open" || later {
-            return Err(Error::Conflict("Questions were already answered".into()));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::QUESTIONS_WERE_ALREADY_ANSWERED
+            )));
         }
         let text = translate::async_answer(&body, reply)?;
         self.send(id, &format!("answer:{}", hex::encode(&item_id)), &text)

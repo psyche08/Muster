@@ -6,7 +6,7 @@ zh-Hans = "请选择受支持的 CLI 提供方"
 
 [choose_device_agent_directory]
 en = "Choose an available device, CLI agent and directory"
-zh-Hans = "请选择可用的设备、CLI 智能体和目录"
+zh-Hans = "请选择可用的设备、CLI agent 和目录"
 
 [update_for_catboss]
 en = "Update Muster on this device to use CatBoss CLI sessions"

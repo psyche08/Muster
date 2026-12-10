@@ -159,8 +159,9 @@ impl Installation {
             if status.success() {
                 Ok(())
             } else {
-                Err(Error::Unavailable(format!(
-                    "Installation command failed ({status}); see installation log"
+                Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::INSTALLATION_COMMAND_FAILED,
+                    status = status
                 )))
             }
         })
@@ -169,9 +170,9 @@ impl Installation {
             Ok(result) => result,
             Err(_) => {
                 let _ = child.kill().await;
-                Err(Error::Unavailable(
-                    "Installation command timed out; check status before retrying".into(),
-                ))
+                Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::INSTALLATION_COMMAND_TIMED_OUT_CHECK_STATUS
+                )))
             }
         }
     }

@@ -790,9 +790,12 @@ export struct InteractionCard {
       if ((this.interaction.questions ?? []).length === 0) {
         Text(this.interaction.prompt ?? '').copyOption(CopyOptions.LocalDevice)
         Column({ space: 8 }) {
-          ForEach(this.interaction.options ?? [], (option: string): void => {
-            Button(option).buttonStyle(ButtonStyleMode.NORMAL).onClick((): void => { this.respond(option, []); })
-          }, (option: string): string => option)
+          // The core's actions: the label in this app's language, the id sent back.
+          ForEach(this.interaction.actions ?? [], (action: pb.v1.IInteractionAction): void => {
+            Button(action.label ?? '').buttonStyle(ButtonStyleMode.NORMAL)
+              .fontColor(action.role === pb.v1.InteractionAction.Role.DESTRUCTIVE ? Color.Red : undefined)
+              .onClick((): void => { this.respond(action.id ?? '', []); })
+          }, (action: pb.v1.IInteractionAction): string => action.id ?? '')
         }
         .alignItems(HorizontalAlign.Start)
       } else {

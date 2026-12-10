@@ -44,10 +44,10 @@ fn now_ms() -> u64 {
 
 fn refused(refusal: Refusal) -> Error {
     match refusal {
-        Refusal::NotFound => Error::NotFound(refusal.message()),
-        Refusal::Invalid(_) => Error::Invalid(refusal.message()),
-        Refusal::Conflict(_) => Error::Conflict(refusal.message()),
-        _ => Error::Unauthorized(refusal.message()),
+        Refusal::NotFound => Error::NotFound(refusal.message().into()),
+        Refusal::Invalid(_) => Error::Invalid(refusal.message().into()),
+        Refusal::Conflict(_) => Error::Conflict(refusal.message().into()),
+        _ => Error::Unauthorized(refusal.message().into()),
     }
 }
 
@@ -93,9 +93,9 @@ impl Scheduler {
 
     fn read<T>(&self, f: impl FnOnce(&Registry) -> Result<T, Error>) -> Result<T, Error> {
         let guard = self.registry.lock().unwrap();
-        let registry = guard
-            .as_ref()
-            .map_err(|e| Error::Unavailable(format!("{e}; refusing")))?;
+        let registry = guard.as_ref().map_err(|e| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::REFUSING, e = e))
+        })?;
         f(registry)
     }
 
@@ -106,13 +106,14 @@ impl Scheduler {
         f: impl FnOnce(&mut Registry) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut guard = self.registry.lock().unwrap();
-        let registry = guard
-            .as_mut()
-            .map_err(|e| Error::Unavailable(format!("{e}; refusing")))?;
+        let registry = guard.as_mut().map_err(|e| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::REFUSING, e = e))
+        })?;
         let mut next = registry.clone();
         let value = f(&mut next)?;
         if next != *registry {
-            let bytes = serde_json::to_vec(&next).map_err(|e| Error::Unavailable(e.to_string()))?;
+            let bytes =
+                serde_json::to_vec(&next).map_err(|e| Error::Unavailable(e.to_string().into()))?;
             store.kv_set(KEY, &bytes)?;
             *registry = next;
         }
@@ -232,7 +233,7 @@ impl Job {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 muster_agent::control_guard::check()
-                    .map_err(|e| Error::UnknownOutcome(e.to_string()))?;
+                    .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
                 muster_agent::control_guard::delivery_attempt();
                 Ok(op_result(Status::Applied, "", "probe-session"))
             }
@@ -247,7 +248,11 @@ fn kind_of(text: &str) -> Result<Kind, Error> {
         "read_options" => Kind::ReadOptions,
         "set_options" => Kind::SetOptions,
         "interrupt" => Kind::Interrupt,
-        _ => return Err(Error::Invalid("unknown scheduler operation kind".into())),
+        _ => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::UNKNOWN_SCHEDULER_OPERATION_KIND
+            )));
+        }
     })
 }
 
@@ -255,7 +260,11 @@ fn role_of(text: &str) -> Result<Role, Error> {
     Ok(match text {
         "producer" => Role::Producer,
         "reviewer" => Role::Reviewer,
-        _ => return Err(Error::Invalid("role must be producer or reviewer".into())),
+        _ => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::ROLE_MUST_PRODUCER_REVIEWER
+            )));
+        }
     })
 }
 
@@ -277,17 +286,19 @@ fn parse(o: &v1::AgentSchedulerOperate, scope: &grant::Scope) -> Result<Parsed, 
     let role = role_of(&o.role)?;
     let content = matches!(kind, Kind::Create | Kind::Send);
     if content && (o.text.trim().is_empty() || o.text.len() > MAX_TEXT) {
-        return Err(Error::Invalid(
-            "a package needs text of at most 1 MiB".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::PACKAGE_NEEDS_TEXT_AT_MOST_1
+        )));
     }
     if !content && !o.text.is_empty() {
-        return Err(Error::Invalid("only create and send carry text".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::ONLY_CREATE_SEND_CARRY_TEXT
+        )));
     }
     if kind != Kind::SetOptions && (!o.model.is_empty() || !o.effort.is_empty()) {
-        return Err(Error::Invalid(
-            "only set_options names a model or effort".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::ONLY_SET_OPTIONS_NAMES_MODEL_EFFORT
+        )));
     }
     let (inner, ledger) = match kind {
         Kind::Create => {
@@ -382,16 +393,19 @@ pub(crate) async fn call_cancellable(
 ) -> Result<Resp, Error> {
     use v1::agent_scheduler_request::Action;
     let scheduler = &daemon.scheduler;
-    match r
-        .action
-        .ok_or_else(|| Error::Invalid("a scheduler action is required".into()))?
-    {
+    match r.action.ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::SCHEDULER_ACTION_REQUIRED
+        ))
+    })? {
         Action::Grant(g) => {
             let directory = std::fs::canonicalize(&g.directory)
                 .ok()
                 .filter(|p| p.is_dir())
                 .and_then(|p| p.to_str().map(str::to_owned))
-                .ok_or_else(|| Error::Invalid("the directory must exist".into()))?;
+                .ok_or_else(|| {
+                    Error::Invalid(muster_agent::display!(daemon_errors::DIRECTORY_MUST_EXIST))
+                })?;
             let scope = grant::Scope {
                 task_id: g.task_id,
                 contract_sha256: g.contract_sha256,
@@ -457,9 +471,9 @@ fn adoptable(sessions: &[v1::AgentSession], scope: &grant::Scope, id: &str) -> b
 /// It reads the provider's session registry and never touches the desktop.
 async fn adopt(daemon: &Arc<Daemon>, a: v1::AgentSchedulerAdopt) -> Result<Resp, Error> {
     if a.task_id.starts_with("multica:") {
-        return Err(Error::Unauthorized(
-            "Multica creation grants cannot adopt sessions".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::MULTICA_CREATION_GRANTS_CANNOT_ADOPT_SESSIONS
+        )));
     }
     let role = role_of(&a.role)?;
     // Liveness, the role, the quota and a repeat are decided on a copy before
@@ -483,9 +497,11 @@ async fn adopt(daemon: &Arc<Daemon>, a: v1::AgentSchedulerAdopt) -> Result<Resp,
     if !fresh {
         return status(daemon, &a.task_id, None);
     }
-    let agent = daemon
-        .agent()
-        .ok_or_else(|| Error::Unavailable("Agent service unavailable".into()))?;
+    let agent = daemon.agent().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::AGENT_SERVICE_UNAVAILABLE
+        ))
+    })?;
     agent.rescan().await;
     if !adoptable(&agent.list(None, usize::MAX), &scope, &a.session) {
         return Err(refused(Refusal::OutOfScope(
@@ -718,22 +734,23 @@ fn through_accessibility(provider: &str) -> bool {
 /// Refusals that need no reservation: nothing would be attempted.
 pub(crate) fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
     if through_accessibility(provider) && daemon.platform().accessibility() != Some(true) {
-        return Err(Error::Unavailable(
-            "Accessibility is not granted to musterd; nothing was reserved".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::ACCESSIBILITY_NOT_GRANTED_MUSTERD_NOTHING
+        )));
     }
     let policy = daemon.policy().read().unwrap();
-    let app = muster_core::apps::app(provider)
-        .ok_or_else(|| Error::Invalid("unknown provider app".into()))?;
+    let app = muster_core::apps::app(provider).ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(daemon_errors::UNKNOWN_PROVIDER_APP))
+    })?;
     if !policy.offer_agent || !policy.ax_allowlist.iter().any(|id| id == app.bundle_id) {
-        return Err(Error::Unauthorized(
-            "this Mac does not offer agent control of this app; nothing was reserved".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::MAC_DOES_NOT_OFFER_AGENT_CONTROL
+        )));
     }
     if daemon.platform().locked() && !policy.allow_locked_control {
-        return Err(Error::Unauthorized(
-            "this Mac does not allow Locked Use; nothing was reserved".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::MAC_DOES_NOT_ALLOW_LOCKED_USE
+        )));
     }
     Ok(())
 }
@@ -744,9 +761,9 @@ pub(crate) async fn unlocked(daemon: &Arc<Daemon>, job: &Job) -> Result<Resp, Er
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (daemon, job);
-        Err(Error::Unavailable(
-            "scheduler desktop control requires macOS".into(),
-        ))
+        Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::SCHEDULER_DESKTOP_CONTROL_REQUIRES_MACOS
+        )))
     }
     #[cfg(target_os = "macos")]
     {
@@ -760,9 +777,9 @@ pub(crate) async fn unlocked(daemon: &Arc<Daemon>, job: &Job) -> Result<Resp, Er
         });
         muster_agent::control_guard::scope(check, async {
             let Ok(console) = daemon.locked_use.writes.clone().try_read_owned() else {
-                return Err(Error::Conflict(
-                    "a Locked Use transaction owns the console".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::LOCKED_USE_OWNS_CONSOLE
+                )));
             };
             let result = job.perform(daemon, IN_LEASE_RECEIPT, false).await;
             drop(console);

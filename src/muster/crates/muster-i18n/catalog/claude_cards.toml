@@ -49,3 +49,90 @@ en = "Artifact"
 zh-Hans = "Artifact"
 same = true
 note = "Claude's product name for a published page; not translated."
+
+# Bodies of the cards Claude desktop's own tools draw, where Muster writes
+# the words (claude_cards::Presentation::result_text). The body is Markdown.
+
+[proposal_body]
+en = "**{title}** · {status}\n\n{detail}"
+zh-Hans = "**{title}** · {status}\n\n{detail}"
+same = true
+note = "Markdown layout of a task proposal card: its title in bold, its status, then what the task is. Only the layout; the words are in the placeholders."
+
+[task]
+en = "Task"
+zh-Hans = "任务"
+note = "Title of a task proposal that has none."
+
+[proposal_started]
+en = "Started"
+zh-Hans = "已启动"
+note = "Status of a task proposal: its session was started."
+
+[proposal_chosen]
+en = "Chosen"
+zh-Hans = "已选择"
+note = "Status of a task proposal offered to the person, who has chosen where to run it."
+
+[proposal_waiting]
+en = "Awaiting a choice"
+zh-Hans = "等待选择"
+note = "Status of a task proposal nobody has acted on yet."
+
+[proposal_withdrawn]
+en = "Task proposal withdrawn"
+zh-Hans = "任务提议已撤回"
+note = "Body of the card for a withdrawn task proposal that gives no reason."
+
+[no_start_targets]
+en = "No targets reported"
+zh-Hans = "未报告可用目标"
+note = "Body of the card listing where sessions can start, when Claude reported none."
+
+# Labels of the options that run one of Claude desktop's card actions
+# (claude_cards::action_label). The client shows them; the daemon finds the
+# button by claude_cards::action_labels.
+
+[action_commit]
+en = "Commit"
+zh-Hans = "提交"
+
+[action_create_pr]
+en = "Create PR"
+zh-Hans = "创建 PR"
+
+[action_merge]
+en = "Merge"
+zh-Hans = "合并"
+
+[action_fix_ci]
+en = "Fix CI"
+zh-Hans = "修复 CI"
+
+[action_address_comments]
+en = "Address comments"
+zh-Hans = "处理评论"
+
+[action_resolve_conflicts]
+en = "Resolve conflicts"
+zh-Hans = "解决冲突"
+
+[action_verify]
+en = "Verify"
+zh-Hans = "验证"
+
+[action_archive]
+en = "Archive"
+zh-Hans = "归档"
+
+[action_start_task]
+en = "Start task"
+zh-Hans = "开始任务"
+
+[action_here]
+en = "Do it here"
+zh-Hans = "在此执行"
+
+[action_dismiss]
+en = "Dismiss"
+zh-Hans = "忽略"

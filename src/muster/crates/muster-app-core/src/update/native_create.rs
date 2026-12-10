@@ -3,6 +3,7 @@
 //! that Mac, run through Locked Use when the Mac is locked, so it goes
 //! through `op_request_from` and settles as OpDone("native_create").
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 /// The desktop apps a session can be created in, in the order offered:
@@ -154,7 +155,7 @@ fn open(state: &mut State, ctx: &Ctx, device: String, provider: String, session:
                 .sessions
                 .into_iter()
                 .find(|s| s.id == session)
-                .ok_or_else(|| Error::Unavailable(t!(native::CREATED_APPEARS_SHORTLY)))?;
+                .ok_or_else(|| Error::Unavailable(t!(native::CREATED_APPEARS_SHORTLY).into()))?;
             found.device_id = device.clone();
             Ok(found)
         }
@@ -180,6 +181,6 @@ pub(super) fn opened(
     super::agents::load_catalog(state, ctx);
     match result {
         Ok(session) => super::agents::show_chat(state, ctx, device, session),
-        Err(error) => state.toast(error.to_string(), false),
+        Err(error) => state.toast(error.shown(), false),
     }
 }

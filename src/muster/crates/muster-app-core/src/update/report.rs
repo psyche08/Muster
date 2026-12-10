@@ -5,6 +5,7 @@
 //! which files it as an issue in the owner's private repository.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 /// Sessions offered for one device at most.
@@ -165,7 +166,7 @@ pub(super) fn prepared(
     report.preparing = false;
     match result {
         Ok(prepared) => report.prepared = Some((device, prepared.report, prepared.files)),
-        Err(error) => report.error = error.to_string(),
+        Err(error) => report.error = error.shown(),
     }
 }
 
@@ -215,6 +216,6 @@ pub(super) fn filed(state: &mut State, seq: u64, result: Result<v1::ReportFiled,
             report.prepared = None;
             report.issue_url = filed.issue_url;
         }
-        Err(error) => report.error = error.to_string(),
+        Err(error) => report.error = error.shown(),
     }
 }

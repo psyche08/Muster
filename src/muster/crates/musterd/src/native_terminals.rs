@@ -8,15 +8,18 @@ use tokio::sync::mpsc;
 pub(crate) fn source<'a>(daemon: &'a Daemon, source: &str) -> Result<&'a Arc<Terminal>, Error> {
     if source.is_empty() {
         return daemon.terminal().ok_or_else(|| {
-            Error::Unavailable("No native terminal is configured on this device".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::NO_NATIVE_TERMINAL_CONFIGURED_DEVICE
+            ))
         });
     }
     daemon
         .terminals()
         .find(|t| t.source() == source)
         .ok_or_else(|| {
-            Error::Invalid(format!(
-                "Terminal source {source:?} is not configured on this device"
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::TERMINAL_SOURCE_NOT_CONFIGURED,
+                source = format!("{:?}", source)
             ))
         })
 }
@@ -29,7 +32,9 @@ pub(crate) fn resolve<'a>(
         && matches!(host, "iterm2" | "ghostty" | "pty")
     {
         if raw.is_empty() {
-            return Err(Error::Invalid("Empty terminal ID".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::EMPTY_TERMINAL_ID
+            )));
         }
         return Ok((source(daemon, host)?, raw));
     }
@@ -178,12 +183,16 @@ pub(crate) async fn prepare(terminal: &Terminal) -> Result<(), Error> {
                 .status(),
         )
         .await
-        .map_err(|_| Error::Unavailable("Terminal application launch timed out".into()))?
-        .map_err(|e| Error::Unavailable(e.to_string()))?;
+        .map_err(|_| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::TERMINAL_APPLICATION_LAUNCH_TIMED_OUT
+            ))
+        })?
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         if !status.success() {
-            return Err(Error::Unavailable(format!(
-                "Could not open {}",
-                terminal.source()
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::TERMINAL_OPEN_FAILED,
+                source = terminal.source()
             )));
         }
         for _ in 0..30 {
@@ -192,9 +201,9 @@ pub(crate) async fn prepare(terminal: &Terminal) -> Result<(), Error> {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Err(Error::Unavailable(format!(
-            "{} opened but its terminal API is unavailable; complete its local setup first",
-            terminal.source()
+        Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TERMINAL_API_UNAVAILABLE,
+            source = terminal.source()
         )))
     }
     #[cfg(not(target_os = "macos"))]

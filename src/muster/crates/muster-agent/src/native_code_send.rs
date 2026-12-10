@@ -28,7 +28,9 @@ pub trait Window {
 }
 
 fn wrong_thread() -> Error {
-    Error::Conflict("Codex did not open the selected thread; nothing submitted".into())
+    Error::Conflict(crate::display!(
+        agent_errors::CODEX_DID_NOT_OPEN_SELECTED_THREAD
+    ))
 }
 
 fn exact(window: &impl Window, session: &str) -> Result<(), Error> {
@@ -81,16 +83,19 @@ pub fn send(
     pending: &WriteGuard,
 ) -> Result<(), Error> {
     pending.admit()?;
-    let route = native_sidebar::catalog_session_route("codex", session)
-        .ok_or_else(|| Error::Unavailable("Codex did not publish a desktop thread route".into()))?;
+    let route = native_sidebar::catalog_session_route("codex", session).ok_or_else(|| {
+        Error::Unavailable(crate::display!(
+            agent_errors::CODEX_DID_NOT_PUBLISH_DESKTOP_THREAD
+        ))
+    })?;
     window.check()?;
     window.navigate(&route)?;
     opened(window, session)?;
     let (editor, draft) = window.editor()?;
     if !blank(&draft) {
-        return Err(Error::Conflict(
-            "Codex contains an existing draft; it was preserved".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::CODEX_CONTAINS_EXISTING_DRAFT_PRESERVED
+        )));
     }
     window.check()?;
     window.write(&editor, text)?;
@@ -124,9 +129,9 @@ pub fn send(
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(Error::UnknownOutcome(
-                "Codex has not recorded the submitted user message in this thread".into(),
-            ));
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::CODEX_HAS_NOT_RECORDED_SUBMITTED_USER
+            )));
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -228,18 +233,21 @@ impl Stop {
         let name = self.stage.name();
         let detail = &self.detail;
         if self.ambiguous {
-            return Error::Conflict(format!(
-                "Codex desktop controls are ambiguous ({name}: {detail})"
+            return Error::Conflict(crate::display!(
+                agent_errors::CODEX_CONTROLS_AMBIGUOUS,
+                name = name,
+                detail = detail
             ));
         }
         Error::Unavailable(match self.stage {
-            Stage::Dialog => format!("Close the open Codex dialog and retry ({detail})"),
+            Stage::Dialog => format!("Close the open Codex dialog and retry ({detail})").into(),
             Stage::Process => {
-                format!("Open the official Codex desktop app in one window ({detail})")
+                format!("Open the official Codex desktop app in one window ({detail})").into()
             }
             _ => format!(
                 "Codex desktop does not expose the required thread controls ({name}: {detail})"
-            ),
+            )
+            .into(),
         })
     }
 }
@@ -412,7 +420,7 @@ mod tests {
             let path = self.path.clone();
             let source: receipt::Source = Arc::new(move |text| {
                 Receipt::new(&path, crate::codex::PROVIDER, text)
-                    .map_err(|e| Error::Unavailable(e.to_string()))
+                    .map_err(|e| Error::Unavailable(e.to_string().into()))
             });
             send(self, ID, "sample prompt", &source, pending)
         }

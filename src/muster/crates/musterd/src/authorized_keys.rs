@@ -9,7 +9,11 @@ use muster_core::policy::authorize_port;
 use crate::{Daemon, Error};
 
 pub(crate) fn authorize(daemon: &Daemon, blob: &str) -> Result<(), Error> {
-    let denied = || Error::Unauthorized("SSH device key is not authorized for TCP 22".into());
+    let denied = || {
+        Error::Unauthorized(muster_agent::display!(
+            daemon_errors::SSH_DEVICE_KEY_NOT_AUTHORIZED_TCP
+        ))
+    };
     let peer = muster_terminal::ssh::login_device_id(blob).ok_or_else(denied)?;
     let roster = daemon.roster().read().unwrap();
     let policy = daemon.policy().read().unwrap();

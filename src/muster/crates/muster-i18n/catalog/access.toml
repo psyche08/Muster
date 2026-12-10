@@ -23,19 +23,19 @@ zh-Hans = "管理网络"
 
 [agent_view]
 en = "View agent sessions, every provider"
-zh-Hans = "查看智能体会话（所有提供方）"
+zh-Hans = "查看 agent 会话（所有提供方）"
 
 [agent_control]
 en = "Send to agents and approve, every provider"
-zh-Hans = "向智能体发送和批准（所有提供方）"
+zh-Hans = "向 agent 发送和批准（所有提供方）"
 
 [terminal_view]
 en = "View terminals"
-zh-Hans = "查看终端"
+zh-Hans = "查看 terminal"
 
 [terminal_control]
 en = "Type into terminals"
-zh-Hans = "在终端中输入"
+zh-Hans = "在 terminal 中输入"
 
 [chats]
 en = "Chats"
@@ -48,12 +48,12 @@ zh-Hans = "桌面聊天提供方共享的对话。"
 
 [agents]
 en = "Agents"
-zh-Hans = "智能体"
+zh-Hans = "Agent"
 note = "Module title and its switch: coding-agent sessions."
 
 [agents_footer]
 en = "Coding-agent sessions: view, send, approve and interrupt. Control while the screen is locked also asks for Face ID or Touch ID each time and needs the target to allow it; it covers Chrome and the screen cover too."
-zh-Hans = "编程智能体会话：查看、发送、批准和中断。锁屏时控制每次都要验证 Face ID 或 Touch ID，且需要目标设备允许；它也涵盖 Chrome 和屏幕遮罩。"
+zh-Hans = "编程 agent 会话：查看、发送、批准和中断。锁屏时控制每次都要验证 Face ID 或 Touch ID，且需要目标设备允许；它也涵盖 Chrome 和屏幕遮罩。"
 
 [locked_control]
 en = "Control while the screen is locked"
@@ -66,12 +66,12 @@ note = "Appended to the Agents summary after \" · \" when locked control is gra
 
 [terminals]
 en = "Terminals"
-zh-Hans = "终端"
+zh-Hans = "Terminal"
 note = "Module title and its switch."
 
 [terminals_footer]
 en = "View and type into every terminal session."
-zh-Hans = "查看所有终端会话并在其中输入。"
+zh-Hans = "查看所有 terminal 会话并在其中输入。"
 
 [multica_footer]
 en = "Shared workspaces only. Control also requires the provider permission. Join first; all members must be online and upgraded before these permissions can be granted."

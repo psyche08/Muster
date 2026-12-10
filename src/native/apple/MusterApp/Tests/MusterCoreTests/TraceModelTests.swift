@@ -26,6 +26,8 @@ final class TraceModelTests: XCTestCase {
         span.endedUnix = ended
         span.durationKnown = durationKnown
         span.durationSeconds = durationSeconds
+        // These fixtures give the opening span its English title; Rust flags it.
+        span.userMessage = kind == "turn" && title == "User message"
         return span
     }
 
@@ -58,12 +60,12 @@ final class TraceModelTests: XCTestCase {
     // MARK: - Kind classification
 
     func testKindClassifiesTurnStartCompletionAndUnknownKinds() {
-        XCTAssertEqual(TraceKind.classify(kind: "turn", title: "User message"), .user)
-        XCTAssertEqual(TraceKind.classify(kind: "turn", title: "Turn completed"), .turn)
-        XCTAssertEqual(TraceKind.classify(kind: "tool", title: "Shell"), .tool)
-        XCTAssertEqual(TraceKind.classify(kind: "reasoning", title: "Reasoning"), .reasoning)
-        XCTAssertEqual(TraceKind.classify(kind: "status", title: "Turn status"), .status)
-        XCTAssertEqual(TraceKind.classify(kind: "something-new", title: "Whatever"), .status)
+        XCTAssertEqual(TraceKind.classify(kind: "turn", userMessage: true), .user)
+        XCTAssertEqual(TraceKind.classify(kind: "turn", userMessage: false), .turn)
+        XCTAssertEqual(TraceKind.classify(kind: "tool", userMessage: false), .tool)
+        XCTAssertEqual(TraceKind.classify(kind: "reasoning", userMessage: false), .reasoning)
+        XCTAssertEqual(TraceKind.classify(kind: "status", userMessage: false), .status)
+        XCTAssertEqual(TraceKind.classify(kind: "something-new", userMessage: false), .status)
 
         XCTAssertEqual(TraceKind.user.tagLabel, "User")
         XCTAssertEqual(TraceKind.turn.tagLabel, "Turn")

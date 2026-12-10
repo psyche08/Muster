@@ -10,7 +10,11 @@ pub(crate) fn ordinary(daemon: &Daemon, session: &str) -> Result<(), Error> {
         .transpose()?
         .unwrap_or_default();
     let device = daemon.device_id().to_string();
-    let denied = || Error::Unauthorized("Task session is available only through Multica".into());
+    let denied = || {
+        Error::Unauthorized(muster_agent::display!(
+            daemon_errors::TASK_SESSION_AVAILABLE_ONLY_THROUGH_MULTICA
+        ))
+    };
     // An undiscovered session cannot use a cached receipt to bypass ownership.
     // This fallback only denies: it never binds an unproven store to a task.
     if identities.is_empty() && daemon.store().multica_has_session(&device, session)? {

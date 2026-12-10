@@ -88,7 +88,9 @@ pub trait Host: Send + Sync {
         _toggle: &Toggle<Self::Control>,
         _permit: &ActionPermit,
     ) -> Result<(), Error> {
-        Err(Error::Unavailable("no nested disclosure available".into()))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_NESTED_DISCLOSURE_AVAILABLE
+        )))
     }
     fn exact_route(&self) -> Option<String>;
     fn requires_exact_route(&self) -> bool {
@@ -143,9 +145,9 @@ enum Ready<S, C> {
 pub fn check_generation(expected: u64, current: u64) -> Result<(), Error> {
     control_guard::check()?;
     if expected != current {
-        return Err(Error::Conflict(
-            "local input changed during session navigation; nothing more was pressed".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::LOCAL_INPUT_CHANGED_DURING_SESSION_NAVIGATION
+        )));
     }
     Ok(())
 }
@@ -160,9 +162,9 @@ impl ActionPermit {
     pub fn check(&self, current: u64) -> Result<(), Error> {
         check_generation(self.generation, current)?;
         if self.remaining().is_zero() {
-            return Err(Error::Unavailable(
-                "session navigation budget expired before OS action".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::SESSION_NAVIGATION_BUDGET_EXPIRED_BEFORE_OS
+            )));
         }
         Ok(())
     }
@@ -207,7 +209,9 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                 // UUID mapping is required even when the title only locates a row.
                 // Launch Services may activate a provider despite its background flag.
             } else if host.requires_exact_route() {
-                return Err(Error::Unavailable("local session UUID mapping is missing or ambiguous; no title lookup or navigation attempted".into()));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::LOCAL_SESSION_UUID_MAPPING_MISSING_AMBIGUOUS
+                )));
             }
             let sidebar = host.sidebar()?;
             // Only for a row no title can find, never after a title
@@ -336,21 +340,25 @@ pub async fn select<H: Host>(host: &H, budget: Budget) -> Result<(H::Surface, u6
                             sidebar.candidates.push(child);
                             break;
                         }
-                        None => return Err(Error::Unavailable("nested session relationship or list could not be verified after expansion".into())),
+                        None => {
+                            return Err(Error::Unavailable(crate::display!(
+                                agent_errors::NESTED_SESSION_RELATIONSHIP_LIST_COULD_NOT
+                            )));
+                        }
                         _ => tokio::time::sleep(budget.poll.min(step.remaining())).await,
                     }
                 }
             }
             if host.sidebar_only() && sidebar.complete && sidebar.candidates.is_empty() {
-                return Err(Error::Unavailable(
-                    "The desktop app did not expose this session in its sidebar; nothing was submitted".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::DESKTOP_APP_DID_NOT_EXPOSE_SESSION
+                )));
             }
             if !sidebar.complete || sidebar.candidates.len() != 1 {
-                return Err(Error::Unavailable(format!(
-                    "cannot uniquely select the session ({} matches; complete={})",
-                    sidebar.candidates.len(),
-                    sidebar.complete
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::SESSION_NOT_UNIQUE,
+                    candidates = sidebar.candidates.len(),
+                    complete = sidebar.complete
                 )));
             }
             check()?;
@@ -773,7 +781,7 @@ mod tests {
     }
     fn refusal(result: Result<(&'static str, u64), Error>) -> String {
         match result {
-            Err(Error::Unavailable(text)) => text,
+            Err(Error::Unavailable(text)) => text.into(),
             Err(other) => panic!("refused otherwise: {other}"),
             Ok(_) => panic!("selected"),
         }

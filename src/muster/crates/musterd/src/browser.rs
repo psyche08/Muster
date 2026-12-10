@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 pub fn parse(json: &str) -> Result<muster_browser::Request, Error> {
     if json.len() > muster_browser::MAX_REQUEST {
-        return Err(Error::Invalid("browser request too large".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::BROWSER_REQUEST_TOO_LARGE
+        )));
     }
     let request: muster_browser::Request =
-        serde_json::from_str(json).map_err(|e| Error::Invalid(e.to_string()))?;
+        serde_json::from_str(json).map_err(|e| Error::Invalid(e.to_string().into()))?;
     if matches!(request, muster_browser::Request::JumperWhoami {}) {
-        return Err(Error::Invalid(
-            "jumperWhoami requires the local browser CLI".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::JUMPERWHOAMI_REQUIRES_LOCAL_BROWSER_CLI
+        )));
     }
     request
         .validate()
-        .map_err(|e| Error::Invalid(e.to_string()))?;
+        .map_err(|e| Error::Invalid(e.to_string().into()))?;
     Ok(request)
 }
 
@@ -46,7 +48,8 @@ fn registered_host() -> Option<std::path::PathBuf> {
 }
 
 pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, Error> {
-    let executable = std::env::current_exe().map_err(|e| Error::Unavailable(e.to_string()))?;
+    let executable =
+        std::env::current_exe().map_err(|e| Error::Unavailable(e.to_string().into()))?;
     #[cfg(windows)]
     let (extension, installed) = {
         let manifest = registered_host();
@@ -54,7 +57,11 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
             .as_deref()
             .and_then(std::path::Path::parent)
             .or_else(|| executable.parent())
-            .ok_or_else(|| Error::Unavailable("installation directory missing".into()))?;
+            .ok_or_else(|| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::INSTALLATION_DIRECTORY_MISSING
+                ))
+            })?;
         let extension = dir.join("AgentHaloBrowser");
         let installed = manifest
             .as_ref()
@@ -67,9 +74,9 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
             })
             && dir.join("muster-browser-host.exe").is_file();
         if install && !installed {
-            return Err(Error::Unavailable(
-                "Run Apply-Update.ps1 from the extracted Windows package to register the browser host".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::RUN_APPLY_UPDATE_PS1_FROM_EXTRACTED
+            )));
         }
         (extension, installed)
     };
@@ -78,11 +85,18 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
         let contents = executable
             .parent()
             .and_then(|p| p.parent())
-            .ok_or_else(|| Error::Unavailable("Muster app bundle unavailable".into()))?;
+            .ok_or_else(|| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MUSTER_APP_BUNDLE_UNAVAILABLE
+                ))
+            })?;
         let extension = contents.join("Resources/AgentHaloBrowser");
         let host = contents.join("Helpers/muster-browser-host");
-        let home = std::env::var_os("HOME")
-            .ok_or_else(|| Error::Unavailable("home directory unavailable".into()))?;
+        let home = std::env::var_os("HOME").ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::HOME_DIRECTORY_UNAVAILABLE
+            ))
+        })?;
         let manifest_dir = if cfg!(target_os = "macos") {
             std::path::PathBuf::from(home)
                 .join("Library/Application Support/Google/Chrome/NativeMessagingHosts")
@@ -91,13 +105,12 @@ pub async fn setup(daemon: &Daemon, install: bool) -> Result<v1::BrowserStatus, 
         };
         if install {
             if !extension.join("manifest.json").is_file() {
-                return Err(Error::Unavailable(
-                    "Install the current Muster desktop app containing Agent Halo Browser first"
-                        .into(),
-                ));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::INSTALL_DESKTOP_APP_WITH_BROWSER
+                )));
             }
             muster_browser::install_host(&host, &manifest_dir)
-                .map_err(|e| Error::Unavailable(e.to_string()))?;
+                .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         }
         let installed = std::fs::read(manifest_dir.join(format!("{}.json", muster_browser::HOST)))
             .ok()
@@ -140,9 +153,9 @@ pub async fn call(daemon: &Arc<Daemon>, request: v1::BrowserCallRequest) -> Resu
     use muster_proto::Message;
     let operation = parse(&request.json)?;
     if request.op_id.is_empty() || request.op_id.len() > 128 {
-        return Err(Error::Invalid(
-            "browser op_id is required (max 128 bytes)".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::BROWSER_OP_ID_REQUIRED_MAX_128
+        )));
     }
     let ledger = daemon.store().ledger();
     let result = |status: Status, message: String, data: String| {

@@ -5,6 +5,7 @@
 //! shell keeps only what is typed; the choices, places, model suggestions
 //! and folder listing are this module's.
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 use std::collections::HashMap;
 
@@ -328,7 +329,7 @@ pub(super) fn listed(
                 error: String::new(),
             };
         }
-        Err(error) => browser.error = error.to_string(),
+        Err(error) => browser.error = error.shown(),
     }
 }
 

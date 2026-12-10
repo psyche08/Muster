@@ -144,7 +144,7 @@ zh-Hans = "无法验证 Locked Use 插件。请将最新版 Muster 放入 /Appli
 # The Terminals page's Automation section.
 [ghostty_ready]
 en = "Automation is allowed: Muster can list Ghostty terminals and type into them. While the Mac is locked, opening a terminal on the phone briefly unlocks it under the cover to read the screen."
-zh-Hans = "自动化权限已授权，可以列出 Ghostty 终端并输入；Mac 锁屏时，手机打开终端会在遮罩下临时解锁读屏。"
+zh-Hans = "自动化权限已授权，可以列出 Ghostty terminal 并输入；Mac 锁屏时，手机打开 terminal 会在遮罩下临时解锁读屏。"
 
 [ghostty_not_running]
 en = "Start Ghostty first, then authorize it."
@@ -152,7 +152,7 @@ zh-Hans = "请先启动 Ghostty，再点击授权。"
 
 [ghostty_missing]
 en = "Allow Muster / musterd to control Ghostty through Automation (to list terminals and type)."
-zh-Hans = "需要允许 Muster / musterd 自动化控制 Ghostty（列出终端、输入）。"
+zh-Hans = "需要允许 Muster / musterd 自动化控制 Ghostty（列出 terminal、输入）。"
 
 [iterm_ready]
 en = "Automation is allowed and the iTerm2 API is available."

@@ -40,7 +40,7 @@ zh-Hans = "安装未完成，请检查日志后重试"
 
 [stage_finished]
 en = "Installation finished. Sign in to Multica in Terminal"
-zh-Hans = "安装完成，请在终端登录 Multica"
+zh-Hans = "安装完成，请在 Terminal 登录 Multica"
 
 [service_not_shared]
 en = "This device does not share Multica, or this device has no permission to view it"
@@ -128,7 +128,7 @@ zh-Hans = "Orca 未安装，或没有找到独立的原生 codex"
 
 [orca_codex]
 en = "{path} (Orca bundles no codex; this is the standalone codex its terminals run)"
-zh-Hans = "{path}（Orca 未内置 codex，这是它的终端会运行的独立 codex）"
+zh-Hans = "{path}（Orca 未内置 codex，这是它的 terminal 会运行的独立 codex）"
 
 [catboss_detail]
 en = "Through the gateway at 127.0.0.1:{port} on this Mac, with its own CLI configuration; CLI: {path}"

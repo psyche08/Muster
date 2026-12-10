@@ -1,4 +1,5 @@
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 /// Voice input's settings (ADR 0377). They live with the runtime this shell
@@ -119,7 +120,7 @@ pub(super) fn apply_transcript(
             chat.voice.text = text;
             chat.voice.error.clear();
         }
-        Err(error) => chat.voice.error = error.to_string(),
+        Err(error) => chat.voice.error = error.shown(),
     }
 }
 

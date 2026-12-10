@@ -27,9 +27,9 @@ impl Daemon {
             .iter()
             .map(|(id, ip)| {
                 Ok((
-                    DeviceId::from_hex(id).map_err(|e| Error::Invalid(e.to_string()))?,
+                    DeviceId::from_hex(id).map_err(|e| Error::Invalid(e.to_string().into()))?,
                     ip.parse::<Ipv4Addr>()
-                        .map_err(|e| Error::Invalid(e.to_string()))?,
+                        .map_err(|e| Error::Invalid(e.to_string().into()))?,
                 ))
             })
             .collect::<Result<std::collections::BTreeMap<_, _>, Error>>()?;
@@ -54,9 +54,9 @@ impl Daemon {
     pub async fn set_network_access_mode(&self, mode: NetworkAccessMode) -> Result<(), Error> {
         let snapshot = self.roster().read().unwrap().state().clone();
         if !snapshot.is_admin(&self.device_id()) {
-            return Err(Error::Unauthorized(
-                "only a network admin can choose its access mode".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::ONLY_NETWORK_ADMIN_CAN_CHOOSE_ACCESS
+            )));
         }
         if snapshot.network_access == Some(mode) {
             return Ok(());
@@ -74,16 +74,16 @@ impl Daemon {
             tokio::time::timeout(std::time::Duration::from_secs(10), checks).await,
             Ok(Ok(()))
         ) {
-            return Err(Error::Unavailable(
-                "All paired devices must be online and support network access modes".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::ALL_PAIRED_DEVICES_MUST_ONLINE_SUPPORT
+            )));
         }
         let entry = {
             let roster = self.roster().read().unwrap();
             if roster.state() != &snapshot {
-                return Err(Error::Conflict(
-                    "Membership changed during compatibility checks; retry".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::MEMBERSHIP_CHANGED_DURING_COMPATIBILITY_CHECKS_R
+                )));
             }
             Author {
                 roster: &roster,
@@ -98,9 +98,9 @@ impl Daemon {
                 .map_err(|error| muster_net::Error::Io(error.to_string()))
         })?;
         if !published {
-            return Err(Error::Conflict(
-                "Membership changed during compatibility checks; retry".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::MEMBERSHIP_CHANGED_DURING_COMPATIBILITY_CHECKS_R
+            )));
         }
         let _ = self.changed.send(());
         Ok(())
@@ -438,19 +438,21 @@ impl Daemon {
 
     pub async fn create_network(self: &Arc<Self>, name: &str, cidr: &str) -> Result<(), Error> {
         if self.kind().controlled_only() {
-            return Err(Error::Invalid(
-                "a controlled-only (Linux) device cannot create a network; join one".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::CONTROLLED_ONLY_LINUX_DEVICE_CANNOT_CREATE
+            )));
         }
         if self.has_network() {
-            return Err(Error::Conflict(
-                "this device is already in a network".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DEVICE_ALREADY_NETWORK
+            )));
         }
         self.drop_dead_roster()?;
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Invalid("network name is required".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NETWORK_NAME_REQUIRED
+            )));
         }
         let cidr = if cidr.trim().is_empty() {
             DEFAULT_CIDR
@@ -493,12 +495,14 @@ impl Daemon {
             .state()
             .is_admin(&self.device_id())
         {
-            return Err(Error::Unauthorized("only an admin can invite".into()));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::ONLY_ADMIN_CAN_INVITE
+            )));
         }
         let Some(relay) = self.relay_text() else {
-            return Err(Error::Invalid(
-                "no relay configured; start musterd with --relay".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NO_RELAY_CONFIGURED_START_MUSTERD_RELAY
+            )));
         };
         let ttl = if ttl_secs == 0 {
             DEFAULT_INVITE_TTL
@@ -520,32 +524,38 @@ impl Daemon {
         progress: &(dyn Fn(v1::join_progress::Phase, String) + Send + Sync),
     ) -> Result<(), Error> {
         if self.has_network() {
-            return Err(Error::Conflict(
-                "this device is already in a network".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DEVICE_ALREADY_NETWORK
+            )));
         }
         self.drop_dead_roster()?;
-        let invite = Invite::decode(invite_text.trim())
-            .map_err(|e| Error::Invalid(format!("invite: {e}")))?;
+        let invite = Invite::decode(invite_text.trim()).map_err(|e| {
+            Error::Invalid(muster_agent::display!(daemon_errors::INVITE_INVALID, e = e))
+        })?;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         if invite.expired(now) {
-            return Err(Error::Invalid("the invite has expired".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::INVITE_HAS_EXPIRED
+            )));
         }
         let kind = if device_kind.is_empty() {
             self.kind()
         } else {
-            crate::parse_kind(device_kind)
-                .ok_or_else(|| Error::Invalid("kind must be desktop, phone or server".into()))?
+            crate::parse_kind(device_kind).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::KIND_MUST_DESKTOP_PHONE_SERVER
+                ))
+            })?
         };
         if let Some(fixed) = self.config.fixed_kind
             && kind != fixed
         {
-            return Err(Error::Invalid(format!(
-                "this device can only join as {}: Linux devices are controlled only",
-                crate::kind_str(fixed)
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::LINUX_JOIN_FIXED,
+                kind = crate::kind_str(fixed)
             )));
         }
         self.set_identity_labels(device_name, kind);
@@ -604,13 +614,17 @@ impl Daemon {
         scopes: &[String],
         reason: &str,
     ) -> Result<(), Error> {
-        let id =
-            DeviceId::from_hex(device_id).map_err(|e| Error::Invalid(format!("device id: {e}")))?;
+        let id = DeviceId::from_hex(device_id).map_err(|e| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_ID_INVALID,
+                e = e
+            ))
+        })?;
         let mut pending = self.pending.lock().unwrap();
         let Some(join) = pending.get(&id) else {
-            return Err(Error::NotFound(format!(
-                "no pending join from {}",
-                id.short()
+            return Err(Error::NotFound(muster_agent::display!(
+                daemon_errors::NO_PENDING_JOIN,
+                device = id.short()
             )));
         };
         // Validate before consuming the pending request, so an unsupported
@@ -630,14 +644,16 @@ impl Daemon {
                 .iter()
                 .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl))
             {
-                return Err(Error::Invalid("Join without Multica permissions, then grant them after all members pass compatibility checks".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::JOIN_WITHOUT_MULTICA_PERMISSIONS_THEN_GRANT
+                )));
             }
             if record.scopes.iter().any(Scope::is_desktop)
                 && join.candidate.version < muster_net::pair::VERSION
             {
-                return Err(Error::Unavailable(
-                    "Update the joining device before granting desktop access".into(),
-                ));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::UPDATE_JOINING_DEVICE_BEFORE_GRANTING_DESKTOP
+                )));
             }
             Some(record)
         } else {
@@ -668,30 +684,35 @@ impl Daemon {
     }
 
     pub fn rename_member(&self, device_id: &str, name: &str) -> Result<(), Error> {
-        let id =
-            DeviceId::from_hex(device_id).map_err(|e| Error::Invalid(format!("device id: {e}")))?;
+        let id = DeviceId::from_hex(device_id).map_err(|e| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_ID_INVALID,
+                e = e
+            ))
+        })?;
         if name.chars().any(char::is_control) {
-            return Err(Error::Invalid(
-                "Device names cannot contain control characters".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_NAMES_CANNOT_CONTAIN_CONTROL_CHARACTERS
+            )));
         }
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 128 {
-            return Err(Error::Invalid(
-                "Enter a device name of 1 to 128 characters".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::ENTER_DEVICE_NAME_1_128_CHARACTERS
+            )));
         }
         let entry = {
             let roster = self.roster().read().unwrap();
             if !roster.state().is_admin(&self.device_id()) {
-                return Err(Error::Unauthorized(
-                    "Only a network administrator can rename devices".into(),
-                ));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::ONLY_NETWORK_ADMINISTRATOR_CAN_RENAME_DEVICES
+                )));
             }
-            let member = roster
-                .state()
-                .active(&id)
-                .ok_or_else(|| Error::NotFound("Device is not an active member".into()))?;
+            let member = roster.state().active(&id).ok_or_else(|| {
+                Error::NotFound(muster_agent::display!(
+                    daemon_errors::DEVICE_NOT_ACTIVE_MEMBER
+                ))
+            })?;
             if member.record.name == name {
                 return Ok(());
             }
@@ -716,17 +737,23 @@ impl Daemon {
     }
 
     pub fn remove_member(self: &Arc<Self>, device_id: &str) -> Result<(), Error> {
-        let id =
-            DeviceId::from_hex(device_id).map_err(|e| Error::Invalid(format!("device id: {e}")))?;
+        let id = DeviceId::from_hex(device_id).map_err(|e| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_ID_INVALID,
+                e = e
+            ))
+        })?;
         if id == self.device_id() {
-            return Err(Error::Invalid("a device cannot remove itself".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_CANNOT_REMOVE_ITSELF
+            )));
         }
         let entry = {
             let roster = self.roster().read().unwrap();
             if roster.state().active(&id).is_none() {
-                return Err(Error::NotFound(format!(
-                    "{} is not an active member",
-                    id.short()
+                return Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::NOT_ACTIVE_MEMBER_DEVICE,
+                    device = id.short()
                 )));
             }
             Author {
@@ -768,26 +795,30 @@ impl Daemon {
                     muster_net::scope_compat::probe_desktop(&self.node(), peer)
                         .await
                         .map_err(|_| {
-                            Error::Unavailable(
-                                "All active members must support desktop permissions".into(),
-                            )
+                            Error::Unavailable(muster_agent::display!(
+                                daemon_errors::ALL_ACTIVE_MEMBERS_MUST_SUPPORT_DESKTOP
+                            ))
                         })?;
                 }
                 if !multica {
                     continue;
                 }
-                muster_net::scope_compat::probe(&self.node(), peer).await
-                    .map_err(|_| Error::Unavailable("All active members must be connected and support the Multica scope encoding".into()))?;
+                muster_net::scope_compat::probe(&self.node(), peer)
+                    .await
+                    .map_err(|_| {
+                        Error::Unavailable(muster_agent::display!(
+                            daemon_errors::ALL_ACTIVE_MEMBERS_MUST_CONNECTED_SUPPORT
+                        ))
+                    })?;
             }
             Ok::<_, Error>(())
         };
         tokio::time::timeout(std::time::Duration::from_secs(10), checks)
             .await
             .map_err(|_| {
-                Error::Unavailable(
-                    "All members must be online and upgraded before granting these permissions"
-                        .into(),
-                )
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MEMBERS_ONLINE_AND_UPGRADED
+                ))
             })??;
         self.set_scopes_inner(device_id, scopes, role, Some(&snapshot))
     }
@@ -810,26 +841,35 @@ impl Daemon {
     ) -> Result<(), Error> {
         let parsed = parse_scopes(scopes)?;
         if parsed.contains(&Scope::MulticaControl) && !parsed.contains(&Scope::MulticaView) {
-            return Err(Error::Invalid(
-                "multica.control also requires multica.view".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::MULTICA_CONTROL_ALSO_REQUIRES_MULTICA_VIEW
+            )));
         }
         if parsed
             .iter()
             .any(|s| s.is_desktop() || matches!(s, Scope::MulticaView | Scope::MulticaControl))
             && compatibility.is_none()
         {
-            return Err(Error::Unavailable(
-                "Permission issuance requires a network compatibility check".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::PERMISSION_ISSUANCE_REQUIRES_NETWORK_COMPATIBILI
+            )));
         }
-        let id =
-            DeviceId::from_hex(device_id).map_err(|e| Error::Invalid(format!("device id: {e}")))?;
+        let id = DeviceId::from_hex(device_id).map_err(|e| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_ID_INVALID,
+                e = e
+            ))
+        })?;
         let role = match role {
             "" => None,
             "admin" => Some(Role::Admin),
             "member" => Some(Role::Member),
-            other => return Err(Error::Invalid(format!("role {other:?}: admin or member"))),
+            other => {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::ROLE_ADMIN_OR_MEMBER,
+                    role = format!("{:?}", other)
+                )));
+            }
         };
         let update = DeviceUpdate {
             name: None,
@@ -840,14 +880,14 @@ impl Daemon {
         let entry = {
             let roster = self.roster().read().unwrap();
             if compatibility.is_some_and(|snapshot| snapshot != roster.state()) {
-                return Err(Error::Conflict(
-                    "Membership changed during compatibility checks; retry".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::MEMBERSHIP_CHANGED_DURING_COMPATIBILITY_CHECKS_R
+                )));
             }
             if roster.state().active(&id).is_none() {
-                return Err(Error::NotFound(format!(
-                    "{} is not an active member",
-                    id.short()
+                return Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::NOT_ACTIVE_MEMBER_DEVICE,
+                    device = id.short()
                 )));
             }
             Author {
@@ -863,9 +903,9 @@ impl Daemon {
                     .map(|_| ())
                     .map_err(|error| muster_net::Error::Io(error.to_string()))
             })? {
-                return Err(Error::Conflict(
-                    "Membership changed during compatibility checks".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::MEMBERSHIP_CHANGED_DURING_COMPATIBILITY_CHECKS
+                )));
             }
             let _ = self.changed.send(());
         } else {
@@ -940,7 +980,9 @@ impl Daemon {
                         peer,
                     )
                     .ok_or_else(|| {
-                        Error::Invalid("Assign a current paired viewing device".into())
+                        Error::Invalid(muster_agent::display!(
+                            daemon_errors::ASSIGN_CURRENT_PAIRED_VIEWING_DEVICE
+                        ))
                     })?;
                     entry.insert(pairing);
                 }
@@ -969,7 +1011,12 @@ impl Daemon {
                     window
                         .origin
                         .parse::<muster_web::Origin>()
-                        .map_err(|error| Error::Invalid(format!("web window: {error}")))?;
+                        .map_err(|error| {
+                            Error::Invalid(muster_agent::display!(
+                                daemon_errors::WEB_WINDOW_FAILED,
+                                error = error
+                            ))
+                        })?;
                     Ok(muster_core::policy::WebWindow {
                         origin: window.origin.clone(),
                     })
@@ -1005,7 +1052,7 @@ impl Daemon {
         let origin = wanted
             .origin
             .parse::<muster_web::Origin>()
-            .map_err(|error| Error::Invalid(error.to_string()))?;
+            .map_err(|error| Error::Invalid(error.to_string().into()))?;
         if held.as_ref().is_some_and(|open| open.origin() == &origin) {
             return Ok(());
         }
@@ -1017,7 +1064,12 @@ impl Daemon {
         let window =
             muster_web::Window::open(origin, &crate::web::socket_in(&self.config.dir), upstream)
                 .await
-                .map_err(|error| Error::Unavailable(format!("web window: {error}")))?;
+                .map_err(|error| {
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::WEB_WINDOW_FAILED,
+                        error = error
+                    ))
+                })?;
         *held = Some(Arc::new(window));
         Ok(())
     }
@@ -1068,20 +1120,21 @@ fn key_label(backend: &str) -> &str {
 }
 
 pub fn parse_cidr(text: &str) -> Result<(Ipv4Addr, u8), Error> {
-    let (ip, bits) = text
-        .trim()
-        .split_once('/')
-        .ok_or_else(|| Error::Invalid("cidr must look like 192.168.13.0/24".into()))?;
+    let (ip, bits) = text.trim().split_once('/').ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::CIDR_MUST_LOOK_LIKE_192_168
+        ))
+    })?;
     let ip: Ipv4Addr = ip
         .parse()
-        .map_err(|_| Error::Invalid("cidr: bad address".into()))?;
+        .map_err(|_| Error::Invalid(muster_agent::display!(daemon_errors::CIDR_BAD_ADDRESS)))?;
     let bits: u8 = bits
         .parse()
-        .map_err(|_| Error::Invalid("cidr: bad prefix".into()))?;
+        .map_err(|_| Error::Invalid(muster_agent::display!(daemon_errors::CIDR_BAD_PREFIX)))?;
     if !(8..=30).contains(&bits) {
-        return Err(Error::Invalid(
-            "cidr prefix must be between /8 and /30".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CIDR_PREFIX_MUST_BETWEEN_8_30
+        )));
     }
     Ok((ip, bits))
 }
@@ -1090,33 +1143,43 @@ pub fn parse_scopes(scopes: &[String]) -> Result<BTreeSet<Scope>, Error> {
     scopes
         .iter()
         .map(|s| {
-            s.parse::<Scope>()
-                .map_err(|e| Error::Invalid(format!("scope {s:?}: {e}")))
+            s.parse::<Scope>().map_err(|e| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::SCOPE_INVALID,
+                    scope = format!("{:?}", s),
+                    e = e
+                ))
+            })
         })
         .collect()
 }
 
 pub fn parse_port_rule(text: &str) -> Result<PortRule, Error> {
-    let (proto, port) = text
-        .trim()
-        .split_once('/')
-        .ok_or_else(|| Error::Invalid(format!("port rule {text:?}: use tcp/22 or udp/*")))?;
+    let (proto, port) = text.trim().split_once('/').ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::PORT_RULE_TCP22_UDP,
+            rule = format!("{:?}", text)
+        ))
+    })?;
     let proto = match proto.to_ascii_lowercase().as_str() {
         "tcp" => Proto::Tcp,
         "udp" => Proto::Udp,
         "any" | "*" => Proto::Any,
         _ => {
-            return Err(Error::Invalid(format!(
-                "port rule {text:?}: proto must be tcp, udp or any"
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::PORT_RULE_PROTO,
+                rule = format!("{:?}", text)
             )));
         }
     };
     let port = match port {
         "*" | "" => None,
-        p => Some(
-            p.parse::<u16>()
-                .map_err(|_| Error::Invalid(format!("port rule {text:?}: bad port")))?,
-        ),
+        p => Some(p.parse::<u16>().map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::PORT_RULE_BAD_PORT,
+                rule = format!("{:?}", text)
+            ))
+        })?),
     };
     Ok(PortRule { proto, port })
 }

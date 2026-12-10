@@ -328,8 +328,9 @@ pub fn delivered_file(
     transcript: &std::path::Path,
     link: &str,
 ) -> Result<std::path::PathBuf, crate::Error> {
-    let (id, index) = delivered_key(link)
-        .ok_or_else(|| crate::Error::Invalid("Invalid delivered file link".into()))?;
+    let (id, index) = delivered_key(link).ok_or_else(|| {
+        crate::Error::Invalid(crate::display!(agent_errors::INVALID_DELIVERED_FILE_LINK))
+    })?;
     let mut declared = false;
     let mut path = None;
     records(transcript, |r| {
@@ -355,13 +356,15 @@ pub fn delivered_file(
     })
     .map_err(|e| crate::Error::Io(e.to_string()))?;
     let path = path.ok_or_else(|| {
-        crate::Error::NotFound("This file has no confirmed delivery in this session".into())
+        crate::Error::NotFound(crate::display!(
+            agent_errors::FILE_HAS_NO_CONFIRMED_DELIVERY_SESSION
+        ))
     })?;
     let meta = std::fs::symlink_metadata(&path).map_err(|e| crate::Error::Io(e.to_string()))?;
     if !meta.is_file() {
-        return Err(crate::Error::Invalid(
-            "Delivered attachment is not a regular file".into(),
-        ));
+        return Err(crate::Error::Invalid(crate::display!(
+            agent_errors::DELIVERED_ATTACHMENT_NOT_REGULAR_FILE
+        )));
     }
     Ok(path)
 }

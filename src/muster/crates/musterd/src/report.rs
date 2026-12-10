@@ -53,15 +53,19 @@ pub(crate) fn prepare(
     logs: bool,
 ) -> Result<v1::ReportPrepared, Error> {
     if daemon.config.report_url.is_none() {
-        return Err(Error::Unavailable(
-            "problem reports are off on this device".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::PROBLEM_REPORTS_OFF_DEVICE
+        )));
     }
     if sessions.len() > MAX_SESSIONS {
-        return Err(Error::Invalid(format!("at most {MAX_SESSIONS} sessions")));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::TOO_MANY_SESSIONS,
+            max = MAX_SESSIONS
+        )));
     }
-    let identity = crate::log_upload::identity_of(daemon)
-        .ok_or_else(|| Error::Unavailable("the daemon is stopping".into()))?;
+    let identity = crate::log_upload::identity_of(daemon).ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(daemon_errors::DAEMON_STOPPING))
+    })?;
     let state =
         muster_logs::collect::State::load(&daemon.config.dir.join(crate::log_upload::STATE));
     let redactor = report::redactor(state.salt_bytes().unwrap_or_default(), &identity.names);
@@ -93,9 +97,9 @@ pub(crate) fn prepare(
         ));
     }
     if files.is_empty() {
-        return Err(Error::Invalid(
-            "nothing to report: no logs and no sessions".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NOTHING_REPORT_NO_LOGS_NO_SESSIONS
+        )));
     }
     let draft = Draft {
         title: String::new(),
@@ -145,25 +149,26 @@ pub(crate) async fn submit(
     caller: String,
     request: &v1::ReportSubmitRequest,
 ) -> Result<v1::ReportFiled, Error> {
-    let url = daemon
-        .config
-        .report_url
-        .clone()
-        .ok_or_else(|| Error::Unavailable("problem reports are off on this device".into()))?;
+    let url = daemon.config.report_url.clone().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::PROBLEM_REPORTS_OFF_DEVICE
+        ))
+    })?;
     let mut draft = {
         let mut held = HELD_REPORTS.lock().unwrap();
         match held.get(&request.report) {
             Some(h) if h.caller == caller && h.at.elapsed() < TTL => {}
             _ => {
-                return Err(Error::NotFound(
-                    "that report expired; prepare it again".into(),
-                ));
+                return Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::REPORT_EXPIRED_PREPARE_AGAIN
+                )));
             }
         }
         held.remove(&request.report).expect("checked above").draft
     };
-    let identity = crate::log_upload::identity_of(daemon)
-        .ok_or_else(|| Error::Unavailable("the daemon is stopping".into()))?;
+    let identity = crate::log_upload::identity_of(daemon).ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(daemon_errors::DAEMON_STOPPING))
+    })?;
     let state =
         muster_logs::collect::State::load(&daemon.config.dir.join(crate::log_upload::STATE));
     let redactor = report::redactor(state.salt_bytes().unwrap_or_default(), &identity.names);
@@ -171,11 +176,11 @@ pub(crate) async fn submit(
     let body =
         tokio::task::spawn_blocking(move || report::seal(&draft, &identity, report::now_secs()))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?
-            .map_err(Error::Invalid)?;
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?
+            .map_err(|e| Error::Invalid(e.into()))?;
     let filed = report::submit(&url, body)
         .await
-        .map_err(Error::Unavailable)?;
+        .map_err(|e| Error::Unavailable(e.into()))?;
     log::info!("problem report {} filed", filed.id);
     Ok(v1::ReportFiled {
         issue_url: filed.issue_url,

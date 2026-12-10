@@ -25,17 +25,21 @@ impl AgentService {
 
     /// The cloud source of a session id, if it is a cloud session.
     pub(crate) fn cloud_source(&self, id: &str) -> Result<(Arc<cloud::Source>, String), Error> {
-        let (provider, remote) =
-            cloud::parse(id).ok_or_else(|| Error::NotFound(format!("session {id}")))?;
+        let (provider, remote) = cloud::parse(id).ok_or_else(|| {
+            Error::NotFound(crate::display!(
+                daemon_errors::SESSION_MISSING,
+                session = id
+            ))
+        })?;
         self.cloud
             .iter()
             .find(|s| s.provider() == provider)
             .cloned()
             .map(|s| (s, remote.to_string()))
             .ok_or_else(|| {
-                Error::Unavailable(format!(
-                    "{} cloud sessions are off on this device",
-                    provider.profile().app.agent_label
+                Error::Unavailable(crate::display!(
+                    agent_errors::CLOUD_SESSIONS_OFF,
+                    app = provider.profile().app.agent_label
                 ))
             })
     }
@@ -221,7 +225,10 @@ impl AgentService {
         {
             let mut inner = self.inner.lock().unwrap();
             let Some(entry) = inner.cloud.get_mut(id) else {
-                return Err(Error::NotFound(format!("session {id}")));
+                return Err(Error::NotFound(crate::display!(
+                    daemon_errors::SESSION_MISSING,
+                    session = id
+                )));
             };
             entry.last_used = Some(Instant::now());
         }
@@ -236,7 +243,10 @@ impl AgentService {
         let (transcript, remote) = {
             let inner = self.inner.lock().unwrap();
             let Some(entry) = inner.cloud.get(id) else {
-                return Err(Error::NotFound(format!("session {id}")));
+                return Err(Error::NotFound(crate::display!(
+                    daemon_errors::SESSION_MISSING,
+                    session = id
+                )));
             };
             (entry.transcript.clone(), entry.remote.clone())
         };

@@ -36,13 +36,15 @@ pub(super) fn native_destination(
     )
     .and_then(std::path::Path::to_str)
     .ok_or_else(|| {
-        Error::Invalid("Multica working directory is not <workspace>/<run>/workdir".into())
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::MULTICA_WORKING_DIRECTORY_NOT_WORKSPACE_RUN
+        ))
     })?;
     let prompt = muster_agent::native_runtime::multica_workspace_prompt(workdir, text);
     if prompt.len() > MAX_TEXT {
-        return Err(Error::Invalid(
-            "Multica first turn exceeds the text budget".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::MULTICA_FIRST_TURN_EXCEEDS_TEXT_BUDGET
+        )));
     }
     Ok((workspace.to_owned(), prompt))
 }
@@ -71,9 +73,9 @@ pub(super) fn check_contract(
         || o.provider != scope.provider
         || hex::encode(Sha256::digest(o.text.as_bytes())) != scope.contract_sha256
     {
-        return Err(Error::Unauthorized(
-            "Multica first turn differs from the owner's grant".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::MULTICA_FIRST_TURN_DIFFERS_FROM_OWNER
+        )));
     }
     Ok(())
 }
@@ -95,7 +97,7 @@ async fn console_locked(daemon: &Arc<Daemon>, cancel: &CancellationToken) -> Res
             return Ok(daemon.platform().locked());
         }
         tokio::select! {
-            _ = cancel.cancelled() => return Err(Error::Conflict("Multica creation cancelled while queued".into())),
+            _ = cancel.cancelled() => return Err(Error::Conflict(muster_agent::display!(daemon_errors::MULTICA_CREATION_CANCELLED_WHILE_QUEUED))),
             _ = tokio::time::sleep(Duration::from_millis(200)) => {}
         }
     }
@@ -132,7 +134,9 @@ pub(super) async fn start(
 ) -> Result<Resp, Error> {
     o.kind = "create".into();
     if !valid(&o) {
-        return Err(Error::Invalid("Invalid Multica first turn".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_MULTICA_FIRST_TURN
+        )));
     }
     let (workspace, workspace_prompt) = native_destination(&o.task_id, &o.directory, &o.text)?;
     // The trusted enrollment names one Codex agent and runtime (ADR 0192).
@@ -143,7 +147,7 @@ pub(super) async fn start(
     // ledger. Each live Multica run owns its own cancellable wait.
     let turn = tokio::select! {
         biased;
-        _ = cancel.cancelled() => return Err(Error::Conflict("Multica creation cancelled while queued".into())),
+        _ = cancel.cancelled() => return Err(Error::Conflict(muster_agent::display!(daemon_errors::MULTICA_CREATION_CANCELLED_WHILE_QUEUED))),
         turn = daemon.desktop_tasks.enter() => turn,
     };
     let project = if enrolled && !granted()? && !console_locked(daemon, cancel).await? {
@@ -169,7 +173,11 @@ pub(super) async fn start(
                 route
                     .directory
                     .to_str()
-                    .ok_or_else(|| Error::Invalid("Project path must be UTF-8".into()))?
+                    .ok_or_else(|| {
+                        Error::Invalid(muster_agent::display!(
+                            daemon_errors::PROJECT_PATH_MUST_UTF_8
+                        ))
+                    })?
                     .to_owned(),
                 route.prompt.clone(),
             )
@@ -202,9 +210,9 @@ pub(super) async fn start(
                 super::trusted_multica::verified_destination(daemon, &o, false).await?
         {
             if cancel.is_cancelled() || !console_locked(daemon, cancel).await? {
-                return Err(Error::Conflict(
-                    "Multica dispatch or locked console changed".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::MULTICA_DISPATCH_LOCKED_CONSOLE_CHANGED
+                )));
             }
             o.text = route.prompt;
             let task_id = o.task_id.clone();
@@ -218,9 +226,9 @@ pub(super) async fn start(
             };
             scheduler.update(daemon.store(), |registry| {
                 if registry.get(&task_id).is_some() {
-                    return Err(Error::Conflict(
-                        "This Multica run already has a grant".into(),
-                    ));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::MULTICA_RUN_ALREADY_HAS_GRANT
+                    )));
                 }
                 registry
                     .grant(scope, now_ms(), 90_000)
@@ -241,9 +249,9 @@ pub(super) async fn start(
         let _pending = {
             let mut slot = scheduler.pending_multica.lock().unwrap();
             if slot.is_some() {
-                return Err(Error::Conflict(
-                    "Another Multica first turn is awaiting authorization".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::ANOTHER_MULTICA_FIRST_TURN_AWAITING_AUTHORIZATIO
+                )));
             }
             *slot = Some(v1::AgentSchedulerStatus {
                 task_id: o.task_id.clone(),
@@ -265,8 +273,8 @@ pub(super) async fn start(
         let until = tokio::time::Instant::now() + Duration::from_secs(60);
         while !granted()? {
             tokio::select! {
-                _ = cancel.cancelled() => return Err(Error::Conflict("Multica request cancelled before authorization".into())),
-                _ = tokio::time::sleep_until(until) => return Err(Error::Unauthorized("No local grant for this Multica first turn".into())),
+                _ = cancel.cancelled() => return Err(Error::Conflict(muster_agent::display!(daemon_errors::MULTICA_REQUEST_CANCELLED_BEFORE_AUTHORIZATION))),
+                _ = tokio::time::sleep_until(until) => return Err(Error::Unauthorized(muster_agent::display!(daemon_errors::NO_LOCAL_GRANT_MULTICA_FIRST_TURN))),
                 _ = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
         }

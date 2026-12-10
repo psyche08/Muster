@@ -78,7 +78,11 @@ pub fn workspace(result: &Value) -> Result<Workspace, Error> {
     let id = worktree["id"]
         .as_str()
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| Error::Invalid("Orca named no workspace for this directory".into()))?;
+        .ok_or_else(|| {
+            Error::Invalid(crate::display!(
+                agent_errors::ORCA_NAMED_NO_WORKSPACE_DIRECTORY
+            ))
+        })?;
     Ok(Workspace {
         id: id.to_owned(),
         host: worktree["hostId"]
@@ -115,9 +119,9 @@ fn strings(value: &Value) -> Vec<String> {
 /// Reads a `preflight.installedAgents` result.
 pub fn installed(result: &Value) -> Result<Installed, Error> {
     if !result["agents"].is_array() {
-        return Err(Error::Invalid(
-            "Orca's list of installed agents cannot be read".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ORCA_LIST_INSTALLED_AGENTS_CANNOT_READ
+        )));
     }
     let settings = &result["settings"];
     Ok(Installed {
@@ -165,9 +169,9 @@ impl Installed {
             .find(|found| *found == agent && self.usable(agent))
             .map(String::as_str)
             .ok_or_else(|| {
-                Error::Unavailable(
-                    "Orca does not offer this agent in the workspace; nothing was created".into(),
-                )
+                Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_DOES_NOT_OFFER_AGENT_WORKSPACE
+                ))
             })
     }
 
@@ -183,9 +187,9 @@ impl Installed {
     /// an agent Orca would not.
     pub fn default_agent(&self) -> Result<&str, Error> {
         if self.preferred.as_deref() == Some("blank") {
-            return Err(Error::Unavailable(
-                "Orca is set to start new workspaces without an agent".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_SET_START_NEW_WORKSPACES_WITHOUT
+            )));
         }
         if let Some(preferred) = self.preferred.as_deref().filter(|id| self.usable(id)) {
             return Ok(preferred);
@@ -193,7 +197,11 @@ impl Installed {
         AUTO_PICK_ORDER
             .into_iter()
             .find(|agent| self.usable(agent))
-            .ok_or_else(|| Error::Unavailable("Orca found no installed agent to start".into()))
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_FOUND_NO_INSTALLED_AGENT_START
+                ))
+            })
     }
 }
 
@@ -228,20 +236,24 @@ pub fn launched(result: &Value) -> Result<Launched, Error> {
     match outcome["kind"].as_str() {
         Some("structured") => {}
         Some("terminal") => {
-            return Err(Error::UnknownOutcome(
-                "Orca opened a terminal agent instead of a chat".into(),
-            ));
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_OPENED_TERMINAL_AGENT_INSTEAD_CHAT
+            )));
         }
         _ => {
-            return Err(Error::UnknownOutcome(
-                "Orca's answer to the launch cannot be read".into(),
-            ));
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_ANSWER_LAUNCH_CANNOT_READ
+            )));
         }
     }
     let session_id = outcome["sessionId"]
         .as_str()
         .filter(|id| super::rpc::valid_session_id(id))
-        .ok_or_else(|| Error::UnknownOutcome("Orca created a chat without naming it".into()))?;
+        .ok_or_else(|| {
+            Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_CREATED_CHAT_WITHOUT_NAMING
+            ))
+        })?;
     let prompt = &result["prompt"];
     let first_message = match (prompt["outcome"].as_str(), prompt["messageId"].as_str()) {
         (Some("journaled"), Some(id)) if !id.is_empty() => FirstMessage::Journaled(id.to_owned()),

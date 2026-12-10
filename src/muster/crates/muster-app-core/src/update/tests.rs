@@ -248,7 +248,8 @@ fn native_completion_is_optional_and_cannot_follow_a_new_turn_or_another_chat() 
 fn side_chat_end_confirmation_is_scoped_to_the_open_composer() {
     let mut state = running_chat();
     let chat = state.chat.as_mut().unwrap();
-    chat.session.id = "btw:11111111-1111-4111-8111-111111111111:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
+    chat.session.id =
+        "btw:11111111-1111-4111-8111-111111111111:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into();
     chat.draft.key = "fixture-host-a-child".into();
     let captured = state.chat.as_ref().unwrap().draft.clone();
     assert!(side_chat::confirmed_child_is_open(&state, Some(&captured)));
@@ -4318,6 +4319,7 @@ async fn a_locked_permission_card_read_reserves_no_provider_queue() {
                     Resp::Error(v1::Error {
                         code: code as i32,
                         message: message.into(),
+                        text: None,
                     })
                 };
                 match request {

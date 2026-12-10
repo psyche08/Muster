@@ -167,8 +167,9 @@ impl ReceiptWait {
                 }
             }
             if let Some(bytes) = confirmed {
-                let session = String::from_utf8(bytes)
-                    .map_err(|_| Error::Unavailable("Invalid receipt".into()))?;
+                let session = String::from_utf8(bytes).map_err(|_| {
+                    Error::Unavailable(muster_agent::display!(daemon_errors::INVALID_RECEIPT))
+                })?;
                 log::info!(
                     "Agent receipt op={op_id:?}: confirmed after native cleanup elapsed_ms={}",
                     started.elapsed().as_millis()

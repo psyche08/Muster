@@ -26,9 +26,9 @@ pub(crate) fn authorize(
     )
     .is_allow()
     {
-        return Err(Error::Unauthorized(
-            "Multica workspace access denied".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::MULTICA_WORKSPACE_ACCESS_DENIED
+        )));
     }
     Ok(())
 }
@@ -39,13 +39,16 @@ pub(crate) async fn configure(
     request: v1::MulticaServiceRequest,
 ) -> Result<v1::MulticaService, Error> {
     let local = matches!(ctx.principal, Principal::Local);
-    let action = v1::multica_service_request::Action::try_from(request.action)
-        .map_err(|_| Error::Invalid("Unknown Multica service action".into()))?;
+    let action = v1::multica_service_request::Action::try_from(request.action).map_err(|_| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::UNKNOWN_MULTICA_SERVICE_ACTION
+        ))
+    })?;
     if action == v1::multica_service_request::Action::Save {
         if !local {
-            return Err(Error::Unauthorized(
-                "Multica sharing is managed on its host".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::MULTICA_SHARING_MANAGED_HOST
+            )));
         }
         if request.workspaces.len() > 1000
             || request
@@ -53,14 +56,16 @@ pub(crate) async fn configure(
                 .iter()
                 .any(|id| id.is_empty() || id.len() > 128)
         {
-            return Err(Error::Invalid("Select valid Multica workspaces".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::SELECT_VALID_MULTICA_WORKSPACES
+            )));
         }
         let selected: std::collections::BTreeSet<_> = request.workspaces.into_iter().collect();
         if request.offered {
             if selected.is_empty() {
-                return Err(Error::Invalid(
-                    "Select at least one workspace before sharing".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::SELECT_AT_LEAST_ONE_WORKSPACE_BEFORE
+                )));
             }
             let page = daemon
                 .multica
@@ -70,9 +75,9 @@ pub(crate) async fn configure(
                 .iter()
                 .any(|id| !page.workspaces.iter().any(|w| &w.id == id))
             {
-                return Err(Error::Invalid(
-                    "A selected Multica workspace is no longer available".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::SELECTED_MULTICA_WORKSPACE_NO_LONGER_AVAILABLE
+                )));
             }
         }
         let mut policy = daemon.policy().write().unwrap();

@@ -28,6 +28,9 @@ pub enum Error {
     Remote {
         code: v1::error::Code,
         message: String,
+        /// `message` as catalog text, when the peer named it (ADR 0412).
+        /// Boxed to keep the error small.
+        text: Option<Box<v1::DisplayText>>,
     },
 }
 
@@ -259,7 +262,7 @@ where
                             resp = &mut fut => resp,
                             _ = cancel.cancelled() => match tokio::time::timeout(std::time::Duration::from_secs(2), &mut fut).await {
                                 Ok(resp) => resp,
-                                Err(_) => v1::response::Resp::Error(v1::Error { code: v1::error::Code::Timeout as i32, message: "cancelled".into() }),
+                                Err(_) => v1::response::Resp::Error(v1::Error { code: v1::error::Code::Timeout as i32, message: "cancelled".into(), text: None }),
                             },
                         };
                         timing(v1::rpc_timing::Phase::ServerFinished);
@@ -536,6 +539,7 @@ fn into_result(response: Response) -> Result<v1::response::Resp, Error> {
         Some(v1::response::Resp::Error(error)) => Err(Error::Remote {
             code: v1::error::Code::try_from(error.code).unwrap_or(v1::error::Code::Unknown),
             message: error.message,
+            text: error.text.map(Box::new),
         }),
         Some(resp) => Ok(resp),
         None => Err(Error::Protocol("empty response".into())),
@@ -868,6 +872,7 @@ pub fn err(code: v1::error::Code, message: impl Into<String>) -> v1::response::R
     v1::response::Resp::Error(v1::Error {
         code: code as i32,
         message: message.into(),
+        text: None,
     })
 }
 
@@ -1022,7 +1027,7 @@ mod tests {
         );
         let stalled_id = stalled.id;
         assert!(matches!(stalled.finish().await,
-            Err(Error::Remote { code: v1::error::Code::Unavailable, message })
+            Err(Error::Remote { code: v1::error::Code::Unavailable, message, .. })
                 if message.contains("resynchronize")));
         assert!(!client.is_closed());
         let mut bytes = Vec::new();

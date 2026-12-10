@@ -64,15 +64,19 @@ impl AgentService {
     ) -> Result<AgentSessionPage, Error> {
         let query = query.trim().to_string();
         if query.is_empty() || query.len() > 1024 {
-            return Err(Error::Invalid("Search needs 1–1024 bytes of text".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::SEARCH_NEEDS_1_1024_BYTES_TEXT
+            )));
         }
         if cursor.len() > 256 {
-            return Err(Error::Invalid("Invalid search cursor".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_SEARCH_CURSOR
+            )));
         }
         let cursor = cursor.to_string();
-        let slot = SEARCH_SLOTS
-            .try_acquire()
-            .map_err(|_| Error::Unavailable("Search is busy; try again shortly".into()))?;
+        let slot = SEARCH_SLOTS.try_acquire().map_err(|_| {
+            Error::Unavailable(crate::display!(agent_errors::SEARCH_BUSY_TRY_AGAIN_SHORTLY))
+        })?;
         let documents = {
             let inner = self.inner.lock().unwrap();
             sessions
@@ -97,7 +101,7 @@ impl AgentService {
             scan(&query, &cursor, documents, limit.clamp(1, 200), &stop)
         })
         .await
-        .map_err(|_| Error::Unavailable("Search worker stopped".into()))?;
+        .map_err(|_| Error::Unavailable(crate::display!(agent_errors::SEARCH_WORKER_STOPPED)))?;
         Ok(result)
     }
 }

@@ -271,9 +271,9 @@ impl ProviderQueues {
         tokio::time::timeout(wait, queue.clone().lock_owned())
             .await
             .map_err(|_| {
-                crate::Error::Timeout(format!(
-                    "{} provider queue timed out; operation was not started",
-                    app.lock
+                crate::Error::Timeout(muster_agent::display!(
+                    daemon_errors::PROVIDER_QUEUE_TIMED_OUT,
+                    lock = app.lock
                 ))
             })
     }
@@ -335,7 +335,7 @@ pub async fn hold(
                     patience(kind, holder)
                 })
                 .await
-                .map_err(|busy| crate::Error::Busy(format!("{}: {busy}", daemon.name())))?,
+                .map_err(|busy| crate::Error::Busy(format!("{}: {busy}", daemon.name()).into()))?,
         )
     } else {
         None
@@ -362,7 +362,7 @@ pub async fn hold(
             Ok::<_, muster_agent::Error>(())
         })
         .await
-        .map_err(|e| crate::Error::Unavailable(e.to_string()))??;
+        .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
     }
     Ok(Some(ProviderGuard::new(queue, file)))
 }
@@ -429,7 +429,9 @@ pub(crate) fn drives_desktop(platform: &dyn Platform) -> bool {
 }
 
 fn no_desktop_control() -> crate::Error {
-    crate::Error::Unavailable("this device has no desktop Accessibility control".into())
+    crate::Error::Unavailable(muster_agent::display!(
+        daemon_errors::DEVICE_HAS_NO_DESKTOP_ACCESSIBILITY_CONTROL
+    ))
 }
 
 /// What a desktop app's Chat mode lists (read-only).
@@ -448,7 +450,7 @@ pub async fn chat_catalog(
         Some(
             tokio::task::spawn_blocking(move || reader.local_chatgpt_catalog())
                 .await
-                .map_err(|e| crate::Error::Unavailable(e.to_string()))??,
+                .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??,
         )
     } else {
         None
@@ -473,9 +475,9 @@ pub async fn chat_catalog(
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, full_history, local);
-        Err(crate::Error::Unavailable(
-            "desktop chat control is unavailable on this platform".into(),
-        ))
+        Err(crate::Error::Unavailable(muster_agent::display!(
+            daemon_errors::DESKTOP_CHAT_CONTROL_UNAVAILABLE_PLATFORM
+        )))
     }
 }
 
@@ -497,11 +499,11 @@ pub async fn open_chat(
         let reader = agent.clone();
         let catalog = tokio::task::spawn_blocking(move || reader.local_chatgpt_catalog())
             .await
-            .map_err(|e| crate::Error::Unavailable(e.to_string()))??;
+            .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
         if !catalog.chats.iter().any(|c| c.id == id) {
-            return Err(crate::Error::Unavailable(
-                "This is not a current ChatGPT chat in the local catalog; refresh the list".into(),
-            ));
+            return Err(crate::Error::Unavailable(muster_agent::display!(
+                daemon_errors::NOT_CURRENT_CHATGPT_CHAT_LOCAL_CATALOG
+            )));
         }
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -511,9 +513,9 @@ pub async fn open_chat(
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, chat);
-        Err(crate::Error::Unavailable(
-            "desktop chat control is unavailable on this platform".into(),
-        ))
+        Err(crate::Error::Unavailable(muster_agent::display!(
+            daemon_errors::DESKTOP_CHAT_CONTROL_UNAVAILABLE_PLATFORM
+        )))
     }
 }
 
@@ -537,9 +539,9 @@ pub async fn chat_options(
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (agent, app, session, set);
-        Err(crate::Error::Unavailable(
-            "desktop chat control is unavailable on this platform".into(),
-        ))
+        Err(crate::Error::Unavailable(muster_agent::display!(
+            daemon_errors::DESKTOP_CHAT_CONTROL_UNAVAILABLE_PLATFORM
+        )))
     }
 }
 
@@ -558,9 +560,9 @@ pub async fn inspect_chat_options(
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = app;
-        Err(crate::Error::Unavailable(
-            "desktop chat control is unavailable on this platform".into(),
-        ))
+        Err(crate::Error::Unavailable(muster_agent::display!(
+            daemon_errors::DESKTOP_CHAT_CONTROL_UNAVAILABLE_PLATFORM
+        )))
     }
 }
 
@@ -580,9 +582,9 @@ pub async fn set_chat_mode(
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (app, chat);
-        Err(crate::Error::Unavailable(
-            "desktop chat control is unavailable on this platform".into(),
-        ))
+        Err(crate::Error::Unavailable(muster_agent::display!(
+            daemon_errors::DESKTOP_CHAT_CONTROL_UNAVAILABLE_PLATFORM
+        )))
     }
 }
 
@@ -608,7 +610,11 @@ pub(crate) async fn prepare_native_request(
                 muster_platform::attach_code(id, source)
             })
             .await
-            .map_err(|_| crate::Error::Unavailable("Codex preparation worker stopped".into()))??;
+            .map_err(|_| {
+                crate::Error::Unavailable(muster_agent::display!(
+                    daemon_errors::CODEX_PREPARATION_WORKER_STOPPED
+                ))
+            })??;
             agent.attach_native(controller);
         }
         return Ok(());
@@ -654,7 +660,10 @@ pub async fn ensure_native(
         muster_agent::control_guard::spawn_blocking(move || agent.native_surface_ready(&session))
             .await
             .map_err(|e| {
-                crate::Error::Unavailable(format!("AX preparation worker failed: {e}"))
+                crate::Error::Unavailable(muster_agent::display!(
+                    daemon_errors::AX_PREPARATION_FAILED,
+                    e = e
+                ))
             })??
     };
     #[cfg(target_os = "macos")]
@@ -687,9 +696,9 @@ pub async fn ensure_native(
     {
         use muster_platform::macos::native_app::{NativeAppController, app_pids, profiles};
         if !muster_platform::macos::ax::trusted() {
-            return Err(crate::Error::Unavailable(
-                "Accessibility is not granted to musterd on the target Mac".into(),
-            ));
+            return Err(crate::Error::Unavailable(muster_agent::display!(
+                daemon_errors::ACCESSIBILITY_NOT_GRANTED_MUSTERD_TARGET_MAC
+            )));
         }
         let target = agent
             .session(session)
@@ -753,13 +762,13 @@ pub async fn ensure_native(
             && let Some(reason) =
                 muster_agent::route::app_not_running(&target.provider, &target.launch)
         {
-            return Err(crate::Error::Unavailable(reason));
+            return Err(crate::Error::Unavailable(reason.into()));
         }
     }
     let _ = (agent, session, inspect);
-    Err(crate::Error::Unavailable(
-        "this session is not visible in its native app".into(),
-    ))
+    Err(crate::Error::Unavailable(muster_agent::display!(
+        daemon_errors::SESSION_NOT_VISIBLE_NATIVE_APP
+    )))
 }
 
 #[cfg(test)]

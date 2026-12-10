@@ -9,7 +9,9 @@ pub(super) fn validate(model: &str, trust: bool) -> Result<(), Error> {
     }
     model_id(model)?;
     if trust {
-        return Err(Error::Invalid("A CatBoss session uses its own CLI profile and cannot enroll trust in the personal profile".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::CATBOSS_SESSION_USES_OWN_CLI_PROFILE
+        )));
     }
     Ok(())
 }
@@ -22,9 +24,9 @@ pub fn model_id(model: &str) -> Result<(), Error> {
         || model.starts_with('-')
         || model.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err(Error::Invalid(
-            "Enter a CatBoss model ID from the gateway catalog".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ENTER_CATBOSS_MODEL_ID_FROM_GATEWAY
+        )));
     }
     Ok(())
 }
@@ -39,7 +41,9 @@ pub fn port() -> Result<u16, Error> {
             .and_then(|s| s.parse::<u16>().ok())
             .filter(|p| *p > 0)
             .ok_or_else(|| {
-                Error::Invalid("MUSTER_CATBOSS_PORT must be a port from 1 to 65535".into())
+                Error::Invalid(crate::display!(
+                    agent_errors::MUSTER_CATBOSS_PORT_MUST_PORT_FROM
+                ))
             }),
     }
 }

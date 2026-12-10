@@ -198,6 +198,34 @@ fn present(p: &mut Presentation, id: &str, name: &str, args: Value) -> String {
         .unwrap()
 }
 #[test]
+fn the_words_muster_writes_in_a_card_body_are_catalog_text() {
+    use crate::display_text::names;
+    use muster_i18n::k::claude_cards as k;
+    let mut p = Presentation::default();
+    p.call("s", START, &json!({"initiation":"offer","prompt":"Work"}));
+    let body = p
+        .result_text("s", &json!({"content":"ok"}), &Value::Null)
+        .unwrap();
+    assert_eq!(body.english, "**Task** · Chosen\n\nWork");
+    let named = body.named.unwrap();
+    assert_eq!(named.key, k::PROPOSAL_BODY.name());
+    assert_eq!(named.nested["title"].key, k::TASK.name());
+    assert_eq!(named.nested["status"].key, k::PROPOSAL_CHOSEN.name());
+    assert_eq!(named.args["detail"], "Work");
+    p.call("d", DISMISS, &json!({}));
+    let body = p
+        .result_text("d", &json!({"content":"ok"}), &Value::Null)
+        .unwrap();
+    assert!(names(body.named.as_deref(), k::PROPOSAL_WITHDRAWN));
+    // Claude's own words stay as they are.
+    p.call("r", DISMISS, &json!({"reason":"Not needed"}));
+    let body = p
+        .result_text("r", &json!({"content":"ok"}), &Value::Null)
+        .unwrap();
+    assert_eq!(body.english, "Not needed");
+    assert!(body.named.is_none());
+}
+#[test]
 fn plan_replay_supports_full_incremental_and_completion_without_accepting_failure() {
     let mut p = Presentation::default();
     present(
@@ -238,7 +266,7 @@ fn presentation_preserves_chapter_proposal_and_only_verified_artifact_links() {
             START,
             json!({"initiation":"own_initiative","title":"Task","prompt":"Work"})
         )
-        .contains("等待选择")
+        .contains("Awaiting a choice")
     );
     assert!(
         present(
@@ -247,7 +275,7 @@ fn presentation_preserves_chapter_proposal_and_only_verified_artifact_links() {
             START,
             json!({"initiation":"user_asked","title":"Task","prompt":"Work"})
         )
-        .contains("已启动")
+        .contains("Started")
     );
     for url in [
         "file:///etc/passwd",

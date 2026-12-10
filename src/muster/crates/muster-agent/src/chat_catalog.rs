@@ -59,10 +59,16 @@ impl LocalCatalog {
             _ => None,
         };
         let result = if let Some(path) = selected {
-            self.read(path)
-                .map_err(|e| Error::Unavailable(format!("ChatGPT local catalog: {e}")))
+            self.read(path).map_err(|e| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::CHATGPT_LOCAL_CATALOG_FAILED,
+                    e = e
+                ))
+            })
         } else {
-            Err(Error::Unavailable("ChatGPT needs one supported local catalog database; no untyped sidebar fallback is used".into()))
+            Err(Error::Unavailable(crate::display!(
+                agent_errors::CHATGPT_NEEDS_ONE_SUPPORTED_LOCAL_CATALOG
+            )))
         };
         if result.is_err() {
             *self = Self::default();

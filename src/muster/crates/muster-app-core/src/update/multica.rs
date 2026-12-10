@@ -1,4 +1,5 @@
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::{k, t};
 
 /// Claims the single in-flight Multica slot. A second intent while one is
@@ -87,7 +88,7 @@ async fn progress(client: &Client) -> Result<v1::MulticaStatus, Error> {
         ),
     )
     .await
-    .map_err(|_| Error::Rpc(t!(multica::PROGRESS_TIMED_OUT)))??
+    .map_err(|_| Error::Rpc(t!(multica::PROGRESS_TIMED_OUT).into()))??
     {
         Resp::Multica(status) => Ok(status),
         _ => Err(unexpected()),
@@ -183,7 +184,7 @@ pub(super) fn apply_page(
                 state.multica_page = page;
             }
         }
-        Err(error) => state.multica_page.error = error.to_string(),
+        Err(error) => state.multica_page.error = error.shown(),
     }
 }
 
@@ -428,7 +429,9 @@ pub(super) fn discover(state: &mut State, ctx: &Ctx) {
                     }
                 })
                 .await
-                .unwrap_or_else(|_| Err(Error::Unavailable(t!(multica::CONNECTION_TIMED_OUT))));
+                .unwrap_or_else(|_| {
+                    Err(Error::Unavailable(t!(multica::CONNECTION_TIMED_OUT).into()))
+                });
                 (device, name, result)
             });
         }

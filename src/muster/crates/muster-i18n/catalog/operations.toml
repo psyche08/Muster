@@ -35,7 +35,7 @@ zh-Hans = "目标 Mac 需更新 Muster 后才能回答问题卡片"
 
 [mac_locked_reopen_terminal]
 en = "The Mac is locked: open the terminal again"
-zh-Hans = "Mac 已锁屏：请重新打开终端"
+zh-Hans = "Mac 已锁屏：请重新打开 terminal"
 
 [unknown_provider]
 en = "Cannot determine this operation's provider for Locked Use"

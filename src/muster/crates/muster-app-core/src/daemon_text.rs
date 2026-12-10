@@ -11,9 +11,70 @@ fn put(plain: &mut String, text: Option<&v1::DisplayText>) {
     }
 }
 
+/// What a person sees for an error: a message the daemon named, in this
+/// app's language, otherwise the error's English as before.
+pub(crate) trait Shown {
+    fn shown(&self) -> String;
+}
+
+impl Shown for crate::Error {
+    fn shown(&self) -> String {
+        rendered(self.message().named.as_deref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
+impl Shown for muster_rpc::Error {
+    fn shown(&self) -> String {
+        match self {
+            muster_rpc::Error::Remote {
+                text: Some(text), ..
+            } => rendered(Some(text)).unwrap_or_else(|| self.to_string()),
+            _ => self.to_string(),
+        }
+    }
+}
+
+impl Shown for String {
+    fn shown(&self) -> String {
+        self.clone()
+    }
+}
+
+/// The embedded daemon's error (phones run musterd in the app).
+impl Shown for musterd::Error {
+    fn shown(&self) -> String {
+        rendered(self.named().as_ref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
+/// The agent service's error, raised in-process on phones.
+impl Shown for muster_agent::Error {
+    fn shown(&self) -> String {
+        rendered(self.named().as_ref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
+/// Errors that carry no catalog text yet, shown as before.
+macro_rules! shown_as_english {
+    ($($error:ty),+) => {
+        $(impl Shown for $error {
+            fn shown(&self) -> String {
+                self.to_string()
+            }
+        })+
+    };
+}
+shown_as_english!(muster_core::Error, std::io::Error);
+
 /// An operation's result, as toasts and cards quote it.
 pub(crate) fn op_result(result: &mut v1::OpResult) {
     put(&mut result.message, result.text.as_ref());
+}
+
+/// A transcript message Muster wrote itself (a Claude card body). Rendered
+/// before the timeline splits message text into parts.
+pub(crate) fn message(message: &mut v1::AgentMessage) {
+    put(&mut message.text, message.text_text.as_ref());
 }
 
 /// Every daemon message a view carries, rendered for this app. Applied to
@@ -24,9 +85,11 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
         let queued = chat.queue.iter_mut().flat_map(|q| q.messages.iter_mut());
         for pending in chat.interactions.iter_mut().chain(queued) {
             questions(&mut pending.questions);
+            actions(pending);
         }
         for block in &mut chat.timeline {
             for message in block.message.iter_mut().chain(block.activity.iter_mut()) {
+                self::message(message);
                 questions(&mut message.questions);
                 if let Some(cache) = message.usage.as_mut().and_then(|u| u.cache_expiry.as_mut()) {
                     put(&mut cache.label, cache.label_text.as_ref());
@@ -83,11 +146,35 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
     }
 }
 
+/// The options a shell shows: the daemon's actions with their labels in this
+/// app's language, or, from a daemon that sends none (and for options a
+/// provider worded), each option as itself.
+fn actions(pending: &mut v1::PendingInteraction) {
+    if pending.actions.is_empty() {
+        pending.actions = pending
+            .options
+            .iter()
+            .map(|option| v1::InteractionAction {
+                id: option.clone(),
+                label: option.clone(),
+                ..Default::default()
+            })
+            .collect();
+    }
+    for action in &mut pending.actions {
+        put(&mut action.label, action.label_text.as_ref());
+    }
+}
+
 fn questions(questions: &mut [v1::InteractionQuestion]) {
     for question in questions {
         put(&mut question.header, question.header_text.as_ref());
         for option in &mut question.options {
             put(&mut option.description, option.description_text.as_ref());
+            let action = option.id.strip_prefix("action:");
+            if let Some(key) = action.and_then(muster_agent::claude_cards::action_label) {
+                option.label = muster_i18n::text(key).to_owned();
+            }
         }
     }
 }
@@ -141,5 +228,113 @@ mod tests {
         };
         op_result(&mut result);
         assert_eq!(result.message, message);
+    }
+
+    /// A refusal the daemon named shows in this app's language; the English
+    /// stays what code compares, and an older daemon's refusal shows as before.
+    #[test]
+    fn a_named_refusal_shows_in_this_app() {
+        let error: crate::Error = muster_rpc::Error::Remote {
+            code: v1::error::Code::Invalid,
+            message: "invalid: Empty terminal ID".into(),
+            text: display!(daemon_errors::EMPTY_TERMINAL_ID)
+                .display_text()
+                .map(Box::new),
+        }
+        .into();
+        assert!(matches!(&error, crate::Error::Invalid(_)));
+        assert!(error.to_string().ends_with("invalid: Empty terminal ID"));
+        assert_eq!(
+            error.shown(),
+            muster_i18n::t!(daemon_errors::EMPTY_TERMINAL_ID)
+        );
+        let older: crate::Error = muster_rpc::Error::Remote {
+            code: v1::error::Code::Invalid,
+            message: "invalid: Empty terminal ID".into(),
+            text: None,
+        }
+        .into();
+        assert_eq!(older.shown(), older.to_string());
+    }
+
+    /// Shells read only `actions`: named ones render in this app's
+    /// language, and options a daemon sent alone become actions as worded.
+    #[test]
+    fn interaction_actions_show_in_this_app_and_fill_in_for_older_daemons() {
+        let (label, label_text) = display!(interactions::QUEUE_DELETE).split();
+        let mut named = v1::PendingInteraction {
+            options: vec!["Delete".into()],
+            actions: vec![v1::InteractionAction {
+                id: "Delete".into(),
+                label,
+                role: v1::interaction_action::Role::Destructive as i32,
+                label_text,
+            }],
+            ..Default::default()
+        };
+        actions(&mut named);
+        assert_eq!(named.actions[0].id, "Delete");
+        assert_eq!(
+            named.actions[0].label,
+            muster_i18n::t!(interactions::QUEUE_DELETE)
+        );
+        let mut worded = v1::PendingInteraction {
+            options: vec!["Yes".into(), "No".into()],
+            ..Default::default()
+        };
+        actions(&mut worded);
+        let shown: Vec<(&str, &str)> = worded
+            .actions
+            .iter()
+            .map(|a| (a.id.as_str(), a.label.as_str()))
+            .collect();
+        assert_eq!(shown, [("Yes", "Yes"), ("No", "No")]);
+    }
+
+    #[test]
+    fn card_bodies_and_action_labels_show_in_this_app() {
+        use muster_i18n::t;
+        let (text, text_text) = muster_agent::display_text::keyed_with(
+            muster_i18n::k::claude_cards::PROPOSAL_BODY,
+            &[("detail", "Work".to_owned())],
+            &[
+                ("title", display!(claude_cards::TASK)),
+                ("status", display!(claude_cards::PROPOSAL_WAITING)),
+            ],
+        )
+        .split();
+        let mut card = v1::AgentMessage {
+            text,
+            text_text,
+            ..Default::default()
+        };
+        message(&mut card);
+        assert_eq!(
+            card.text,
+            t!(
+                claude_cards::PROPOSAL_BODY,
+                title = t!(claude_cards::TASK),
+                status = t!(claude_cards::PROPOSAL_WAITING),
+                detail = "Work"
+            )
+        );
+        let mut asked = vec![v1::InteractionQuestion {
+            options: vec![
+                v1::QuestionOption {
+                    id: "action:commit".into(),
+                    label: "Commit".into(),
+                    ..Default::default()
+                },
+                v1::QuestionOption {
+                    id: "0".into(),
+                    label: "Wait here".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }];
+        questions(&mut asked);
+        assert_eq!(asked[0].options[0].label, t!(claude_cards::ACTION_COMMIT));
+        assert_eq!(asked[0].options[1].label, "Wait here");
     }
 }

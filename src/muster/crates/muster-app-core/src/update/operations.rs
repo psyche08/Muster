@@ -1,6 +1,7 @@
 //! Remote operations that need a presence proof or Locked Use.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::{k, t};
 
 /// Desktop loading needs the same signed Locked Use continuation as send,
@@ -20,11 +21,11 @@ pub(super) async fn protected_chat_call(
         request,
         reply,
     }))
-    .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_STOPPED)))?;
+    .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_STOPPED).into()))?;
     tokio::time::timeout(Duration::from_secs(120), result)
         .await
-        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_TIMED_OUT)))?
-        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_CANCELLED)))?
+        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_TIMED_OUT).into()))?
+        .map_err(|_| Error::Unavailable(t!(operations::CHAT_LOADING_CANCELLED).into()))?
 }
 
 fn fail_chat_call(state: &mut State, origin: &Option<(String, String)>, why: &str) {
@@ -120,14 +121,18 @@ pub(super) fn op_request_from(
                         .iter()
                         .any(|s| s == "agent.approvals.locked.v1")
                 {
-                    return Err(Error::Unavailable(t!(operations::UPDATE_FOR_LOCKED_CARDS)));
+                    return Err(Error::Unavailable(
+                        t!(operations::UPDATE_FOR_LOCKED_CARDS).into(),
+                    ));
                 }
                 if !info
                     .services
                     .iter()
                     .any(|s| s == "agent.chat.locked.v1" || s == "agent.chat.interactive.v1")
                 {
-                    return Err(Error::Unavailable(t!(operations::UPDATE_FOR_CHAT_CONTROL)));
+                    return Err(Error::Unavailable(
+                        t!(operations::UPDATE_FOR_CHAT_CONTROL).into(),
+                    ));
                 }
             }
             if matches!(&req, Req::AgentNativeCreate(_)) {
@@ -161,7 +166,9 @@ pub(super) fn op_request_from(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.attachments") {
-                    return Err(Error::Invalid(t!(operations::UPDATE_FOR_ATTACHMENTS)));
+                    return Err(Error::Invalid(
+                        t!(operations::UPDATE_FOR_ATTACHMENTS).into(),
+                    ));
                 }
             }
             if matches!(&req, Req::AgentRespond(r) if !r.answers.is_empty()) {
@@ -176,7 +183,9 @@ pub(super) fn op_request_from(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.questions.v1") {
-                    return Err(Error::Invalid(t!(operations::UPDATE_FOR_QUESTION_CARDS)));
+                    return Err(Error::Invalid(
+                        t!(operations::UPDATE_FOR_QUESTION_CARDS).into(),
+                    ));
                 }
             }
             let mut response = diagnostic
@@ -200,10 +209,10 @@ pub(super) fn op_request_from(
                 // A terminal's input outside its terminal session: the Mac
                 // locked again (the terminal reopens one).
                 let mut operation = muster_proto::locked_use::operation(&req).ok_or_else(|| {
-                    Error::Unavailable(t!(operations::MAC_LOCKED_REOPEN_TERMINAL))
+                    Error::Unavailable(t!(operations::MAC_LOCKED_REOPEN_TERMINAL).into())
                 })?;
                 if muster_core::apps::app(&provider).is_none() {
-                    return Err(Error::Invalid(t!(operations::UNKNOWN_PROVIDER)));
+                    return Err(Error::Invalid(t!(operations::UNKNOWN_PROVIDER).into()));
                 }
                 // A read-only inspection reserves no provider queue: its lease
                 // is scoped to the session's provider, and the target refuses
@@ -234,7 +243,7 @@ pub(super) fn op_request_from(
                     }
                     Ok(Resp::LockedUseChallenge(reply)) => {
                         let c = muster_core::locked_use::Challenge::decode(&reply.challenge)
-                            .map_err(|e| Error::Invalid(e.to_string()))?;
+                            .map_err(|e| Error::Invalid(e.to_string().into()))?;
                         let network: [u8; 32] = hex::decode(network_id.ok_or_else(unexpected)?)
                             .map_err(|_| unexpected())?
                             .try_into()
@@ -252,7 +261,7 @@ pub(super) fn op_request_from(
                                     .ok_or_else(unexpected)?,
                                 &muster_proto::locked_use::digest(&operation),
                             )
-                            .map_err(|e| Error::Invalid(e.to_string()))?;
+                            .map_err(|e| Error::Invalid(e.to_string().into()))?;
                         diagnostic.stage("authentication");
                         return Ok(Msg::PresenceNeeded {
                             response_origin: response_origin.clone(),
@@ -282,10 +291,10 @@ pub(super) fn op_request_from(
                         Ok(Resp::OpResult(r))
                     }
                     Ok(Resp::OpResult(mut r)) => Err(Error::Unavailable(if r.message.is_empty() {
-                        t!(operations::CHAT_OPERATION_INCOMPLETE)
+                        t!(operations::CHAT_OPERATION_INCOMPLETE).into()
                     } else {
                         crate::daemon_text::op_result(&mut r);
-                        r.message
+                        r.message.into()
                     })),
                     Ok(response) => Ok(response),
                     Err(error) => Err(error.into()),
@@ -413,10 +422,13 @@ pub(super) fn sent(state: &mut State, ctx: &Ctx, device: &str, landed: &str) {
 pub(super) fn cancel_locked(state: &mut State, ctx: &Ctx, reason: CancelReason) {
     state.chat_call_epoch += 1;
     for (_, reply) in state.chat_calls.drain() {
-        let _ = reply.send(Err(Error::Unavailable(t!(
-            operations::CHAT_LOADING_CANCELLED_BECAUSE,
-            reason = reason.as_str()
-        ))));
+        let _ = reply.send(Err(Error::Unavailable(
+            t!(
+                operations::CHAT_LOADING_CANCELLED_BECAUSE,
+                reason = reason.as_str()
+            )
+            .into(),
+        )));
     }
     let Some((device, nonce)) = state.locked.take() else {
         return;
@@ -443,9 +455,9 @@ pub(super) fn cancel_locked(state: &mut State, ctx: &Ctx, reason: CancelReason) 
                 ctx,
                 &p.device,
                 &p.response_origin,
-                &Err(Error::Unavailable(t!(
-                    operations::AUTHENTICATION_CANCELLED_BEFORE_DISPATCH
-                ))),
+                &Err(Error::Unavailable(
+                    t!(operations::AUTHENTICATION_CANCELLED_BEFORE_DISPATCH).into(),
+                )),
             );
         }
     }
@@ -624,7 +636,7 @@ pub(super) fn msg_op_done(
                     chat.response_error = r.message.clone();
                 }
                 Err(error) => {
-                    chat.response_error = error.to_string();
+                    chat.response_error = error.shown();
                 }
             }
         }
@@ -777,7 +789,7 @@ pub(super) fn msg_presence_needed(
                 }
                 super::send_recovery::not_dispatched(state, ctx, what, &device, &response_origin);
                 super::native_create::not_dispatched(state, what);
-                state.toast(e.to_string(), true);
+                state.toast(e.shown(), true);
                 return;
             }
         }
@@ -850,7 +862,7 @@ pub(super) fn msg_presence_needed(
             .ok_or_else(|| Error::Unavailable("device signing key unavailable".into()))
             .and_then(|key| {
                 key.sign(&message)
-                    .map_err(|e| Error::Unauthorized(e.to_string()))
+                    .map_err(|e| Error::Unauthorized(e.to_string().into()))
             });
         match signature {
             Ok(signature) => {
@@ -870,7 +882,7 @@ pub(super) fn msg_presence_needed(
                 super::send_recovery::not_dispatched(state, ctx, what, &device, &response_origin);
                 super::native_create::not_dispatched(state, what);
                 cancel_locked(state, ctx, CancelReason::Authentication);
-                state.toast(error.to_string(), true);
+                state.toast(error.shown(), true);
             }
         }
         return;
@@ -1041,10 +1053,12 @@ mod diagnostic_tests {
             Resp::Error(v1::Error {
                 code: v1::error::Code::Conflict as i32,
                 message: "private draft".into(),
+                text: None,
             }),
             Resp::Error(v1::Error {
                 code: v1::error::Code::Timeout as i32,
                 message: "private endpoint".into(),
+                text: None,
             }),
             Resp::OpResult(v1::OpResult {
                 status: v1::op_result::Status::Unknown as i32,

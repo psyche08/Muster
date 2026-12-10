@@ -42,7 +42,9 @@ async fn tracked(
 
 fn id(value: &str) -> Result<(), Error> {
     if value.is_empty() {
-        return Err(Error::Invalid("Select an exact Multica identifier".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::SELECT_EXACT_MULTICA_IDENTIFIER
+        )));
     }
     browse::validate_request(&v1::MulticaBrowseRequest {
         workspace_id: value.into(),
@@ -51,17 +53,17 @@ fn id(value: &str) -> Result<(), Error> {
 }
 fn text(value: &str, max: usize, required: bool) -> Result<(), Error> {
     if value.len() > max || value.contains('\0') || required && value.trim().is_empty() {
-        return Err(Error::Invalid(
-            "Multica input is empty, too long or contains a null byte".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::MULTICA_INPUT_EMPTY_TOO_LONG_CONTAINS
+        )));
     }
     Ok(())
 }
 fn revision(value: &str) -> Result<(), Error> {
     if value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err(Error::Invalid(
-            "Refresh Multica details before editing".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::REFRESH_MULTICA_DETAILS_BEFORE_EDITING
+        )));
     }
     Ok(())
 }
@@ -69,13 +71,15 @@ fn validate(request: &v1::MulticaMutation) -> Result<(), Error> {
     id(&request.op_id)?;
     id(&request.workspace_id)?;
     if request.encoded_len() > 128 * 1024 {
-        return Err(Error::Invalid("Multica request too large".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::MULTICA_REQUEST_TOO_LARGE
+        )));
     }
-    match request
-        .action
-        .as_ref()
-        .ok_or_else(|| Error::Invalid("Select a Multica operation".into()))?
-    {
+    match request.action.as_ref().ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::SELECT_MULTICA_OPERATION
+        ))
+    })? {
         Action::Agent(edit) => {
             id(&edit.id)?;
             revision(&edit.revision)?;
@@ -84,9 +88,9 @@ fn validate(request: &v1::MulticaMutation) -> Result<(), Error> {
             text(&edit.instructions, 64 * 1024, false)?;
             text(&edit.model, 256, false)?;
             if !(1..=100).contains(&edit.max_concurrent_tasks) {
-                return Err(Error::Invalid(
-                    "Concurrent task limit must be between 1 and 100".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CONCURRENT_TASK_LIMIT_MUST_BETWEEN_1
+                )));
             }
         }
         Action::Issue(edit) => {
@@ -94,7 +98,9 @@ fn validate(request: &v1::MulticaMutation) -> Result<(), Error> {
                 id(&edit.id)?;
                 revision(&edit.revision)?;
             } else if !edit.revision.is_empty() {
-                return Err(Error::Invalid("New issue cannot carry a revision".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::NEW_ISSUE_CANNOT_CARRY_REVISION
+                )));
             }
             text(&edit.title, 512, true)?;
             text(&edit.description, 64 * 1024, false)?;
@@ -110,14 +116,20 @@ fn validate(request: &v1::MulticaMutation) -> Result<(), Error> {
                     if action.value.contains('@')
                         || action.value.to_ascii_lowercase().contains("mention:")
                     {
-                        return Err(Error::Unavailable("@ scheduling requires a verified App task binding; submit a plain comment instead".into()));
+                        return Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::SCHEDULING_REQUIRES_VERIFIED_APP_TASK_BINDING
+                        )));
                     }
                 }
                 Ok(Kind::CreateDshSession) if Path::new(&action.value).is_absolute() => {
                     text(&action.value, 1024, true)?
                 }
                 Ok(Kind::Rerun | Kind::ResumeDshSession) if action.value.is_empty() => {}
-                _ => return Err(Error::Invalid("Unsupported Multica issue operation".into())),
+                _ => {
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::UNSUPPORTED_MULTICA_ISSUE_OPERATION
+                    )));
+                }
             }
         }
     }
@@ -160,14 +172,14 @@ impl Manager {
         let data = self.query(c, workspace, &[kind, "get", resource]).await?;
         browse::check_workspace(&data, workspace)?;
         if browse::field(&data, "id") != resource {
-            return Err(Error::Invalid(
-                "Multica returned a different resource".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::MULTICA_RETURNED_DIFFERENT_RESOURCE
+            )));
         }
         if !expected.is_empty() && browse::revision(&data) != expected {
-            return Err(Error::Conflict(
-                "Multica details changed; refresh before submitting".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::MULTICA_DETAILS_CHANGED_REFRESH_BEFORE_SUBMITTIN
+            )));
         }
         Ok(data)
     }
@@ -178,7 +190,9 @@ impl Manager {
             .as_array()
             .is_some_and(|rows| rows.iter().any(|w| w["id"] == *workspace))
         {
-            return Err(Error::Unauthorized("Multica workspace unavailable".into()));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::MULTICA_WORKSPACE_UNAVAILABLE
+            )));
         }
         match r.action.as_ref().expect("validated action") {
             Action::Agent(edit) => {
@@ -188,9 +202,9 @@ impl Manager {
                 if before["viewer_is_editor"] != true
                     || before["sensitive_config_redacted"] != false
                 {
-                    return Err(Error::Unauthorized(
-                        "This account cannot edit the agent configuration".into(),
-                    ));
+                    return Err(Error::Unauthorized(muster_agent::display!(
+                        daemon_errors::ACCOUNT_CANNOT_EDIT_AGENT_CONFIGURATION
+                    )));
                 }
                 let mut p = Prepared::new(&["agent", "update", &edit.id], &edit.id);
                 // Patch changed fields only; unrelated provider/identity fields
@@ -213,7 +227,9 @@ impl Manager {
                     );
                 }
                 if p.args.len() == 3 {
-                    return Err(Error::Invalid("No agent configuration changes".into()));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::NO_AGENT_CONFIGURATION_CHANGES
+                    )));
                 }
                 Ok(p)
             }
@@ -246,9 +262,9 @@ impl Manager {
                             .resource(c, workspace, "agent", &action.value, "")
                             .await?;
                         if agent["can_use"] != true || !agent["archived_at"].is_null() {
-                            return Err(Error::Unauthorized(
-                                "This agent cannot be assigned".into(),
-                            ));
+                            return Err(Error::Unauthorized(muster_agent::display!(
+                                daemon_errors::AGENT_CANNOT_ASSIGNED
+                            )));
                         }
                         let mut p = Prepared::new(&["issue", "assign", &action.id], &action.id);
                         p.flag("to-id", &action.value);
@@ -256,7 +272,10 @@ impl Manager {
                         p
                     }
                     Kind::Status => {
-                        let mut p = Prepared::new(&["issue", "status", &action.id, &action.value], &action.id);
+                        let mut p = Prepared::new(
+                            &["issue", "status", &action.id, &action.value],
+                            &action.id,
+                        );
                         p.args.push("--no-start".into());
                         p
                     }
@@ -266,7 +285,11 @@ impl Manager {
                         p.input("content", &action.value);
                         p
                     }
-                    Kind::Rerun => return Err(Error::Unavailable("Starting or rerunning requires a verified App task binding; no CLI runtime is substituted".into())),
+                    Kind::Rerun => {
+                        return Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::STARTING_RERUNNING_REQUIRES_VERIFIED_APP_TASK
+                        )));
+                    }
                     Kind::Cancel => {
                         let runs = self
                             .query(c, workspace, &["issue", "runs", &action.id])
@@ -275,16 +298,18 @@ impl Manager {
                             .iter()
                             .any(|run| run.id == action.value && run.can_cancel)
                         {
-                            return Err(Error::Invalid(
-                                "Select a queued or running task from this issue".into(),
-                            ));
+                            return Err(Error::Invalid(muster_agent::display!(
+                                daemon_errors::SELECT_QUEUED_RUNNING_TASK_FROM_ISSUE
+                            )));
                         }
                         let mut p =
                             Prepared::new(&["issue", "cancel-task", &action.value], &action.id);
                         p.flag("issue", &action.id);
                         p
                     }
-                    Kind::CreateDshSession | Kind::ResumeDshSession | Kind::Unspecified => unreachable!(),
+                    Kind::CreateDshSession | Kind::ResumeDshSession | Kind::Unspecified => {
+                        unreachable!()
+                    }
                 };
                 Ok(p)
             }
@@ -296,23 +321,24 @@ impl Manager {
         r: &v1::MulticaMutation,
     ) -> Result<String, Error> {
         if !cfg!(target_os = "macos") {
-            return Err(Error::Unavailable(
-                "Multica host operations require macOS".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_HOST_OPERATIONS_REQUIRE_MACOS
+            )));
         }
         // Also excludes installation/config changes while this snapshot executes.
-        let _gate = self
-            .gate
-            .try_lock()
-            .map_err(|_| Error::Busy("Multica is processing another operation".into()))?;
+        let _gate = self.gate.try_lock().map_err(|_| {
+            Error::Busy(muster_agent::display!(
+                daemon_errors::MULTICA_PROCESSING_ANOTHER_OPERATION
+            ))
+        })?;
         let (c, row) = self.observed(self.load()?).await?;
         if !row
             .as_ref()
             .is_some_and(|v| v["status"]["state"] == "running")
         {
-            return Err(Error::Unavailable(
-                "Start the Multica container first".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::START_MULTICA_CONTAINER_FIRST
+            )));
         }
         if let Some(Action::IssueAction(a)) = &r.action {
             use v1::multica_issue_action::Kind;
@@ -348,7 +374,9 @@ impl Manager {
         // after this point may have reached the server and is never retried.
         let mut child = command.spawn().map_err(io)?;
         let unknown = || {
-            Error::UnknownOutcome("Multica result is unconfirmed; inspect current details and execution history before taking another action".into())
+            Error::UnknownOutcome(muster_agent::display!(
+                daemon_errors::MULTICA_RESULT_UNCONFIRMED_INSPECT_CURRENT_DETAI
+            ))
         };
         let result = tokio::time::timeout(Duration::from_secs(45), async {
             let mut input = child.stdin.take().ok_or_else(unknown)?;

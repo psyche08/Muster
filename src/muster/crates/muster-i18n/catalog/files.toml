@@ -40,4 +40,4 @@ zh-Hans = "这条记录的改动已不在当前加载的内容中"
 
 [no_diff]
 en = "The provider did not record a diff for this edit."
-zh-Hans = "提供方没有记录这次编辑的差异。"
+zh-Hans = "提供方没有记录这次编辑的 diff。"
