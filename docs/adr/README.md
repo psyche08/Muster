@@ -548,4 +548,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0434](0434-display-disconnect-and-reconnect.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Disconnect and reconnect displays through the monitors helper |
 | [0435](0435-menu-bar-summary-and-ambient-session-feed.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Project the menu bar summary and an ambient session feed from app-core |
 | [0442](0442-read-claude-desktop-suggestion-before-forking.md) | Accepted; macOS source tests verified, integration rerun and installed acceptance pending | Read Claude Desktop's own suggestion before forking |
-| [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests on the build Mac, Windows tests and installed acceptance pending | Write Windows folders without the verbatim prefix |
+| [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests verified on macOS, Windows and Linux; Windows run of the fixture follow-up and installed acceptance pending | Write Windows folders without the verbatim prefix |
