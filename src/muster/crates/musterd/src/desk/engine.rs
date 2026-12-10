@@ -378,7 +378,8 @@ pub(crate) struct Engine {
     unsaved: BTreeSet<DeviceId>,
     /// Invites to send, by peer, once this Mac's link to it is up.
     invites: HashMap<DeviceId, u64>,
-    /// `DeskPolicy.enabled` at the last tick, to see a pause.
+    /// Whether this Mac shared at the last tick ([`super::shares`]), to
+    /// see a pause.
     enabled: bool,
     /// The last status published to `daemon.changed`, without RTTs.
     published: Option<EngineStatus>,
@@ -487,7 +488,7 @@ impl Engine {
         if let Err(error) = replica.set_own_inventory(inventory.clone()) {
             log::warn!("desk: this Mac's displays were refused: {error}");
         }
-        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        let enabled = super::shares(daemon);
         let mut engine = Engine {
             daemon: Arc::downgrade(daemon),
             me,
@@ -2566,9 +2567,7 @@ impl Engine {
         let processes = daemon.desk.processes();
         if super::flowbar::universal_control_live(&processes.named(super::flowbar::INPUT_HELPER)) {
             log::warn!("desk: Flowbar's Universal Control is connected; capture not armed");
-            if let Err(error) = super::flowbar::stop(daemon) {
-                log::warn!("desk: sharing not stopped for Flowbar: {error}");
-            }
+            super::flowbar::found(daemon, true);
             return;
         }
         let fresh = std::mem::take(&mut self.fresh);
@@ -2737,7 +2736,7 @@ impl Engine {
             self.ended(ended);
         }
         let run_active = self.replica.run().active();
-        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        let enabled = super::shares(daemon);
         self.adapter.tick(now_ns, enabled, enabled && run_active);
         // This Mac's own use while it shares (R151).
         if self.sharing.wanted() {
@@ -3148,7 +3147,7 @@ impl Engine {
     /// `DeskRequest.resume`: the desk runs again in a new epoch. Offered on
     /// every Mac whose sharing is on (§5.9).
     fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
-        if !daemon.policy().read().unwrap().desk.enabled {
+        if !super::shares(daemon) {
             return Err(Error::Unavailable(
                 "keyboard and mouse sharing is off on this Mac".into(),
             ));
@@ -3376,11 +3375,13 @@ impl Engine {
         // repeated interruptions with "Turn On Again". The Flowbar guard's
         // stop (ADR 0429) is PAUSED with `stopped_reason` "flowbar": turning
         // sharing on is refused until Universal Control is disconnected in
-        // Flowbar, so the panel must not offer it as a plain retry.
+        // Flowbar, so the panel must not offer it as a plain retry. So is
+        // its hold of sharing on by default (ADR 0450), which ends by
+        // itself.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
             (
-                policy.desk.enabled,
+                policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.as_deref() == Some(INTERRUPTED_REASON),
                 policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
             )
@@ -3654,7 +3655,7 @@ impl Engine {
             let policy = daemon.policy().read().unwrap();
             let desk = &policy.desk;
             helper_wanted(
-                desk.enabled,
+                desk.shares(daemon.desk.held()),
                 run_active,
                 desk.stopped_reason.is_some(),
                 desk.grants.values().any(|grant| grant.clipboard),
@@ -3692,7 +3693,7 @@ impl Engine {
         let (enabled, stopped, send_clipboard) = {
             let policy = daemon.policy().read().unwrap();
             (
-                policy.desk.enabled,
+                policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.is_some(),
                 policy.desk.send_clipboard,
             )
@@ -3744,14 +3745,8 @@ impl Engine {
 /// panel shows as repeated interruptions (§5.9).
 fn interrupted_off(daemon: &Daemon) {
     let edit = daemon.desk.edit();
-    let written = super::write(daemon, |desk| {
-        if !desk.enabled {
-            return Ok(false);
-        }
-        desk.enabled = false;
-        desk.stopped_reason = Some(INTERRUPTED_REASON.into());
-        Ok(true)
-    });
+    // Sticky whatever the owner chose, a default included (ADR 0450).
+    let written = super::write(daemon, |desk| Ok(desk.stop(INTERRUPTED_REASON)));
     drop(edit);
     match written {
         Ok(true) => {

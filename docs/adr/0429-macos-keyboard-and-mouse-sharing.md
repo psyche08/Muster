@@ -222,6 +222,14 @@ it a Mac running this build sends its keyboard and mouse to another Mac.
   §3.6 shows it as "Sharing stopped after repeated interruptions" with
   "Turn On Again", an action the guard would refuse.
 - The check runs off the async runtime (`spawn_blocking`).
+- **Since ADR 0450** sharing is on by default, so the guard runs on every
+  Mac with a desk service. It checks at once, then every 2 s only while
+  Flowbar is installed (a Launch Services lookup, cached for 60 s); every
+  arm still checks for itself. The sticky stop above applies only after the
+  owner chose on. While the owner never chose, a live helper holds sharing
+  off with nothing written: the status reads off with `stopped_reason`
+  "flowbar" and `enabled_by_default` set, and sharing is on again by itself
+  once the helper ends.
 
 ### 6. This Mac's own capture (part 3)
 

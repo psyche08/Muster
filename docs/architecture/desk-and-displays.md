@@ -648,7 +648,11 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 ### 5.9 Run state: enabled, run, pause, interrupt, resume
 
-- **`DeskPolicy.enabled`.** "Share keyboard and mouse on this Mac". It is local and persisted, and only this Mac's owner changes it.
+- **`DeskPolicy.enabled`.** "Share keyboard and mouse on this Mac". It is local and persisted, and only this Mac's owner changes it (ADR 0450):
+  - **On by default.** The stored choice is `sharing`, absent until the owner chooses, and an absent choice reads on. Sharing on admits nobody: a Mac still has to be added here, with its own rights (§4.1). `DeskPolicy.enabled_by_default` (wire field 7) says the owner never chose.
+  - **An explicit off** is stored as `"sharing": false` and survives restarts, upgrades and reinstalls of the build. Either choice clears a stop that came by itself.
+  - **The old key.** Builds before ADR 0450 wrote `"enabled"` on every save. It is read once: an off with at least one entry stays the owner's off; an off with no entry, an on, and no desk key at all (v1.6.0, v1.6.1) read as never chosen; a stored stop stays sticky. At start musterd logs what it read and stores the policy in the new form.
+  - **Flowbar's hold.** While the owner never chose, Flowbar's Universal Control holds sharing off for as long as it is connected (ADR 0429, ADR 0450): nothing is written, `enabled` reads false with `stopped_reason` "flowbar", and sharing is on again by itself once it is disconnected. After the owner chose on, the Flowbar stop is sticky.
 - **The run register.** `DeskDoc.run{stamp, active, epoch, reason}` is a replicated LWW register with no authority. In v1 it has two writers: the release chord (`active = false, reason = CHORD`, R90) and Resume after such a stop (`active = true`, new epoch, `DeskRequest.resume`). Resume is offered on every member whose `enabled` is on.
   - It is accepted only in a `DeskDoc` from a connection peer that is a candidate with an entry here (§4.1). Stamps are bounded (§5.10).
   - It cannot widen anything: a Mac takes part only while `enabled && run.active`.
@@ -658,7 +662,7 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 - **Pause.** The panel's switch is this Mac's `enabled` (menu-bar-ui §4.2). Turning it off revokes this Mac's visitors with `PAUSED`, returns this Mac's own pointer home, makes its tiles traversable for others, **and stops clipboard sharing in both directions**: the pasteboard helper stops, transfers in flight are aborted and partial assemblies are dropped (§6.3). It writes nothing to the run register. v1 has no desk-wide Pause or Start control (owner decision 12, §14 item 8). Links stay open.
 - **The chord.** It writes `active = false, reason = CHORD`. There is no automatic resume (R90). Like Pause, `run.active = false` (from the chord or a received `DeskDoc`) and the sticky interruption stop also stop the clipboard on every member (§6.3). Every other member shows which Mac stopped the desk, and offers Resume (menu-bar-ui §3.6 `DESK_ENDED`).
 - **Interruption.** This covers a tap disabled by macOS (R86), a watchdog expiry, the overflow escape, and adapter readiness lost then regained. Each is a **local** suspension that preserves intent and resumes automatically when the adapter is ready again (R87).
-- **Interruption limit.** Three interruptions in 60 s set `enabled = false` with `stopped_reason = "interrupted"`. That is a sticky local stop that the owner clears (R87).
+- **Interruption limit.** Three interruptions in 60 s set `stopped_reason = "interrupted"`, so `enabled` reads false. That is a sticky local stop that the owner clears (R87), whether the owner chose on or sharing was on by default.
 - **Unrecoverable adapter failure** (permission revoked). `enabled` stays on, availability becomes `ADAPTER_DOWN`, and the panel shows the permission row.
 - **Restart and wake.** musterd restores `enabled` and the last `DeskDoc` from the store. Flowbar's relaunch retry loop is not needed, because musterd starts at login (ADR 0227). Wake follows the signals, and links reopen.
 - **Resume after a drop.** A source returns to a target after reconnect only if it was on that target before the drop (§4.6 step 5; a Muster rule, tested by `desk_service::resume_only_previous_target_after_reconnect`).
@@ -1366,6 +1370,9 @@ Every step runs on the installed, signed build with `musterd` from the system La
 - **A1.** Fresh install on A and B. Grant Accessibility to musterd.
   - Record whether a filtering keyboard tap also needs Input Monitoring (OPEN-7), and which identity each privacy pane lists.
   - Readiness must arrive within 5 s (R143).
+  - With no command run, `muster desk status` reads `sharing: on (default)` on both Macs, and nothing arms until a Mac is added (ADR 0450).
+  - `muster desk sharing off` on B reads `sharing: off` and survives a musterd restart (`launchctl kickstart -k`) and a reinstall of the same build; `muster desk sharing on` turns it back on, now reading `sharing: on`.
+  - With Flowbar's Universal Control connected on A and no choice made there, A reads `sharing: off (flowbar connected)` within 2 s. After Disconnect in Flowbar it reads `sharing: on (default)` again, with no command run. After `muster desk sharing on` on A, connecting Universal Control again reads `off (stopped: flowbar)`, and that stays until `sharing on` once it is disconnected.
 - **A2.** With sharing on on both Macs, on A, add B.
   - Before B allows A: A's `muster desk status` shows B available and "waiting for Mac-B to allow this Mac" (`rights_for_you.input` false); A's pointer stops at the shared edge; A's diagnostics show no crossing to B, and A's capture is not armed while B is its only peer; B lists A's invite. (With B's sharing off, B shows paused, and the line asks Mac-B to turn sharing on and, if it has not, to allow this Mac.)
   - B's approve sheet grants A only, with its own toggles (defaults on, off, off). With C paired to A, C stays a wall on B and is listed as a candidate.

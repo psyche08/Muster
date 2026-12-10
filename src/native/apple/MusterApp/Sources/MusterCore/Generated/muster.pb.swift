@@ -4734,7 +4734,8 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// "Share keyboard and mouse on this Mac"; starts off
+  /// "Share keyboard and mouse on this Mac", as it is now: on unless this
+  /// Mac's owner turned it off or it stopped by itself (ADR 0450).
   public var enabled: Bool = false
 
   public var followDeskLocks: Bool = false
@@ -4748,6 +4749,11 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
 
   /// "" unless sharing stopped by itself
   public var stoppedReason: String = String()
+
+  /// The owner never chose: sharing is on by default (ADR 0450). Then a
+  /// stopped_reason "flowbar" lasts only while Flowbar's Universal Control
+  /// is connected, and sharing is on again by itself once it is not.
+  public var enabledByDefault: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4816,7 +4822,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .watch(newValue)}
   }
 
-  /// "Share keyboard and mouse on this Mac"; on clears stopped_reason
+  /// records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
   public var setEnabled: Bool {
     get {
       if case .setEnabled(let v)? = op {return v}
@@ -4931,7 +4937,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
   public nonisolated enum OneOf_Op: Equatable, Sendable {
     /// false answers the status once, with diagnostics
     case watch(Bool)
-    /// "Share keyboard and mouse on this Mac"; on clears stopped_reason
+    /// records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
     case setEnabled(Bool)
     /// stores this Mac's entry, replacing one, and sends Invite
     case addMember(Muster_V1_DeskGrant)
@@ -16011,7 +16017,7 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskPolicy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0\u{1}grants\0\u{3}stopped_reason\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0\u{1}grants\0\u{3}stopped_reason\0\u{3}enabled_by_default\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16025,6 +16031,7 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
       case 4: try { try decoder.decodeSingularBoolField(value: &self.sendClipboard) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.grants) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.stoppedReason) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.enabledByDefault) }()
       default: break
       }
     }
@@ -16049,6 +16056,9 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if !self.stoppedReason.isEmpty {
       try visitor.visitSingularStringField(value: self.stoppedReason, fieldNumber: 6)
     }
+    if self.enabledByDefault != false {
+      try visitor.visitSingularBoolField(value: self.enabledByDefault, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16059,6 +16069,7 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.sendClipboard != rhs.sendClipboard {return false}
     if lhs.grants != rhs.grants {return false}
     if lhs.stoppedReason != rhs.stoppedReason {return false}
+    if lhs.enabledByDefault != rhs.enabledByDefault {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

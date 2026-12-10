@@ -333,6 +333,44 @@ fn entry_lines(
     std::iter::once(first).chain(waiting).collect()
 }
 
+/// The `stopped_reason` of musterd's Flowbar guard (ADR 0429).
+const FLOWBAR_STOPPED: &str = "flowbar";
+
+/// The first line: the mode and its reasons. With no desk service the
+/// policy still reads, on by default, and nothing runs (ADR 0450).
+fn mode_line(status: &v1::DeskStatus) -> String {
+    if status.mode == v1::DeskMode::Off as i32 {
+        return format!(
+            "desk: {} (no desk service on this device)",
+            mode(status.mode)
+        );
+    }
+    format!(
+        "desk: {}{}",
+        mode(status.mode),
+        if status.reasons.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", reasons(&status.reasons))
+        }
+    )
+}
+
+/// "Share keyboard and mouse on this Mac" (ADR 0450): on by default or by
+/// the owner's choice; off by the owner's choice; held off while Flowbar's
+/// Universal Control is connected, which ends by itself; or stopped by
+/// itself until the owner turns it on.
+fn sharing(policy: &v1::DeskPolicy) -> String {
+    let reason = policy.stopped_reason.as_str();
+    match (policy.enabled, policy.enabled_by_default) {
+        (true, true) => "on (default)".into(),
+        (true, false) => "on".into(),
+        (false, _) if reason.is_empty() => "off".into(),
+        (false, true) if reason == FLOWBAR_STOPPED => "off (flowbar connected)".into(),
+        (false, _) => format!("off (stopped: {reason})"),
+    }
+}
+
 async fn print_status(client: &Client, status: &v1::DeskStatus) {
     let names = names(client).await;
     let name = |id: &str| {
@@ -342,26 +380,13 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
             .unwrap_or_else(|| id.chars().take(12).collect())
     };
     let policy = status.policy.clone().unwrap_or_default();
+    println!("{}", mode_line(status));
     println!(
-        "desk: {}{}",
-        mode(status.mode),
-        if status.reasons.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", reasons(&status.reasons))
-        }
-    );
-    println!(
-        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}{}",
-        if policy.enabled { "on" } else { "off" },
+        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}",
+        sharing(&policy),
         policy.follow_desk_locks,
         policy.allow_relay,
         policy.send_clipboard,
-        if policy.stopped_reason.is_empty() {
-            String::new()
-        } else {
-            format!("  stopped: {}", policy.stopped_reason)
-        }
     );
     for grant in &policy.grants {
         let peer = status.peers.iter().find(|p| p.device_id == grant.device_id);
@@ -542,6 +567,51 @@ mod tests {
             entry_lines("Mac-B", &grant, None),
             ["  Mac-B: input true clipboard false displays false"]
         );
+    }
+
+    /// The sharing line of `muster desk status` (ADR 0450): on by default
+    /// with no command run, the owner's on and off, Flowbar's hold of the
+    /// default, and a stop that came by itself; with no desk service the
+    /// first line says so.
+    #[test]
+    fn status_prints_sharing_and_no_service() {
+        let policy = |enabled: bool, by_default: bool, reason: &str| v1::DeskPolicy {
+            enabled,
+            enabled_by_default: by_default,
+            stopped_reason: reason.into(),
+            ..v1::DeskPolicy::default()
+        };
+        assert_eq!(sharing(&policy(true, true, "")), "on (default)");
+        assert_eq!(sharing(&policy(true, false, "")), "on");
+        assert_eq!(sharing(&policy(false, false, "")), "off");
+        assert_eq!(
+            sharing(&policy(false, true, "flowbar")),
+            "off (flowbar connected)"
+        );
+        assert_eq!(
+            sharing(&policy(false, false, "flowbar")),
+            "off (stopped: flowbar)"
+        );
+        assert_eq!(
+            sharing(&policy(false, true, "interrupted")),
+            "off (stopped: interrupted)"
+        );
+
+        let off = v1::DeskStatus {
+            mode: v1::DeskMode::Off as i32,
+            policy: Some(policy(true, true, "")),
+            ..v1::DeskStatus::default()
+        };
+        assert_eq!(
+            mode_line(&off),
+            "desk: off (no desk service on this device)"
+        );
+        let paused = v1::DeskStatus {
+            mode: v1::DeskMode::Paused as i32,
+            reasons: vec![v1::DeskReason::Paused as i32],
+            ..v1::DeskStatus::default()
+        };
+        assert_eq!(mode_line(&paused), "desk: paused (paused)");
     }
 
     /// What `muster desk layout` prints, `--apply` reads back unchanged.

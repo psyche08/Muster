@@ -152,6 +152,9 @@ is unchanged.
     right. A paused Mac reports no right whatever it granted, so this Mac
     cannot tell which of the two is missing. Sharing is off by default
     until a later change turns it on, so a fresh pair is in this state.
+    (ADR 0450 is that change: since then a Mac is paused only when its
+    owner turned sharing off, it stopped by itself, or Flowbar's Universal
+    Control holds it off.)
   - Nothing for a locked Mac (`POINTER_ONLY`): it reports no input right
     whatever it granted.
 - No source-side `NOT_GRANTED` overlay is added: `rights_for_you` is the

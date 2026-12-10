@@ -6450,6 +6450,9 @@ export namespace muster {
 
             /** DeskPolicy stoppedReason */
             stoppedReason?: (string|null);
+
+            /** DeskPolicy enabledByDefault */
+            enabledByDefault?: (boolean|null);
         }
 
         /** Represents a DeskPolicy. */
@@ -6478,6 +6481,9 @@ export namespace muster {
 
             /** DeskPolicy stoppedReason. */
             public stoppedReason: string;
+
+            /** DeskPolicy enabledByDefault. */
+            public enabledByDefault: boolean;
 
             /**
              * Creates a new DeskPolicy instance using the specified properties.

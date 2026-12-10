@@ -833,12 +833,18 @@ message PolicySetRequest {
 // may come in, one Mac at a time: its own entries, never a roster scope, and
 // never replicated. Codes and values only, never display text.
 message DeskPolicy {
-  bool enabled = 1;           // "Share keyboard and mouse on this Mac"; starts off
+  // "Share keyboard and mouse on this Mac", as it is now: on unless this
+  // Mac's owner turned it off or it stopped by itself (ADR 0450).
+  bool enabled = 1;
   bool follow_desk_locks = 2;
   bool allow_relay = 3;
   bool send_clipboard = 4;    // the sender's master switch; never widens a grant
   repeated DeskGrant grants = 5;
   string stopped_reason = 6;  // "" unless sharing stopped by itself
+  // The owner never chose: sharing is on by default (ADR 0450). Then a
+  // stopped_reason "flowbar" lasts only while Flowbar's Universal Control
+  // is connected, and sharing is on again by itself once it is not.
+  bool enabled_by_default = 7;
 }
 
 // What `device_id` may do on this Mac. The daemon binds each entry to the
@@ -867,7 +873,7 @@ message DeskInvite {
 message DeskRequest {
   oneof op {
     bool watch = 1;                  // false answers the status once, with diagnostics
-    bool set_enabled = 2;            // "Share keyboard and mouse on this Mac"; on clears stopped_reason
+    bool set_enabled = 2;            // records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
     DeskGrant add_member = 3;        // stores this Mac's entry, replacing one, and sends Invite
     DeskGrant set_rights = 4;        // an existing entry's rights; its pairing is kept
     string remove_member = 5;        // device id

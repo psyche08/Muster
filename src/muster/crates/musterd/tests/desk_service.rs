@@ -162,11 +162,12 @@ async fn network(members: &[(&str, &str)]) -> Vec<Mac> {
     macs
 }
 
-/// This Mac's owner turns "Share keyboard and mouse" on or off. Relayed
-/// paths are allowed, so the tests do not depend on hole punching.
+/// This Mac's owner turns "Share keyboard and mouse" on or off, an
+/// explicit choice (ADR 0450; sharing is on before any). Relayed paths are
+/// allowed, so the tests do not depend on hole punching.
 fn share(mac: &Mac, on: bool) {
     let mut policy = mac.policy().write().unwrap();
-    policy.desk.enabled = on;
+    policy.desk.choose(on);
     policy.desk.allow_relay = true;
     mac.store().set_policy(&policy).unwrap();
 }
@@ -1732,7 +1733,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
     .await;
 
     let a = restart(a).await;
-    assert!(a.policy().read().unwrap().desk.enabled);
+    assert_eq!(a.policy().read().unwrap().desk.sharing, Some(true));
     let a_desk = desk(&a, "A").await;
     let restored = a_desk.snapshot().await;
     assert_eq!(restored.layout, original.layout);
@@ -1768,8 +1769,7 @@ async fn restart_restores_enabled_and_sticky_stop() {
     // adapter reports from S9 on) stays off across a restart.
     {
         let mut policy = a.policy().write().unwrap();
-        policy.desk.enabled = false;
-        policy.desk.stopped_reason = Some("interrupted".into());
+        assert!(policy.desk.stop("interrupted"));
         a.store().set_policy(&policy).unwrap();
     }
     let a = restart(a).await;
@@ -2004,7 +2004,8 @@ async fn invite_from_candidate_without_entry_kept_pending() {
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
     let (_a_desk, _b_desk) = (desk(a, "A").await, desk(b, "B").await);
-    // Mac-B's owner has not turned sharing on and holds no entry.
+    // Mac-B's owner made no choice (sharing is on by default, ADR 0450)
+    // and holds no entry.
     add(a, b.id(), true).await;
     let started = Instant::now();
     let pending = loop {
@@ -3088,7 +3089,7 @@ async fn flowbar_input_helper_blocks_arm() {
     until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
     let stopped = status(a).await;
     let policy = stopped.policy.unwrap();
-    assert!(!policy.enabled);
+    assert!(!policy.enabled && !policy.enabled_by_default);
     assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
     // Not the repeated-interruptions mode, whose action would be refused.
     assert_eq!(stopped.mode, v1::DeskMode::Paused as i32);
@@ -3108,6 +3109,269 @@ async fn flowbar_input_helper_blocks_arm() {
     let policy = on.policy.unwrap();
     assert!(policy.enabled && policy.stopped_reason.is_empty());
     a_desk.enter(b.id()).await.expect("admitted again");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Sharing on by default (ADR 0450)
+// ---------------------------------------------------------------------------
+
+/// Relayed paths allowed, and nothing else: this Mac's owner makes no
+/// choice about sharing, which is on by default (ADR 0450).
+async fn allow_relay(mac: &Mac) {
+    let options = v1::DeskOptions {
+        allow_relay: Some(true),
+        ..Default::default()
+    };
+    owner(mac, Op::SetOptions(options)).await.unwrap();
+}
+
+/// Two Macs that hold entries for each other, with input, whose owners
+/// never chose anything about sharing; Mac-A's guard lists processes with
+/// `lister`.
+async fn default_pair(lister: Arc<dyn ProcessLister>) -> (Vec<Mac>, DeskHandle, DeskHandle) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.set_desk_processes(lister);
+    for (mac, peer) in [(a, b), (b, a)] {
+        allow_relay(mac).await;
+        add(mac, peer.id(), true).await;
+    }
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    (macs, a_desk, b_desk)
+}
+
+/// A Mac whose owner never chose shares by default (ADR 0450,
+/// desk-and-displays §13 A1): its status reads on, by default, and its
+/// mode is READY, not PAUSED. With no Mac added nothing arms and no
+/// pasteboard helper runs, and nothing is written until the owner chooses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fresh_daemon_shares_by_default() {
+    let macs = network(&[("Mac-A", "desktop")]).await;
+    let a = &macs[0];
+    let board = FakePasteboard::new();
+    let a_desk = clip_desk(a, "A", &board).await;
+    ready(a).await;
+    let shown = status(a).await;
+    assert_eq!(shown.mode, v1::DeskMode::Ready as i32, "{shown:#?}");
+    let policy = shown.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let snapshot = a_desk.snapshot().await;
+    assert_eq!(snapshot.capture.armed, None, "{snapshot:#?}");
+    assert!(!snapshot.clip.helper, "{snapshot:#?}");
+    assert!(!board.running());
+    assert_eq!(a.store().policy().unwrap().desk.sharing, None);
+    a.shutdown().await;
+}
+
+/// An explicit off on a Mac sharing by default is the owner's choice
+/// (ADR 0450): it is written, it drops a stop that came by itself, and a
+/// restart on the same store keeps it. Turning sharing on again is a
+/// choice too, no longer the default.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explicit_off_survives_restart() {
+    let a = network(&[("Mac-A", "desktop")])
+        .await
+        .into_iter()
+        .next()
+        .unwrap();
+    let _a_desk = desk(&a, "A").await;
+    // A stop that came by itself while sharing was on by default.
+    {
+        let mut policy = a.policy().write().unwrap();
+        assert!(policy.desk.stop("interrupted"));
+        a.store().set_policy(&policy).unwrap();
+    }
+    let off = owner(&a, Op::SetEnabled(false)).await.unwrap();
+    let policy = off.policy.unwrap();
+    assert!(!policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    assert_eq!(off.mode, v1::DeskMode::Paused as i32);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!((stored.sharing, stored.stopped_reason), (Some(false), None));
+
+    let a = restart(a).await;
+    let _a_desk = desk(&a, "A").await;
+    let shown = status(&a).await;
+    let policy = shown.policy.unwrap();
+    assert!(!policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(shown.mode, v1::DeskMode::Paused as i32);
+
+    let on = owner(&a, Op::SetEnabled(true)).await.unwrap();
+    let policy = on.policy.unwrap();
+    assert!(policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(a.store().policy().unwrap().desk.sharing, Some(true));
+    a.shutdown().await;
+}
+
+/// Sharing on by default arms once both Macs hold entries for each other,
+/// with no command run. The third interruption within 60 s stops it as it
+/// stops an owner's on (R87): sticky and stored, the default kept, until
+/// the owner turns sharing on, which is a choice from then on (ADR 0450).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interrupted_stop_is_sticky_with_default_sharing() {
+    let (macs, a_desk, _b_desk) = default_pair(Arc::new(Processes::default())).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    for kind in [EscapeKind::Watchdog, EscapeKind::Overflow] {
+        a_desk.capture(escape(kind)).await;
+        armed(&a_desk).await;
+    }
+    a_desk
+        .capture(escape(EscapeKind::TapDisabled { by_user: false }))
+        .await;
+    let off = status(a).await;
+    let policy = off.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, "interrupted");
+    assert_eq!(off.mode, v1::DeskMode::Interrupted as i32);
+    disarmed(&a_desk).await;
+    // Nothing turns it on again by itself, a guard round included.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(!status(a).await.policy.unwrap().enabled);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!(stored.sharing, None);
+    assert_eq!(stored.stopped_reason.as_deref(), Some("interrupted"));
+
+    let on = owner(a, Op::SetEnabled(true)).await.unwrap();
+    let policy = on.policy.unwrap();
+    assert!(policy.enabled && !policy.enabled_by_default, "{policy:#?}");
+    armed(&a_desk).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// While its owner never chose, Flowbar's Universal Control holds this
+/// Mac's sharing off instead of stopping it (ADR 0450): the guard sees the
+/// helper within a round, the capture disarms, and the status reads off
+/// with `stopped_reason` "flowbar" while nothing is written. Turning
+/// sharing on is refused meanwhile. Once Universal Control is disconnected
+/// sharing is on again by itself, still the default.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_holds_default_sharing_until_it_ends() {
+    let processes = Arc::new(Processes::default());
+    let (macs, a_desk, _b_desk) = default_pair(processes.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+
+    processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    disarmed(&a_desk).await;
+    let held = status(a).await;
+    let policy = held.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert_eq!(held.mode, v1::DeskMode::Paused as i32);
+    let stored = a.store().policy().unwrap().desk;
+    assert_eq!((stored.sharing, stored.stopped_reason), (None, None));
+    let refused = owner(a, Op::SetEnabled(true))
+        .await
+        .expect_err("refused while Universal Control is connected");
+    assert!(
+        refused.ends_with("Disconnect Universal Control in Flowbar"),
+        "{refused}"
+    );
+
+    processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's processes on a Mac where Flowbar is not installed: how often
+/// they were listed, and how often the guard asked whether it is.
+#[derive(Default)]
+struct Uninstalled {
+    listed: Counted,
+    looked_up: std::sync::atomic::AtomicUsize,
+}
+
+impl ProcessLister for Uninstalled {
+    fn named(&self, name: &str) -> Vec<RunningProcess> {
+        self.listed.named(name)
+    }
+
+    fn installed(&self, _: &str) -> bool {
+        self.looked_up
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        false
+    }
+}
+
+/// With sharing on by default on every Mac, the guard lists processes
+/// every 2 s only where Flowbar is installed (ADR 0450): on a Mac without
+/// it the guard only asks, and lists nothing; where it is installed it
+/// lists them as soon as the desk service starts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_guard_lists_only_with_flowbar_installed() {
+    let macs = network(&[("Mac-A", "desktop")]).await;
+    let a = &macs[0];
+    let uninstalled = Arc::new(Uninstalled::default());
+    a.set_desk_processes(uninstalled.clone());
+    let _a_desk = desk(a, "A").await;
+    ready(a).await;
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert_eq!(uninstalled.listed.calls(), 0, "listed without Flowbar");
+    assert!(
+        uninstalled
+            .looked_up
+            .load(std::sync::atomic::Ordering::SeqCst)
+            >= 1
+    );
+
+    a.stop_desk().await;
+    let installed = Arc::new(Counted::default());
+    a.set_desk_processes(installed.clone());
+    let _a_desk = desk(a, "A").await;
+    wait("the guard's first look", || installed.calls() >= 1).await;
+    a.shutdown().await;
+}
+
+/// Where Flowbar is not installed, every arm still looks for its Universal
+/// Control (ADR 0450): one that finds it holds sharing on by default off,
+/// and the guard watches that hold until the helper ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_found_by_an_arm_ends_with_the_helper() {
+    let lister = Arc::new(Uninstalled::default());
+    let (macs, a_desk, _b_desk) = default_pair(lister.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    let listed = lister.listed.calls();
+    assert!(listed >= 1, "the arm lists the processes");
+
+    lister.listed.processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    a_desk.capture(escape(EscapeKind::Watchdog)).await;
+    let started = Instant::now();
+    let policy = loop {
+        let policy = status(a).await.policy.unwrap();
+        if !policy.enabled {
+            break policy;
+        }
+        assert!(started.elapsed() < PATIENCE, "sharing never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+    assert!(lister.listed.calls() > listed, "the re-arm listed them");
+    disarmed(&a_desk).await;
+
+    lister.listed.processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
     a.shutdown().await;
     b.shutdown().await;
 }

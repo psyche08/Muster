@@ -16532,6 +16532,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [sendClipboard] DeskPolicy sendClipboard
              * @property {Array.<muster.v1.IDeskGrant>|null} [grants] DeskPolicy grants
              * @property {string|null} [stoppedReason] DeskPolicy stoppedReason
+             * @property {boolean|null} [enabledByDefault] DeskPolicy enabledByDefault
              */
 
             /**
@@ -16599,6 +16600,14 @@ export const muster = $root.muster = (() => {
             DeskPolicy.prototype.stoppedReason = "";
 
             /**
+             * DeskPolicy enabledByDefault.
+             * @member {boolean} enabledByDefault
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.enabledByDefault = false;
+
+            /**
              * Creates a new DeskPolicy instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskPolicy
@@ -16639,6 +16648,8 @@ export const muster = $root.muster = (() => {
                         $root.muster.v1.DeskGrant.encode(message.grants[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
                 if (message.stoppedReason != null && Object.hasOwnProperty.call(message, "stoppedReason"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.stoppedReason);
+                if (message.enabledByDefault != null && Object.hasOwnProperty.call(message, "enabledByDefault"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).bool(message.enabledByDefault);
                 return writer;
             };
 
@@ -16700,6 +16711,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.stoppedReason = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.enabledByDefault = reader.bool();
                             break;
                         }
                     default:

@@ -152,7 +152,7 @@ pub(crate) fn conditions(
     run_active: bool,
 ) -> Conditions {
     session.set_locked_use(daemon.locked_use.active());
-    let enabled = daemon.policy().read().unwrap().desk.enabled;
+    let enabled = super::shares(daemon);
     Conditions {
         session,
         adapter,
