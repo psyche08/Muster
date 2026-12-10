@@ -1,5 +1,5 @@
 //! The NativeApp controller (§3.6.2): an agent session shown in a desktop
-//! app (Claude Code in the Claude app, Codex in the ChatGPT app, CatDesk), driven
+//! app (Claude Code in the Claude app, Codex in the ChatGPT app), driven
 //! through Accessibility. Each app is an [`AppProfile`]: how its process
 //! is found and verified, how a web area maps to a session, and what its
 //! composer and send button look like. The rules carried
@@ -66,7 +66,7 @@ pub type Resolver = Arc<dyn Fn(&WebAreaKey) -> Option<String> + Send + Sync>;
 /// the app is, how its process and windows are found, and how its controls
 /// are recognized and driven.
 pub type AppProfile = muster_agent::profile::App;
-pub use muster_agent::profile::{APPS, CATDESK_APP, CLAUDE_APP, CODEX_APP, Gui};
+pub use muster_agent::profile::{APPS, CLAUDE_APP, CODEX_APP, Gui};
 
 /// Puts the requested text into the composer (replacing any draft); the
 /// caller then waits for the exact echo before any press.
@@ -77,7 +77,6 @@ pub(super) fn draft(
 ) -> Result<(), ax::AXError> {
     match profile.controls().draft {
         muster_agent::profile::Draft::Value => draft_value(composer, text),
-        muster_agent::profile::Draft::Selection => draft_selection(profile, composer, text),
     }
 }
 
@@ -85,45 +84,6 @@ pub(super) fn draft(
 /// the composer's value.
 fn draft_value(composer: &Element, text: &str) -> Result<(), ax::AXError> {
     composer.set_string("AXValue", text)
-}
-
-/// CatDesk's Lexical editor reverts DOM edits it did not make itself, and
-/// Chromium writes a contenteditable's value straight into its DOM. Replacing
-/// the selected text instead runs an editing command (`beforeinput`), which
-/// the editor applies to its own document: focus, select the whole draft,
-/// replace it. Nothing here submits.
-fn draft_selection(
-    profile: &AppProfile,
-    composer: &Element,
-    text: &str,
-) -> Result<(), ax::AXError> {
-    let generation = element_input_generation(composer);
-    let check = || {
-        if element_input_generation(composer) != generation
-            || muster_agent::control_guard::check().is_err()
-        {
-            Err(-25200) // AX failure: authority/input changed between OS calls.
-        } else {
-            Ok(())
-        }
-    };
-    check()?;
-    composer.set_bool("AXFocused", true)?;
-    check()?;
-    let length = composer
-        .string("AXValue")
-        .map(|v| {
-            if profile.is_empty(&v) {
-                0
-            } else {
-                v.encode_utf16().count()
-            }
-        })
-        .ok_or(-25212)?; // An unreadable draft is not an empty draft.
-    check()?;
-    composer.set_range("AXSelectedTextRange", 0, length)?;
-    check()?;
-    composer.set_string("AXSelectedText", text)
 }
 
 /// One attempt to empty an editor. Shared Rust chose the mechanism and
@@ -294,55 +254,13 @@ pub fn profiles() -> Vec<&'static AppProfile> {
     APPS.into_iter().filter(|app| app.driven()).collect()
 }
 
-/// The app's GUI processes. With [`Gui::CommandSocket`], only the process
-/// the socket names (and that passes the signature check later) shows
-/// windows.
+/// The app's GUI processes: every process running its main executable.
 pub fn app_pids(profile: &AppProfile) -> Vec<u32> {
-    // An app that is not driven shows no window Muster looks at.
-    if profile.gui.is_none() {
-        return Vec::new();
+    match profile.gui {
+        Some(Gui::Executable) => super::procs::pids_by_executable_suffix(profile.executable),
+        // An app that is not driven shows no window Muster looks at.
+        None => Vec::new(),
     }
-    let pids = super::procs::pids_by_executable_suffix(profile.executable);
-    if profile.gui == Some(Gui::Executable) {
-        return pids;
-    }
-    let Some(gui) = muster_agent::catdesk_app::socket()
-        .and_then(|socket| muster_agent::catdesk_app::health(&socket).ok())
-    else {
-        return Vec::new();
-    };
-    pids.into_iter().filter(|pid| *pid == gui).collect()
-}
-
-/// What the running CatDesk reports through its socket, bound to its
-/// verified GUI process; `None` when it is not running or not genuine.
-pub fn catdesk_runtime() -> Option<muster_agent::catdesk_app::Runtime> {
-    use muster_agent::catdesk_app;
-    let socket = catdesk_app::socket()?;
-    let pid = catdesk_app::health(&socket).ok()?;
-    if !codesign::discovery_process_satisfies(pid, &CATDESK_APP.app.requirement()) {
-        return None;
-    }
-    let start = codesign::process_start(pid)?;
-    let sessions = catdesk_app::sessions(&socket).ok()?;
-    // Never pair a list with a process that restarted while it was read.
-    (codesign::process_start(pid) == Some(start)).then_some(catdesk_app::Runtime {
-        process: ProcessIdentity { pid, start },
-        sessions,
-    })
-}
-
-/// CatDesk's resolver: a popout names its session in its URL; the main
-/// window shows the session the app reports as current.
-pub fn catdesk_resolver() -> Resolver {
-    use muster_agent::catdesk_ui::{Route, route};
-    Arc::new(|key: &WebAreaKey| match route(key.url.as_deref()?)? {
-        Route::Popout(id) => Some(id),
-        Route::Main => {
-            let socket = muster_agent::catdesk_app::socket()?;
-            muster_agent::catdesk_app::current(&socket).ok().flatten()
-        }
-    })
 }
 
 /// The web areas an app shows, raw (for diagnosis).
@@ -449,7 +367,6 @@ fn scan_sidebar(
     one_window: bool,
 ) -> SidebarScan {
     use muster_agent::ax_engine::sidebar;
-    use muster_agent::profile::SessionList;
     let controls = profile.controls();
     let mut host = super::ax_capture::LiveHost::new(app.clone());
     let query = sidebar::Query {
@@ -568,30 +485,15 @@ fn scan_sidebar(
         }
     }
     let mut complete = listing.complete;
-    let mut rows = listing.rows;
+    let rows = listing.rows;
     let mut candidates: Vec<Element> = Vec::new();
     // A node without its element can be neither pressed nor counted: the
     // look then proves nothing, as an incomplete one.
     let mut missing = 0usize;
-    if controls.sessions == SessionList::PageRows {
-        for &page in &listing.pages {
-            if host.element(page).is_none() {
-                missing += 1;
-                continue;
-            }
-            let (found, lost, finished) =
-                catdesk_rows(&mut host, page, title, title_is_unique, trace);
-            candidates.extend(found);
-            missing += lost;
-            complete &= finished;
-        }
-        rows = candidates.len();
-    } else {
-        for &row in &listing.candidates {
-            match host.element(row) {
-                Some(row) => candidates.push(row.clone()),
-                None => missing += 1,
-            }
+    for &row in &listing.candidates {
+        match host.element(row) {
+            Some(row) => candidates.push(row.clone()),
+            None => missing += 1,
         }
     }
     let more = match listing.more {
@@ -964,69 +866,6 @@ pub async fn select_session(
     })
     .await
     .map_err(|e| Error::Unavailable(format!("AX selection worker failed: {e}")))?
-}
-
-/// CatDesk sidebar rows naming `title`: one capture of the page, decided
-/// by `ax_engine::sidebar::page_rows` (ADR 0343 D2, D3). Returns the rows,
-/// how many of them the host no longer holds, and whether the page was
-/// read whole. Traces are content-free: roles, counts and outcomes.
-fn catdesk_rows(
-    host: &mut super::ax_capture::LiveHost,
-    page: muster_agent::ax_engine::capture::NodeRef,
-    title: &str,
-    title_is_unique: bool,
-    trace: &Trace,
-) -> (Vec<Element>, usize, bool) {
-    use muster_agent::ax_engine::host::AxHost;
-    let Some(rows) = muster_agent::ax_engine::sidebar::page_rows(
-        host,
-        page,
-        title,
-        title_is_unique,
-        ax::WALK_BUDGET,
-    ) else {
-        if muster_agent::native_sidebar::title_usable(title, title_is_unique) {
-            // The page left the host between the look and this read.
-            trace.record(format_args!("catdesk_rows page_capture_failed=true"));
-            return (Vec::new(), 0, false);
-        }
-        trace.record(format_args!(
-            "catdesk_rows skipped unique_title={title_is_unique}"
-        ));
-        return (Vec::new(), 0, true);
-    };
-    for (index, text) in rows.texts.iter().enumerate() {
-        let (number, chain) = (index + 1, &text.chain);
-        match &text.row {
-            Some(row) => trace.record(format_args!(
-                "catdesk_row text={number} chain={chain:?} labels={:?} nodes={} skipped={} stop={} matched={}",
-                row.labels, row.nodes, row.skipped, row.stop, row.matched
-            )),
-            None => trace.record(format_args!(
-                "catdesk_text text={number} no_pressable_row chain={chain:?}"
-            )),
-        }
-    }
-    let found: Vec<Element> = rows
-        .rows
-        .iter()
-        .filter_map(|&row| host.element(row).cloned())
-        .collect();
-    let stop = rows
-        .capture
-        .stop
-        .map_or_else(|| "complete".to_owned(), |stop| stop.describe());
-    trace.record(format_args!(
-        "catdesk_rows title_texts={} candidates={} walk=({}, {stop:?}, {}) (nodes, stop, ms)",
-        rows.texts.len(),
-        found.len(),
-        rows.capture.tree.nodes.len(),
-        host.elapsed_of(&rows.capture).as_millis()
-    ));
-    let lost = rows.rows.len() - found.len();
-    let complete = rows.capture.complete();
-    host.release(&rows.capture);
-    (found, lost, complete)
 }
 
 pub(super) fn check_toggle(
@@ -1446,24 +1285,10 @@ fn scan_surface(
             let node = &capture.tree.nodes[area.index];
             let url = node.url.as_str();
             let route = (!url.is_empty()).then(|| {
-                use muster_agent::catdesk_ui::{Route, route};
                 if url.contains("/epitaxy/") {
                     "claude_session".to_string()
                 } else if url.contains("/epitaxy") {
                     "claude_home".to_string()
-                } else if let Some(r) = route(url) {
-                    if r == Route::Main {
-                        "catdesk_main"
-                    } else {
-                        "catdesk_popout"
-                    }
-                    .to_string()
-                } else if url.contains("/app.asar/dist/index.html") {
-                    // The page's route name only: never its query.
-                    let path = url
-                        .split_once('#')
-                        .map_or("", |(_, f)| f.split('?').next().unwrap_or(""));
-                    format!("catdesk_other:{}", label(path))
                 } else if url.starts_with("file:") {
                     "app_shell".to_string()
                 } else {
@@ -4369,8 +4194,6 @@ mod send_tests {
             assert!(!profile.controls().send.matches(&stop));
             assert!(profile.controls().stop.matches(&stop));
         }
-        let catdesk = metadata("AXTextArea", "", "聊天输入框", "");
-        assert!(CATDESK_APP.controls().composer.matches(&catdesk));
         // A missing optional label must not erase a present description.
         let values = [
             Some(CFString::new("AXButton").as_CFType()),

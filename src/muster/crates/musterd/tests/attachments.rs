@@ -66,7 +66,6 @@ async fn attachment_rpc_preserves_bytes_and_duplicate_does_not_upload_or_send_ag
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -139,7 +138,6 @@ async fn missing_accessibility_is_actionable_and_does_not_stage_attachments() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -182,7 +180,6 @@ async fn platform_without_desktop_control_never_selects_through_accessibility() 
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -257,7 +254,6 @@ async fn coding_options_rpc_uses_the_attached_session_controller() {
         codex_home: Some(home),
         claude_home: None,
         claude_desktop: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         ..Default::default()

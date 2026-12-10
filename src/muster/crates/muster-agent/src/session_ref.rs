@@ -160,7 +160,7 @@ mod tests {
             "cloud:",
             "cloud:claude:",
             "cloud:claude:has space",
-            "cloud:catdesk-x:1",
+            "cloud:nobody-x:1",
             "claude-chat-",
             "btw:not-a-uuid:00",
             "orca-ide:1:2",

@@ -15,7 +15,7 @@ use serde::Deserialize;
 /// The order `profile::APPS` lists the apps in, which is the order the
 /// daemon scans them in. Every `profiles/<provider>.toml` is an app; one
 /// this list does not name follows the ones it does, by name.
-const ORDER: [&str; 5] = ["claude", "codex", "catdesk", "deepseek", "orca-ide"];
+const ORDER: [&str; 4] = ["claude", "codex", "deepseek", "orca-ide"];
 
 /// The file beside the profiles that is not one.
 const VOCABULARY: &str = "vocabulary.toml";
@@ -471,7 +471,7 @@ fn list(items: &[String]) -> String {
 }
 
 /// The constant name of a vocabulary list or an app (`stop` → `STOP`,
-/// `catdesk` → `CATDESK`).
+/// `orca-ide` → `ORCA_IDE`).
 fn ident(at: &At, name: &str) -> String {
     let ok = !name.is_empty()
         && name
@@ -773,8 +773,7 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         let at = at.in_table("controls");
         let draft = match spec.draft.as_str() {
             "value" => "Draft::Value",
-            "selection" => "Draft::Selection",
-            other => at.fail(format!("draft {other:?}: expected value or selection")),
+            other => at.fail(format!("draft {other:?}: expected value")),
         };
         let sessions = match spec.sessions.kind.as_str() {
             "sidebar" => {
@@ -847,21 +846,7 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                     spec.sessions.outside_main.unwrap_or(false),
                 )
             }
-            "page-rows" => {
-                if spec.sessions.landmarks.is_some()
-                    || spec.sessions.standalone_title.is_some()
-                    || spec.sessions.separate_conversation_views.is_some()
-                    || spec.sessions.outside_main.is_some()
-                    || spec.sessions.more.is_some()
-                    || spec.sessions.in_window.is_some()
-                {
-                    at.fail("page-rows sessions take no landmarks, standalone_title, separate_conversation_views, outside_main, more or in_window");
-                }
-                "SessionList::PageRows".into()
-            }
-            other => at.fail(format!(
-                "sessions.kind {other:?}: expected sidebar or page-rows"
-            )),
+            other => at.fail(format!("sessions.kind {other:?}: expected sidebar")),
         };
         let queue = match &spec.queue {
             Some(queue) => format!(
@@ -934,9 +919,8 @@ pub static {name}_CLOUD: Cloud = Cloud {{
                 let code = match pages.code.as_deref() {
                     Some("desktop-id") => "Some(CodePage::DesktopId)",
                     Some("thread") => "Some(CodePage::Thread)",
-                    Some("route") => "Some(CodePage::Route)",
                     Some(other) => at.fail(format!(
-                        "pages.code {other:?}: expected desktop-id, thread or route"
+                        "pages.code {other:?}: expected desktop-id or thread"
                     )),
                     None => "None",
                 };
@@ -1254,20 +1238,14 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         let at = at.in_table("app");
         let gui = match (app.gui.as_deref(), &file.controls) {
             (Some("executable"), _) => "Some(Gui::Executable)",
-            (Some("command-socket"), _) => "Some(Gui::CommandSocket)",
-            (Some(other), _) => at.fail(format!(
-                "gui {other:?}: expected executable or command-socket"
-            )),
+            (Some(other), _) => at.fail(format!("gui {other:?}: expected executable")),
             (None, Some(_)) => at.fail("gui is required with a [controls] table"),
             (None, None) => "None",
         };
         let session_key = match (app.session_key.as_deref(), &file.controls) {
             (Some("url"), _) => "Some(SessionKey::Url)",
             (Some("title"), _) => "Some(SessionKey::Title)",
-            (Some("runtime"), _) => "Some(SessionKey::Runtime)",
-            (Some(other), _) => at.fail(format!(
-                "session_key {other:?}: expected url, title or runtime"
-            )),
+            (Some(other), _) => at.fail(format!("session_key {other:?}: expected url or title")),
             (None, Some(_)) => at.fail("session_key is required with a [controls] table"),
             (None, None) => "None",
         };

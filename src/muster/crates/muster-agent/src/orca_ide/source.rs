@@ -271,7 +271,7 @@ impl Viewer for OrcaViewer {
         &self.db
     }
     fn stamp(&self) -> std::io::Result<(SystemTime, u64)> {
-        crate::catdesk::stamp(&self.db)
+        crate::discovery::sqlite_stamp(&self.db)
     }
     fn poll(&mut self) -> std::io::Result<Polled> {
         let mut polled = Polled::default();
@@ -557,7 +557,6 @@ mod tests {
             codex_home: None,
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: crate::orca_ide::Settings {
                 home: Some(dir.path().to_owned()),

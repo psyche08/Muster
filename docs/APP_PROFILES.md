@@ -1,8 +1,8 @@
 # Desktop App Profiles
 
 Status: the profile form decided in ARCHITECTURE.md §3.6.4 (pending decision
-6, "yes"), in use since 2026-10-04 for Codex, Claude Code and CatDesk,
-including the record grammar of the two JSONL sources (step 3). Since
+6, "yes"), in use since 2026-10-04 for Codex and Claude Code, including
+the record grammar of the two JSONL sources (step 3). Since
 2026-10-31 DeepSeek Harness is the first app added as a profile (step 5),
 viewed ([ADR 0073](adr/0073-deepseek-harness-session-viewing.md)) and driven
 through Muster's plugin inside it rather than Accessibility
@@ -32,7 +32,7 @@ target's local Accessibility allowlist.
 | File | Content |
 |---|---|
 | `vocabulary.toml` | `[labels]`: named label lists shared by profiles, referred to as `"$name"` |
-| `claude.toml`, `codex.toml`, `catdesk.toml`, `deepseek.toml`, `orca-ide.toml` | One app each; the file name is its agent provider |
+| `claude.toml`, `codex.toml`, `deepseek.toml`, `orca-ide.toml` | One app each; the file name is its agent provider |
 | `build.rs` | Takes every `profiles/<provider>.toml` as an app, in scan order (`ORDER`, then by name), validates every file, writes `$OUT_DIR/profiles.rs`: the `Controls`, `ChatControls`, `Records`, `Cloud` and `App` statics |
 
 The build fails with the file and table named when a field is unknown, a
@@ -49,13 +49,13 @@ given. Wherever `labels` appears it is either a list of strings or
 
 | Field | Values | Meaning |
 |---|---|---|
-| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `CATDESK`, `DEEPSEEK`, `ORCA_IDE`), which holds labels, bundle id and signing team |
+| `provider` | `[a-z0-9-]+` | The agent provider; must equal the file name and a `muster_core::apps` entry (`CLAUDE`, `CODEX`, `DEEPSEEK`, `ORCA_IDE`), which holds labels, bundle id and signing team |
 | `doc` | text | The generated static's documentation |
 | `executable` | path suffix | The main executable, e.g. `Claude.app/Contents/MacOS/Claude` (libproc lookup) |
-| `gui` | `executable`, `command-socket` | Which processes show windows: every process running the executable, or only the one the app's owner-only command socket reports (CatDesk's helpers run the same binary). Required with `[controls]`, forbidden without |
-| `session_key` | `url`, `title`, `runtime` | How a web area names its session: the page URL (Claude's `/epitaxy/<desktop id>` → CLI session), the web area's title (a Codex thread, only while unique), or a popout URL with the main window showing the runtime's current session (CatDesk). Required with `[controls]`, forbidden without |
-| `source` | `jsonl`, `jsonl-zstd`, `sqlite` | Where history is read: one append-only transcript per session; one append-only event log per session written as Zstandard frames (DeepSeek Harness; message ids are positions in the decoded stream, so the file is never tailed raw or scanned backwards, and a log the app keeps uncompressed is read as is); or the app's own SQLite store |
-| `lock` | text | The cross-process desktop lock's name (`Claude`, `ChatGPT`, `CatDesk`); every daemon of the user keys the lock file by it, so it never changes between releases |
+| `gui` | `executable` | Which processes show windows: every process running the executable. Required with `[controls]`, forbidden without |
+| `session_key` | `url`, `title` | How a web area names its session: the page URL (Claude's `/epitaxy/<desktop id>` → CLI session) or the web area's title (a Codex thread, only while unique). Required with `[controls]`, forbidden without |
+| `source` | `jsonl`, `jsonl-zstd`, `sqlite` | Where history is read: one append-only transcript per session; one append-only event log per session written as Zstandard frames (DeepSeek Harness; message ids are positions in the decoded stream, so the file is never tailed raw or scanned backwards, and a log the app keeps uncompressed is read as is); or the app's own SQLite store, read only (Orca) |
+| `lock` | text | The cross-process desktop lock's name (`Claude`, `ChatGPT`, `DeepSeek Harness`, `Orca`); every daemon of the user keys the lock file by it, so it never changes between releases |
 
 ### `[capabilities]`
 
@@ -92,7 +92,7 @@ declared separately: `questions` (a `[controls.questions]` table, or
 (`[controls.queue]`, or `[runtime]` with `queue = true`) and `chat`
 (`[chat]`). The daemon rejects an operation
 the profile does not declare before any queue, lock, unlock or ledger entry
-("CatDesk does not offer queued messages"), and `muster-app-core` projects
+("DeepSeek Harness does not offer queued messages"), and `muster-app-core` projects
 the declared set into `ChatView.can_interrupt`, `can_choose_model` and
 `can_browse_files`.
 
@@ -247,7 +247,7 @@ viewed, or driven through its `[plugin]` (DeepSeek Harness) or `[runtime]`
 
 | Field | Values | Meaning |
 |---|---|---|
-| `draft` | `value`, `selection` | How the prompt is put into the composer: set its value (ProseMirror re-reads its DOM) or focus, select all and replace the selection (Lexical reverts edits it did not make). The engine then waits for the exact echo before any press |
+| `draft` | `value` | How the prompt is put into the composer: set its value (ProseMirror re-reads its DOM). The engine then waits for the exact echo before any press |
 | `placeholders` | list | What an empty composer reports as its value (Codex: "Do anything"); never a draft |
 | `auxiliary_regions` | list, optional | Names of landmark regions that hold a conversation of their own, such as Claude's "Side chat"; a composer, submit or queued-message control inside one is not the session's |
 | `transcript_regions` | list, optional | Names of application groups that hold the conversation's transcript (Claude: "Chat messages"); control and sidebar scans do not walk into one, so a long conversation cannot exhaust their node limit (ADR 0307) |
@@ -260,7 +260,7 @@ viewed, or driven through its `[plugin]` (DeepSeek Harness) or `[runtime]`
 | `permission_card_prefix` | Optional nonempty string | Named permission group; expose only its exact enabled approval controls and include its request text. Multiple cards withhold decisions |
 | `sessions` | table | How sessions are listed (below) |
 | `bound_window` | bool, optional | The app can show a session per window, so an operation is bound to the one window that shows its session and nothing is read or pressed in another (Claude, Codex; ADR 0296). False: the application is read as a whole |
-| `pages` | table, optional | How a page's URL names what it shows, for the page a navigation leaves and returns to. `code`: the form of a session page, `desktop-id` (the app's own id of the conversation, which its registry maps to the session; Claude), `thread` (the session's id itself; Codex) or `route` (a popout window's route carries the id, the main window shows the runtime's current session; CatDesk). `chat` (`host`, `segment`): a Chat conversation is `https://<host><segment><uuid>`; where the profile also has a `[chat]` table, `segment` must equal `[chat.url] segment`, or the build fails. The forms of `code` are a closed set that code interprets: an app whose session page has another form needs a new form in `profile::CodePage` and its reading in `navigation_restore`, a code change and not profile data alone |
+| `pages` | table, optional | How a page's URL names what it shows, for the page a navigation leaves and returns to. `code`: the form of a session page, `desktop-id` (the app's own id of the conversation, which its registry maps to the session; Claude), or `thread` (the session's id itself; Codex). `chat` (`host`, `segment`): a Chat conversation is `https://<host><segment><uuid>`; where the profile also has a `[chat]` table, `segment` must equal `[chat.url] segment`, or the build fails. The forms of `code` are a closed set that code interprets: an app whose session page has another form needs a new form in `profile::CodePage` and its reading in `navigation_restore`, a code change and not profile data alone |
 | `queue` | table, optional | The app's queue of prompts sent while a turn runs: `row` (a control only a queued row carries), `send_now`, `delete`, and `delete_returns_text` (default `false`; `true` when deleting puts the message back into the composer, so a delete needs an empty composer and clears only the returned text) |
 | `questions` | table, optional | Question cards: `submit`, `next`, `back`, `other` labels; `paged` (one page per question), `refresh_renderer` (ask Chromium for a fresh read), `button_choices` (a single-select card of plain buttons answers on press), `immediate_suggestions` (optional suggestion cards answer on press) |
 
@@ -274,7 +274,6 @@ else the description, which finds a Chromium button labelled only by
 | `kind` | Fields | Meaning |
 |---|---|---|
 | `sidebar` | `landmarks` (navigation and complementary landmarks list sessions too), `standalone_title` (one exact title with recognized status/delegation metadata; incomplete or ambiguous labels refuse selection), `separate_conversation_views` (each conversation is its own web area beside the app shell, so the sidebar walk may skip those views; false when one web area holds both the list and the conversation), `outside_main` (optional: the list sits beside the main landmark, so the sidebar walk skips the main landmark and reads it only when it finds no list beside it; ADR 0307), `more` (`prefix`, `suffix`: the control that lists older sessions, named `<prefix><count><suffix>`), `in_window` (optional; `sidebars`: what the sidebar's landmark is named, `identifiers`: optional identifiers of a node that is the sidebar whatever it is named, `unavailable`: the heading of the alert the app shows while its service cannot be reached. Its optional `disclosure` table gives the `show` and `hide` prefixes and the counted `sessions`, `pending` and `unread` labels of a nested session list. The app driver supplies the registered parent and child. A look that reads one window only, for an operation bound to a window or while the app is not in front, then reads inside the conversation's web area and takes only that landmark as the list) | Rows in the app shell's sidebar |
-| `page-rows` | none | Pressable rows of the main window's page, found from the text reading the title |
 
 ### `[chat]`: the app's Chat mode (optional)
 
@@ -465,13 +464,13 @@ Per app, outside the profiles, until a later step of architecture §3.6.4:
   and what their first records say (Codex's `session_index.jsonl`, Claude's
   `sessions-index.json`, title records and the desktop registry;
   `codex.rs`, `claude.rs`; DeepSeek Harness's session directories, log
-  generations, title cache and archive list, `deepseek.rs`), the CatDesk
-  store reader (`catdesk.rs`), and the hooks named above.
+  generations, title cache and archive list, `deepseek.rs`), Orca's store
+  reader (`orca_ide/store.rs`), and the hooks named above.
 - Question cards: each app's own protocol for asking and answering
   (`questions.rs`).
-- The two resolver implementations the `session_key` strategies name
-  (`muster-platform::macos::native_app::{claude_resolver, catdesk_resolver}`)
-  and CatDesk's routes (`catdesk_ui.rs`).
+- The resolvers the `session_key` strategies name: `url` is
+  `muster-platform::macos::native_app::claude_resolver`, and `title` the
+  daemon's lookup by thread id or unique title (`musterd::agent_bridge`).
 - Chat mode's model and effort pickers (`native_chat.rs`).
 
 ## Native Claude completion and older proposal cards

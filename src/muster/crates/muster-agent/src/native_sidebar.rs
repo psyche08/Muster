@@ -1125,7 +1125,7 @@ mod navigation_tests {
         );
         assert!(exact_session_route("codex", SESSION).is_none());
         assert!(exact_session_route("claude", uuid).is_none());
-        assert!(exact_session_route("catdesk", uuid).is_none());
+        assert!(exact_session_route("deepseek", uuid).is_none());
     }
 
     #[test]

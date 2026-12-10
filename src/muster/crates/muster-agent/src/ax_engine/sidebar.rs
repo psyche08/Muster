@@ -80,18 +80,7 @@ impl<'a, R: FnMut(&AxNode) -> Option<String>> Shell<'a, R> {
             landmarks,
             separate_conversation_views,
             ..
-        } = self.rules.controls.sessions
-        else {
-            // No landmark: rows are found from their title text inside the
-            // main window's page.
-            let main = node.role == "AXWebArea"
-                && crate::catdesk_ui::route(&node.url) == Some(crate::catdesk_ui::Route::Main);
-            if main {
-                self.navigation.push(index);
-                return Descent::Keep;
-            }
-            return Descent::Enter;
-        };
+        } = self.rules.controls.sessions;
         let in_window = self.rules.in_window();
         // A transcript never holds the session list, and a long one would
         // use up the node ceiling before the list is reached (ADR 0307).
@@ -194,125 +183,6 @@ pub fn links<H: AxHost + ?Sized>(
         .collect()
 }
 
-/// A text of a page that reads the session's title, and the row it led to.
-#[derive(Debug, PartialEq, Eq)]
-pub struct PageText {
-    /// Its ancestors up to the row, nearest first: role, subrole and
-    /// whether it can be pressed. Holds no content.
-    pub chain: Vec<String>,
-    /// The nearest pressable ancestor that can be a row; `None` when the
-    /// six nearest hold none.
-    pub row: Option<PageRow>,
-}
-
-/// What the label read of a row found (`native_sidebar::read_label`).
-#[derive(Debug, PartialEq, Eq)]
-pub struct PageRow {
-    pub labels: Option<usize>,
-    pub nodes: usize,
-    pub skipped: usize,
-    pub stop: &'static str,
-    pub matched: bool,
-}
-
-/// The rows of a page without a landmark that name a session by title.
-#[derive(Debug)]
-pub struct PageRows {
-    /// Nodes of `capture`, each once, in document order of their texts.
-    pub rows: Vec<NodeRef>,
-    pub texts: Vec<PageText>,
-    /// The capture of the page; held by the host until released.
-    pub capture: Capture,
-}
-
-/// Looks for the rows of `page` that name `title` (CatDesk's list: plain
-/// pressable groups without a landmark). Each static text that reads the
-/// title exactly leads to its nearest pressable ancestor among the six
-/// nearest, and that row counts only if its own labels, nested controls
-/// left out, are the title and at most a known badge.
-///
-/// `None`, with nothing read, when the title cannot name a row
-/// (`native_sidebar::title_usable`) or the page cannot be captured. The
-/// caller treats an incomplete capture as an incomplete look.
-pub fn page_rows<H: AxHost + ?Sized>(
-    host: &mut H,
-    page: NodeRef,
-    title: &str,
-    unique: bool,
-    budget: Duration,
-) -> Option<PageRows> {
-    if !native_sidebar::title_usable(title, unique) {
-        return None;
-    }
-    let capture = host
-        .capture(
-            Some(page),
-            Reading::List,
-            budget,
-            &mut |_: &AxTree, _: usize| Descent::Enter,
-        )
-        .ok()?;
-    let tree = &capture.tree;
-    let mut rows: Vec<NodeRef> = Vec::new();
-    let mut texts = Vec::new();
-    for (index, node) in tree.nodes.iter().enumerate() {
-        if node.role != "AXStaticText" || node.value != title {
-            continue;
-        }
-        let mut chain = Vec::new();
-        let mut row = None;
-        // The page itself is never a row.
-        for parent in tree.ancestors(index).take(6).take_while(|&a| a != 0) {
-            let above = &tree.nodes[parent];
-            let Some(reference) = capture.node_ref(parent) else {
-                break;
-            };
-            let press = host.pressable(reference);
-            let subrole = if above.subrole.is_empty() {
-                String::new()
-            } else {
-                format!("/{}", above.subrole)
-            };
-            chain.push(format!(
-                "{}{subrole}{}",
-                above.role,
-                if press { "+press" } else { "" }
-            ));
-            if press
-                && matches!(
-                    above.role.as_str(),
-                    "AXGroup" | "AXButton" | "AXLink" | "AXRow" | "AXCell"
-                )
-            {
-                let (labels, nodes, skipped, stop) = native_sidebar::read_label(&Label {
-                    capture: &capture,
-                    index: parent,
-                });
-                let matched = labels
-                    .as_deref()
-                    .is_some_and(|labels| crate::catdesk_ui::row_matches(labels, title));
-                if matched && !rows.contains(&reference) {
-                    rows.push(reference);
-                }
-                row = Some(PageRow {
-                    labels: labels.as_ref().map(Vec::len),
-                    nodes,
-                    skipped,
-                    stop,
-                    matched,
-                });
-                break;
-            }
-        }
-        texts.push(PageText { chain, row });
-    }
-    Some(PageRows {
-        rows,
-        texts,
-        capture,
-    })
-}
-
 pub fn in_chat_page(tree: &AxTree, index: usize) -> bool {
     tree.ancestors(index)
         .find(|&a| tree.nodes[a].role == "AXWebArea")
@@ -404,10 +274,7 @@ pub fn rows(
         standalone_title,
         more,
         ..
-    } = controls.sessions
-    else {
-        return found;
-    };
+    } = controls.sessions;
     let tree = &capture.tree;
     for (index, node) in tree.nodes.iter().enumerate() {
         if in_chat {
@@ -505,9 +372,6 @@ pub struct Listing {
     pub identified: usize,
     /// The areas searched.
     pub navigation: usize,
-    /// For an app whose rows sit in a page without a landmark: the pages.
-    /// Their rows are not read here.
-    pub pages: Vec<NodeRef>,
     pub provider_unavailable: bool,
     /// Every capture of the last pass covered its plan.
     pub complete: bool,
@@ -550,13 +414,7 @@ pub fn list<H: AxHost + ?Sized>(
     mut by_url: impl FnMut(&str) -> Option<String>,
     budget: Duration,
 ) -> Result<Listing, AxFailure> {
-    let outside_main = matches!(
-        controls.sessions,
-        SessionList::Sidebar {
-            outside_main: true,
-            ..
-        }
-    );
+    let SessionList::Sidebar { outside_main, .. } = controls.sessions;
     let mut look = |host: &mut H, skip_main: bool| {
         pass(
             host,
@@ -622,14 +480,6 @@ fn pass<H: AxHost + ?Sized>(
         transcripts: plan.transcripts,
         mains: plan.mains,
     };
-    if rules.controls.sessions == SessionList::PageRows {
-        listing.pages = navigation
-            .iter()
-            .filter_map(|&at| shell.node_ref(at))
-            .collect();
-        listing.passes.push(record);
-        return Ok(listing);
-    }
     let mut code_mode: Vec<NodeRef> = Vec::new();
     let mut chat_page = false;
     for &at in &navigation {
@@ -1070,7 +920,6 @@ AXApplication title="Claude"
         assert_eq!((found.navigation, found.rows), (1, 3));
         assert_eq!(origins(&host, &found.candidates), [Some(5)]);
         assert_eq!(found.more.and_then(|more| host.origin_of(more)), Some(9));
-        assert!(found.pages.is_empty());
         // One pass: the shell without the main landmark's content, then
         // the list. Only the list is read with its values.
         assert_eq!(host.log, [(Reading::Shell, 0), (Reading::List, 4)]);
@@ -1325,68 +1174,5 @@ AXWindow title="One"
         let mut host = ReplayHost::new(vec![tree(WINDOW)]);
         host.per_read = Duration::from_millis(500);
         assert!(links(&mut host, opens, budget).is_empty());
-    }
-    #[test]
-    fn a_page_row_is_the_nearest_pressable_ancestor_whose_labels_are_the_title() {
-        // Node 2 is a row with a badge, node 7 one with other text, and
-        // node 10 a heading whose only ancestors are a wrapper and the page.
-        const PAGE: &str = r#"
-AXWebArea url="file:///app/index.html"
-  AXGroup
-    AXGroup
-      AXStaticText value="Awaiting Approval"
-      AXGroup
-        AXStaticText value="Fix the build"
-      AXButton title="More"
-    AXGroup
-      AXStaticText value="Fix the build"
-      AXStaticText value="draft"
-    AXStaticText value="Fix the build"
-"#;
-        let budget = Duration::from_secs(2);
-        let page = |host: &mut ReplayHost| {
-            let frame = host
-                .capture(None, Reading::Frame, budget, &mut |_: &AxTree, _: usize| {
-                    Descent::Keep
-                })
-                .unwrap();
-            frame.node_ref(0).unwrap()
-        };
-        let mut host = ReplayHost::new(vec![tree(PAGE)]);
-        host.unpressable = vec![1, 4];
-        let root = page(&mut host);
-        let found = page_rows(&mut host, root, "Fix the build", true, budget).unwrap();
-        assert!(found.capture.complete());
-        assert_eq!(origins(&host, &found.rows), [Some(2)]);
-        assert_eq!(found.texts.len(), 3);
-        assert_eq!(found.texts[0].chain, ["AXGroup", "AXGroup+press"]);
-        assert_eq!(
-            found.texts[0].row,
-            Some(PageRow {
-                labels: Some(2),
-                nodes: 4,
-                skipped: 1,
-                stop: "complete",
-                matched: true
-            })
-        );
-        assert!(found.texts[1].row.as_ref().is_some_and(|row| !row.matched));
-        assert_eq!(found.texts[2].chain, ["AXGroup"]);
-        assert_eq!(found.texts[2].row, None);
-
-        // A title that is shared or blank reads nothing.
-        let mut host = ReplayHost::new(vec![tree(PAGE)]);
-        let root = page(&mut host);
-        let reads = host.log.len();
-        assert!(page_rows(&mut host, root, "Fix the build", false, budget).is_none());
-        assert!(page_rows(&mut host, root, " ", true, budget).is_none());
-        assert_eq!(host.log.len(), reads);
-
-        // A page not read to its end says so; its rows prove nothing.
-        let mut host = ReplayHost::new(vec![tree(PAGE)]);
-        let root = page(&mut host);
-        host.per_read = Duration::from_millis(500);
-        let found = page_rows(&mut host, root, "Fix the build", true, budget).unwrap();
-        assert!(!found.capture.complete());
     }
 }

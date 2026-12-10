@@ -100,9 +100,29 @@ runtime store, and a provider app may have recorded one itself.
 - `places` listing test: the listed folder has no verbatim prefix.
 - macOS: `cargo test -p muster-agent --lib` (local_path, places, CLI
   runtime) and `cargo clippy -p muster-agent --all-targets`.
-- Pending:
-  - the Windows run of these tests on a Windows build host;
-  - an installed Windows desktop with the iPhone showing a new and an
-    existing Codex session header;
-  - Linux CI. GitHub Actions is disabled for this repository, so no
-    GitHub CI ran.
+- Integration round 10 (6a897333):
+  - Windows x64, `cargo test --lib`: muster-agent passed 773 (769
+    before), so the `local_path` tests pass on Windows. The failure set was
+    unchanged, and clippy was clean.
+  - Linux container: muster-agent clippy clean and 935 tests passed. Two
+    `native_cli` tests fail there because the container has no git, as on
+    the base.
+- Windows test follow-up. Three tests in the files this change touched
+  failed on Windows before it and after it. Only their fixtures change:
+  - `places::tests::codex_projects_need_one_absolute_root` and
+    `claude_environments_are_local_named_main_folders` used `/srv/…`
+    folders, which are not absolute on Windows. They now use `C:\srv\…`
+    there.
+  - `cli::runtime::workspace::tests::trust_waits_out_a_live_lock_and_clears_an_abandoned_one`
+    backdated its lock directory through a read-only `File::open`, which
+    Windows refuses for a directory (os error 5). It now opens the
+    directory with backup semantics and write-attributes access.
+  - The Windows-only helper type-checks for `x86_64-pc-windows-gnu`, and
+    the three tests pass on macOS.
+  - On a Windows x64 test PC the three tests pass, and the full
+    `cargo test --lib` run of the touched crates no longer lists them.
+    In the Linux test container the workspace tests pass, apart from
+    three that need `git`, which the container lacks. GitHub Actions is
+    disabled for this repository, so no GitHub CI ran.
+- Pending: an installed Windows desktop with the iPhone showing a new and
+  an existing Codex session header.

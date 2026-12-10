@@ -7,7 +7,6 @@ to prove that each app's profile finds its controls (ARCHITECTURE §3.6.4).
 |---|---|---|
 | `codex-desktop.dump` | ChatGPT app in Codex mode, one Codex session, idle, empty composer | 2026-10-03, Mac-B, Muster 1.0.32 |
 | `claude-code.dump` | Claude app in Code mode, one Claude Code session, idle | 2026-10-03, Mac-B, Muster 1.0.32 |
-| `catdesk.dump` | CatDesk main window, one session, idle | 2026-10-03, Mac-B, Muster 1.0.32 |
 | `claude-code-running.dump` | Claude app in Code mode, a turn running (Stop, no Send) | 2026-10-03, Mac-C, Muster 1.0.31 |
 | `claude-code-running-draft.dump` | Claude app in Code mode, a turn running, a draft in the composer (Send, no Stop) | 2026-10-03, Mac-C, dev build of the dumper |
 | `codex-desktop-running-draft.dump` | ChatGPT app in Codex mode, a turn running, a draft in the composer (Queue, no Stop) | 2026-10-03, Mac-C, dev build of the dumper |

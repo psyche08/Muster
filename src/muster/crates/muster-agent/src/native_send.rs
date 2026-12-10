@@ -1221,7 +1221,7 @@ mod tests {
             assert!(!press.accepted(Other, Some("")));
             assert!(!press.accepted(Submit, Some("")));
         }
-        let other = crate::profile::app("catdesk").unwrap();
+        let other = crate::profile::app("deepseek").unwrap();
         assert!(WorkingQueuePress::observed(other, Stop, Submit).is_none());
     }
 

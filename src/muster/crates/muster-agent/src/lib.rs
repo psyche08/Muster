@@ -9,9 +9,6 @@ pub mod attachments;
 pub mod ax_engine;
 mod cache;
 pub mod catalog;
-pub mod catdesk;
-pub mod catdesk_app;
-pub mod catdesk_ui;
 mod changes;
 pub mod chat_catalog;
 pub mod claude;
@@ -162,9 +159,6 @@ struct Inner {
     runtime: HashMap<String, RuntimeObservation>,
     chats: HashMap<String, ChatEntry>,
     queued: HashMap<String, Vec<PendingInteraction>>,
-    /// Project directories the running CatDesk reported, by session: its
-    /// store keeps them only in an encrypted file.
-    projects: HashMap<String, PathBuf>,
     /// The providers' cloud sessions, by service id (`cloud:<provider>:…`).
     cloud: HashMap<String, CloudEntry>,
     watching: HashMap<String, usize>,

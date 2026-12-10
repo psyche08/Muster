@@ -79,7 +79,6 @@ async fn a_refusal_names_the_unconfirmed_write_and_only_that_one_is_released() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -223,7 +222,6 @@ async fn late_native_receipt_updates_original_rpc_ledger_without_resending() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -335,7 +333,6 @@ async fn manual_resolution_clears_native_latch_without_resubmission() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

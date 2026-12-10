@@ -9,7 +9,7 @@ Section 0 shows product integration. The runtime implementation below composes A
 | Product responsibility | Shared Rust location | Thin OS-layer responsibility |
 |---|---|---|
 | Agent Halo: Chrome web accessibility | `muster-browser` request types, scheduling, deadlines, AX projections, and native host; local calls through `muster browser` | `src/browser/agenthalo-extension` only adapts Chrome tabs/debugger/nativeMessaging APIs; browser APIs do not decide authorization. musterd checks remote browser scopes and Locked Control + Presence; locked operations need no temporary unlock |
-| Agent Halo: Codex / Claude / Catdesk Desktop | `muster-agent` sessions, viewer, NativeApp controller; authorization state and execution orchestration in `muster-core::locked_use` and `musterd::locked_use` | `muster-platform::macos` performs AX, lock observation, and input monitoring; system plugin, cover, and watchdog execute restricted Effects and cannot grant permission independently |
+| Agent Halo: Codex / Claude Desktop and the other agent apps | `muster-agent` sessions, viewer, NativeApp controller; authorization state and execution orchestration in `muster-core::locked_use` and `musterd::locked_use` | `muster-platform::macos` performs AX, lock observation, and input monitoring; system plugin, cover, and watchdog execute restricted Effects and cannot grant permission independently |
 | iTerm2 adapter | `muster-terminal` API protocol, sessions, incremental output, and input semantics | Apple Events obtains cookies |
 | Ghostty adapter | `muster-terminal` capability declarations, sessions, and operation semantics (pending migration) | `MusterMacShim` performs ScriptingBridge calls (pending migration) |
 | Muster Networking + Hardware Security | `muster-core`, `muster-net`, `muster-rpc`, `muster-store`: identity, roster, policy, links, authorization proofs, operation deduplication | OS-only capabilities such as hardware-key creation/signing, user biometrics, and TUN |
@@ -158,7 +158,7 @@ src/
     muster-rpc/       Envelopes over any byte stream: calls, events, cancel, presence proofs, Envelope.target
     muster-store/     SQLite: identity, roster, policy, kv, OperationLedger
     muster-paths/     Per-user state and log locations; leaf crate shared by musterd and muster-cli
-    muster-agent/     Agent Halo: viewers (codex/claude/catdesk), desktop Chat mode (desktop_chat), controllers (NativeApp AX only),
+    muster-agent/     Agent Halo: viewers (codex/claude/deepseek/orca-ide), desktop Chat mode (desktop_chat), controllers (NativeApp AX only),
                       app profiles (profiles/*.toml compiled by build.rs into profile, §3.6.4, docs/APP_PROFILES.md);
                       tests/fixtures/ax: redacted recorded AX trees
     muster-browser/   Agent Halo Browser: Rust native host / typed local client / AX projection

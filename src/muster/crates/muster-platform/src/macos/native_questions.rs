@@ -89,8 +89,8 @@ pub(super) fn update_additional(
     previous.retain(|q| snapshot.pending.as_ref().is_none_or(|p| p.id != q.id));
 }
 
-/// The app's question cards. An app without them (CatDesk) has no question
-/// source either, so its empty sets are never consulted.
+/// The app's question cards. An app without them has no question source
+/// either, so its empty sets are never consulted.
 fn cards(profile: &AppProfile) -> &'static muster_agent::profile::Questions {
     const NONE: muster_agent::profile::Questions = muster_agent::profile::Questions {
         editor_placeholders: &[],

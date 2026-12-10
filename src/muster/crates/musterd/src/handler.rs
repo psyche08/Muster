@@ -4057,7 +4057,6 @@ mod setup_permission_tests {
             codex_home: None,
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             ..Default::default()
         });
@@ -4203,8 +4202,9 @@ mod setup_permission_tests {
     }
 
     /// An operation is refused by name when the app's profile does not
-    /// declare it: CatDesk has no queue and no question cards, while the
-    /// Codex profile declares both. Inspection is never gated.
+    /// declare it: a profile without a queue or question cards is refused
+    /// both, while the Codex profile declares both. Inspection is never
+    /// gated.
     /// The answer the handler gave before it read the capability set, for
     /// every app and every request an app can withhold: the admission
     /// checks beside Locked Use still refuse exactly what they refused.
@@ -4362,7 +4362,7 @@ mod setup_permission_tests {
 
     #[test]
     fn undeclared_capabilities_are_named() {
-        use muster_agent::profile::{CATDESK_APP, CODEX_APP, DEEPSEEK_APP};
+        use muster_agent::profile::{CODEX_APP, DEEPSEEK_APP};
         let respond = |interaction: &str, answers: usize| {
             Req::AgentRespond(v1::AgentRespondRequest {
                 interaction: interaction.into(),
@@ -4374,19 +4374,31 @@ mod setup_permission_tests {
         let send = Req::AgentSend(v1::AgentSendRequest::default());
         let interrupt = Req::AgentInterrupt(v1::AgentInterruptRequest::default());
         let inspect = Req::AgentInspect(v1::AgentInspectRequest::default());
-        let catdesk = &CATDESK_APP.capabilities;
+        // A profile that drives prompts, answers and interrupts but declares
+        // neither queued messages nor question cards.
+        let plain = &muster_agent::profile::Capabilities {
+            send: true,
+            respond: true,
+            interrupt: true,
+            questions: false,
+            queue: false,
+            files: false,
+            chat: false,
+            model_options: false,
+            organization: false,
+        };
         assert_eq!(
-            undeclared(catdesk, &respond("queued:1", 0)),
+            undeclared(plain, &respond("queued:1", 0)),
             Some("queued messages")
         );
         assert_eq!(
-            undeclared(catdesk, &respond("question:1", 2)),
+            undeclared(plain, &respond("question:1", 2)),
             Some("question cards")
         );
-        assert_eq!(undeclared(catdesk, &respond("approval:1", 0)), None);
-        assert_eq!(undeclared(catdesk, &send), None);
-        assert_eq!(undeclared(catdesk, &interrupt), None);
-        assert_eq!(undeclared(catdesk, &inspect), None);
+        assert_eq!(undeclared(plain, &respond("approval:1", 0)), None);
+        assert_eq!(undeclared(plain, &send), None);
+        assert_eq!(undeclared(plain, &interrupt), None);
+        assert_eq!(undeclared(plain, &inspect), None);
         let codex = &CODEX_APP.capabilities;
         for request in [
             respond("queued:1", 0),

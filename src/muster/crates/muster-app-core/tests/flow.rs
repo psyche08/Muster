@@ -335,7 +335,6 @@ async fn desktop_invites_phone_and_each_device_owns_its_policy() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: Some(dir_a.path().join("codex")),
         claude_home: Some(dir_a.path().join("claude")),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

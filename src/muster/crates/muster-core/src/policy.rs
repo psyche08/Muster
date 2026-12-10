@@ -429,7 +429,7 @@ impl Default for LocalPolicy {
             service_grants: ServiceGrants::default(),
             desktop_pairings: Default::default(),
             allow_locked_control: false,
-            // CatDesk is allowed explicitly per target, not by default.
+            // Every other app is allowed explicitly per target, not by default.
             ax_allowlist: vec![
                 crate::apps::CLAUDE.bundle_id.into(),
                 crate::apps::CODEX.bundle_id.into(),
@@ -837,6 +837,61 @@ mod tests {
         let policy: LocalPolicy = serde_json::from_value(stored).expect("older policy still loads");
         assert!(!policy.offer_tasks);
         assert!(policy.web_window.is_none());
+    }
+
+    /// CatDesk was removed (ADR 0447). A policy and a roster written while
+    /// it was supported still load, and what they say of it is ignored: its
+    /// allowlist entry names no app, its grants match no app, and every
+    /// other provider keeps its answer.
+    #[test]
+    fn a_removed_app_left_in_a_stored_policy_and_roster_is_ignored() {
+        assert!(crate::apps::app("catdesk").is_none());
+        assert!(crate::apps::provider("catdesk").is_none());
+        assert!(
+            crate::apps::APPS
+                .iter()
+                .all(|app| app.bundle_id != "com.catpaw.cowork")
+        );
+        let (roster, phone) = roster_with(&["agents", "agents:codex", "agents:catdesk"]);
+        let stored = serde_json::json!({
+            "open_ports": [],
+            "allow_locked_control": false,
+            "ax_allowlist": [
+                "com.anthropic.claudefordesktop",
+                "com.openai.codex",
+                "com.catpaw.cowork",
+            ],
+            "offer_agent": true,
+            "offer_terminal": true,
+            "service_grants": {
+                "agents": {
+                    "all_devices": false,
+                    "rules": [
+                        {"scope": "agents:catdesk", "devices": [phone]},
+                        {"scope": "agents:codex", "devices": [phone]},
+                    ],
+                },
+            },
+        });
+        let policy: LocalPolicy =
+            serde_json::from_value(stored).expect("a policy naming CatDesk still loads");
+        let saved = serde_json::to_value(&policy).unwrap();
+        assert_eq!(
+            serde_json::from_value::<LocalPolicy>(saved).unwrap(),
+            policy
+        );
+        let decide = |wanted: &Permission| {
+            authorize(
+                roster.state(),
+                &phone,
+                wanted,
+                &policy,
+                &TargetState::default(),
+            )
+        };
+        assert_eq!(decide(&agent(Some("codex"), true)), Decision::Allow);
+        assert_eq!(decide(&agent(None, false)), Decision::Allow);
+        assert!(!decide(&agent(Some("claude"), false)).is_allow());
     }
 
     use crate::roster::{Author, DeviceKind, DeviceRecord, Roster};

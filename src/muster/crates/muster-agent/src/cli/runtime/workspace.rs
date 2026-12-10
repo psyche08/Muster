@@ -453,16 +453,32 @@ mod tests {
         let lock = dir.path().join(".claude.json.lock");
         std::fs::create_dir(&lock).unwrap();
         // Abandoned: older than proper-lockfile's stale age.
-        let old = SystemTime::now() - Duration::from_secs(60);
-        std::fs::File::open(&lock)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        backdate(&lock, SystemTime::now() - Duration::from_secs(60));
         trust(&config, "/w").unwrap();
         assert!(!lock.exists());
         let value: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert_eq!(value["projects"]["/w"]["hasTrustDialogAccepted"], true);
+    }
+
+    /// Set a directory's modification time. Windows opens a directory only
+    /// with backup semantics, and changing its times needs write-attributes
+    /// access rather than the read-only handle `File::open` gives.
+    fn backdate(dir: &Path, to: SystemTime) {
+        #[cfg(windows)]
+        let handle = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            std::fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(dir)
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let handle = std::fs::File::open(dir).unwrap();
+        handle.set_modified(to).unwrap();
     }
 
     #[test]
