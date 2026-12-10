@@ -15,27 +15,27 @@ note = "Sent as not found / unauthorized."
 
 [agent_control_off]
 en = "agent control is off"
-zh-Hans = "智能体控制已关闭"
+zh-Hans = "Agent 控制已关闭"
 note = "Sent as unavailable."
 
 [agent_service_off_device]
 en = "the agent service is off on this device"
-zh-Hans = "此设备上的智能体服务已关闭"
+zh-Hans = "此设备上的 agent 服务已关闭"
 note = "Sent as unavailable."
 
 [agent_service_unavailable]
 en = "Agent service unavailable"
-zh-Hans = "智能体服务不可用"
+zh-Hans = "Agent 服务不可用"
 note = "Sent as unavailable."
 
 [agent_session_not_found]
 en = "agent session not found"
-zh-Hans = "找不到智能体会话"
+zh-Hans = "找不到 agent 会话"
 note = "Sent as invalid."
 
 [not_agent_session_request]
 en = "not an agent session request"
-zh-Hans = "不是智能体会话请求"
+zh-Hans = "不是 agent 会话请求"
 note = "Sent as invalid."
 
 [all_active_members_must_connected_support]
@@ -145,7 +145,7 @@ note = "Sent as invalid."
 
 [daemon_stopping]
 en = "the daemon is stopping"
-zh-Hans = "守护进程正在停止"
+zh-Hans = "Daemon 正在停止"
 note = "Sent as unavailable."
 
 [deepseek_harness_not_set_up_muster]
@@ -235,7 +235,7 @@ note = "Sent as unavailable."
 
 [empty_terminal_id]
 en = "Empty terminal ID"
-zh-Hans = "终端 ID 为空"
+zh-Hans = "Terminal ID 为空"
 note = "Sent as invalid."
 
 [enter_valid_https_url]
@@ -360,7 +360,7 @@ note = "Sent as unavailable."
 
 [not_locked_agent_operation]
 en = "not a locked agent operation"
-zh-Hans = "不是锁屏状态下的智能体操作"
+zh-Hans = "不是锁屏状态下的 agent 操作"
 note = "Sent as invalid."
 
 [locked_use_ended]
@@ -385,12 +385,12 @@ note = "Sent as unknown outcome."
 
 [mac_locked_again_terminal_session_ended]
 en = "The Mac locked again: the terminal session ended"
-zh-Hans = "Mac 再次锁定：终端会话已结束"
+zh-Hans = "Mac 再次锁定：terminal 会话已结束"
 note = "Sent as unavailable."
 
 [managed_terminal_unavailable]
 en = "Managed terminal unavailable"
-zh-Hans = "托管终端不可用"
+zh-Hans = "托管 terminal 不可用"
 note = "Sent as unavailable."
 
 [missing_desktop_action]
@@ -475,7 +475,7 @@ note = "Sent as unknown outcome."
 
 [multica_returned_different_agent]
 en = "Multica returned a different agent"
-zh-Hans = "Multica 返回了另一个智能体"
+zh-Hans = "Multica 返回了另一个 agent"
 note = "Sent as invalid."
 
 [multica_returned_different_issue]
@@ -555,7 +555,7 @@ note = "Sent as invalid."
 
 [no_agent_configuration_changes]
 en = "No agent configuration changes"
-zh-Hans = "智能体配置没有变化"
+zh-Hans = "Agent 配置没有变化"
 note = "Sent as invalid."
 
 [no_local_grant_multica_first_turn]
@@ -565,7 +565,7 @@ note = "Sent as unauthorized."
 
 [no_native_terminal_configured_device]
 en = "No native terminal is configured on this device"
-zh-Hans = "此设备上未配置原生终端"
+zh-Hans = "此设备上未配置原生 terminal"
 note = "Sent as unavailable."
 
 [no_operation]
@@ -670,7 +670,7 @@ note = "Sent as unavailable."
 
 [push_token_too_long]
 en = "push token too long"
-zh-Hans = "推送令牌过长"
+zh-Hans = "推送 token 过长"
 note = "Sent as invalid."
 
 [receipt_session_unavailable]
@@ -685,7 +685,7 @@ note = "Sent as invalid."
 
 [remote_member_required]
 en = "remote member required"
-zh-Hans = "需要远程成员"
+zh-Hans = "需要 remote 成员"
 note = "Sent as unauthorized."
 
 [requires_macos]
@@ -805,17 +805,17 @@ note = "Sent as unauthorized."
 
 [terminal_application_launch_timed_out]
 en = "Terminal application launch timed out"
-zh-Hans = "终端应用启动超时"
+zh-Hans = "Terminal 应用启动超时"
 note = "Sent as unavailable."
 
 [not_terminal_session]
 en = "not this terminal session"
-zh-Hans = "不是此终端会话"
+zh-Hans = "不是此 terminal 会话"
 note = "Sent as conflict."
 
 [terminal_session_has_ended]
 en = "the terminal session has ended"
-zh-Hans = "终端会话已结束"
+zh-Hans = "Terminal 会话已结束"
 note = "Sent as conflict."
 
 [tile_has_no_frame]
@@ -950,12 +950,12 @@ note = "Sent as unavailable."
 
 [agent_not_granted]
 en = "agent {provider}: not granted"
-zh-Hans = "智能体 {provider}：未授权"
+zh-Hans = "Agent {provider}：未授权"
 note = "Sent as unauthorized."
 
 [agent_session_missing]
 en = "agent session {session}"
-zh-Hans = "智能体会话 {session}"
+zh-Hans = "Agent 会话 {session}"
 note = "Sent as not found."
 
 [app_does_not_offer]
@@ -1055,7 +1055,7 @@ note = "Sent as unavailable."
 
 [event_stream_missed]
 en = "agent event stream missed {skipped} events; reconnect and reload messages"
-zh-Hans = "智能体事件流漏掉了 {skipped} 个事件；请重新连接并重新加载消息"
+zh-Hans = "Agent 事件流漏掉了 {skipped} 个事件；请重新连接并重新加载消息"
 note = "Sent as unavailable."
 
 [forward_port_invalid]
@@ -1280,12 +1280,12 @@ note = "Sent as invalid."
 
 [takes_prompts_only]
 en = "{app} takes prompts only"
-zh-Hans = "{app} 只接受提示词"
+zh-Hans = "{app} 只接受 prompt"
 note = "Sent as unavailable."
 
 [terminal_api_unavailable]
 en = "{source} opened but its terminal API is unavailable; complete its local setup first"
-zh-Hans = "{source} 已打开，但其终端 API 不可用；请先完成其本地设置"
+zh-Hans = "{source} 已打开，但其 terminal API 不可用；请先完成其本地设置"
 note = "Sent as unavailable."
 
 [terminal_open_failed]
@@ -1295,7 +1295,7 @@ note = "Sent as unavailable."
 
 [terminal_source_not_configured]
 en = "Terminal source {source} is not configured on this device"
-zh-Hans = "此设备上未配置终端来源 {source}"
+zh-Hans = "此设备上未配置 terminal 来源 {source}"
 note = "Sent as invalid."
 
 [too_many_sessions]
@@ -1320,7 +1320,7 @@ note = "Sent as invalid / unavailable."
 
 [windows_takes_prompts_only]
 en = "{app} desktop sessions on this Windows PC take prompts only; Muster does not offer {what} here"
-zh-Hans = "这台 Windows 电脑上的 {app} 桌面会话只接受提示词；Muster 在此不提供 {what}"
+zh-Hans = "这台 Windows 电脑上的 {app} 桌面会话只接受 prompt；Muster 在此不提供 {what}"
 note = "Sent as unavailable."
 
 [brightness_control_stopped]
@@ -1425,12 +1425,12 @@ note = "Sent as unavailable."
 
 [account_cannot_edit_agent_configuration]
 en = "This account cannot edit the agent configuration"
-zh-Hans = "此账户不能编辑智能体配置"
+zh-Hans = "此账户不能编辑 agent 配置"
 note = "Sent as unauthorized."
 
 [agent_cannot_assigned]
 en = "This agent cannot be assigned"
-zh-Hans = "不能指派这个智能体"
+zh-Hans = "不能指派这个 agent"
 note = "Sent as unauthorized."
 
 [agents_access_withdrawn_while_watching]
@@ -1665,7 +1665,7 @@ note = "Sent as invalid."
 
 [inspection_requires_remote_target_bounded_sessio]
 en = "inspection requires a remote target and bounded session"
-zh-Hans = "检查需要远程目标和有界的会话"
+zh-Hans = "检查需要 remote 目标和有界的会话"
 note = "Sent as invalid."
 
 [install_adopt_multica_before_choosing_runtime]
@@ -1710,7 +1710,7 @@ note = "Sent as conflict."
 
 [locked_terminal_creation_requires_ghostty_operat]
 en = "Locked terminal creation requires Ghostty and an operation ID"
-zh-Hans = "创建锁屏终端需要 Ghostty 和操作 ID"
+zh-Hans = "创建锁屏 terminal 需要 Ghostty 和操作 ID"
 note = "Sent as invalid."
 
 [locked_use_approvals_require_explicit_session]
@@ -1750,7 +1750,7 @@ note = "Sent as unauthorized."
 
 [mac_does_not_offer_agent_control]
 en = "this Mac does not offer agent control of this app; nothing was reserved"
-zh-Hans = "这台 Mac 不提供对此应用的智能体控制；未预留任何内容"
+zh-Hans = "这台 Mac 不提供对此应用的 agent 控制；未预留任何内容"
 note = "Sent as unauthorized."
 
 [mac_no_longer_unlocked_nothing_created]
@@ -1760,7 +1760,7 @@ note = "Sent as unavailable."
 
 [mac_terminals_need_no_locked_use]
 en = "this Mac's terminals need no Locked Use session"
-zh-Hans = "这台 Mac 的终端不需要 Locked Use 会话"
+zh-Hans = "这台 Mac 的 terminal 不需要 Locked Use 会话"
 note = "Sent as invalid."
 
 [manage_incoming_desktop_access_settings]
@@ -1785,7 +1785,7 @@ note = "Sent as unavailable."
 
 [more_than_one_new_session_shows]
 en = "more than one new session shows this creation's prompt; not binding any"
-zh-Hans = "有多个新会话显示此次创建的提示词；不绑定任何会话"
+zh-Hans = "有多个新会话显示此次创建的 prompt；不绑定任何会话"
 note = "Sent as conflict."
 
 [multica_container_operation_timed_out_check]
@@ -1905,7 +1905,7 @@ note = "Sent as unavailable."
 
 [native_creation_requires_operation_provider_abso]
 en = "Native creation requires operation, provider, absolute directory and prompt"
-zh-Hans = "原生创建需要操作、提供方、绝对路径目录和提示词"
+zh-Hans = "原生创建需要操作、提供方、绝对路径目录和 prompt"
 note = "Sent as invalid."
 
 [native_desktop_creation_requires_macos]
@@ -1925,7 +1925,7 @@ note = "Sent as invalid."
 
 [native_terminal_creation_requires_operation_id]
 en = "Native terminal creation requires an operation ID"
-zh-Hans = "创建原生终端需要操作 ID"
+zh-Hans = "创建原生 terminal 需要操作 ID"
 note = "Sent as invalid."
 
 [no_failed_virtual_adapter_startup_current]
@@ -1955,7 +1955,7 @@ note = "Sent as unauthorized."
 
 [only_native_agent_operations_support_locked]
 en = "only native Agent operations support Locked Use"
-zh-Hans = "只有原生智能体操作支持 Locked Use"
+zh-Hans = "只有原生 Agent 操作支持 Locked Use"
 note = "Sent as invalid."
 
 [only_network_admin_can_choose_access]
@@ -2160,17 +2160,17 @@ note = "Sent as unavailable."
 
 [terminal_action_requires_operation_id]
 en = "terminal action requires operation id"
-zh-Hans = "终端操作需要操作 ID"
+zh-Hans = "Terminal 操作需要操作 ID"
 note = "Sent as invalid."
 
 [terminal_creation_cannot_authorize_provider_queu]
 en = "terminal creation cannot authorize a provider queue"
-zh-Hans = "创建终端不能授权提供方队列"
+zh-Hans = "创建 terminal 不能授权提供方队列"
 note = "Sent as invalid."
 
 [terminal_session_names_one_terminal]
 en = "a terminal session names one terminal"
-zh-Hans = "一个终端会话只对应一个终端"
+zh-Hans = "一个 terminal 会话只对应一个 terminal"
 note = "Sent as invalid."
 
 [turn_voice_input_settings_first]
@@ -2210,7 +2210,7 @@ note = "Sent as unavailable."
 
 [use_enrolled_remote_device_locked_use]
 en = "use an enrolled remote device for Locked Use"
-zh-Hans = "Locked Use 请使用已登记的远程设备"
+zh-Hans = "Locked Use 请使用已登记的 remote 设备"
 note = "Sent as unauthorized."
 
 [voice_input_not_available_device]

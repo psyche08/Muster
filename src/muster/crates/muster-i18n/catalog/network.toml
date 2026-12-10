@@ -8,7 +8,7 @@ note = "The browser extension can only be installed on the Mac it runs on."
 
 [finish_before_update]
 en = "Finish the current send, terminal connection or Locked Use before installing the update."
-zh-Hans = "请先结束当前发送、终端连接或 Locked Use，再安装更新。"
+zh-Hans = "请先结束当前发送、terminal 连接或 Locked Use，再安装更新。"
 
 [wait_for_operation]
 en = "Wait for the current operation"
@@ -33,7 +33,7 @@ note = "The reason the system authentication prompt shows (Touch ID or password)
 
 [finish_before_restart]
 en = "Finish the current send, terminal connection or Locked Use before restarting."
-zh-Hans = "请先结束当前发送、终端连接或 Locked Use，再重启。"
+zh-Hans = "请先结束当前发送、terminal 连接或 Locked Use，再重启。"
 
 [relay_address_required]
 en = "relay: an address is required"

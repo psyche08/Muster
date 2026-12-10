@@ -21,6 +21,14 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
     `display!(daemon_errors::…)` or `display!(agent_errors::…)`. Other
     crates' English error text is still pending (PENDING).
 
+Every catalog (all of the above and below):
+  - Chinese text keeps the computer terms in GLOSSARY in English (agent,
+    terminal, remote, token, prompt, diff, daemon, fork, trace, thread,
+    context): where the English names one, the Chinese may not use the
+    rendering GLOSSARY lists for it (智能体, 终端, 远程, …). Chinese text made
+    only of glossary terms (and NAMES), such as "Terminal", counts as
+    translated.
+
 Apple (src/native/apple/MusterApp, Localizable.xcstrings):
   - every entry has an `en` and a `zh-Hans` string unit marked translated,
     with the same format specifiers, unless it says shouldTranslate: false;
@@ -121,6 +129,25 @@ PENDING = [
 ]
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
+# Computer terms Chinese text keeps in English (ADR 0412): the English
+# pattern, and the renderings the Chinese may not use where the English has it.
+GLOSSARY: dict[str, tuple[re.Pattern, tuple[str, ...]]] = {
+    "subagent": (re.compile(r"\bsub-?agents?\b", re.I), ("子智能体", "子代理")),
+    "agent": (re.compile(r"\bagents?\b", re.I), ("智能体", "代理")),
+    "terminal": (re.compile(r"\bterminals?\b", re.I), ("终端",)),
+    "remote": (re.compile(r"\bremote(ly)?\b", re.I), ("远程", "远端")),
+    "token": (re.compile(r"\btokens?\b", re.I), ("令牌", "词元")),
+    "prompt": (re.compile(r"\bprompts?\b", re.I), ("提示词", "提示")),
+    "diff": (re.compile(r"\bdiffs?\b", re.I), ("差异",)),
+    "daemon": (re.compile(r"\bdaemons?\b", re.I), ("守护进程", "守护程序")),
+    "fork": (re.compile(r"\bfork(s|ed)?\b", re.I), ("分支", "派生", "分叉")),
+    "trace": (re.compile(r"\btrac(e|es|ed|ing)\b", re.I), ("追踪", "跟踪")),
+    "thread": (re.compile(r"\bthreads?\b", re.I), ("线程",)),
+    "context": (re.compile(r"\bcontexts?\b", re.I), ("上下文",)),
+}
+# Names a Chinese text may keep beside a glossary term ("Git diff").
+NAMES = {"git", "chrome"}
+
 MARKER = re.compile(r"//\s*i18n:")
 PLACEHOLDER_ANY = re.compile(r"\{[^{}]*\}")
 PLACEHOLDER = re.compile(r"(?<!\{)\{([a-z_][a-z0-9_]*)\}(?!\})")
@@ -134,6 +161,27 @@ def problem(where: str, message: str) -> None:
 
 def rel(path: Path) -> str:
     return str(path.relative_to(ROOT))
+
+
+def glossary_problem(en: str, zh: str) -> str | None:
+    """The glossary term the Chinese renders instead of keeping it in English."""
+    english = PLACEHOLDER_ANY.sub("", en)
+    for term, (pattern, renderings) in GLOSSARY.items():
+        if not pattern.search(english):
+            continue
+        for rendering in renderings:
+            # 按提示 is "as prompted", not a prompt.
+            text = zh.replace("按提示", "") if rendering == "提示" else zh
+            if rendering in text:
+                return f"zh-Hans renders {term!r} as {rendering!r}; keep it in English (ADR 0412 glossary)"
+    return None
+
+
+def glossary_only(zh: str) -> bool:
+    """Chinese text made only of glossary terms and names ("Terminal")."""
+    text = re.sub(r"%(\d+\$)?(ll|l|h)?[a-z@]|\{[^{}]*\}", "", zh)  # format arguments
+    words = re.findall(r"[A-Za-z]+", text)
+    return bool(words) and all(w.lower().rstrip("s") in GLOSSARY or w.lower() in NAMES for w in words)
 
 
 # --- Rust -------------------------------------------------------------------
@@ -157,8 +205,10 @@ def rust_catalog() -> dict[str, dict]:
             same = entry.get("same") is True
             if not en.strip() or not zh.strip():
                 problem(rel(path), f"{key}: missing en or zh-Hans")
-            elif not same and (zh == en or not HAN.search(zh)):
+            elif not same and not glossary_only(zh) and (zh == en or not HAN.search(zh)):
                 problem(rel(path), f"{key}: zh-Hans is untranslated (mark `same = true` if intended)")
+            if why := glossary_problem(en, zh):
+                problem(rel(path), f"{key}: {why}")
             if HAN.search(en):
                 problem(rel(path), f"{key}: en contains Chinese characters")
             if set(PLACEHOLDER.findall(en)) != set(PLACEHOLDER.findall(zh)):
@@ -449,8 +499,10 @@ def apple_catalog(path: Path = XCSTRINGS, info_plist: bool = False) -> dict[str,
             en, zh = units["en"], units["zh-Hans"]
             if HAN.search(en):
                 problem(rel(path), f"{key!r}: en contains Chinese characters")
-            if not HAN.search(zh) and re.search(r"[A-Za-z]{2}", zh):
+            if not HAN.search(zh) and re.search(r"[A-Za-z]{2}", zh) and not glossary_only(zh):
                 problem(rel(path), f"{key!r}: zh-Hans is untranslated (set shouldTranslate: false if intended)")
+            if why := glossary_problem(en, zh):
+                problem(rel(path), f"{key!r}: {why}")
             plain = lambda v: sorted(re.sub(r"%\d+\$", "%", m) for m in SPECIFIER.findall(v))
             if plain(en) != plain(zh):
                 problem(rel(path), f"{key!r}: format specifiers differ between en and zh-Hans")
@@ -750,8 +802,10 @@ def shell_catalog(shell: Shell) -> tuple[dict[str, str], dict[str, str]] | None:
             problem(where_zh, f"{key}: missing")
             continue
         zh = chinese[key]
-        if key != CORE_LOCALE and not HAN.search(zh):
+        if key != CORE_LOCALE and not HAN.search(zh) and not glossary_only(zh):
             problem(where_zh, f"{key}: untranslated {zh[:40]!r}")
+        if why := glossary_problem(en, zh):
+            problem(where_zh, f"{key}: {why}")
         if shell.arguments(en) != shell.arguments(zh):
             problem(where_zh, f"{key}: format arguments differ from the English")
     for key in sorted(set(chinese) - set(english)):

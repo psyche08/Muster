@@ -36,12 +36,12 @@
     <string name="title_joining">正在加入</string>
     <string name="title_device">设备</string>
     <string name="title_chat">对话</string>
-    <string name="title_terminal">终端</string>
+    <string name="title_terminal">Terminal</string>
     <string name="title_files">文件</string>
     <string name="title_git_log">Git 日志</string>
-    <string name="workspace_agents">智能体</string>
-    <string name="workspace_terminals">终端</string>
-    <string name="workspace_welcome_terminals">在左侧选择一个终端，即可查看并输入。</string>
+    <string name="workspace_agents">Agent</string>
+    <string name="workspace_terminals">Terminal</string>
+    <string name="workspace_welcome_terminals">在左侧选择一个 terminal，即可查看并输入。</string>
     <string name="workspace_welcome_desktop_chats">在左侧选择一个对话，或开始新对话。对话会显示在一台 Mac 上的桌面应用中，回复也从那里读取。</string>
     <string name="workspace_welcome_agents">在左侧选择一个 Claude 或 Codex 会话，即可跟进并向它发送消息。</string>
 
@@ -69,20 +69,20 @@
     <string name="chat_parent_session">父会话</string>
     <string name="chat_tab_chat">对话</string>
     <string name="chat_tab_activity">活动</string>
-    <string name="chat_tab_terminal">终端</string>
+    <string name="chat_tab_terminal">Terminal</string>
     <string name="chat_terminal_start">启动</string>
     <string name="chat_terminal_end">结束</string>
     <string name="chat_terminal_restart">重启</string>
-    <string name="chat_terminal_starting">正在启动终端…</string>
-    <string name="chat_terminal_stopped">终端已停止</string>
-    <string name="chat_activity_tracing">追踪</string>
-    <string name="chat_activity_subagents">子智能体</string>
+    <string name="chat_terminal_starting">正在启动 terminal…</string>
+    <string name="chat_terminal_stopped">Terminal 已停止</string>
+    <string name="chat_activity_tracing">Trace</string>
+    <string name="chat_activity_subagents">Subagent</string>
     <string name="chat_activity_sessions">会话</string>
-    <string name="chat_trace_caption">执行追踪 · 时长为近似值</string>
+    <string name="chat_trace_caption">执行 trace · 时长为近似值</string>
     <string name="chat_trace_duration">≈ %1$d 秒</string>
     <string name="chat_load_earlier_events">加载较早事件</string>
     <string name="chat_no_trace_events">还没有执行事件</string>
-    <string name="chat_no_subagents">没有子智能体</string>
+    <string name="chat_no_subagents">没有 subagent</string>
     <string name="chat_no_sessions">没有会话</string>
     <string name="chat_loading_conversation">正在加载对话…</string>
     <string name="chat_no_messages">还没有消息</string>
@@ -147,7 +147,7 @@
     <string name="chat_cost_recorded">记录 $%1$.5f 美元</string>
     <string name="chat_cost_estimated">预估 $%1$.5f 美元</string>
     <string name="chat_end_time_unavailable">结束时间不可用</string>
-    <string name="chat_compact_context">压缩后的上下文</string>
+    <string name="chat_compact_context">压缩后的 context</string>
     <string name="chat_image_preview">图片预览</string>
     <string name="chat_image">图片</string>
     <string name="chat_preview_shortened">预览已缩短</string>
@@ -214,8 +214,8 @@
 
     <!-- Terminals -->
     <string name="terminal_new_window">新建窗口</string>
-    <string name="terminal_list_empty">所选设备上的终端会话会显示在这里。</string>
-    <string name="terminal_tap_to_type">轻点终端即可输入</string>
+    <string name="terminal_list_empty">所选设备上的 terminal 会话会显示在这里。</string>
+    <string name="terminal_tap_to_type">轻点 terminal 即可输入</string>
     <string name="terminal_ended">已结束 · %1$s</string>
     <string name="terminal_type_here">在此输入</string>
 
@@ -238,9 +238,9 @@
     <string name="browser_load_unpacked_hint">在 Chrome 中打开“开发者模式”，选择“加载已解压的扩展程序”，然后选择 AgentHaloBrowser 文件夹。Chrome 会请求浏览器调试权限。</string>
     <string name="browser_remote_setup_hint">在目标 Mac 上打开 Muster → 设置 → Chrome 扩展并完成安装，然后回到这里检查连接。</string>
     <string name="browser_check_connection">检查连接</string>
-    <string name="browser_remote_access">远程访问与锁屏操作</string>
-    <string name="browser_permissions_hint">在“网络 → 设备 → 权限”中为这台设备授予 browser.view（读取页面）和 browser.control（修改页面）。这些权限与智能体访问权限相互独立。</string>
-    <string name="browser_locked_hint">如果 Mac 已锁屏，还需授予 locked.control，并在目标设备上开启“锁屏时允许控制”。每个远程请求都需验证身份。浏览器操作期间 Mac 保持锁屏，无需遮罩或临时解锁。</string>
+    <string name="browser_remote_access">Remote 访问与锁屏操作</string>
+    <string name="browser_permissions_hint">在“网络 → 设备 → 权限”中为这台设备授予 browser.view（读取页面）和 browser.control（修改页面）。这些权限与 agent 访问权限相互独立。</string>
+    <string name="browser_locked_hint">如果 Mac 已锁屏，还需授予 locked.control，并在目标设备上开启“锁屏时允许控制”。每个 remote 请求都需验证身份。浏览器操作期间 Mac 保持锁屏，无需遮罩或临时解锁。</string>
     <string name="browser_request">浏览器请求</string>
     <string name="browser_list_tabs">列出标签页</string>
     <string name="browser_connection_test">连接测试</string>
@@ -294,7 +294,7 @@
     <string name="device_not_reported">未上报</string>
     <string name="device_section_use">使用</string>
     <string name="device_chrome_browser">Chrome 浏览器</string>
-    <string name="device_agent_sessions">智能体会话</string>
+    <string name="device_agent_sessions">Agent 会话</string>
     <string name="device_cover_screen">遮罩其屏幕</string>
     <string name="device_uncover_screen">解除其屏幕遮罩</string>
     <string name="device_access_other">访问其他设备</string>
@@ -339,10 +339,10 @@
     <string name="settings_use_basic">改用基本模式</string>
     <string name="settings_use_advanced">改用高级模式</string>
     <string name="settings_half_fold">半折叠工作区</string>
-    <string name="settings_half_fold_hint">上下分屏：在水平折痕上方阅读，在下方输入和回应。左右分屏：沿竖直折痕把列表放在对话或终端旁边。自动：跟随手机的折叠方式。</string>
+    <string name="settings_half_fold_hint">上下分屏：在水平折痕上方阅读，在下方输入和回应。左右分屏：沿竖直折痕把列表放在对话或 terminal 旁边。自动：跟随手机的折叠方式。</string>
     <string name="settings_muster_keyboard">Muster 内置键盘</string>
     <string name="settings_muster_keyboard_hint">在每个输入框中提供拼音中文与英文、数字和符号；宽度达到 560 dp 时使用 MacBook 布局。默认关闭，使用系统键盘。</string>
-    <string name="settings_terminal_keyboard">终端中使用 Muster 内置键盘</string>
+    <string name="settings_terminal_keyboard">Terminal 中使用 Muster 内置键盘</string>
     <string name="settings_terminal_keyboard_hint">默认开启：直接向会话输入，并提供系统键盘没有的 Esc、F 功能键、Ctrl 和 Alt。</string>
     <string name="settings_device_key">密钥：%1$s</string>
     <string name="settings_presence_key_keystore">Presence 密钥：Android Keystore，生物识别</string>

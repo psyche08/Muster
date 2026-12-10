@@ -70,7 +70,7 @@
     <value>正在创建会话…</value>
   </data>
   <data name="agent_directory" xml:space="preserve">
-    <value>智能体目录</value>
+    <value>Agent 目录</value>
   </data>
   <data name="agent_expand_replies" xml:space="preserve">
     <value>展开回复</value>
@@ -97,7 +97,7 @@
     <value>正在搜索对话…</value>
   </data>
   <data name="agent_sessions" xml:space="preserve">
-    <value>智能体会话</value>
+    <value>Agent 会话</value>
   </data>
   <data name="agent_sessions_heading" xml:space="preserve">
     <value>会话</value>
@@ -150,7 +150,7 @@
     <value>请在解压后的 Muster 安装包中运行 Apply-Update.cmd，以注册本机宿主程序。</value>
   </data>
   <data name="browser_remote_chrome" xml:space="preserve">
-    <value>远程 Chrome</value>
+    <value>Remote Chrome</value>
   </data>
   <data name="browser_remote_setup" xml:space="preserve">
     <value>请在目标设备上完成 Chrome 扩展设置，然后在这里检查连接。</value>
@@ -222,7 +222,7 @@
     <value>复制代码</value>
   </data>
   <data name="chat_copy_diff" xml:space="preserve">
-    <value>复制差异</value>
+    <value>复制 diff</value>
   </data>
   <data name="chat_copy_null_character" xml:space="preserve">
     <value>此文本包含空字符，无法作为剪贴板文本复制。</value>
@@ -231,7 +231,7 @@
     <value>上一条消息是否送达尚未确认。</value>
   </data>
   <data name="chat_diff_copied" xml:space="preserve">
-    <value>差异已复制</value>
+    <value>Diff 已复制</value>
   </data>
   <data name="chat_dismiss_delivery_notice" xml:space="preserve">
     <value>忽略送达提示</value>
@@ -246,10 +246,10 @@
     <value>要结束这个旁聊吗？其记录仍可阅读。</value>
   </data>
   <data name="chat_file_diffs" xml:space="preserve">
-    <value>文件差异</value>
+    <value>文件 diff</value>
   </data>
   <data name="chat_file_diffs_menu" xml:space="preserve">
-    <value>文件差异…</value>
+    <value>文件 diff…</value>
   </data>
   <data name="chat_image_preview" xml:space="preserve">
     <value>图片预览</value>
@@ -346,7 +346,7 @@
     <value>工作步骤</value>
   </data>
   <data name="common_agents" xml:space="preserve">
-    <value>智能体</value>
+    <value>Agent</value>
   </data>
   <data name="common_back" xml:space="preserve">
     <value>返回</value>
@@ -418,7 +418,7 @@
     <value>刷新</value>
   </data>
   <data name="common_remote" xml:space="preserve">
-    <value>远程</value>
+    <value>Remote</value>
   </data>
   <data name="common_retry" xml:space="preserve">
     <value>重试</value>
@@ -433,10 +433,10 @@
     <value>设置</value>
   </data>
   <data name="common_terminal" xml:space="preserve">
-    <value>终端</value>
+    <value>Terminal</value>
   </data>
   <data name="common_terminals" xml:space="preserve">
-    <value>终端</value>
+    <value>Terminal</value>
   </data>
   <data name="common_try_again" xml:space="preserve">
     <value>再试一次</value>
@@ -529,7 +529,7 @@
     <value>自动更新</value>
   </data>
   <data name="desktop_update_automatic_footnote" xml:space="preserve">
-    <value>每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。</value>
+    <value>每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、terminal 连接、Locked Use、CLI 回合、remote 桌面）时立即安装并重启 Muster，锁屏时也会进行。</value>
   </data>
   <data name="desktop_update_check" xml:space="preserve">
     <value>检查更新</value>
@@ -581,7 +581,7 @@
     <value>正在安装并重启…</value>
   </data>
   <data name="desktop_update_status_ready" xml:space="preserve">
-    <value>更新已就绪，安装将短暂中断远程连接</value>
+    <value>更新已就绪，安装将短暂中断 remote 连接</value>
   </data>
   <data name="desktop_update_status_waiting" xml:space="preserve">
     <value>正在等待保护事务结束，后台服务保持运行…</value>
@@ -663,16 +663,16 @@
     <comment>{0} online of {1} devices</comment>
   </data>
   <data name="device_open_agents" xml:space="preserve">
-    <value>设备上的智能体</value>
+    <value>设备上的 agent</value>
   </data>
   <data name="device_open_chrome" xml:space="preserve">
     <value>设备上的 Chrome</value>
   </data>
   <data name="device_open_remote" xml:space="preserve">
-    <value>在远程中打开</value>
+    <value>在 Remote 中打开</value>
   </data>
   <data name="device_open_terminals" xml:space="preserve">
-    <value>设备上的终端</value>
+    <value>设备上的 terminal</value>
   </data>
   <data name="device_permissions_changed" xml:space="preserve">
     <value>成员权限已更改。请重新打开编辑器查看。</value>
@@ -697,13 +697,13 @@
     <value>这台设备</value>
   </data>
   <data name="diff_hide" xml:space="preserve">
-    <value>隐藏差异</value>
+    <value>隐藏 diff</value>
   </data>
   <data name="diff_preview_shortened" xml:space="preserve">
-    <value>预览已缩短 · 复制内容包含完整的差异</value>
+    <value>预览已缩短 · 复制内容包含完整的 diff</value>
   </data>
   <data name="diff_show" xml:space="preserve">
-    <value>显示差异</value>
+    <value>显示 diff</value>
   </data>
   <data name="files_current_file" xml:space="preserve">
     <value>当前文件</value>
@@ -727,7 +727,7 @@
     <value>文件</value>
   </data>
   <data name="git_diff" xml:space="preserve">
-    <value>Git 差异</value>
+    <value>Git diff</value>
   </data>
   <data name="git_history" xml:space="preserve">
     <value>Git 历史</value>
@@ -1071,7 +1071,7 @@
     <value>没有记录的更改。</value>
   </data>
   <data name="preview_no_diff" xml:space="preserve">
-    <value>没有可显示的差异。</value>
+    <value>没有可显示的 diff。</value>
   </data>
   <data name="preview_recorded_changes" xml:space="preserve">
     <value>本轮记录的更改</value>
@@ -1105,13 +1105,13 @@
     <value>所选待发消息</value>
   </data>
   <data name="related_fork" xml:space="preserve">
-    <value>分叉</value>
+    <value>Fork</value>
   </data>
   <data name="related_no_sessions" xml:space="preserve">
     <value>没有会话</value>
   </data>
   <data name="related_no_subagents" xml:space="preserve">
-    <value>没有子智能体</value>
+    <value>没有 subagent</value>
   </data>
   <data name="related_read_only" xml:space="preserve">
     <value>只读</value>
@@ -1132,7 +1132,7 @@
     <value>子会话</value>
   </data>
   <data name="related_subagent" xml:space="preserve">
-    <value>子智能体</value>
+    <value>Subagent</value>
   </data>
   <data name="related_title" xml:space="preserve">
     <value>标题</value>
@@ -1147,7 +1147,7 @@
     <value>使用此 Relay</value>
   </data>
   <data name="remote_desktop" xml:space="preserve">
-    <value>远程桌面</value>
+    <value>Remote 桌面</value>
   </data>
   <data name="remote_device_offline" xml:space="preserve">
     <value>{0} · 离线</value>
@@ -1221,14 +1221,14 @@
     <comment>{0} is a number</comment>
   </data>
   <data name="session_tab_subagents" xml:space="preserve">
-    <value>子智能体</value>
+    <value>Subagent</value>
   </data>
   <data name="session_tab_subagents_count" xml:space="preserve">
-    <value>子智能体（{0}）</value>
+    <value>Subagent（{0}）</value>
     <comment>{0} is a number</comment>
   </data>
   <data name="session_tab_trace" xml:space="preserve">
-    <value>追踪</value>
+    <value>Trace</value>
   </data>
   <data name="session_views" xml:space="preserve">
     <value>会话视图</value>
@@ -1318,7 +1318,7 @@
     <value>添加规则</value>
   </data>
   <data name="sharing_agent_access" xml:space="preserve">
-    <value>智能体访问：{0}</value>
+    <value>Agent 访问：{0}</value>
     <comment>{0} is On or Off</comment>
   </data>
   <data name="sharing_all_paired_desktops" xml:space="preserve">
@@ -1426,13 +1426,13 @@
     <value>服务选择器</value>
   </data>
   <data name="sharing_share_agents" xml:space="preserve">
-    <value>共享智能体会话和对话</value>
+    <value>共享 agent 会话和对话</value>
   </data>
   <data name="sharing_share_terminals" xml:space="preserve">
-    <value>共享终端</value>
+    <value>共享 terminal</value>
   </data>
   <data name="sharing_terminal_access" xml:space="preserve">
-    <value>终端访问：{0}</value>
+    <value>Terminal 访问：{0}</value>
     <comment>{0} is On or Off</comment>
   </data>
   <data name="sharing_web_origin" xml:space="preserve">
@@ -1470,10 +1470,10 @@
     <value>显示主机光标</value>
   </data>
   <data name="terminal_actions_menu" xml:space="preserve">
-    <value>终端操作…</value>
+    <value>Terminal 操作…</value>
   </data>
   <data name="terminal_close" xml:space="preserve">
-    <value>关闭终端</value>
+    <value>关闭 terminal</value>
   </data>
   <data name="terminal_copy_desktop_command" xml:space="preserve">
     <value>复制桌面连接命令</value>
@@ -1482,23 +1482,23 @@
     <value>复制 iTerm2 连接命令</value>
   </data>
   <data name="terminal_end" xml:space="preserve">
-    <value>结束终端</value>
+    <value>结束 terminal</value>
   </data>
   <data name="terminal_ended" xml:space="preserve">
     <value>已结束</value>
   </data>
   <data name="terminal_grid_description" xml:space="preserve">
-    <value>键入内容即发送到终端。Ctrl+Shift+V 粘贴。Ctrl+Tab 将焦点移到其他控件。</value>
+    <value>键入内容即发送到 terminal。Ctrl+Shift+V 粘贴。Ctrl+Tab 将焦点移到其他控件。</value>
   </data>
   <data name="terminal_loading_list" xml:space="preserve">
-    <value>正在加载终端…</value>
+    <value>正在加载 terminal…</value>
   </data>
   <data name="terminal_new_source" xml:space="preserve">
     <value>新建 {0}</value>
     <comment>{0} is a terminal source such as PowerShell</comment>
   </data>
   <data name="terminal_none" xml:space="preserve">
-    <value>没有终端</value>
+    <value>没有 terminal</value>
   </data>
   <data name="terminal_open_in" xml:space="preserve">
     <value>在 {0} 中打开</value>
@@ -1508,10 +1508,10 @@
     <value>粘贴（Ctrl+Shift+V）</value>
   </data>
   <data name="terminal_restart" xml:space="preserve">
-    <value>重启终端</value>
+    <value>重启 terminal</value>
   </data>
   <data name="terminal_updating" xml:space="preserve">
-    <value>正在更新终端…</value>
+    <value>正在更新 terminal…</value>
   </data>
   <data name="trace_before_first_turn" xml:space="preserve">
     <value>第一轮之前</value>
@@ -1520,7 +1520,7 @@
     <value>全部折叠</value>
   </data>
   <data name="trace_details" xml:space="preserve">
-    <value>追踪详情</value>
+    <value>Trace 详情</value>
   </data>
   <data name="trace_duration" xml:space="preserve">
     <value>时长：{0}</value>
@@ -1553,7 +1553,7 @@
     <value>轮次</value>
   </data>
   <data name="trace_loading" xml:space="preserve">
-    <value>正在加载追踪…</value>
+    <value>正在加载 trace…</value>
   </data>
   <data name="trace_no_matches" xml:space="preserve">
     <value>没有匹配的记录</value>
@@ -1562,16 +1562,16 @@
     <value>没有记录的时间</value>
   </data>
   <data name="trace_none" xml:space="preserve">
-    <value>已加载的记录中没有追踪记录</value>
+    <value>已加载的记录中没有 trace 记录</value>
   </data>
   <data name="trace_overview" xml:space="preserve">
-    <value>追踪概览</value>
+    <value>Trace 概览</value>
   </data>
   <data name="trace_records" xml:space="preserve">
-    <value>追踪记录</value>
+    <value>Trace 记录</value>
   </data>
   <data name="trace_search" xml:space="preserve">
-    <value>搜索追踪</value>
+    <value>搜索 trace</value>
   </data>
   <data name="trace_seconds" xml:space="preserve">
     <value>{0} 秒</value>
@@ -1596,7 +1596,7 @@
     <value>代码</value>
   </data>
   <data name="transcript_context_compacted" xml:space="preserve">
-    <value>上下文已压缩</value>
+    <value>Context 已压缩</value>
   </data>
   <data name="transcript_copy_code_block" xml:space="preserve">
     <value>复制代码块</value>
@@ -1620,7 +1620,7 @@
     <comment>{0} is a date and time</comment>
   </data>
   <data name="transcript_hide_compacted" xml:space="preserve">
-    <value>隐藏压缩的上下文</value>
+    <value>隐藏压缩的 context</value>
   </data>
   <data name="transcript_hide_reasoning" xml:space="preserve">
     <value>隐藏推理</value>
@@ -1655,7 +1655,7 @@
     <value>重试加载步骤</value>
   </data>
   <data name="transcript_show_compacted" xml:space="preserve">
-    <value>显示压缩的上下文</value>
+    <value>显示压缩的 context</value>
   </data>
   <data name="transcript_show_reasoning" xml:space="preserve">
     <value>显示推理</value>
@@ -1664,7 +1664,7 @@
     <value>显示步骤</value>
   </data>
   <data name="transcript_tokens_unavailable" xml:space="preserve">
-    <value>token 用量不可用</value>
+    <value>Token 用量不可用</value>
   </data>
   <data name="transcript_turn_tokens" xml:space="preserve">
     <value>本轮输入 {0:N0} · 输出 {1:N0} · 缓存命中 {2}</value>
@@ -1727,7 +1727,7 @@
     <value>在左侧选择一个对话，或开始新对话。</value>
   </data>
   <data name="welcome_your_agents" xml:space="preserve">
-    <value>你的智能体</value>
+    <value>你的 agent</value>
   </data>
   <data name="welcome_your_chats" xml:space="preserve">
     <value>你的对话</value>

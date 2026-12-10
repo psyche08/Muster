@@ -5,12 +5,12 @@
 
 [agent_orca_terminal_waiting_approval_answer]
 en = "The agent in the Orca terminal is waiting for an approval; answer it there first. Nothing was sent"
-zh-Hans = "Orca 终端中的智能体正在等待批准；请先在那里回答。未发送任何内容"
+zh-Hans = "Orca terminal 中的 agent 正在等待批准；请先在那里回答。未发送任何内容"
 note = "Sent as conflict."
 
 [agent_stopped]
 en = "Agent stopped"
-zh-Hans = "智能体已停止"
+zh-Hans = "Agent 已停止"
 note = "Sent as unavailable."
 
 [already_answered_orca]
@@ -45,7 +45,7 @@ note = "Sent as conflict."
 
 [another_message_orca_terminal_unconfirmed]
 en = "Another message to the Orca terminal is unconfirmed"
-zh-Hans = "发往 Orca 终端的另一条消息尚未确认"
+zh-Hans = "发往 Orca terminal 的另一条消息尚未确认"
 note = "Sent as conflict."
 
 [another_orca_send_unconfirmed]
@@ -255,12 +255,12 @@ note = "Sent as invalid."
 
 [claude_could_not_answer_temporary_fork]
 en = "Claude could not answer in a temporary fork; check the CLI version and sign-in"
-zh-Hans = "Claude 无法在临时分支中回答；请检查 CLI 版本和登录状态"
+zh-Hans = "Claude 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
 note = "Sent as unavailable."
 
 [claude_fork_timed_out]
 en = "Claude fork timed out"
-zh-Hans = "Claude 分支超时"
+zh-Hans = "Claude fork 超时"
 note = "Sent as unavailable."
 
 [claude_local_account_ambiguous]
@@ -325,7 +325,7 @@ note = "Sent as conflict."
 
 [cli_agent_refused_request]
 en = "CLI agent refused the request"
-zh-Hans = "CLI 智能体拒绝了该请求"
+zh-Hans = "CLI agent 拒绝了该请求"
 note = "Sent as conflict."
 
 [cli_creation_stopped_before_answered]
@@ -385,7 +385,7 @@ note = "Sent as unavailable."
 
 [cloud_session_takes_prompts_only_answer]
 en = "a cloud session takes prompts only; answer it in the provider's web app"
-zh-Hans = "云端会话只接受提示词；请在提供方的网页应用中回答"
+zh-Hans = "云端会话只接受 prompt；请在提供方的网页应用中回答"
 note = "Sent as unavailable."
 
 [cloud_sessions_off]
@@ -405,17 +405,17 @@ note = "Sent as conflict."
 
 [codex_could_not_answer_temporary_fork]
 en = "Codex could not answer in a temporary fork; check the CLI version and sign-in"
-zh-Hans = "Codex 无法在临时分支中回答；请检查 CLI 版本和登录状态"
+zh-Hans = "Codex 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
 note = "Sent as unavailable."
 
 [codex_did_not_open_selected_thread]
 en = "Codex did not open the selected thread; nothing submitted"
-zh-Hans = "Codex 没有打开所选线程；未提交任何内容"
+zh-Hans = "Codex 没有打开所选 thread；未提交任何内容"
 note = "Sent as conflict."
 
 [codex_did_not_publish_desktop_thread]
 en = "Codex did not publish a desktop thread route"
-zh-Hans = "Codex 没有发布桌面线程路由"
+zh-Hans = "Codex 没有发布桌面 thread 路由"
 note = "Sent as unavailable."
 
 [codex_global_state_exceeds_read_limit]
@@ -430,7 +430,7 @@ note = "Sent as unavailable."
 
 [codex_has_not_recorded_submitted_user]
 en = "Codex has not recorded the submitted user message in this thread"
-zh-Hans = "Codex 尚未在此线程中记录已提交的用户消息"
+zh-Hans = "Codex 尚未在此 thread 中记录已提交的用户消息"
 note = "Sent as unknown outcome."
 
 [codex_metadata_unavailable]
@@ -450,7 +450,7 @@ note = "Sent as unavailable."
 
 [codex_resumed_different_thread]
 en = "Codex resumed a different thread"
-zh-Hans = "Codex 恢复了另一个线程"
+zh-Hans = "Codex 恢复了另一个 thread"
 note = "Sent as conflict."
 
 [commit_must_hex_hash]
@@ -756,7 +756,7 @@ note = "Sent as unavailable."
 
 [invalid_orca_agent_id]
 en = "invalid Orca agent id"
-zh-Hans = "Orca 智能体 ID 无效"
+zh-Hans = "Orca agent ID 无效"
 note = "Sent as invalid."
 
 [invalid_orca_operation_id]
@@ -776,7 +776,7 @@ note = "Sent as invalid."
 
 [invalid_orca_terminal_handle]
 en = "invalid Orca terminal handle"
-zh-Hans = "Orca 终端句柄无效"
+zh-Hans = "Orca terminal 句柄无效"
 note = "Sent as invalid."
 
 [invalid_queued_message_action]
@@ -961,7 +961,7 @@ note = "Sent as unavailable."
 
 [native_prompt_completion_unavailable]
 en = "Native prompt completion is unavailable"
-zh-Hans = "原生提示词补全不可用"
+zh-Hans = "原生 prompt 补全不可用"
 note = "Sent as unavailable."
 
 [native_provider_store_not_utf_8]
@@ -1186,7 +1186,7 @@ note = "Sent as unknown outcome."
 
 [orca_does_not_offer_agent_workspace]
 en = "Orca does not offer this agent in the workspace; nothing was created"
-zh-Hans = "Orca 在此工作区中不提供该智能体；未创建任何内容"
+zh-Hans = "Orca 在此工作区中不提供该 agent；未创建任何内容"
 note = "Sent as unavailable."
 
 [orca_failed]
@@ -1197,7 +1197,7 @@ note = "Sent as unavailable / unknown outcome."
 
 [orca_found_no_installed_agent_start]
 en = "Orca found no installed agent to start"
-zh-Hans = "Orca 没有找到可启动的已安装智能体"
+zh-Hans = "Orca 没有找到可启动的已安装 agent"
 note = "Sent as unavailable."
 
 [orca_group_room_takes_no_requests]
@@ -1217,12 +1217,12 @@ note = "Sent as unavailable."
 
 [orca_has_not_seen_agent_terminal]
 en = "Orca has not seen the agent in the terminal start on the message; it is not sent again"
-zh-Hans = "Orca 尚未看到终端中的智能体开始处理该消息；不会再次发送"
+zh-Hans = "Orca 尚未看到 terminal 中的 agent 开始处理该消息；不会再次发送"
 note = "Sent as unknown outcome."
 
 [orca_identity_version]
 en = "Orca's agent identity record is version {version}; this build reads version {verified}"
-zh-Hans = "Orca 的智能体身份记录为版本 {version}；此版本读取的是版本 {verified}"
+zh-Hans = "Orca 的 agent 身份记录为版本 {version}；此版本读取的是版本 {verified}"
 note = "Sent as unavailable."
 
 [orca_launch_unconfirmed]
@@ -1232,7 +1232,7 @@ note = "Sent as unknown outcome."
 
 [orca_list_installed_agents_cannot_read]
 en = "Orca's list of installed agents cannot be read"
-zh-Hans = "无法读取 Orca 的已安装智能体列表"
+zh-Hans = "无法读取 Orca 的已安装 agent 列表"
 note = "Sent as invalid."
 
 [orca_message_must_hold_text_at]
@@ -1292,7 +1292,7 @@ note = "Sent as unavailable."
 
 [orca_opened_terminal_agent_instead_chat]
 en = "Orca opened a terminal agent instead of a chat"
-zh-Hans = "Orca 打开了终端智能体而不是对话"
+zh-Hans = "Orca 打开了 terminal agent 而不是对话"
 note = "Sent as unknown outcome."
 
 [orca_question_takes_one_four_answers]
@@ -1337,7 +1337,7 @@ note = "Sent as invalid."
 
 [orca_set_start_new_workspaces_without]
 en = "Orca is set to start new workspaces without an agent"
-zh-Hans = "Orca 设置为新建工作区时不启动智能体"
+zh-Hans = "Orca 设置为新建工作区时不启动 agent"
 note = "Sent as unavailable."
 
 [orca_shows_no_running_turn_stop]
@@ -1427,32 +1427,32 @@ note = "Sent as invalid."
 
 [prompt_changed_already_answered]
 en = "Prompt changed or was already answered"
-zh-Hans = "提示已变更或已被回答"
+zh-Hans = "Prompt 已变更或已被回答"
 note = "Sent as conflict."
 
 [prompt_changed_process_ended]
 en = "Prompt changed or its process ended"
-zh-Hans = "提示已变更或其进程已结束"
+zh-Hans = "Prompt 已变更或其进程已结束"
 note = "Sent as conflict."
 
 [prompt_no_longer_actionable]
 en = "Prompt is no longer actionable"
-zh-Hans = "该提示已无法操作"
+zh-Hans = "该 prompt 已无法操作"
 note = "Sent as conflict."
 
 [prompt_orca_empty_longer_than_orca]
 en = "a prompt for Orca is empty or longer than Orca accepts"
-zh-Hans = "发给 Orca 的提示词为空或超出 Orca 接受的长度"
+zh-Hans = "发给 Orca 的 prompt 为空或超出 Orca 接受的长度"
 note = "Sent as invalid."
 
 [prompt_process_changed]
 en = "Prompt process changed"
-zh-Hans = "提示进程已变更"
+zh-Hans = "Prompt 进程已变更"
 note = "Sent as conflict."
 
 [prompt_resolved_concurrently]
 en = "Prompt was resolved concurrently"
-zh-Hans = "提示已被同时处理"
+zh-Hans = "Prompt 已被同时处理"
 note = "Sent as conflict."
 
 [provider_confirmed_write_but_ledger_update]
@@ -1537,7 +1537,7 @@ note = "Sent as unavailable."
 
 [reply_does_not_match_prompt]
 en = "Reply does not match this prompt"
-zh-Hans = "回复与此提示不匹配"
+zh-Hans = "回复与此 prompt 不匹配"
 note = "Sent as invalid."
 
 [request_field_holds_non_integer_number]
@@ -1612,12 +1612,12 @@ note = "Sent as unavailable."
 
 [session_runs_orca_terminal_answer_there]
 en = "This session runs in an Orca terminal; answer it there"
-zh-Hans = "此会话在 Orca 终端中运行；请在那里回答"
+zh-Hans = "此会话在 Orca terminal 中运行；请在那里回答"
 note = "Sent as unavailable."
 
 [session_runs_orca_terminal_stop_there]
 en = "This session runs in an Orca terminal; stop it there"
-zh-Hans = "此会话在 Orca 终端中运行；请在那里停止"
+zh-Hans = "此会话在 Orca terminal 中运行；请在那里停止"
 note = "Sent as unavailable."
 
 [session_source_changed_while_opening_history]
@@ -1667,7 +1667,7 @@ note = "Sent as conflict."
 
 [subagent_transcripts_read_only_use_parent]
 en = "Subagent transcripts are read-only; use the parent session"
-zh-Hans = "子智能体的对话记录是只读的；请使用父会话"
+zh-Hans = "Subagent 的对话记录是只读的；请使用父会话"
 note = "Sent as unavailable."
 
 [too_many_options_one_answer]
@@ -1717,7 +1717,7 @@ note = "Sent as unavailable."
 
 [unsupported_cli_agent]
 en = "Unsupported CLI agent"
-zh-Hans = "不支持的 CLI 智能体"
+zh-Hans = "不支持的 CLI agent"
 note = "Sent as invalid."
 
 [unsupported_native_queued_input]
@@ -1747,7 +1747,7 @@ note = "Sent as conflict."
 
 [wait_current_turn_answer_prompt_interrupt]
 en = "Wait for the current turn, answer its prompt, or interrupt it"
-zh-Hans = "请等待当前轮次、回答其提示或中断它"
+zh-Hans = "请等待当前轮次、回答其 prompt 或中断它"
 note = "Sent as conflict."
 
 [waiting_app_send_receipt_no_replay]
@@ -1797,5 +1797,5 @@ note = "Sent as conflict (an unconfirmed earlier write)."
 
 [previous_orca_terminal_message_unconfirmed]
 en = "The previous message to the Orca terminal is still unconfirmed"
-zh-Hans = "之前发往 Orca 终端的消息仍未确认"
+zh-Hans = "之前发往 Orca terminal 的消息仍未确认"
 note = "Sent as conflict (an unconfirmed earlier write)."

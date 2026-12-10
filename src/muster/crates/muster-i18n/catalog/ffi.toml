@@ -7,7 +7,7 @@ zh-Hans = "请在“系统设置 > 通用 > 登录项与扩展”中允许 muste
 
 [admin_password_cancelled]
 en = "Installing the musterd login agent needs an administrator password; it was cancelled."
-zh-Hans = "安装 musterd 登录代理需要管理员密码，已取消。"
+zh-Hans = "安装 musterd 登录 agent 需要管理员密码，已取消。"
 
 [preparation_failed]
 en = "Native service preparation failed ({code}); see desktop startup logs"

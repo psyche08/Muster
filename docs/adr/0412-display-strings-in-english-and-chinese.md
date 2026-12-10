@@ -23,13 +23,15 @@ Muster supports English (`en`, the fallback) and Simplified Chinese (`zh-Hans`).
    - HarmonyOS sets the app's preferred language (`i18n.System.setAppPreferredLanguage`).
    - Windows has no per-app language setting, so the desktop stores the choice per Windows user beside its other preferences and applies it as the UI culture at startup. Rust text switches at once; the window's own text switches when Muster is reopened, and the menu says so.
 5. **Text that is not a display string stays out of the catalog.** This covers AX labels and placeholders, status words read from desktop apps, values compared against another process's output (for example musterd's blackout status), protocol literals, identifiers, file names, and log text. A line that keeps such a literal where the checker would flag it says why in a trailing `// i18n: <why>` comment.
-6. **`scripts/check-i18n.py` enforces the convention** and runs in the Linux CI job next to `check-layers.py`:
+6. **Chinese text keeps computer terms in English.** agent (and subagent), terminal, remote, token, prompt, diff, daemon, fork, trace, thread and context are written in English in every catalog's Chinese, with a space on each side next to Chinese characters (`查看 agent 会话`, `Terminal 已停止`). A term is capitalized at the start of the text, or where the English capitalizes it as a name (`在 Terminal 中运行`), and is never pluralized. Chinese idioms built on the same characters keep their meaning: 按提示 ("as prompted") and 后台服务 (the English says "background service") stay. Other technical words keep their usual Chinese (会话, 模型, 缓存, 工作区, 插件, 控制台). Chinese text made only of these terms, such as `Terminal` for the Terminals tab, counts as translated.
+7. **`scripts/check-i18n.py` enforces the convention** and runs in the Linux CI job next to `check-layers.py`:
    - It flags Rust catalog entries that are missing a language, untranslated (Chinese text with no Chinese characters or equal to the English, unless `same = true`), unused, or have mismatched placeholders.
    - It flags hardcoded Chinese literals, and English sentences outside log and assert macros, in the adopted Rust scopes (`muster-app-core`, `muster-ffi`).
    - It flags Apple catalog entries without a translated `en` and `zh-Hans` unit or with differing format specifiers (`shouldTranslate: false` exempts symbols and brand names).
    - It flags literals in localizable SwiftUI calls and `String(localized:)` that are missing from the catalog.
    - It flags Chinese literals in other Swift code.
    - For Android, HarmonyOS and Windows, it flags keys missing from either language, untranslated Chinese text, differing format arguments, unused keys and keys the code names that do not exist. In their sources it flags Chinese literals, literals passed to display calls (`Text(…)`, menu items, tooltips, accessibility names) and English sentences outside log and exception calls.
+   - In every catalog, it flags Chinese text that renders a glossary term the English names (智能体 for agent, 终端 for terminal, …; `GLOSSARY` in the script).
    - It reports the work not yet adopted rather than failing on it.
 
 Slices:
@@ -153,3 +155,9 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 - New test: `trace::tests::the_message_that_opens_a_turn_is_flagged_not_named` in app-core; the Apple and Windows trace fixtures set the flag.
 - Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed; `cargo test -p muster-app-core --lib trace` passed; `swift test --filter 'TraceModelTests|AgentRenderingTests'` passed 33 tests. Swift and HarmonyOS protos regenerated.
 - Not yet run: the Windows build and `windows-worktree` trace tests.
+
+### Computer terms in Chinese text
+
+- The decision above was applied to every catalog: 265 Chinese texts changed (Rust 109, Apple 65, Android 20, HarmonyOS 21, Windows 50), plus the TestFlight notes; one HarmonyOS and one Windows text now case token like the rest. 智能体 and 代理 became agent, 子智能体 subagent, 终端 terminal, 远程 remote, 令牌 token, 提示词 and 提示 (for a prompt) prompt, 差异 diff, 守护进程 daemon, 分支 (for a fork) fork, 追踪 trace, 线程 thread and 上下文 context.
+- `scripts/check-i18n.py` gained `GLOSSARY`, `NAMES` (Git, Chrome) and the two rules above.
+- Not yet run: the shells' builds with the changed resources, and a look at the Chinese screens.
