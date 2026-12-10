@@ -17,11 +17,11 @@ The first runs of the desk (ADR 0428, ADR 0429) showed three problems.
 
 **The heartbeat round trip was wrong.** Each side stores the peer's last
 heartbeat `seq` and echoes it in its own next periodic heartbeat: every
-second while idle, every 250 ms while a crossing is entering or admitted,
-on a 50 ms tick. A sample therefore held two one-way delays, up to one
-whole peer interval and up to one tick. Readings of 360 to 1033 ms were
-seen on a link whose true round trip is about a millisecond. That one
-number fed:
+second while idle, every 250 ms each way while a crossing is admitted and
+from the source while it is entering, on a 50 ms tick. A sample therefore
+held two one-way delays, up to one whole peer interval and up to one tick.
+Readings of 360 to 1033 ms were seen on a link whose true round trip is
+about a millisecond. That one number fed:
 
 - the `Enter` timeout, max(300 ms, 2 × RTT), so 0.7 to 2 s;
 - `DeskPeerStatus.rtt_us` and `DeskLinkDiagnostics.rtt_us`;
@@ -99,9 +99,9 @@ Two other ways were considered:
   the heartbeat frames. An old peer never replies at once, so a feature
   bit would still be needed to know whether a sample is clean.
 - **quinn's RTT.** It is per connection, mixes every PeerLink service, and
-  misses the desk engine's own queueing. After U2 the desk may ride a lane;
-  U2's `DeskLane.rtt_us` stays a separate number, and this heartbeat RTT
-  drives the `Enter` timeout on both carriers.
+  misses the desk engine's own queueing. If a later change carries the desk
+  on a dedicated lane, that lane's own RTT stays a separate number, and
+  this heartbeat RTT drives the `Enter` timeout on both carriers.
 
 ### The `Enter` timeout and silence
 
@@ -133,13 +133,16 @@ is unchanged.
 
 ### What a Mac waiting for its peer shows
 
-- desk-and-displays §5.1: a tile whose owner did not grant input to X is a
-  wall for X, and X sends it no `Enter` (capture wall (e), from its
-  `Status`). An `Enter` that races a revoked grant is refused
+- desk-and-displays §5.1: a tile whose owner shares but did not grant
+  input to X is a wall for X, and X sends it no `Enter` (capture wall (e),
+  from its `Status`); one whose owner's sharing is off is crossed like an
+  offline tile (§5.8). An `Enter` that races a revoked grant is refused
   `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 - §13 A2 is rewritten to what Mac-A shows before Mac-B allows it, with
-  sharing on on both Macs. menu-bar-ui §4.3 says Mac-Y is a wall for Mac-X
-  until Mac-Y's owner allows it.
+  sharing on on both Macs. menu-bar-ui §4.3 says that while Mac-Y shares,
+  Mac-Y is a wall for Mac-X until Mac-Y's owner allows it. A Mac-Y with
+  sharing off is crossed like an offline tile (§5.8), and Mac-X's row says
+  it is not sharing.
 - `muster desk status` prints, per entry, the peer's availability and
   reasons from its last `Status`, and a second line:
   - "waiting for Mac-B to allow this Mac" when that `Status` is
@@ -147,8 +150,8 @@ is unchanged.
   - "waiting for Mac-B to turn sharing on and, if it has not, to allow this
     Mac" when Mac-B is paused (`UNAVAILABLE` with `PAUSED`) with no input
     right. A paused Mac reports no right whatever it granted, so this Mac
-    cannot tell which of the two is missing. Until U1 turns sharing on by
-    default, a fresh pair is in this state.
+    cannot tell which of the two is missing. Sharing is off by default
+    until a later change turns it on, so a fresh pair is in this state.
   - Nothing for a locked Mac (`POINTER_ONLY`): it reports no input right
     whatever it granted.
 - No source-side `NOT_GRANTED` overlay is added: `rights_for_you` is the
@@ -250,14 +253,42 @@ All under `lockf`, serially, after `cargo clean -p` of `muster-proto`,
   `waiting_for_the_peer_to_allow`; `muster-cli`
   `desk::tests::entry_waits_for_the_peer_to_allow`.
 
+### After review (2026-12-10, this Mac)
+
+The review changed documents only: §4.3 and §4.2 of menu-bar-ui and §5.1
+of desk-and-displays now say that a Mac with sharing off is crossed like an
+offline tile rather than walled; the §4.6 table gives the target's 1 s
+interval before its `Admit`; this record names no planned change by a
+label the repository does not define. The checks were rerun on the same
+code, under `lockf`, serially, after `cargo clean -p` of `muster-proto`,
+`muster-desk`, `musterd`, `muster-cli` and `muster-core`:
+
+- `cargo check -p muster-proto -p muster-desk -p musterd -p muster-cli
+  -p muster-core --tests`: clean, no warnings.
+- `cargo clippy --no-deps` on the same crates with `--tests`: only the
+  known baseline.
+- `cargo check` on the same crates with `--tests --target
+  x86_64-pc-windows-gnu`: no warning in the desk; the rest are the
+  existing non-macOS ones.
+- `cargo test -p muster-desk` (187 passed), `-p musterd --lib desk::`
+  (47), `-p musterd --test desk_service` twice (72 each), `-p muster-core
+  policy` (20), `-p muster-cli desk` (5), `-p muster-proto`.
+- `rustfmt --edition 2024 --check` on the Rust files this ADR touched:
+  only the known baseline diff in `desktop_session/occupancy.rs`, reached
+  through `lib.rs`.
+- `scripts/check-public-content.py`, `scripts/check-i18n.py`,
+  `src/muster/scripts/check-layers.py`, `scripts/check-adr.sh origin/main`.
+- `muster.proto` is unchanged by the review, so the Swift and HarmonyOS
+  copies were not regenerated again.
+
 ### For the coordinator
 
 - Linux container: `RUSTFLAGS=-D warnings cargo clippy --workspace
   --tests` passes; before this change it failed at the engine's run loop
   (`engine.rs:549` at `a1598da3`).
-- Windows check on home-desktop; native macOS `cargo clippy --workspace
-  --tests` with `-D warnings` (only the known baseline is expected to
-  fail) and apple-check.
+- Windows check on the Windows build host; native macOS `cargo clippy
+  --workspace --tests` with `-D warnings` (only the known baseline is
+  expected to fail) and apple-check.
 - `cargo test -p muster-desk -p musterd -p muster-cli`.
 
 ### Not shown by the tests
@@ -275,7 +306,8 @@ All under `lockf`, serially, after `cargo clean -p` of `muster-proto`,
    pointer stops at the shared edge, and Mac-A's diagnostics show no
    crossing to Mac-B. After Mac-B allows, crossing works within 1 s with no
    command on Mac-A. Repeat with Mac-B's sharing off: Mac-A shows Mac-B
-   paused and the sharing line.
+   paused and the sharing line, and Mac-A's diagnostics still show no
+   crossing to Mac-B.
 2. A3: `rtt_us` on the bridge is a few milliseconds at most, and on the
    relay close to the relay's own round trip, never 0.3 to 1 s.
 3. A13: record the one-way estimate with the true round trip.

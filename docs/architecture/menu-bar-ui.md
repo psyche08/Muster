@@ -314,7 +314,7 @@ Other targets:
   - **On Mac-B**, the pointer returns home and a DESK_ENDED row (reason `REMOTE_CONTROLLED`) reads "Mac-A is now controlled with Muster Remote", with `dismiss`.
   - **While Remote controls Mac-A**, other Macs' access lines for it read "Mac-A is controlled with Muster Remote", and their pointers stop at its edges. There is no action; crossing works again when the viewer disconnects.
 - **Stopped by a chord.** When another member presses the release chord, the desk stops for everyone (input-spec R90). Mode is `DESK_STOPPED`. The status line names `stopped_by`, the member that delivered the stop, with "via <Mac>" when that is not the stamp's author: the author is an unauthenticated tie-break (desk-and-displays §5.9), so the text never claims more than which Mac delivered it. "Resume Sharing" sends `DeskIntent.resume_desk` → `DeskRequest.resume` (a new run epoch with a stamp above the highest seen, desk-and-displays §5.9). Resume is offered on every Mac whose switch is on.
-- **No desk-wide Start or Pause.** A Mac whose owner has not turned on sharing is a wall. The member row says so ("Mac-C isn't sharing").
+- **No desk-wide Start or Pause.** A Mac whose owner has not turned on sharing is paused: other Macs cross its tiles like an offline tile (desk-and-displays §5.8). The member row says so ("Mac-C isn't sharing").
 
 ### 4.3 Add or remove a Mac
 
@@ -325,7 +325,7 @@ Other targets:
 4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type."
 5. "Add" sends `DeskIntent.AddMember{device_id, input, clipboard, displays}`.
 
-**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). Until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). On Y the panel shows an attention row of kind `DESK_INVITE`:
+**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). While Y shares and until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). While Y's sharing is off, Y is not a wall but paused: X crosses Y's tiles like an offline tile and sends Y no `Enter` (desk-and-displays §5.8), and X's row reads "Mac-B isn't sharing" (§4.2). A paused Y reports no input right whatever it granted, so X cannot tell yet whether Y allows it. On Y the panel shows an attention row of kind `DESK_INVITE`:
 
 ```
 [⇄] Mac-A wants to share keyboard and mouse with this Mac      Mac-A

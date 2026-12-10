@@ -434,7 +434,8 @@ QUIC alone detects a dead peer late: keepalive is 5 s and the idle timeout is 15
 
 | Condition | Interval / deadline | Action |
 |---|---|---|
-| A stream is admitted or entering on the link | `Heartbeat` every **250 ms** each way on control | — |
+| A stream is admitted on the link | `Heartbeat` every **250 ms** each way on control | — |
+| The source is entering on the link | every **250 ms** from the source; the target keeps **1 s** until it admits | — |
 | Otherwise | every **1 s** | — |
 | Target receives no `Heartbeat` or `InputBatch` carrying the admitted generation for **1 s** | — | end the admission whether or not anything is held: `release_all`, `Revoke{SILENCE}`, generation +1 (matches R120's 1 s and R83's 1 s watchdog; §5.7 uses the same rule). Link heartbeats with another generation never keep an admission alive |
 | Target receives a `Heartbeat` whose `generation` is not the admitted one | — | end that admission at once as a `Leave`: `release_all`, generation +1 |
@@ -496,7 +497,7 @@ The desk gate at `Hello` (§4.1) applies this predicate to every desk.v1 peer. `
 
 **The desk.** The desk seen from X is the connected component of the pair graph that contains X.
 - The layout (`DeskDoc`) is replicated within the component.
-- Crossing into Mac T always needs T's own grant for the source. A tile whose owner did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
+- Crossing into Mac T always needs T's own grant for the source. A tile whose owner shares but did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 
 **Membership is not replicated.** Each Mac's entries are local policy. When a member leaves the roster, `enforce_membership` closes its links (`C:muster-net/src/node.rs:1261`), and its entry is void (§6.1).
 
