@@ -99,7 +99,10 @@ disconnected count, so it can read true for as long as no display is left.
   system state) is read only while an
   episode is open and no gate holds. It is read every 1 s while input is
   under 30 s old, else every 5 s. The first input after the anchor is
-  recorded. An idle time longer than musterd has run counts as no input.
+  recorded. An idle time longer than musterd has run counts as no input,
+  and so does one at the adapter's one-day cap (`recover::IDLE_CAP`,
+  `USER_INPUT_IDLE_CAP`; musterd checks at build time that the two agree),
+  which says only that the last input was at least a day ago.
 - **When.** The reconnect is due at the latest of:
   - the first input after the anchor plus `GRACE` (30 s);
   - when the displays will have been steady for the 3 s settle
@@ -112,9 +115,13 @@ disconnected count, so it can read true for as long as no display is left.
   If the latest list is older, musterd reads the displays again first. A
   failed confirming list is asked for again 5 s later.
 - **Which display.** The eligible entries are those with calls left that
-  the helper has not failed to find in this episode. The built-in entry
-  goes first, else the newest. An entry whose reconnect was answered as
-  made without coming back goes after the others.
+  the helper has not failed to find in this episode. In this order:
+  1. An entry not yet reconnected in this episode goes before one that
+     was and did not come back (answered as made, failed, or refused for
+     itself), so every entry is tried once before any is tried again.
+  2. An entry the latest list shows goes before one it does not: a
+     display unplugged after its disconnect cannot come back.
+  3. The built-in entry, else the newest.
 - **Bounds.**
   - At most 3 attempts per episode, 10 s and then 30 s apart.
   - At most 3 calls per display (`Disconnected.recoveries`, kv
@@ -126,14 +133,18 @@ disconnected count, so it can read true for as long as no display is left.
     the episode's attempts over and clears its own count, once per
     display and episode.
 - **Answers.**
-  - `Configured` counts an attempt. The next list decides: ADR 0434's
-    bookkeeping drops the entry once a list shows the display active.
-  - A failure, or an unknown outcome, counts an attempt.
+  - `Configured` counts an attempt and moves the entry behind the others.
+    The next list decides: ADR 0434's bookkeeping drops the entry once a
+    list shows the display active.
+  - A failure, or an unknown outcome, counts an attempt and moves the
+    entry behind the others.
   - `Refused(UnknownDisplay)` gives the count back, is not counted, and
     skips the entry for the episode.
   - `Refused(DisplayActive)` gives the count back, counts an attempt, and
-    holds the episode until the anchor moves.
-  - Any other refusal gives the count back and counts an attempt.
+    holds the episode until the anchor moves. It says nothing about the
+    entry, which keeps its place.
+  - Any other refusal gives the count back, counts an attempt, and moves
+    the entry behind the others.
   - An answer to an episode that has ended changes no episode. A call it
     did not make still gives the count back.
 
@@ -191,7 +202,11 @@ disconnected count, so it can read true for as long as no display is left.
   above).
 - No `muster.proto` field and no `Monitors.m` change: `recover` and
   `DisplayActive` live in the helper protocol, and the HID idle time is
-  read through an existing `muster-platform` adapter.
+  read through an existing `muster-platform` adapter, whose cap is now the
+  named constant `USER_INPUT_IDLE_CAP`.
+- ADR 0434 and the brief had "the built-in entry first, else the newest".
+  The rule keeps that order but puts an entry the latest list shows first,
+  and an entry tried in the episode last.
 - Each refusal for an active display counts against the episode's three
   attempts. Without that, a display musterd cannot list would make the
   recovery ask again at every anchor move without bound.
@@ -330,6 +345,67 @@ muster-platform -p musterd -p muster-cli`.
 - `Monitors.m` did not change, so no `clang -fsyntax-only` ran. No proto
   changed, so no generator or Swift build ran.
 
+### Review findings (2026-12-10, this Mac)
+
+Four review findings were checked against the code at `a3b086ac` and all
+four were real. Fixed:
+
+- **A failed first choice used up the episode.** A reconnect that failed,
+  or was refused for the display itself, left the entry first in line. With
+  the built-in display unable to come back, all three attempts went to it
+  while a plugged-in external display was never tried. Such an entry now
+  goes behind the others, as one answered as made already did, and an
+  entry the latest list shows goes before one it does not (`pick`). New in
+  `recover::tests`:
+  - `a_failed_first_choice_yields_to_the_others`: built-in, then external,
+    then built-in under `Failed`, `Refused`, `Failed`;
+  - `pick_prefers_an_entry_the_list_shows`.
+- **The idle cap read as a touch.** The HID adapter caps the idle time at a
+  day. In an episode open for more than a day, the cap read as a touch
+  after the anchor, so the first real touch reconnected at once, with no
+  grace. An idle time at the cap now counts as no input. The cap is the
+  named constant `USER_INPUT_IDLE_CAP`, and musterd checks at build time
+  that it equals `recover::IDLE_CAP`. New:
+  `recover::tests::an_idle_time_at_the_cap_is_no_input`: an episode opens
+  at 2 days of uptime, nobody touches the Mac for 30 h, then one touch;
+  the grace runs from that touch.
+- **The musterd tests did not pin the anchor moves.** They could not tell
+  a touch before a wake, a return to the console, a login or a cover
+  release from one after it. `FakeEnv` now keeps a last-touch instant; with
+  none, it reads the adapter's cap. New: `a_touch_while_held_does_not_count`.
+  One key press comes while the system is asleep, off the console, logging
+  out or under Locked Use, then the hold ends. The reconnect comes 30 s
+  after the first touch after the hold ends. The test was run four more
+  times, each with one anchor move removed (`DidWake`,
+  `SessionBecameActive`, `LoginDone`, the cover's release). It failed each
+  time: the reconnect came 3 s after the touch. The file was then restored.
+  The comments of `recovery_waits_for_the_session_but_not_for_an_unlock`
+  and `no_recovery_under_a_cover_and_the_helper_restarts_after_it` now
+  claim only what those tests show.
+- **Device step 5 could not fail.** Nobody pressed a key under the cover,
+  and the step did not say who raises the cover. It is rewritten below,
+  with Mac-B raising and releasing the cover.
+
+Rerun after `cargo clean -p muster-monitors -p muster-platform -p musterd
+-p muster-cli`, every cargo command under `/usr/bin/lockf -k
+/tmp/muster-local-build.lock`:
+
+- `cargo test -p muster-monitors`: all 67 pass. With the two rule fixes
+  undone in the file, the two new pure tests failed; the file was then
+  restored.
+- `cargo test -p musterd --lib monitors::`: all pass.
+- `cargo test -p muster-platform monitors` and `cargo test -p
+  muster-platform input`: all pass.
+- `cargo check -p muster-monitors -p muster-platform -p musterd -p
+  muster-cli --tests`: clean. `cargo clippy --no-deps` on the same crates
+  with `--tests`: only the baseline findings above.
+- `rustfmt --edition 2024 --check` on the changed Rust files: clean.
+- `cargo check -p musterd --tests --target x86_64-pc-windows-gnu`:
+  complete, with no warning in `monitors/`.
+- `scripts/check-adr.sh origin/main`, `python3
+  scripts/check-public-content.py`, `python3 scripts/check-i18n.py` and
+  `(cd src/muster && python3 scripts/check-layers.py)`: pass.
+
 ### For the coordinator
 
 - C: `cargo fmt --all --check`, `check-layers.py`, and `cargo clippy
@@ -344,12 +420,13 @@ muster-platform -p musterd -p muster-cli`.
 - Whether `CGSConfigureDisplayEnabled` re-enables the built-in display
   while no display is active, and how long that takes.
 - Whether a disabled display is online, keeps a UUID, or reads asleep
-  while no display is active.
+  while no display is active. If it is never listed, the rule's preference
+  for an entry the list shows changes nothing.
 - Whether the HID idle time moves for keys pressed while no display is
   active.
 - What the session signals report then (`ScreensDidSleep`, a dark wake).
 
-### Device acceptance (owner; Mac-A, a laptop, with one external display): pending
+### Device acceptance (owner; Mac-A, a laptop, with one external display; Mac-B, with Locked Control on Mac-A, for step 5): pending
 
 1. Disconnect Mac-A's built-in display while the external display stays.
 2. Unplug the external display. Touch nothing for 2 minutes: nothing
@@ -361,8 +438,14 @@ muster-platform -p musterd -p muster-cli`.
 4. Repeat 1 and 2, then plug the external display back within 20 s of the
    first key press: the external display comes back and the built-in
    display stays disconnected.
-5. Repeat 1 and 2 with Locked Use or the privacy cover up: nothing until
-   it ends, then step 3.
+5. Repeat 1 and 2. From Mac-B, raise Mac-A's privacy cover (or start
+   Locked Use on Mac-A). Press a key on Mac-A every few seconds for at
+   least 60 s: nothing changes, and the log shows the episode held (`a
+   cover is up`, or `the monitors helper is not running`). Release the
+   cover from Mac-B and keep pressing keys on Mac-A: the built-in display
+   comes back about 30 to 40 s after the first press that follows the
+   release. If the cover cannot go up while Mac-A has no active display,
+   record that instead.
 6. Repeat 1 and 2, then close the lid and open it again after a minute:
    record what the list and the log show, and whether step 3 follows.
 7. After each step, keep `muster debug monitors-recovery` and the

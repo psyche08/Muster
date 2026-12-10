@@ -218,8 +218,8 @@ impl Actor {
                 );
                 let _ = writeln!(
                     text,
-                    "skipped {:?} made {:?} refused-active {} confirming {}",
-                    episode.skip, episode.made, episode.blocked, episode.confirming
+                    "skipped {:?} tried {:?} refused-active {} confirming {}",
+                    episode.skip, episode.tried, episode.blocked, episode.confirming
                 );
             }
         }

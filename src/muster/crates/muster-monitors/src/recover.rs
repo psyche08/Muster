@@ -34,9 +34,11 @@
 //! - the person is still there: input within [`PRESENT`];
 //! - a list read after all of that still shows no display active.
 //!
-//! Then one display ([`pick`]): the built-in entry first, else the newest. An
-//! entry whose reconnect was answered as made but did not come back yields to
-//! the others, and one the helper cannot find is skipped for the episode.
+//! Then one display ([`pick`]): one the latest list shows before one it does
+//! not, then the built-in entry, else the newest. An entry reconnected in the
+//! episode that did not come back (answered as made, failed or refused for
+//! itself) yields to the others, and one the helper cannot find is skipped
+//! for the episode.
 //!
 //! At most [`MAX_ATTEMPTS`] calls per episode, [`BACKOFF`] apart, and at most
 //! [`MAX_RECOVERIES`] per display until a list shows a display active. That
@@ -77,6 +79,11 @@ pub const MAX_ATTEMPTS: u8 = 3;
 pub const BACKOFF: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(30)];
 /// Reconnect calls per display until a list shows a display active.
 pub const MAX_RECOVERIES: u8 = 3;
+/// The longest idle time the HID adapter reports
+/// (`muster_platform::macos::input::user_input_idle` caps it here). An idle
+/// time this long says only that the last input was at least this long
+/// ago, so it counts as no input.
+pub const IDLE_CAP: Duration = Duration::from_secs(86_400);
 
 /// One display of a successful list, before the displays Muster
 /// disconnected are left out.
@@ -108,19 +115,29 @@ fn asleep_other<'a>(seen: &'a [Seen], disconnected: &[Disconnected]) -> Option<&
 }
 
 /// The entry to reconnect: one with calls left that the helper has not
-/// failed to find in this episode (`skip`). The built-in entry first, else
-/// the newest; an entry whose reconnect was answered as made in this episode
-/// without coming back (`made`) goes after the others.
+/// failed to find in this episode (`skip`). An entry reconnected in this
+/// episode without coming back (`tried`) goes after the others, so every
+/// entry is tried once before any is tried again. Then one the latest list
+/// shows (`listed`) before one it does not: a display that is unplugged
+/// cannot come back. Then the built-in entry, else the newest.
 pub fn pick<'a>(
     disconnected: &'a [Disconnected],
     skip: &BTreeSet<String>,
-    made: &BTreeSet<String>,
+    tried: &BTreeSet<String>,
+    listed: &BTreeSet<String>,
 ) -> Option<&'a Disconnected> {
     disconnected
         .iter()
         .enumerate()
         .filter(|(_, entry)| entry.recoveries < MAX_RECOVERIES && !skip.contains(&entry.uuid))
-        .min_by_key(|(index, entry)| (made.contains(&entry.uuid), !entry.built_in, Reverse(*index)))
+        .min_by_key(|(index, entry)| {
+            (
+                tried.contains(&entry.uuid),
+                !listed.contains(&entry.uuid),
+                !entry.built_in,
+                Reverse(*index),
+            )
+        })
         .map(|(_, entry)| entry)
 }
 
@@ -322,8 +339,9 @@ pub struct Episode {
     pub next_at: Option<Mono>,
     /// Entries the helper could not find in this episode.
     pub skip: BTreeSet<String>,
-    /// Entries whose reconnect was answered as made in this episode.
-    pub made: BTreeSet<String>,
+    /// Entries reconnected in this episode that did not come back: answered
+    /// as made, failed, or refused for themselves.
+    pub tried: BTreeSet<String>,
     /// The entry last reconnected.
     pub target: Option<String>,
     pub blocked: bool,
@@ -348,7 +366,7 @@ impl Episode {
             attempts: 0,
             next_at: None,
             skip: BTreeSet::new(),
-            made: BTreeSet::new(),
+            tried: BTreeSet::new(),
             target: None,
             blocked: false,
             confirming: false,
@@ -447,7 +465,7 @@ impl Recovery {
             episode.attempts = 0;
             episode.next_at = None;
             episode.skip.clear();
-            episode.made.clear();
+            episode.tried.clear();
             episode.gave_up = false;
             for uuid in &online {
                 if let Some(entry) = disconnected
@@ -533,7 +551,7 @@ impl Recovery {
         } else if episode.blocked {
             Some(Hold::DisplayActive)
         } else if episode.attempts >= MAX_ATTEMPTS
-            || pick(disconnected, &episode.skip, &episode.made).is_none()
+            || pick(disconnected, &episode.skip, &episode.tried, &episode.listed).is_none()
         {
             Some(Hold::GaveUp)
         } else {
@@ -594,7 +612,8 @@ impl Recovery {
             });
             return Step::Confirm;
         }
-        let Some(target) = pick(disconnected, &episode.skip, &episode.made) else {
+        let Some(target) = pick(disconnected, &episode.skip, &episode.tried, &episode.listed)
+        else {
             return held(&mut self.notes, episode, Hold::GaveUp);
         };
         episode.target = Some(target.uuid.clone());
@@ -615,8 +634,9 @@ impl Recovery {
     /// helper did not make gives the entry's count back, whatever episode
     /// asked. For the open episode: a refusal because a display is active
     /// holds it until the anchor moves; a display the helper cannot find is
-    /// skipped and not counted; every other answer counts an attempt and
-    /// starts the backoff. `true` when `disconnected` changed.
+    /// skipped and not counted; every other answer moves the entry behind
+    /// the others. Every answer but the skip counts an attempt and starts
+    /// the backoff. `true` when `disconnected` changed.
     pub fn answered(
         &mut self,
         episode: u64,
@@ -651,11 +671,13 @@ impl Recovery {
                 open.skip.insert(uuid.to_owned());
                 return changed;
             }
+            // Says nothing about this entry: once the anchor moves, it is
+            // tried again.
             Answer::DisplayActive => open.blocked = true,
-            Answer::Configured => {
-                open.made.insert(uuid.to_owned());
+            // Not back by this answer: the others go first.
+            Answer::Configured | Answer::Failed | Answer::Refused => {
+                open.tried.insert(uuid.to_owned());
             }
-            Answer::Failed | Answer::Refused => {}
         }
         open.attempts = open.attempts.saturating_add(1);
         let backoff = BACKOFF[usize::from(open.attempts.min(2)) - 1];
@@ -677,8 +699,12 @@ fn held(notes: &mut Vec<Note>, episode: &mut Episode, hold: Hold) -> Step {
 }
 
 /// When the last input was, on the caller's clock; `None` when it was before
-/// the clock's start.
+/// the clock's start, or when `idle` is at the adapter's cap ([`IDLE_CAP`])
+/// and says only that it was at least that long ago.
 fn last_input(now: Mono, idle: Duration) -> Option<Mono> {
+    if idle >= IDLE_CAP {
+        return None;
+    }
     let idle = u64::try_from(idle.as_millis()).unwrap_or(u64::MAX);
     now.0.checked_sub(idle).map(Mono)
 }
@@ -1015,36 +1041,75 @@ mod tests {
     }
 
     /// ADR 0448 P6 and P7: the built-in entry first, else the newest; one
-    /// answered as made without coming back goes after the others; one the
+    /// reconnected without coming back goes after the others; one the
     /// helper cannot find is skipped; one out of calls is not picked.
     #[test]
     fn pick_tries_the_built_in_first_then_the_newest() {
         let mut list = vec![entry(OLD, false), entry(BUILT_IN, true), entry(NEW, false)];
         let none = BTreeSet::new();
-        assert_eq!(pick(&list, &none, &none).unwrap().uuid, BUILT_IN);
-        let made = BTreeSet::from([BUILT_IN.to_owned()]);
-        assert_eq!(pick(&list, &none, &made).unwrap().uuid, NEW);
+        assert_eq!(pick(&list, &none, &none, &none).unwrap().uuid, BUILT_IN);
+        let tried = BTreeSet::from([BUILT_IN.to_owned()]);
+        assert_eq!(pick(&list, &none, &tried, &none).unwrap().uuid, NEW);
         let skip = BTreeSet::from([NEW.to_owned()]);
-        assert_eq!(pick(&list, &skip, &made).unwrap().uuid, OLD);
+        assert_eq!(pick(&list, &skip, &tried, &none).unwrap().uuid, OLD);
         let skip_all = BTreeSet::from([NEW.to_owned(), OLD.to_owned()]);
-        assert_eq!(pick(&list, &skip_all, &made).unwrap().uuid, BUILT_IN);
+        assert_eq!(
+            pick(&list, &skip_all, &tried, &none).unwrap().uuid,
+            BUILT_IN
+        );
         list[1].recoveries = MAX_RECOVERIES;
-        assert_eq!(pick(&list, &none, &none).unwrap().uuid, NEW);
-        assert_eq!(pick(&list, &skip_all, &none), None);
+        assert_eq!(pick(&list, &none, &none, &none).unwrap().uuid, NEW);
+        assert_eq!(pick(&list, &skip_all, &none, &none), None);
         let externals = vec![entry(OLD, false), entry(NEW, false)];
-        assert_eq!(pick(&externals, &none, &none).unwrap().uuid, NEW);
+        assert_eq!(pick(&externals, &none, &none, &none).unwrap().uuid, NEW);
+    }
+
+    /// Review of ADR 0448: an entry the latest list shows goes before one
+    /// it does not, so a display unplugged after its disconnect is not
+    /// tried before one still plugged in. Among the entries listed, and
+    /// among those not, the built-in entry first, else the newest; an entry
+    /// tried in the episode still goes after every untried one.
+    #[test]
+    fn pick_prefers_an_entry_the_list_shows() {
+        let list = vec![entry(OLD, false), entry(BUILT_IN, true), entry(NEW, false)];
+        let none = BTreeSet::new();
+        // The newest is unplugged and the built-in display is not listed
+        // either (a lid closed): the one still plugged in.
+        let old_listed = BTreeSet::from([OLD.to_owned()]);
+        assert_eq!(pick(&list, &none, &none, &old_listed).unwrap().uuid, OLD);
+        let all = BTreeSet::from([OLD.to_owned(), BUILT_IN.to_owned(), NEW.to_owned()]);
+        assert_eq!(pick(&list, &none, &none, &all).unwrap().uuid, BUILT_IN);
+        let externals = BTreeSet::from([OLD.to_owned(), NEW.to_owned()]);
+        assert_eq!(pick(&list, &none, &none, &externals).unwrap().uuid, NEW);
+        let tried = BTreeSet::from([OLD.to_owned()]);
+        assert_eq!(
+            pick(&list, &none, &tried, &old_listed).unwrap().uuid,
+            BUILT_IN
+        );
     }
 
     /// Reconnects the entry the rule picks at `now`, answered with `answer`
-    /// at once. Returns the entry.
+    /// at once, the confirming list showing only the built-in display.
+    /// Returns the entry.
     fn attempt(
         recovery: &mut Recovery,
         list: &mut [Disconnected],
         now: Mono,
         answer: Answer,
     ) -> String {
+        attempt_seeing(recovery, list, &[seen(BUILT_IN, false, false)], now, answer)
+    }
+
+    /// [`attempt`] with `shown` as the confirming list.
+    fn attempt_seeing(
+        recovery: &mut Recovery,
+        list: &mut [Disconnected],
+        shown: &[Seen],
+        now: Mono,
+        answer: Answer,
+    ) -> String {
         assert_eq!(typing(recovery, list, now), Step::Confirm, "at {now:?}");
-        recovery.listed(&[seen(BUILT_IN, false, false)], list, now);
+        recovery.listed(shown, list, now);
         let Step::Reconnect { episode, uuid } = typing(recovery, list, now) else {
             panic!("no reconnect at {now:?}");
         };
@@ -1100,6 +1165,32 @@ mod tests {
         ));
         assert_eq!(list[0].recoveries, 0);
         assert!(!recovery.listed(&[seen(EXT, true, false)], &mut list, at(601.0)));
+    }
+
+    /// Review of ADR 0448: a reconnect that fails, or is refused for the
+    /// display itself, moves the entry behind the others, so a display that
+    /// cannot come back (the built-in one, say) does not use up the
+    /// episode's attempts while another one plugged in was never tried.
+    #[test]
+    fn a_failed_first_choice_yields_to_the_others() {
+        let mut recovery = Recovery::default();
+        let mut list = vec![entry(EXT, false), entry(BUILT_IN, true)];
+        let both = [seen(BUILT_IN, false, false), seen(EXT, false, false)];
+        recovery.listed(&both, &mut list, at(0.0));
+        assert_eq!(typing(&mut recovery, &list, at(1.0)), Step::Wait(at(31.0)));
+        let tried = [
+            attempt_seeing(&mut recovery, &mut list, &both, at(31.0), Answer::Failed),
+            attempt_seeing(&mut recovery, &mut list, &both, at(41.0), Answer::Refused),
+            attempt_seeing(&mut recovery, &mut list, &both, at(71.0), Answer::Failed),
+        ];
+        assert_eq!(tried, [BUILT_IN, EXT, BUILT_IN]);
+        let episode = recovery.episode().unwrap();
+        assert_eq!(
+            episode.tried,
+            BTreeSet::from([BUILT_IN.to_owned(), EXT.to_owned()])
+        );
+        // The refusal made no call: the external display's count is back.
+        assert_eq!((list[0].recoveries, list[1].recoveries), (0, 2));
     }
 
     /// Refusals that made no call give the count back. A display the
@@ -1218,6 +1309,41 @@ mod tests {
         );
         recovery.answered(episode, &uuid, Answer::Failed, &mut list, at(101.0));
         assert_eq!(recovery.episode().unwrap().attempts, 0);
+    }
+
+    /// Review of ADR 0448: the HID adapter caps the idle time at a day
+    /// ([`IDLE_CAP`]). In an episode open longer than that, the capped value
+    /// must not read as a touch after the anchor, or the first real touch
+    /// would reconnect at once instead of starting the grace.
+    #[test]
+    fn an_idle_time_at_the_cap_is_no_input() {
+        let day = IDLE_CAP.as_secs_f64();
+        let mut recovery = Recovery::default();
+        let mut list = vec![entry(BUILT_IN, true)];
+        // Two days after the clock's start; the last touch an hour before.
+        let opened = 2.0 * day;
+        let touched = opened - 3600.0;
+        stranded_at(&mut recovery, &mut list, at(opened));
+        // Nobody for 30 h; the adapter reads the smaller of the idle time
+        // and its cap.
+        let mut now = opened + 1.0;
+        while now < opened + 30.0 * 3600.0 {
+            let idle = secs((now - touched).min(day));
+            let step = recovery.step(&open(), &list, Mono(0), || idle, at(now));
+            assert_eq!(step, Step::Wait(at(now + 5.0)), "at {now}");
+            now += 600.0;
+        }
+        assert_eq!(recovery.episode().unwrap().input, None);
+        // The first touch starts the grace.
+        assert_eq!(
+            recovery.step(&open(), &list, Mono(0), || Duration::ZERO, at(now)),
+            Step::Wait(at(now + 30.0))
+        );
+        assert_eq!(last_input(at(now), IDLE_CAP), None);
+        assert_eq!(
+            last_input(at(now), IDLE_CAP - secs(1.0)),
+            Some(at(now - day + 1.0))
+        );
     }
 
     #[test]

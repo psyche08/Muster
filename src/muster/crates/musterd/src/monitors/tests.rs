@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use muster_core::DeviceId;
 use muster_monitors::control::decode_saved;
 use muster_monitors::quiet::SETTLE;
-use muster_monitors::recover::{BACKOFF, GRACE, RELIST};
+use muster_monitors::recover::{BACKOFF, GRACE, IDLE_CAP, RELIST};
 use muster_monitors::restore::PendingRestore;
 use muster_platform::monitors_wire::{CONFIGURATION_PING_DEADLINE, MAX_DISPLAYS};
 use v1::monitors_request::Op;
@@ -409,9 +409,18 @@ impl Launcher for FakeLauncher {
 #[derive(Default)]
 struct FakeEnv {
     flowbar: AtomicBool,
-    /// Someone types at the Mac all the time; otherwise nobody has touched
-    /// it for a day.
+    /// Someone types at the Mac all the time.
     typing: AtomicBool,
+    /// Otherwise the last touch ([`FakeEnv::touch`]); with none, nobody has
+    /// touched it for as long as the HID idle time can tell (its cap).
+    touched: Mutex<Option<Instant>>,
+}
+
+impl FakeEnv {
+    /// One key press now.
+    fn touch(&self) {
+        *self.touched.lock().unwrap() = Some(Instant::now());
+    }
 }
 
 impl Env for FakeEnv {
@@ -421,10 +430,12 @@ impl Env for FakeEnv {
 
     fn input_idle(&self) -> Duration {
         if self.typing.load(Ordering::SeqCst) {
-            Duration::ZERO
-        } else {
-            Duration::from_secs(86_400)
+            return Duration::ZERO;
         }
+        self.touched
+            .lock()
+            .unwrap()
+            .map_or(IDLE_CAP, |at| at.elapsed().min(IDLE_CAP))
     }
 }
 
@@ -2002,9 +2013,11 @@ async fn recovery_needs_someone_at_the_mac_also_after_a_restart() {
 }
 
 /// ADR 0448: nothing is reconnected before the session is known, off the
-/// console, while the session logs out or while the system sleeps. A return
-/// to the console, a login and a wake each need input from after them.
-/// A locked screen holds nothing: unlocking needs a display.
+/// console, while the session logs out or while the system sleeps, and not
+/// sooner than 30 s after the wake. A locked screen holds nothing:
+/// unlocking needs a display. That a touch from before a wake, a return to
+/// the console or a login does not count is
+/// `a_touch_while_held_does_not_count`.
 #[tokio::test(start_paused = true)]
 async fn recovery_waits_for_the_session_but_not_for_an_unlock() {
     let rig = rig(built_in_and_external());
@@ -2066,7 +2079,9 @@ async fn a_persons_reconnect_holds_the_recovery() {
 /// ADR 0448: nothing is reconnected under a cover. After the release the
 /// helper starts again once the displays have been steady, though the
 /// session reads the screens asleep (only the disconnected display is
-/// online), and the recovery needs 30 s of input from after the release.
+/// online), and the reconnect comes 30 s after the release at the
+/// earliest. That a touch under the cover does not count is
+/// `a_touch_while_held_does_not_count`.
 #[tokio::test(start_paused = true)]
 async fn no_recovery_under_a_cover_and_the_helper_restarts_after_it() {
     let rig = rig(built_in_and_external());
@@ -2089,6 +2104,77 @@ async fn no_recovery_under_a_cover_and_the_helper_restarts_after_it() {
             .calls()
             .contains(&Call::Configure(2, recovering(NATIVE, 1)))
     );
+}
+
+/// What holds a recovery in [`a_touch_while_held_does_not_count`].
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    /// The system sleeps until `DidWake`.
+    Asleep,
+    /// Another session is on the console until `SessionBecameActive`.
+    OffConsole,
+    /// The session logs out until `LoginDone`.
+    LoggingOut,
+    /// Locked Use is up until its release.
+    Covered,
+}
+
+/// ADR 0448: input counts only after the anchor. One key press while the
+/// recovery is held (the key that wakes the Mac, a key in another user's
+/// session, during a logout or under a cover) comes before the wake, the
+/// return, the login or the release that ends the hold, so it does not
+/// count, and the reconnect comes 30 s after the first touch after it. Were
+/// the anchor not moved there, the press would count, its grace would have
+/// passed, and the next touch would reconnect at once.
+#[tokio::test(start_paused = true)]
+async fn a_touch_while_held_does_not_count() {
+    for held in [
+        Held::Asleep,
+        Held::OffConsole,
+        Held::LoggingOut,
+        Held::Covered,
+    ] {
+        let rig = rig(built_in_and_external());
+        stranded(&rig).await;
+        rig.monitors.observed(at_the_console(false));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let cover = match held {
+            Held::Asleep => {
+                rig.monitors.session(SessionSignal::WillSleep);
+                None
+            }
+            Held::OffConsole => {
+                rig.monitors.session(SessionSignal::SessionResignedActive);
+                None
+            }
+            Held::LoggingOut => {
+                rig.monitors.session(SessionSignal::LoginEnded);
+                None
+            }
+            Held::Covered => Some(rig.monitors.raise(Cover::LockedUse).await),
+        };
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        rig.env.touch();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        match held {
+            Held::Asleep => rig.monitors.session(SessionSignal::DidWake),
+            Held::OffConsole => rig.monitors.session(SessionSignal::SessionBecameActive),
+            Held::LoggingOut => rig.monitors.session(SessionSignal::LoginDone),
+            Held::Covered => drop(cover),
+        }
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(recoveries(&rig.shared), [], "{held:?}: no touch since");
+
+        let touched = rig.shared.start.elapsed();
+        rig.env.typing.store(true, Ordering::SeqCst);
+        status_until(&rig.monitors, "built-in display back", built_in_back).await;
+        let made = recovery_times(&rig.shared)[0];
+        assert!(
+            made >= touched + GRACE,
+            "{held:?}: reconnected at {made:?}; the first touch after the hold was at {touched:?}"
+        );
+        rig.monitors.shutdown().await;
+    }
 }
 
 /// ADR 0448: a reconnect that changes nothing is made at most three times,

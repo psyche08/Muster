@@ -113,13 +113,21 @@ const DDC_LOG_LEN: usize = 256;
 pub(crate) trait Env: Send + Sync + 'static {
     /// Whether Flowbar runs with its brightness sync on. It may block.
     fn flowbar_brightness_sync(&self) -> bool;
-    /// How long ago the last keyboard or pointer event was (ADR 0448). It
-    /// must not block.
+    /// How long ago the last keyboard or pointer event was, at most
+    /// [`muster_monitors::recover::IDLE_CAP`] (ADR 0448). It must not block.
     fn input_idle(&self) -> Duration;
 }
 
 #[cfg(target_os = "macos")]
 struct System;
+
+// The recovery reads an idle time at the adapter's cap as no input, not as a
+// touch a day ago (ADR 0448).
+#[cfg(target_os = "macos")]
+const _: () = assert!(
+    muster_platform::macos::input::USER_INPUT_IDLE_CAP.as_secs()
+        == muster_monitors::recover::IDLE_CAP.as_secs()
+);
 
 #[cfg(target_os = "macos")]
 impl Env for System {
