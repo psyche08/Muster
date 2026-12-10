@@ -56,7 +56,7 @@ impl AgentService {
             Self::project_locked(&inner, id)
         };
         if let Some(state) = state {
-            let _ = self.events.send(Event::State(state));
+            let _ = self.events.send(Event::State(Box::new(state)));
             let _ = self.events.send(Event::ListChanged);
         }
     }

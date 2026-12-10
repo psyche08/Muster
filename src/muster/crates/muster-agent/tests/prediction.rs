@@ -64,7 +64,7 @@ async fn state(
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match events.recv().await {
-                Ok(Event::State(s)) if s.id == id && wanted(&s) => break s,
+                Ok(Event::State(s)) if s.id == id && wanted(&s) => break *s,
                 Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => panic!("closed"),
             }

@@ -2552,13 +2552,13 @@ async fn dispatch(
                     muster_agent::Event::Message { session, message }
                         if (filter.is_empty() || session == filter) && shown(&session) =>
                     {
-                        v1::agent_event::Ev::Message(message)
+                        v1::agent_event::Ev::Message(*message)
                     }
                     muster_agent::Event::State(session)
                         if (filter.is_empty() || session.id == filter)
                             && visible.session(&agent, &session.id) =>
                     {
-                        let Some(session) = visible.project(&agent, session) else {
+                        let Some(session) = visible.project(&agent, *session) else {
                             continue;
                         };
                         v1::agent_event::Ev::State(session)

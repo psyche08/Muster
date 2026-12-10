@@ -103,7 +103,7 @@ impl AgentService {
         drop(inner);
         // Initial watch state precedes parsing. Publish parsed availability too.
         if let Some(session) = session {
-            let _ = self.events.send(Event::State(session));
+            let _ = self.events.send(Event::State(Box::new(session)));
         }
         Ok(())
     }

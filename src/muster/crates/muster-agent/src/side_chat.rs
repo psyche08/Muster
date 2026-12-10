@@ -307,7 +307,7 @@ impl crate::AgentService {
     fn side_changed(&self, child: &str, parent: &str) {
         for id in [child, parent] {
             if let Some(s) = self.session(id) {
-                let _ = self.events.send(crate::Event::State(s));
+                let _ = self.events.send(crate::Event::State(Box::new(s)));
             }
         }
         let _ = self.events.send(crate::Event::Reset {
