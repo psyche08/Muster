@@ -509,8 +509,9 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - the helper's display-configuration transaction with `.forSession` scope, on its main thread;
   - the last-display guard re-read atomically in the helper;
   - `disconnect`, `connect` and `forget` (local only);
-  - kv `monitors.disconnected`, keyed by UUID.
-- **Files:** `SH:Sources/Display/Monitors.m`, `C:muster-platform/src/bin/muster-panel.rs`, `C:musterd/src/monitors/`, `muster.proto` and generated Swift.
+  - kv `monitors.disconnected`, keyed by UUID;
+  - ADR 0448: reconnecting a display by itself when none is left active (`muster-monitors::recover`, the helper's `DisplayActive` refusal, protocol 3).
+- **Files:** `SH:Sources/Display/Monitors.m`, `C:muster-platform/src/bin/muster-panel.rs`, `C:musterd/src/monitors/`, `muster.proto` and generated Swift; for ADR 0448 `C:muster-monitors/src/recover.rs`, `C:muster-platform/src/monitors_wire.rs`, `C:muster-platform/src/macos/monitors_helper.rs` and `C:musterd/src/monitors/recover.rs`.
 - **Flowbar tests ported:**
   - DD 1 (`monitors_helper::configuration_symbol_resolves`, macOS host);
   - DD 7 (`monitors::disconnected_list_persists_by_uuid`);
@@ -520,8 +521,8 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - `xcrun clang -fsyntax-only -mmacosx-version-min=14.0 -fobjc-arc SH:Sources/Display/Monitors.m`;
   - `scripts/gen-protos.sh`, then `swift build --target MusterCore`.
 - **Full:** C; R `-p muster-monitors -p muster-platform -p musterd`; G; X+ios; L+apple+swift.
-- **Unverified without devices:** the private configuration call on current macOS, and the behaviour across logout and reboot.
-- **Device acceptance:** M6.
+- **Unverified without devices:** the private configuration call on current macOS, and the behaviour across logout and reboot; for ADR 0448, whether the call re-enables a display while none is active, whether a disabled display stays online or reads asleep, and whether keys pressed then move the HID idle time.
+- **Device acceptance:** M6, and ADR 0448's device steps.
 
 ### S15 · ADR 0435 · Menu bar summary and the ambient session feed (app-core) · open
 
@@ -825,7 +826,7 @@ S1–S19 → S20 ; S21 only after a failed A13
   - [ ] M4: Dim desk across three Macs; a locked Mac-C refuses; Restore defers until unlock; a lock after the dim restores gamma at once and DDC 3 s after unlock; Locked Use during a dim completes the restore after release; dims from two Macs restore to the original level.
   - [ ] M7: the chord restores only Mac-A's own dim.
   - [ ] A10: dim half.
-- [ ] **S14:** M6, disconnect and reconnect; the last display is refused; the list survives a musterd restart; a logout brings the display back and drops its entry (ADR 0434); record whether a lone disconnected built-in display comes back by itself.
+- [ ] **S14:** M6, disconnect and reconnect; the last display is refused; the list survives a musterd restart; a logout brings the display back and drops its entry (ADR 0434); record whether a lone disconnected built-in display comes back by itself, and that otherwise it comes back about 30 to 40 s after a key press (ADR 0448 device steps 1 to 7).
 - [ ] **S17:**
   - [ ] U2: the panel feed stays live for 10 min with the window closed.
   - [ ] U3: every mode × badge state and resize, in English and Simplified Chinese (Swift literals included).

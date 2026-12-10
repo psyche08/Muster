@@ -1665,6 +1665,14 @@ async fn dispatch(
                     let log = monitors.ddc_log().await;
                     log.iter().map(|entry| format!("{entry}\n")).collect()
                 }
+                // The reconnect musterd makes when no display is left
+                // active: its state and latest events (ADR 0448).
+                "monitors-recovery" => {
+                    let monitors = daemon.monitors().ok_or_else(|| {
+                        Error::Unavailable("this device does not control display brightness".into())
+                    })?;
+                    monitors.recovery_text().await
+                }
                 "ax-chat-options" => {
                     let _write =
                         daemon

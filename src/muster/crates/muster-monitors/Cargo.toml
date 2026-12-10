@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Display brightness rules (ADR 0421): control order and verification, the DDC breaker and VCP framing, quiet rules, the restore record, disconnect bookkeeping and typed outcomes; no I/O"
+description = "Display brightness rules (ADR 0421): control order and verification, the DDC breaker and VCP framing, quiet rules, the restore record, disconnect bookkeeping, the no-display recovery rule and typed outcomes; no I/O"
 
 [dependencies]
 muster-core = { path = "../muster-core" }

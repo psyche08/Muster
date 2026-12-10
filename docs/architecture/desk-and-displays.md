@@ -74,7 +74,7 @@ Delivery is 21 slices, ADR 0421–0441 (provisional). `desk-plan.md` is canonica
 | Crate | Contents (modules) | I/O | Depends on |
 |---|---|---|---|
 | `muster-desk` | **Clean-room modules** (slices S2–S3, written only from `DESK_INPUT_SPEC.md` and its R2 sources):<br>- `geometry` (`DeskRect`, panels, R12 mapping, validation, edge traversal R109; ported MIT from `F:Universal/DeskTopology.swift`);<br>- `event` (R14–R16), `keymap` (R17–R27, Appendix A), `validate` (R28, R29), `rate` (R30–R32);<br>- `source` and `target` (R8 modes, crossing order R112/R113, arbitration and takeover, R145);<br>- `held` (R96–R100, R120–R122);<br>- `policy`: chord, Secure Input, lock and Locked Use input policy, lock-together policy (Flowbar `DeskLock`), interruptions (R87) and readiness (R143);<br>- `click` (R118), `scroll` (R127);<br>- `sim` (in-memory N-Mac harness, behind the `sim` feature).<br>**Open modules** (S5, S8, S11):<br>- `arrange` (deterministic arranger; port of `F:Universal/DeskArranger.swift`);<br>- `doc` (LWW layout and inventory authority, §5.10) and `run` (run register, §5.9);<br>- `admission` (the §5.5 checks around the target's occupancy answer);<br>- `clipboard` (value rules and chunking);<br>- `wire` (proto↔Rust conversion and bounds for `muster.desk.v1`). | none | `muster-core` (`DeviceId`); `muster-proto` from S8 (`wire`) |
-| `muster-monitors` | `inventory` (display records keyed by UUID, refresh coalescing); `control` (DisplayServices, then DDC, then gamma; verification; latest-wins per panel; circuit breaker); `ddc` (VCP 0x10 frames and checksums, chip address 0x37/0xB7); `quiet` (DDC pause rules, §7.3); `restore` (the record and its state machine); `disconnect` (guard and reconcile); `outcome` (typed dim/restore results) | none | `muster-core` |
+| `muster-monitors` | `inventory` (display records keyed by UUID, refresh coalescing); `control` (DisplayServices, then DDC, then gamma; verification; latest-wins per panel; circuit breaker); `ddc` (VCP 0x10 frames and checksums, chip address 0x37/0xB7); `quiet` (DDC pause rules, §7.3); `restore` (the record and its state machine); `disconnect` (guard and reconcile); `recover` (when and which display to reconnect once none is left active, ADR 0448); `outcome` (typed dim/restore results) | none | `muster-core` |
 
 Both crates build and test on Linux CI and on macOS. The ported Swift is MIT (D7): each ported file carries a header citing `docs/third-party/flowbar-MIT.txt`, which S1 adds. `orca-MIT.txt` is the precedent. Open-module authors may read the clean-room code; clean-room authors read only the input spec and its R2 sources.
 
@@ -934,6 +934,7 @@ Per-display outcome: `HARDWARE_ZERO`, `SOFTWARE_BLACK`, `SOFTWARE_BLACK_UNVERIFI
 - **The transaction.** The helper runs the display configuration with `.forSession` scope on its main thread, so logout or reboot recovers.
 - **The last-display guard.** musterd **re-reads the active list atomically** in the helper, immediately before the call. It refuses if no other display would stay active (DisplayDisconnect tests 2, 3).
 - **Bookkeeping.** `muster-monitors::disconnect::reconcile` ports Flowbar's keep / mark gone / forget logic (tests 4–6). The list persists by UUID (test 7).
+- **No display left** (ADR 0448). The guard holds at the moment of the call only. When a later list shows no display active, nothing Muster did not disconnect asleep, and the disconnected list not empty, musterd reconnects the built-in entry first, else the newest, by itself (`muster-monitors::recover`). It waits for someone at the Mac (input after the last list change, wake, return to the console or cover release), then 30 s, then a fresh list that still shows no display active. It never runs under a cover, off the console, while logging out or asleep, or while a configuration is queued; a locked screen does not hold it. At most 3 calls per episode and 3 per display, counted in `monitors.disconnected` before each call. The helper reads the active IDs again in the call's turn and refuses if any display is active.
 - **The callback.** The reconfiguration callback is registered once and removed at shutdown.
 
 ### 7.7 Remote monitors RPC
@@ -1151,6 +1152,7 @@ Nothing the panel shows is stored only in Swift. The icon preference is the one 
 | Helper writes gamma while a cover rises | impossible by order: stop before cover (§7.4) | — |
 | Dim to black on all Macs | — | chord restores own dims; "Restore desk" always local; per-Mac outcomes shown |
 | Disconnect of the last active display | atomic re-read in the helper | refused |
+| No display left active after a disconnect (the displays that stayed went away) | a successful list: no display active, nothing Muster did not disconnect asleep, the disconnected list not empty | 30 s after someone first touches the Mac, musterd reconnects the built-in entry, else the newest; bounded, and refused by the helper if a display is active (ADR 0448) |
 | A disconnected display unresolvable after reboot | UUID key, ID hint | `.forSession` scope restores it; list reconciles |
 | Pasteboard owner stalls | helper timeout of 2 s | transfer aborted; input unaffected |
 | Concealed or transient clipboard types | value rules | never sent |
@@ -1422,7 +1424,7 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - The list survives a musterd restart.
   - A logout brings the display back (`.forSession` scope); its entry is gone after the first list (ADR 0434).
   - A reboot brings the display back.
-  - With the built-in display disconnected, unplug the external one and record whether the built-in display comes back by itself (ADR 0434's open item).
+  - With the built-in display disconnected, unplug the external one. Record whether the built-in display comes back by itself; if it does not, press a key now and then: it comes back about 30 to 40 s after the first press (ADR 0448, device steps there).
 - **M7.** Chord after a desk-wide dim restores only A's own dim. A dim requested by B stays.
 
 **UI**

@@ -27,7 +27,9 @@
 //!   it reads the active list, runs the last-display guard
 //!   (`muster_monitors::disconnect::guard`) and makes the call in one turn,
 //!   so nothing the helper does comes between the check and the call. The
-//!   transaction completes for the login session only.
+//!   transaction completes for the login session only. A reconnect musterd
+//!   makes by itself because no display was left active (ADR 0448) is
+//!   refused in that same turn if any display is active now.
 //! - **One serial DDC worker thread** moves DDC/CI frames over IOAVService
 //!   I2C. Framing and the reply check are `muster-monitors::ddc`'s. Each
 //!   operation has a deadline ([`crate::monitors_wire::Op::deadline`]); a
@@ -627,7 +629,10 @@ impl Configurator for Cg {
 /// and runs the last-display guard immediately before the call, counting the
 /// displays musterd already disconnected as gone. A reconnect resolves the
 /// display by UUID, or by its last ID when the UUID no longer does, and
-/// makes no call for a display that is active already.
+/// makes no call for a display that is active already. A recovery's
+/// reconnect (ADR 0448) makes no call while any other display is active,
+/// counted by ID, so an active display with no readable UUID, or one that
+/// came back since musterd's list, stops it too.
 fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
     if !system.available() {
         return Body::Refused(Refusal::NoControl);
@@ -645,12 +650,18 @@ fn configure(system: &dyn Configurator, request: &Configuration) -> Body {
     } else {
         system.online(&request.uuid)
     };
+    if request.enabled {
+        let active = system.active();
+        if let Some(display) = display.filter(|display| active.contains(display)) {
+            return Body::Configured { display };
+        }
+        if request.recover && !active.is_empty() {
+            return Body::Refused(Refusal::DisplayActive);
+        }
+    }
     let Some(display) = display else {
         return Body::Refused(Refusal::UnknownDisplay);
     };
-    if request.enabled && system.active().contains(&display) {
-        return Body::Configured { display };
-    }
     if !request.enabled {
         // By ID, the handle the call takes: the display resolved above never
         // counts as staying, whatever case its UUID was sent in and whether
@@ -1828,6 +1839,17 @@ mod tests {
             enabled: false,
             last_id: 0,
             gone: gone.iter().map(|uuid| (*uuid).to_owned()).collect(),
+            recover: false,
+        }
+    }
+
+    fn recovering(uuid: &str, last_id: u32) -> Configuration {
+        Configuration {
+            uuid: uuid.into(),
+            enabled: true,
+            last_id,
+            gone: Vec::new(),
+            recover: true,
         }
     }
 
@@ -1923,6 +1945,7 @@ mod tests {
             enabled: true,
             last_id,
             gone: Vec::new(),
+            recover: false,
         };
         // Known by UUID though offline; no guard for a reconnect.
         let known = FakeDisplays::new(vec![(1, LEFT, true), (5, RIGHT, false)], vec![1]);
@@ -1955,6 +1978,84 @@ mod tests {
             Body::Configured { display: 2 }
         );
         assert_eq!(back.calls(), []);
+    }
+
+    /// ADR 0448: a recovery's reconnect reads the active IDs again in the
+    /// same turn as the call and makes no call while any display is active:
+    /// one musterd listed, one plugged back since, or one with no readable
+    /// UUID. A person's reconnect is not held back.
+    #[test]
+    fn a_recovery_reconnect_is_refused_while_any_display_is_active() {
+        // The built-in display (1) is disconnected; another is active.
+        let replugged = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, true)], vec![2]);
+        assert_eq!(
+            configure(&replugged, &recovering(LEFT, 1)),
+            Body::Refused(Refusal::DisplayActive)
+        );
+        // An active display whose UUID cannot be read.
+        let mut unnamed = FakeDisplays::new(vec![(1, LEFT, true), (9, THIRD, true)], vec![9]);
+        unnamed.unnamed = vec![9];
+        assert_eq!(
+            configure(&unnamed, &recovering(LEFT, 1)),
+            Body::Refused(Refusal::DisplayActive)
+        );
+        // Also when the display to bring back no longer resolves.
+        let gone = FakeDisplays::new(vec![(2, RIGHT, true)], vec![2]);
+        assert_eq!(
+            configure(&gone, &recovering(LEFT, 0)),
+            Body::Refused(Refusal::DisplayActive)
+        );
+        assert_eq!(replugged.calls(), []);
+        assert_eq!(unnamed.calls(), []);
+        assert_eq!(gone.calls(), []);
+        // A person's reconnect is made whatever else is active.
+        let mut person = recovering(LEFT, 1);
+        person.recover = false;
+        assert_eq!(
+            configure(&replugged, &person),
+            Body::Configured { display: 1 }
+        );
+        assert_eq!(replugged.calls(), [(1, true)]);
+    }
+
+    /// ADR 0448: with no display active the recovery's call is made, found
+    /// by UUID or by its last ID; a display active already is answered with
+    /// no call, and one that cannot be found is unknown.
+    #[test]
+    fn a_recovery_reconnect_runs_with_no_display_active() {
+        let dark = FakeDisplays::new(vec![(1, LEFT, true), (2, RIGHT, false)], vec![]);
+        assert_eq!(
+            configure(&dark, &recovering(LEFT, 1)),
+            Body::Configured { display: 1 }
+        );
+        let mut forgotten = FakeDisplays::new(vec![(1, LEFT, false)], vec![]);
+        forgotten.unresolved = vec![LEFT];
+        assert_eq!(
+            configure(&forgotten, &recovering(LEFT, 1)),
+            Body::Configured { display: 1 }
+        );
+        assert_eq!(
+            configure(&forgotten, &recovering(LEFT, 0)),
+            Body::Refused(Refusal::UnknownDisplay)
+        );
+        assert_eq!(dark.calls(), [(1, true)]);
+        assert_eq!(forgotten.calls(), [(1, true)]);
+        // Back by itself since musterd's list: no call.
+        let back = FakeDisplays::new(vec![(1, LEFT, true)], vec![1]);
+        assert_eq!(
+            configure(&back, &recovering(LEFT, 1)),
+            Body::Configured { display: 1 }
+        );
+        assert_eq!(back.calls(), []);
+        let mut failing = FakeDisplays::new(vec![(1, LEFT, true)], vec![]);
+        failing.fail = Some((ConfigurationStep::Enable, 1001));
+        assert_eq!(
+            configure(&failing, &recovering(LEFT, 1)),
+            Body::NotConfigured {
+                step: ConfigurationStep::Enable,
+                error: 1001
+            }
+        );
     }
 
     #[test]

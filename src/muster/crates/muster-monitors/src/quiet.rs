@@ -276,6 +276,16 @@ impl Quiet {
         self.held().is_none().then(|| self.settle_end().max(now))
     }
 
+    /// When the displays will have been steady for [`SETTLE`]: the last
+    /// unlock, wake, reconfiguration, cover release, end of a configuration
+    /// Muster asked for, or change in the display list, plus [`SETTLE`].
+    /// Sleep and covers do not hold it back; the recovery of ADR 0448 and a
+    /// helper restarting after a cover use it where the displays Muster
+    /// disconnected may read asleep for as long as no display is left.
+    pub fn steady_at(&self) -> Mono {
+        self.settle_end()
+    }
+
     /// What holds levels back until a signal ends it, if anything.
     fn held(&self) -> Option<Pause> {
         if let Some(cover) = self.frozen() {
@@ -450,6 +460,34 @@ mod tests {
         assert!(quiet.settled(at(35.0)));
         quiet.signal(Signal::Configuring(false), at(40.0));
         assert_eq!(quiet.ddc(at(40.0)), Ok(()), "no change, no settle");
+    }
+
+    /// ADR 0448: `steady_at` moves with every change that settles, and
+    /// sleep does not hold it back.
+    #[test]
+    fn steady_at_ignores_sleep_but_not_changes() {
+        let mut quiet = Quiet::new(at(0.0));
+        assert_eq!(quiet.steady_at(), at(3.0));
+        quiet.signal(Signal::Screens(two_awake()), at(1.0));
+        assert_eq!(quiet.steady_at(), at(4.0));
+        // A display asleep: DDC and reapplies wait, the steady time does not.
+        quiet.signal(
+            Signal::Screens(vec![screen(1, A, true), screen(2, B, false)]),
+            at(10.0),
+        );
+        quiet.signal(Signal::WillSleep, at(11.0));
+        assert_eq!(quiet.settles_at(at(20.0)), None);
+        assert_eq!(quiet.steady_at(), at(13.0));
+        quiet.signal(Signal::Woke, at(30.0));
+        assert_eq!(quiet.steady_at(), at(33.0));
+        quiet.signal(Signal::Reconfigured(two_awake()), at(40.0));
+        assert_eq!(quiet.steady_at(), at(43.0));
+        quiet.signal(Signal::Configuring(true), at(50.0));
+        quiet.signal(Signal::Configuring(false), at(52.0));
+        assert_eq!(quiet.steady_at(), at(55.0));
+        quiet.signal(Signal::Locked, at(60.0));
+        quiet.signal(Signal::Unlocked, at(61.0));
+        assert_eq!(quiet.steady_at(), at(64.0));
     }
 
     #[test]
