@@ -3,7 +3,8 @@
 //! "Thunderbolt" interface holds 127.0.0.1 (loopback is allowed, as for
 //! every test node). A lane forms beside PeerLink and carries only what the
 //! handler takes on a lane; it follows its interface down and up on the
-//! same port, closes with membership, refuses non-members and PeerLink's
+//! same port, closes with membership, is not dialed again once the peer no
+//! longer wants it, refuses non-members and PeerLink's
 //! ALPN in the handshake, follows the dialer's choice between two of its
 //! connections, and reads unsupported against a peer that does not serve
 //! lane offers.
@@ -424,6 +425,74 @@ async fn a_removed_member_loses_its_lane() {
     }
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(a.lanes_up().is_empty(), "a non-member's lane came back");
+}
+
+/// A member that stops wanting the lane (its owner took the other off its
+/// desk) closes it as unwanted and says so in its next offer: `peerlink`,
+/// no endpoints. The other end reads the close as unwanted and does not
+/// dial again, though the endpoint stays open for another member; it reads
+/// the pair as using no lane. Wanted again, the lane is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unwanted_lane_is_not_dialed_again() {
+    logs();
+    let net = Network::new(3).await;
+    let (a, b) = (net.start(0).await, net.start(1).await);
+    let (a_id, b_id, c_id) = (net.id(0), net.id(1), net.id(2));
+    a.set_interface_source(FakeSource::new());
+    b.set_interface_source(FakeSource::new());
+    wait_for("PeerLink", Duration::from_secs(10), || {
+        a.connection_to(&b_id).is_some() && b.connection_to(&a_id).is_some()
+    })
+    .await;
+    // Mac-B also wants Mac-C, which is offline: its endpoint stays open
+    // after it stops wanting Mac-A.
+    let both = LaneWants {
+        binding: LaneBinding::Auto,
+        peers: [(a_id, PeerWant::default()), (c_id, PeerWant::default())]
+            .into_iter()
+            .collect(),
+    };
+    a.set_lane_wants(wanting(b_id));
+    b.set_lane_wants(both.clone());
+    wait_for("a lane each way", Duration::from_secs(10), || {
+        a.lane(&b_id).is_some() && b.lane(&a_id).is_some()
+    })
+    .await;
+    // Past the settle window, so the only close is Mac-B's.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let mut a_events = a.subscribe_lanes();
+
+    b.set_lane_wants(wanting(c_id));
+    let (lane, cause) = next_down(&mut a_events, Duration::from_secs(2)).await;
+    assert_eq!((lane.peer, cause), (b_id, DownCause::Unwanted));
+    wait_for("Mac-B's offer", Duration::from_secs(3), || {
+        let status = a.lane_status(&b_id);
+        status.peer_binding == Some(LaneBinding::PeerLink) && status.state == LaneState::NotUsed
+    })
+    .await;
+    assert!(
+        b.lane_interfaces().iter().any(|i| i.port.is_some()),
+        "Mac-B's endpoint is still open"
+    );
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    while let Ok(event) = a_events.try_recv() {
+        assert!(
+            !matches!(event, LaneEvent::Up(_)),
+            "Mac-A dialed Mac-B again: {event:?}"
+        );
+    }
+    assert!(a.lane(&b_id).is_none() && b.lane(&a_id).is_none());
+
+    // Wanted again: Mac-B's offer has its endpoint, and the lane is back.
+    b.set_lane_wants(both);
+    wait_for("the lane back", Duration::from_secs(5), || {
+        a.lane(&b_id).is_some() && b.lane(&a_id).is_some()
+    })
+    .await;
+    wait_for("Mac-B's offer again", Duration::from_secs(3), || {
+        a.lane_status(&b_id).peer_binding == Some(LaneBinding::Auto)
+    })
+    .await;
 }
 
 /// How a connection attempt to a lane port was refused.

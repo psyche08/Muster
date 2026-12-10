@@ -1499,4 +1499,33 @@ mod tests {
         };
         assert_eq!(answered(Some(Reply::Hello(control))).unwrap(), control);
     }
+
+    /// The gate's `Refuse` keeps its reason for the dialer (ADR 0452):
+    /// `INTERFACE_DOWN` reads as itself, a code this version does not know
+    /// as no reason, and a first frame that is not a `Refuse` as none.
+    #[test]
+    fn first_refusal_reads_the_reason() {
+        let encode =
+            |f: F| wire::encode(&proto::Frame { f: Some(f) }, StreamRole::Control).unwrap();
+        let refuse = |reason: i32| {
+            F::Refuse(proto::Refuse {
+                request: 0,
+                reason,
+                occupancy: 0,
+            })
+        };
+        for reason in [Reason::InterfaceDown, Reason::NotMember] {
+            let bytes = encode(refuse(wire::reason_to_wire(reason)));
+            assert_eq!(first_refusal(&bytes), Some(reason));
+        }
+        assert_eq!(first_refusal(&encode(refuse(9_999))), Some(Reason::None));
+        let heartbeat = F::Heartbeat(proto::Heartbeat {
+            seq: 1,
+            echo: 0,
+            rtt_us: 0,
+            generation: 0,
+            echo_held_us: None,
+        });
+        assert_eq!(first_refusal(&encode(heartbeat)), None);
+    }
 }

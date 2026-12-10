@@ -260,6 +260,7 @@ enum Reason {
   STALE_GEOMETRY = 18; STALE_EPOCH = 19; RATE_LIMITED = 20; LOCAL_INPUT = 21; SILENCE = 22;
   OVERLOADED = 23; GRANT_REVOKED = 24; RELEASED = 25; DISPLAY_CHANGED = 26; CHORD = 27;
   SECURE_INPUT = 28; INTERRUPTED = 29; INCOMPATIBLE = 30;
+  INTERFACE_DOWN = 31;   // the pair's desk is bound to a lane that is down (ADR 0452)
 }
 enum Occupancy { FREE = 0; LOCAL_ACTIVE = 1; REMOTE = 2; }
 message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool relay = 4; } // informational
@@ -482,11 +483,11 @@ Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = n
 ### 4.9 Carriers: PeerLink or a desk lane (ADR 0452)
 
 - **Lanes.** A desk lane is a QUIC connection to one member on a socket bound to one interface, beside PeerLink (`muster_net::lane`). It carries `desk.v1` only; the relay never carries one. A pair without Thunderbolt and without an explicit binding opens none and behaves exactly as above.
-- **Binding.** `DeskPolicy.interface` (`muster desk options --interface`) is per Mac: `auto` (default), `thunderbolt`, `wifi`, `ethernet`, `peerlink` (alias `vnet`) or a BSD name. An explicit binding at either end makes the pair strict: its desk runs only over a lane. Under `auto` a pair prefers a Thunderbolt lane while one is up, and learns it, strict for the rest of the musterd run on both Macs, when a desk control link completes its `Hello` over it. An `--interface` write or a musterd restart on either Mac forgets.
+- **Binding.** `DeskPolicy.interface` (`muster desk options --interface`) is per Mac: `auto` (default), `thunderbolt`, `wifi`, `ethernet`, `peerlink` (alias `vnet`) or a BSD name. An explicit binding at either end makes the pair strict: its desk runs only over a lane. Under `auto` a pair prefers a Thunderbolt lane while one is up, and learns it, strict for the rest of the musterd run on both Macs, when a desk control link completes its `Hello` over it. An `--interface` write or a musterd restart on either Mac forgets; so does the peer, while PeerLink is up, when one Mac stops its desk or removes the other from it (its lane offer then says `peerlink`).
 - **Carrier per link.** Each link runs on PeerLink or on one lane, and its input and clip streams open on the same one; the target resets a stream on another carrier. A strict pair's control link over PeerLink is refused with `Refuse{INTERFACE_DOWN}`, and a strict pair whose lane is down is not dialed.
 - **Lane down.** Its links close: the source comes home with `INTERFACE_DOWN` (history `INTERRUPTION`) and recalls its capture, the target releases what it injected, and neither counts toward R87. Nothing moves to another path; the peer reads unavailable with `INTERFACE_DOWN` until the lane returns, and the pair links at once when it does.
 - **Moving onto a lane.** A Mac's own link over PeerLink moves onto the pair's Thunderbolt lane once neither its crossing nor a visit from that peer is on it.
-- **Status.** `DeskPeerStatus.lane` (binding, learned, state, interface, the peer's binding and interface, lane RTT, `required`), `DeskLinkDiagnostics.carrier` and `DeskStatus.interfaces`.
+- **Status.** `DeskPeerStatus.lane` (binding, learned, state, interface, the peer's binding and interface, lane RTT, `required`: the pair's, an explicit binding at either end or a learned mark), `DeskLinkDiagnostics.carrier` and `DeskStatus.interfaces` (as the lane driver last read them; status never reads the system).
 
 ---
 

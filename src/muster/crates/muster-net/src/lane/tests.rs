@@ -209,6 +209,8 @@ async fn an_offer_lists_endpoints_only_to_a_wanted_peer() {
     assert!(told.endpoints.is_empty());
     assert!(!told.learned);
     assert_eq!(told.run_token, 7);
+    // To a member it does not want, this Mac uses no lane.
+    assert_eq!(told.binding, LaneBinding::PeerLink);
     // It survives the encoding it is sent in.
     assert_eq!(LaneOffer::decode(&sent.encode()).unwrap(), Some(sent));
 }
@@ -415,6 +417,78 @@ fn status_reads_why_there_is_no_lane() {
     let mut old = base();
     old.peers.entry(peer).or_default().unsupported = Some((1, now + UNSUPPORTED_FOR));
     assert_eq!(status_of(old, peer, now).state, LaneState::Unsupported);
+}
+
+/// A peer that closed this Mac's lane as unwanted reads peer down, and the
+/// driver does not dial it, until it offers again (even the same offer).
+#[test]
+fn a_peer_that_turned_the_lane_away_reads_peer_down_until_it_offers() {
+    let peer = id(2);
+    let now = Instant::now();
+    let thunderbolt = offer(
+        LaneBinding::Auto,
+        vec![offered(LaneKind::Thunderbolt, "bridge0", true)],
+    );
+    let mut state = State {
+        wants: wanting(&[peer], LaneBinding::Auto),
+        interfaces: mac(),
+        ..Default::default()
+    };
+    state.peers.insert(
+        peer,
+        Peer {
+            offer: Some(thunderbolt.clone()),
+            turned_away: true,
+            ..Default::default()
+        },
+    );
+    let lanes = lanes_with(state);
+    assert_eq!(lanes.status(&peer, now).state, LaneState::PeerDown);
+    lanes.received(id(1), peer, thunderbolt);
+    assert!(!lanes.state.lock().unwrap().peers[&peer].turned_away);
+    assert_eq!(lanes.status(&peer, now).state, LaneState::Connecting);
+}
+
+/// Status reads the table the driver last read, never the system: while
+/// no lane is wanted nothing is read and nothing is listed (ADR 0452 §2),
+/// however often status asks.
+#[test]
+fn interfaces_come_only_from_the_drivers_reads() {
+    struct Counting(std::sync::atomic::AtomicUsize);
+    impl InterfaceSource for Counting {
+        fn snapshot(&self) -> Vec<LocalInterface> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            mac()
+        }
+        fn watch(&self) -> Option<mpsc::UnboundedReceiver<InterfaceChange>> {
+            None
+        }
+    }
+    let counting = Arc::new(Counting(std::sync::atomic::AtomicUsize::new(0)));
+    let source: Arc<dyn InterfaceSource> = counting.clone();
+    let lanes = lanes_with(State {
+        source: Some(source),
+        interfaces: mac(),
+        read_at: Some(Instant::now()),
+        ..Default::default()
+    });
+    for _ in 0..3 {
+        assert!(lanes.interfaces().is_empty(), "no lane is wanted");
+    }
+    {
+        let mut state = lanes.state.lock().unwrap();
+        state.wants = wanting(&[id(2)], LaneBinding::Auto);
+        state.read_at = None;
+    }
+    assert!(lanes.interfaces().is_empty(), "not read yet");
+    lanes.state.lock().unwrap().read_at = Some(Instant::now());
+    let listed: Vec<String> = lanes.interfaces().into_iter().map(|i| i.name).collect();
+    assert_eq!(listed, ["bridge0", "en0", "en5"]);
+    assert_eq!(
+        counting.0.load(Ordering::Relaxed),
+        0,
+        "status read the system"
+    );
 }
 
 #[test]

@@ -242,8 +242,9 @@ struct PeerState {
     invited: Option<(Instant, u64)>,
     /// The peer's `Inventory` and `DeskDoc` waiting for their turn.
     applying: Applying,
-    /// The reason the peer's desk gate gave when it last refused this
-    /// Mac's link; cleared when a link comes up (ADR 0452).
+    /// The reason the peer's desk gate gave when it refused this Mac's
+    /// latest attempt; cleared by a link or a failure of another kind (ADR
+    /// 0452).
     refused: Option<Reason>,
 }
 
@@ -1084,11 +1085,13 @@ impl Engine {
         let now = Instant::now();
         let state = self.peers.entry(peer).or_default();
         state.connecting = false;
-        if let Failure::Refused(reason) = failure {
-            // Kept for status: a peer bound to its lane refuses this Mac's
-            // link over PeerLink with `INTERFACE_DOWN` (ADR 0452).
-            state.refused = Some(reason);
-        }
+        // The latest attempt's refusal, for status: a peer bound to its lane
+        // refuses this Mac's link over PeerLink with `INTERFACE_DOWN` (ADR
+        // 0452). A later failure of another kind ends what it said.
+        state.refused = match failure {
+            Failure::Refused(reason) => Some(reason),
+            _ => None,
+        };
         if failure == Failure::Incompatible {
             log::info!(
                 "desk: {} took desk.v1 and dropped it; it needs a newer Muster",
@@ -1429,13 +1432,17 @@ impl Engine {
 
     /// The peer's offer changed: a mark it no longer holds under another run
     /// token is forgotten (it restarted, or its owner wrote
-    /// `--interface`).
+    /// `--interface`), and so is one with a peer that says `peerlink`: its
+    /// owner chose PeerLink, or it no longer wants this Mac on its desk.
     fn offer_changed(&mut self, daemon: &Arc<Daemon>, peer: DeviceId) {
         let status = daemon.node().lane_status(&peer);
-        if self
-            .marks
-            .offer(&peer, status.peer_learned, status.peer_run_token)
-        {
+        let forgot = if status.peer_binding == Some(LaneBinding::PeerLink) {
+            self.marks.forget(&peer)
+        } else {
+            self.marks
+                .offer(&peer, status.peer_learned, status.peer_run_token)
+        };
+        if forgot {
             log::info!(
                 "desk: {} forgot its Thunderbolt binding with this Mac; so does this Mac",
                 peer.short()
@@ -1525,10 +1532,11 @@ impl Engine {
     /// `DeskPeerStatus.lane` for `peer`.
     fn lane_view(&self, daemon: &Daemon, peer: &DeviceId) -> v1::DeskLane {
         let (need, status) = self.need(daemon, peer);
+        let required = binding::required(need, &status);
         v1::DeskLane {
             binding: Self::binding(daemon).to_string(),
             learned: self.marks.learned(peer),
-            state: lane_state(binding::shown(need, status.state)) as i32,
+            state: lane_state(binding::shown(required, status.state)) as i32,
             interface: status.interface.clone().unwrap_or_default(),
             kind: status
                 .kind
@@ -1545,7 +1553,7 @@ impl Engine {
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             rtt_us: status.rtt.map_or(0, micros),
-            required: need == Need::Lane,
+            required,
         }
     }
 

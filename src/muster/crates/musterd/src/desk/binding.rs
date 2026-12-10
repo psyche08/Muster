@@ -118,13 +118,26 @@ pub(crate) fn learns(binding: &LaneBinding, lane: &LaneInfo) -> bool {
     *binding == LaneBinding::Auto && lane.kind == LaneKind::Thunderbolt
 }
 
-/// The lane state status shows for the pair: a pair that needs a lane its
-/// two bindings cannot form reads unreachable, with both bindings shown,
-/// never "not used" (there is no mismatch state).
-pub(crate) fn shown(need: Need, state: LaneState) -> LaneState {
-    match (need, state) {
-        (Need::Lane, LaneState::NotUsed) => LaneState::Unreachable,
-        (_, state) => state,
+/// Whether the pair's desk runs only over a lane, as status shows it
+/// (`DeskLane.required`): an explicit binding at either end, or a learned
+/// mark. It is the pair's, not only what this Mac's links need: a
+/// `peerlink` Mac whose peer is explicit forms no desk link at all, since
+/// the peer refuses PeerLink and this Mac opens no lane.
+pub(crate) fn required(need: Need, status: &LaneStatus) -> bool {
+    need == Need::Lane
+        || status
+            .peer_binding
+            .as_ref()
+            .is_some_and(LaneBinding::explicit)
+}
+
+/// The lane state status shows for the pair: a pair that requires a lane
+/// its two bindings cannot form reads unreachable, with both bindings
+/// shown, never "not used" (there is no mismatch state).
+pub(crate) fn shown(required: bool, state: LaneState) -> LaneState {
+    match state {
+        LaneState::NotUsed if required => LaneState::Unreachable,
+        state => state,
     }
 }
 
@@ -186,6 +199,12 @@ impl Marks {
                 true
             }
         }
+    }
+
+    /// Forgets `peer`'s mark: it uses no lane with this Mac any more (its
+    /// offer says `peerlink`). Whether there was one.
+    pub(crate) fn forget(&mut self, peer: &DeviceId) -> bool {
+        self.learned.remove(peer).is_some()
     }
 
     /// Forgets every mark: this Mac's owner wrote `--interface`.
@@ -316,15 +335,47 @@ mod tests {
 
     #[test]
     fn strict_pair_without_a_lane_reads_unreachable() {
+        assert_eq!(shown(true, LaneState::NotUsed), LaneState::Unreachable);
+        assert_eq!(shown(true, LaneState::Down), LaneState::Down);
+        assert_eq!(shown(false, LaneState::NotUsed), LaneState::NotUsed);
+    }
+
+    /// `DeskLane.required` is the pair's: an explicit binding at either
+    /// end or a learned mark, also on a `peerlink` Mac whose peer is
+    /// explicit, whose own links need only PeerLink.
+    #[test]
+    fn required_is_the_pairs() {
+        let wifi = LaneBinding::Kind(LaneKind::Wifi);
+        let explicit_peer = status(LaneState::NotUsed, Some(wifi.clone()), None);
+        let need_here = need(&LaneBinding::PeerLink, &explicit_peer, false);
+        assert_eq!(need_here, Need::PeerLink);
+        assert!(required(need_here, &explicit_peer));
         assert_eq!(
-            shown(Need::Lane, LaneState::NotUsed),
+            shown(required(need_here, &explicit_peer), LaneState::NotUsed),
             LaneState::Unreachable
         );
-        assert_eq!(shown(Need::Lane, LaneState::Down), LaneState::Down);
-        assert_eq!(
-            shown(Need::PeerLink, LaneState::NotUsed),
-            LaneState::NotUsed
-        );
+        assert!(required(
+            need(&wifi, &status(LaneState::Down, Some(AUTO), None), false),
+            &status(LaneState::Down, Some(AUTO), None)
+        ));
+        let up = status(LaneState::Up, Some(AUTO), Some(TB));
+        assert!(required(need(&AUTO, &up, true), &up));
+        assert!(!required(need(&AUTO, &up, false), &up));
+        let peerlink = status(LaneState::NotUsed, Some(LaneBinding::PeerLink), None);
+        assert!(!required(need(&AUTO, &peerlink, false), &peerlink));
+        assert!(!required(
+            need(&AUTO, &status(LaneState::NotUsed, None, None), false),
+            &status(LaneState::NotUsed, None, None)
+        ));
+    }
+
+    #[test]
+    fn a_peer_that_says_peerlink_is_forgotten() {
+        let mut marks = Marks::default();
+        marks.learn(MAC_B, Some(1));
+        assert!(marks.forget(&MAC_B));
+        assert!(!marks.forget(&MAC_B));
+        assert!(!marks.learned(&MAC_B));
     }
 
     /// ADR 0452 §5: marks are forgotten when the peer's offer says it holds

@@ -402,6 +402,8 @@ impl Node {
         self.lanes.status(peer, Instant::now())
     }
 
+    /// This device's lane interfaces as the lane driver last read them;
+    /// empty while no lane is wanted. Never reads the system itself.
     pub fn lane_interfaces(&self) -> Vec<crate::lane::LaneInterface> {
         self.lanes.interfaces()
     }

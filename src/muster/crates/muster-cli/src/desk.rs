@@ -525,14 +525,14 @@ fn entry_lines(
         first.push_str(&format!(", rtt {} us", peer.rtt_us));
     }
     let lane = lane_line(name, peer);
-    // The pair is bound to a lane that is down (ADR 0452): only the owner
-    // can loosen the binding.
-    let interface_down = peer
+    let interface_down = if peer
         .reasons
         .contains(&(v1::DeskReason::InterfaceDown as i32))
-        .then(|| {
-            "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink".to_owned()
-        });
+    {
+        interface_hints(name, peer.lane.as_ref())
+    } else {
+        Vec::new()
+    };
     let input = peer.rights_for_you.as_ref().is_some_and(|r| r.input);
     let paused = peer.availability == v1::DeskAvailability::Unavailable as i32
         && peer.reasons.contains(&(v1::DeskReason::Paused as i32));
@@ -552,6 +552,32 @@ fn entry_lines(
         .chain(interface_down)
         .chain(waiting)
         .collect()
+}
+
+/// What an owner can do about a pair bound to a lane that is down (ADR
+/// 0452): only an owner can loosen a binding. This Mac's owner, when the
+/// strictness is this Mac's (an explicit binding, or a learned pair) or
+/// its cause is not shown; the peer's owner, named with its binding, when
+/// the peer's binding is explicit, which nothing on this Mac changes.
+fn interface_hints(name: &str, lane: Option<&v1::DeskLane>) -> Vec<String> {
+    const HERE: &str = "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink";
+    let explicit = |binding: &str| !matches!(binding, "" | "auto" | "peerlink");
+    let Some(lane) = lane else {
+        return vec![HERE.to_owned()];
+    };
+    let here = explicit(lane.binding.as_str()) || lane.learned;
+    let there = explicit(lane.peer_binding.as_str());
+    let mut hints = Vec::new();
+    if here || !there {
+        hints.push(HERE.to_owned());
+    }
+    if there {
+        hints.push(format!(
+            "    {name} is bound to {}; its owner can choose `--interface auto` or `peerlink` there",
+            lane.peer_binding
+        ));
+    }
+    hints
 }
 
 /// This Mac's lane interfaces (ADR 0452), one line; nothing without any.
@@ -856,6 +882,127 @@ mod tests {
                     .into()
             )
         );
+    }
+
+    /// The lane line in the states not shown above (ADR 0452): connecting,
+    /// peer down and blocked on a learned pair; blocked and unsupported
+    /// under `auto`; connecting and peer down under `auto` say the pair
+    /// uses its PeerLink path.
+    #[test]
+    fn lane_line_in_each_other_state() {
+        use v1::{DeskAvailability as A, DeskLaneState as L};
+        let shown = |lane: v1::DeskLane, path: v1::DeskPath| {
+            lane_line(
+                "Mac-B",
+                &v1::DeskPeerStatus {
+                    lane: Some(lane),
+                    path: path as i32,
+                    ..peer(A::Available, &[], true)
+                },
+            )
+        };
+        for (state, text) in [
+            (L::Connecting, "connecting"),
+            (L::PeerDown, "peer down"),
+            (L::Blocked, "blocked"),
+        ] {
+            assert_eq!(
+                shown(lane(state, true), v1::DeskPath::Unknown).as_deref(),
+                Some(
+                    format!(
+                        "    lane {text} on bridge0 (thunderbolt); binding auto, learned; Mac-B bridge0 binding auto"
+                    )
+                    .as_str()
+                )
+            );
+        }
+        assert_eq!(
+            shown(lane(L::Blocked, false), v1::DeskPath::Direct).as_deref(),
+            Some(
+                "    lane blocked on bridge0 (thunderbolt); binding auto; Mac-B bridge0 binding auto"
+            )
+        );
+        let older = v1::DeskLane {
+            peer_interface: String::new(),
+            peer_binding: String::new(),
+            ..lane(L::Unsupported, false)
+        };
+        assert_eq!(
+            shown(older, v1::DeskPath::Direct).as_deref(),
+            Some("    lane unsupported on bridge0 (thunderbolt); binding auto")
+        );
+        for state in [L::Connecting, L::PeerDown] {
+            assert_eq!(
+                shown(lane(state, false), v1::DeskPath::Relay).as_deref(),
+                Some("    thunderbolt not connected; using relay")
+            );
+        }
+    }
+
+    /// The `INTERFACE_DOWN` hint names the owner who can loosen the
+    /// binding (ADR 0452): this Mac's for its own explicit binding or a
+    /// learned pair, the peer's, with its binding, for the peer's explicit
+    /// one, both when both are explicit, and this Mac's when nothing shown
+    /// is strict (the peer's gate refused this Mac's link).
+    #[test]
+    fn interface_down_hint_names_the_binding_to_change() {
+        use v1::{DeskAvailability as A, DeskLaneState as L, DeskReason as R};
+        let grant = v1::DeskGrant {
+            device_id: "ab".repeat(32),
+            input: true,
+            clipboard: false,
+            displays: false,
+        };
+        let here = "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink";
+        let hints = |lane: v1::DeskLane| {
+            let shown = v1::DeskPeerStatus {
+                linked_out: false,
+                lane: Some(lane),
+                ..peer(A::Unavailable, &[R::InterfaceDown], true)
+            };
+            entry_lines("Mac-B", &grant, Some(&shown))
+                .into_iter()
+                .filter(|line| line.contains("--interface"))
+                .collect::<Vec<_>>()
+        };
+        // This Mac is `peerlink` and Mac-B is bound to Wi-Fi: only Mac-B's
+        // owner can help, and the lane line shows both bindings.
+        let peerlink_here = v1::DeskLane {
+            binding: "peerlink".into(),
+            learned: false,
+            interface: String::new(),
+            kind: v1::DeskInterfaceKind::Unknown as i32,
+            peer_interface: "en0".into(),
+            peer_binding: "wifi".into(),
+            ..lane(L::Unreachable, true)
+        };
+        let shown = v1::DeskPeerStatus {
+            linked_out: false,
+            lane: Some(peerlink_here),
+            ..peer(A::Unavailable, &[R::InterfaceDown], true)
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&shown)),
+            [
+                "  Mac-B: input true clipboard false displays false; linked out false in false, unavailable (interface_down), rtt 1234 us",
+                "    lane unreachable; binding peerlink; Mac-B en0 binding wifi",
+                "    Mac-B is bound to wifi; its owner can choose `--interface auto` or `peerlink` there",
+            ]
+        );
+        assert_eq!(hints(lane(L::Down, true)), [here]);
+        let both = v1::DeskLane {
+            binding: "wifi".into(),
+            peer_binding: "ethernet".into(),
+            ..lane(L::Unreachable, true)
+        };
+        assert_eq!(
+            hints(both),
+            [
+                here,
+                "    Mac-B is bound to ethernet; its owner can choose `--interface auto` or `peerlink` there",
+            ]
+        );
+        assert_eq!(hints(lane(L::PeerDown, false)), [here]);
     }
 
     #[test]

@@ -6046,6 +6046,28 @@ async fn peer_until(
     }
 }
 
+/// This Mac's `DeskStatus`, diagnostics included, once `check` holds.
+async fn status_until(
+    mac: &Mac,
+    what: &str,
+    check: impl Fn(&v1::DeskStatus) -> bool,
+) -> v1::DeskStatus {
+    let started = Instant::now();
+    loop {
+        let shown = status(mac).await;
+        if check(&shown) {
+            return shown;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{} never read {what}: {:#?}",
+            mac.name,
+            shown.diagnostics
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// Unavailable, `INTERFACE_DOWN` first.
 fn reads_interface_down(shown: &v1::DeskPeerStatus) -> bool {
     shown.availability == v1::DeskAvailability::Unavailable as i32
@@ -6076,8 +6098,11 @@ fn lane_went_down(status: &v1::DeskStatus, peer: DeviceId, inbound: bool) -> boo
 async fn lane_down_mid_crossing_comes_home_with_interface_down() {
     let (macs, a_desk, b_desk, desk_view, a_lo0) = laned_pair().await;
     let (a, b) = (&macs[0], &macs[1]);
-    let shown = status(a).await;
-    assert_eq!(link(&shown, b.id(), false).carrier, LANE);
+    // The link's diagnostics appear with its first sample.
+    let shown = status_until(a, "the link's carrier", |s| {
+        link(s, b.id(), false).carrier == LANE
+    })
+    .await;
     let lane = peer_status(&shown, b.id()).lane.expect("the pair's lane");
     assert_eq!(lane.state, v1::DeskLaneState::Up as i32);
     assert_eq!(lane.interface, LANE);
@@ -6106,9 +6131,16 @@ async fn lane_down_mid_crossing_comes_home_with_interface_down() {
     let first = sending(&a_desk, b.id()).await;
     wait("the key down", || keys(&b_desk.injected()).len() == 1).await;
 
-    // The Thunderbolt cable comes out.
+    // The Thunderbolt cable comes out: with a kernel event the source is
+    // home in about 0.15 s (OPEN-U2).
+    let pulled = Instant::now();
     a_lo0.set_up(false);
     let home = until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert!(
+        pulled.elapsed() < Duration::from_secs(1),
+        "home {:?} after the pull",
+        pulled.elapsed()
+    );
     assert_eq!(
         home.capture.recalls,
         [(b.id(), ReleaseTrigger::PeerLost)],
@@ -6134,11 +6166,19 @@ async fn lane_down_mid_crossing_comes_home_with_interface_down() {
     let policy = status(a).await.policy.unwrap();
     assert!(policy.enabled && policy.stopped_reason.is_empty());
 
-    // The cable goes back in: the pair links over the lane, and once Mac-B
-    // has sent its `Status` the next push crosses.
+    // The cable goes back in: the pair links over the lane at once, with
+    // no backoff left from waiting for it (that reaches 8 s), well within
+    // OPEN-U2's 5 s; once Mac-B has sent its `Status` the next push
+    // crosses.
+    let plugged = Instant::now();
     a_lo0.set_up(true);
     on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
     until("Mac-B open again", &a_desk, |s| open(s, b.id())).await;
+    assert!(
+        plugged.elapsed() < Duration::from_secs(2),
+        "usable {:?} after the link returned",
+        plugged.elapsed()
+    );
     a_desk
         .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
         .await;
@@ -6350,6 +6390,220 @@ async fn no_thunderbolt_no_lane() {
         assert_eq!(lane.binding, "auto");
         assert_eq!(link(&shown, peer, false).carrier, "peerlink");
     }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+impl Raw {
+    /// A `desk.v1` stream from `from` to `to` over their desk lane.
+    async fn open_lane(from: &Mac, to: DeviceId) -> Raw {
+        let (send, recv, _) = tokio::time::timeout(
+            PATIENCE,
+            from.node().open_lane(to, muster_proto::DESK, wire::VERSION),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        Raw {
+            send,
+            recv,
+            framer: Framer::new(wire::MAX_CONTROL_FRAME),
+        }
+    }
+}
+
+/// A link's input and clip streams use its carrier (ADR 0452). On a pair
+/// whose links run on the lane, a copy crosses over it; an input or clip
+/// stream over PeerLink that names the lane link is reset as unbound and
+/// binds nothing; a control link over PeerLink is refused with
+/// `INTERFACE_DOWN`; and an input stream parked over PeerLink is reset when
+/// its link then comes over the lane.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn streams_follow_their_links_carrier() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    share_clipboard(a, &[b.id()]).await;
+    share_clipboard(b, &[a.id()]).await;
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    clip_ready("Mac-A sharing its clipboard", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
+
+    // A copy crosses on the links' lane: a clip stream over PeerLink would
+    // be reset.
+    board_a.copy_text("over the lane");
+    wait("Mac-A's copy on Mac-B", || {
+        board_b.text().as_deref() == Some("over the lane")
+    })
+    .await;
+
+    // Streams over PeerLink that name Mac-A's link to Mac-B, which runs on
+    // the lane.
+    let nonce = b_desk
+        .snapshot()
+        .await
+        .peer(&a.id())
+        .and_then(|p| p.inbound_nonce)
+        .expect("Mac-A's link to Mac-B");
+    let mut input = Raw::open(a, b.id()).await;
+    input.hello(proto::Role::Input as i32, nonce).await;
+    input
+        .expect_reset("an input stream over PeerLink", UNBOUND_CODE)
+        .await;
+    let epoch = a_desk.snapshot().await.epoch;
+    let mut clip = Raw::clip(a, b.id(), nonce, epoch, &Clip::text("over PeerLink"), false).await;
+    clip.expect_reset("a clip stream over PeerLink", UNBOUND_CODE)
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(board_b.text().as_deref(), Some("over the lane"));
+    let kept = b_desk.snapshot().await;
+    let link_view = kept.peer(&a.id()).expect("Mac-A");
+    assert!(
+        link_view.inbound_input && link_view.inbound_nonce == Some(nonce),
+        "{link_view:#?}"
+    );
+
+    // A control link over PeerLink: the pair is bound to its lane.
+    let mut control = Raw::open(a, b.id()).await;
+    control.hello(proto::Role::Control as i32, 452).await;
+    match control.next(Duration::from_secs(10)).await {
+        Next::Frame(F::Refuse(refuse)) => {
+            assert_eq!(refuse.reason, proto::Reason::InterfaceDown as i32);
+        }
+        other => panic!("expected Refuse{{INTERFACE_DOWN}}, got {other:?}"),
+    }
+    let end = control.next(Duration::from_secs(10)).await;
+    assert!(
+        matches!(end, Next::Finished | Next::Reset(_) | Next::Lost),
+        "{end:?}"
+    );
+
+    // An input stream parked over PeerLink, then its control link over the
+    // lane (real nonces are odd): reset, not bound.
+    let mut parked = Raw::open(a, b.id()).await;
+    let parked_at = Instant::now();
+    parked.hello(proto::Role::Input as i32, 454).await;
+    until("the input stream to park", &b_desk, |s| s.parked == 1).await;
+    let mut laned = Raw::open_lane(a, b.id()).await;
+    laned.hello(proto::Role::Control as i32, 454).await;
+    laned
+        .expect("the Hello reply", |f| match f {
+            F::Hello(hello) if hello.link_nonce == 454 => Some(()),
+            _ => None,
+        })
+        .await;
+    // The reply goes out as the link takes its parked streams: within the
+    // 500 ms a stream stays parked, the reset is the carrier's, not the
+    // expiry's (both reset as unbound).
+    assert!(
+        parked_at.elapsed() < Duration::from_millis(500),
+        "the link came {:?} after the parked stream",
+        parked_at.elapsed()
+    );
+    parked
+        .expect_reset("an input stream parked over PeerLink", UNBOUND_CODE)
+        .await;
+    for mac in &macs {
+        mac.shutdown().await;
+    }
+}
+
+/// A refusal for the interface reaches the dialer's status (ADR 0452):
+/// Mac-B's gate, played by the test, refuses Mac-A's link with
+/// `INTERFACE_DOWN`. Mac-A reads Mac-B unavailable with `INTERFACE_DOWN`
+/// first, though no lane is in play on Mac-A, and not as incompatible.
+/// Its next attempt, which nothing answers, ends that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refusal_for_the_interface_shows_until_another_failure() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let b_desk = desk(b, "B").await;
+    let mut diverted = b_desk.divert();
+    share(a, true);
+    add(a, b.id(), true).await;
+    let _a_desk = desk(a, "A").await;
+    let (peer, send, recv) = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's link")
+        .expect("the desk service runs");
+    assert_eq!(peer, a.id());
+    let mut raw = Raw {
+        send,
+        recv,
+        framer: Framer::new(wire::MAX_CONTROL_FRAME),
+    };
+    raw.expect("Mac-A's Hello", |f| matches!(f, F::Hello(_)).then_some(()))
+        .await;
+    let refuse = F::Refuse(proto::Refuse {
+        request: 0,
+        reason: proto::Reason::InterfaceDown as i32,
+        occupancy: 0,
+    });
+    raw.write(refuse, StreamRole::Control).await;
+    let _ = raw.send.finish();
+    let refused = peer_until(
+        a,
+        b.id(),
+        "the refusal's INTERFACE_DOWN",
+        reads_interface_down,
+    )
+    .await;
+    assert!(!refused.incompatible, "{refused:#?}");
+    assert!(
+        refused
+            .lane
+            .as_ref()
+            .is_some_and(|l| !l.required && !l.learned),
+        "{refused:#?}"
+    );
+
+    // The next attempt comes to the test, which keeps it and does not
+    // answer: no reply, and no refusal any more.
+    let _next = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's next attempt")
+        .expect("the desk service runs");
+    peer_until(a, b.id(), "INTERFACE_DOWN to end", |p| {
+        !p.reasons.contains(&(v1::DeskReason::InterfaceDown as i32))
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Mac-B takes Mac-A off its desk while their lane is up (ADR 0452). Mac-B
+/// closes the lane as unwanted and tells Mac-A so: its offer says
+/// `peerlink`. Mac-A forgets the pair's Thunderbolt binding, does not dial
+/// the lane again, and reads Mac-B as it would without lanes: linked over
+/// PeerLink, never `INTERFACE_DOWN`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taken_off_the_peers_desk_the_pair_forgets_its_lane() {
+    let (macs, a_desk, _b_desk, _, _a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    owner(b, Op::RemoveMember(a.id().to_hex())).await.unwrap();
+    until("Mac-A to forget and link over PeerLink", &a_desk, |s| {
+        s.peer(&b.id()).is_some_and(|p| {
+            !p.learned && p.outbound && p.outbound_carrier.as_deref() == Some("peerlink")
+        })
+    })
+    .await;
+    let shown = peer_status(&status(a).await, b.id());
+    assert!(
+        !shown
+            .reasons
+            .contains(&(v1::DeskReason::InterfaceDown as i32)),
+        "{shown:#?}"
+    );
+    let lane = shown.lane.expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+    assert_eq!(lane.peer_binding, "peerlink");
+    assert!(!lane.required && !lane.learned, "{lane:#?}");
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(a.node().lanes_up().is_empty() && b.node().lanes_up().is_empty());
     a.shutdown().await;
     b.shutdown().await;
 }

@@ -13,7 +13,10 @@
 //!   sends one only when it has a lane endpoint, an explicit binding or a
 //!   learned binding, after its run token changed, or to a member that sent
 //!   it one; a member's reply is on the same stream. A pair without lane
-//!   interfaces exchanges nothing.
+//!   interfaces exchanges nothing. A member this Mac stops wanting is told
+//!   so once: its offer then says `peerlink` with no endpoints.
+//! - A lane the peer closed as unwanted is not dialed again until the peer
+//!   offers anew or dials this Mac itself.
 //! - Both ends dial on [`schedule`]; the connection the lower device id
 //!   initiated survives a simultaneous dial, as on PeerLink. Of two
 //!   connections one end dialed, that end keeps one and closes the other,
@@ -314,6 +317,10 @@ pub enum DownCause {
     Interface,
     /// The peer closed it (its interface went down, or it left).
     Peer,
+    /// The peer closed it as unwanted (code 3): it no longer wants a lane
+    /// with this Mac, or not on that interface. It is not dialed again
+    /// until the peer offers anew or dials this Mac.
+    Unwanted,
     /// No packet within the idle timeout, or a transport error.
     Lost,
     /// Closed here for another reason: membership, the application no
@@ -416,6 +423,9 @@ struct Peer {
     /// Unsupported on that PeerLink connection until then.
     unsupported: Option<(usize, Instant)>,
     dials: HashMap<u32, Dial>,
+    /// The peer closed this Mac's lane as unwanted: not dialed until it
+    /// offers anew or dials this Mac.
+    turned_away: bool,
 }
 
 impl Peer {
@@ -588,7 +598,13 @@ impl State {
         LaneOffer {
             run_token: self.run_token,
             learned: want.is_some_and(|w| w.learned),
-            binding: self.wants.binding.clone(),
+            // To a member it does not want, this Mac uses no lane: it says
+            // `peerlink`, so the member neither dials nor stays strict.
+            binding: if want.is_some() {
+                self.wants.binding.clone()
+            } else {
+                LaneBinding::PeerLink
+            },
             endpoints: endpoints.into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -712,27 +728,23 @@ impl Lanes {
         lanes
     }
 
+    /// This Mac's lane interfaces as the driver last read them, for status.
+    /// Never reads the system itself, so status may ask on every tick:
+    /// while no lane is wanted nothing is read (ADR 0452 §2) and nothing is
+    /// listed.
     pub(crate) fn interfaces(&self) -> Vec<LaneInterface> {
-        let (cached, source) = {
-            let state = self.state.lock().unwrap();
-            (
-                state.read_at.map(|_| state.interfaces.clone()),
-                state.source.clone(),
-            )
-        };
-        let interfaces = match (cached, source) {
-            (Some(interfaces), _) => interfaces,
-            (None, Some(source)) => source.snapshot(),
-            (None, None) => Vec::new(),
-        };
         let state = self.state.lock().unwrap();
-        interfaces
-            .into_iter()
+        if state.wants.peers.is_empty() || state.read_at.is_none() {
+            return Vec::new();
+        }
+        state
+            .interfaces
+            .iter()
             .map(|i| LaneInterface {
                 port: state.endpoints.get(&i.index).map(|e| e.port),
                 up: i.usable(),
                 kind: i.kind,
-                name: i.name,
+                name: i.name.clone(),
             })
             .collect()
     }
@@ -794,7 +806,7 @@ impl Lanes {
             LaneState::NotUsed
         } else if !local.iter().any(|i| i.usable()) {
             LaneState::Down
-        } else if !remote.iter().any(|e| e.up) {
+        } else if !remote.iter().any(|e| e.up) || known.is_some_and(|p| p.turned_away) {
             LaneState::PeerDown
         } else if dials.iter().any(|d| d.blocked) {
             LaneState::Blocked
@@ -898,15 +910,24 @@ impl Lanes {
     fn reconcile(&self, node: &Arc<Node>, touched: &HashSet<String>, now: Instant) {
         let me = node.device_id();
         // What needs locks of the node's own: read before this one.
-        let (source, wanted, lane_peers, read_due) = {
+        let (source, wanted, told, lane_peers, read_due) = {
             let state = self.state.lock().unwrap();
             let wanted: Vec<DeviceId> = state.wants.peers.keys().copied().collect();
+            // Members this Mac sent an offer to and no longer wants.
+            let told: Vec<DeviceId> = state
+                .peers
+                .iter()
+                .filter(|(peer, known)| {
+                    !state.wants.peers.contains_key(*peer) && known.sent.is_some()
+                })
+                .map(|(peer, _)| *peer)
+                .collect();
             let lane_peers: HashSet<DeviceId> = state.lanes.keys().map(|(peer, _)| *peer).collect();
             let read_due = !touched.is_empty()
                 || state
                     .read_at
                     .is_none_or(|at| now.saturating_duration_since(at) >= POLL);
-            (state.source.clone(), wanted, lane_peers, read_due)
+            (state.source.clone(), wanted, told, lane_peers, read_due)
         };
         let snapshot = match (&source, read_due) {
             (Some(source), true) => Some(source.snapshot()),
@@ -914,11 +935,16 @@ impl Lanes {
         };
         let general: HashMap<DeviceId, Connection> = wanted
             .iter()
+            .chain(&told)
             .filter_map(|peer| node.connection_to(peer).map(|c| (*peer, c)))
             .collect();
         let members: HashSet<DeviceId> = wanted
             .iter()
             .copied()
+            .filter(|peer| node.trust().is_member(peer))
+            .collect();
+        let told: Vec<DeviceId> = told
+            .into_iter()
             .filter(|peer| node.trust().is_member(peer))
             .collect();
         // Peers with a lane that left the roster: their lanes close as
@@ -1054,6 +1080,32 @@ impl Lanes {
                     exchanges.push((*peer, connection.clone(), current));
                 }
             }
+            // A member this Mac no longer wants is told so, once: the offer
+            // it gets now says `peerlink` with no endpoints, so it stops
+            // dialing this Mac and forgets what it learned with it.
+            for peer in &told {
+                if state.wants.peers.contains_key(peer) {
+                    continue;
+                }
+                let Some(connection) = general.get(peer) else {
+                    continue;
+                };
+                let current = state.offer_for(peer);
+                let Some(known) = state.peers.get_mut(peer) else {
+                    continue;
+                };
+                if known.exchanging
+                    || known.retry_at.is_some_and(|at| now < at)
+                    || known
+                        .unsupported
+                        .is_some_and(|(id, until)| id == connection.stable_id() && now < until)
+                    || known.sent.as_ref().is_none_or(|(_, sent)| *sent == current)
+                {
+                    continue;
+                }
+                known.exchanging = true;
+                exchanges.push((*peer, connection.clone(), current));
+            }
             // Dials: to a wanted member with an offer, without a lane.
             for peer in &wanted {
                 if !members.contains(peer) || state.has_lane(peer) {
@@ -1064,7 +1116,11 @@ impl Lanes {
                 let Some(offer) = state.peers.get(peer).and_then(|p| p.offer.clone()) else {
                     continue;
                 };
-                if state.peers.get(peer).is_some_and(|p| p.unsupported(now)) {
+                if state
+                    .peers
+                    .get(peer)
+                    .is_some_and(|p| p.unsupported(now) || p.turned_away)
+                {
                     continue;
                 }
                 let remote: Vec<&OfferedEndpoint> = offer
@@ -1174,6 +1230,8 @@ impl Lanes {
         {
             let mut state = self.state.lock().unwrap();
             let known = state.peers.entry(peer).or_default();
+            // The peer said what it wants now: dials follow its offer again.
+            known.turned_away = false;
             if known.offer.as_ref() != Some(&offer) {
                 let moved = known
                     .offer
@@ -1198,9 +1256,11 @@ impl Lanes {
         self.state.lock().unwrap().offer_for(peer)
     }
 
+    /// Records the reply sent to `peer`: for a wanted peer, and for a known
+    /// one that is not wanted, so it is told again only when that changes.
     fn replied(&self, peer: DeviceId, connection: usize, offer: LaneOffer) {
         let mut state = self.state.lock().unwrap();
-        if state.wants.peers.contains_key(&peer) {
+        if state.wants.peers.contains_key(&peer) || state.peers.contains_key(&peer) {
             state.peers.entry(peer).or_default().sent = Some((connection, offer));
         }
     }
@@ -1279,6 +1339,10 @@ impl Lanes {
             );
             connection.close(CLOSE_UNWANTED.into(), b"not wanted");
             return;
+        }
+        // The peer dialed: it wants a lane with this Mac again.
+        if let Some(known) = self.state.lock().unwrap().peers.get_mut(&peer) {
+            known.turned_away = false;
         }
         self.adopt(node, peer, index, connection);
     }
@@ -1395,12 +1459,14 @@ impl Lanes {
                 return;
             }
             state.lanes.remove(&key);
-            if let Some(dial) = state
-                .peers
-                .get_mut(&lane.peer)
-                .and_then(|p| p.dials.get_mut(&lane.index))
-            {
-                dial.redial.kick(now, node.device_id() > lane.peer);
+            if let Some(known) = state.peers.get_mut(&lane.peer) {
+                if cause == DownCause::Unwanted {
+                    // No burst against a peer that does not want the lane:
+                    // it would take each handshake and close it again.
+                    known.turned_away = true;
+                } else if let Some(dial) = known.dials.get_mut(&lane.index) {
+                    dial.redial.kick(now, node.device_id() > lane.peer);
+                }
             }
         }
         log::info!(
@@ -1781,6 +1847,11 @@ fn cause_of(error: &quinn::ConnectionError) -> DownCause {
             if close.error_code.into_inner() == u64::from(CLOSE_REPLACED) =>
         {
             DownCause::Replaced
+        }
+        quinn::ConnectionError::ApplicationClosed(close)
+            if close.error_code.into_inner() == u64::from(CLOSE_UNWANTED) =>
+        {
+            DownCause::Unwanted
         }
         quinn::ConnectionError::ApplicationClosed(_)
         | quinn::ConnectionError::ConnectionClosed(_) => DownCause::Peer,
