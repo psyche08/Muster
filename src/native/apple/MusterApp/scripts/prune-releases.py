@@ -10,7 +10,21 @@ from pathlib import Path
 import plistlib
 import re
 from urllib.parse import urlparse
+from xml.etree import ElementTree
 import zipfile
+
+
+def portable_version(portable):
+    """Velopack's package version, which can carry a prerelease label (1.7.0-beta1)
+    that CFBundleShortVersionString cannot. None for a portable without one."""
+    try:
+        nuspec = ElementTree.fromstring(portable.read('Muster.app/Contents/Resources/sq.version'))
+    except KeyError:
+        return None
+    version = nuspec.findtext('./{*}metadata/{*}version')
+    if not version or not re.fullmatch(r'\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?', version):
+        raise ValueError('invalid portable package version')
+    return version
 
 
 def obsolete_files(root):
@@ -30,7 +44,7 @@ def obsolete_files(root):
         raise ValueError('latest manifest/build mismatch')
     with zipfile.ZipFile(desktop / 'Muster-osx-arm64-Portable.zip') as z:
         mac = plistlib.loads(z.read('Muster.app/Contents/Info.plist'))
-    version = mac['CFBundleShortVersionString']
+        version = portable_version(z) or mac['CFBundleShortVersionString']
     keep = {name, f'manifest-{digest}.plist', f'install-{digest}.plist'}
     obsolete = [p for p in ios.iterdir() if re.fullmatch(r'(Muster-[a-f0-9]{64}\.ipa|(?:manifest|install)-[a-f0-9]{64}\.plist)', p.name) and p.name not in keep]
     feed = desktop / 'releases.osx-arm64.json'
@@ -51,12 +65,12 @@ def obsolete_files(root):
     obsolete += [p for p in desktop.glob('Muster-*-osx-arm64-full.nupkg') if p.name not in packages]
     # Standalone version pages are available only while that release is current.
     for directory in root.iterdir():
-        if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r'\d+\.\d+\.\d+', directory.name):
+        if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r'\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?', directory.name):
             continue
         if directory.name != version:
             obsolete += [p for p in directory.iterdir() if p.is_file() and (
                 p.name in {'index.html', 'install.plist', 'SHA256SUMS'}
-                or re.fullmatch(r'Muster-[0-9.]+-macos-arm64\.zip', p.name))]
+                or re.fullmatch(r'Muster-[0-9.]+(-[0-9A-Za-z.]+)?-macos-arm64\.zip', p.name))]
     return sorted(set(obsolete))
 
 

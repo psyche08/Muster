@@ -148,12 +148,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("base_url", nargs="?", default="https://linsheng.dev:8443/muster/ios/",
                         help="HTTPS directory (default: the fixed Muster iOS release URL)")
-    parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36)")
+    parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36 or 1.7.0-beta1)")
     parser.add_argument("--published-at", type=datetime.fromisoformat,
                         help="the iOS release instant (ISO 8601) when rebuilding the page of an already published IPA")
     args = parser.parse_args()
-    if args.mac_version and not re.fullmatch(r"\d+(\.\d+){1,3}", args.mac_version):
-        parser.error("--mac-version must look like 1.0.36")
+    if args.mac_version and not re.fullmatch(r"\d+(\.\d+){1,3}(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?", args.mac_version):
+        parser.error("--mac-version must look like 1.0.36 or 1.7.0-beta1")
     if args.published_at and args.published_at.tzinfo is None:
         parser.error("--published-at needs a time zone, e.g. 2026-10-03T15:50:03+00:00")
     url = urlparse(args.base_url)

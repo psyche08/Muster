@@ -4,10 +4,17 @@ set -euo pipefail
 : "${VPK:?Set VPK to Velopack 1.2.158 executable}"
 : "${SIGN_IDENTITY:?Set Developer ID Application identity}"
 : "${MUSTER_RELEASE_KEY:?Set the offline P-256 feed signing key path}"
-if [ "$#" -ne 3 ]; then echo 'usage: package-macos.sh Muster.app 1.0.9 output-directory' >&2; exit 2; fi
+if [ "$#" -ne 3 ]; then echo 'usage: package-macos.sh Muster.app 1.0.9[-beta1] output-directory' >&2; exit 2; fi
 app=$1
 version=$2
 output=$3
+# The package version is the bundle's version, optionally with a prerelease
+# label (1.7.0-beta1); Apple bundles cannot carry the label themselves.
+bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+case "$version" in
+  "$bundle_version"|"$bundle_version"-[0-9A-Za-z]*) ;;
+  *) echo "package version $version does not match bundle version $bundle_version" >&2; exit 2;;
+esac
 case "$(uname -m)" in arm64) channel=osx-arm64;; x86_64) channel=osx-x64;; *) exit 2;; esac
 "$VPK" --help | head -8 | /usr/bin/grep -q '1.2.158' || { echo 'Velopack 1.2.158 required' >&2; exit 2; }
 # Never package a daemon that drops an earlier release's source or fixes.
