@@ -340,9 +340,72 @@ pub fn creatable() -> Vec<&'static str> {
     offered.into_iter().map(|(_, provider)| provider).collect()
 }
 
+/// Why an operation on a session of the desktop app `provider` stopped
+/// before anything was typed: the app that carries it has no running
+/// process on this Mac (ADR 0445). `None` when `provider` names no desktop
+/// app.
+///
+/// `launch` is the session's launch origin ([`crate::launch`]). It shapes
+/// the words only and routes nothing: a session started from the command
+/// line is still reached only through its app (ADR 0212). The person may
+/// be watching that session live in a terminal, Orca's for one, so its
+/// words say Muster cannot type there instead of asking for an app the
+/// person never opened.
+pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
+    let app = muster_core::apps::app(provider)?;
+    let (agent, source) = (app.agent_label, app.source_label);
+    Some(if launch == "cli" {
+        format!(
+            "This {agent} session was started from the command line, and Muster reaches it only through the {source} app, which is not running on this Mac. Muster cannot type into a {agent} CLI running in a terminal, such as one in Orca: continue there, or open the session in the {source} app and try again. Nothing was changed."
+        )
+    } else {
+        format!(
+            "The {source} app is not running on this Mac, and Muster reaches {agent} sessions only through it. Open the session in the {source} app, then try again. Nothing was changed."
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 2026-12-10 report: a phone's prompt for a Codex thread that a
+    /// Codex CLI in an Orca terminal pane held, on a Mac where the Codex
+    /// app was not running, failed with "not visible in its native app".
+    /// The refusal names the app that is missing and, for a session
+    /// started from the command line, that Muster cannot type into the
+    /// terminal (ADR 0445).
+    #[test]
+    fn a_closed_app_is_named_and_a_terminal_session_says_muster_cannot_type_there() {
+        let terminal = app_not_running("codex", "cli").unwrap();
+        for words in [
+            "started from the command line",
+            "the Codex app, which is not running on this Mac",
+            "cannot type into a Codex CLI running in a terminal",
+            "Orca",
+            "Nothing was changed.",
+        ] {
+            assert!(terminal.contains(words), "{words:?} in {terminal:?}");
+        }
+        for launch in ["desktop", "", "ide", "exec", "sdk"] {
+            let closed = app_not_running("codex", launch).unwrap();
+            assert!(
+                closed.starts_with("The Codex app is not running on this Mac"),
+                "{launch:?}: {closed:?}"
+            );
+            assert!(!closed.contains("terminal"), "{launch:?}: {closed:?}");
+            assert!(closed.ends_with("Nothing was changed."), "{closed:?}");
+        }
+        let claude = app_not_running("claude", "desktop").unwrap();
+        assert!(
+            claude.starts_with("The Claude app is not running")
+                && claude.contains("Claude Code sessions"),
+            "{claude:?}"
+        );
+        // Not a desktop app: the caller keeps its own words.
+        assert_eq!(app_not_running("codex-cli", "cli"), None);
+        assert_eq!(app_not_running("nobody", "desktop"), None);
+    }
 
     /// Orca's control route is offered only by a machine that advertises
     /// its owner's switch; what never uses the route is offered either
