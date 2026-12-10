@@ -289,18 +289,20 @@ impl Adapter {
 
     /// Every tick: the target engine's keepalive (R120) in the task; for an
     /// engine thread, the owner's restart after a failure when sharing is
-    /// turned on (`enabled`), and whether the desk is `active` (R73).
-    pub(crate) fn tick(&mut self, now_ns: u64, enabled: bool, active: bool) {
+    /// turned on (`enabled`). An engine thread polls displays and Secure
+    /// Input for as long as it runs, whatever the desk's run state, so a
+    /// paused Mac's display changes still reach its peers (ADR 0451).
+    pub(crate) fn tick(&mut self, now_ns: u64, enabled: bool) {
         match self {
             Adapter::Fake(local) => {
-                let _ = (enabled, active);
+                let _ = enabled;
                 let mut local = lock(local);
                 let (target, shim, held) = local.parts();
                 target.tick(shim, now_ns);
                 held.observe(target);
             }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(side) => side.tick(enabled, active),
+            Adapter::Thread(side) => side.tick(enabled),
         }
     }
 

@@ -2737,7 +2737,7 @@ impl Engine {
         }
         let run_active = self.replica.run().active();
         let enabled = super::shares(daemon);
-        self.adapter.tick(now_ns, enabled, enabled && run_active);
+        self.adapter.tick(now_ns, enabled);
         // This Mac's own use while it shares (R151).
         if self.sharing.wanted() {
             if let Some(sample) = self.adapter.sample_local_use() {
