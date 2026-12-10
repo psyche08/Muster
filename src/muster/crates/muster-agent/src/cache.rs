@@ -1,20 +1,29 @@
 //! Cache lifetime estimates are provider-policy evidence, never server expiry
 //! claims. Usage timestamps approximate access time; a turn's end does not.
+use crate::display;
+use crate::display_text::{Text, k, keyed_with};
 use muster_proto::v1::CacheExpiry;
 use serde_json::Value;
 
-pub fn unknown(detail: &str) -> CacheExpiry {
+pub fn unknown(detail: Text) -> CacheExpiry {
+    let (label, label_text) = display!(cache_ttl::UNKNOWN).split();
+    let (detail, detail_text) = detail.split();
     CacheExpiry {
-        label: "Cache TTL unknown".into(),
-        detail: detail.into(),
+        label,
+        detail,
+        label_text,
+        detail_text,
         ..Default::default()
     }
 }
 
-fn window(ts: u64, from: u64, until: u64, detail: &str) -> CacheExpiry {
+fn window(ts: u64, from: u64, until: u64, policy: Text) -> CacheExpiry {
     if ts == 0 {
-        return unknown("Cache access timestamp unavailable.");
+        return unknown(display!(cache_ttl::NO_TIMESTAMP));
     }
+    let (label, label_text) = ttl_label(from, until).split();
+    let (detail, detail_text) =
+        keyed_with(k::cache_ttl::WINDOW_DETAIL, &[], &[("policy", policy)]).split();
     CacheExpiry {
         from_unix: ts.saturating_add(from),
         until_unix: if until == 0 {
@@ -22,39 +31,41 @@ fn window(ts: u64, from: u64, until: u64, detail: &str) -> CacheExpiry {
         } else {
             ts.saturating_add(until)
         },
-        label: ttl_label(from, until),
-        detail: format!(
-            "{detail} Based on the last request's usage timestamp, not turn completion. Later reuse may refresh matching prefixes; this is not live server cache state."
-        ),
+        label,
+        detail,
+        label_text,
+        detail_text,
         ..Default::default()
     }
 }
 
 // Keep duration/range semantics in Shared Rust. Apps render this label as-is;
 // neither a turn timestamp nor a cache hit percentage establishes a TTL.
-fn ttl_label(from: u64, until: u64) -> String {
-    fn duration(seconds: u64) -> String {
+fn ttl_label(from: u64, until: u64) -> Text {
+    fn duration(seconds: u64) -> Text {
         if seconds % 3600 == 0 {
-            format!("{} h", seconds / 3600)
+            display!(cache_ttl::HOURS, count = seconds / 3600)
         } else {
-            format!("{} min", seconds / 60)
+            display!(cache_ttl::MINUTES, count = seconds / 60)
         }
     }
     let from = duration(from);
     if until == 0 {
-        format!("Estimated cache TTL: at least {from}")
+        keyed_with(k::cache_ttl::AT_LEAST, &[], &[("from", from)])
     } else if from == duration(until) {
-        format!("Estimated cache TTL: {from}")
+        keyed_with(k::cache_ttl::EXACTLY, &[], &[("from", from)])
     } else {
-        format!("Estimated cache TTL: {from}–{}", duration(until))
+        keyed_with(
+            k::cache_ttl::RANGE,
+            &[],
+            &[("from", from), ("until", duration(until))],
+        )
     }
 }
 
 pub fn codex(ts: u64, model: &str, retention: &str, cached: u64) -> CacheExpiry {
     if cached == 0 {
-        return unknown(
-            "No cache read/write evidence in the last request. A miss does not establish cache expiry.",
-        );
+        return unknown(display!(cache_ttl::NO_EVIDENCE));
     }
     // Official policy snapshot 2026-10-01. Do not generalize to unknown models
     // or treat API policy as a server guarantee for a desktop subscription.
@@ -63,35 +74,15 @@ pub fn codex(ts: u64, model: &str, retention: &str, cached: u64) -> CacheExpiry 
         || model == "gpt-6"
         || model.starts_with("gpt-5.6")
     {
-        window(
-            ts,
-            1800,
-            0,
-            "OpenAI model API policy: at least 30 minutes after write/reuse; desktop retention is not exposed.",
-        )
+        window(ts, 1800, 0, display!(cache_ttl::OPENAI_AT_LEAST))
     } else {
         match retention {
-            "in_memory" => window(
-                ts,
-                300,
-                600,
-                "Recorded in-memory policy: typically 5–10 minutes idle, possibly up to 1 hour.",
-            ),
-            "24h" => window(
-                ts,
-                1800,
-                86400,
-                "Recorded extended policy: typically around 30 minutes, possibly up to 24 hours.",
-            ),
-            _ if model == "gpt-5.5" || model.starts_with("gpt-5.5-") => window(
-                ts,
-                1800,
-                86400,
-                "OpenAI model API policy: typically around 30 minutes, possibly up to 24 hours; desktop retention is not exposed.",
-            ),
-            _ => unknown(
-                "Retention policy is not recorded for this model. Hit percentage alone cannot determine a TTL.",
-            ),
+            "in_memory" => window(ts, 300, 600, display!(cache_ttl::IN_MEMORY)),
+            "24h" => window(ts, 1800, 86400, display!(cache_ttl::EXTENDED)),
+            _ if model == "gpt-5.5" || model.starts_with("gpt-5.5-") => {
+                window(ts, 1800, 86400, display!(cache_ttl::OPENAI_TYPICAL))
+            }
+            _ => unknown(display!(cache_ttl::NOT_RECORDED)),
         }
     }
 }
@@ -111,23 +102,11 @@ pub fn claude(ts: u64, usage: &Value, read: u64, write: u64) -> CacheExpiry {
         } else {
             (300, 3600)
         };
-        window(
-            ts,
-            from,
-            until,
-            "Recorded Claude write TTLs for newly cached prefixes. Previously read prefixes can have different expiry times.",
-        )
+        window(ts, from, until, display!(cache_ttl::CLAUDE_RECORDED))
     } else if read > 0 || write > 0 {
-        window(
-            ts,
-            300,
-            3600,
-            "Claude supports 5-minute and 1-hour TTLs; this request does not identify the TTL of its cached prefixes.",
-        )
+        window(ts, 300, 3600, display!(cache_ttl::CLAUDE_UNIDENTIFIED))
     } else {
-        unknown(
-            "No cache read/write evidence in the last request. A miss does not establish cache expiry.",
-        )
+        unknown(display!(cache_ttl::NO_EVIDENCE))
     }
 }
 
@@ -139,19 +118,25 @@ mod tests {
     #[test]
     fn visible_ttl_labels_keep_exact_range_lower_bound_and_unknown_distinct() {
         assert_eq!(
-            window(100, 300, 300, "").label,
+            window(100, 300, 300, Text::default()).label,
             "Estimated cache TTL: 5 min"
         );
         assert_eq!(
-            window(100, 300, 3600, "").label,
+            window(100, 300, 3600, Text::default()).label,
             "Estimated cache TTL: 5 min–1 h"
         );
         assert_eq!(
-            window(100, 1800, 0, "").label,
+            window(100, 1800, 0, Text::default()).label,
             "Estimated cache TTL: at least 30 min"
         );
-        assert_eq!(window(0, 300, 300, "").label, "Cache TTL unknown");
-        assert_eq!(unknown("No evidence").label, "Cache TTL unknown");
+        assert_eq!(
+            window(0, 300, 300, Text::default()).label,
+            "Cache TTL unknown"
+        );
+        assert_eq!(
+            unknown(Text::plain("No evidence")).label,
+            "Cache TTL unknown"
+        );
     }
 
     #[test]

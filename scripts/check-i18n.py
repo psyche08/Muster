@@ -13,7 +13,10 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
   - every key is used somewhere in the workspace;
   - the crates that adopted the catalog (RUST_SCOPES) carry no new
     hardcoded user-visible literal: a string with Chinese characters, or an
-    English sentence handed to a toast, an error or a ViewModel field.
+    English sentence handed to a toast, an error or a ViewModel field;
+  - the daemon crates (DAEMON_SCOPES), whose text crosses RPC as a catalog
+    name (muster_agent::display_text), carry no hardcoded Chinese literal.
+    Their English error text is still pending (PENDING).
 
 Apple (src/native/apple/MusterApp, Localizable.xcstrings):
   - every entry has an `en` and a `zh-Hans` string unit marked translated,
@@ -90,6 +93,11 @@ RUST_SCOPES = [
     CRATES / "muster-app-core/src",
     CRATES / "muster-ffi/src",
 ]
+# Daemon sources: no hardcoded Chinese (English is the wire fallback).
+DAEMON_SCOPES = [
+    CRATES / "muster-agent/src",
+    CRATES / "musterd/src",
+]
 # Swift sources whose literals the Apple checks read.
 SWIFT_SCOPES = [
     APPLE / "Sources/MusterUI",
@@ -98,7 +106,10 @@ SWIFT_SCOPES = [
 NATIVE = ROOT / "src/native"
 # Work still on hardcoded strings: (name, what adopting means).
 PENDING = [
-    ("Rust daemon text", "muster-agent / musterd strings sent over RPC carry keys"),
+    (
+        "Rust daemon errors",
+        "muster-agent / musterd English error and refusal text sent over RPC carries keys (ADR 0412 slice 3b)",
+    ),
 ]
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
@@ -188,9 +199,10 @@ def rust_literals(text: str):
 
 
 def strip_test_code(text: str) -> str:
-    """The source with `#[cfg(test)]` items blanked (line count kept)."""
+    """The source with `#[cfg(test)]` (or `all(test, …)`) items blanked
+    (line count kept)."""
     out = list(text)
-    for m in re.finditer(r"#\[cfg\(test\)\]", text):
+    for m in re.finditer(r"#\[cfg\((?:test|all\(test\b[^\]]*\))\)\]", text):
         start = m.start()
         brace = text.find("{", m.end())
         semi = text.find(";", m.end())
@@ -221,7 +233,8 @@ ENGLISH_SENTENCE = re.compile(r"^[A-Z][a-z']+(?:[ ,][^\s]+){1,}")
 
 
 def rust_hardcoded() -> None:
-    for scope in RUST_SCOPES:
+    for scope in RUST_SCOPES + DAEMON_SCOPES:
+        chinese_only = scope in DAEMON_SCOPES
         for path in sorted(scope.rglob("*.rs")):
             if path.name in ("tests.rs",) or path.name.endswith("_tests.rs") or "tests" in path.relative_to(scope).parts[:-1]:
                 continue
@@ -235,7 +248,7 @@ def rust_hardcoded() -> None:
                 if HAN.search(body):
                     problem(f"{rel(path)}:{number}", f"hardcoded Chinese literal {body[:40]!r} (use t!, or mark `// i18n: <why>`)")
                     continue
-                if not ENGLISH_SENTENCE.match(body):
+                if chinese_only or not ENGLISH_SENTENCE.match(body):
                     continue
                 # Text before the literal on its line and the line above.
                 offset = line.find(body[:20]) if body else -1
@@ -364,8 +377,14 @@ def catalog_pattern(key: str) -> str:
     return SPECIFIER.sub("\x00", key).replace("%%", "%")
 
 
-def apple_catalog(path: Path = XCSTRINGS) -> dict[str, dict] | None:
-    """The catalog's entries, after checking each has both languages."""
+def apple_catalog(path: Path = XCSTRINGS, info_plist: bool = False) -> dict[str, dict] | None:
+    """The catalog's entries, after checking each has both languages.
+
+    In an InfoPlist catalog the keys are Info.plist keys, not text: an entry
+    without an English value compiles to `"<key>" = "<key>"` in
+    en.lproj/InfoPlist.strings, which overrides Info.plist (the app menu then
+    read "About CFBundleDisplayName"). So every entry there needs `en`, even
+    one marked shouldTranslate: false."""
     if not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -374,6 +393,9 @@ def apple_catalog(path: Path = XCSTRINGS) -> dict[str, dict] | None:
     strings = data.get("strings", {})
     for key, entry in strings.items():
         if entry.get("shouldTranslate") is False:
+            unit = entry.get("localizations", {}).get("en", {}).get("stringUnit")
+            if info_plist and not (unit and unit.get("value", "").strip()):
+                problem(rel(path), f"{key!r}: missing en (Xcode would show the key itself)")
             continue
         units = {}
         for language in ("en", "zh-Hans"):
@@ -760,7 +782,7 @@ def main() -> int:
     else:
         apple_checks(strings)
     for info in sorted((APPLE / "Apps").glob("*/InfoPlist.xcstrings")):
-        apple_catalog(info)
+        apple_catalog(info, info_plist=True)
     counts = []
     for shell in SHELLS:
         catalogs = shell_catalog(shell)

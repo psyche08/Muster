@@ -25,24 +25,26 @@ pub fn uses_composer(p: &PendingInteraction) -> bool {
 pub fn immediate(q: &InteractionQuestion) -> bool {
     matches!(q.id.as_str(), WRAP_QUESTION | OFFER_QUESTION) || q.id.starts_with(PROPOSAL_QUESTION)
 }
+/// The labels Claude desktop gives an action's button, in English and in
+/// Chinese, for finding the button; the first is what Muster's card shows.
 pub fn action_labels(action: &str) -> &'static [&'static str] {
     match action {
-        "commit" => &["Commit", "Commit changes", "提交", "提交更改"],
+        "commit" => &["Commit", "Commit changes", "提交", "提交更改"], // i18n: protocol (Claude desktop button label)
         "create_pr" => &[
             "Create PR",
             "Create pull request",
-            "创建 PR",
-            "创建拉取请求",
+            "创建 PR",      // i18n: protocol (Claude desktop button label)
+            "创建拉取请求", // i18n: protocol (Claude desktop button label)
         ],
-        "merge" => &["Merge", "Merge PR", "合并", "合并 PR"],
-        "fix_ci" => &["Fix CI", "修复 CI"],
-        "address_comments" => &["Address comments", "处理评论"],
-        "resolve_conflicts" => &["Resolve conflicts", "解决冲突"],
-        "verify" => &["Verify", "验证"],
-        "archive" => &["Archive", "归档"],
-        "start_task" => &["Start task", "Start", "New session", "开始任务", "新建会话"],
-        "here" => &["Do it here", "在此执行", "在这里做"],
-        "dismiss" => &["Dismiss", "Dismiss task", "Not now", "忽略", "暂不"],
+        "merge" => &["Merge", "Merge PR", "合并", "合并 PR"], // i18n: protocol (Claude desktop button label)
+        "fix_ci" => &["Fix CI", "修复 CI"], // i18n: protocol (Claude desktop button label)
+        "address_comments" => &["Address comments", "处理评论"], // i18n: protocol (Claude desktop button label)
+        "resolve_conflicts" => &["Resolve conflicts", "解决冲突"], // i18n: protocol (Claude desktop button label)
+        "verify" => &["Verify", "验证"], // i18n: protocol (Claude desktop button label)
+        "archive" => &["Archive", "归档"], // i18n: protocol (Claude desktop button label)
+        "start_task" => &["Start task", "Start", "New session", "开始任务", "新建会话"], // i18n: protocol (Claude desktop button label)
+        "here" => &["Do it here", "在此执行", "在这里做"], // i18n: protocol (Claude desktop button label)
+        "dismiss" => &["Dismiss", "Dismiss task", "Not now", "忽略", "暂不"], // i18n: protocol (Claude desktop button label)
         _ => &[],
     }
 }
@@ -177,10 +179,15 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
         .enumerate()
     {
         let option = if let Some(action) = a["action"].as_str() {
-            action_labels(action).first().map(|label| QuestionOption {
-                id: format!("action:{action}"),
-                label: (*label).into(),
-                description: "在 Claude 中执行此操作".into(),
+            action_labels(action).first().map(|label| {
+                let (description, description_text) =
+                    crate::display!(claude_cards::RUN_IN_CLAUDE).split();
+                QuestionOption {
+                    id: format!("action:{action}"),
+                    label: (*label).into(),
+                    description,
+                    description_text,
+                }
             })
         } else {
             reply(&a["label"], 24).and_then(|label| {
@@ -192,6 +199,7 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
                     id: i.to_string(),
                     label,
                     description: message,
+                    description_text: None,
                 })
             })
         };
@@ -224,13 +232,17 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
         prompt: recap,
         optional: !blocked,
         options: Vec::new(),
-        questions: vec![InteractionQuestion {
-            id: WRAP_QUESTION.into(),
-            prompt: ask,
-            header: "下一步".into(),
-            options,
-            multi_select: false,
-            allow_text: true,
+        questions: vec![{
+            let (header, header_text) = crate::display!(claude_cards::NEXT_STEP).split();
+            InteractionQuestion {
+                id: WRAP_QUESTION.into(),
+                prompt: ask,
+                header,
+                header_text,
+                options,
+                multi_select: false,
+                allow_text: true,
+            }
         }],
     })
 }
@@ -254,6 +266,7 @@ pub fn proposal(
     } else {
         vec!["start_task", "dismiss"]
     };
+    let proposal = crate::display!(claude_cards::TASK_PROPOSAL).split();
     Some(PendingInteraction {
         id: format!("question:{call}"),
         session: session.into(),
@@ -269,7 +282,8 @@ pub fn proposal(
             }
             .into(),
             prompt: title,
-            header: "任务提议".into(),
+            header: proposal.0,
+            header_text: proposal.1,
             multi_select: false,
             allow_text: offer,
             options: actions
@@ -278,6 +292,7 @@ pub fn proposal(
                     id: format!("action:{a}"),
                     label: action_labels(a)[0].into(),
                     description: String::new(),
+                    description_text: None,
                 })
                 .collect(),
         }],

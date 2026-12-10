@@ -9,6 +9,8 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use muster_agent::display;
+use muster_agent::display_text::Text;
 use muster_agent::voice::{self as rules, Config, Format};
 use muster_proto::v1;
 
@@ -45,14 +47,16 @@ pub async fn request(
     let action = Action::try_from(r.action)
         .map_err(|_| Error::Invalid("unknown voice input action".into()))?;
     if !key::SUPPORTED {
+        let (message, message_text) = display!(settings_status::VOICE_NEEDS_KEYCHAIN).split();
         return Ok(v1::VoiceInputStatus {
-            message: "Voice input keeps its API key in the keychain of a Mac or an iPhone".into(),
+            message,
+            message_text,
             presets: presets(),
             ..Default::default()
         });
     }
     let message = match action {
-        Action::Get => String::new(),
+        Action::Get => Text::default(),
         Action::Save => save(daemon, r).await?,
         Action::Test => test(daemon).await,
         Action::ClearKey => {
@@ -60,7 +64,7 @@ pub async fn request(
             let mut config = config(daemon);
             config.enabled = false;
             save_config(daemon, &config)?;
-            "API key removed; voice input is off".into()
+            display!(settings_status::VOICE_KEY_REMOVED)
         }
     };
     Ok(status(daemon, message).await)
@@ -80,8 +84,9 @@ fn presets() -> Vec<v1::VoiceInputPreset> {
         .collect()
 }
 
-async fn status(daemon: &Daemon, message: String) -> v1::VoiceInputStatus {
+async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
     let config = config(daemon);
+    let (message, message_text) = message.split();
     v1::VoiceInputStatus {
         supported: true,
         enabled: config.enabled,
@@ -93,10 +98,11 @@ async fn status(daemon: &Daemon, message: String) -> v1::VoiceInputStatus {
         message,
         busy: false,
         presets: presets(),
+        message_text,
     }
 }
 
-async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<String, Error> {
+async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> {
     let format = Format::parse(&r.api_format).map_err(Error::Invalid)?;
     let config = Config {
         enabled: r.enabled,
@@ -129,13 +135,13 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<String, Error
     }
     save_config(daemon, &config)?;
     Ok(if config.enabled {
-        "Saved; the composer offers voice input".into()
+        display!(settings_status::VOICE_SAVED_ON)
     } else {
-        "Saved; voice input is off".into()
+        display!(settings_status::VOICE_SAVED_OFF)
     })
 }
 
-async fn test(daemon: &Daemon) -> String {
+async fn test(daemon: &Daemon) -> Text {
     let config = Config {
         enabled: true,
         ..config(daemon)
@@ -154,14 +160,12 @@ async fn test(daemon: &Daemon) -> String {
     }
     .await;
     match result {
-        Ok(text) if text.is_empty() => {
-            "The service answered (silence transcribes as nothing)".into()
-        }
-        Ok(text) => format!(
-            "The service answered: {}",
-            text.chars().take(80).collect::<String>()
+        Ok(text) if text.is_empty() => display!(settings_status::VOICE_ANSWERED_SILENCE),
+        Ok(text) => display!(
+            settings_status::VOICE_ANSWERED,
+            answer = text.chars().take(80).collect::<String>()
         ),
-        Err(error) => format!("Test failed: {error}"),
+        Err(error) => display!(settings_status::TEST_FAILED, error = error),
     }
 }
 

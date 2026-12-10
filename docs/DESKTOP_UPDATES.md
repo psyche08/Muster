@@ -246,6 +246,14 @@ unless its daemon:
 - contains every string in `deploy/desktop/release-fingerprints.txt`, each of
   which stands for a fix an earlier release shipped.
 
+A prerelease such as 1.7.0-beta1 (ADR 0453) keeps the label out of the
+bundles, whose `CFBundleShortVersionString` is three integers. Pass the
+labelled version to `package-macos.sh`, which accepts only the bundle's
+version with an optional `-label`, and to `package-ota.py --mac-version`.
+Velopack orders it before the final version, and `prune-releases.py` reads
+the package version from the portable's `sq.version`. Mark its GitHub
+release as a prerelease.
+
 After publishing, append the new version and its stamped commit to
 `released-commits.txt`. A version number alone proves nothing about content:
 1.0.20 was built from a line that never received 1.0.16–1.0.18.

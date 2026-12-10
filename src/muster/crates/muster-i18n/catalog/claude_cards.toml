@@ -1,0 +1,51 @@
+# Claude desktop's next-step and task-proposal cards as Muster question
+# cards (muster-agent claude_cards; ADR 0412 slice 3). The daemon sends the
+# name; the client shows it in its own language.
+
+[run_in_claude]
+en = "Do this in Claude"
+zh-Hans = "在 Claude 中执行此操作"
+note = "Description of an option that runs one of Claude's own card actions."
+
+[next_step]
+en = "Next step"
+zh-Hans = "下一步"
+note = "Header of the question card for Claude's suggested next step."
+
+[task_proposal]
+en = "Task proposal"
+zh-Hans = "任务提议"
+note = "Header of the question card for a task Claude proposes."
+
+# Headings of the cards Claude desktop's own tools draw in a conversation
+# (claude_cards::title; the app renders them).
+
+[plan]
+en = "Plan"
+zh-Hans = "计划"
+
+[task_withdrawn]
+en = "Task withdrawn"
+zh-Hans = "任务已撤回"
+
+[chapter]
+en = "Chapter"
+zh-Hans = "章节"
+
+[handoff]
+en = "Session handoff"
+zh-Hans = "会话交接"
+
+[start_targets]
+en = "Where sessions can start"
+zh-Hans = "可启动会话"
+
+[file]
+en = "File"
+zh-Hans = "文件"
+
+[artifact]
+en = "Artifact"
+zh-Hans = "Artifact"
+same = true
+note = "Claude's product name for a published page; not translated."

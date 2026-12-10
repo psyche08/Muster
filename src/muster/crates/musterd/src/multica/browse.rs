@@ -107,21 +107,26 @@ impl Manager {
             offset: r.offset,
             next_offset: r.offset.saturating_add(PAGE_SIZE),
             previous_offset: r.offset.saturating_sub(PAGE_SIZE),
-            status_choices: [
-                ("backlog", "待办积压"),
-                ("todo", "待处理"),
-                ("in_progress", "进行中"),
-                ("in_review", "审核中"),
-                ("done", "已完成"),
-                ("blocked", "被阻塞"),
-                ("cancelled", "已取消"),
-            ]
-            .into_iter()
-            .map(|(key, title)| v1::MulticaStatusChoice {
-                key: key.into(),
-                title: title.into(),
-            })
-            .collect(),
+            // The client shows each title in its own language from the key
+            // (multica_daemon.status_<key>, ADR 0412); this is the English.
+            status_choices: {
+                use muster_agent::display_text::k::multica_daemon;
+                [
+                    ("backlog", multica_daemon::STATUS_BACKLOG),
+                    ("todo", multica_daemon::STATUS_TODO),
+                    ("in_progress", multica_daemon::STATUS_IN_PROGRESS),
+                    ("in_review", multica_daemon::STATUS_IN_REVIEW),
+                    ("done", multica_daemon::STATUS_DONE),
+                    ("blocked", multica_daemon::STATUS_BLOCKED),
+                    ("cancelled", multica_daemon::STATUS_CANCELLED),
+                ]
+                .into_iter()
+                .map(|(key, title)| v1::MulticaStatusChoice {
+                    key: key.into(),
+                    title: muster_agent::display_text::keyed(title, &[]).english,
+                })
+                .collect()
+            },
             ..Default::default()
         };
         if workspace.is_empty() {

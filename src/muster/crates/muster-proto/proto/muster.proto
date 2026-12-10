@@ -51,6 +51,25 @@ message Error {
   string message = 2;
 }
 
+// Display text a daemon sends for the client to show in the client's own
+// language (ADR 0412 slice 3). `key` names an entry of the muster-i18n
+// catalog ("<domain>.<key>"); `args` fill its {name} placeholders. It travels
+// beside a plain-text field holding the same text in English, which a client
+// shows when its catalog lacks the key (an older app, a newer daemon). Fields
+// of this type are numbered from 20 so concurrent additions keep their numbers.
+message DisplayText {
+  string key = 1;
+  map<string, string> args = 2;
+  // Placeholders filled by catalog text themselves, one level deep, rendered
+  // in the client's language first. A client that cannot render one shows the
+  // English field.
+  map<string, Part> nested = 3;
+  message Part {
+    string key = 1;
+    map<string, string> args = 2;
+  }
+}
+
 message Ack {}
 
 // Idempotent mutations carry an op_id; the target answers from its ledger.
@@ -75,6 +94,7 @@ message OpResult {
   // show_window_space, leave_input_idle or check_app_view. Clients render
   // their own text for it and ignore a key they do not know. Empty otherwise.
   string recovery = 5;
+  DisplayText text = 20; // `message` as catalog text, when the daemon wrote it
 }
 
 // ----------------------------------------------------------------- requests
@@ -554,6 +574,7 @@ message DeviceState {
 message DisplayBlackout {
   bool enabled = 1; // persisted choice; remains switchable while recovering
   string status = 2; // actual display condition for the device page
+  DisplayText status_text = 20;
 }
 
 // Raise or drop the privacy cover. Local, or a member holding
@@ -1694,6 +1715,8 @@ message CacheExpiry {
   string label = 3;
   string detail = 4;
   uint64 observed_gap_seconds = 5; // first request vs previous observed request
+  DisplayText label_text = 20;
+  DisplayText detail_text = 21;
 }
 
 // Only changes confirmed by provider events or successful edit tool results.
@@ -1752,11 +1775,13 @@ message InteractionQuestion {
   repeated QuestionOption options = 4;
   bool multi_select = 5;
   bool allow_text = 6;
+  DisplayText header_text = 20; // when Muster wrote the header
 }
 message QuestionOption {
   string id = 1;
   string label = 2;
   string description = 3;
+  DisplayText description_text = 20; // when Muster wrote the description
 }
 message QuestionAnswer {
   string question_id = 1;
@@ -1915,6 +1940,7 @@ message AgentChatOptions {
   // The model is fixed for this session (a CatBoss CLI session, ADR 0336):
   // `models` names it, selected, and a choice is refused (ADR 0377).
   bool model_fixed = 6;
+  DisplayText note_text = 20;
 }
 
 // Shows the conversation, opens the pickers next to its prompt and closes
@@ -1941,6 +1967,7 @@ message BrowserStatus {
   bool connected = 2;
   string extension_path = 3;
   string message = 4;
+  DisplayText message_text = 20;
 }
 
 // Operates only the dedicated tmux session associated with this agent. The
@@ -2040,6 +2067,7 @@ message MulticaService {
   bool can_manage = 5;
   repeated string workspaces = 6;
   string message = 7;
+  DisplayText message_text = 20;
 }
 
 message MulticaRequest {
@@ -2073,6 +2101,8 @@ message MulticaRouteChoice {
   bool available = 3;
   // The resolved executable, or why the route is unavailable.
   string detail = 4;
+  DisplayText title_text = 20;
+  DisplayText detail_text = 21; // unset when `detail` is the executable's path
 }
 // Read-only route projection for one provider; the shell renders it as is.
 message MulticaRouteStatus {
@@ -2084,6 +2114,8 @@ message MulticaRouteStatus {
   string effective = 5;
   // Why the stored route cannot take new tasks now; empty when it can.
   string message = 6;
+  DisplayText effective_text = 20;
+  DisplayText message_text = 21;
 }
 message MulticaStatus {
   bool supported = 1;
@@ -2107,6 +2139,7 @@ message MulticaStatus {
   string version = 15;
   // Per-provider runtime routes, Codex then Claude (ADR 0374).
   repeated MulticaRouteStatus routes = 16;
+  DisplayText message_text = 20;
 }
 // Transient local-owner installation diagnostics; never an authorization receipt.
 message MulticaInstallation {
@@ -2115,6 +2148,7 @@ message MulticaInstallation {
   bool succeeded = 3;
   string stage = 4;
   string log = 5;
+  DisplayText stage_text = 20;
 }
 
 // Local-owner read-only projection; never contains login or custom environment.
@@ -2211,6 +2245,7 @@ message VisionStatus {
   // The result of the last SAVE or TEST, or why the feature is unavailable.
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
+  DisplayText message_text = 20;
 }
 
 // Voice input (ADR 0377): the owner's own speech-to-text service. Local
@@ -2252,6 +2287,7 @@ message VoiceInputStatus {
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
   repeated VoiceInputPreset presets = 10;
+  DisplayText message_text = 20;
 }
 // One bounded recording the shell made; never stored or logged.
 message TranscribeRequest {
