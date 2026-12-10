@@ -76,13 +76,19 @@ pub async fn request(
 fn presets() -> Vec<v1::VoiceInputPreset> {
     rules::PRESETS
         .iter()
-        .map(|p| v1::VoiceInputPreset {
-            id: p.id.into(),
-            label: p.label.into(),
-            api_format: p.format.name().into(),
-            base_url: p.base_url.into(),
-            model: p.model.into(),
-            hint: p.hint.into(),
+        .map(|p| {
+            let (label, label_text) = p.label_text().split();
+            let (hint, hint_text) = p.hint_text().split();
+            v1::VoiceInputPreset {
+                id: p.id.into(),
+                label,
+                api_format: p.format.name().into(),
+                base_url: p.base_url.into(),
+                model: p.model.into(),
+                hint,
+                label_text,
+                hint_text,
+            }
         })
         .collect()
 }

@@ -1,4 +1,5 @@
-# Voice input (update/voice.rs, ADR 0377, ADR 0412).
+# Voice input (update/voice.rs, ADR 0377, ADR 0412) and the settings
+# screen's presets (muster-agent voice.rs, ADR 0454).
 
 [busy]
 en = "Still working on the last request; please wait"
@@ -19,3 +20,35 @@ zh-Hans = "录音为空或过长"
 [no_speech]
 en = "No speech was recognized"
 zh-Hans = "未识别到语音"
+
+[preset_deepseek]
+en = "DeepSeek"
+zh-Hans = "DeepSeek"
+same = true
+note = "A preset in the voice input settings: the provider's name, not translated."
+
+[preset_openai]
+en = "OpenAI"
+zh-Hans = "OpenAI"
+same = true
+note = "A preset in the voice input settings: the provider's name, not translated."
+
+[preset_custom]
+en = "Custom"
+zh-Hans = "自定义"
+note = "A preset in the voice input settings: a service the person enters."
+
+[hint_deepseek]
+en = "DeepSeek's speech-to-text tool (/v1/tools/asr) detects the language itself and has no model to choose. Each recording can be up to 120 seconds."
+zh-Hans = "DeepSeek 的语音转文字工具（/v1/tools/asr）会自动识别语言，没有可选的模型；每段录音最长 120 秒。"
+note = "Under the preset picker. The endpoint path is a protocol literal; 120 seconds is DeepSeek's own limit."
+
+[hint_openai]
+en = "OpenAI's /audio/transcriptions endpoint. whisper-1 and gpt-4o-transcribe also work."
+zh-Hans = "OpenAI 的 /audio/transcriptions 接口；也可以用 whisper-1 或 gpt-4o-transcribe。"
+note = "Under the preset picker. The path and model names are literals."
+
+[hint_custom]
+en = "Any OpenAI-compatible service with /audio/transcriptions, such as a local Whisper server."
+zh-Hans = "任何提供 /audio/transcriptions 的 OpenAI 兼容服务，例如本地的 Whisper 服务。"
+note = "Under the preset picker. The path is a literal."

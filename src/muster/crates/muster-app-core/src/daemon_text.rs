@@ -112,6 +112,10 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
     }
     if let Some(voice) = &mut vm.voice_input {
         put(&mut voice.message, voice.message_text.as_ref());
+        for preset in &mut voice.presets {
+            put(&mut preset.label, preset.label_text.as_ref());
+            put(&mut preset.hint, preset.hint_text.as_ref());
+        }
     }
     if let Some(multica) = &mut vm.multica {
         put(&mut multica.message, multica.message_text.as_ref());
@@ -216,6 +220,38 @@ mod tests {
             chat.interactions[0].questions[0].header,
             "from a newer daemon"
         );
+    }
+
+    #[test]
+    fn voice_presets_show_their_named_label_and_hint() {
+        let (hint, hint_text) = display!(voice::HINT_DEEPSEEK).split();
+        let (label, label_text) = display!(voice::PRESET_CUSTOM).split();
+        let mut vm = app::ViewModel {
+            voice_input: Some(v1::VoiceInputStatus {
+                presets: vec![
+                    v1::VoiceInputPreset {
+                        id: "deepseek".into(),
+                        hint: "older wording".into(),
+                        hint_text,
+                        ..Default::default()
+                    },
+                    v1::VoiceInputPreset {
+                        id: "custom".into(),
+                        label: "older label".into(),
+                        label_text,
+                        hint: "from a daemon that names nothing".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        view(&mut vm);
+        let presets = vm.voice_input.unwrap().presets;
+        assert_eq!(presets[0].hint, hint);
+        assert_eq!(presets[1].label, label);
+        assert_eq!(presets[1].hint, "from a daemon that names nothing");
     }
 
     #[test]

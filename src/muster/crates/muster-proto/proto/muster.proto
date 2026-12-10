@@ -2287,11 +2287,15 @@ message VoiceInputRequest {
 // A starting point the settings screen offers; Rust owns the values.
 message VoiceInputPreset {
   string id = 1;     // openai | deepseek | custom
-  string label = 2;
+  string label = 2;  // English; label_text names it
   string api_format = 3;
   string base_url = 4;
   string model = 5;
-  string hint = 6;
+  string hint = 6;   // English; hint_text names it
+  // The label and hint as catalog text, shown in the client's language
+  // (ADR 0412, ADR 0454).
+  DisplayText label_text = 20;
+  DisplayText hint_text = 21;
 }
 message VoiceInputStatus {
   bool supported = 1;

@@ -43536,6 +43536,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [baseUrl] VoiceInputPreset baseUrl
              * @property {string|null} [model] VoiceInputPreset model
              * @property {string|null} [hint] VoiceInputPreset hint
+             * @property {muster.v1.IDisplayText|null} [labelText] VoiceInputPreset labelText
+             * @property {muster.v1.IDisplayText|null} [hintText] VoiceInputPreset hintText
              */
 
             /**
@@ -43602,6 +43604,22 @@ export const muster = $root.muster = (() => {
             VoiceInputPreset.prototype.hint = "";
 
             /**
+             * VoiceInputPreset labelText.
+             * @member {muster.v1.IDisplayText|null|undefined} labelText
+             * @memberof muster.v1.VoiceInputPreset
+             * @instance
+             */
+            VoiceInputPreset.prototype.labelText = null;
+
+            /**
+             * VoiceInputPreset hintText.
+             * @member {muster.v1.IDisplayText|null|undefined} hintText
+             * @memberof muster.v1.VoiceInputPreset
+             * @instance
+             */
+            VoiceInputPreset.prototype.hintText = null;
+
+            /**
              * Creates a new VoiceInputPreset instance using the specified properties.
              * @function create
              * @memberof muster.v1.VoiceInputPreset
@@ -43641,6 +43659,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 5, wireType 2 =*/42).string(message.model);
                 if (message.hint != null && Object.hasOwnProperty.call(message, "hint"))
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.hint);
+                if (message.labelText != null && Object.hasOwnProperty.call(message, "labelText"))
+                    $root.muster.v1.DisplayText.encode(message.labelText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
+                if (message.hintText != null && Object.hasOwnProperty.call(message, "hintText"))
+                    $root.muster.v1.DisplayText.encode(message.hintText, writer.uint32(/* id 21, wireType 2 =*/170).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -43700,6 +43722,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 6: {
                             message.hint = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.labelText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 21: {
+                            message.hintText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
