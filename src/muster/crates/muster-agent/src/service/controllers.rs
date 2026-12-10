@@ -12,7 +12,7 @@ impl AgentService {
                 ControllerEvent::State(_) => {
                     let projected = Self::project_locked(&self.inner.lock().unwrap(), &session);
                     if let Some(s) = projected {
-                        let _ = self.events.send(Event::State(s));
+                        let _ = self.events.send(Event::State(Box::new(s)));
                     }
                 }
                 ControllerEvent::Interaction(interaction) => {
@@ -47,7 +47,7 @@ impl AgentService {
                         Self::project_locked(&inner, &session)
                     };
                     if let Some(s) = projected {
-                        let _ = self.events.send(Event::State(s));
+                        let _ = self.events.send(Event::State(Box::new(s)));
                     }
                 }
             }
@@ -63,7 +63,7 @@ impl AgentService {
             inner.controllers.insert(id.clone(), controller);
         }
         if let Some(s) = self.session(&id) {
-            let _ = self.events.send(Event::State(s));
+            let _ = self.events.send(Event::State(Box::new(s)));
         }
     }
 
@@ -87,7 +87,7 @@ impl AgentService {
             inner.controllers.insert(id.clone(), controller);
         }
         if let Some(s) = self.session(&id) {
-            let _ = self.events.send(Event::State(s));
+            let _ = self.events.send(Event::State(Box::new(s)));
         }
         true
     }

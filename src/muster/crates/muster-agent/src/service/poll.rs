@@ -177,7 +177,7 @@ impl AgentService {
                         for m in &polled.messages {
                             emitted.push(Event::Message {
                                 session: id.clone(),
-                                message: m.to_proto(),
+                                message: Box::new(m.to_proto()),
                             });
                         }
                         let turn_changed = polled
@@ -199,7 +199,7 @@ impl AgentService {
                         }
                         if touched {
                             if let Some(session) = Self::project_locked(&inner, &id) {
-                                emitted.push(Event::State(session));
+                                emitted.push(Event::State(Box::new(session)));
                             }
                             emitted.push(Event::ListChanged);
                         }

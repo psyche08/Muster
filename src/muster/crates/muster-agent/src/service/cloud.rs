@@ -204,7 +204,7 @@ impl AgentService {
             let states: Vec<Event> = emitted
                 .iter()
                 .filter_map(|id| Self::project_cloud(&inner, id))
-                .map(Event::State)
+                .map(|session| Event::State(Box::new(session)))
                 .collect();
             emitted.clear();
             for ev in states {
@@ -280,7 +280,7 @@ impl AgentService {
                 for m in &fetched.messages {
                     emitted.push(Event::Message {
                         session: id.to_string(),
-                        message: m.to_proto(),
+                        message: Box::new(m.to_proto()),
                     });
                 }
                 if let Some(last) = fetched.messages.last() {
@@ -312,7 +312,7 @@ impl AgentService {
             }
             if touched {
                 if let Some(session) = Self::project_cloud(&inner, id) {
-                    emitted.push(Event::State(session));
+                    emitted.push(Event::State(Box::new(session)));
                 }
                 emitted.push(Event::ListChanged);
             }
