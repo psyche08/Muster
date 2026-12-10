@@ -33,6 +33,7 @@ pub(crate) mod desk;
 /// adapter and a handle that drives this Mac's side of the desk.
 #[doc(hidden)]
 pub mod desk_testing {
+    pub use crate::desk::capture::CaptureView;
     pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
     pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
     pub use crate::desk::flowbar::{
@@ -41,8 +42,8 @@ pub mod desk_testing {
     };
     pub use crate::desk::held::FILE as HELD_FILE;
     pub use crate::desk::service::{
-        CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
-        UNKNOWN_ROLE_CODE,
+        CLOSE_CODE, CaptureSnapshot, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView,
+        UNBOUND_CODE, UNKNOWN_ROLE_CODE,
     };
 }
 mod desktop_session;

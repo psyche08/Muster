@@ -82,6 +82,9 @@ pub enum Injected {
 /// The fake adapter. Clones share the record of injections.
 pub struct FakeAdapter {
     ready: bool,
+    /// It measures a filtering tap that captures the pointer: this Mac can
+    /// send, not only receive (R103, R105).
+    send: bool,
     /// Shared with the desk engine, which changes them as a hotplug would
     /// while the adapter runs on an engine thread.
     displays: Arc<Mutex<Vec<FakeDisplay>>>,
@@ -122,6 +125,7 @@ impl FakeAdapter {
     fn new(ready: bool, displays: Vec<FakeDisplay>) -> FakeAdapter {
         FakeAdapter {
             ready,
+            send: true,
             displays: Arc::new(Mutex::new(displays)),
             log: Arc::default(),
             keys: 0,
@@ -136,6 +140,13 @@ impl FakeAdapter {
             mode: TapMode::Pass,
             mode_generation: 0,
         }
+    }
+
+    /// A ready adapter whose tap cannot capture the pointer: this Mac
+    /// receives but its own capture never arms (R105).
+    pub fn receive_only(mut self) -> FakeAdapter {
+        self.send = false;
+        self
     }
 
     /// Virtual keys the system still reports down, not physically pressed,
@@ -165,6 +176,7 @@ impl FakeAdapter {
             taps: self.taps.clone(),
             refuse_taps: self.refuse_taps,
             refuse_permissions: self.refuse_permissions,
+            send: self.send,
             ..FakeAdapter::new(self.ready, Vec::new())
         }
     }
@@ -195,9 +207,9 @@ impl FakeAdapter {
     pub(crate) fn readiness(&self) -> ReadinessState {
         if self.ready {
             ReadinessState::Ready(InputCapabilities {
-                capture_keyboard: true,
-                capture_pointer: true,
-                suppress: true,
+                capture_keyboard: self.send,
+                capture_pointer: self.send,
+                suppress: self.send,
                 inject: true,
                 restart_required: false,
             })

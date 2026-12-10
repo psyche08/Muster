@@ -6,7 +6,9 @@
 //! the local owner's `DeskRequest` operations, and the `desk.v1` service
 //! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
 //! desk, [`policy`] the gate and the admission facts, [`diagnostics`] the
-//! per-link measurements. [`adapter`] holds the input adapter (ADR 0429):
+//! per-link measurements, [`capture`] the pure half of this Mac's own
+//! capture (which Macs its pointer may enter, holds, the events waiting
+//! for an `Admit`). [`adapter`] holds the input adapter (ADR 0429):
 //! on a macOS desktop the daemon runs the service with the macOS input
 //! adapter ([`mac`]), fed by the session signals ([`session`]) and keeping
 //! the crash record ([`held`]); tests run it with the [`fake`] adapter. It
@@ -16,6 +18,7 @@
 //! Control is connected ([`flowbar`]).
 
 pub(crate) mod adapter;
+pub(crate) mod capture;
 pub(crate) mod diagnostics;
 pub(crate) mod engine;
 pub(crate) mod fake;

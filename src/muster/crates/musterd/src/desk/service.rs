@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use muster_core::DeviceId;
 use muster_desk::event::{DeskBody, DeskEvent, Epoch};
 use muster_desk::wire::{self, Incoming, Reader, StreamRole, WireError};
-use muster_desk::{Panel, Stamp, Tile};
+use muster_desk::{Outgoing, Panel, ReleaseTrigger, Stamp, Tile};
 use muster_net::node::Node;
 use muster_platform::session_signals::Signal;
 use muster_proto::desk::v1 as proto;
@@ -27,6 +27,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::adapter::{Adapter, Reach, Spec};
+use super::capture::CaptureView;
 use super::engine::Engine;
 use super::fake::{FakeDisplay, Injected};
 use super::policy::{self, Advert};
@@ -936,7 +937,7 @@ pub(crate) async fn open_input(
 // Test handle
 // ---------------------------------------------------------------------------
 
-/// Where this Mac's own keyboard and pointer go.
+/// Where this Mac's own keyboard and pointer go (§5.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceView {
     #[default]
@@ -946,6 +947,27 @@ pub enum SourceView {
         target: DeviceId,
         generation: u64,
     },
+    /// Admitted pointer-only: the target is locked, or this Mac is (R92,
+    /// R93).
+    Pointing {
+        target: DeviceId,
+        generation: u64,
+    },
+}
+
+/// This Mac's own capture as the desk engine drives it (S9 part 3), for
+/// tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaptureSnapshot {
+    /// The run epoch the adapter acknowledged arming for.
+    pub armed: Option<Epoch>,
+    /// The view last given to the adapter while sharing was active.
+    pub view: Option<CaptureView>,
+    /// Every recall sent, oldest first (the last 32).
+    pub recalls: Vec<(DeviceId, ReleaseTrigger)>,
+    /// Captured events dropped: for a target this Mac was recalled from,
+    /// or other than motion while pointing (R92).
+    pub dropped: u64,
 }
 
 /// One peer as the desk engine sees it.
@@ -994,6 +1016,7 @@ pub struct DeskSnapshot {
     /// The source Macs whose first admission of the day this Mac noticed
     /// (ADR 0429), oldest first; only the macOS adapter shows the banner.
     pub notices: Vec<DeviceId>,
+    pub capture: CaptureSnapshot,
 }
 
 impl Default for DeskSnapshot {
@@ -1011,6 +1034,7 @@ impl Default for DeskSnapshot {
             peers: Vec::new(),
             parked: 0,
             notices: Vec::new(),
+            capture: CaptureSnapshot::default(),
         }
     }
 }
@@ -1077,6 +1101,14 @@ pub(crate) enum Command {
     AdmitDelay(Duration, oneshot::Sender<()>),
     /// Makes the visitor's last input older, as if it had been idle.
     IdleVisitor(Duration, oneshot::Sender<()>),
+    /// What this Mac's source engine emitted, in its order, as the engine
+    /// thread forwards it (S9 part 3).
+    Capture(Vec<Outgoing>, oneshot::Sender<()>),
+    /// Secure Input turned on or off on this Mac (R133).
+    SecureInput(bool, oneshot::Sender<()>),
+    /// A Muster Remote host session holds this Mac, or no longer does
+    /// (§5.5 check 6).
+    RemoteHost(bool, oneshot::Sender<()>),
 }
 
 /// Drives a running desk service from tests: the source side stands in for
@@ -1169,6 +1201,36 @@ impl DeskHandle {
     pub async fn idle_visitor(&self, by: Duration) {
         self.service
             .ask(|reply| Command::IdleVisitor(by, reply))
+            .await;
+    }
+
+    /// What this Mac's source engine emits, as the engine thread forwards
+    /// it: a crossing, events for the target it is on, a release, a local
+    /// takeover or an escape.
+    pub async fn capture(&self, output: Outgoing) {
+        self.capture_all(vec![output]).await;
+    }
+
+    /// Several outputs in one turn of the desk engine, in order.
+    pub async fn capture_all(&self, outputs: Vec<Outgoing>) {
+        self.service
+            .ask(|reply| Command::Capture(outputs, reply))
+            .await;
+    }
+
+    /// Secure Input turns on or off on this Mac (R133), as the engine thread
+    /// reports it.
+    pub async fn secure_input(&self, on: bool) {
+        self.service
+            .ask(|reply| Command::SecureInput(on, reply))
+            .await;
+    }
+
+    /// A Muster Remote host session holds this Mac (`desktop_occupancy`),
+    /// or no longer does.
+    pub async fn remote_host(&self, on: bool) {
+        self.service
+            .ask(|reply| Command::RemoteHost(on, reply))
             .await;
     }
 

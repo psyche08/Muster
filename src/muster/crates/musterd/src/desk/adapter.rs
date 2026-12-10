@@ -8,6 +8,11 @@
 //! engine thread through jobs ([`super::mac`]): the macOS input adapter in
 //! the daemon, or the fake adapter on an engine thread in tests.
 //!
+//! This Mac's own capture (S9 part 3) is armed, disarmed, given its view
+//! and recalled from a target here too: the fake adapter answers at once
+//! and arms only when it reports that it can send; the engine thread's
+//! source engine is wired in part 3b, and until then it never arms.
+//!
 //! Either way the crash record `desk.held` follows what the target engine
 //! holds (R144), the will-sleep hook releases everything injected before
 //! the sleep is acknowledged, Locked Use's inhibit fence (R94) is answered
@@ -32,6 +37,7 @@ use muster_desk::shim::{Access, InputPermissions, PermissionRequest, Shim};
 use muster_desk::validate::Gates;
 use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
 
+use super::capture::{CaptureAck, CaptureView, LocalSample};
 use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::held::HeldFile;
 use super::session::Feed;
@@ -419,6 +425,83 @@ impl Adapter {
             }
             #[cfg(target_os = "macos")]
             Adapter::Thread(side) => side.place(source, panels, at, allowed),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// This Mac's capture (S9 part 3)
+// ---------------------------------------------------------------------------
+
+impl Adapter {
+    /// Arms this Mac's capture for the run `epoch` over `view`; `fresh`
+    /// when the owner started sharing, so interruptions count afresh (R87).
+    /// The answer, when the adapter gives it at once: the fake adapter
+    /// arms only if it can send its pointer (R103, R105). An engine thread
+    /// does not arm before part 3b.
+    pub(crate) fn capture_arm(
+        &mut self,
+        epoch: Epoch,
+        view: &CaptureView,
+        fresh: bool,
+    ) -> Option<CaptureAck> {
+        let _ = (view, fresh);
+        match self {
+            Adapter::Fake(local) => Some(match lock(local).shim.readiness() {
+                ReadinessState::Ready(caps) if caps.can_send() => CaptureAck::Armed { epoch },
+                ReadinessState::Ready(caps) => CaptureAck::NotArmed { caps: Some(caps) },
+                _ => CaptureAck::NotArmed { caps: None },
+            }),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(_) => None,
+        }
+    }
+
+    /// Disarms this Mac's capture: its stream is released on its target
+    /// with `trigger` and its cursor comes home (R96); `stop_tap` when
+    /// sharing is no longer wanted.
+    pub(crate) fn capture_disarm(
+        &mut self,
+        trigger: ReleaseTrigger,
+        stop_tap: bool,
+    ) -> Option<CaptureAck> {
+        let _ = (trigger, stop_tap);
+        match self {
+            Adapter::Fake(_) => Some(CaptureAck::Disarmed),
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(_) => None,
+        }
+    }
+
+    /// The source engine routes over `view` from now on.
+    pub(crate) fn set_view(&mut self, view: &CaptureView) {
+        let _ = view;
+        match self {
+            Adapter::Fake(_) => {}
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(_) => {}
+        }
+    }
+
+    /// Takes this Mac's stream back from `target` with `trigger`, only if
+    /// it is still there: a recall never undoes a later crossing.
+    pub(crate) fn recall(&mut self, target: &DeviceId, trigger: ReleaseTrigger) {
+        let _ = (target, trigger);
+        match self {
+            Adapter::Fake(_) => {}
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(_) => {}
+        }
+    }
+
+    /// This Mac's own use of its keyboard and mouse at home (R8 item 1,
+    /// R151), when the adapter knows it at once: the fake adapter has no
+    /// own input; an engine thread reports it from part 3b.
+    pub(crate) fn sample_local_use(&mut self) -> Option<LocalSample> {
+        match self {
+            Adapter::Fake(_) => None,
+            #[cfg(target_os = "macos")]
+            Adapter::Thread(_) => None,
         }
     }
 }
