@@ -95,6 +95,7 @@ fn access_for(req: &Req) -> Access {
         | Req::DeviceRequestAccessibility(_)
         | Req::DeviceRequestAutomation(_)
         | Req::DeviceRequestScreenRecording(_)
+        | Req::DeviceRequestInputMonitoring(_)
         | Req::DeviceDebug(_)
         | Req::DesktopSession(_)
         | Req::AuthorizeLoginKey(_)
@@ -102,6 +103,10 @@ fn access_for(req: &Req) -> Access {
         | Req::PolicySet(_)
         | Req::NetworkRefresh(_)
         | Req::DesktopUpdateLease(_)
+        // Desk grants are this Mac's owner's alone (ADR 0426).
+        | Req::Desk(_)
+        // This Mac's display brightness, for now (ADR 0432).
+        | Req::Monitors(_)
         // A forward makes this machine reach into a member's loopback, so it
         // is the local owner's to ask for; the member decides its own side.
         | Req::ForwardOpen(_) => Access::LocalOnly,
@@ -660,7 +665,7 @@ fn authorize_request(
                 &peer,
                 &Permission::LockedControl,
                 &policy,
-                &TargetState { locked: true },
+                &crate::desk::target(daemon, true),
             )
             .is_allow()
             {
@@ -702,7 +707,7 @@ fn authorize_request(
                         control: true,
                     },
                     &daemon.policy().read().unwrap(),
-                    &TargetState { locked: false },
+                    &crate::desk::target(daemon, false),
                 ) == Decision::Allow
             };
             // Do not reveal whether a session exists to members without Agent access.
@@ -848,9 +853,7 @@ fn admit(
     request: &Req,
     permission: &Permission,
 ) -> Result<(), Error> {
-    let target = TargetState {
-        locked: daemon.platform().locked(),
-    };
+    let target = crate::desk::target(daemon, daemon.platform().locked());
     let roster = daemon.roster().read().unwrap();
     let state = roster.state();
     let policy = daemon.policy().read().unwrap();
@@ -918,9 +921,7 @@ impl<'a> AgentVisibility<'a> {
                 Principal::Remote(peer) => Some(peer),
                 _ => None,
             },
-            target: TargetState {
-                locked: daemon.platform().locked(),
-            },
+            target: crate::desk::target(daemon, daemon.platform().locked()),
         }
     }
 
@@ -1538,7 +1539,7 @@ async fn dispatch(
                         .await?;
                     last_status = Some(status);
                 }
-                let policy = daemon.policy_view();
+                let policy = daemon.policy_view_for(ctx.principal);
                 if last_policy.as_ref() != Some(&policy) {
                     events.send(v1::event::Ev::Policy(policy.clone())).await?;
                     last_policy = Some(policy);
@@ -1651,7 +1652,7 @@ async fn dispatch(
             Resp::Ack(v1::Ack {})
         }
         Req::DeviceSetCover(r) => {
-            daemon.set_cover(r.on);
+            daemon.set_privacy_cover(r.on).await;
             Resp::DeviceInfo(daemon.device_info())
         }
         Req::AuthorizeLoginKey(r) => {
@@ -1670,6 +1671,14 @@ async fn dispatch(
                 }
                 "ax-question" => agent_of(daemon)?.question_diagnostic(&r.arg)?,
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
+                // The DDC requests this musterd sent lately (ADR 0432).
+                "monitors-ddc-log" => {
+                    let monitors = daemon.monitors().ok_or_else(|| {
+                        Error::Unavailable("this device does not control display brightness".into())
+                    })?;
+                    let log = monitors.ddc_log().await;
+                    log.iter().map(|entry| format!("{entry}\n")).collect()
+                }
                 "ax-chat-options" => {
                     let _write =
                         daemon
@@ -1834,6 +1843,22 @@ async fn dispatch(
             log::info!("accessibility requested: {granted:?}");
             Resp::DeviceInfo(daemon.device_info())
         }
+        // Input Monitoring for keyboard-and-mouse sharing is musterd's too
+        // (ADR 0429, input-spec R102): the desk input adapter asks.
+        Req::DeviceRequestInputMonitoring(_) => {
+            #[cfg(target_os = "macos")]
+            {
+                let after = crate::desk::request_permission(
+                    daemon,
+                    muster_desk::shim::PermissionRequest::InputMonitoring,
+                )
+                .await?;
+                log::info!("input monitoring requested: {:?}", after.input_monitoring);
+                Resp::DeviceInfo(daemon.device_info())
+            }
+            #[cfg(not(target_os = "macos"))]
+            return Err(Error::Unavailable("Requires macOS".into()));
+        }
         // The prompt belongs to musterd, not the app: Screen Recording is
         // granted per process, and musterd is the one that captures.
         Req::DeviceRequestScreenRecording(_) => {
@@ -1946,7 +1971,34 @@ async fn dispatch(
             daemon.set_network_access_mode(r.mode.parse()?).await?;
             Resp::NetworkStatus(daemon.network_status())
         }
-        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view()),
+        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view_for(ctx.principal)),
+        Req::Desk(r) => match r.op {
+            Some(v1::desk_request::Op::Watch(true)) => {
+                crate::desk::watch(daemon, &events).await?;
+                Resp::Ack(v1::Ack {})
+            }
+            Some(v1::desk_request::Op::Watch(false)) => {
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
+            }
+            Some(op) => {
+                crate::desk::request(daemon, op).await?;
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
+            }
+            None => return Err(Error::Invalid("desk operation is required".into())),
+        },
+        Req::Monitors(r) => {
+            let monitors = daemon.monitors().ok_or_else(|| {
+                Error::Unavailable("this device does not control display brightness".into())
+            })?;
+            match r.op {
+                Some(v1::monitors_request::Op::Watch(true)) => {
+                    monitors.watch(&events).await?;
+                    Resp::Ack(v1::Ack {})
+                }
+                Some(op) => Resp::Monitors(monitors.request(op).await?),
+                None => return Err(Error::Invalid("monitors operation is required".into())),
+            }
+        }
         Req::PolicySet(r) => {
             let Some(policy) = r.policy else {
                 return Err(Error::Invalid("policy is required".into()));
@@ -1955,7 +2007,7 @@ async fn dispatch(
             // A window that cannot be opened is reported to whoever asked for
             // it, but the policy it was asked for stands.
             daemon.sync_web_window().await?;
-            Resp::Policy(daemon.policy_view())
+            Resp::Policy(daemon.policy_view_for(ctx.principal))
         }
 
         // ---------------------------------------------------------- terminal
@@ -4036,7 +4088,6 @@ mod setup_permission_tests {
             codex_home: None,
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             ..Default::default()
         });
@@ -4112,12 +4163,19 @@ mod setup_permission_tests {
     }
 
     /// A permission prompt appears on this Mac's own screen, so no member may
-    /// raise one; Screen Recording is no different from Accessibility here.
+    /// raise one; Screen Recording and Input Monitoring are no different
+    /// from Accessibility here.
     #[test]
     fn screen_recording_prompt_is_local_only() {
         assert!(matches!(
             access_for(&Req::DeviceRequestScreenRecording(
                 v1::DeviceRequestScreenRecordingRequest {}
+            )),
+            Access::LocalOnly
+        ));
+        assert!(matches!(
+            access_for(&Req::DeviceRequestInputMonitoring(
+                v1::DeviceRequestInputMonitoringRequest {}
             )),
             Access::LocalOnly
         ));
@@ -4182,8 +4240,9 @@ mod setup_permission_tests {
     }
 
     /// An operation is refused by name when the app's profile does not
-    /// declare it: CatDesk has no queue and no question cards, while the
-    /// Codex profile declares both. Inspection is never gated.
+    /// declare it: a profile without a queue or question cards is refused
+    /// both, while the Codex profile declares both. Inspection is never
+    /// gated.
     /// The answer the handler gave before it read the capability set, for
     /// every app and every request an app can withhold: the admission
     /// checks beside Locked Use still refuse exactly what they refused.
@@ -4341,7 +4400,7 @@ mod setup_permission_tests {
 
     #[test]
     fn undeclared_capabilities_are_named() {
-        use muster_agent::profile::{CATDESK_APP, CODEX_APP, DEEPSEEK_APP};
+        use muster_agent::profile::{CODEX_APP, DEEPSEEK_APP};
         let respond = |interaction: &str, answers: usize| {
             Req::AgentRespond(v1::AgentRespondRequest {
                 interaction: interaction.into(),
@@ -4353,19 +4412,31 @@ mod setup_permission_tests {
         let send = Req::AgentSend(v1::AgentSendRequest::default());
         let interrupt = Req::AgentInterrupt(v1::AgentInterruptRequest::default());
         let inspect = Req::AgentInspect(v1::AgentInspectRequest::default());
-        let catdesk = &CATDESK_APP.capabilities;
+        // A profile that drives prompts, answers and interrupts but declares
+        // neither queued messages nor question cards.
+        let plain = &muster_agent::profile::Capabilities {
+            send: true,
+            respond: true,
+            interrupt: true,
+            questions: false,
+            queue: false,
+            files: false,
+            chat: false,
+            model_options: false,
+            organization: false,
+        };
         assert_eq!(
-            undeclared(catdesk, &respond("queued:1", 0)),
+            undeclared(plain, &respond("queued:1", 0)),
             Some("queued messages")
         );
         assert_eq!(
-            undeclared(catdesk, &respond("question:1", 2)),
+            undeclared(plain, &respond("question:1", 2)),
             Some("question cards")
         );
-        assert_eq!(undeclared(catdesk, &respond("approval:1", 0)), None);
-        assert_eq!(undeclared(catdesk, &send), None);
-        assert_eq!(undeclared(catdesk, &interrupt), None);
-        assert_eq!(undeclared(catdesk, &inspect), None);
+        assert_eq!(undeclared(plain, &respond("approval:1", 0)), None);
+        assert_eq!(undeclared(plain, &send), None);
+        assert_eq!(undeclared(plain, &interrupt), None);
+        assert_eq!(undeclared(plain, &inspect), None);
         let codex = &CODEX_APP.capabilities;
         for request in [
             respond("queued:1", 0),

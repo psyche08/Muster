@@ -20,13 +20,38 @@ app/src/main/kotlin/.../app/    MusterModel.kt (effects), MainActivity.kt (promp
 
 ```sh
 cargo install cargo-ndk
-export ANDROID_NDK_HOME=$HOME/Library/Android/sdk/ndk/27.2.12479018
-scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a and x86_64
+export ANDROID_NDK_HOME=$HOME/Library/Android/sdk/ndk/30.0.16248370
+scripts/build-ffi.sh          # libmuster_ffi.a for arm64-v8a
 ./gradlew :app:installDebug
 ```
 
 The Gradle protobuf plugin runs protoc; CMake links the JNI library
 against the archive by ABI (`core/src/main/cpp/CMakeLists.txt`).
+
+Every native library must load on 16 KB-page devices (ADR 0420): NDK r30
+and `-Wl,-z,max-page-size=16384` give `libmuster_jni.so` 16 KB LOAD
+segments. Check a build with
+`zipalign -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk`
+(build-tools 35 or later) and `llvm-readelf -lW` on each `lib/*/*.so`
+(every LOAD `Align` is `0x4000`). The APK carries `lib/arm64-v8a/` only.
+
+## Release on GitHub
+
+The APK for people outside development is an asset of the product's GitHub
+release, where the update reminder looks for it (ADR 0419). Build it with the
+release key, which stays on the release Mac:
+
+```sh
+export MUSTER_ANDROID_SIGNING=~/.config/muster-release/android-signing.properties
+./gradlew :app:assembleRelease
+../../../muster/deploy/phone/publish-github.py v1.6.2 \
+  --apk app/build/outputs/apk/release/app-release.apk          # checks and stages
+# the same with --publish uploads it next to the Mac package
+```
+
+The properties file names `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword` (mode 0600); a relative `storeFile` is found beside it. A phone with a debug build installed must uninstall
+it once before the first release APK installs, since the signatures differ.
 
 ## Pieces
 

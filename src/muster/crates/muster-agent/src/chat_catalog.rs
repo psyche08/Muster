@@ -425,7 +425,6 @@ mod tests {
         let agent = crate::AgentService::start(crate::AgentConfig {
             codex_home: Some(dir.path().into()),
             claude_home: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: Default::default(),
             claude_desktop: None,

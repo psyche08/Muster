@@ -353,7 +353,6 @@ async fn start_fixture(
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: Some(dir.path().join("codex")),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -2644,4 +2643,33 @@ async fn a_locked_inspection_is_prepared_only_without_a_provider_queue() {
         .unwrap();
     assert!(!os.unlock_started.load(Ordering::SeqCst));
     daemon.shutdown().await;
+}
+
+/// The desk reads Locked Use as a cover from its challenge to its end, and
+/// while another holder is changing it, without waiting (ADR 0426).
+#[test]
+fn active_from_challenge_to_end_and_while_being_changed() {
+    let owner = Owner::new(None);
+    assert!(!owner.active());
+    assert!(!crate::desk::covered_by(false, &owner, None));
+    let (tx, _rx) = mpsc::channel(1);
+    *owner.current.lock().unwrap() = Some(Current {
+        desktop_turn: false,
+        receipt: None,
+        tx,
+        scope: None,
+        accepting: Arc::new(AtomicBool::new(true)),
+        terminal: None,
+        manual: None,
+    });
+    assert!(owner.active());
+    assert!(crate::desk::covered_by(false, &owner, None));
+    *owner.current.lock().unwrap() = None;
+    assert!(!owner.active());
+    // Held by a holder that is changing the window: it reads as open.
+    let changing = owner.current.lock().unwrap();
+    assert!(owner.active());
+    assert!(crate::desk::covered_by(false, &owner, None));
+    drop(changing);
+    assert!(!owner.active());
 }

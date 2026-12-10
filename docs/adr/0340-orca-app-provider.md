@@ -1085,6 +1085,11 @@ and absent, saving, and reopening Settings on a Mac.
 
 ### 15. Terminal agents (design, not implemented)
 
+[ADR 0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md) answers
+decision 1 below (yes) and implements the send for the Codex and Claude
+Code sessions Muster already lists, instead of the rows designed here.
+The rest of this section stays a design.
+
 Nothing in this section is code. Every shape is read from the 1.4.278
 bundle (`out/cli/specs/agent-conversations.js`,
 `out/cli/agents/agent-conversations.js`,

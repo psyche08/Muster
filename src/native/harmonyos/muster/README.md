@@ -58,6 +58,23 @@ name and renews the certificate without issuing a profile. Automatic debug
 profiles name the bundle (`dev.linsheng.muster`) and the phone's UDID and
 expire after 14 days. The emulator installs the unsigned HAP.
 
+### Release on GitHub
+
+The signed HAP is also an asset of the product's GitHub release, where the
+update reminder looks for it (ADR 0419):
+
+```sh
+../../../muster/deploy/phone/publish-github.py v1.6.2 \
+  --hap entry/build/default/outputs/default/entry-default-signed.hap   # add --publish to upload
+```
+
+Publish a HAP signed with the owner's Huawei release certificate and a
+release profile of distribution type `internaltesting`, not DevEco's
+automatic debug signature. The signing material stays on the release Mac,
+outside the repository. Only the devices that profile lists can install it;
+`hdc install` works for them. Installing a HAP downloaded from the release
+page without `hdc` is unverified.
+
 ### Emulator
 
 DevEco's emulator CLI can create a Mate X7 running HarmonyOS 7.0.0 (API 26):

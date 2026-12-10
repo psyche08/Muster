@@ -16,6 +16,11 @@
 //!
 //! Sessions Muster runs itself (`cli:`) get theirs from the CLI it already
 //! owns instead: Codex `thread/sample`, Claude `--prompt-suggestions`.
+//!
+//! On a Mac, musterd wraps this predictor: for a Claude Desktop session
+//! already on screen of an unlocked, unattended Mac it reads the app's own
+//! ghost text with one Tab first, and forks only when that gives nothing
+//! (ADR 0442).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -111,7 +116,7 @@ pub(crate) fn session_turn(d: &crate::Discovered) -> Turn {
 pub(crate) const MAX_CHARS: usize = 500;
 
 /// A suggestion on one line, at most [`MAX_CHARS`]; `None` when blank.
-pub(crate) fn one_line(text: &str) -> Option<String> {
+pub fn one_line(text: &str) -> Option<String> {
     let text = text.trim();
     (!text.is_empty()).then(|| {
         text.chars()

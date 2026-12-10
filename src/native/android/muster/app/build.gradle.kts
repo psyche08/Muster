@@ -1,7 +1,27 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Release signing (ADR 0419). The keystore and its passwords stay on the
+// release Mac, outside the repository, in a properties file (storeFile,
+// storePassword, keyAlias, keyPassword) named by MUSTER_ANDROID_SIGNING; a
+// relative storeFile is found beside that file. Without it the release APK
+// is unsigned, and the GitHub publisher refuses it.
+class ReleaseKey(val storeFile: File, val storePassword: String, val keyAlias: String, val keyPassword: String)
+
+val releaseSigning = providers.environmentVariable("MUSTER_ANDROID_SIGNING").orNull?.let { path ->
+    val source = File(path).absoluteFile
+    if (!source.isFile) throw GradleException("MUSTER_ANDROID_SIGNING: $source is not a file")
+    val values = Properties().apply { source.inputStream().use { load(it) } }
+    fun required(key: String): String = values.getProperty(key)?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("MUSTER_ANDROID_SIGNING: $source does not set $key")
+    val store = source.parentFile.resolve(required("storeFile"))
+    if (!store.isFile) throw GradleException("MUSTER_ANDROID_SIGNING: keystore $store is not a file")
+    ReleaseKey(store, required("storePassword"), required("keyAlias"), required("keyPassword"))
 }
 
 android {
@@ -14,6 +34,26 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "1.6.1"
+        // Only arm64-v8a is shipped; this also drops the other ABIs that
+        // dependencies bring (ADR 0420).
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = releaseSigning.storeFile
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures { compose = true }
@@ -30,6 +70,9 @@ android {
 dependencies {
     implementation(project(":core"))
 
+    // Its androidx.graphics:graphics-path 1.0.1 is already 16 KB aligned
+    // (ADR 0420). BOMs with graphics-path 1.1.0 (2026.11.01 and later) need
+    // AGP 9.1 and compileSdk 37.
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.10.0")

@@ -13,7 +13,6 @@ fn service() -> std::sync::Arc<AgentService> {
     AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

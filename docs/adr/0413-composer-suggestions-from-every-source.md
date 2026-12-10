@@ -3,6 +3,8 @@
 - Date: 2026-12-09
 - Status: Accepted
 - Renumbered from 0400 (that number was taken on main).
+- Superseded in part by [0442](0442-read-claude-desktop-suggestion-before-forking.md)
+  (Claude Desktop reads the app's own suggestion before forking).
 - Related: [0341](0341-provider-registry-and-session-routes.md),
   [0375](0375-turn-usage-for-new-conversations.md), [APP_PROFILES.md](../APP_PROFILES.md)
   ("Composer suggestions")

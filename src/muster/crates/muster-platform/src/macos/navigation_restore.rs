@@ -43,10 +43,6 @@ pub(super) fn from_url(controls: &Controls, raw: &str) -> Option<Page> {
     let code = controls.pages.code.and_then(|form| match form {
         CodePage::DesktopId => native_app::cli_session_from_url(raw),
         CodePage::Thread => muster_agent::native_sidebar::codex_thread_id(raw),
-        CodePage::Route => native_app::catdesk_resolver()(&native_app::WebAreaKey {
-            url: Some(raw.into()),
-            title: None,
-        }),
     });
     code.map(Page::Code)
         .or_else(|| controls.pages.chat_id(raw).map(Page::Chat))

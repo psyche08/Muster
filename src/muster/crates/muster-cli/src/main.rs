@@ -6,6 +6,8 @@ use clap::{Parser, Subcommand};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
 
+mod desk;
+
 #[derive(Parser, Debug)]
 #[command(name = "muster", about = "Muster command line")]
 #[cfg_attr(
@@ -46,6 +48,11 @@ enum Command {
     },
     /// This device
     Info,
+    /// Keyboard and mouse sharing between Macs (the local owner's requests)
+    Desk {
+        #[command(subcommand)]
+        command: desk::DeskCommand,
+    },
     /// Network, members, link state
     Status,
     /// Select Basic or Advanced network access as the network admin.
@@ -101,8 +108,8 @@ enum Command {
     },
     /// Replace a member's scopes (and role). Modules: chats, agents and
     /// terminals are device-level switches; chats:<provider> (chatgpt,
-    /// claude) and agents:<provider> (codex, claude, catdesk) count only under their
-    /// switch. Also locked.control, browser.view, browser.control,
+    /// claude) and agents:<provider> (codex, claude, deepseek, orca-ide) count only
+    /// under their switch. Also locked.control, browser.view, browser.control,
     /// net:<proto>/<port>, network.admin
     Scopes {
         device: String,
@@ -148,7 +155,7 @@ enum Command {
         /// did not start.
         #[arg(long)]
         offer_tasks: Option<bool>,
-        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork).
+        /// Let the Accessibility controller drive this app (bundle id, e.g. com.openai.codex).
         /// For Orca (com.stablyai.orca), which is not driven through
         /// Accessibility, the entry lets Muster use the credential Orca
         /// keeps on this Mac to control its sessions.
@@ -737,6 +744,7 @@ async fn main() -> anyhow::Result<()> {
             println!("ecdsa-sha2-nistp256 {blob}");
         }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
+        Command::Desk { command } => desk::run(&client, command).await?,
         Command::Inspect { session } => {
             let target = args
                 .target

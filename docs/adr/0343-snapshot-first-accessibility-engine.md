@@ -1,7 +1,9 @@
 # ADR 0343: Snapshot-first Accessibility engine with one port per target process
 
 - Date: 2026-11-27
-- Status: Proposed; failure census and design recorded, implementation not started
+- Status: Proposed; failure census and design recorded, implementation not started.
+  The page rows of a page without a landmark (`sidebar::page_rows`, CatDesk's
+  list) are superseded by [ADR 0447](0447-remove-catdesk-support.md)
 - Related: ADR 0007, ADR 0010, ADR 0017, ADR 0018, ADR 0020, ADR 0027,
   ADR 0045, ADR 0055, ADR 0056, ADR 0058, ADR 0062, ADR 0091, ADR 0093,
   ADR 0095, ADR 0115, ADR 0129, ADR 0131, ADR 0194, ADR 0208, ADR 0216,

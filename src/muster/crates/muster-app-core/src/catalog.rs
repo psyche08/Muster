@@ -281,7 +281,7 @@ pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
 /// The client a session runs in, named the same on every platform: the
 /// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
 /// (ADR 0382).
-fn client_label(s: &AgentSession) -> &str {
+pub(crate) fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
         ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop", // i18n: product name
         ("codex", _) if s.mode == "chat" => "ChatGPT Desktop",      // i18n: product name
@@ -295,8 +295,7 @@ fn client_label(s: &AgentSession) -> &str {
         ("orca-ide", "orca-codex") => "Orca codex", // i18n: product name
         ("orca-ide", "orca-claude") => "Orca claude", // i18n: product name
         ("orca-ide", "orca-dsh") => "Orca dsh",     // i18n: product name
-        ("catdesk", _) => "CatDesk",
-        ("orca", _) => "", // Legacy CLI group without a concrete client.
+        ("orca", _) => "",                          // Legacy CLI group without a concrete client.
         (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
 }
@@ -315,7 +314,11 @@ fn raw_state<'a>(state: &'a State, s: &AgentSession) -> Option<&'a str> {
         .map(|r| r.state.as_str())
 }
 
-fn list_activity(s: &AgentSession, offline: bool, resumes: bool) -> (&'static str, &'static str) {
+pub(crate) fn list_activity(
+    s: &AgentSession,
+    offline: bool,
+    resumes: bool,
+) -> (&'static str, &'static str) {
     if offline {
         return (
             "unconfirmed",
@@ -650,6 +653,9 @@ mod projection_tests {
             ("orca-ide", "orca-claude", "Orca claude"),
             ("orca-ide", "orca-dsh", "Orca dsh"),
             ("orca-ide", "", "Orca"),
+            // A row from an older host naming a provider removed in ADR
+            // 0447 shows its own name.
+            ("catdesk", "", "catdesk"),
         ] {
             s.provider = provider.into();
             s.launch = launch.into();

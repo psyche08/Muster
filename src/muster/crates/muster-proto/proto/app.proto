@@ -122,6 +122,9 @@ message Intent {
     // "zh-Hans"): the system's, or the override in Settings (ADR 0412).
     string set_locale = 360;
     AppUpdateAction app_update_action = 417; // the phone update reminder (ADR 0417)
+    // The menu bar panel on a macOS desktop (ADR 0435); ignored elsewhere.
+    MenuPanel menu_panel = 372;
+    MenuAction menu_action = 373;
   }
 }
 
@@ -919,6 +922,9 @@ message ViewModel {
   FileGuardView file_guard = 320; // macOS desktop only (ADR 0378)
   ReportView report = 346; // the open problem report (ADR 0391); absent when closed
   AppUpdatePrompt app_update = 417; // phones only (ADR 0417); absent when hidden
+  // The menu bar summary (ADR 0435): macOS desktops only, absent on phones
+  // and in embedded cores.
+  MenuBarView menu_bar = 372;
 }
 
 // What the selected device's page offers, decided by Shared Rust from the
@@ -1356,4 +1362,231 @@ message PendingAgentSend {
   string draft_id = 3;
   // Consumed by the next explicit send; not evidence of delivery.
   string dismissed_token = 4;
+}
+
+// --------------------------------------------------------------- menu bar
+//
+// The macOS menu bar item and its panel (ADR 0435). Every state a shell
+// styles or branches on is an enum; text sits beside it and is never
+// compared (ADR 0412). Shared Rust orders, caps and counts every list; the
+// shell draws the rows in the order given and keeps the section order as
+// fixed presentation.
+
+// How a row or a line reads: a colour role, never a decision.
+enum Tone {
+  TONE_PLAIN = 0;
+  TONE_ATTENTION = 1;
+  TONE_FAILED = 2;
+  TONE_PROGRESS = 3;
+  TONE_SUCCESS = 4;
+}
+
+enum ActionRole {
+  ACTION_ROLE_SECONDARY = 0;
+  ACTION_ROLE_PRIMARY = 1;
+  ACTION_ROLE_DESTRUCTIVE = 2;
+}
+
+// A confirmation the panel shows as a sheet before it sends the action.
+message Confirm {
+  string title = 1;
+  string message = 2;
+  string confirm_label = 3;
+  string cancel_label = 4;
+  bool offer_dont_ask = 5;
+}
+
+// What the shell does with an action besides sending it. It never reads the
+// action's id.
+enum Presentation {
+  PRESENTATION_NONE = 0;
+  PRESENTATION_RAISE_MAIN_WINDOW = 1; // send, then raise the main window
+  PRESENTATION_EXPAND_FORM = 2;       // expand the row's form locally; send nothing
+}
+
+// One button: the shell shows `label`, styles it by `role` and sends `id`
+// back in MenuAction. Whether it exists and is enabled is Rust's decision.
+message PanelAction {
+  string id = 1;
+  string label = 2;
+  ActionRole role = 3;
+  Confirm confirm = 4;
+  bool enabled = 5;
+  string disabled_reason = 6;
+  Presentation presentation = 7;
+}
+
+enum Presence {
+  PRESENCE_UNKNOWN = 0;
+  PRESENCE_ONLINE = 1;
+  PRESENCE_RECONNECTING = 2;
+  PRESENCE_OFFLINE = 3;
+}
+
+// The rows a capped list leaves out: "2 more in Muster". Absent when none.
+message More {
+  uint32 count = 1;
+  string label = 2;
+}
+
+// Where VoiceOver focus goes when the panel opens; applied once per id.
+enum MenuFocus {
+  MENU_FOCUS_NONE = 0;
+  MENU_FOCUS_RESTORE = 1;
+  MENU_FOCUS_FIRST_ATTENTION = 2;
+}
+
+// Where this Mac's keyboard and mouse go.
+enum MenuBarMode {
+  MENU_BAR_MODE_IDLE = 0;
+  MENU_BAR_MODE_SENDING = 1;
+  MENU_BAR_MODE_RECEIVING = 2;
+}
+
+// The icon's one badge, by priority PROBLEM > NEEDS_YOU > WORKING > NONE.
+enum MenuBarBadge {
+  MENU_BAR_BADGE_NONE = 0;
+  MENU_BAR_BADGE_WORKING = 1;   // a running turn; waiting never counts (ADR 0411)
+  MENU_BAR_BADGE_NEEDS_YOU = 2;
+  MENU_BAR_BADGE_PROBLEM = 3;   // any attention row whose tone is FAILED
+}
+
+// This Mac's service as the core sees it.
+enum ServiceState {
+  SERVICE_READY = 0;
+  SERVICE_STARTING = 1;
+  SERVICE_NEEDS_SETUP = 2;
+  SERVICE_UNREACHABLE = 3;
+}
+
+message MenuBarView {
+  bool supported = 1;                         // true whenever the view is present
+  ServiceState service = 2;
+  MenuBarMode mode = 3;
+  MenuBarBadge badge = 4;
+  string icon_label = 5;                      // VoiceOver label and tooltip
+  string summary = 6;                         // the header line
+  repeated MenuAttentionRow attention = 7;    // Rust order, at most 3
+  More attention_more = 8;
+  repeated MenuSessionRow sessions = 9;       // NEEDS_* first, then WORKING; at most 4
+  More sessions_more = 10;
+  repeated MenuHostNotice offline_hosts = 11; // ADR 0366: an offline host's activity is unconfirmed
+  string sessions_empty = 12;                 // set only when `sessions` is empty
+  repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0389), at most 6
+  More devices_more = 14;
+  bool quit_keeps_sharing = 15;
+  string quit_caption = 16;
+  string pause_and_quit_label = 17;           // the Option variant; empty when sharing is off
+  MenuFocus focus = 18;
+  uint64 focus_id = 19;                       // one-shot: apply `focus` once per id
+  string announce = 20;
+  uint64 announce_id = 21;                    // one-shot VoiceOver announcement
+  bool panel_open = 22;                       // echo of MenuPanel.open
+}
+
+enum AttentionKind {
+  ATTENTION_UNSPECIFIED = 0;
+  ATTENTION_DESK_INVITE = 1;
+  ATTENTION_PERMISSION = 2;
+  ATTENTION_DESK_INTERRUPTED = 3;
+  ATTENTION_DESK_ENDED = 4;
+  ATTENTION_DIM_RESULT = 5;
+  ATTENTION_DISPLAY_FAILED = 6;
+  ATTENTION_RECONNECT_FAILED = 7;
+  ATTENTION_SERVICE = 8;                      // drawn as the setup card, not as a row
+  ATTENTION_RELAY_BLOCKED = 9;
+  ATTENTION_NEEDS_UPDATE = 10;
+}
+
+message MenuAttentionRow {
+  string key = 1;
+  AttentionKind kind = 2;
+  Tone tone = 3;
+  string title = 4;
+  string detail = 5;
+  string scope_label = 6;
+  repeated PanelAction actions = 7;           // at least one; at most one PRIMARY
+  AllowForm allow = 8;                        // DESK_INVITE only
+}
+
+enum DeskRightCode {
+  DESK_RIGHT_UNSPECIFIED = 0;
+  DESK_RIGHT_INPUT = 1;
+  DESK_RIGHT_CLIPBOARD = 2;
+  DESK_RIGHT_DISPLAYS = 3;
+}
+
+message RightOption {
+  DeskRightCode right = 1;
+  string label = 2;
+  string explanation = 3;
+  bool on = 4;
+}
+
+message AllowForm {
+  repeated RightOption rights = 1;
+  string note = 2;
+  PanelAction allow = 3;
+  PanelAction cancel = 4;
+}
+
+enum MenuSessionKind {
+  MENU_SESSION_UNSPECIFIED = 0;
+  MENU_SESSION_NEEDS_APPROVAL = 1;            // the host reports waiting_approval
+  MENU_SESSION_SUBAGENT_NEEDS_YOU = 2;        // a descendant waits for approval
+  MENU_SESSION_FAILED_UNSEEN = 3;             // the last turn failed after the viewer's watermark
+  MENU_SESSION_WORKING = 4;                   // the host reports running
+}
+
+message MenuSessionRow {
+  string key = 1;                             // device, provider and session ID (ADR 0103/0104)
+  MenuSessionKind kind = 2;
+  string title = 3;
+  string origin_label = 4;                    // client once, then device (ADR 0366)
+  string hint = 5;
+  ChatTurnProgress progress = 6;              // WORKING only (ADR 0411)
+  // "Dismiss" on FAILED_UNSEEN. The row itself opens with
+  // MenuAction{row_key: key, action_id: "open"}.
+  repeated PanelAction actions = 7;
+}
+
+// One offline host whose last known sessions needed the person or were
+// working: "Mac-B is offline · 2 sessions unconfirmed" (ADR 0366).
+message MenuHostNotice {
+  string device_id = 1;
+  string text = 2;
+}
+
+enum DeviceKindCode {
+  DEVICE_KIND_OTHER = 0;
+  DEVICE_KIND_MAC = 1;
+  DEVICE_KIND_WINDOWS = 2;
+  DEVICE_KIND_LINUX = 3;
+  DEVICE_KIND_PHONE = 4;
+  DEVICE_KIND_TABLET = 5;
+}
+
+message MenuDeviceRow {
+  string device_id = 1;
+  string name = 2;
+  DeviceKindCode kind = 3;
+  Presence presence = 4;
+  string presence_text = 5;
+  bool this_device = 6;
+}
+
+// Intent.menu_panel: the panel opened or closed, and whether the status item
+// is shown. Rust keeps the ambient session feed only while it is shown.
+message MenuPanel {
+  bool open = 1;
+  bool status_item_shown = 2;
+}
+
+// Intent.menu_action: a PanelAction's id for the row `row_key`. A session
+// row sends "open" to open its conversation in the main window.
+message MenuAction {
+  string row_key = 1;
+  string action_id = 2;
+  repeated RightOption rights = 3;
+  bool dont_ask = 4;
 }

@@ -46,11 +46,22 @@ ALLOWED = {
     "muster-agent": {"muster-proto", "muster-core", "muster-i18n"},  # Keyed daemon text (ADR 0412).
     "muster-terminal": {"muster-proto", "muster-core"},
     "muster-browser": {"muster-local", "muster-paths"},
+    # Display brightness rules (ADR 0421): pure, no I/O; device ids from the
+    # foundation, display text from the caller.
+    "muster-monitors": {"muster-core"},
     # The web window serves one foreign origin on a loopback port; it knows
     # nothing of Muster's own types.
     "muster-web": {"muster-local"},
+    # Universal Control's portable input model, macOS key tables, validation,
+    # rate limits and desk geometry (ADR 0422): pure policy, no OS calls; the
+    # macOS shim and its adapter live in muster-platform. `wire` converts and
+    # bounds the `desk.v1` frames (ADR 0428).
+    "muster-desk": {"muster-core", "muster-proto"},
     # OS adapters: what only the operating system provides, behind traits.
-    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core"},
+    # The monitors helper and its client (ADR 0432) speak muster-monitors'
+    # types; muster-monitors never depends back. The macOS input adapter
+    # serves the desk engine (ADR 0424).
+    "muster-platform": {"muster-windows-tpm", "muster-linux-tpm", "muster-proto", "muster-agent", "muster-store", "muster-core", "muster-monitors", "muster-desk"},
     # Composition: the daemon and its command line.
     "muster-secure-surface": {"muster-local"},
     "musterd": {
@@ -69,6 +80,9 @@ ALLOWED = {
         "muster-platform",
         "muster-paths",
         "muster-logs",  # The hourly log uploader the daemon composes (ADR 0227).
+        "muster-monitors",  # The monitors actor's brightness rules (ADR 0432).
+        "muster-desk",  # The desk.v1 service's codec, admission and engine (ADR 0428).
+        "muster-i18n",  # The desk's update deferral and refusal text (ADR 0412, 0429).
     },
     # A client of the daemon's socket, like the command line: it serves an
     # external task scheduler's protocol and hands every turn to musterd.

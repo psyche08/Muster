@@ -16,8 +16,8 @@ use muster_platform::macos::native_app::Resolver;
 #[cfg(target_os = "macos")]
 const SCAN: Duration = Duration::from_secs(3);
 
-/// Sessions shown in a desktop app (Claude Code in Claude, Codex in ChatGPT,
-/// CatDesk) get an Accessibility controller (macOS only).
+/// Sessions shown in a desktop app (Claude Code in Claude, Codex in ChatGPT)
+/// get an Accessibility controller (macOS only).
 /// `queues` lets the scan stand aside while an operation drives the app:
 /// a concurrent AX walk of the same app only slows that operation down.
 #[cfg(target_os = "macos")]
@@ -39,8 +39,7 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
         let observer = agent.clone();
         let _ = tokio::task::spawn_blocking(move || {
             let claude = muster_platform::macos::procs::claude_runtime_sessions();
-            let catdesk = muster_platform::macos::native_app::catdesk_runtime();
-            observer.observe_runtime(files, claude, catdesk);
+            observer.observe_runtime(files, claude);
         })
         .await;
         if !muster_platform::macos::ax::trusted() {
@@ -63,7 +62,10 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
             let pids = app_pids(profile);
             for pid in pids {
                 for session in discover(profile, pid, resolver) {
-                    if agent.retains_native_controller(&session) {
+                    // A CLI in an Orca terminal is driven through Orca
+                    // (ADR 0446), also while the desktop app shows it.
+                    if agent.retains_native_controller(&session) || agent.driven_by_plugin(&session)
+                    {
                         continue;
                     }
                     if agent.session(&session).is_none() {
@@ -207,10 +209,9 @@ impl muster_agent::app_link::Host for SignedApp {
 #[cfg(target_os = "macos")]
 fn resolver(profile: &App, agent: &Arc<AgentService>) -> Resolver {
     use muster_agent::profile::SessionKey;
-    use muster_platform::macos::native_app::{catdesk_resolver, claude_resolver};
+    use muster_platform::macos::native_app::claude_resolver;
     match profile.session_key {
         Some(SessionKey::Url) => claude_resolver(),
-        Some(SessionKey::Runtime) => catdesk_resolver(),
         // An app that is not driven names no session in any window.
         None => Arc::new(|_| None),
         Some(SessionKey::Title) => {
@@ -696,10 +697,15 @@ pub async fn ensure_native(
         let (navigation_title, title_is_unique) = agent
             .native_navigation_title(session)
             .ok_or_else(|| crate::Error::NotFound(session.into()))?;
+        // Whether the session's app has a profile but no running process:
+        // then the refusal names the app and the session's origin (ADR
+        // 0445) instead of the generic words below.
+        let mut app_closed = false;
         for profile in profiles() {
             if profile.app.provider != target.provider {
                 continue;
             }
+            app_closed = true;
             let resolver = resolver(profile, &agent);
             if let Some(pid) = app_pids(profile).into_iter().next() {
                 log::info!(
@@ -742,6 +748,12 @@ pub async fn ensure_native(
                 );
                 return Ok(());
             }
+        }
+        if app_closed
+            && let Some(reason) =
+                muster_agent::route::app_not_running(&target.provider, &target.launch)
+        {
+            return Err(crate::Error::Unavailable(reason));
         }
     }
     let _ = (agent, session, inspect);
@@ -839,15 +851,18 @@ mod queue_tests {
             .await
             .unwrap();
         assert!(queues.busy("codex"), "a clone shares the operation's queue");
-        assert!(!queues.busy("claude") && !queues.busy("catdesk"));
-        let catdesk = queues
+        assert!(!queues.busy("claude") && !queues.busy("deepseek"));
+        let deepseek = queues
             .clone()
-            .acquire(&muster_agent::profile::CATDESK_APP, Duration::from_secs(1))
+            .acquire(&muster_agent::profile::DEEPSEEK_APP, Duration::from_secs(1))
             .await
             .unwrap();
-        assert!(queues.busy("catdesk"), "CatDesk has its own queue");
+        assert!(
+            queues.busy("deepseek"),
+            "DeepSeek Harness has its own queue"
+        );
         assert!(!queues.busy("unknown"));
-        drop(catdesk);
+        drop(deepseek);
         drop(held);
         assert!(!queues.busy("codex"));
     }

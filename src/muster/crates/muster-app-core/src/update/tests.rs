@@ -166,12 +166,7 @@ fn tab_completion_is_available_for_native_claude_and_codex_only() {
         },
         ..Default::default()
     });
-    for (provider, allowed) in [
-        ("claude", true),
-        ("codex", true),
-        ("catdesk", false),
-        ("deepseek", false),
-    ] {
+    for (provider, allowed) in [("claude", true), ("codex", true), ("deepseek", false)] {
         state.chat.as_mut().unwrap().session.provider = provider.into();
         assert_eq!(
             crate::render::view_model(&state).chat.unwrap().can_complete,
@@ -5018,14 +5013,16 @@ async fn the_update_reminder_opens_the_download_page_once() {
     state.app_update = Reminder {
         platform: Some(Platform::Android),
         own_build: Some(4),
+        own_version: Some([1, 6, 1]),
         dir: dir.path().into(),
         ..Default::default()
     };
     app_update::checked(
         &mut state,
         Ok(Release {
-            build: 5,
             version: "1.6.2".into(),
+            build: None,
+            page: "https://github.com/psyche08/Muster/releases/tag/v1.6.2".into(),
         }),
     );
     let prompt = crate::render::view_model(&state).app_update.unwrap();
@@ -5041,6 +5038,6 @@ async fn the_update_reminder_opens_the_download_page_once() {
     assert_eq!(effects.len(), 1);
     assert!(matches!(
         &effects[0].ef,
-        Some(app::effect::Ef::OpenUrl(o)) if o.url == "https://linsheng.dev:8443/muster/android/"
+        Some(app::effect::Ef::OpenUrl(o)) if o.url == "https://github.com/psyche08/Muster/releases/tag/v1.6.2"
     ));
 }

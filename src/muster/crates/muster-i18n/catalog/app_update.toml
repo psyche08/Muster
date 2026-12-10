@@ -1,5 +1,5 @@
-# The phone update reminder (ADR 0417): a dialog shown at most once a day
-# when a newer build is published on the download page.
+# The phone update reminder (ADR 0417, ADR 0419): a dialog shown at most once
+# a day when a newer package is published.
 
 [title]
 en = "Update available"
@@ -8,7 +8,7 @@ zh-Hans = "有新版本"
 [message]
 en = "Muster {version} is available. Open the download page to install it?"
 zh-Hans = "Muster {version} 已发布，是否打开下载页面安装？"
-note = "{version} is a version such as 1.6.2 (190), or a build number."
+note = "{version} is a version such as 1.6.2 (190) on iOS or 1.6.2 on Android and HarmonyOS, or a build number."
 
 [build]
 en = "build {build}"

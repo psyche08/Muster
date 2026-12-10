@@ -1,6 +1,9 @@
-//! Shared desktop updater. Velopack owns bundle replacement; Muster owns
-//! network policy, signed-feed validation, downgrade policy and UI state.
+//! Shared desktop updater. Velopack owns bundle replacement on macOS and
+//! Windows Installer applies signed patches to an MSI installation (ADR
+//! 0418); Muster owns network policy, signed-feed validation, downgrade
+//! policy and UI state.
 pub mod auto;
+pub mod msi;
 use muster_i18n::t;
 use p256::{
     ecdsa::{Signature, VerifyingKey, signature::Verifier},
@@ -87,37 +90,71 @@ impl Drop for Lease {
     }
 }
 
-pub struct Candidate {
-    manager: UpdateManager,
-    update: UpdateInfo,
+/// An update found by [`check`]: a Velopack release, or a Windows Installer
+/// patch for an MSI installation. Both keep their source and checksums
+/// inside Rust; the shell sees only the version.
+pub enum Candidate {
+    Velopack {
+        manager: UpdateManager,
+        update: Box<UpdateInfo>,
+    },
+    Msi(msi::Candidate),
 }
-pub struct Prepared {
-    candidate: Candidate,
+pub enum Prepared {
+    Velopack {
+        manager: UpdateManager,
+        update: Box<UpdateInfo>,
+    },
+    Msi(msi::Prepared),
 }
 impl Candidate {
-    pub fn version(&self) -> &str {
-        &self.update.TargetFullRelease.Version
+    pub fn version(&self) -> String {
+        match self {
+            Self::Velopack { update, .. } => update.TargetFullRelease.Version.clone(),
+            Self::Msi(candidate) => candidate.version(),
+        }
     }
     pub fn download(self) -> Result<Prepared, String> {
-        self.manager
-            .download_updates(&self.update, None)
-            .map_err(|e| e.to_string())?;
-        // SDK skips verification when a file already exists. Always verify it.
-        verify_cached(&self.update.TargetFullRelease)?;
-        Ok(Prepared { candidate: self })
+        match self {
+            Self::Velopack { manager, update } => {
+                manager
+                    .download_updates(&update, None)
+                    .map_err(|e| e.to_string())?;
+                // SDK skips verification when a file already exists. Always verify it.
+                verify_cached(&update.TargetFullRelease)?;
+                Ok(Prepared::Velopack { manager, update })
+            }
+            Self::Msi(candidate) => candidate.download().map(Prepared::Msi),
+        }
     }
 }
 impl Prepared {
-    /// Starts the component's relauncher. The shell then shuts down cleanly.
+    /// Starts the relauncher (Velopack's, or the Windows Installer waiter).
+    /// The shell then shuts down cleanly.
     pub fn apply(&self) -> Result<(), String> {
-        verify_cached(&self.candidate.update.TargetFullRelease)?;
-        self.candidate
-            .manager
-            .wait_exit_then_apply_updates(&self.candidate.update, false, true, ["--muster-updated"])
-            .map_err(|e| e.to_string())
+        match self {
+            Self::Velopack { manager, update } => {
+                verify_cached(&update.TargetFullRelease)?;
+                manager
+                    .wait_exit_then_apply_updates(
+                        update.as_ref(),
+                        false,
+                        true,
+                        ["--muster-updated"],
+                    )
+                    .map_err(|e| e.to_string())
+            }
+            Self::Msi(prepared) => prepared.apply(),
+        }
     }
 }
-pub fn check() -> Result<Option<Candidate>, String> {
+/// `attended`: the person pressed Check, rather than the hourly schedule.
+pub fn check(attended: bool) -> Result<Option<Candidate>, String> {
+    // An MSI installation is serviced only through signed patches; the
+    // Velopack feed would replace files Windows Installer owns.
+    if let Some(installed) = msi::installed()? {
+        return msi::check(installed, attended).map(|found| found.map(Candidate::Msi));
+    }
     let manager = UpdateManager::new(
         SignedDohSource,
         Some(UpdateOptions {
@@ -129,10 +166,7 @@ pub fn check() -> Result<Option<Candidate>, String> {
     )
     .map_err(|e| t!(desktop_update::NOT_UPDATABLE, error = e))?;
     match manager.check_for_updates().map_err(|e| e.to_string())? {
-        UpdateCheck::UpdateAvailable(update) => Ok(Some(Candidate {
-            manager,
-            update: *update,
-        })),
+        UpdateCheck::UpdateAvailable(update) => Ok(Some(Candidate::Velopack { manager, update })),
         UpdateCheck::NoUpdateAvailable => Ok(None),
         UpdateCheck::RemoteIsEmpty => Err(t!(desktop_update::NO_RELEASE)),
     }
@@ -143,8 +177,12 @@ fn verify_cached(asset: &VelopackAsset) -> Result<(), String> {
     verify_file(&locator.get_packages_dir().join(&asset.FileName), asset).map_err(|e| e.to_string())
 }
 fn verify_file(path: &Path, asset: &VelopackAsset) -> Result<(), Error> {
+    verify_digest(path, asset.Size, &asset.SHA256)
+}
+/// The exact size and SHA-256 a signed feed declared for a file.
+fn verify_digest(path: &Path, size: u64, sha256: &str) -> Result<(), Error> {
     let mut file = File::open(path)?;
-    if file.metadata()?.len() != asset.Size {
+    if file.metadata()?.len() != size {
         return Err(Error::Other(t!(desktop_update::SIZE_MISMATCH)));
     }
     let mut hash = Sha256::new();
@@ -156,7 +194,7 @@ fn verify_file(path: &Path, asset: &VelopackAsset) -> Result<(), Error> {
         }
         hash.update(&buf[..n]);
     }
-    if hex::encode(hash.finalize()).eq_ignore_ascii_case(&asset.SHA256) {
+    if hex::encode(hash.finalize()).eq_ignore_ascii_case(sha256) {
         Ok(())
     } else {
         Err(Error::Other(t!(desktop_update::CHECKSUM_MISMATCH)))
@@ -193,16 +231,21 @@ fn validate_asset(asset: &VelopackAsset) -> Result<(), Error> {
     }
     Ok(())
 }
+/// P-256/SHA-256 over `UTF8(name) + LF + bytes`: binding the file name
+/// keeps one channel's signed feed from being served as another's.
+fn verify_signature(name: &str, bytes: &[u8], signature: &[u8], key: &str) -> Result<(), String> {
+    let key = VerifyingKey::from_public_key_pem(key).map_err(|e| e.to_string())?;
+    let signature = Signature::from_der(signature).map_err(|e| e.to_string())?;
+    key.verify(&[name.as_bytes(), b"\n", bytes].concat(), &signature)
+        .map_err(|_| t!(desktop_update::INVALID_SIGNATURE))
+}
 fn verify_feed(
     name: &str,
     bytes: &[u8],
     signature: &[u8],
     key: &str,
 ) -> Result<VelopackAssetFeed, Error> {
-    let key = VerifyingKey::from_public_key_pem(key).map_err(|e| Error::Other(e.to_string()))?;
-    let signature = Signature::from_der(signature).map_err(|e| Error::Other(e.to_string()))?;
-    key.verify(&[name.as_bytes(), b"\n", bytes].concat(), &signature)
-        .map_err(|_| Error::Other(t!(desktop_update::INVALID_SIGNATURE)))?;
+    verify_signature(name, bytes, signature, key).map_err(Error::Other)?;
     let feed: VelopackAssetFeed = serde_json::from_slice(bytes)?;
     for asset in &feed.Assets {
         validate_asset(asset)?;
@@ -242,21 +285,27 @@ impl UpdateSource for SignedDohSource {
     ) -> Result<(), Error> {
         validate_asset(asset)?;
         runtime()?.block_on(async {
-            use std::io::Write;
-            let mut response = request(&asset.FileName).await?;
-            let mut file = File::create(path)?;
-            let mut size = 0u64;
-            while let Some(chunk) = response.chunk().await.map_err(net_error)? {
-                size += chunk.len() as u64;
-                if size > asset.Size {
-                    return Err(Error::Other(t!(desktop_update::PACKAGE_TOO_LARGE)));
-                }
-                file.write_all(&chunk)?;
-            }
-            file.sync_all()?;
+            download_to(&asset.FileName, path, asset.Size).await?;
             verify_file(path, asset)
         })
     }
+}
+/// Streams a published file to `path`, refusing more than `limit` bytes.
+/// The caller verifies the digest.
+async fn download_to(name: &str, path: &Path, limit: u64) -> Result<(), Error> {
+    use std::io::Write;
+    let mut response = request(name).await?;
+    let mut file = File::create(path)?;
+    let mut size = 0u64;
+    while let Some(chunk) = response.chunk().await.map_err(net_error)? {
+        size += chunk.len() as u64;
+        if size > limit {
+            return Err(Error::Other(t!(desktop_update::PACKAGE_TOO_LARGE)));
+        }
+        file.write_all(&chunk)?;
+    }
+    file.sync_all()?;
+    Ok(())
 }
 fn runtime() -> Result<tokio::runtime::Runtime, Error> {
     tokio::runtime::Builder::new_current_thread()

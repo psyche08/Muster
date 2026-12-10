@@ -2282,6 +2282,7 @@ dependencies = [
  "p256 0.13.2",
  "percent-encoding",
  "reqwest",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2290,6 +2291,7 @@ dependencies = [
  "tokio-util",
  "url",
  "velopack",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2340,6 +2342,15 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "muster-desk"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "muster-proto",
+ "proptest",
 ]
 
 [[package]]
@@ -2439,6 +2450,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-monitors"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "muster-net"
 version = "0.1.0"
 dependencies = [
@@ -2487,12 +2507,15 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-desk",
  "muster-linux-tpm",
+ "muster-monitors",
  "muster-paths",
  "muster-proto",
  "muster-store",
  "muster-windows-tpm",
  "rand 0.8.8",
+ "serde",
  "serde_json",
  "tokio",
  "url",
@@ -2649,8 +2672,11 @@ dependencies = [
  "muster-agent",
  "muster-browser",
  "muster-core",
+ "muster-desk",
+ "muster-i18n",
  "muster-local",
  "muster-logs",
+ "muster-monitors",
  "muster-net",
  "muster-paths",
  "muster-platform",

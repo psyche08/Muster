@@ -7,7 +7,7 @@ tree it replaced was removed on 2026-10-02 (architecture §8.5).
 The product integration stack (D12, 2026-09-28) is:
 
 ```text
-Codex Desktop | Claude Desktop | Catdesk Desktop | iTerm2          | Ghostty
+Codex Desktop | Claude Desktop | DeepSeek / Orca | iTerm2          | Ghostty
 Agent Halo (Accessibility + Locked Use)          | iTerm2 adapter  | Ghostty adapter
 Muster Networking + Hardware Security
 ```
@@ -19,10 +19,8 @@ All business state and adapter semantics remain in Shared Rust; native code
 only renders the client UI or executes OS-specific effects. Muster's mobile
 apps are clients, not Agent / Terminal service providers.
 
-Codex / Claude / CatDesk NativeApp profiles and the Rust iTerm2 client exist
-here. CatDesk has its own viewer (the app's SQLite store, read-only) and reads
-live status from the app's command socket; its device acceptance is pending
-(see `docs/history/2026-10-02-catdesk-adaptation.md`). Ghostty's control-only
+Codex / Claude NativeApp profiles, the DeepSeek Harness and Orca profiles and
+the Rust iTerm2 client exist here. Ghostty's control-only
 adapter existed only in the removed Swift tree (recover it with
 `git show acf23be7:src/native/apple/AgentHaloTerminalAdapters/…`): its business
 logic must move into `muster-terminal`, with only ScriptingBridge calls in
@@ -39,7 +37,7 @@ acceptance are tracked in architecture §5 / §8.
 | `muster-store` | SQLite: identity, roster, policy, kv, the OperationLedger (applied / duplicate / conflict / unknown) | unit tests |
 | `muster-rpc` | Envelopes over any byte stream (Unix socket, service stream): concurrent calls, events, cancel, presence proofs, forwarding to a member (`Envelope.target`) | unit tests |
 | `muster-terminal` | iTerm2 API client (line deltas, capture, guarded send), VT grid, SSH client authenticating with the device key (russh) | grid and signature units; SSH end to end against a russh server |
-| `muster-agent` | Codex / Claude transcript viewers and the CatDesk store viewer with change push, CatDesk socket runtime, Accessibility-only desktop controllers, PendingInteraction, desktop Chat-mode parsing (`desktop_chat`), app profiles (`profiles/*.toml` compiled by `build.rs` into `profile`: each app's identity, process, session source, controls and capabilities as data; [docs/APP_PROFILES.md](../../docs/APP_PROFILES.md)) | viewers, service, missing-AX rejection, chat parser fixtures, profiles against recorded AX trees (`tests/fixtures/ax`), profile ↔ registry agreement; real AX acceptance is separate |
+| `muster-agent` | Codex / Claude transcript viewers, the DeepSeek Harness log viewer and the Orca store viewer with change push, Accessibility-only desktop controllers, PendingInteraction, desktop Chat-mode parsing (`desktop_chat`), app profiles (`profiles/*.toml` compiled by `build.rs` into `profile`: each app's identity, process, session source, controls and capabilities as data; [docs/APP_PROFILES.md](../../docs/APP_PROFILES.md)) | viewers, service, missing-AX rejection, chat parser fixtures, profiles against recorded AX trees (`tests/fixtures/ax`), profile ↔ registry agreement; real AX acceptance is separate |
 | `musterd` | The device daemon: identity, roster, link, Unix socket, the `muster` service, Device / Network / Terminal / Agent services, ledger-backed mutations, the agent bridges | two daemons pair through a relay, remote calls with scope and policy enforcement, proxying, ledger replay, removal |
 | `muster-browser` | Agent Halo browser adapter: the Chrome native-messaging host, a typed local client, AX projection | bridge integration test |
 | `muster-paths` | Where a user's daemon keeps state and logs (`$MUSTER_DIR` overrides); a leaf crate so the CLI finds the socket without linking the daemon | build |
@@ -47,7 +45,7 @@ acceptance are tracked in architecture §5 / §8.
 | `muster-app-core` | The shells' core: intents in, effects and view models out; embeds the daemon on phones, uses musterd on desktops; presence-gated admin, chat, terminals, in-app SSH | desktop core + phone core end to end |
 | `muster-ffi` | Nine C functions and `include/muster.h` | build (staticlib, cdylib) |
 | `muster-linux-tpm` | The Linux device key: a non-exportable P-256 primary key in the TPM 2.0 owner hierarchy, three TPM commands over `/dev/tpmrm0`; Linux has no software fallback (ADR 0404) | encoding units; CreatePrimary / Sign against swtpm (`MUSTER_TPM_SIMULATOR`) |
-| `muster-platform` | OS-only pieces behind traits: macOS lock state, HID input counter, code signing, Accessibility control of the Codex / Claude / CatDesk desktop apps, Secure Enclave signer, NetHelper XPC client | Linux defaults only; device evidence is recorded separately below |
+| `muster-platform` | OS-only pieces behind traits: macOS lock state, HID input counter, code signing, Accessibility control of the Codex / Claude desktop apps, Secure Enclave signer, NetHelper XPC client | Linux defaults only; device evidence is recorded separately below |
 
 Public relay `host:port` now selects certificate-verified TCP/TLS and UDP/QUIC
 on the same port (9443). This is a coordinated server/client protocol change;

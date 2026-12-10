@@ -12,8 +12,6 @@ pub struct AgentConfig {
     /// Claude.app's registry of desktop conversations, read for the
     /// sessions it has archived.
     pub claude_desktop: Option<PathBuf>,
-    /// CatDesk's data directory (its SQLite store lives there).
-    pub catdesk_home: Option<PathBuf>,
     /// DeepSeek Harness's state directory (`~/.dsh`, its session logs).
     pub deepseek_home: Option<PathBuf>,
     /// Orca.app: its data directory and the switch of its control route.
@@ -49,7 +47,6 @@ impl std::fmt::Debug for AgentConfig {
             .field("codex_home", &self.codex_home)
             .field("claude_home", &self.claude_home)
             .field("claude_desktop", &self.claude_desktop)
-            .field("catdesk_home", &self.catdesk_home)
             .field("deepseek_home", &self.deepseek_home)
             .field("orca", &self.orca)
             .field("poll", &self.poll)
@@ -69,7 +66,6 @@ impl Default for AgentConfig {
             codex_home: codex::home(),
             claude_home: claude::home(),
             claude_desktop: claude::desktop_registry(),
-            catdesk_home: catdesk::home(),
             deepseek_home: deepseek::home(),
             // Off unless the daemon says where Orca is: a test that takes
             // the defaults must not read this machine's Orca store.

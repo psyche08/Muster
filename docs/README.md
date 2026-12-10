@@ -2,9 +2,9 @@
 
 | Document | Purpose |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | **The sole target architecture**: Codex / Claude / Catdesk Desktop → Agent Halo; iTerm2 / Ghostty → independent adapters; all share Muster Networking + Hardware Security. A short entry page (overview, requirements, principles) with a map to its parts in [architecture/](architecture/): runtime, identity and trust, network, services, Agent Halo, Multica, migration, decisions, status and the legacy baseline. All new work follows it. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | **The sole target architecture**: Codex / Claude Desktop and the other agent apps → Agent Halo; iTerm2 / Ghostty → independent adapters; all share Muster Networking + Hardware Security. A short entry page (overview, requirements, principles) with a map to its parts in [architecture/](architecture/): runtime, identity and trust, network, services, Agent Halo, Multica, migration, decisions, status and the legacy baseline. All new work follows it. |
 | [MODULES.md](MODULES.md) | The module map: crate layers, the dependency rules CI enforces, where each product state machine lives, and which product knowledge is data. |
-| [APP_PROFILES.md](APP_PROFILES.md) | The desktop app profile DSL: one TOML file per app (Codex, Claude Code, CatDesk) compiled into `muster_agent::profile`; schema, strategies, capabilities, how profiles are proven. |
+| [APP_PROFILES.md](APP_PROFILES.md) | The desktop app profile DSL: one TOML file per app (Codex, Claude Code, DeepSeek Harness, Orca) compiled into `muster_agent::profile`; schema, strategies, capabilities, how profiles are proven. |
 | [PROTOCOL.md](PROTOCOL.md) | Wire formats: roster, pairing, links, relay transports, forwarding, vnet, muster-rpc. |
 | [SECURITY.md](SECURITY.md) | Threat model and the invariants the code must keep. |
 | [LOCKED_USE.md](LOCKED_USE.md) | Locked Use: short-lived signed authorization, temporary unlock, cover and relock; implementation boundaries and device acceptance. |

@@ -231,6 +231,9 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
                 state.desktop_session = None;
             }
             multica::background(state);
+            // The main list stops; the menu bar feed (`menu_watches`, ADR
+            // 0435) does not: a desktop's panel shows sessions while every
+            // window is closed.
             state.catalog_watches.clear();
             state.agents_search = None;
             state.agents_search_epoch += 1;
@@ -267,6 +270,8 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
             } else {
                 ctx.backend.network_changed();
             }
+            // The feed reconnects too; its rows stay until the hosts answer.
+            super::menu_bar::restart(state, ctx);
         }
         app::Lifecycle::Terminating => {
             flush_chat_cache(state, ctx);

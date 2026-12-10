@@ -15,7 +15,6 @@ const JOIN_DEFAULTS: &[&str] = &[
     "agents",
     "agents:codex",
     "agents:claude",
-    "agents:catdesk",
     "agents:deepseek",
     "agents:orca-ide",
     "terminals",
@@ -343,6 +342,10 @@ mod tests {
             .collect()
     }
 
+    /// `agents:catdesk` names a provider this version no longer has (ADR
+    /// 0447): a scope granted before its removal still shows, by its own
+    /// name, so the admin sees it and can turn it off, and saving the
+    /// editor neither drops it unseen nor fails.
     #[test]
     fn every_held_scope_appears_once_and_nothing_else_is_on() {
         let held = scopes(&[
@@ -375,7 +378,7 @@ mod tests {
         let agents = section(&view, "agents");
         assert_eq!(
             agents.summary,
-            format!("Codex, CatDesk · {}", t!(access::LOCKED_SUMMARY))
+            format!("Codex, catdesk · {}", t!(access::LOCKED_SUMMARY))
         );
         assert!(agents.items.iter().any(|i| i.scope == "agents:catdesk"));
         assert!(
@@ -416,7 +419,7 @@ mod tests {
         assert_eq!(section(&view, "chats").summary, "ChatGPT, Claude");
         assert_eq!(
             section(&view, "agents").summary,
-            "Codex, Claude Code, CatDesk, DeepSeek Harness, Orca"
+            "Codex, Claude Code, DeepSeek Harness, Orca"
         );
         assert_eq!(section(&view, "terminals").summary, t!(access::ON));
         assert_eq!(section(&view, "other").summary, t!(access::NONE));

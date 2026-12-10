@@ -11,7 +11,7 @@ rather than code. `src/muster/scripts/check-layers.py` enforces §2 in CI.
 Product integration has three layers (architecture §0): desktop applications
 → Agent Halo and the terminal adapters → Muster Networking + Hardware
 Security. The Rust workspace realizes them as six crate layers. Each layer
-depends only on the layers below it, with the two exceptions named in §2.
+depends only on the layers below it, with the three exceptions named in §2.
 
 ```text
 ┌─ 6 Clients ──────────────────────────────────────────────────────────────┐
@@ -22,7 +22,8 @@ depends only on the layers below it, with the two exceptions named in §2.
 │ muster-platform (macOS: AX, lock state, SEP, NetHelper XPC, Locked Use)    │
 ├─ 3 Services (the integration layer) ──────────────────────────────────────┤
 │ muster-agent (Agent Halo)   muster-terminal (iTerm2 / SSH)   muster-browser│
-│ muster-web (the one-origin web window)                                     │
+│ muster-web (the one-origin web window)   muster-monitors (display rules)   │
+│ muster-desk (desk input model and engine)                                  │
 ├─ 2 Infrastructure ────────────────────────────────────────────────────────┤
 │ muster-store  muster-rpc  muster-net  muster-relay  muster-apns muster-logs│
 ├─ 1 Foundation (no I/O, no runtime) ───────────────────────────────────────┤
@@ -34,8 +35,8 @@ depends only on the layers below it, with the two exceptions named in §2.
 |---|---|---|---|
 | 1 Foundation | `muster-core`, `muster-proto`, `muster-paths`, `muster-fileguard`, `muster-i18n` | Device identity, the signed roster and its fold, scopes, local policy, the one `authorize()`, Locked Use proofs, the desktop app registry (`apps`); protobuf schemas; state-directory paths; file protection rules and their pure evaluation (ADR 0378); the English and Simplified Chinese display-string catalog and display locale (ADR 0412) | I/O, async, platform code, a dependency on any other workspace crate |
 | 2 Infrastructure | `muster-store`, `muster-rpc`, `muster-net`, `muster-relay`, `muster-apns`, `muster-logs` | SQLite state and the OperationLedger; muster-rpc envelopes over any byte stream; the QUIC link, paths, gossip, pairing, forwarding, vnet; the dumb relay; the APNs provider; the hourly redacted log upload and its collector (ADR 0228) | Product semantics (what an agent session or a terminal is), authorization decisions beyond what `muster-core` exports |
-| 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
-| 4 OS adapters | `muster-platform` | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
+| 3 Services | `muster-agent`, `muster-terminal`, `muster-browser`, `muster-web`, `muster-monitors`, `muster-desk` | Agent Halo: viewers, controllers, Chat mode, question cards, queues, receipts, **app profiles**; the iTerm2 client, VT grid, SSH client; the Chrome native host; the web window onto one foreign origin (ADR 0049); display brightness rules: control order and verification, the DDC breaker and frames, quiet rules, the restore record, disconnect bookkeeping (ADR 0421, pure); Universal Control's portable input model, macOS key tables, input validation, rate limits and desk geometry (ADR 0422, [DESK_INPUT_SPEC](DESK_INPUT_SPEC.md)), its engine and simulator (ADR 0423), arrangement, layout document and run register (ADR 0425), the `desk.v1` wire codec and per-target admission (ADR 0428), clipboard sharing rules (ADR 0431) | OS calls (no Accessibility, no Apple Events, no XPC); knowledge of the daemon or the shells |
+| 4 OS adapters | `muster-platform` | Traits for what only the OS provides, and their macOS implementations: Accessibility driving of the profiled apps, lock state, input counter, code signing, Secure Enclave signing, NetHelper XPC, Locked Use console helpers, the display monitors helper and its client (ADR 0432), the desk input shim and its binding to the desk engine (ADR 0424), the desk pasteboard helper and its client (ADR 0431) | Business decisions: it executes a profile's strategies and the engine's checks, it does not choose them; a dependency on `musterd` or `muster-app-core` |
 | 5 Composition | `musterd`, `muster-cli`, `muster-acp` | The daemon composes identity, roster, link, services, authorization and the Locked Use actor; the CLI and its ACP runtime adapter speak muster-rpc to it | Logic that another layer should own (a provider branch belongs in a profile, a protocol rule in `muster-core` / `muster-net`) |
 | 6 Clients | `muster-app-core`, `muster-ffi`, `muster-fileguard-ffi` | One reducer per feature, ViewModel projections, subscriptions, in-app SSH; nine C functions; the file protection extension's rule store and C ABI (ADR 0378) | Anything a shell could reconstruct business state from: the shell receives display-only ViewModels and sends Intents |
 
@@ -53,10 +54,12 @@ muster-net       → core                       muster-relay → core, net  must
 muster-logs      → core
 muster-agent     → proto, core                muster-terminal → proto, core
 muster-browser   → paths                      muster-web   → (none)
+muster-monitors  → core (display brightness rules, ADR 0421)
+muster-desk      → core, proto (Universal Control input model, engine, arrangement, wire and admission, clipboard, ADR 0422, 0423, 0425, 0428, 0431)
 muster-secure-surface → local (Windows view-only helper, ADR 0397)
-muster-platform  → proto, agent, store, core, windows-tpm, linux-tpm
+muster-platform  → proto, agent, store, core, monitors, desk, windows-tpm, linux-tpm
 muster-linux-tpm → core (the Linux TPM device key, ADR 0404)
-musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs
+musterd          → secure-surface, browser, web, core, net, proto, store, rpc, terminal, agent, platform, paths, acp, logs, monitors, desk, i18n
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)
@@ -65,7 +68,7 @@ muster-ffi       → app-core, paths, terminal, i18n
 muster-fileguard → (none)                     muster-fileguard-ffi → fileguard (the system extension's C ABI)
 ```
 
-Two edges cross the simple layer order on purpose:
+Three edges cross the simple layer order on purpose:
 
 - `muster-app-core → musterd`: phones embed the daemon in the app process
   (architecture §3.3); the desktop app talks to a separate `musterd` over
@@ -73,6 +76,10 @@ Two edges cross the simple layer order on purpose:
 - `muster-platform → muster-agent`: the OS adapter implements the service's
   `Controller` trait and evaluates the service's profile selectors over live
   elements. The service never depends back on the adapter.
+- `muster-platform → muster-monitors`: the monitors helper and its client
+  (ADR 0432) turn what macOS reports into the service's display records,
+  capabilities and write results, and verify writes with the service's
+  tolerances. The service never depends back on the adapter.
 
 Windows desktop RPC, browser and Web local endpoints use muster-local for owner-checked named pipes. Unix uses its existing local sockets. The muster-windows-tpm crate implements device signing for the Windows daemon and standalone vnet. The muster-linux-tpm crate implements the Linux daemon's: TPM 2.0 commands over `/dev/tpmrm0`, with no software fallback (ADR 0404).
 
@@ -93,7 +100,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Link paths, carriers, health, hysteresis | `muster-net::magicsock`, `secure_relay`, `node` | Phones use the lighter relay-only profile |
 | Pairing, gossip, forwarding, vnet filtering | `muster-net::pair`, `gossip`, `forward`, `vnet` | |
 | Operation idempotency | `muster-store` OperationLedger, `musterd::handler::ledgered` | Applied / duplicate / conflict / unknown |
-| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
+| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
 | Session control through Accessibility | `muster-agent::controller` trait; `muster-platform::macos::native_app`, `native_chat` | Engine checks: process signature and start time, the target app's input generation (`muster-agent::local_input`), exact echo, one press per attempt, receipts |
 | Desktop Chat mode parsing | `muster-agent::desktop_chat` | Interprets AX snapshots; the platform presses what it is given |
 | Question cards, queued prompts, send receipts | `muster-agent::questions`, `queue`, `receipt`, `unconfirmed` | |
@@ -103,6 +110,15 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Multica runtime bridge and provider routing | `musterd::multica::bridge`, `muster-acp::native_host`, `muster-acp::scheduler`; `muster-agent::native_runtime` for destination choice | Provider wrapper handshake over the container's private gateway (token + `MUSTER_NATIVE_V1`); session key requires `MULTICA_TASK_ID`; native app preferred, CLI fallback; task credentials revoked when a turn ends and stale launchers at daemon startup |
 | Multica install progress and client state | `muster-app-core::update::multica` and the `update/mod.rs` dispatch | Polls progress only while an installation is outstanding, recovers a daemon-owned installation after reconnect, never replays an install; the shell only renders status/version/migration flags |
 | File protection rules, decisions and settings | `muster-fileguard` (rules, `evaluate`, status), `muster-fileguard-ffi` (store, C ABI for the Endpoint Security extension), `muster-app-core::update::file_guard` (install states, editor, apply) | ADR 0378. The extension translates ES messages and answers with Rust's verdict; the Swift adapter only reports OSSystemExtension and XPC facts |
+| Display brightness, dim and restore | `muster-monitors` (`control` method order, verification and the DDC breaker; `quiet` DDC pauses; `restore` record and dim/restore runs; `disconnect`; `inventory`; `outcome`); the helper `muster-panel --monitors` (`muster-platform::macos::monitors_helper`, `Display/Monitors.m`) and musterd's client (`monitors_client`, protocol `monitors_wire`); musterd's single-writer actor `musterd::monitors` (helper supervision, the monitors records, quiet and cover wiring, the Flowbar brightness-sync check `muster-platform::macos::flowbar`, `MonitorsRequest` 347) | ADR 0421, ADR 0432. Pure and sans-IO: the monitors helper performs DisplayServices, DDC/CI and gamma calls and musterd keeps the record; neither decides |
+| Universal Control input: event model, key tables, inbound validation, rate limits, desk geometry | `muster-desk` (`event`, `keymap`, `validate`, `rate`, `geometry`) | ADR 0422, [DESK_INPUT_SPEC](DESK_INPUT_SPEC.md). Clean-room from the specification; the macOS shim only captures and injects. `geometry` is ported from Flowbar's MIT `DeskTopology` |
+| Universal Control engine: modes, crossing, arbitration, held input, clicks, scroll, safety policy | `muster-desk` (`source`, `target`, `held`, `click`, `scroll`, `policy`, `shim` trait; `sim` for tests) | ADR 0423. Clean-room from the specification; it drives the shim only through the `Shim` trait. `policy`'s lock-together rule is ported from Flowbar's MIT `DeskLock` |
+| Universal Control on macOS: capture, injection, cursor, watchdog | `MusterMacShim/Sources/Input/DeskInput.{h,m}` (OS calls only), `muster-platform::macos::desk_input` (the only `extern "C"` declarations; implements `muster_desk::Shim`) | ADR 0424. Clean-room from the specification; the shim decides per event from shim-local state, every policy decision stays in `muster-desk` |
+| Desk arrangement, layout document and run register | `muster-desk` (`arrange`, `doc`, `run`) | ADR 0425. Open modules: last-writer-wins layout with inventory authority and an applied layer; the arranger is ported from Flowbar's MIT `DeskArranger` |
+| Desk protocol codec and seat admission | `muster-desk` (`wire`, `admission`); the schema is `muster-proto/proto/desk.proto` (`muster_proto::desk::v1`) | ADR 0428. Open modules: `desk.v1` framing, frame bounds and the conversion to and from Rust, unknown frames ignored; per-target admission of `Enter` in the design's check order, the admitted generation, its liveness and the layout pinned per admission |
+| Desk clipboard | `muster-desk::clipboard` (clips, the copies a Mac sends, no echo, transfers and both halves of the gate); the helper `muster-panel --desk-pasteboard` (`muster-platform::macos::pasteboard`, `Desk/Pasteboard.m`) and musterd's client (`pasteboard_client`, protocol and request loop `pasteboard_wire`); the clip payload is `desk.proto`'s `ClipPayload` | ADR 0431. Open module; the helper only adapts `NSPasteboard` and the client only polls and bounds each call. The value rules and the watcher are ported from Flowbar's MIT `DeskClipboard`, the isolated helper from `DeskClipboardWorker` |
+| Desk service over PeerLink | `musterd::desk` (`service`, `engine`, `policy`, `diagnostics`, `fake`, `clip`; the input adapter's modules are the next row) | ADR 0428, ADR 0431. The `desk.v1` gate at `Hello` (an active `Desktop` member, not this Mac, that advertises `desk.v1`; identity from the connection only), control and input streams bound by `link_nonce`, heartbeats and silence, bounded outboxes, per-target admission and the target engine driving the adapter through `Shim`; the replicated desk document persisted in kv `desk.doc`, invites that never grant, the owner's `DeskRequest` operations and per-link diagnostics; clip streams to peers that declared `CLIP`, both halves of the clipboard gate, and the pasteboard helper's lifetime (`clip`, ADR 0431). The acceptance CLI is `muster desk`. `desk.v1` is advertised only while the service runs with the macOS input adapter, or with a ready fake adapter under tests |
+| Keyboard-and-mouse sharing on macOS: the input adapter in musterd | `musterd::desk` (`adapter`, `mac`, `capture`, `held`, `session`, `flowbar`); `muster-platform::macos::{desk_input, procs}` for the OS calls | ADR 0429. On macOS the daemon binary runs the desk service with the input adapter's engine thread (jobs, the per-stream inbound buffer, readiness, the tap retry, a thread that ends as an adapter failure) and the pasteboard helper's `clip::panel::PanelLauncher`, so it declares `CLIP` (ADR 0431), and advertises `desk.v1`; tests run the fake adapter in the task or on an engine thread. Availability from the session signals and the adapter's displays, release before the will-sleep acknowledgement, the `desk.held` crash record, the Locked Use inhibit, musterd's own input permissions (`DeviceState`, `DeskStatus.permissions`, the owner's requests), the update deferral that extends ADR 0417's, and the Flowbar Universal Control guard; the driven Mac shows no banner (owner decision, 2026-12-10). This Mac's own capture: the engine thread arbitrates and crosses at once (R30 coalescing, R107, own-hardware takeover via `Streams::seat`); `desk::capture` and the desk engine run §5.4 Entering/Sending/Pointing with restamped admissions, walls, holds, the resume wall, and R87 and the chord via `policy::Sharing` |
 | Client state, retries, merging, ViewModels | `muster-app-core::state`, `update/*`, `render` | One module per feature in `update/`; shells never retry or merge |
 
 ## 4. Product Knowledge as Data (the Upper Layer's DSL)
@@ -126,8 +142,8 @@ is shared; a profile can only narrow what it allows.
 
 What is still code per app (architecture §3.6.4): session discovery and
 head metadata (`codex.rs`, `claude.rs`, `deepseek.rs`), the four named hooks of each JSONL
-source (text cleaning, title records, usage, Claude's prompt queue), the
-CatDesk store reader (`catdesk.rs`), question-card protocols
+source (text cleaning, title records, usage, Claude's prompt queue), Orca's
+store reader (`orca_ide/store.rs`), question-card protocols
 (`questions.rs`), Chat mode's model and effort pickers, and the two resolver
 implementations the `session_key` strategies name, and the two cloud
 strategies `[cloud].api` names (`cloud.rs`).

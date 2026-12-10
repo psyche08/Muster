@@ -1,25 +1,45 @@
 //! The phone update reminder (ADR 0417). A phone cannot replace its own app,
-//! so Shared Rust only decides whether to remind: it reads the build number
-//! published next to the platform's download page, compares it with this
-//! app's build, and shows a dialog at most once per local calendar day. The
-//! shell renders the dialog; "Update" opens the fixed download page.
+//! so Shared Rust only decides whether to remind: it asks where the
+//! platform's packages are published whether a newer one exists, and shows a
+//! dialog at most once per local calendar day. The shell renders the dialog;
+//! "Update" opens the download page.
 //!
-//! The version file is unsigned: the worst a forged one can do is show the
-//! reminder, which only ever opens the page compiled in here.
+//! iOS reads the build number published next to its registered-device OTA
+//! page. Android and HarmonyOS packages are assets of the product's GitHub
+//! release (ADR 0419): their reminder lists the repository's releases and
+//! compares the newest one carrying this platform's package with this app's
+//! product version.
+//!
+//! Neither answer is signed: the worst a forged one can do is show the
+//! reminder, which only ever opens the OTA page or a release page of the
+//! repository compiled in here.
 use muster_i18n::t;
 use muster_proto::app;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-const HOST: &str = "linsheng.dev";
-const PORT: u16 = 8443;
 /// Same host and release root as the desktop feed.
-const BASE: &str = "https://linsheng.dev:8443/muster/";
+const OTA_HOST: &str = "linsheng.dev";
+const OTA_PORT: u16 = 8443;
+const IOS_VERSION_PATH: &str = "/muster/ios/version.json";
+const IOS_PAGE: &str = "https://linsheng.dev:8443/muster/ios/";
+const GITHUB_API_HOST: &str = "api.github.com";
+const GITHUB_REPO: &str = "psyche08/Muster";
+const RELEASES_PATH: &str = "/repos/psyche08/Muster/releases";
+/// GitHub lists releases newest first, ten to a page here. The reminder reads
+/// pages until one carries this platform's package, so a run of Mac-only
+/// releases does not hide an older phone package, within
+/// `MAX_RELEASE_PAGES` requests and `MAX_RELEASE_LIST` bytes in all.
+const RELEASES_PER_PAGE: usize = 10;
+const MAX_RELEASE_PAGES: usize = 5;
+const NO_PACKAGE: &str = "no release carries this platform's package";
 /// Launches and returns to the foreground within this time reuse the last
 /// answer instead of asking the server again.
 pub(crate) const CHECK_EVERY: Duration = Duration::from_secs(3600);
 const MAX_VERSION_FILE: usize = 4096;
+/// Ten releases measured 50 KiB in December 2026.
+const MAX_RELEASE_LIST: usize = 1024 * 1024;
 const RECORD: &str = "app-update.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,27 +63,21 @@ impl Platform {
             None
         }
     }
-    fn dir(self) -> &'static str {
+    /// The name of this platform's package among a GitHub release's assets
+    /// (ADR 0419); iOS is not published there.
+    pub fn asset_name(self, version: &str) -> Option<String> {
         match self {
-            Self::Ios => "ios",
-            Self::Android => "android",
-            Self::HarmonyOs => "harmonyos",
+            Self::Ios => None,
+            Self::Android => Some(format!("Muster-{version}-android.apk")),
+            Self::HarmonyOs => Some(format!("Muster-{version}-harmonyos.hap")),
         }
-    }
-    fn version_path(self) -> String {
-        format!("/muster/{}/version.json", self.dir())
-    }
-    /// The download page the reminder opens: the registered-device OTA page
-    /// on iOS, the APK or HAP page on Android and HarmonyOS.
-    pub fn page_url(self) -> String {
-        format!("{BASE}{}/", self.dir())
     }
 }
 
 /// Where this installation came from, as the shell observed it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The download page (OTA, APK, HAP) or a development build.
+    /// The OTA page, a GitHub release package or a development build.
     #[default]
     Direct,
     /// TestFlight updates its own builds and its version is not published
@@ -103,13 +117,50 @@ pub fn own_build(version: &str) -> Option<u64> {
     build.trim().parse().ok().filter(|&b| b > 0)
 }
 
-/// What the download page publishes: `{"build": 190, "version": "1.6.2"}`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Release {
-    pub build: u64,
-    pub version: String,
+/// The product version in a shell's version string, `"1.6.1 (4)"`: what
+/// Android and HarmonyOS compare with a GitHub release's tag.
+pub fn own_version(version: &str) -> Option<[u64; 3]> {
+    let name = version.trim();
+    product_version(name.split_once(' ').map_or(name, |(name, _)| name))
 }
 
+/// `"1.6.2"` as numbers. Only digits and two dots, since a release's version
+/// is also part of the page it opens.
+fn product_version(version: &str) -> Option<[u64; 3]> {
+    let mut parts = version.split('.').map(|part| {
+        (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse().ok())
+            .flatten()
+    });
+    let number = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(number)
+}
+
+/// A newer package and where to get it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    /// The product version, for display; empty if the OTA page names none.
+    pub version: String,
+    /// The OTA page's build number, compared with this app's build. A
+    /// GitHub release has none and is compared by product version.
+    pub build: Option<u64>,
+    /// The page the Update button opens, built from the addresses compiled
+    /// in here.
+    pub page: String,
+}
+
+impl Release {
+    fn is_newer_than(&self, own_build: Option<u64>, own_version: Option<[u64; 3]>) -> bool {
+        match self.build {
+            Some(build) => own_build.is_some_and(|own| build > own),
+            None => product_version(&self.version)
+                .zip(own_version)
+                .is_some_and(|(published, own)| published > own),
+        }
+    }
+}
+
+/// What the iOS OTA page publishes: `{"build": 190, "version": "1.6.2"}`.
 pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
     if bytes.len() > MAX_VERSION_FILE {
         return Err("version file too large".into());
@@ -130,7 +181,84 @@ pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
         })
         .unwrap_or_default()
         .to_owned();
-    Ok(Release { build, version })
+    Ok(Release {
+        version,
+        build: Some(build),
+        page: IOS_PAGE.into(),
+    })
+}
+
+/// The newest published GitHub release, tagged `v<x.y.z>`, whose assets
+/// include this platform's package, from one page of the repository's
+/// release list. Drafts, prereleases and packages still uploading do not
+/// count.
+pub fn parse_github(bytes: &[u8], platform: Platform) -> Result<Release, String> {
+    github_page(bytes, platform)?
+        .0
+        .ok_or_else(|| NO_PACKAGE.into())
+}
+
+/// `parse_github`'s answer for one page, and how many releases it listed.
+fn github_page(bytes: &[u8], platform: Platform) -> Result<(Option<Release>, usize), String> {
+    if bytes.len() > MAX_RELEASE_LIST {
+        return Err("release list too large".into());
+    }
+    let releases: Vec<serde_json::Value> =
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let mut newest: Option<([u64; 3], &str)> = None;
+    for release in &releases {
+        if release["draft"] != false || release["prerelease"] != false {
+            continue;
+        }
+        let Some(version) = release["tag_name"]
+            .as_str()
+            .and_then(|tag| tag.strip_prefix('v'))
+        else {
+            continue;
+        };
+        let (Some(number), Some(asset)) = (product_version(version), platform.asset_name(version))
+        else {
+            continue;
+        };
+        let carries = release["assets"].as_array().is_some_and(|assets| {
+            assets
+                .iter()
+                .any(|a| a["name"] == asset.as_str() && a["state"] == "uploaded")
+        });
+        if carries && newest.is_none_or(|(n, _)| number > n) {
+            newest = Some((number, version));
+        }
+    }
+    let release = newest.map(|(_, version)| Release {
+        version: version.into(),
+        build: None,
+        page: format!("https://github.com/{GITHUB_REPO}/releases/tag/v{version}"),
+    });
+    Ok((release, releases.len()))
+}
+
+/// Reads release pages, newest first, until one carries this platform's
+/// package. `fetch_page(page, budget)` returns a page of at most `budget`
+/// bytes. Stops at the last page, after `MAX_RELEASE_PAGES` pages, or once
+/// `MAX_RELEASE_LIST` bytes have been read.
+async fn newest_on_github<F, Fut>(platform: Platform, mut fetch_page: F) -> Result<Release, String>
+where
+    F: FnMut(usize, usize) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    let mut budget = MAX_RELEASE_LIST;
+    for page in 1..=MAX_RELEASE_PAGES {
+        let data = fetch_page(page, budget).await?;
+        budget = budget.saturating_sub(data.len());
+        let (found, listed) = github_page(&data, platform)?;
+        if let Some(release) = found {
+            return Ok(release);
+        }
+        if listed < RELEASES_PER_PAGE || budget == 0 {
+            break;
+        }
+    }
+    Err(NO_PACKAGE.into())
 }
 
 /// What persists between launches: the local day a reminder was last shown
@@ -200,6 +328,7 @@ pub(crate) struct Reminder {
     pub platform: Option<Platform>,
     pub source: Source,
     pub own_build: Option<u64>,
+    pub own_version: Option<[u64; 3]>,
     pub dir: PathBuf,
     pub record: Record,
     pub checking: bool,
@@ -215,6 +344,7 @@ impl Reminder {
             platform: Platform::current().filter(|_| embedded),
             source: install.map_or_else(Source::default, |i| i.source),
             own_build: install.and_then(|i| own_build(&i.version)),
+            own_version: install.and_then(|i| own_version(&i.version)),
             dir: dir.into(),
             record: Record::load(dir),
             ..Default::default()
@@ -228,9 +358,14 @@ impl Reminder {
             // A clock set back does not stop checks for good.
             at <= now && now - at < CHECK_EVERY.as_secs()
         });
-        self.platform.is_some()
+        // What the platform's answer is compared with must be known.
+        let comparable = match self.platform {
+            Some(Platform::Ios) => self.own_build.is_some(),
+            Some(Platform::Android | Platform::HarmonyOs) => self.own_version.is_some(),
+            None => false,
+        };
+        comparable
             && self.source != Source::TestFlight
-            && self.own_build.is_some()
             && !self.checking
             && self.shown.is_none()
             && self.record.shown_day != Some(today)
@@ -243,18 +378,18 @@ impl Reminder {
         self.persist();
     }
 
-    /// The server's answer. Shows the reminder if the published build is
+    /// The server's answer. Shows the reminder if the published package is
     /// newer and none was shown today; returns whether it did.
     pub fn checked(&mut self, result: Result<Release, String>, today: i64) -> bool {
         self.checking = false;
         let release = match result {
             Ok(release) => release,
             Err(e) => {
-                log::info!("update reminder: no answer from the download page: {e}");
+                log::info!("update reminder: no newer package found: {e}");
                 return false;
             }
         };
-        let newer = self.own_build.is_some_and(|own| release.build > own);
+        let newer = release.is_newer_than(self.own_build, self.own_version);
         if !newer || self.record.shown_day == Some(today) || self.shown.is_some() {
             return false;
         }
@@ -268,19 +403,19 @@ impl Reminder {
 
     /// The person's choice; the page to open, if they chose to update.
     pub fn answer(&mut self, action: app::app_update_action::Action) -> Option<String> {
-        self.shown.take()?;
+        let release = self.shown.take()?;
         match action {
-            app::app_update_action::Action::Open => self.platform.map(Platform::page_url),
+            app::app_update_action::Action::Open => Some(release.page),
             app::app_update_action::Action::Later => None,
         }
     }
 
     pub fn prompt(&self) -> Option<app::AppUpdatePrompt> {
         let release = self.shown.as_ref()?;
-        let version = if release.version.is_empty() {
-            t!(app_update::BUILD, build = release.build)
-        } else {
-            format!("{} ({})", release.version, release.build)
+        let version = match (release.build, release.version.is_empty()) {
+            (Some(build), true) => t!(app_update::BUILD, build = build),
+            (Some(build), false) => format!("{} ({build})", release.version),
+            (None, _) => release.version.clone(),
         };
         Some(app::AppUpdatePrompt {
             title: t!(app_update::TITLE),
@@ -297,38 +432,57 @@ impl Reminder {
     }
 }
 
-/// Reads the platform's published build over DoH and verified HTTPS, like
-/// the desktop feed: no system DNS, proxy or redirect.
+/// Asks where the platform's packages are published, over DoH and verified
+/// HTTPS like the desktop feed: no system DNS, proxy or redirect.
 pub async fn fetch(platform: Platform) -> Result<Release, String> {
-    let addresses = muster_net::doh::resolve(HOST, PORT)
+    match platform {
+        Platform::Ios => {
+            let data = get(OTA_HOST, OTA_PORT, IOS_VERSION_PATH, MAX_VERSION_FILE).await?;
+            parse_release(&data)
+        }
+        Platform::Android | Platform::HarmonyOs => {
+            newest_on_github(platform, |page, budget| {
+                let path = format!("{RELEASES_PATH}?per_page={RELEASES_PER_PAGE}&page={page}");
+                async move { get(GITHUB_API_HOST, 443, &path, budget).await }
+            })
+            .await
+        }
+    }
+}
+
+async fn get(host: &str, port: u16, path: &str, limit: usize) -> Result<Vec<u8>, String> {
+    let addresses = muster_net::doh::resolve(host, port)
         .await
         .map_err(|e| e.to_string())?;
     let client = reqwest::Client::builder()
         .no_proxy()
         .https_only(true)
         .dns_resolver(std::sync::Arc::new(NoSystemDns))
-        .resolve_to_addrs(HOST, &addresses)
+        .resolve_to_addrs(host, &addresses)
         .redirect(reqwest::redirect::Policy::none())
+        // GitHub's API refuses requests without one.
+        .user_agent("Muster")
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
     let mut response = client
-        .get(format!("https://{HOST}:{PORT}{}", platform.version_path()))
+        .get(format!("https://{host}:{port}{path}"))
+        .header("Accept", "application/vnd.github+json, application/json")
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if response.status() != reqwest::StatusCode::OK {
-        return Err(format!("download page returned {}", response.status()));
+        return Err(format!("{host} returned {}", response.status()));
     }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if data.len() + chunk.len() > MAX_VERSION_FILE {
-            return Err("version file too large".into());
+        if data.len() + chunk.len() > limit {
+            return Err(format!("answer from {host} too large"));
         }
         data.extend_from_slice(&chunk);
     }
-    parse_release(&data)
+    Ok(data)
 }
 
 struct NoSystemDns;
@@ -355,9 +509,44 @@ mod tests {
 
     fn release(build: u64) -> Result<Release, String> {
         Ok(Release {
-            build,
             version: "1.6.2".into(),
+            build: Some(build),
+            page: IOS_PAGE.into(),
         })
+    }
+
+    fn android(dir: &Path) -> Reminder {
+        Reminder {
+            platform: Some(Platform::Android),
+            own_build: Some(4),
+            own_version: Some([1, 6, 1]),
+            ..phone(dir)
+        }
+    }
+
+    /// Tag, draft, prerelease, and the assets' names and states.
+    type Fixture<'a> = (&'a str, bool, bool, &'a [(&'a str, &'a str)]);
+
+    /// A release list shaped like GitHub's, with synthetic releases.
+    fn github(releases: &[Fixture]) -> Vec<u8> {
+        let list: Vec<_> = releases
+            .iter()
+            .map(|(tag, draft, prerelease, assets)| {
+                serde_json::json!({
+                    "tag_name": tag,
+                    "draft": draft,
+                    "prerelease": prerelease,
+                    "html_url": "https://example.invalid/elsewhere",
+                    "body": "notes",
+                    "assets": assets.iter().map(|(name, state)| serde_json::json!({
+                        "name": name,
+                        "state": state,
+                        "browser_download_url": "https://example.invalid/file",
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        serde_json::to_vec(&list).unwrap()
     }
 
     #[test]
@@ -367,6 +556,12 @@ mod tests {
         assert_eq!(own_build("1.6.1"), None);
         assert_eq!(own_build("1.6.1 (dev)"), None);
         assert_eq!(own_build("1.6.1 (0)"), None);
+        assert_eq!(own_version("1.6.1 (4)"), Some([1, 6, 1]));
+        assert_eq!(own_version(" 1.10.0 "), Some([1, 10, 0]));
+        assert_eq!(own_version("1.6 (4)"), None);
+        assert_eq!(own_version("1.6.1.2 (4)"), None);
+        assert_eq!(own_version("+1.6.1 (4)"), None);
+        assert_eq!(own_version("dev"), None);
     }
 
     #[test]
@@ -374,8 +569,9 @@ mod tests {
         assert_eq!(
             parse_release(br#"{"build":190,"version":"1.6.2"}"#),
             Ok(Release {
-                build: 190,
-                version: "1.6.2".into()
+                version: "1.6.2".into(),
+                build: Some(190),
+                page: IOS_PAGE.into(),
             })
         );
         // A version that is not a plain version string is not displayed.
@@ -389,6 +585,191 @@ mod tests {
         assert!(parse_release(br#"{"build":0}"#).is_err());
         assert!(parse_release(b"not json").is_err());
         assert!(parse_release(&vec![b' '; MAX_VERSION_FILE + 1]).is_err());
+    }
+
+    #[test]
+    fn finds_the_newest_github_release_carrying_the_package() {
+        let list = github(&[
+            // Not published yet, or not for everyone.
+            (
+                "v9.0.0",
+                true,
+                false,
+                &[("Muster-9.0.0-android.apk", "uploaded")],
+            ),
+            (
+                "v8.0.0",
+                false,
+                true,
+                &[("Muster-8.0.0-android.apk", "uploaded")],
+            ),
+            // A Mac-only release, then one whose HAP is still uploading.
+            (
+                "v1.6.4",
+                false,
+                false,
+                &[("Muster-1.6.4-macos-arm64.zip", "uploaded")],
+            ),
+            (
+                "v1.6.3",
+                false,
+                false,
+                &[
+                    ("Muster-1.6.3-android.apk", "uploaded"),
+                    ("Muster-1.6.3-harmonyos.hap", "starter"),
+                ],
+            ),
+            // Tags that are not plain product versions are skipped.
+            (
+                "v1.7.0-rc1",
+                false,
+                false,
+                &[("Muster-1.7.0-rc1-android.apk", "uploaded")],
+            ),
+            (
+                "v+1.8.0",
+                false,
+                false,
+                &[("Muster-+1.8.0-android.apk", "uploaded")],
+            ),
+            (
+                "1.9.0",
+                false,
+                false,
+                &[("Muster-1.9.0-android.apk", "uploaded")],
+            ),
+            // Listed out of order: the highest version wins.
+            (
+                "v1.6.10",
+                false,
+                false,
+                &[("Muster-1.6.10-harmonyos.hap", "uploaded")],
+            ),
+            (
+                "v1.6.2",
+                false,
+                false,
+                &[("Muster-1.6.2-harmonyos.hap", "uploaded")],
+            ),
+        ]);
+        assert_eq!(
+            parse_github(&list, Platform::Android),
+            Ok(Release {
+                version: "1.6.3".into(),
+                build: None,
+                page: "https://github.com/psyche08/Muster/releases/tag/v1.6.3".into(),
+            })
+        );
+        assert_eq!(
+            parse_github(&list, Platform::HarmonyOs).unwrap().page,
+            "https://github.com/psyche08/Muster/releases/tag/v1.6.10"
+        );
+        assert!(parse_github(&list, Platform::Ios).is_err());
+        let mac_only = github(&[("v1.6.4", false, false, &[("SHA256SUMS", "uploaded")])]);
+        assert!(parse_github(&mac_only, Platform::Android).is_err());
+        assert!(
+            parse_github(
+                br#"{"message":"API rate limit exceeded"}"#,
+                Platform::Android
+            )
+            .is_err()
+        );
+        assert!(parse_github(&vec![b' '; MAX_RELEASE_LIST + 1], Platform::Android).is_err());
+    }
+
+    #[tokio::test]
+    async fn pages_past_releases_without_the_package() {
+        let mac_only = |from: usize, count: usize| -> Vec<u8> {
+            let tags: Vec<_> = (from..from + count).map(|n| format!("v1.9.{n}")).collect();
+            let list: Vec<Fixture> = tags
+                .iter()
+                .map(|tag| (tag.as_str(), false, false, &[][..]))
+                .collect();
+            github(&list)
+        };
+        let android = github(&[(
+            "v1.5.0",
+            false,
+            false,
+            &[("Muster-1.5.0-android.apk", "uploaded")],
+        )]);
+        let requests = std::cell::RefCell::new(Vec::new());
+        // Two full pages of Mac-only hotfixes, then the phone package.
+        let found = newest_on_github(Platform::Android, |page, budget| {
+            requests.borrow_mut().push((page, budget));
+            let data = match page {
+                1 => mac_only(20, RELEASES_PER_PAGE),
+                2 => mac_only(10, RELEASES_PER_PAGE),
+                _ => android.clone(),
+            };
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(found.unwrap().version, "1.5.0");
+        let requests = requests.into_inner();
+        assert_eq!(requests.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(requests[0].1, MAX_RELEASE_LIST);
+        assert!(requests[2].1 < requests[1].1, "pages share one byte budget");
+
+        // A short page is the last one.
+        let mut pages = 0;
+        let last = newest_on_github(Platform::Android, |_, _| {
+            pages += 1;
+            let data = mac_only(0, 3);
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(last, Err(NO_PACKAGE.into()));
+        assert_eq!(pages, 1);
+
+        // Never more than the page limit, and a failed page is the answer.
+        let mut pages = 0;
+        let capped = newest_on_github(Platform::Android, |_, _| {
+            pages += 1;
+            let data = mac_only(0, RELEASES_PER_PAGE);
+            async move { Ok(data) }
+        })
+        .await;
+        assert_eq!(capped, Err(NO_PACKAGE.into()));
+        assert_eq!(pages, MAX_RELEASE_PAGES);
+        let failed =
+            newest_on_github(Platform::Android, |_, _| async { Err("403".to_string()) }).await;
+        assert_eq!(failed, Err("403".into()));
+    }
+
+    #[test]
+    fn android_compares_product_versions_and_opens_the_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = 1_800_000_000;
+        let today = local_day(now as i64);
+        let github_release = |version: &str| {
+            let tag = format!("v{version}");
+            let asset = format!("Muster-{version}-android.apk");
+            parse_github(
+                &github(&[(&tag, false, false, &[(&asset, "uploaded")])]),
+                Platform::Android,
+            )
+        };
+        let mut reminder = android(dir.path());
+        assert!(reminder.should_check(now, today));
+        reminder.begin_check(now);
+        // The installed version, or an older one: nothing to say.
+        assert!(!reminder.checked(github_release("1.6.1"), today));
+        assert!(!reminder.checked(github_release("1.5.9"), today));
+        assert!(reminder.checked(github_release("1.6.2"), today));
+        let prompt = reminder.prompt().unwrap();
+        assert!(prompt.message.contains("1.6.2"));
+        assert!(!prompt.message.contains('('), "no build number to show");
+        assert_eq!(
+            reminder.answer(Action::Open).as_deref(),
+            Some("https://github.com/psyche08/Muster/releases/tag/v1.6.2")
+        );
+        // Without a product version there is nothing to compare with.
+        let unknown = Reminder {
+            own_version: None,
+            ..android(dir.path())
+        };
+        assert!(!unknown.should_check(now + 2 * 86_400, today + 2));
     }
 
     #[test]
@@ -479,14 +860,16 @@ mod tests {
     }
 
     #[test]
-    fn download_pages_are_fixed_per_platform() {
+    fn packages_are_named_per_platform() {
         assert_eq!(
-            Platform::Android.page_url(),
-            "https://linsheng.dev:8443/muster/android/"
+            Platform::Android.asset_name("1.6.2").as_deref(),
+            Some("Muster-1.6.2-android.apk")
         );
         assert_eq!(
-            Platform::HarmonyOs.version_path(),
-            "/muster/harmonyos/version.json"
+            Platform::HarmonyOs.asset_name("1.6.2").as_deref(),
+            Some("Muster-1.6.2-harmonyos.hap")
         );
+        assert_eq!(Platform::Ios.asset_name("1.6.2"), None);
+        assert_eq!(parse_release(br#"{"build":190}"#).unwrap().page, IOS_PAGE);
     }
 }

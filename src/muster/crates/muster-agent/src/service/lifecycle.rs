@@ -52,7 +52,6 @@ impl AgentService {
                 runtime: HashMap::new(),
                 chats: HashMap::new(),
                 queued: HashMap::new(),
-                projects: HashMap::new(),
                 cloud: HashMap::new(),
                 watching: HashMap::new(),
                 predictions: HashMap::new(),

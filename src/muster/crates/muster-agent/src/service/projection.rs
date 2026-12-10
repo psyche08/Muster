@@ -209,7 +209,8 @@ impl AgentService {
             id: id.to_string(),
             provider: d.provider.as_str().into(),
             title: meta.title,
-            cwd: meta.cwd.to_string_lossy().into_owned(),
+            // The app may have recorded the verbatim spelling (ADR 0443).
+            cwd: crate::local_path::plain_text(&meta.cwd.to_string_lossy()),
             state: state.as_str().into(),
             process_state: process_state.as_str().into(),
             updated_unix: d.meta.updated_unix,
@@ -287,7 +288,28 @@ impl AgentService {
     pub fn route(&self, id: &str) -> Option<route::SessionRoute> {
         let session = SessionRef::parse(id);
         let provider = self.provider_for_session(id, session)?;
-        Some(route::SessionRoute::of(session.domain(), provider))
+        let route = route::SessionRoute::of(session.domain(), provider);
+        Some(if self.driven_by_plugin(id) {
+            route.through_plugin()
+        } else {
+            route
+        })
+    }
+
+    /// Whether another app's own interface drives the session now: a live
+    /// plugin controller is attached to it, such as Orca's for a Codex or
+    /// Claude Code CLI that runs in one of its terminals (ADR 0446). Its
+    /// operations then take that controller's route, not the provider's
+    /// desktop app.
+    pub fn driven_by_plugin(&self, id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .controllers
+            .get(id)
+            .is_some_and(|c| {
+                c.kind() == ControllerKind::Plugin && c.process_state() != ProcessState::Ended
+            })
     }
 
     pub fn session(&self, id: &str) -> Option<AgentSession> {

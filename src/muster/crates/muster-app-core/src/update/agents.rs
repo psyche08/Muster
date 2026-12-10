@@ -252,156 +252,204 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
         );
         let (watch, token) = state.new_watch();
         state.catalog_watches.insert(device.clone(), watch);
-        let backend = ctx.backend.clone();
-        let tx = ctx.tx.clone();
-        tokio::spawn(async move {
-            let mut retry = 1;
-            loop {
-                let mut active = None;
-                let attempt = async {
-                    let client = tokio::time::timeout(
-                        Duration::from_secs(3),
-                        backend.client_for(&device, &self_id),
-                    )
-                    .await
-                    .map_err(|_| Error::Unavailable("catalog connection timed out".into()))??;
-                    active = Some(
-                        client
-                            .start(Req::AgentWatch(v1::AgentWatchRequest {
-                                diagnostic_id: String::new(),
-                                session: String::new(),
-                                catalog_only: true,
-                                provider_pages: true,
-                                limit: AGENT_LIST_LIMIT,
-                                grouped: true,
-                                visible_sessions: visible_sessions.clone(),
-                            }))
-                            .await?,
-                    );
-                    let call = active.as_mut().unwrap();
-                    let mut first = true;
-                    loop {
-                        let event = if first {
-                            // Same budget as a session watch: on a desktop it
-                            // covers the daemon's connection to the member.
-                            match tokio::time::timeout(WATCH_START, call.events.recv()).await {
-                                Ok(event) => event,
-                                Err(_) => {
-                                    backend.discard(&device, &client);
-                                    return Err(Error::Unavailable(
-                                        "catalog snapshot timed out".into(),
-                                    ));
-                                }
-                            }
-                        } else {
-                            call.events.recv().await
-                        };
-                        let Some(event) = event else { break };
-                        if let v1::event::Ev::AgentEvent(v1::AgentEvent {
-                            ev: Some(v1::agent_event::Ev::Unavailable(ref removed)),
-                        }) = event
-                        {
-                            let _ = tx.send(loop_message(Msg::AgentUnavailable {
-                                epoch,
-                                device: device.clone(),
-                                sessions: removed.sessions.clone(),
-                            }));
-                            continue;
-                        }
-                        if let v1::event::Ev::AgentEvent(v1::AgentEvent {
-                            ev: Some(v1::agent_event::Ev::ListChanged(mut page)),
-                        }) = event
-                        {
-                            first = false;
-                            retry = 1;
-                            if page.groups.is_empty() {
-                                page.sessions.truncate(AGENT_LIST_LIMIT as usize);
-                            }
-                            for session in &mut page.sessions {
-                                session.device_id = device.clone();
-                                session.device_name = name.clone();
-                            }
-                            let _ = tx.send(loop_message(Msg::Agents {
-                                epoch,
-                                device: device.clone(),
-                                result: Ok({
-                                    for section in &mut page.sections {
-                                        section.device_id = device.clone();
-                                        section.device_name = name.clone();
-                                    }
-                                    page
-                                }),
-                            }));
-                        }
-                    }
-                    // Surface a definitive refusal from the watch itself. Retrying
-                    // the equivalent snapshot cannot authorize this subscription.
-                    if let Err(muster_rpc::Error::Remote {
-                        code: v1::error::Code::Unauthorized,
-                        message,
-                    }) = active.take().expect("started catalog watch").finish().await
-                    {
-                        return Err(Error::Unauthorized(message));
-                    }
-                    // Older daemons may not stream catalogs. A bounded snapshot
-                    // remains a compatibility fallback before reconnecting.
-                    let snapshot = tokio::time::timeout(
-                        Duration::from_secs(3),
-                        unary(
-                            &client,
-                            Req::AgentList(v1::AgentListRequest {
-                                limit: AGENT_LIST_LIMIT,
-                                grouped: true,
-                                ..Default::default()
-                            }),
-                        ),
-                    )
-                    .await
-                    .map_err(|_| Error::Unavailable("catalog snapshot timed out".into()))??;
-                    if let Resp::AgentSessions(mut page) = snapshot {
-                        for session in &mut page.sessions {
-                            session.device_id = device.clone();
-                            session.device_name = name.clone();
-                        }
-                        let _ = tx.send(loop_message(Msg::Agents {
-                            epoch,
-                            device: device.clone(),
-                            result: Ok({
-                                for section in &mut page.sections {
-                                    section.device_id = device.clone();
-                                    section.device_name = name.clone();
-                                }
-                                page
-                            }),
-                        }));
-                        retry = 3;
-                        return Ok(());
-                    }
-                    Err(unexpected())
-                };
-                let result = tokio::select! {
-                    _ = token.cancelled() => None,
-                    result = attempt => Some(result),
-                };
-                if let Some(call) = active.take() {
-                    let _ = call.cancel().await;
-                }
-                let Some(result) = result else { break };
-                if let Err(error) = result {
-                    let _ = tx.send(loop_message(Msg::Agents {
-                        epoch,
-                        device: device.clone(),
-                        result: Err(error),
-                    }));
-                }
-                tokio::select! {
-                    _ = token.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_secs(retry)) => {},
-                }
-                retry = (retry * 2).min(15);
-            }
-        });
+        let host = device.clone();
+        spawn_catalog_watch(
+            ctx,
+            device,
+            name,
+            self_id,
+            visible_sessions,
+            token,
+            MAIN_LIST,
+            move |update| match update {
+                CatalogUpdate::Page(result) => Msg::Agents {
+                    epoch,
+                    device: host.clone(),
+                    result,
+                },
+                CatalogUpdate::Unavailable(sessions) => Msg::AgentUnavailable {
+                    epoch,
+                    device: host.clone(),
+                    sessions,
+                },
+            },
+        );
     }
+}
+
+/// What one catalog watch reports: a page of the host's sessions (or why
+/// there is none), or the sessions the host no longer offers.
+pub(crate) enum CatalogUpdate {
+    Page(Result<v1::AgentSessionPage, Error>),
+    Unavailable(Vec<String>),
+}
+
+/// How a catalog watch paces itself between connections.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pace {
+    /// Seconds to wait after an older host answered with an `AgentList`
+    /// snapshot. Such a host pushes nothing, so this is its poll interval.
+    pub snapshot_secs: u64,
+    /// A refusal (`Unauthorized`) ends the watch after it is delivered,
+    /// instead of being asked again every 15 s.
+    pub stop_on_refusal: bool,
+}
+
+/// The main list's watches, which run only while it is shown.
+pub(super) const MAIN_LIST: Pace = Pace {
+    snapshot_secs: 3,
+    stop_on_refusal: false,
+};
+
+/// One catalog watch on `device`, reconnecting with backoff until `token`
+/// is cancelled. `deliver` turns each update into the message its owner
+/// expects: the main list's `Msg::Agents`, or the menu bar feed's
+/// `Msg::MenuCatalog` (ADR 0435), and `pace` says how often each asks
+/// again. Sessions and sections are stamped with the device and its name.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_catalog_watch<F>(
+    ctx: &Ctx,
+    device: String,
+    name: String,
+    self_id: String,
+    visible_sessions: Vec<String>,
+    token: CancellationToken,
+    pace: Pace,
+    deliver: F,
+) where
+    F: Fn(CatalogUpdate) -> Msg + Send + Sync + 'static,
+{
+    let backend = ctx.backend.clone();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let stamp = |mut page: v1::AgentSessionPage| {
+            for session in &mut page.sessions {
+                session.device_id = device.clone();
+                session.device_name = name.clone();
+            }
+            for section in &mut page.sections {
+                section.device_id = device.clone();
+                section.device_name = name.clone();
+            }
+            page
+        };
+        let mut retry = 1;
+        loop {
+            let mut active = None;
+            let attempt = async {
+                let client = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    backend.client_for(&device, &self_id),
+                )
+                .await
+                .map_err(|_| Error::Unavailable("catalog connection timed out".into()))??;
+                active = Some(
+                    client
+                        .start(Req::AgentWatch(v1::AgentWatchRequest {
+                            diagnostic_id: String::new(),
+                            session: String::new(),
+                            catalog_only: true,
+                            provider_pages: true,
+                            limit: AGENT_LIST_LIMIT,
+                            grouped: true,
+                            visible_sessions: visible_sessions.clone(),
+                        }))
+                        .await?,
+                );
+                let call = active.as_mut().unwrap();
+                let mut first = true;
+                loop {
+                    let event = if first {
+                        // Same budget as a session watch: on a desktop it
+                        // covers the daemon's connection to the member.
+                        match tokio::time::timeout(WATCH_START, call.events.recv()).await {
+                            Ok(event) => event,
+                            Err(_) => {
+                                backend.discard(&device, &client);
+                                return Err(Error::Unavailable(
+                                    "catalog snapshot timed out".into(),
+                                ));
+                            }
+                        }
+                    } else {
+                        call.events.recv().await
+                    };
+                    let Some(event) = event else { break };
+                    if let v1::event::Ev::AgentEvent(v1::AgentEvent {
+                        ev: Some(v1::agent_event::Ev::Unavailable(ref removed)),
+                    }) = event
+                    {
+                        let _ = tx.send(loop_message(deliver(CatalogUpdate::Unavailable(
+                            removed.sessions.clone(),
+                        ))));
+                        continue;
+                    }
+                    if let v1::event::Ev::AgentEvent(v1::AgentEvent {
+                        ev: Some(v1::agent_event::Ev::ListChanged(mut page)),
+                    }) = event
+                    {
+                        first = false;
+                        retry = 1;
+                        if page.groups.is_empty() {
+                            page.sessions.truncate(AGENT_LIST_LIMIT as usize);
+                        }
+                        let _ =
+                            tx.send(loop_message(deliver(CatalogUpdate::Page(Ok(stamp(page))))));
+                    }
+                }
+                // Surface a definitive refusal from the watch itself. Retrying
+                // the equivalent snapshot cannot authorize this subscription.
+                if let Err(muster_rpc::Error::Remote {
+                    code: v1::error::Code::Unauthorized,
+                    message,
+                }) = active.take().expect("started catalog watch").finish().await
+                {
+                    return Err(Error::Unauthorized(message));
+                }
+                // Older daemons may not stream catalogs. A bounded snapshot
+                // remains a compatibility fallback before reconnecting.
+                let snapshot = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    unary(
+                        &client,
+                        Req::AgentList(v1::AgentListRequest {
+                            limit: AGENT_LIST_LIMIT,
+                            grouped: true,
+                            ..Default::default()
+                        }),
+                    ),
+                )
+                .await
+                .map_err(|_| Error::Unavailable("catalog snapshot timed out".into()))??;
+                if let Resp::AgentSessions(page) = snapshot {
+                    let _ = tx.send(loop_message(deliver(CatalogUpdate::Page(Ok(stamp(page))))));
+                    retry = pace.snapshot_secs;
+                    return Ok(());
+                }
+                Err(unexpected())
+            };
+            let result = tokio::select! {
+                _ = token.cancelled() => None,
+                result = attempt => Some(result),
+            };
+            if let Some(call) = active.take() {
+                let _ = call.cancel().await;
+            }
+            let Some(result) = result else { break };
+            if let Err(error) = result {
+                let refused = matches!(error, Error::Unauthorized(_));
+                let _ = tx.send(loop_message(deliver(CatalogUpdate::Page(Err(error)))));
+                if refused && pace.stop_on_refusal {
+                    break;
+                }
+            }
+            tokio::select! {
+                _ = token.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_secs(retry)) => {},
+            }
+            retry = (retry * 2).min(15);
+        }
+    });
 }
 
 pub(super) fn open_agent(state: &mut State, ctx: &Ctx, session_id: String) {
@@ -426,6 +474,8 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         crate::session_diagnostics::Trace::new(ctx.shell.clone(), &device, &session.id);
     flush_chat_cache(state, ctx);
     let session_id = session.id.clone();
+    // Its failed turn is seen now: the menu bar stops counting it (ADR 0435).
+    super::menu_bar::opened(state, &device, &session);
     // Desktop chats keep one draft across hosts; Agent sessions are host-local.
     let draft_host = if session.mode == "chat" { "" } else { &device };
     let draft_key = cache_key(state, "composer-draft", draft_host, &session_id);

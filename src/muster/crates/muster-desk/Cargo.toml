@@ -1,0 +1,25 @@
+[package]
+name = "muster-desk"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Universal Control's portable desk input model (ADR 0422) and engine (ADR 0423): events, macOS key tables, validation, rate limits, desk geometry, routing, held input, clicks, scroll, safety policy and a desk simulator; arrangement, layout document and run register (ADR 0425); the desk.v1 wire codec and per-target admission (ADR 0428); clipboard sharing (ADR 0431)"
+
+[dependencies]
+muster-core = { path = "../muster-core" }
+# The `desk.v1` frames `wire` converts and bounds (ADR 0428).
+muster-proto = { path = "../muster-proto" }
+
+[features]
+# Exports the in-memory desk (`muster_desk::sim`: a fake shim, a
+# controllable clock and several Macs over a fake link) to engine tests in
+# other crates (ADR 0423). This crate's own tests always build it.
+sim = []
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

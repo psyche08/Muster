@@ -11,7 +11,7 @@
 //! only narrow what the engine allows.
 //!
 //! Two surfaces are described: an app's agent conversation ([`Controls`]:
-//! Claude Code, Codex, CatDesk) and the Claude and ChatGPT apps' Chat mode
+//! Claude Code, Codex) and the Claude and ChatGPT apps' Chat mode
 //! ([`ChatControls`]). [`App`] ties them to the app's identity
 //! (`muster_core::apps`), its process, its session source and its declared
 //! [`Capabilities`]. Selectors are proven against trees recorded from the
@@ -80,16 +80,13 @@ impl Selector {
     }
 }
 
-/// How a prompt is put into the composer; the engine implements both and
-/// then waits for the exact echo before any press.
+/// How a prompt is put into the composer; the engine then waits for the
+/// exact echo before any press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draft {
     /// Set the composer's value: Electron editors that re-read their DOM
     /// (ProseMirror).
     Value,
-    /// Focus, select the whole draft and replace the selection: editors that
-    /// revert DOM edits they did not make (Lexical).
-    Selection,
 }
 
 /// How the URL of a page names what the page shows. A navigation records
@@ -111,9 +108,6 @@ pub enum CodePage {
     /// The session's id itself (Codex: `codex://threads/<id>` and
     /// `app://-/thread/<id>`).
     Thread,
-    /// A popout window's route carries the id; the main window shows the
-    /// session the app's runtime calls current (CatDesk).
-    Route,
 }
 
 /// A Chat conversation's page: `https://<host><segment><uuid>`.
@@ -170,9 +164,6 @@ pub enum SessionList {
         /// as any other look does.
         in_window: Option<InWindow>,
     },
-    /// Pressable rows of the main window's page, which has no landmark,
-    /// found from the text reading the title.
-    PageRows,
 }
 
 /// How a look that reads one window only finds the session list: an
@@ -353,7 +344,7 @@ pub struct Controls {
     pub pages: Pages,
     /// `None`: the app has no queued send.
     pub queue: Option<Queue>,
-    /// `None`: none that Muster reads (CatDesk's store holds no questions).
+    /// `None`: none that Muster reads.
     pub questions: Option<Questions>,
 }
 
@@ -464,9 +455,6 @@ pub enum HistoryRows {
 pub enum Gui {
     /// Every process running its main executable.
     Executable,
-    /// The one its owner-only command socket reports: CatDesk runs node
-    /// helpers from its main executable.
-    CommandSocket,
 }
 
 /// How a web area the app shows is mapped to the session id the service
@@ -480,9 +468,6 @@ pub enum SessionKey {
     /// The web area's title names the session (a Codex thread); it resolves
     /// only while exactly one session carries that title.
     Title,
-    /// A popout names its session in its URL; the main window shows the
-    /// session the running app reports as current (CatDesk's command socket).
-    Runtime,
 }
 
 /// Where an app's sessions and their history are read.
@@ -496,7 +481,7 @@ pub enum Source {
     /// read as is). Offsets are positions in the decoded stream, so the file
     /// itself is never tailed raw or scanned backwards.
     JsonlZstd,
-    /// The app's own SQLite store, read only (CatDesk).
+    /// The app's own SQLite store, read only (Orca).
     Sqlite,
 }
 
@@ -843,7 +828,7 @@ impl App {
             || allowlist.iter().any(|id| id == self.app.bundle_id)
     }
 
-    /// The agent provider (`claude`, `codex`, `catdesk`, `deepseek`).
+    /// The agent provider (`claude`, `codex`, `deepseek`, `orca-ide`).
     pub fn provider(&self) -> &'static str {
         self.app.provider
     }
@@ -921,7 +906,15 @@ impl Controls {
         approve: Selector::NONE,
         approval_scope: ApprovalScope::WebArea,
         permission_card_prefix: None,
-        sessions: SessionList::PageRows,
+        // Never looked at: an app without controls is not scanned.
+        sessions: SessionList::Sidebar {
+            landmarks: false,
+            standalone_title: false,
+            separate_conversation_views: false,
+            outside_main: false,
+            more: None,
+            in_window: None,
+        },
         bound_window: false,
         pages: Pages::NONE,
         queue: None,
@@ -950,10 +943,8 @@ impl Controls {
     /// node itself and skips everything below it.
     /// The rule for a look that reads one window only, if the app has one.
     pub fn in_window(&self) -> Option<InWindow> {
-        match self.sessions {
-            SessionList::Sidebar { in_window, .. } => in_window,
-            SessionList::PageRows => None,
-        }
+        let SessionList::Sidebar { in_window, .. } = self.sessions;
+        in_window
     }
 
     pub fn is_transcript_region(&self, subrole: &str, node: &impl AxQuery) -> bool {
@@ -1002,7 +993,6 @@ mod tests {
 
     const CODEX_DESKTOP: &str = include_str!("../tests/fixtures/ax/codex-desktop.dump");
     const CLAUDE_CODE: &str = include_str!("../tests/fixtures/ax/claude-code.dump");
-    const CATDESK_DUMP: &str = include_str!("../tests/fixtures/ax/catdesk.dump");
     const CLAUDE_CODE_RUNNING: &str = include_str!("../tests/fixtures/ax/claude-code-running.dump");
     const CLAUDE_CODE_QUESTION: &str =
         include_str!("../tests/fixtures/ax/claude-code-question.dump");
@@ -1125,23 +1115,6 @@ mod tests {
         assert_eq!(sends.len(), 3);
         assert!(sends.iter().all(|&i| tree.nodes[i].description == "Send"));
         idle(&tree, &CLAUDE);
-    }
-
-    /// CatDesk, idle (recorded 2026-10-03, Mac-B): the chat input and the
-    /// send slot showing its disabled hint.
-    #[test]
-    fn catdesk_recording() {
-        let tree = tree(CATDESK_DUMP);
-        let composers = found(&tree, &CATDESK.composer);
-        assert_eq!(composers.len(), 1);
-        assert_eq!(tree.nodes[composers[0]].description, "聊天输入框");
-        let sends = found(&tree, &CATDESK.send);
-        assert_eq!(sends.len(), 1);
-        assert_eq!(
-            tree.nodes[sends[0]].description,
-            "Enter a message before sending"
-        );
-        idle(&tree, &CATDESK);
     }
 
     /// An idle conversation shows neither Stop nor a permission prompt;
@@ -1337,7 +1310,6 @@ AXWebArea title="Session - Claude Code"
         let lower = ID.to_ascii_lowercase();
         assert_eq!(CLAUDE.pages.code, Some(CodePage::DesktopId));
         assert_eq!(CODEX.pages.code, Some(CodePage::Thread));
-        assert_eq!(CATDESK.pages.code, Some(CodePage::Route));
         assert_eq!(Controls::UNRECORDED.pages, Pages::NONE);
         let claude = |raw: &str| CLAUDE.pages.chat_id(raw);
         assert_eq!(
@@ -1354,23 +1326,16 @@ AXWebArea title="Session - Claude Code"
         let codex = |raw: &str| CODEX.pages.chat_id(raw);
         assert_eq!(codex(&format!("https://chatgpt.com/c/{ID}")), Some(lower));
         assert_eq!(codex(&format!("https://claude.ai/chat/{ID}")), None);
-        assert_eq!(
-            CATDESK
-                .pages
-                .chat_id(&format!("https://claude.ai/chat/{ID}")),
-            None
-        );
-        // Claude and Codex show a session per window; CatDesk is read whole.
+        // Claude and Codex show a session per window.
         assert!(CLAUDE.bound_window);
         assert!(CODEX.bound_window);
-        assert!(!CATDESK.bound_window);
         let unrecorded = Controls::UNRECORDED;
         assert!(!unrecorded.bound_window);
     }
 
     /// A look that reads one window only takes Claude's list from the
     /// landmark named as the sidebar, and from no other landmark of the
-    /// session page. Codex and CatDesk have no such rule.
+    /// session page. Codex has no such rule.
     #[test]
     fn only_the_named_sidebar_is_the_list_of_a_look_at_one_window() {
         let rule = CLAUDE.in_window().unwrap();
@@ -1398,7 +1363,6 @@ AXWebArea title="Session - Claude Code"
         assert!(!rule.lists("", "AXButton", "Sidebar"));
         assert_eq!(rule.unavailable, Some("Claude is temporarily unavailable"));
         assert_eq!(CODEX.in_window(), None);
-        assert_eq!(CATDESK.in_window(), None);
         assert_eq!(Controls::UNRECORDED.in_window(), None);
     }
 
@@ -1998,7 +1962,6 @@ AXWebArea title="Session - Claude Code"
         };
         assert_eq!(state(CLAUDE_CODE, &CLAUDE), Idle);
         assert_eq!(state(CODEX_DESKTOP, &CODEX), Idle);
-        assert_eq!(state(CATDESK_DUMP, &CATDESK), Idle);
         assert_eq!(state(CLAUDE_CODE_RUNNING, &CLAUDE), Running);
         assert_eq!(state(CODEX_DESKTOP_RUNNING, &CODEX), Running);
         assert_eq!(state(CLAUDE_CODE_RUNNING_DRAFT, &CLAUDE), Unknown);
@@ -2039,10 +2002,7 @@ AXWebArea title="Session - Claude Code"
         let SessionList::Sidebar {
             separate_conversation_views: claude,
             ..
-        } = CLAUDE.sessions
-        else {
-            unreachable!()
-        };
+        } = CLAUDE.sessions;
         assert!(
             claude,
             "Claude.app keeps the shell and each conversation apart"
@@ -2050,10 +2010,7 @@ AXWebArea title="Session - Claude Code"
         let SessionList::Sidebar {
             separate_conversation_views: codex,
             ..
-        } = CODEX.sessions
-        else {
-            unreachable!()
-        };
+        } = CODEX.sessions;
         assert!(
             !codex,
             "ChatGPT.app exposes the sidebar inside the conversation's web area"
@@ -2245,7 +2202,6 @@ AXWebArea title="Session - Claude Code"
         // A detached or truncated ancestry must never inherit a stale scope.
         assert!(!CODEX.approval_scope.admits(&card, false));
         assert!(CLAUDE.approval_scope.admits(&[], true));
-        assert!(CATDESK.approval_scope.admits(&[], true));
         assert!(!CLAUDE.approval_scope.admits(&[], false));
     }
 
@@ -2280,28 +2236,6 @@ AXWebArea title="Session - Claude Code"
                 .approve
                 .matches(&node("AXButton", "Always allow sending to all chats"))
         );
-    }
-
-    /// CatDesk's controls are the app's own zh-CN and en strings; its
-    /// sending state and other Stop-like buttons are not them.
-    #[test]
-    fn catdesk_labels_are_the_apps_own_strings() {
-        let node = |role: &str, description: &str| AxNode {
-            role: role.into(),
-            description: description.into(),
-            ..Default::default()
-        };
-        assert!(CATDESK.composer.matches(&node("AXTextArea", "Chat input")));
-        assert!(!CATDESK.composer.matches(&node("AXTextArea", "Editor")));
-        assert!(
-            CATDESK
-                .send
-                .matches(&node("AXButton", "请输入内容后再发送"))
-        );
-        assert!(!CATDESK.send.matches(&node("AXButton", "发送中...")));
-        assert!(!CATDESK.send.matches(&node("AXButton", "停止")));
-        assert!(CATDESK.stop.matches(&node("AXButton", "停止")));
-        assert!(!CATDESK.stop.matches(&node("AXButton", "停止录音")));
     }
 
     /// The compiled profiles agree with the app registry: every registered
@@ -2350,7 +2284,7 @@ AXWebArea title="Session - Claude Code"
         }
         assert_eq!(chat_app("chatgpt").map(App::provider), Some("codex"));
         assert_eq!(chat_app("claude").map(App::provider), Some("claude"));
-        assert!(chat_app("catdesk").is_none() && app("chatgpt").is_none());
+        assert!(chat_app("deepseek").is_none() && app("chatgpt").is_none());
         assert_eq!(capabilities("nobody"), None);
     }
 
@@ -2383,14 +2317,14 @@ AXWebArea title="Session - Claude Code"
     fn strategies_are_the_accepted_ones() {
         assert_eq!(CLAUDE_APP.session_key, Some(SessionKey::Url));
         assert_eq!(CODEX_APP.session_key, Some(SessionKey::Title));
-        assert_eq!(CATDESK_APP.session_key, Some(SessionKey::Runtime));
-        assert_eq!(CATDESK_APP.gui, Some(Gui::CommandSocket));
-        assert_eq!(CATDESK_APP.source, Source::Sqlite);
-        assert_eq!(CATDESK_APP.controls().draft, Draft::Selection);
+        assert_eq!(CLAUDE_APP.gui, Some(Gui::Executable));
+        assert_eq!(CODEX_APP.gui, Some(Gui::Executable));
+        assert_eq!(CLAUDE_APP.controls().draft, Draft::Value);
+        assert_eq!(CODEX_APP.controls().draft, Draft::Value);
         assert!(CLAUDE_APP.source == Source::Jsonl && CODEX_APP.source == Source::Jsonl);
-        assert!(!CATDESK_APP.capabilities.queue && !CATDESK_APP.capabilities.questions);
+        assert_eq!(ORCA_IDE_APP.source, Source::Sqlite);
         assert!(CODEX_APP.capabilities.queue && CLAUDE_APP.capabilities.questions);
-        assert!(!CATDESK_APP.capabilities.model_options && CLAUDE_APP.capabilities.model_options);
+        assert!(CLAUDE_APP.capabilities.model_options);
     }
 
     /// DeepSeek Harness is driven through Muster's plugin inside it, never
@@ -2401,7 +2335,7 @@ AXWebArea title="Session - Claude Code"
     fn deepseek_is_driven_through_its_plugin() {
         let app = &DEEPSEEK_APP;
         assert!(!app.driven() && app.gui.is_none() && app.session_key.is_none());
-        assert!(CLAUDE_APP.driven() && CODEX_APP.driven() && CATDESK_APP.driven());
+        assert!(CLAUDE_APP.driven() && CODEX_APP.driven());
         assert!(APPS.iter().all(|a| !a.local_interface() || !a.driven()));
         assert_eq!(
             app.plugin,
@@ -2435,7 +2369,7 @@ AXWebArea title="Session - Claude Code"
     #[test]
     fn record_grammars_follow_the_source() {
         assert!(CLAUDE_APP.records.is_some() && CODEX_APP.records.is_some());
-        assert!(CATDESK_APP.records.is_none());
+        assert!(ORCA_IDE_APP.records.is_none());
         let codex = CODEX_APP.records.unwrap();
         let claude = CLAUDE_APP.records.unwrap();
         let ended = serde_json::json!({"type":"event_msg","payload":{"type":"turn_aborted"}});
@@ -2479,9 +2413,9 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(codex.credentials.file, "auth.json");
         assert!(codex.credentials.account.is_some() && codex.credentials.keychain.is_none());
         assert!(!codex.capabilities.send);
-        assert!(CATDESK_APP.cloud.is_none());
+        assert!(DEEPSEEK_APP.cloud.is_none());
         assert_eq!(cloud("claude").map(|c| c.label), Some("Claude Cloud"));
-        assert!(cloud("catdesk").is_none() && cloud("chatgpt").is_none());
+        assert!(cloud("deepseek").is_none() && cloud("chatgpt").is_none());
         for app in APPS.iter().filter_map(|a| a.cloud) {
             assert!(app.poll_secs >= 5 && app.base_url.starts_with("https://"));
         }
@@ -2492,7 +2426,6 @@ AXWebArea title="Session - Claude Code"
     fn lock_names_are_stable() {
         assert_eq!(CLAUDE_APP.lock, "Claude");
         assert_eq!(CODEX_APP.lock, "ChatGPT");
-        assert_eq!(CATDESK_APP.lock, "CatDesk");
         assert_eq!(DEEPSEEK_APP.lock, "DeepSeek Harness");
     }
 }
