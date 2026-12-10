@@ -2332,7 +2332,7 @@ async fn adapter_failure_waits_for_the_owner() {
 }
 
 // ---------------------------------------------------------------------------
-// Permissions, notices, updates and Flowbar (ADR 0429)
+// Permissions, updates and Flowbar (ADR 0429)
 // ---------------------------------------------------------------------------
 
 /// What an update lease on this Mac answers (ADR 0417): granted, or the
@@ -2545,42 +2545,6 @@ async fn flowbar_input_helper_blocks_arm() {
     let policy = on.policy.unwrap();
     assert!(policy.enabled && policy.stopped_reason.is_empty());
     a_desk.enter(b.id()).await.expect("admitted again");
-    a.shutdown().await;
-    b.shutdown().await;
-}
-
-/// The Mac being driven notices each source Mac's first admission of the
-/// day once (menu-bar-ui §4.11), and a restarted desk does not repeat it:
-/// the day is kept in kv `desk.noticed`. Test adapters show no banner.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn first_admission_noticed_once_a_day() {
-    let (macs, a_desk, b_desk, _) = pair().await;
-    let (a, b) = (&macs[0], &macs[1]);
-    let on_b = |s: &DeskSnapshot| s.visitor.is_some_and(|(source, _)| source == a.id());
-    a_desk.enter(b.id()).await.expect("admitted");
-    let first = until("Mac-A on Mac-B", &b_desk, on_b).await;
-    assert_eq!(first.notices, [a.id()]);
-    a_desk.leave().await;
-    until("Mac-B free", &b_desk, |s| s.visitor.is_none()).await;
-    a_desk.enter(b.id()).await.expect("admitted again");
-    let again = until("Mac-A on Mac-B again", &b_desk, on_b).await;
-    assert_eq!(again.notices, [a.id()], "once a day");
-    a_desk.leave().await;
-
-    b.stop_desk().await;
-    let b_desk = desk(b, "B").await;
-    paired(&a_desk, a.id(), &b_desk, b.id()).await;
-    a_desk
-        .enter(b.id())
-        .await
-        .expect("admitted after the restart");
-    let restarted = until("Mac-A on the restarted Mac-B", &b_desk, on_b).await;
-    assert!(restarted.notices.is_empty(), "{:?}", restarted.notices);
-    a_desk.leave().await;
-
-    // Mac-A notices Mac-B's own first admission.
-    b_desk.enter(a.id()).await.expect("Mac-A admits Mac-B");
-    until("Mac-A noticed Mac-B", &a_desk, |s| s.notices == [b.id()]).await;
     a.shutdown().await;
     b.shutdown().await;
 }

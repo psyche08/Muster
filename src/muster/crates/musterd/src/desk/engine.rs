@@ -38,8 +38,7 @@
 //! test handle can still enter a Mac, send and leave on its own.
 //!
 //! **Sharing (ADR 0429).** The engine publishes whom this Mac shares
-//! keyboard and mouse with, for the update deferral, and records each
-//! source Mac's first admission of the day for the notice.
+//! keyboard and mouse with, for the update deferral.
 //!
 //! **Document.** The replica merges each `DeskDoc` from a Mac this Mac holds
 //! an entry for, publishes local writes (a re-arrange, an Apply, the chord,
@@ -106,8 +105,6 @@ use crate::{Daemon, Error};
 /// A visitor whose input this Mac has not seen for this long no longer
 /// holds back an unattended update (desk-and-displays §5.5).
 const OCCUPANT_IDLE: Duration = Duration::from_secs(5 * 60);
-/// At most this many first-admission notices are kept for the snapshot.
-const NOTICES_KEPT: usize = 16;
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
 /// Heartbeats while a stream is admitted or entering on the link, and
@@ -374,9 +371,6 @@ pub(crate) struct Engine {
     clip: Clipboard,
     /// The admitted visitor's last input (ADR 0429).
     visitor_input: Option<VisitorInput>,
-    /// The source Macs whose first admission of the day was noticed here,
-    /// oldest first.
-    notices: Vec<DeviceId>,
     /// This Mac's capture (S9 part 3): whether it is wanted and armed (R87,
     /// R90, R96).
     sharing: Sharing,
@@ -509,7 +503,6 @@ impl Engine {
             published: None,
             clip,
             visitor_input: None,
-            notices: Vec::new(),
             sharing: Sharing::new(),
             armed: None,
             holds: Holds::default(),
@@ -1524,7 +1517,6 @@ impl Engine {
                     seen: now,
                     aged: Duration::ZERO,
                 });
-                self.first_admission(daemon, peer);
                 if self.admit_delay.is_zero() {
                     self.push(id, frame);
                 } else {
@@ -1632,22 +1624,6 @@ impl Engine {
                     break;
                 }
             }
-        }
-    }
-
-    /// The first-admission notice (menu-bar-ui §4.11): once per source Mac
-    /// per local day; only the macOS input adapter's daemon shows it.
-    fn first_admission(&mut self, daemon: &Daemon, peer: DeviceId) {
-        if !super::notice::first_today(daemon, peer) {
-            return;
-        }
-        if self.notices.len() >= NOTICES_KEPT {
-            self.notices.remove(0);
-        }
-        self.notices.push(peer);
-        #[cfg(target_os = "macos")]
-        if self.adapter.shows_notices() {
-            super::notice::show(super::member_name(daemon, &peer));
         }
     }
 
@@ -3581,7 +3557,6 @@ impl Engine {
             peers,
             parked: self.peers.values().map(|p| p.parked.len()).sum(),
             clip: self.clip.view(),
-            notices: self.notices.clone(),
             capture: CaptureSnapshot {
                 armed: self.armed,
                 view: self.pushed.clone(),

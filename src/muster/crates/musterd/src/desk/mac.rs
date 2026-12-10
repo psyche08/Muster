@@ -601,11 +601,6 @@ impl ThreadSide {
         self.advertises
     }
 
-    /// The macOS input adapter, not the fake one on a thread of its kind.
-    pub(crate) fn is_mac(&self) -> bool {
-        matches!(*self.spawner, Spawner::Mac)
-    }
-
     /// The slot `Reach` reads the last permission read from, and a request
     /// writes.
     pub(crate) fn permissions_slot(&self) -> Arc<Mutex<Option<InputPermissions>>> {

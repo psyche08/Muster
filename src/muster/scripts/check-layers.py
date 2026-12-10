@@ -82,7 +82,7 @@ ALLOWED = {
         "muster-logs",  # The hourly log uploader the daemon composes (ADR 0227).
         "muster-monitors",  # The monitors actor's brightness rules (ADR 0432).
         "muster-desk",  # The desk.v1 service's codec, admission and engine (ADR 0428).
-        "muster-i18n",  # The desk's notice and refusal text (ADR 0412, 0429).
+        "muster-i18n",  # The desk's update deferral and refusal text (ADR 0412, 0429).
     },
     # A client of the daemon's socket, like the command line: it serves an
     # external task scheduler's protocol and hands every turn to musterd.

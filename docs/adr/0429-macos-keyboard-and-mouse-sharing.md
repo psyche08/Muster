@@ -32,15 +32,15 @@ them, so a real Mac could not take part in a desk:
 - nothing released injected input before a sleep, or recovered input a
   crash left down;
 - musterd reported no input permission and could not ask for one;
-- nobody on the driven Mac was told who was using it;
 - the hourly updater (ADR 0417) could restart musterd in the middle of
   someone's typing on another Mac;
 - Flowbar's Universal Control could run its own tap on the same Mac.
 
 The slice landed in two commits and a round of review fixes. The first
 commit wired the adapter, availability, will-sleep, the crash record and
-the readiness hand-offs. The second added the permissions, the
-first-admission notice, the update deferral and the Flowbar guard. The
+the readiness hand-offs. The second added the permissions, a
+first-admission notice (removed again by the owner, §3), the update
+deferral and the Flowbar guard. The
 review fixes made a panicked engine thread an adapter failure, coalesced
 pointer placements, kept `INTERRUPTED` for the interruption limit, gated
 the macOS-only items, and recorded the missing capture as an open owner
@@ -154,21 +154,25 @@ it a Mac running this build sends its keyboard and mouse to another Mac.
   preflight on a pointer-only arm (R104, R105) are not reported yet
   (Verification, clean-room follow-up).
 
-### 3. The first-admission notice (menu-bar-ui §4.11 item 2)
+### 3. No first-admission notice
 
-- When this Mac admits a visitor, the engine asks
-  `desk::notice::first_today`: the first admission of that source Mac on
-  this local calendar day. kv `desk.noticed` keeps the day per source Mac,
-  so a restarted daemon or desk service does not repeat it; only the
-  current day's records are kept.
-- Only the macOS adapter's daemon shows it, through the existing notice
-  helper (`muster_platform::macos::notice::Notice`, ADR 0087, 0128), off
-  the desk engine's task, for about 10 s: title "Mac-A is using this Mac's
-  keyboard and mouse", body "Press ⌃⌥⇧X on it to return." Test adapters
-  record the decision (`DeskSnapshot.notices`) and show nothing.
-- The text is the muster-i18n catalog's `desk` domain (en, zh-Hans):
-  `admission_notice_title` and `admission_notice_body`. musterd now
-  depends on muster-i18n (`check-layers.py`, MODULES.md).
+- **Owner decision, 2026-12-10: the Mac being driven shows no banner.**
+  Part 2 had added one (menu-bar-ui §4.11, then item 2): at each source
+  Mac's first admission of a local day, musterd showed "Mac-A is using
+  this Mac's keyboard and mouse" and "Press ⌃⌥⇧X on it to return"
+  through the notice helper. The owner chose to remove it.
+- The release hint now appears only in the source Mac's panel while it
+  sends or points (`release_hint`) and in Settings › Keyboard and mouse
+  (menu-bar-ui §4.11). The driven Mac's own panel keeps its status line
+  and Take Back (menu-bar-ui §4.2).
+- Removed with it: `desk::notice`, kv `desk.noticed` and
+  `DeskStore::first_admission`, `Adapter::shows_notices` and
+  `ThreadSide::is_mac`, `DeskSnapshot.notices`, and the catalog keys
+  `admission_notice_title` and `admission_notice_body`. A `desk.noticed`
+  record that an earlier build of this branch wrote stays in kv unread.
+- Kept: the notice helper (`muster_platform::macos::notice::Notice`, ADR
+  0087, 0128), which other features use, and musterd's muster-i18n
+  dependency (`check-layers.py`, MODULES.md) for the texts in §4 and §5.
 
 ### 4. Updates while sharing (extends ADR 0417's deferral set)
 
@@ -500,10 +504,7 @@ already a wall (`REMOTE_CONTROLLED`).
   language until ADR 0412 slice 3 sends keys that the client renders (ADR
   0412 rejects translating daemon text in place; menu-bar-ui §10 item 5).
   They are catalog entries now, so slice 3 only has to send their keys.
-  The banner is the only text meant for this Mac's own screen. musterd
-  sets no muster-i18n locale, so it shows English even where the app shows
-  Chinese; giving musterd this Mac's display language for its own banner
-  is not in any slice yet.
+  musterd shows no text of its own on this Mac's screen (§3).
 - **The Flowbar stop in the panel.** menu-bar-ui has no row for it. The
   stop reports `PAUSED` with `stopped_reason` "flowbar" (Decision §5). For
   S16: when `stopped_reason` is "flowbar", show "Disconnect Universal
@@ -512,7 +513,9 @@ already a wall (`REMOTE_CONTROLLED`).
 - **The R105 re-read cadence.** musterd re-reads every 5 s whenever the
   adapter runs, not only while Settings is open: the reads are preflight
   calls and never prompt.
-- **The notice's duration** (about 10 s) is not in the design.
+- **The first-admission notice** that menu-bar-ui §4.11 asked of S9 is
+  not built: the owner removed it (§3), and menu-bar-ui §4.11 and §9.4
+  and desk-plan S9 were changed to match.
 
 ### Proto numbers
 
@@ -551,8 +554,9 @@ new names.
 - **Match Flowbar's bundle identifier alone.** That would also match
   Flowbar's main app, which stays installed and running where it hosts
   other services (D2).
-- **Show the notice from the app.** The app may not run while musterd
-  shares (menu-bar-ui §4.12); musterd decides and shows it.
+- **Keep a first-admission notice on the driven Mac**, shown by musterd
+  because the app may not run while musterd shares (menu-bar-ui §4.12).
+  Part 2 built it; the owner removed it on 2026-12-10 (§3).
 
 ## Consequences
 
@@ -578,6 +582,8 @@ new names.
   parked pointer no longer holds them after 5 minutes.
 - Flowbar can stay installed and running; only its Universal Control must
   be disconnected for Muster's sharing to run.
+- No banner appears on the driven Mac: the release hint is on the source
+  Mac's panel while it sends and in Settings (§3).
 - musterd gains a muster-i18n dependency.
 
 ## Verification
@@ -859,6 +865,32 @@ in the build lock:
   service. `PanelLauncher` is still covered only through its client and
   helper tests (ADR 0431).
 
+### Removing the first-admission notice (2026-12-10, macOS build Mac)
+
+The owner's decision (§3) removed the banner after the integration above.
+Only `musterd`, the muster-i18n catalog, `check-layers.py`'s comment and
+the documents changed; `muster-desk`, `desk_input.rs` and
+DESK_INPUT_SPEC.md did not. The tests that part 2 added for the banner
+(`first_admission_noticed_once_a_day`,
+`desk::notice::tests::local_days_are_consecutive` and
+`desk::store::tests::first_admission_is_once_per_mac_per_day`) are
+removed. The checks below ran after `cargo clean -p musterd -p muster-cli
+-p muster-i18n`, in the build lock:
+
+- `cargo check -p musterd -p muster-cli -p muster-i18n --tests`: pass, no
+  warnings.
+- `cargo test -p musterd --test desk_service`: 63 pass.
+- `cargo test -p musterd desk::`: 44 unit tests pass.
+- `cargo test -p muster-i18n`: 5 pass. `cargo test -p muster-cli desk`: 4
+  pass.
+- `rustfmt --edition 2024 --check` on the changed Rust files,
+  `scripts/check-public-content.py`, `scripts/check-i18n.py`,
+  `src/muster/scripts/check-layers.py` and `scripts/check-adr.sh
+  origin/main`: pass.
+- Not run: anything off macOS. musterd still uses muster-i18n on every
+  platform (the update deferral in `lib.rs` and the Flowbar refusal), so
+  the dependency stays.
+
 ### Coordinator checks still to run
 
 The full checks for S9 in the desk plan:
@@ -897,8 +929,6 @@ Back through the `muster desk` CLI:
   turning sharing on is refused with "Disconnect Universal Control in
   Flowbar"; after Disconnect in Flowbar, with Flowbar still running, it
   succeeds; connecting Universal Control while sharing is on turns it off;
-- the first-admission banner on the driven Mac, once per source Mac per
-  day;
 - record OPEN-2, OPEN-3, OPEN-4, OPEN-5, OPEN-7, OPEN-8, OPEN-9 and
   OPEN-11, and A13's numbers, which decide S21.
 

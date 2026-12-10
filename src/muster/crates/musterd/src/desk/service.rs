@@ -1038,9 +1038,6 @@ pub struct DeskSnapshot {
     pub parked: usize,
     /// Clipboard sharing (ADR 0431).
     pub clip: ClipView,
-    /// The source Macs whose first admission of the day this Mac noticed
-    /// (ADR 0429), oldest first; only the macOS adapter shows the banner.
-    pub notices: Vec<DeviceId>,
     pub capture: CaptureSnapshot,
 }
 
@@ -1059,7 +1056,6 @@ impl Default for DeskSnapshot {
             peers: Vec::new(),
             parked: 0,
             clip: ClipView::default(),
-            notices: Vec::new(),
             capture: CaptureSnapshot::default(),
         }
     }

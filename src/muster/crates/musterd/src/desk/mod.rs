@@ -14,10 +14,11 @@
 //! the session signals ([`session`]) and keeping the crash record
 //! ([`held`]), and with the bundle's pasteboard helper
 //! (`clip::panel::PanelLauncher`); tests run it with the [`fake`] adapter
-//! and, for the clipboard, a board in memory. It also reports the input permissions, shows the first-admission notice
-//! ([`notice`]), holds unattended updates while this Mac shares
+//! and, for the clipboard, a board in memory. It also reports the input
+//! permissions, holds unattended updates while this Mac shares
 //! ([`Desk::sharing_with`]) and keeps sharing off while Flowbar's Universal
-//! Control is connected ([`flowbar`]).
+//! Control is connected ([`flowbar`]). The Mac being driven shows no banner
+//! of its own (ADR 0429 §3).
 
 pub(crate) mod adapter;
 pub(crate) mod capture;
@@ -29,7 +30,6 @@ pub(crate) mod flowbar;
 pub(crate) mod held;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac;
-pub(crate) mod notice;
 pub(crate) mod policy;
 pub(crate) mod service;
 pub(crate) mod session;

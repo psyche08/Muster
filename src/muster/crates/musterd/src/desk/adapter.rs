@@ -216,16 +216,6 @@ impl Adapter {
         }
     }
 
-    /// Whether this adapter shows the first-admission notice: only the
-    /// macOS input adapter does, so tests never open a banner.
-    #[cfg(target_os = "macos")]
-    pub(crate) fn shows_notices(&self) -> bool {
-        match self {
-            Adapter::Fake(_) => false,
-            Adapter::Thread(side) => side.is_mac(),
-        }
-    }
-
     /// This Mac's session for the seat (§5.8): the signals' suspensions,
     /// `Displays` without a usable display (R72), and a failed adapter for
     /// one that cannot post (R103).
