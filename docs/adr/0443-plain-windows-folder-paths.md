@@ -118,9 +118,11 @@ runtime store, and a provider app may have recorded one itself.
     Windows refuses for a directory (os error 5). It now opens the
     directory with backup semantics and write-attributes access.
   - The Windows-only helper type-checks for `x86_64-pc-windows-gnu`, and
-    the three tests pass on macOS. Their Windows run is pending.
-- Pending:
-  - an installed Windows desktop with the iPhone showing a new and an
-    existing Codex session header;
-  - Linux CI. GitHub Actions is disabled for this repository, so no
-    GitHub CI ran.
+    the three tests pass on macOS.
+  - On a Windows x64 test PC the three tests pass, and the full
+    `cargo test --lib` run of the touched crates no longer lists them.
+    In the Linux test container the workspace tests pass, apart from
+    three that need `git`, which the container lacks. GitHub Actions is
+    disabled for this repository, so no GitHub CI ran.
+- Pending: an installed Windows desktop with the iPhone showing a new and
+  an existing Codex session header.
