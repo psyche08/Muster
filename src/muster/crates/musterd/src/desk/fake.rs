@@ -10,8 +10,11 @@
 //! fake adapter, advertises `desk.v1`. On macOS, tests can also run the
 //! fake adapter on an engine thread of the macOS adapter's kind
 //! ([`super::mac`]), so the wiring is tested without a tap, an injected
-//! event or a permission.
+//! event or a permission. There its "tap" delivers what a test pushes as
+//! this Mac's own keyboard and mouse ([`FakeHardware`]), so this Mac's
+//! capture runs through its engine thread too (S9 part 3).
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use muster_desk::doc::InventoryPanel;
@@ -23,7 +26,65 @@ use muster_desk::shim::{
     RepairKind, ScrollPost, Shim, ShimDisplay, ShimResult, ShimStatusReport, TapLocation, TapMode,
     TapOption,
 };
-use muster_desk::validate::ShimRecord;
+use muster_desk::validate::{Disposition, Origin, RecordKind, ShimRecord};
+
+/// The pointer event types (mouse moved and dragged): a tap whose mask
+/// lacks them cannot send this Mac's pointer (R44, R105).
+const POINTER_TYPES: u64 = 1 << 5 | 1 << 6 | 1 << 7;
+
+/// One event of this Mac's own hardware for [`FakeHardware`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hardware {
+    Motion { x: f64, y: f64, dx: f64, dy: f64 },
+    Button { x: f64, y: f64, down: bool },
+}
+
+/// This Mac's own keyboard and mouse as the fake adapter's tap sees them,
+/// for tests on an engine thread. What a test pushes is drained while the
+/// tap runs, as hardware events numbered and stamped as the shim would
+/// (R50, R54), passed or suppressed as the published mode says. Clones,
+/// and the adapter's siblings, share it.
+#[derive(Clone, Debug, Default)]
+pub struct FakeHardware(Arc<Mutex<VecDeque<Hardware>>>);
+
+impl FakeHardware {
+    /// The pointer moved by (`dx`, `dy`) to (`x`, `y`) in this Mac's local
+    /// coordinates.
+    pub fn motion(&self, x: f64, y: f64, dx: f64, dy: f64) {
+        self.push(Hardware::Motion { x, y, dx, dy });
+    }
+
+    /// The left button went down or up at (`x`, `y`).
+    pub fn button(&self, x: f64, y: f64, down: bool) {
+        self.push(Hardware::Button { x, y, down });
+    }
+
+    fn push(&self, event: Hardware) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(event);
+    }
+
+    fn pop(&self) -> Option<Hardware> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+}
+
+/// When a drained hardware event was captured: the engine thread's clock.
+fn capture_time() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        muster_platform::macos::desk_input::uptime_ns()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        0
+    }
+}
 
 /// One display the fake adapter reports, in this Mac's local coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +166,18 @@ pub struct FakeAdapter {
     refuse_taps: bool,
     /// `permissions` cannot be read: readiness never comes (R143).
     refuse_permissions: bool,
+    /// What `permissions` reads instead of every grant (or every denial).
+    permissions: Option<InputPermissions>,
+    /// This Mac's own keyboard and mouse, shared with siblings.
+    hardware: FakeHardware,
+    /// The tap runs: between a `tap_start` that succeeded and `tap_stop`.
+    tap: bool,
+    /// The last record number handed out (R54).
+    seq: u64,
+    /// The tap's heartbeat tick, which advances at every status read while
+    /// the tap runs (R81).
+    tick: u64,
+    cursor: LocalPoint,
     buttons: u32,
     caps: bool,
     mode: TapMode,
@@ -135,6 +208,12 @@ impl FakeAdapter {
             taps: Arc::default(),
             refuse_taps: false,
             refuse_permissions: false,
+            permissions: None,
+            hardware: FakeHardware::default(),
+            tap: false,
+            seq: 0,
+            tick: 0,
+            cursor: LocalPoint::default(),
             buttons: 0,
             caps: false,
             mode: TapMode::Pass,
@@ -143,10 +222,23 @@ impl FakeAdapter {
     }
 
     /// A ready adapter whose tap cannot capture the pointer: this Mac
-    /// receives but its own capture never arms (R105).
+    /// receives but its own capture never arms (R105). On an engine thread
+    /// its tap's mask lacks the pointer types, as a measured tap would.
     pub fn receive_only(mut self) -> FakeAdapter {
         self.send = false;
         self
+    }
+
+    /// The input permissions macOS reports to this process (R102); without
+    /// this, a ready adapter reads every grant and a down one none.
+    pub fn with_permissions(mut self, permissions: InputPermissions) -> FakeAdapter {
+        self.permissions = Some(permissions);
+        self
+    }
+
+    /// This Mac's own keyboard and mouse, which a test drives.
+    pub fn hardware(&self) -> FakeHardware {
+        self.hardware.clone()
     }
 
     /// Virtual keys the system still reports down, not physically pressed,
@@ -176,6 +268,8 @@ impl FakeAdapter {
             taps: self.taps.clone(),
             refuse_taps: self.refuse_taps,
             refuse_permissions: self.refuse_permissions,
+            permissions: self.permissions,
+            hardware: self.hardware.clone(),
             send: self.send,
             ..FakeAdapter::new(self.ready, Vec::new())
         }
@@ -193,8 +287,10 @@ impl FakeAdapter {
         self
     }
 
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn taps(&self) -> Arc<Mutex<Vec<bool>>> {
+    /// `tap_start` (true) and `tap_stop` (false) calls, in order, shared
+    /// with siblings.
+    #[cfg(target_os = "macos")]
+    pub fn taps(&self) -> Arc<Mutex<Vec<bool>>> {
         self.taps.clone()
     }
 
@@ -288,20 +384,63 @@ impl Shim for FakeAdapter {
             .unwrap_or_else(PoisonError::into_inner)
             .push(true);
         if self.refuse_taps {
-            Err(muster_desk::ShimError::Tap)
-        } else {
-            Ok(mask)
+            return Err(muster_desk::ShimError::Tap);
         }
+        self.tap = true;
+        Ok(if self.send {
+            mask
+        } else {
+            mask & !POINTER_TYPES
+        })
     }
     fn tap_stop(&mut self) -> ShimResult<()> {
         self.taps
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(false);
+        self.tap = false;
         Ok(())
     }
-    fn drain(&mut self, _: &mut [ShimRecord]) -> ShimResult<usize> {
-        Ok(0)
+    fn drain(&mut self, out: &mut [ShimRecord]) -> ShimResult<usize> {
+        let mut count = 0;
+        while self.tap && count < out.len() {
+            let Some(event) = self.hardware.pop() else {
+                break;
+            };
+            self.seq += 1;
+            let disposition = match self.mode {
+                TapMode::Pass => Disposition::Passed,
+                TapMode::Suppress => Disposition::Suppressed,
+            };
+            let mut record = ShimRecord {
+                seq: self.seq,
+                t_capture_ns: capture_time(),
+                mode_gen: self.mode_generation,
+                kind: RecordKind::Event as u32,
+                origin: Origin::Hardware as u8,
+                disposition: disposition as u8,
+                ..ShimRecord::default()
+            };
+            match event {
+                Hardware::Motion { x, y, dx, dy } => {
+                    record.cg_type = 5;
+                    (record.x, record.y, record.dx, record.dy) = (x, y, dx, dy);
+                }
+                Hardware::Button { x, y, down } => {
+                    record.cg_type = if down { 1 } else { 2 };
+                    (record.x, record.y) = (x, y);
+                }
+            }
+            if disposition == Disposition::Passed {
+                self.cursor = LocalPoint {
+                    x: record.x,
+                    y: record.y,
+                };
+            }
+            out[count] = record;
+            count += 1;
+        }
+        Ok(count)
     }
     fn wait(&mut self, _: u32) -> ShimResult<bool> {
         Ok(false)
@@ -310,7 +449,14 @@ impl Shim for FakeAdapter {
         Ok(())
     }
     fn status(&mut self) -> ShimResult<ShimStatusReport> {
-        Ok(ShimStatusReport::default())
+        if self.tap {
+            self.tick += 1;
+        }
+        Ok(ShimStatusReport {
+            tap_enabled: self.tap,
+            t1_tick: self.tick,
+            ..ShimStatusReport::default()
+        })
     }
     fn post_motion(
         &mut self,
@@ -402,6 +548,7 @@ impl Shim for FakeAdapter {
     fn warp(&mut self, at: LocalPoint, _: bool) -> ShimResult<()> {
         self.allowed()?;
         self.record(Injected::Warp { x: at.x, y: at.y });
+        self.cursor = at;
         Ok(())
     }
     fn associate(&mut self, _: bool) -> ShimResult<()> {
@@ -414,7 +561,7 @@ impl Shim for FakeAdapter {
         Ok(())
     }
     fn cursor_location(&mut self) -> ShimResult<LocalPoint> {
-        Ok(LocalPoint::default())
+        Ok(self.cursor)
     }
     fn displays(&mut self) -> ShimResult<Vec<ShimDisplay>> {
         Ok(self
@@ -472,6 +619,9 @@ impl Shim for FakeAdapter {
         if self.refuse_permissions {
             return Err(muster_desk::ShimError::Denied);
         }
+        if let Some(permissions) = self.permissions {
+            return Ok(permissions);
+        }
         let access = if self.ready {
             Access::Granted
         } else {
@@ -491,12 +641,13 @@ impl Shim for FakeAdapter {
 }
 
 /// The fake adapter on an engine thread of the macOS adapter's kind (tests
-/// of the wiring, ADR 0429): it runs no tap, and reports a failure only
-/// when a test asked for one ([`FakeAdapter::failing`]).
+/// of the wiring, ADR 0429): its tap runs from a `tap_start` to a
+/// `tap_stop`, and it reports a failure only when a test asked for one
+/// ([`FakeAdapter::failing`]).
 #[cfg(target_os = "macos")]
 impl muster_platform::macos::desk_input::EngineShim for FakeAdapter {
     fn tap_running(&self) -> bool {
-        false
+        self.tap
     }
 
     fn fault(&self) -> Option<AdapterFailure> {

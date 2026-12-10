@@ -35,7 +35,7 @@ pub(crate) mod desk;
 pub mod desk_testing {
     pub use crate::desk::capture::CaptureView;
     pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
-    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, Injected};
+    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, FakeHardware, Injected};
     pub use crate::desk::flowbar::{
         BUNDLE_ID as FLOWBAR_BUNDLE_ID, INPUT_HELPER as FLOWBAR_INPUT_HELPER, ProcessLister,
         RunningProcess, STOPPED_REASON as FLOWBAR_STOPPED_REASON,

@@ -1,18 +1,23 @@
 # ADR 0429: Keyboard and mouse sharing on macOS: the input adapter, permissions, update deferral and the Flowbar guard
 
 - Date: 2026-12-10
-- Status: Proposed; this Mac's own capture lands in part 3: 3a (the musterd bridge, fake adapter) is in, 3b (the engine thread) is pending; source and narrow checks only, coordinator checks and device acceptance pending
+- Status: Proposed; this Mac's own capture is wired in part 3 (3a, the musterd bridge; 3b, the engine thread); source and narrow checks only, coordinator checks and device acceptance pending
 - Related: slice S9 of the desk plan
   ([desk-plan.md](../architecture/desk-plan.md)) and
   [desk-and-displays.md](../architecture/desk-and-displays.md) §4.4,
   §5.5, §5.7, §5.8, §5.9, §10, §14 items 14 and 16;
   [menu-bar-ui.md](../architecture/menu-bar-ui.md) §4.11;
-  [DESK_INPUT_SPEC.md](../DESK_INPUT_SPEC.md) R13, R32, R37, R73, R79,
-  R87, R90–R94, R96, R102–R105, R107, R120, R133, R134, R143, R144, R151;
+  [DESK_INPUT_SPEC.md](../DESK_INPUT_SPEC.md) R8, R13, R30, R32, R37,
+  R44, R73, R79, R86–R94, R96, R102–R105, R107, R111, R113, R114, R116,
+  R120, R133–R135, R143–R146, R149–R151;
   umbrella ADR 0421; ADR 0423 (the source engine); ADR 0424 (the
   macOS input shim and its binding), ADR 0427 (session signals), ADR 0428
   (the `desk.v1` service with a fake adapter). It extends ADR 0417's
-  update deferral set.
+  update deferral set. Part 3 depends on a change to ADR 0423's source
+  engine made on this branch: `Streams::seat` and `Streams::last_input`
+  (DESK_INPUT_SPEC §7.16, R149–R151, with R139 items 37–48), which let the
+  desk layer seat an admitted visitor in this Mac's arbitration and read
+  the activity time it keeps.
 
 ## Context
 
@@ -43,10 +48,10 @@ decision. This record covers all three, and part 3 below.
 
 This Mac's own capture was not part of any of them. The coordinator
 decided, under the approved plan, that it lands in S9 as part 3 under this
-ADR (Departures). Part 3a, this record's last commit, is the musterd half
-on every platform with the fake adapter (Decision §6); part 3b wires the
-engine thread. Until 3b, no Mac running this build sends its keyboard and
-mouse to another Mac.
+ADR (Departures). Part 3a is the musterd half on every platform with the
+fake adapter; part 3b, this record's last commit, runs it on the engine
+thread (Decision §6). With it a Mac running this build sends its keyboard
+and mouse to another Mac.
 
 ## Decision
 
@@ -83,9 +88,10 @@ mouse to another Mac.
   job is refused.
 - **Tap retry (R87).** `TAP_REENABLE_FAILED` stops the tap and starts it
   again after 3 s, at most three times a minute; then it is an adapter
-  failure. No tap runs before part 3b. R87's interruption limit is the
-  desk engine's (Decision §6); the engine thread's escapes reach it from
-  3b.
+  failure. The tap runs only while this Mac's capture is armed (Decision
+  §6); a retried tap that starts again re-arms capture that is still
+  wanted. R87's interruption limit is the desk engine's, which hears the
+  engine thread's escapes.
 - **Availability (§5.8, R73).** `desk::session::Feed` turns the session
   signals into `Availability` suspensions. The adapter adds `Displays`
   without a usable display (R72) and a failed adapter for one that cannot
@@ -155,7 +161,7 @@ mouse to another Mac.
   name). It applies while `Desk::sharing_with` names a Mac.
 - The desk engine publishes `sharing_with` every tick (50 ms) and clears
   it when it stops:
-  - this Mac's source is Sending: the Mac its input is on;
+  - this Mac's source is Sending or Pointing: the Mac its input is on;
   - otherwise, the visitor admitted here, if its input was seen in the
     last 5 minutes (`OCCUPANT_IDLE`). The admission itself counts as
     input; heartbeats do not, so a pointer parked here stops holding the
@@ -198,25 +204,30 @@ mouse to another Mac.
 
 ### 6. This Mac's own capture (part 3)
 
-The clean-room source engine (ADR 0423) arbitrates the whole desk on the
-engine thread and crosses at once; the desk admits per target and holds a
-crossing at the edge until `Admit` (desk-and-displays §5.2, §5.4). The
-bridge between them: the engine thread routes (it is the oracle), the desk
-engine holds the protocol, and it vetoes a crossing only after the fact,
-by a recall the engine applies only if it is still on that Mac.
+**Ownership.** Two owners share this Mac's keyboard and mouse. The
+clean-room source engine (ADR 0423) arbitrates the whole desk on the
+engine thread and crosses at once, as Flowbar does: it routes every event
+of this Mac's hardware and is the oracle for where this Mac's input is.
+musterd's desk engine (`desk::engine`) owns the source side of
+desk-and-displays §5.4 and every frame on the wire: it admits per target,
+holds a crossing at the edge until `Admit`, restamps every event, and
+vetoes a crossing only after the fact, by a recall the engine thread
+applies only if this Mac's stream is still on that Mac. Part 3a built the
+musterd half on every platform with the fake adapter; part 3b runs it on
+the engine thread.
 
-**Part 3a (every platform, fake adapter).**
+**The view (`desk::capture`, pure).** The source engine routes over the
+desk engine's view (`CaptureView`: the layout stamp, the topology, the
+sharing members and the walls):
 
-- **`desk::capture`** (pure, unit tested) builds the source engine's view
-  (`CaptureView`: the layout stamp, the topology, the sharing members and
-  the walls). Walls are Macs whose panels leave the topology, so a moving
-  pointer stops at their edges and never skips past them:
+- **Walls** leave the topology, so a moving pointer stops at their edges
+  and never skips past them:
   - no entry here, not a roster candidate, or incompatible;
   - linked with no `Status` yet;
   - a seat known to be busy (`LOCAL_ACTIVE`, or `REMOTE` for another
     source);
-  - an available Mac that does not grant this Mac input;
-  - `REMOTE_CONTROLLED` (menu-bar-ui §4.2);
+  - an available Mac that does not grant this Mac input (not granted);
+  - `REMOTE_CONTROLLED` (menu-bar-ui §4.2, a Remote host);
   - a relayed path the Mac does not allow (§14 item 9);
   - a refusal hold (`REFUSAL_HOLD`, 2 s) after a refused or unanswered
     `Enter`, lifted early by the Mac's next `Status`, a new layout stamp or
@@ -226,76 +237,154 @@ by a recall the engine applies only if it is still on that Mac.
     sends its `Status` (§4.6 step 5). It replaces ADR 0428's
     `RESUME_WINDOW`: no `Enter` goes out by itself; the person still
     pushing into that Mac crosses again, under a new generation.
+- **Offline members** are skipped, not walls (§5.8, R91): an `UNAVAILABLE`
+  Mac, whatever the reason (sharing `PAUSED`, the desk `STOPPED`, asleep,
+  covered, …), and a Mac with no link.
+- Every other Mac is a member from its `Status`: `POINTER_ONLY` with
+  placement is a cursor target (R92); a locked Mac is a pointer source
+  (R93). This Mac's own panels and the Mac a crossing is entering or on
+  are never walls.
+- **Pinning (§5.10).** The view is pinned to the layout a crossing entered
+  under while it lasts and re-pinned at Home, and given to the engine
+  thread only when it changed.
 
-  This Mac's own panels and the Mac a crossing is entering or on are never
-  walls. Every other Mac is a member from its `Status`: an `UNAVAILABLE`
-  Mac (sharing off, desk stopped, asleep, …) and an unlinked one are
-  offline and skipped (§5.8, R91); `POINTER_ONLY` with placement is a
-  cursor target (R92); a locked Mac is a pointer source (R93). `Pending`
-  holds the events of a crossing until its answer, bounded like an input
-  stream (R32: 256 events or 256 KiB, motion coalesced, a discrete event
-  that does not fit resets it), and restamps them for the admission.
-- **The desk engine** (`desk::engine`) holds Home, Entering(T, request),
-  Sending(T, generation) and Pointing(T, generation), and every frame:
-  - the source engine's first event for T while Home sends `Enter` (the
-    event's desk point; pointer-only when T is a cursor target or this Mac
-    a pointer source) under the pinned layout and waits with the events
-    that follow;
-  - `Admit` flushes them in order under T's generation, sequences from 1
-    and the run's epoch, keeping their source time (engine nanoseconds,
-    R13); a placement becomes a motion without a delta; pointing drops
-    anything but motion (R92) and makes T a cursor target while it lasts;
-  - later events go out under the next sequence; a discrete event that
-    does not fit goes Home with `OVERLOADED` (R32, §4.7);
-  - the source engine leaving T sends `ReleaseAll` and `Leave` (with
-    `SECURE_INPUT` while Secure Input is on, R133); an event for another
-    Mac stands for that release if it was not seen;
-  - a refusal or the `Enter` timeout recalls the source engine and holds
-    T; a revoke, silence, a lost link (with the resume wall) and a run
-    stop recall it; outputs for a Mac it was recalled from are dropped
-    until it is seen leaving it or routing elsewhere;
-  - a late `Admit` is answered with `ReleaseAll` and `Leave` as before;
-  - the source engine's `Ended` for this Mac and the visitor's stream
-    revokes the visitor with `LOCAL_INPUT` (§5.6 rule 1).
+**The desk engine (§5.4).** It holds Home, Entering(T, request),
+Sending(T, generation) and Pointing(T, generation):
 
-  The view is pinned to the layout the crossing entered under while it
-  lasts and re-pinned at Home (§5.10), and given to the adapter only when
-  it changed.
-- **Arming** follows `muster_desk::policy::Sharing`: started when sharing
-  turns on or the run becomes active (interruptions count afresh), paused
-  for good when the owner turns sharing off or the run stops, paused and
-  re-armed when this Mac's availability, readiness or displays change
-  (R73, R143); other Macs' changes only change the view. An arm needs
-  sharing on, the run active, the adapter ready and this Mac available or
-  pointer-only, and never runs while Flowbar's Universal Control is
-  connected (D2: it turns sharing off instead). Escapes go to the policy:
-  the release chord stops the run on every Mac (R90); the third
-  interruption within 60 s turns sharing off with `stopped_reason`
-  "interrupted" (R87, §5.9), which `DeskStatus` shows as `INTERRUPTED`.
-- **Status.** Pointing is `DeskMode` `POINTING`, ranked where Sending is
-  (a visitor here still shows as receiving); the update deferral covers it
-  as it covers Sending (§4). `SECURE_INPUT` is added to `DeskStatus.reasons` while Secure Input
-  is on and changes neither the mode, this Mac's seat nor its `Status`
-  (R134).
-- **The adapter** gains `capture_arm`, `capture_disarm`, `set_view`,
-  `recall` and `sample_local_use` (this Mac's own use at home, R151, which
-  feeds its seat's occupancy). The fake adapter arms at once when it can
-  send its pointer (`FakeAdapter::receive_only` cannot); the engine
-  thread's arms are no-ops until 3b.
+- **Entering.** The source engine's first event for T while Home sends
+  `Enter` (the event's desk point; pointer-only when T is a cursor target
+  or this Mac a pointer source) under the pinned layout, and waits up to
+  max(300 ms, 2 × RTT). The events that follow wait in `Pending`, bounded
+  like an input stream (R32: 256 events or 256 KiB, motion coalesced; a
+  discrete event that does not fit resets it).
+- **Restamping.** `Admit` flushes them in order, restamped for the
+  admission: T's generation, sequences from 1, the run's epoch, and their
+  source time in nanoseconds of the engine clock (R13). Later events take
+  the next sequence; `ReleaseAll` and `Leave` carry the last one sent,
+  the same in both. The engine thread's stamps are informational. A
+  discrete event that does not fit the input stream goes Home with
+  `OVERLOADED` (R32, §4.7).
+- **Leaving.** The source engine leaving T sends `ReleaseAll` and `Leave`;
+  an event for another Mac stands for that release if it was not seen. A
+  late `Admit` is answered with `ReleaseAll` and `Leave` as before.
+- **Guarded recall and holds.** A refusal or the `Enter` timeout recalls
+  the source engine and holds T (`REFUSAL_HOLD`); a revoke, silence, a
+  lost link (with the resume wall) and a run stop recall it. The engine
+  thread recalls only if this Mac's stream is still on T
+  (`SourceEngine::target() == Some(T)`), so a recall that crosses a newer
+  route does nothing. Outputs for a Mac the desk engine recalled from are
+  dropped until it is seen leaving it or routing elsewhere. Keystrokes
+  typed while Entering are dropped with a refusal (Departures).
+- **Pointing.** A pointer-only admission is `DeskMode` `POINTING`: only
+  motion goes (R92, R93); a placement (`Outgoing::Place`) becomes a motion
+  to its point without a delta (`Motion { at, 0 }`); T is a cursor target
+  while it lasts.
 
-**Part 3b (pending)** runs them on the engine thread: the tap and the
-source engine armed, its outputs, Secure Input and local use forwarded to
-the desk engine, R30 coalescing per target, own-device delivery (R107),
-and the visitor seated in the arbitration (R149, R150).
+**Arming** follows `muster_desk::policy::Sharing`: started when sharing
+turns on or the run becomes active (interruptions count afresh), paused
+for good when the owner turns sharing off or the run stops, paused and
+re-armed when this Mac's availability, readiness or displays change (R73,
+R143); other Macs' changes only change the view. An arm needs sharing on,
+the run active, the adapter ready and this Mac available or pointer-only,
+and never runs while Flowbar's Universal Control is connected (D2: it
+turns sharing off instead). Escapes go to the policy: the release chord
+stops the run on every Mac (R89, R90); the third interruption within 60 s
+turns sharing off with the sticky `stopped_reason` "interrupted" (R86,
+R87, §5.9), which `DeskStatus` shows as `INTERRUPTED`.
+
+**On the engine thread (part 3b).** `desk_input::Engine` gains the
+capture calls, which `desk::mac::ThreadSide` sends as jobs:
+
+- `capture_arm(epoch, topology, members, fresh)` reads the permissions,
+  starts the filtering tap unless it runs, measures what it captures (R44,
+  R103), and arms the source engine over the view only if this Mac can
+  send its pointer (R105); `fresh` clears the interruption count. It
+  answers `Armed { epoch }`, or `NotArmed { caps }` after stopping the
+  tap. The tap does not run before the first arm.
+- `capture_disarm(trigger, stop_tap)` disarms (which returns this Mac's
+  stream home with R113's order) and stops the tap when sharing ends;
+  `set_view` applies a new topology and members and syncs; `recall(from,
+  trigger)` is the guarded recall above. The source engine keeps its own
+  edge rules: no crossing while a button is held (R111), the park point
+  away from hot corners (R114) and entry by a posted motion (R116).
+- **R30 on the engine thread.** Input for another Mac is coalesced per
+  target (motion within 4 ms, scroll changes within 8 ms); key, button and
+  phase-boundary events flush it first, as do a `Release` and input for
+  another target. The engine thread parks no longer than the next
+  coalescer deadline.
+- **R107.** Events the source engine routes to this Mac itself are
+  delivered here through the target engine on this Mac's own stream, with
+  its `Release` releasing there; they are not sent to the desk engine. A
+  placement for this Mac is dropped. Of several placements for one target
+  only the latest goes, before the next other output.
+- **Own-hardware takeover (R8 item 1, §5.6 rule 1, D17).** A visitor's
+  stream is seated in this Mac's arbitration when it opens, at the
+  `Enter`'s desk point (`Streams::seat`, R149). A seat refused because
+  this Mac's own input is active within 1.5 s or holds a key or button
+  closes the stream again, and the desk engine revokes the visitor with
+  `LOCAL_INPUT`. While the source engine is disarmed the seat is recorded
+  and made at the next arm. Once seated, this Mac's own input that claims
+  its displays makes the source engine emit `Ended { visitor, this Mac }`:
+  the engine thread closes the visitor's stream (its `release_all`, so
+  nothing more of it is injected) and the desk engine revokes it with
+  `LOCAL_INPUT`. While this Mac's own stream is on another Mac, a seat
+  keeps it from coming back onto the seated displays (R145, R150). Every
+  path that closes or releases a visitor's stream unseats it
+  (`Streams::end`).
+- **Local use.** While sharing is wanted, the desk engine samples this
+  Mac's own use every tick (`Streams::last_input` and the physically held
+  set, R151), which feeds its seat's occupancy; the sample also brings
+  the crash record up to date (R144).
+- `ThreadSide` keeps one pending arm or disarm, the latest view (an equal
+  one is not queued again) and one recall, and queues them again at the
+  next tick when the job queue is full. Without an engine thread an arm
+  is answered `NotArmed` and a disarm `Disarmed` at once. `adapter_message`
+  routes the engine thread's outputs, acknowledgements, samples and
+  Secure Input to the desk engine.
+
+**Secure Input (R133, R134; owner decision D9).** The engine thread polls
+it; while it is on, this Mac's edges are solid and a crossing comes home
+(`ReleaseTrigger::SecureInput`), so the Mac it was on hears `ReleaseAll`
+and `Leave` with `SECURE_INPUT`. `SECURE_INPUT` is added to
+`DeskStatus.reasons` and changes neither the mode, this Mac's seat nor its
+`Status`.
+
+**Status.** Pointing is `DeskMode` `POINTING`, ranked where Sending is (a
+visitor here still shows as receiving); the update deferral covers it as
+it covers Sending (§4).
+
+**Hooks left for S10.** Placement and Locked Use: this Mac offers no
+placement as a member (`capture::own_member`), and a locked source keeps
+the filtering tap it armed with, where R93 asks for a listen-only tap of
+motion only. The Remote viewer's capture (R146) reaches the source engine
+through `SourceEngine::set_remote_viewer_capture`, which nothing calls
+until `DeskRequest.remote_capture` lands. A Remote host on another Mac is
+already a wall (`REMOTE_CONTROLLED`).
 
 ### Departures from the design
 
-- **Capture lands in S9, as part 3 under this ADR.** The first two
-  commits left this Mac's own capture unwired and asked the owner where it
-  lands. The coordinator decided under the approved plan (desk-plan S9,
-  whose device acceptance moves a real pointer between Macs): part 3 of
-  S9, before S9 merges, and `desk.v1` stays advertised. Until part 3b, a
-  Mac running this build takes part as a target only.
+- **This Mac's own capture: resolved by part 3 (§6).** The first two
+  commits left it unwired and asked the owner where it lands. The
+  coordinator decided under the approved plan (desk-plan S9, whose device
+  acceptance moves a real pointer between Macs): part 3 of S9, before S9
+  merges, with `desk.v1` advertised. Part 3a wired the desk engine with the
+  fake adapter; part 3b wires the engine thread.
+- **Departures of part 3 that remain:**
+  - `ReleaseAll` and `Leave` for an exit the engine starts (it moved on,
+    came home, was disarmed or answered a recall) carry reason `NONE`,
+    except `SECURE_INPUT` while Secure Input is on; the design names no
+    reason for them.
+  - Keystrokes typed while Entering are dropped when the `Enter` is
+    refused or times out: the source engine suppressed them and routed
+    them to T, and a recall does not re-inject them here.
+  - A Mac that cannot send its pointer (`receive_only`, or a measured tap
+    without the pointer types) never arms its source engine, so it does
+    not detect its own hardware taking a visitor's place: its visitor's
+    seat is recorded but not made until an arm.
+  - menu-bar-ui §4.2 makes a Mac whose owner has not turned sharing on a
+    wall ("Mac-C isn't sharing"); desk-and-displays §5.8 makes a `PAUSED`
+    or `STOPPED` Mac traversable like an offline one, and R91 skips it.
+    This ADR follows §5.8; the owner and S16 reconcile the panel text.
 - **Part 3a's choices where the bridge design was silent or the code
   differs:**
   - The not-granted wall applies only to an available Mac. A target
@@ -307,20 +396,21 @@ and the visitor seated in the arbitration (R149, R150).
     sharing switch and the run taken as on (`capture::own_member`), not
     from the session alone: a cover, a blackout, a Remote host session or
     a failed adapter also make it unavailable.
-  - The desk engine, not the fake adapter, records the arm, the view and
-    the recalls (`DeskSnapshot.capture`), so part 3b's acknowledgements
-    fill the same record.
+  - The desk engine, not the adapter, records the arm, the view and the
+    recalls (`DeskSnapshot.capture`), which the engine thread's
+    acknowledgements fill.
   - The test handle's `capture` takes a list (`capture_all`) so a burst
     lands in one turn of the desk engine. `secure_input` and
     `remote_host` stand in for the engine thread's Secure Input report and
     a Remote host session in tests.
   - Events dropped after a recall or while pointing are counted in
     `DeskSnapshot.capture.dropped`; no `DeskDropBucket` fits them and part
-    3a changes no proto. An overflow while entering also counts
+    3 changes no proto. An overflow while entering also counts
     `INPUT_OVERLOADED`.
   - A placement with no captured input before it takes the desk engine's
-    clock as its source time; the fake adapter has no engine clock. Part
-    3b passes the engine's.
+    clock as its source time. Part 3b keeps this: `Outgoing::Place`
+    carries no time from the engine thread, and this Mac sees a
+    placement target only once another Mac offers placement (S10).
   - A Mac admitted pointer-only without offering placement stays a cursor
     target while this Mac points on it, not until its next `Status`: the
     target's first `Status` after the admission (occupancy `REMOTE`)
@@ -333,6 +423,28 @@ and the visitor seated in the arbitration (R149, R150).
     and the hold above.
   - The arm's Flowbar check lists the processes on the desk engine's task,
     once per arm, rather than off the runtime like the guard.
+- **Part 3b's choices where the bridge design was silent or the code
+  differs:**
+  - On `Ended { visitor, this Mac }` the engine thread closes the
+    visitor's stream with `TAKEN_BACK` rather than only releasing it, so
+    nothing more of the visitor's is injected before the `Revoke`; the
+    desk engine revokes the visitor whatever its own source state, because
+    the source engine emits `Ended` before the release of the Mac this
+    Mac's stream came back from.
+  - A seat refused by R149 closes the stream on the engine thread and
+    reports `SeatRefused`, which revokes that admission with `LOCAL_INPUT`
+    rather than letting the visitor drive a Mac its owner is using.
+  - This Mac's own stream is delivered here with every gate open: it is
+    this Mac's own hardware, and a lock disables the tap first (R135).
+  - Of placements for one target only the latest goes, before the next
+    other output (as the target already coalesces placements, part 1).
+  - An arm that cannot send stops the tap; a disarm that only
+    pauses (a display or availability change) keeps it running, and one
+    that ends sharing stops it.
+  - Readiness no longer starts the tap (`ThreadSide` prepares with capture
+    off); the first arm starts and measures it.
+  - The engine thread's Secure Input report reaches the desk engine
+    (`Effect::SecureInput`) in place of the test handle's stand-in.
 - **`DeskStatus.permissions`** is one `DeskPermissions` message rather than
   the design sketch's `repeated PermissionState` (§4.4). The four R104
   values and `restart_required` are what app-core needs to build the
@@ -359,7 +471,7 @@ and the visitor seated in the arbitration (R149, R150).
 
 ### Proto numbers
 
-Part 3a adds no proto field: `DeskMode` `POINTING` (3) and `DeskReason`
+Part 3 adds no proto field: `DeskMode` `POINTING` (3) and `DeskReason`
 `SECURE_INPUT` (28) already exist.
 
 On 2026-12-10 every local and `origin` branch and `HEAD` (54 refs) were
@@ -399,23 +511,26 @@ new names.
 
 ## Consequences
 
-- A macOS desktop that runs the daemon binary advertises `desk.v1` and can
-  take a visitor with the real adapter; it is unavailable while asleep,
+- A macOS desktop that runs the daemon binary advertises `desk.v1`, sends
+  its own keyboard and mouse to other Macs while its sharing is on, and
+  takes visitors with the real adapter; it is unavailable while asleep,
   locked, off the console, with its screens asleep or without a usable
-  display. No Mac running this build sends its own keyboard and mouse
-  before part 3b, so in practice no visitor arrives until then.
+  display.
 - The desk engine holds the whole §5.4 source protocol, walls, holds and
-  the sharing policy (part 3a); part 3b only has to forward the engine
-  thread's outputs and acknowledgements. ADR 0428's resume window is gone:
-  after a lost link nothing enters a Mac by itself.
+  the sharing policy; the engine thread arbitrates and crosses at once,
+  coalesces per target and delivers this Mac's own stream locally. ADR
+  0428's resume window is gone: after a lost link nothing enters a Mac by
+  itself.
+- This Mac's own hardware takes its displays back from a visitor (D17)
+  only while its source engine is armed: a Mac that cannot send does not
+  detect it.
 - An engine thread that panics leaves the Mac `ADAPTER_DOWN` until the
   owner turns sharing off and on, like any other adapter failure.
 - The app can show permission rows from `DeviceState` and `DeskStatus` and
   offer "Request Access" and a restart; that UI is a later slice.
 - Unattended updates wait while this Mac shares keyboard and mouse,
   extending ADR 0417's deferral set; ADR 0417 itself is unchanged. An idle
-  parked pointer no longer holds them after 5 minutes. Until part 3b,
-  nothing outside tests shares, so nothing is deferred.
+  parked pointer no longer holds them after 5 minutes.
 - Flowbar can stay installed and running; only its Universal Control must
   be disconnected for Muster's sharing to run.
 - musterd gains a muster-i18n dependency.
@@ -513,8 +628,8 @@ Its unit tests `desk::mac::tests::tap_retry_then_failure`,
   `session::Feed::asleep`) are now gated, by reading every new item's
   callers; only the Linux job (L) shows that no dead code is left there.
 
-**Part 3a (this record's last commit, on the merge of the source
-admission branch):** only `musterd` changed, so every cargo run followed
+**Part 3a (`21ab7c86`, on the merge of the source admission branch):**
+only `musterd` changed, so every cargo run followed
 `cargo clean -p musterd` in the same build lock.
 
 - `cargo check -p musterd --tests`: pass, no warnings.
@@ -551,6 +666,63 @@ admission branch):** only `musterd` changed, so every cargo run followed
   3b), and whole-crate tests of `musterd` beyond the `desk_service` binary
   and the `desk::` unit tests.
 
+**Part 3b (this record's last commit):** `muster-platform` and `musterd`
+changed. The first check after the edits failed to resolve
+`muster_core::policy::DeskRight` and `muster_proto::desk` from another
+worktree's stale artifacts in the shared target directory; every cargo
+run after it followed `cargo clean -p` of muster-core, muster-proto,
+muster-desk, muster-platform and musterd (or of the crates changed since
+the previous run) in the same build lock.
+
+- `cargo check -p muster-platform -p musterd --tests`: pass, no warnings.
+- `cargo test -p muster-platform --lib --` with the 11 new
+  `macos::desk_input::tests` names: 11 pass, on the committed code:
+  `deliver_own_device_events_locally_r107`,
+  `deliver_ended_releases_visitor_taken_back`,
+  `coalesces_motion_per_target_within_4ms_r30`,
+  `flushes_coalesced_before_release_and_retarget`,
+  `serve_parks_until_coalescer_deadline`,
+  `set_view_applies_members_and_walls`,
+  `recall_only_if_still_on_that_target`,
+  `open_stream_seats_visitor_and_close_unseats`,
+  `capture_arm_only_when_can_send_and_clears_interruptions_when_fresh`,
+  `capture_disarm_stops_tap_when_asked` and
+  `local_use_from_last_input_and_physical_held`. Their first run failed
+  once, in the R107 test, which expected a key up where the target engine
+  releases with `release_all`; the test now asserts the posted motion,
+  key down and release all. Before the last two engine changes (the R107
+  assertion and stopping the tap only while one runs), `cargo test -p
+  muster-platform --lib -- macos::desk_input` ran the whole module: 32
+  pass, the existing tests included. The second change made the existing
+  `desk::mac::tests::tap_retry_then_failure` fail (it feeds
+  `TAP_REENABLE_FAILED` with no tap running and expects a stop), so the
+  tap retry keeps part 1's unconditional `tap_stop`; it passes again.
+- `cargo test -p musterd --test desk_service --` with the four new
+  `threaded_*` names: 4 pass, three runs in a row on the committed code:
+  `threaded_capture_follows_sharing`,
+  `threaded_flowbar_input_helper_blocks_capture_arm`,
+  `threaded_display_change_disarms_and_rearms` and
+  `threaded_seated_visitor_taken_back_by_own_input`. The whole
+  `desk_service` binary: 58 pass, once before the last engine change and
+  once on the committed code.
+- `cargo test -p musterd --lib -- desk::mac::tests desk::engine::tests
+  desk::capture::tests desk::fake::tests`: 16 pass on the committed code
+  (existing tests whose calls changed).
+- `cargo test -p muster-desk`: 182 pass.
+- `cargo clippy -p muster-platform -p musterd --tests -- -D warnings`
+  stops at the existing `muster-agent` `projection.rs:240`
+  `clone_on_copy`; without `-D warnings` it reports no finding in a
+  changed file, only the existing ones in untouched files listed above.
+- `rustfmt --edition 2024` on the changed files but `lib.rs` (a one-line
+  change; it reaches the untouched `desktop_session/occupancy.rs`, which
+  differs as before): applied.
+- `scripts/check-adr.sh origin/main`, `scripts/check-public-content.py`,
+  `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py`: pass,
+  with the changed files staged.
+- Not run: anything off macOS, a real tap, posted events or a TCC prompt
+  (every test uses a fake shim or the fake adapter), and whole-crate
+  tests of `muster-platform` and `musterd`.
+
 ### Coordinator checks still to run
 
 The full checks for S9 in the desk plan:
@@ -564,9 +736,10 @@ The full checks for S9 in the desk plan:
   the app targets that consume `muster.pb.swift`). The Linux job is the
   first build of the desk modules off macOS, under `-D warnings`.
 
-None of these were run here, for any part. Part 3a changes no proto, so
-G and O have nothing new from it; R and L are the first runs of
-`desk::capture` with the whole crate and off macOS. Whole-crate tests of
+None of these were run here, for any part. Part 3 changes no proto and
+no shim, so G and O have nothing new from it; R and L are the first runs
+of `desk::capture` and the engine thread's capture with the whole crates
+and off macOS. Whole-crate tests of
 crates other than muster-desk, `cargo test --workspace`, `swift test` and
 `xcodebuild` were out of scope. muster-app-core and muster-cli were not rebuilt; they build
 `DeviceState` and `DeskRequest` with `..Default::default()` or by variant
@@ -574,14 +747,8 @@ and should not need a change.
 
 ### Only devices can show
 
-Nothing here was run on a device. Part 3a runs only with the fake
-adapter: until part 3b wires the engine thread, no device step that moves
-keyboard or pointer input between Macs can run, because nothing in this
-build sends it; that covers every crossing, the walls, the release chord,
-the interruption limit, Secure Input, the first-admission banner, the
-update deferral (A16), the crash record and the will-sleep release on a
-real Mac. Before 3b, devices can show availability, the permission reads
-and requests (R102–R105, below), and the Flowbar guard's refusal.
+Nothing here was run on a device: every part runs only with fake shims
+and the fake adapter.
 
 The desk plan's S9 list, on Mac-A, Mac-B and Mac-C with grants and Take
 Back through the `muster desk` CLI:
@@ -598,6 +765,28 @@ Back through the `muster desk` CLI:
   day;
 - record OPEN-2, OPEN-3, OPEN-4, OPEN-5, OPEN-7, OPEN-8, OPEN-9 and
   OPEN-11, and A13's numbers, which decide S21.
+
+This Mac's own capture (part 3) adds what to observe on those runs:
+
+- the time from the push at the edge to the first event on the target,
+  against the `Enter` timeout of max(300 ms, 2 × RTT), over a direct link
+  and over a relayed one;
+- a refused or unanswered `Enter`: the cursor stays at the edge, the
+  keystrokes typed while it waited are dropped (Departures), and the Mac
+  is held for 2 s;
+- after the link to Mac-B drops while Mac-A is on it, Mac-A crosses again
+  only into Mac-B, under a new generation, once Mac-B links again and
+  sends its `Status` (A12; the resume wall);
+- Secure Input on Mac-A (a password field focused): its edges are solid,
+  a crossing comes home with `SECURE_INPUT`, and Mac-A's status shows it;
+- the release chord ⌃⌥⇧X stops the run on every Mac;
+- three interruptions within 60 s (for example tap timeouts) turn sharing
+  off as `INTERRUPTED` until the owner turns it on again;
+- a locked Mac-A moving the pointer across the desk (R93, R135): what
+  part 3's filtering tap allows before S10's listen-only tap;
+- the rates R30 leaves on the wire: motion at most one per 4 ms and
+  scroll changes one per 8 ms per target, under a fast mouse and a
+  trackpad.
 
 **R102 TCC attribution is unverified.** R102 expects the grants to be
 attributed to the Muster bundle, while today Settings asks the person to

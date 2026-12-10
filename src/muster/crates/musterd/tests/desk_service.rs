@@ -35,6 +35,8 @@ use muster_desk::{Outgoing, ReleaseTrigger, Stamp};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1::{self, desk_request::Op, request::Req};
+#[cfg(target_os = "macos")]
+use musterd::desk_testing::FakeHardware;
 use musterd::desk_testing::{
     Crossing, DeskHandle, DeskSnapshot, Diagnostics, Direction, FLOWBAR_BUNDLE_ID,
     FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay, Injected, ProcessLister, RunningProcess,
@@ -3512,6 +3514,208 @@ async fn update_deferred_while_pointing() {
     a_desk.capture(released(b.id())).await;
     deferred(a, None).await;
     deferred(b, None).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// This Mac's capture on its engine thread (ADR 0429, S9 part 3)
+// ---------------------------------------------------------------------------
+
+/// Where Mac-B's own pointer pushes out toward Mac-A: the edge of Mac-B's
+/// display that faces Mac-A's, in Mac-B's local coordinates, and the push.
+#[cfg(target_os = "macos")]
+fn toward(snapshot: &DeskSnapshot, from: DeviceId, to: DeviceId) -> (f64, f64) {
+    let panel = |device: DeviceId| {
+        snapshot
+            .panels
+            .iter()
+            .find(|p| p.device == device)
+            .expect("the device is on the desk")
+    };
+    let (from, to) = (panel(from), panel(to));
+    if to.frame.x < from.frame.x {
+        (0.0, -40.0)
+    } else {
+        (from.local.width - 1.0, 40.0)
+    }
+}
+
+/// Mac-B's own pointer moves on its display, then pushes across the edge
+/// toward Mac-A.
+#[cfg(target_os = "macos")]
+async fn push_toward(desk: &DeskHandle, hardware: &FakeHardware, from: DeviceId, to: DeviceId) {
+    let snapshot = desk.snapshot().await;
+    let (edge, push) = toward(&snapshot, from, to);
+    hardware.motion(500.0, 350.0, 5.0, 0.0);
+    hardware.motion(edge, 350.0, push, 0.0);
+}
+
+/// On an engine thread this Mac's capture follows its owner's switch:
+/// armed with the filtering tap running while sharing is on, disarmed with
+/// the tap stopped when it is turned off, armed again when it is turned on.
+/// Its own pointer, pushed across the edge toward Mac-A, crosses there: the
+/// engine thread arbitrates and the desk engine enters Mac-A (§5.4).
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_capture_follows_sharing() {
+    let b_adapter = one_display("B");
+    let (taps, hardware) = (b_adapter.taps(), b_adapter.hardware());
+    let (macs, a_desk, b_desk) = pair_with(b_adapter).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&b_desk).await;
+    assert_eq!(taps.lock().unwrap().last(), Some(&true), "the tap runs");
+
+    owner(b, Op::SetEnabled(false)).await.unwrap();
+    disarmed(&b_desk).await;
+    wait("the tap stopped", || {
+        taps.lock().unwrap().last() == Some(&false)
+    })
+    .await;
+    owner(b, Op::SetEnabled(true)).await.unwrap();
+    armed(&b_desk).await;
+    assert_eq!(
+        taps.lock().unwrap().last(),
+        Some(&true),
+        "the tap runs again"
+    );
+
+    push_toward(&b_desk, &hardware, b.id(), a.id()).await;
+    let generation = sending(&b_desk, a.id()).await;
+    until("Mac-A admitted Mac-B", &a_desk, |s| {
+        s.visitor == Some((b.id(), generation))
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// On an engine thread too, Flowbar's connected Universal Control keeps
+/// this Mac's capture from arming: sharing stops before any tap starts (D2;
+/// desk-and-displays §14 item 16). Once Universal Control is disconnected
+/// in Flowbar, the owner turns sharing on and it arms.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_flowbar_input_helper_blocks_capture_arm() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    add(a, b.id(), true).await;
+    add(b, a.id(), true).await;
+    let processes = Arc::new(Processes::default());
+    b.set_desk_processes(processes.clone());
+    processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    let b_adapter = one_display("B");
+    let taps = b_adapter.taps();
+    let _a_desk = desk(a, "A").await;
+    let b_desk = threaded(b, b_adapter).await;
+
+    let started = Instant::now();
+    loop {
+        let policy = status(b).await.policy.unwrap();
+        if !policy.enabled {
+            assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+            break;
+        }
+        assert!(started.elapsed() < PATIENCE, "sharing never stopped");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(b_desk.snapshot().await.capture.armed, None);
+    assert!(taps.lock().unwrap().is_empty(), "no tap started");
+
+    processes.set(&[]);
+    owner(b, Op::SetEnabled(true)).await.unwrap();
+    armed(&b_desk).await;
+    assert_eq!(*taps.lock().unwrap(), [true]);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A display change on this Mac ends its crossing on the engine thread
+/// before the new displays are used (R73): Mac-A is released and Mac-B is
+/// home. The desk re-arms the capture over the new layout, and Mac-B's own
+/// pointer crosses again, under a new generation.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_display_change_disarms_and_rearms() {
+    let b_adapter = one_display("B");
+    let hardware = b_adapter.hardware();
+    let (macs, a_desk, b_desk) = pair_with(b_adapter).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&b_desk).await;
+    push_toward(&b_desk, &hardware, b.id(), a.id()).await;
+    let first = sending(&b_desk, a.id()).await;
+    until("Mac-A admitted Mac-B", &a_desk, |s| {
+        s.visitor == Some((b.id(), first))
+    })
+    .await;
+
+    b_desk
+        .set_displays(vec![display("B-display", 0.0, 1200.0, 800.0)])
+        .await;
+    until("Mac-B home", &b_desk, |s| s.source == SourceView::Home).await;
+    until("Mac-A free", &a_desk, |s| s.visitor.is_none()).await;
+    until("re-armed over the new display", &b_desk, |s| {
+        s.capture.armed.is_some()
+            && s.capture.view.as_ref().is_some_and(|v| {
+                v.topology
+                    .panels
+                    .iter()
+                    .any(|p| p.device == b.id() && p.local.width == 1200.0)
+            })
+    })
+    .await;
+
+    // Mac-B's own stream claims again on the new display before it pushes.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    push_toward(&b_desk, &hardware, b.id(), a.id()).await;
+    let again = sending(&b_desk, a.id()).await;
+    assert!(again > first, "{again} after {first}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A visitor on this Mac is seated in its engine thread's arbitration:
+/// this Mac's own pointer takes the Mac back (R8 item 1, §5.6 rule 1). The
+/// engine thread closes the visitor's stream, releasing what it held, and
+/// the desk engine sends it home with `LOCAL_INPUT`.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn threaded_seated_visitor_taken_back_by_own_input() {
+    let b_adapter = one_display("B");
+    let hardware = b_adapter.hardware();
+    let (macs, a_desk, b_desk) = pair_with(b_adapter).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&b_desk).await;
+    let generation = a_desk.enter(b.id()).await.expect("admitted");
+    until("Mac-A on Mac-B", &b_desk, |s| {
+        s.visitor == Some((a.id(), generation))
+    })
+    .await;
+    assert!(a_desk.send(vec![key(0x04, true)]).await);
+    wait("the key down on Mac-B", || {
+        keys(&b_desk.injected()) == [(vk(0x04), true)]
+    })
+    .await;
+
+    hardware.motion(500.0, 350.0, 5.0, 0.0);
+    let home = until("Mac-A sent home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(home.last_revoke, Some(Reason::LocalInput));
+    let taken = until("Mac-B free", &b_desk, |s| s.visitor.is_none()).await;
+    assert_eq!(taken.last_end, Some(EndCause::Revoked(Reason::LocalInput)));
+    let injected = b_desk.injected();
+    let down = injected
+        .iter()
+        .position(|i| matches!(i, Injected::Key { down: true, .. }))
+        .unwrap();
+    assert!(
+        injected[down..].contains(&Injected::ReleaseAll),
+        "{injected:?}"
+    );
     a.shutdown().await;
     b.shutdown().await;
 }

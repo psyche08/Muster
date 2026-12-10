@@ -1438,7 +1438,7 @@ impl Engine {
             &mut self.seat,
             &mut self.adapter,
             &peer,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             local,
             now_ns,
@@ -2096,11 +2096,15 @@ impl Engine {
         match output {
             Outgoing::Escape(escape) => self.capture_escape(daemon, escape),
             // This Mac's own hardware took it back from a visitor (R8 item
-            // 1, §5.6 rule 1); the engine thread released its stream.
+            // 1, §5.6 rule 1); the engine thread closed its stream. Its own
+            // input is home by then, even when the `Ended` comes before the
+            // release of the Mac it came back from.
             Outgoing::Ended { source, device } => {
                 let visiting = self.seat.visitor().is_some_and(|v| v.source() == source);
                 if device == self.me && visiting {
-                    self.local_takeover();
+                    if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
+                        self.ended(ended);
+                    }
                 }
             }
             // The engine thread re-reads the displays and reports them.
@@ -3004,10 +3008,7 @@ impl Engine {
                 let _ = reply.send(());
             }
             Command::SecureInput(on, reply) => {
-                if self.secure_input != on {
-                    log::info!("desk: Secure Input is {}", if on { "on" } else { "off" });
-                }
-                self.secure_input = on;
+                self.set_secure_input(on);
                 let _ = reply.send(());
             }
             Command::RemoteHost(on, reply) => {
@@ -3134,13 +3135,44 @@ impl Engine {
         }
     }
 
-    /// What the engine thread reported (ADR 0429): this Mac's displays, or
-    /// a stream it could not open, which ends the admission it was opened
-    /// for.
+    /// Secure Input at this Mac (R133): a reason in `DeskStatus`, and the
+    /// reason of the release that follows it.
+    fn set_secure_input(&mut self, on: bool) {
+        if self.secure_input != on {
+            log::info!("desk: Secure Input is {}", if on { "on" } else { "off" });
+            self.step_due = true;
+        }
+        self.secure_input = on;
+    }
+
+    /// What the engine thread reported (ADR 0429): this Mac's displays; a
+    /// stream it could not open or seat, which ends the admission it was
+    /// opened for; what this Mac's source engine emitted and how an arm or
+    /// disarm went (S9 part 3); a sample of this Mac's own use; Secure
+    /// Input.
     #[cfg(target_os = "macos")]
     fn adapter_message(&mut self, daemon: &Arc<Daemon>, message: adapter::Message) {
         match self.adapter.message(message) {
             Some(adapter::Effect::Panels(panels)) => self.displays_changed(daemon, panels),
+            Some(adapter::Effect::Capture(output)) => self.capture_output(daemon, output),
+            Some(adapter::Effect::CaptureAck(ack)) => self.capture_ack(ack),
+            Some(adapter::Effect::LocalUse(sample)) => self.local_sample(sample),
+            Some(adapter::Effect::SecureInput(on)) => self.set_secure_input(on),
+            Some(adapter::Effect::SeatRefused { source, generation }) => {
+                let current = self
+                    .seat
+                    .visitor()
+                    .is_some_and(|v| v.source() == source && v.generation() == generation);
+                if current {
+                    log::info!(
+                        "desk: this Mac's own input holds it; {} sent home",
+                        source.short()
+                    );
+                    if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
+                        self.ended(ended);
+                    }
+                }
+            }
             Some(adapter::Effect::OpenFailed {
                 source,
                 generation,
@@ -3468,17 +3500,17 @@ fn interrupted_off(daemon: &Daemon) {
     }
 }
 
-/// Opens the stream of a visitor the seat admitted in the target engine.
-/// If the engine cannot take it, the admission ends before the source hears
-/// of it, and the source is refused instead: an `Admit` with no stream
-/// behind it would drop every event the source sends and hold the seat
-/// until its silence ran out.
-#[allow(clippy::too_many_arguments)]
+/// Opens the stream of a visitor the seat admitted in the target engine,
+/// for the `Enter`'s epoch and at its desk point (an engine thread seats it
+/// there, R149). If the engine cannot take it, the admission ends before
+/// the source hears of it, and the source is refused instead: an `Admit`
+/// with no stream behind it would drop every event the source sends and
+/// hold the seat until its silence ran out.
 fn open_admitted(
     seat: &mut Seat,
     adapter: &mut Adapter,
     peer: &DeviceId,
-    epoch: Epoch,
+    (epoch, at): (Epoch, DeskPoint),
     answer: Answer,
     local: Option<LocalUse>,
     now_ns: u64,
@@ -3491,7 +3523,7 @@ fn open_admitted(
     else {
         return answer;
     };
-    let Err(refusal) = adapter.open_stream(peer, epoch, generation, now_ns) else {
+    let Err(refusal) = adapter.open_stream(peer, epoch, generation, at, now_ns) else {
         return answer;
     };
     let reason = match refusal {
@@ -3730,7 +3762,9 @@ mod tests {
         // The target engine already holds as many streams as it takes.
         for n in 0..MAX_STREAMS {
             let other = DeviceId([u8::try_from(n + 10).unwrap(); 32]);
-            adapter.open_stream(&other, Epoch([0; 16]), 1, 1).unwrap();
+            adapter
+                .open_stream(&other, Epoch([0; 16]), 1, DeskPoint::default(), 1)
+                .unwrap();
         }
         let mut seat = Seat::new(MAC_A);
         let decision = seat.enter(&facts, &enter);
@@ -3739,7 +3773,7 @@ mod tests {
             &mut seat,
             &mut adapter,
             &MAC_B,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             None,
             1,
@@ -3763,7 +3797,7 @@ mod tests {
             &mut seat,
             &mut adapter,
             &MAC_B,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             None,
             1,

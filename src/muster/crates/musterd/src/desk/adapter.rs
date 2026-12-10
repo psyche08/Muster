@@ -9,9 +9,11 @@
 //! the daemon, or the fake adapter on an engine thread in tests.
 //!
 //! This Mac's own capture (S9 part 3) is armed, disarmed, given its view
-//! and recalled from a target here too: the fake adapter answers at once
-//! and arms only when it reports that it can send; the engine thread's
-//! source engine is wired in part 3b, and until then it never arms.
+//! and recalled from a target here too: the fake adapter in the task
+//! answers at once and arms only when it reports that it can send; an
+//! engine thread arms its source engine with a job and answers through its
+//! messages, as it reports what that engine emits and samples of this
+//! Mac's own use.
 //!
 //! Either way the crash record `desk.held` follows what the target engine
 //! holds (R144), the will-sleep hook releases everything injected before
@@ -332,21 +334,27 @@ impl Adapter {
     // The target engine
     // -----------------------------------------------------------------------
 
+    /// Opens the stream of a visitor admitted at desk point `at`. An
+    /// engine thread also seats it in its arbitration (R149), so this Mac's
+    /// own input takes it back; the fake adapter in the task has no own
+    /// input.
     pub(crate) fn open_stream(
         &mut self,
         source: &DeviceId,
         epoch: Epoch,
         generation: u64,
+        at: DeskPoint,
         now_ns: u64,
     ) -> Result<(), Refusal> {
         match self {
             Adapter::Fake(local) => {
+                let _ = at;
                 let mut local = lock(local);
                 let (target, shim, _) = local.parts();
                 target.open_stream(shim, source, epoch, generation, now_ns)
             }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(side) => side.open_stream(source, epoch, generation),
+            Adapter::Thread(side) => side.open_stream(source, epoch, generation, at),
         }
     }
 
@@ -438,70 +446,82 @@ impl Adapter {
     /// when the owner started sharing, so interruptions count afresh (R87).
     /// The answer, when the adapter gives it at once: the fake adapter
     /// arms only if it can send its pointer (R103, R105). An engine thread
-    /// does not arm before part 3b.
+    /// measures its tap and answers through its messages
+    /// (`Effect::CaptureAck`).
     pub(crate) fn capture_arm(
         &mut self,
         epoch: Epoch,
         view: &CaptureView,
         fresh: bool,
     ) -> Option<CaptureAck> {
-        let _ = (view, fresh);
         match self {
-            Adapter::Fake(local) => Some(match lock(local).shim.readiness() {
-                ReadinessState::Ready(caps) if caps.can_send() => CaptureAck::Armed { epoch },
-                ReadinessState::Ready(caps) => CaptureAck::NotArmed { caps: Some(caps) },
-                _ => CaptureAck::NotArmed { caps: None },
-            }),
+            Adapter::Fake(local) => {
+                let _ = (view, fresh);
+                Some(match lock(local).shim.readiness() {
+                    ReadinessState::Ready(caps) if caps.can_send() => CaptureAck::Armed { epoch },
+                    ReadinessState::Ready(caps) => CaptureAck::NotArmed { caps: Some(caps) },
+                    _ => CaptureAck::NotArmed { caps: None },
+                })
+            }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(_) => None,
+            Adapter::Thread(side) => side.capture_arm(epoch, view, fresh),
         }
     }
 
     /// Disarms this Mac's capture: its stream is released on its target
     /// with `trigger` and its cursor comes home (R96); `stop_tap` when
-    /// sharing is no longer wanted.
+    /// sharing is no longer wanted. An engine thread answers after the
+    /// releases.
     pub(crate) fn capture_disarm(
         &mut self,
         trigger: ReleaseTrigger,
         stop_tap: bool,
     ) -> Option<CaptureAck> {
-        let _ = (trigger, stop_tap);
         match self {
-            Adapter::Fake(_) => Some(CaptureAck::Disarmed),
+            Adapter::Fake(_) => {
+                let _ = (trigger, stop_tap);
+                Some(CaptureAck::Disarmed)
+            }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(_) => None,
+            Adapter::Thread(side) => side.capture_disarm(trigger, stop_tap),
         }
     }
 
     /// The source engine routes over `view` from now on.
     pub(crate) fn set_view(&mut self, view: &CaptureView) {
-        let _ = view;
         match self {
-            Adapter::Fake(_) => {}
+            Adapter::Fake(_) => {
+                let _ = view;
+            }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(_) => {}
+            Adapter::Thread(side) => side.set_view(view),
         }
     }
 
     /// Takes this Mac's stream back from `target` with `trigger`, only if
     /// it is still there: a recall never undoes a later crossing.
     pub(crate) fn recall(&mut self, target: &DeviceId, trigger: ReleaseTrigger) {
-        let _ = (target, trigger);
         match self {
-            Adapter::Fake(_) => {}
+            Adapter::Fake(_) => {
+                let _ = (target, trigger);
+            }
             #[cfg(target_os = "macos")]
-            Adapter::Thread(_) => {}
+            Adapter::Thread(side) => side.recall(target, trigger),
         }
     }
 
     /// This Mac's own use of its keyboard and mouse at home (R8 item 1,
-    /// R151), when the adapter knows it at once: the fake adapter has no
-    /// own input; an engine thread reports it from part 3b.
+    /// R151), when the adapter knows it at once: the fake adapter in the
+    /// task has no own input; an engine thread is asked for a sample, which
+    /// comes back through its messages (`Effect::LocalUse`).
     pub(crate) fn sample_local_use(&mut self) -> Option<LocalSample> {
         match self {
             Adapter::Fake(_) => None,
             #[cfg(target_os = "macos")]
-            Adapter::Thread(_) => None,
+            Adapter::Thread(side) => {
+                side.sample_local_use();
+                None
+            }
         }
     }
 }

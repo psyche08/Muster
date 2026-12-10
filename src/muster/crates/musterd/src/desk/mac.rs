@@ -32,6 +32,14 @@
 //!   for musterd itself when it prepares, every [`PERMISSIONS_EVERY`] and
 //!   after a request; the last read is kept for `DeviceState` and
 //!   `DeskStatus`. It never prompts by itself.
+//! - **This Mac's capture (S9 part 3).** Arming, disarming, the view and
+//!   recalls travel as jobs. An arm or disarm, the latest view and a recall
+//!   that a full job queue refused wait here and are queued again at the
+//!   next tick; a view equal to the one queued last is not queued again.
+//!   The engine thread's answers, its outputs and its samples of this
+//!   Mac's own use come back as [`Effect`]s. A visitor's stream is seated
+//!   in the engine thread's arbitration when it opens and unseated when it
+//!   closes, so this Mac's own input takes it back (R8 item 1, R149).
 //!
 //! The same wiring drives the fake adapter on an engine thread of the same
 //! kind ([`Spawner::Fake`]), so tests cover it without a tap, a posted
@@ -48,21 +56,20 @@ use muster_core::DeviceId;
 use muster_desk::doc::InventoryPanel;
 use muster_desk::event::{DeskEvent, DeskPoint, Epoch};
 use muster_desk::policy::{
-    self, AdapterFailure, Clock, Inhibit, InhibitAck, InputCapabilities, Readiness, ReadinessState,
-    Recovery, Report, TapRetry, TapRetryPlan,
+    self, AdapterFailure, Clock, Inhibit, InhibitAck, InputCapabilities, Member, Readiness,
+    ReadinessState, Recovery, Report, TapRetry, TapRetryPlan,
 };
 use muster_desk::rate::{Enqueued, InboundQueue};
-use muster_desk::shim::{
-    InputPermissions, Shim, ShimError, ShimResult, TapLocation, TapOption, capture_mask,
-};
+use muster_desk::shim::{InputPermissions, Shim, ShimError, ShimResult};
 use muster_desk::source::{EscapeKind, Outgoing};
 use muster_desk::validate::{Gates, MAX_MESSAGE_BYTES};
-use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
+use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine, Topology};
 use muster_platform::macos::desk_input::{
     self, CallError, EngineConfig, EngineEvent, EngineShim, EngineThread, JOB_CAPACITY, UptimeClock,
 };
 use tokio::sync::mpsc;
 
+use super::capture::{CaptureAck, CaptureView, LocalSample};
 use super::fake::{FakeAdapter, FakeDisplay, Injected};
 use super::held::HeldFile;
 use super::session::Feed;
@@ -84,6 +91,21 @@ pub(crate) trait Side {
     fn set_active(&mut self, active: bool);
     /// An adapter failure: the thread stops and destroys the handle.
     fn fail(&mut self, failure: AdapterFailure);
+    /// The tap retry: the filtering tap starts again (R87).
+    fn start_tap(&mut self) -> ShimResult<u64>;
+    /// This Mac's capture (S9 part 3); see `desk_input::Engine`.
+    fn capture_arm(&mut self, epoch: Epoch, topology: Topology, members: &[Member], fresh: bool);
+    fn capture_disarm(&mut self, trigger: ReleaseTrigger, stop_tap: bool);
+    fn set_view(&mut self, topology: Topology, members: &[Member]);
+    fn recall(&mut self, from: &DeviceId, trigger: ReleaseTrigger);
+    /// Seats a visitor whose stream opened here (R149); false if refused.
+    fn seat(&mut self, visitor: &DeviceId, at: DeskPoint) -> bool;
+    fn unseat(&mut self, visitor: &DeviceId);
+    fn unseat_all(&mut self);
+    /// Reports this Mac's own use of its input at home (R151).
+    fn local_use(&mut self);
+    /// Before a visitor's events are processed (R114, R115).
+    fn sync_dissociated(&mut self);
 }
 
 impl<S: EngineShim + 'static, C: Clock + 'static> Side for desk_input::Engine<S, C> {
@@ -105,6 +127,46 @@ impl<S: EngineShim + 'static, C: Clock + 'static> Side for desk_input::Engine<S,
 
     fn fail(&mut self, failure: AdapterFailure) {
         desk_input::Engine::fail(self, failure);
+    }
+
+    fn start_tap(&mut self) -> ShimResult<u64> {
+        desk_input::Engine::start_tap(self)
+    }
+
+    fn capture_arm(&mut self, epoch: Epoch, topology: Topology, members: &[Member], fresh: bool) {
+        desk_input::Engine::capture_arm(self, epoch, topology, members, fresh);
+    }
+
+    fn capture_disarm(&mut self, trigger: ReleaseTrigger, stop_tap: bool) {
+        desk_input::Engine::capture_disarm(self, trigger, stop_tap);
+    }
+
+    fn set_view(&mut self, topology: Topology, members: &[Member]) {
+        desk_input::Engine::set_view(self, topology, members);
+    }
+
+    fn recall(&mut self, from: &DeviceId, trigger: ReleaseTrigger) {
+        desk_input::Engine::recall(self, from, trigger);
+    }
+
+    fn seat(&mut self, visitor: &DeviceId, at: DeskPoint) -> bool {
+        desk_input::Engine::seat(self, visitor, at)
+    }
+
+    fn unseat(&mut self, visitor: &DeviceId) {
+        desk_input::Engine::unseat(self, visitor);
+    }
+
+    fn unseat_all(&mut self) {
+        desk_input::Engine::unseat_all(self);
+    }
+
+    fn local_use(&mut self) {
+        desk_input::Engine::local_use(self);
+    }
+
+    fn sync_dissociated(&mut self) {
+        desk_input::Engine::sync_dissociated(self);
     }
 }
 
@@ -360,6 +422,12 @@ enum Kind {
         generation: u64,
         refusal: Refusal,
     },
+    /// The visitor's stream opened, but this Mac's own input holds this
+    /// Mac (R149): the stream was closed again.
+    SeatRefused {
+        source: DeviceId,
+        generation: u64,
+    },
     TapStarted(ShimResult<u64>),
     /// The engine thread's sink was dropped: the thread ended ([`ThreadEnd`]).
     Ended,
@@ -375,6 +443,48 @@ pub(crate) enum Effect {
         generation: u64,
         refusal: Refusal,
     },
+    /// The stream of an admitted visitor opened, but this Mac's own input
+    /// is on its displays and not idle, or holds a key or button (R8 item
+    /// 1, R149): the visitor is sent home.
+    SeatRefused { source: DeviceId, generation: u64 },
+    /// What this Mac's source engine emitted, in order (S9 part 3).
+    Capture(Outgoing),
+    /// What an arm or disarm did.
+    CaptureAck(CaptureAck),
+    /// This Mac's own use of its input at home (R151).
+    LocalUse(LocalSample),
+    /// Secure Input on this Mac turned on or off (R133).
+    SecureInput(bool),
+}
+
+/// An arm or a disarm the engine thread has not been given yet.
+#[derive(Clone, Copy, Debug)]
+enum CaptureCommand {
+    Arm(Epoch),
+    Disarm {
+        trigger: ReleaseTrigger,
+        stop_tap: bool,
+    },
+}
+
+/// This Mac's capture as the desk engine last asked for it, and what is
+/// still to be queued for the engine thread.
+#[derive(Default)]
+struct Capture {
+    /// The run epoch capture is wanted for, from the arm until the disarm.
+    epoch: Option<Epoch>,
+    /// The latest view; it goes with the arm, and later ones after it.
+    view: Option<CaptureView>,
+    /// The view last queued; an equal one is not queued again.
+    queued: Option<CaptureView>,
+    /// An arm or disarm a full job queue refused.
+    command: Option<CaptureCommand>,
+    /// The owner started sharing since the last arm was queued (R87).
+    fresh: bool,
+    /// A recall a full job queue refused.
+    recall: Option<(DeviceId, ReleaseTrigger)>,
+    /// A sample of this Mac's own use is queued and has not run.
+    sampling: Arc<AtomicBool>,
 }
 
 /// One stream's buffer between PeerLink and the engine thread (R32), with
@@ -411,10 +521,9 @@ pub(crate) struct ThreadSide {
     enabled: Option<bool>,
     readiness: Readiness,
     retry: TapRetry,
-    /// Whether the filtering tap runs. Always off for now: nothing arms
-    /// this Mac's source engine yet (ADR 0429, Departures), so this Mac
-    /// receives and does not capture.
-    capture: bool,
+    /// This Mac's capture (S9 part 3). The filtering tap starts with the
+    /// first arm, never at readiness.
+    capture: Capture,
     panels: Vec<Panel>,
     inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
     held: Arc<Mutex<HeldFile>>,
@@ -454,7 +563,7 @@ impl ThreadSide {
             enabled: None,
             readiness: Readiness::default(),
             retry: TapRetry::default(),
-            capture: false,
+            capture: Capture::default(),
             panels: Vec::new(),
             inbound: HashMap::new(),
             held: Arc::new(Mutex::new(held)),
@@ -630,10 +739,8 @@ impl ThreadSide {
         };
         if self.retry.take_due(now_ns) {
             let (tx, run) = (self.tx.clone(), self.run);
-            let mask = capture_mask(desk_input::macos_major());
             let job: Job = Box::new(move |side| {
-                let (_, shim) = side.parts();
-                let started = shim.tap_start(TapLocation::Session, TapOption::Filter, mask);
+                let started = side.start_tap();
                 let _ = tx.send(Message {
                     run,
                     kind: Kind::TapStarted(started),
@@ -643,6 +750,7 @@ impl ThreadSide {
                 self.tap_failed();
             }
         }
+        self.flush_capture();
         if self.active != Some(active)
             && runner
                 .run(Box::new(move |side| side.set_active(active)))
@@ -683,6 +791,8 @@ impl ThreadSide {
         self.inbound.clear();
         self.active = None;
         self.retry = TapRetry::default();
+        // Its source engine went with it.
+        self.capture = Capture::default();
         lock(&self.inhibit).adapter_stopped();
         lock(&self.runner).take()
     }
@@ -766,8 +876,19 @@ impl ThreadSide {
                 generation,
                 refusal,
             }),
+            Kind::SeatRefused { source, generation } => {
+                Some(Effect::SeatRefused { source, generation })
+            }
             Kind::TapStarted(Ok(_)) => {
                 log::info!("desk: the event tap runs again");
+                // `TAP_REENABLE_FAILED` disarmed the source engine; capture
+                // that is still wanted arms again over the running tap.
+                if let Some(epoch) = self.capture.epoch {
+                    if self.capture.command.is_none() {
+                        self.capture.command = Some(CaptureCommand::Arm(epoch));
+                    }
+                    self.flush_capture();
+                }
                 None
             }
             Kind::TapStarted(Err(error)) => {
@@ -828,15 +949,20 @@ impl ThreadSide {
                 } else {
                     log::info!("desk: input escape {:?}", escape.kind);
                 }
-                None
+                // The sharing policy decides what it means (R87, R90).
+                Some(Effect::Capture(Outgoing::Escape(escape)))
             }
-            EngineEvent::SecureInput(on) => {
-                log::info!("desk: Secure Input {}", if on { "on" } else { "off" });
-                None
+            EngineEvent::Output(output) => Some(Effect::Capture(output)),
+            EngineEvent::SecureInput(on) => Some(Effect::SecureInput(on)),
+            EngineEvent::Capture(ack) => Some(Effect::CaptureAck(match ack {
+                desk_input::CaptureAck::Armed { epoch } => CaptureAck::Armed { epoch },
+                desk_input::CaptureAck::NotArmed { caps } => CaptureAck::NotArmed { caps },
+                desk_input::CaptureAck::Disarmed => CaptureAck::Disarmed,
+            })),
+            EngineEvent::LocalUse { age_ns, holds } => {
+                Some(Effect::LocalUse(LocalSample { age_ns, holds }))
             }
-            // This Mac's own capture is not wired yet (ADR 0429,
-            // Departures): nothing to route.
-            EngineEvent::Output(_) | EngineEvent::Status(_) => None,
+            EngineEvent::Status(_) => None,
         }
     }
 
@@ -852,12 +978,11 @@ impl ThreadSide {
     /// The first job of a start: crash recovery before anything is armed
     /// (R144), a recorded inhibit (R94), then readiness (R143).
     fn prepare(&mut self, runner: &dyn Runner) {
-        let (held, inhibit, tx, run, capture, slot) = (
+        let (held, inhibit, tx, run, slot) = (
             self.held.clone(),
             self.inhibit.clone(),
             self.tx.clone(),
             self.run,
-            self.capture,
             self.permissions.clone(),
         );
         let job: Job = Box::new(move |side| {
@@ -871,7 +996,9 @@ impl ThreadSide {
                     inhibit.apply(shim, target)
                 })
             };
-            let capabilities = side.prepare(capture);
+            // The tap starts with the first arm (S9 part 3), so readiness
+            // measures no capture.
+            let capabilities = side.prepare(false);
             // What the capabilities were measured under, for `DeviceState`
             // and `DeskStatus` (R102).
             if let Ok(read) = side.parts().1.permissions() {
@@ -914,14 +1041,18 @@ impl ThreadSide {
     // The target engine
     // -----------------------------------------------------------------------
 
-    /// Opens `source`'s stream. The job runs before any of the stream's
-    /// input; if the target engine refuses, the desk engine hears of it
-    /// ([`Effect::OpenFailed`]).
+    /// Opens `source`'s stream, which entered this Mac at desk point `at`.
+    /// The job runs before any of the stream's input; if the target engine
+    /// refuses, the desk engine hears of it ([`Effect::OpenFailed`]). An
+    /// open stream is seated in the engine thread's arbitration (R149); if
+    /// this Mac's own input holds this Mac, the stream is closed again and
+    /// the desk engine hears of that ([`Effect::SeatRefused`]).
     pub(crate) fn open_stream(
         &mut self,
         source: &DeviceId,
         epoch: Epoch,
         generation: u64,
+        at: DeskPoint,
     ) -> Result<(), Refusal> {
         let runner = self
             .current()
@@ -931,17 +1062,23 @@ impl ThreadSide {
         let job: Job = Box::new(move |side| {
             let now = side.now_ns();
             let (target, shim) = side.parts();
-            if let Err(refusal) = target.open_stream(shim, &source, epoch, generation, now) {
-                let _ = tx.send(Message {
-                    run,
-                    kind: Kind::OpenFailed {
-                        source,
-                        generation,
-                        refusal,
-                    },
-                });
+            let kind = match target.open_stream(shim, &source, epoch, generation, now) {
+                Err(refusal) => Some(Kind::OpenFailed {
+                    source,
+                    generation,
+                    refusal,
+                }),
+                Ok(()) if !side.seat(&source, at) => {
+                    let (target, shim) = side.parts();
+                    target.close_stream(shim, &source, ReleaseTrigger::TakenBack);
+                    Some(Kind::SeatRefused { source, generation })
+                }
+                Ok(()) => None,
+            };
+            if let Some(kind) = kind {
+                let _ = tx.send(Message { run, kind });
             }
-            lock(&held).observe(target);
+            lock(&held).observe(side.parts().0);
         });
         runner
             .run(job)
@@ -964,6 +1101,7 @@ impl ThreadSide {
         self.inbound.remove(source);
         let (held, source) = (self.held.clone(), *source);
         self.target_job(Box::new(move |side| {
+            side.unseat(&source);
             let (target, shim) = side.parts();
             target.close_stream(shim, &source, trigger);
             lock(&held).observe(target);
@@ -973,6 +1111,7 @@ impl ThreadSide {
     pub(crate) fn release_all_streams(&mut self, trigger: ReleaseTrigger) {
         let held = self.held.clone();
         self.target_job(Box::new(move |side| {
+            side.unseat_all();
             let (target, shim) = side.parts();
             target.release_all_streams(shim, trigger);
             lock(&held).observe(target);
@@ -1090,6 +1229,7 @@ impl ThreadSide {
                 gates.displays_awake = false;
             }
             let now = side.now_ns();
+            side.sync_dissociated();
             let (target, shim) = side.parts();
             if reset {
                 target.release_stream(shim, &source, ReleaseTrigger::StreamReset);
@@ -1105,6 +1245,141 @@ impl ThreadSide {
         });
         if runner.run(job).is_err() {
             lock(&inbound).scheduled = false;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // This Mac's capture (S9 part 3)
+    // -----------------------------------------------------------------------
+
+    /// Arms this Mac's capture for `epoch` over `view`; the engine thread
+    /// answers ([`Effect::CaptureAck`]). Without an engine thread it is
+    /// answered at once: nothing can arm.
+    pub(crate) fn capture_arm(
+        &mut self,
+        epoch: Epoch,
+        view: &CaptureView,
+        fresh: bool,
+    ) -> Option<CaptureAck> {
+        if self.current().is_none() {
+            return Some(CaptureAck::NotArmed { caps: None });
+        }
+        self.capture.epoch = Some(epoch);
+        self.capture.view = Some(view.clone());
+        self.capture.fresh |= fresh;
+        self.capture.command = Some(CaptureCommand::Arm(epoch));
+        self.flush_capture();
+        None
+    }
+
+    /// Disarms this Mac's capture; the engine thread answers after the
+    /// releases it causes. Without an engine thread it is answered at once:
+    /// its end disarmed everything (R143).
+    pub(crate) fn capture_disarm(
+        &mut self,
+        trigger: ReleaseTrigger,
+        stop_tap: bool,
+    ) -> Option<CaptureAck> {
+        if self.current().is_none() {
+            self.capture = Capture::default();
+            return Some(CaptureAck::Disarmed);
+        }
+        self.capture.epoch = None;
+        self.capture.recall = None;
+        self.capture.command = Some(CaptureCommand::Disarm { trigger, stop_tap });
+        self.flush_capture();
+        None
+    }
+
+    /// The source engine routes over `view` from now on; only the latest
+    /// view waits for room in the job queue.
+    pub(crate) fn set_view(&mut self, view: &CaptureView) {
+        self.capture.view = Some(view.clone());
+        self.flush_capture();
+    }
+
+    /// Takes this Mac's stream back from `target`, if it is still there
+    /// when the job runs; retried while the job queue refuses it.
+    pub(crate) fn recall(&mut self, target: &DeviceId, trigger: ReleaseTrigger) {
+        self.capture.recall = Some((*target, trigger));
+        self.flush_capture();
+    }
+
+    /// Asks the engine thread for a sample of this Mac's own use (R151),
+    /// unless one is already queued; it comes back as
+    /// [`Effect::LocalUse`]. The crash record is brought up to date with
+    /// it, which covers what this Mac's own stream re-injected (R107,
+    /// R144).
+    pub(crate) fn sample_local_use(&mut self) {
+        let Some(runner) = self.current() else {
+            return;
+        };
+        if self.capture.sampling.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (sampling, held) = (self.capture.sampling.clone(), self.held.clone());
+        let job: Job = Box::new(move |side| {
+            side.local_use();
+            lock(&held).observe(side.parts().0);
+            sampling.store(false, Ordering::Release);
+        });
+        if runner.run(job).is_err() {
+            self.capture.sampling.store(false, Ordering::Release);
+        }
+    }
+
+    /// Queues what the capture still needs, in order: the arm or disarm,
+    /// then the latest view while capture is wanted, then a recall. A full
+    /// job queue leaves the rest for the next tick.
+    fn flush_capture(&mut self) {
+        let Some(runner) = self.current() else {
+            return;
+        };
+        if let Some(command) = self.capture.command {
+            let job: Job = match (command, self.capture.view.clone()) {
+                (CaptureCommand::Arm(epoch), Some(view)) => {
+                    let fresh = self.capture.fresh;
+                    Box::new(move |side| {
+                        side.capture_arm(epoch, view.topology, &view.members, fresh);
+                    })
+                }
+                (CaptureCommand::Arm(_), None) => {
+                    self.capture.command = None;
+                    return;
+                }
+                (CaptureCommand::Disarm { trigger, stop_tap }, _) => {
+                    Box::new(move |side| side.capture_disarm(trigger, stop_tap))
+                }
+            };
+            if runner.run(job).is_err() {
+                return;
+            }
+            self.capture.command = None;
+            match command {
+                CaptureCommand::Arm(_) => {
+                    self.capture.fresh = false;
+                    self.capture.queued = self.capture.view.clone();
+                }
+                CaptureCommand::Disarm { .. } => self.capture.queued = None,
+            }
+        }
+        if self.capture.epoch.is_some() && self.capture.view != self.capture.queued {
+            if let Some(view) = self.capture.view.clone() {
+                let (topology, members) = (view.topology.clone(), view.members.clone());
+                let job: Job = Box::new(move |side| side.set_view(topology, &members));
+                if runner.run(job).is_err() {
+                    return;
+                }
+                self.capture.queued = Some(view);
+            }
+        }
+        if let Some((target, trigger)) = self.capture.recall {
+            if runner
+                .run(Box::new(move |side| side.recall(&target, trigger)))
+                .is_ok()
+            {
+                self.capture.recall = None;
+            }
         }
     }
 }
@@ -1307,7 +1582,7 @@ mod tests {
         .await;
         assert!(side.current().is_none(), "the dead thread is forgotten");
         assert_eq!(
-            side.open_stream(&DeviceId([2; 32]), Epoch([4; 16]), 1),
+            side.open_stream(&DeviceId([2; 32]), Epoch([4; 16]), 1, DeskPoint::default()),
             Err(Refusal::Shim(ShimError::State)),
             "no destination"
         );
@@ -1338,7 +1613,7 @@ mod tests {
         let mut rx = side.take_messages().unwrap();
         until(&mut side, &mut rx, "readiness", |s| s.readiness.is_ready()).await;
         let source = DeviceId([2; 32]);
-        side.open_stream(&source, Epoch([4; 16]), 1)
+        side.open_stream(&source, Epoch([4; 16]), 1, DeskPoint::default())
             .expect("the stream opens");
 
         // The engine thread waits until the burst is over.
