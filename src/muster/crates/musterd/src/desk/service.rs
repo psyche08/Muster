@@ -15,8 +15,9 @@ use std::time::{Duration, Instant};
 use muster_core::DeviceId;
 use muster_desk::event::{DeskBody, DeskEvent, Epoch};
 use muster_desk::wire::{self, Incoming, Reader, StreamRole, WireError};
-use muster_desk::{Panel, Stamp, Tile};
+use muster_desk::{Outgoing, Panel, ReleaseTrigger, Stamp, Tile};
 use muster_net::node::Node;
+use muster_platform::session_signals::Signal;
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1;
@@ -25,10 +26,13 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::adapter::{Adapter, Reach, Spec};
+use super::capture::CaptureView;
 use super::clip::{ClipEvent, ClipView, Launcher};
 use super::engine::Engine;
-use super::fake::{FakeAdapter, FakeDisplay, Injected};
+use super::fake::{FakeDisplay, Injected};
 use super::policy::{self, Advert};
+use super::session::Feed;
 use crate::{Daemon, Error};
 
 /// The muster-net service version of `desk.v1`.
@@ -157,41 +161,75 @@ pub(crate) struct DeskService {
     adverts: Arc<Adverts>,
     advertises: bool,
     injected: Arc<Mutex<Vec<Injected>>>,
+    /// What the will-sleep hook and Locked Use reach of the adapter.
+    reach: Reach,
     cancel: CancellationToken,
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
 }
 
 impl DeskService {
-    /// Starts the service; with `launcher`, this Mac shares its clipboard
-    /// and declares CLIP (ADR 0431).
-    pub(crate) fn start(
+    /// Starts the service with the adapter `spec` names. The macOS adapter
+    /// reads the daemon's session signals; a test adapter gets a feed of its
+    /// own, which the test drives ([`DeskHandle::session`]). With
+    /// `launcher`, this Mac shares its clipboard and declares CLIP (ADR
+    /// 0431).
+    pub(crate) async fn start(
         daemon: &Arc<Daemon>,
-        adapter: FakeAdapter,
+        spec: Spec,
         launcher: Option<Arc<dyn Launcher>>,
     ) -> Arc<DeskService> {
         let (tx, rx) = mpsc::channel(INBOX);
         let adverts = Arc::new(Adverts::default());
+        let kind = match &spec {
+            Spec::Fake(fake) if fake.advertises() => "test adapter",
+            Spec::Fake(_) => "adapter down",
+            #[cfg(target_os = "macos")]
+            Spec::Mac => "macOS input adapter",
+            #[cfg(target_os = "macos")]
+            Spec::FakeThread(_) => "test adapter on an engine thread",
+        };
+        #[cfg(target_os = "macos")]
+        let feed = if matches!(spec, Spec::Mac) {
+            daemon.desk.feed()
+        } else {
+            Arc::new(Feed::default())
+        };
+        #[cfg(not(target_os = "macos"))]
+        let feed = Arc::new(Feed::default());
+        let (mut adapter, reach) = Adapter::new(daemon.device_id(), &daemon.config.dir, spec, feed);
+        adapter.start().await;
         let advertises = adapter.advertises();
         let injected = adapter.log();
         let cancel = CancellationToken::new();
-        let engine = Engine::new(daemon, adapter, tx.clone(), adverts.clone(), launcher);
-        let task = tokio::spawn(engine.run(rx, cancel.clone()));
-        log::info!(
-            "desk service started ({})",
-            if advertises {
-                "test adapter"
-            } else {
-                "adapter down"
-            }
+        let engine = Engine::new(
+            daemon,
+            adapter,
+            reach.feed().clone(),
+            tx.clone(),
+            adverts.clone(),
+            launcher,
         );
+        let task = tokio::spawn(engine.run(rx, cancel.clone()));
+        // Sharing stays off while Flowbar's Universal Control is connected
+        // (ADR 0429); the guard ends with the service.
+        tokio::spawn(super::flowbar::guard(
+            Arc::downgrade(daemon),
+            cancel.clone(),
+        ));
+        log::info!("desk service started ({kind})");
         Arc::new(DeskService {
             tx,
             adverts,
             advertises,
             injected,
+            reach,
             cancel,
             task: tokio::sync::Mutex::new(Some(task)),
         })
+    }
+
+    pub(crate) fn reach(&self) -> &Reach {
+        &self.reach
     }
 
     pub(crate) fn advertises(&self) -> bool {
@@ -917,7 +955,7 @@ pub(crate) async fn open_input(
 // Test handle
 // ---------------------------------------------------------------------------
 
-/// Where this Mac's own keyboard and pointer go.
+/// Where this Mac's own keyboard and pointer go (§5.4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SourceView {
     #[default]
@@ -927,6 +965,27 @@ pub enum SourceView {
         target: DeviceId,
         generation: u64,
     },
+    /// Admitted pointer-only: the target is locked, or this Mac is (R92,
+    /// R93).
+    Pointing {
+        target: DeviceId,
+        generation: u64,
+    },
+}
+
+/// This Mac's own capture as the desk engine drives it (S9 part 3), for
+/// tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CaptureSnapshot {
+    /// The run epoch the adapter acknowledged arming for.
+    pub armed: Option<Epoch>,
+    /// The view last given to the adapter while sharing was active.
+    pub view: Option<CaptureView>,
+    /// Every recall sent, oldest first (the last 32).
+    pub recalls: Vec<(DeviceId, ReleaseTrigger)>,
+    /// Captured events dropped: for a target this Mac was recalled from,
+    /// or other than motion while pointing (R92).
+    pub dropped: u64,
 }
 
 /// One peer as the desk engine sees it.
@@ -979,6 +1038,7 @@ pub struct DeskSnapshot {
     pub parked: usize,
     /// Clipboard sharing (ADR 0431).
     pub clip: ClipView,
+    pub capture: CaptureSnapshot,
 }
 
 impl Default for DeskSnapshot {
@@ -996,6 +1056,7 @@ impl Default for DeskSnapshot {
             peers: Vec::new(),
             parked: 0,
             clip: ClipView::default(),
+            capture: CaptureSnapshot::default(),
         }
     }
 }
@@ -1013,6 +1074,7 @@ pub(crate) struct EngineStatus {
     pub reasons: Vec<i32>,
     pub peers: Vec<v1::DeskPeerStatus>,
     pub doc: Option<v1::DeskDocSummary>,
+    pub permissions: Option<v1::DeskPermissions>,
     pub diagnostics: Option<v1::DeskDiagnostics>,
 }
 
@@ -1055,15 +1117,40 @@ pub(crate) enum Command {
         peer: DeviceId,
         reply: oneshot::Sender<()>,
     },
-    /// The fake adapter's displays changed.
+    /// The fake adapter's displays changed; on an engine thread they are
+    /// reported at its next display read.
     SetDisplays(Vec<FakeDisplay>, oneshot::Sender<()>),
     AdmitDelay(Duration, oneshot::Sender<()>),
     /// Holds back each chunk this Mac sends on a clip stream.
     ClipChunkDelay(Duration, oneshot::Sender<()>),
+    /// Makes the visitor's last input older, as if it had been idle.
+    IdleVisitor(Duration, oneshot::Sender<()>),
+    /// What this Mac's source engine emitted, in its order, as the engine
+    /// thread forwards it (S9 part 3).
+    Capture(Vec<Outgoing>, oneshot::Sender<()>),
+    /// Secure Input turned on or off on this Mac (R133).
+    SecureInput(bool, oneshot::Sender<()>),
+    /// A Muster Remote host session holds this Mac, or no longer does
+    /// (§5.5 check 6).
+    RemoteHost(bool, oneshot::Sender<()>),
+    /// What of a peer's frames is lost on the way here while its links
+    /// stay open.
+    Lose(DeviceId, Lost, oneshot::Sender<()>),
+}
+
+/// What of a peer's frames a test loses on the way to this Mac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lost {
+    Nothing,
+    /// Its `Status` frames.
+    Status,
+    /// Every frame, so it goes silent.
+    Everything,
 }
 
 /// Drives a running desk service from tests: the source side stands in for
-/// the input adapter's captured events until S9 wires the real one.
+/// the input adapter's captured events, and the session signals, the
+/// will-sleep hook and Locked Use's inhibit are driven by hand.
 #[derive(Clone)]
 pub struct DeskHandle {
     service: Arc<DeskService>,
@@ -1152,6 +1239,105 @@ impl DeskHandle {
         self.service
             .ask(|reply| Command::ClipChunkDelay(delay, reply))
             .await;
+    }
+
+    /// The visitor's last input here is `by` older, as if the person had
+    /// left its pointer parked on this Mac that long (ADR 0429).
+    pub async fn idle_visitor(&self, by: Duration) {
+        self.service
+            .ask(|reply| Command::IdleVisitor(by, reply))
+            .await;
+    }
+
+    /// What this Mac's source engine emits, as the engine thread forwards
+    /// it: a crossing, events for the target it is on, a release, a local
+    /// takeover or an escape.
+    pub async fn capture(&self, output: Outgoing) {
+        self.capture_all(vec![output]).await;
+    }
+
+    /// Several outputs in one turn of the desk engine, in order.
+    pub async fn capture_all(&self, outputs: Vec<Outgoing>) {
+        self.service
+            .ask(|reply| Command::Capture(outputs, reply))
+            .await;
+    }
+
+    /// Secure Input turns on or off on this Mac (R133), as the engine thread
+    /// reports it.
+    pub async fn secure_input(&self, on: bool) {
+        self.service
+            .ask(|reply| Command::SecureInput(on, reply))
+            .await;
+    }
+
+    /// A Muster Remote host session holds this Mac (`desktop_occupancy`),
+    /// or no longer does.
+    pub async fn remote_host(&self, on: bool) {
+        self.service
+            .ask(|reply| Command::RemoteHost(on, reply))
+            .await;
+    }
+
+    /// Every frame from `peer` is lost on the way to this Mac while its
+    /// links stay open, as on a path that stalls, until [`DeskHandle::hear`].
+    pub async fn deafen(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Everything).await;
+    }
+
+    /// Only the `Status` frames from `peer` are lost on the way to this
+    /// Mac, until [`DeskHandle::hear`].
+    pub async fn lose_status(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Status).await;
+    }
+
+    /// Frames from `peer` arrive again. What was lost is not sent again, so
+    /// its links close and it links again, sending its `Status` first.
+    pub async fn hear(&self, peer: DeviceId) {
+        self.lose(peer, Lost::Nothing).await;
+    }
+
+    async fn lose(&self, peer: DeviceId, lost: Lost) {
+        self.service
+            .ask(|reply| Command::Lose(peer, lost, reply))
+            .await;
+    }
+
+    /// A session signal on this Mac (ADR 0427), as the daemon's signals
+    /// thread reports it to the macOS adapter's service.
+    pub fn session(&self, signal: Signal) {
+        self.service.reach.feed().signal(signal);
+    }
+
+    /// The system is going to sleep: the signal, then the will-sleep hook
+    /// on a thread of its own, as `session_signals` runs it. Returns when
+    /// the acknowledgement would be sent, and how long the hook took.
+    pub async fn will_sleep(&self) -> Duration {
+        self.session(Signal::WillSleep);
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || {
+            let started = Instant::now();
+            service.reach.will_sleep();
+            started.elapsed()
+        })
+        .await
+        .unwrap_or(Duration::MAX)
+    }
+
+    /// Locked Use asks for inhibit (R94); whether it was acknowledged.
+    pub async fn inhibit(&self) -> bool {
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || service.reach.inhibit().acknowledges())
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Locked Use clears inhibit (R94); whether it was cleared.
+    pub async fn clear_inhibit(&self, relocked: bool, cover_released: bool) -> bool {
+        let service = self.service.clone();
+        tokio::task::spawn_blocking(move || service.reach.clear_inhibit(relocked, cover_released))
+            .await
+            .unwrap_or(false)
     }
 
     /// What the fake adapter injected.

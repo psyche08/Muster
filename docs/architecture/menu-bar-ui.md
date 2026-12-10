@@ -535,8 +535,9 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 - **The chord** is Rust's `DeskView.release_chord` display text: ⌃⌥⇧X, the same as Remote (`MA:Sources/MusterCore/Input/RemoteKeys.swift:14-19`). It is the only release chord (owner decision 11; input-spec OPEN-6 resolved, Q4); ⌃⌥⌘Esc is not one. The adapter honours it while it suppresses input, even if Rust is stuck (input-spec R88). It returns input home, stops sharing on the desk without automatic resume, and **restores the desk-wide dim this Mac requested**, unless a newer dim from another Mac replaced it (input-spec R90; desk-and-displays §5.6 rule 3, §7.5). The chord acts only while this Mac is sending: on a Mac that is Home or locked it is an ordinary key press (input-spec R88), so recovery there is Restore Brightness or `muster monitors restore`.
 - **Where the hint appears:**
   1. **Panel, while SENDING or POINTING:** "Controlling Mac-B · Press ⌃⌥⇧X to return." (`release_hint`). This is on the source Mac, whose menu bar stays visible.
-  2. **On the Mac being driven,** at its first admission from each source Mac per day: a musterd notice through the existing notice panel (ADR 0087/0128, `src/native/apple/MusterMacShim/Sources/Notice/Notice.m:18-23`): "Mac-A is using this Mac's keyboard and mouse. Press ⌃⌥⇧X on it to return." That is the screen the person is looking at while they drive. Rust decides when it shows.
-  3. **Settings › Keyboard and mouse,** always, in the "Release" row.
+  2. **Settings › Keyboard and mouse,** always, in the "Release" row.
+
+  The Mac being driven shows no banner of its own (owner decision, 2026-12-10; ADR 0429 §3).
 - **Other shortcuts.** While this Mac sends, every key except the release chord goes to the Mac being driven (input-spec R88). The design makes no claim that other shortcuts stay local; Settings lists only the active release chord (`DeskView.release_chords`).
 
 ### 4.12 What Quit means
@@ -1386,11 +1387,10 @@ message SetDdc { string key = 1; bool enabled = 2; }
 5. **`DeskTile.a11y_position`** is an adjacency sentence from geometry. Slice S16.
 6. **Rust persists `color_slot`** in kv `desk.color_slots`. Slice S6.
 7. **`DesktopAppRequest{open_at_login}` = 350, `DeviceState.open_app_at_login = 24`, `Intent.set_open_at_login = 375`, and the login launch through `handoff.rs`.** Slice S19.
-8. **The target-side first-admission notice** through the notice helper. Slice S9.
-9. **Rendered `MacOutcome` roll-up and `DeskDimResult.settled`.** Codes in slice S13, text in slice S16.
-10. **`DeskRequest.resume`, the held `DeskRequest.remote_capture` and `DeskOptions.send_clipboard`** (desk-and-displays §4.4). Slices S8 (resume), S10 (Remote capture) and S11 (clipboard).
-11. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slices S13 and S16.
-12. **`MonitorRow.detail`** from the helper's display description (desk-and-displays §4.4 `MonitorPanel`). Slices S12 and S16.
+8. **Rendered `MacOutcome` roll-up and `DeskDimResult.settled`.** Codes in slice S13, text in slice S16.
+9. **`DeskRequest.resume`, the held `DeskRequest.remote_capture` and `DeskOptions.send_clipboard`** (desk-and-displays §4.4). Slices S8 (resume), S10 (Remote capture) and S11 (clipboard).
+10. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slices S13 and S16.
+11. **`MonitorRow.detail`** from the helper's display description (desk-and-displays §4.4 `MonitorPanel`). Slices S12 and S16.
 
 ### 9.5 Required app-core slice: the ambient session feed on the desktop
 
@@ -1610,7 +1610,7 @@ Nothing else.
 | Dim and Restore results computed but not rendered (`UniversalController.swift:88`) | Outcome strip plus attention rows (§4.8). |
 | "Auto sync" brightness switch | Not ported in v1. D6 lists sliders, desk dim/restore and disconnect only (Q10). |
 | `vnc://` Screen Sharing launcher | Dropped. Muster Remote supersedes it. |
-| Emergency hint only in the desk window | In the panel while sending, on the driven Mac at first admission, and in Settings (§4.11). |
+| Emergency hint only in the desk window | In the panel while sending and in Settings (§4.11). The driven Mac shows no banner (owner decision, 2026-12-10). |
 | Peers cannot Start | Each Mac has its own switch. Nobody starts anything for others. |
 | Tests not hermetic | Rust tests use fake `DeskStatus`, `MonitorsStatus` and catalog feeds. Swift tests use fixture ViewModels. |
 | Software dims lost when the app quits | The display helper is musterd's (desk-and-displays §3). Quit keeps them (§4.12). |

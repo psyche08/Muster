@@ -25,11 +25,18 @@
 //!   wait in a bounded queue (spec section 5.6) and run a bounded number
 //!   per pass (R83). Every exit, orderly or after an adapter failure, ends
 //!   with `muster_input_destroy` (R41, R143, R144).
+//! - This Mac's own capture (ADR 0429, S9 part 3): the engine thread arms
+//!   the source engine over the desk layer's view, arbitrates and crosses
+//!   at once, re-injects what routes home (R107), coalesces what goes to
+//!   another Mac (R30), and seats each visitor in its arbitration so this
+//!   Mac's own input takes it back (R8 item 1, R149). The desk layer turns
+//!   what leaves into the desk protocol.
 //!
 //! Written clean-room from the specification and its allowed sources only
 //! (R1–R3). The shim performs OS calls only (R9); every decision here is
 //! `muster-desk`'s.
 
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::marker::{PhantomData, PhantomPinned};
 use std::mem::offset_of;
@@ -41,21 +48,22 @@ use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 
 use muster_core::DeviceId;
-use muster_desk::event::{Button, Delta, LocalPoint};
-use muster_desk::geometry::{Panel, Rect};
+use muster_desk::event::{Button, Delta, DeskEvent, DeskPoint, Epoch, LocalPoint, SourceTime};
+use muster_desk::geometry::{Panel, Rect, Topology};
 use muster_desk::held::ReleaseTrigger;
 use muster_desk::policy::{
     self, AdapterFailure, Cadence, Clock, DRAIN_BATCH, DisplayWatch, HEARTBEAT_INTERVAL_NS,
-    InputCapabilities, Liveness, SecureInputWatch,
+    InputCapabilities, Liveness, Member, SecureInputWatch,
 };
+use muster_desk::rate::Coalescer;
 use muster_desk::shim::{
     ABI_VERSION, Access, ConsoleSample, HeldState, InjectedState, InputPermissions,
     PermissionRequest, Posted, RepairKind, ScrollPost, Shim, ShimConfig, ShimDisplay, ShimError,
     ShimResult, ShimStatusReport, TapLocation, TapMode, TapOption, capture_mask,
 };
-use muster_desk::source::{Outgoing, SourceEngine, Streams};
+use muster_desk::source::{Mode, Outgoing, SourceEngine, Streams};
 use muster_desk::target::{TargetConfig, TargetEngine};
-use muster_desk::validate::{Disposition, Notice, Origin, RecordKind, ShimRecord};
+use muster_desk::validate::{Disposition, Gates, Notice, Origin, RecordKind, ShimRecord};
 
 // ---------------------------------------------------------------------------
 // The C ABI (R33–R35): constants and repr(C) mirrors of DeskInput.h
@@ -1305,6 +1313,27 @@ pub enum EngineEvent {
         failure: Option<AdapterFailure>,
         destroyed: ShimResult<()>,
     },
+    /// What [`Engine::capture_arm`] or [`Engine::capture_disarm`] did (ADR
+    /// 0429, S9 part 3), after the outputs the job produced.
+    Capture(CaptureAck),
+    /// [`Engine::local_use`]: how long ago this Mac's own input last routed
+    /// to its own displays, while its stream is there, and whether it holds
+    /// a key or button now (R8 item 1, R151). `age_ns` is on the engine
+    /// clock.
+    LocalUse { age_ns: Option<u64>, holds: bool },
+}
+
+/// What arming or disarming this Mac's capture did on the engine thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureAck {
+    /// The source engine is armed for this run epoch.
+    Armed { epoch: Epoch },
+    /// Not armed: this Mac cannot send its pointer (R103, R105). The
+    /// capabilities measured, or `None` when the permissions could not be
+    /// read.
+    NotArmed { caps: Option<InputCapabilities> },
+    /// The source engine is disarmed.
+    Disarmed,
 }
 
 /// Where the engine thread delivers [`EngineEvent`]s.
@@ -1350,8 +1379,9 @@ pub const JOBS_PER_PASS: usize = 16;
 /// `muster_desk::rate::InboundQueue` per stream, and moves a stream's events
 /// to the engine thread with one job when its buffer goes from empty to
 /// non-empty; the job hands them to `TargetEngine::deliver` and
-/// `TargetEngine::process`. At most one such job per stream is pending; a
-/// refused one leaves the events buffered for the next try.
+/// `TargetEngine::process`, after [`Engine::sync_dissociated`]. At most one
+/// such job per stream is pending; a refused one leaves the events buffered
+/// for the next try.
 pub struct Engine<S = DeskInput, C = UptimeClock> {
     pub shim: S,
     pub source: SourceEngine,
@@ -1367,11 +1397,44 @@ pub struct Engine<S = DeskInput, C = UptimeClock> {
     pub active: bool,
     /// What the engines produced and the loop has not delivered yet.
     pub out: Vec<Outgoing>,
+    /// R30: this Mac's stream to each target it sent to, coalesced.
+    coalescers: BTreeMap<DeviceId, Coalescing>,
+    /// The last `tap_start` of this handle while the tap runs: what it
+    /// captures is measured from its mask (R44).
+    tap: Option<ShimResult<u64>>,
+    /// Visitors whose stream is open here, with the desk point they entered
+    /// at. While the source engine is armed each is seated in its
+    /// arbitration (R149), so this Mac's own input takes it back (R8 item
+    /// 1); one opened while it is disarmed is seated when it arms.
+    seats: BTreeMap<DeviceId, DeskPoint>,
     device: DeviceId,
     clock: C,
     buf: Vec<ShimRecord>,
     sink: Sink,
     failure: Option<AdapterFailure>,
+}
+
+/// One target's coalescer (R30) and the stamps of the latest event pushed
+/// into it, which every event it lets out carries; the desk layer restamps
+/// them for the admission anyway.
+#[derive(Clone, Copy, Debug)]
+struct Coalescing {
+    coalescer: Coalescer,
+    epoch: Epoch,
+    generation: u64,
+    sequence: u64,
+}
+
+impl Coalescing {
+    fn event(&self, (t_source, body): (SourceTime, muster_desk::event::DeskBody)) -> DeskEvent {
+        DeskEvent {
+            epoch: self.epoch,
+            generation: self.generation,
+            sequence: self.sequence,
+            t_source,
+            body,
+        }
+    }
 }
 
 impl<S: EngineShim, C: Clock> Engine<S, C> {
@@ -1387,6 +1450,9 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
             displays: DisplayWatch::default(),
             active: false,
             out: Vec::new(),
+            coalescers: BTreeMap::new(),
+            tap: None,
+            seats: BTreeMap::new(),
             device,
             clock,
             buf: vec![ShimRecord::default(); DRAIN_BATCH],
@@ -1455,22 +1521,242 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
     pub fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities> {
         let permissions = self.shim.permissions();
         let permissions = self.failing(permissions)?;
-        let tap = capture.then(|| {
-            let now = self.clock.now_ns();
-            let _ = self.cadence.heartbeat(&mut self.shim, now);
-            self.shim.tap_start(
-                TapLocation::Session,
-                TapOption::Filter,
-                capture_mask(macos_major()),
-            )
-        });
-        if let Some(Err(error)) = tap {
+        let tap = capture.then(|| self.start_tap());
+        self.collect_fault();
+        Ok(InputCapabilities::measure(&permissions, tap.as_ref()))
+    }
+
+    /// Starts the filtering session tap with every type this macOS allows
+    /// (R42, R43), right after a heartbeat (see [`Engine::prepare`]). The
+    /// result is kept: what the tap captures is measured from its mask
+    /// (R44). The desk layer's tap retry starts it again this way (R87).
+    pub fn start_tap(&mut self) -> ShimResult<u64> {
+        let now = self.clock.now_ns();
+        let _ = self.cadence.heartbeat(&mut self.shim, now);
+        let tap = self.shim.tap_start(
+            TapLocation::Session,
+            TapOption::Filter,
+            capture_mask(macos_major()),
+        );
+        if let Err(error) = tap {
             if let Some(failure) = AdapterFailure::from_error(error) {
                 self.fail(failure);
             }
         }
-        self.collect_fault();
-        Ok(InputCapabilities::measure(&permissions, tap.as_ref()))
+        self.tap = Some(tap);
+        tap
+    }
+
+    /// Stops the tap, if one runs: a disarm that ends sharing, an arm that
+    /// cannot send. (`tap_stop` without a tap is a state error, R140 item
+    /// 12.)
+    pub fn stop_tap(&mut self) {
+        self.tap = None;
+        if self.shim.tap_running() {
+            let stopped = self.shim.tap_stop();
+            let _ = self.failing(stopped);
+        }
+    }
+
+    // -- this Mac's capture (ADR 0429, S9 part 3) ---------------------------
+
+    /// Arms this Mac's capture for the run `epoch` over `topology` and
+    /// `members`, the desk layer's view (walls' panels removed). The
+    /// filtering tap starts unless it runs, and what it captures is
+    /// measured (R44, R103). Only when this Mac can send its pointer (R105)
+    /// does the source engine route over the view (R91–R93) and arm (R8
+    /// item 1); otherwise a tap this arm started is stopped again. `fresh`
+    /// when the owner started sharing: interruptions count afresh (R87).
+    /// Answers with [`EngineEvent::Capture`].
+    pub fn capture_arm(
+        &mut self,
+        epoch: Epoch,
+        topology: Topology,
+        members: &[Member],
+        fresh: bool,
+    ) {
+        let permissions = self.shim.permissions();
+        let caps = self.failing(permissions).ok().map(|permissions| {
+            if !self.shim.tap_running() {
+                // A failed start is measured: nothing is captured.
+                let _ = self.start_tap();
+            }
+            InputCapabilities::measure(&permissions, self.tap.as_ref())
+        });
+        let ack = match caps {
+            Some(caps) if caps.can_send() => {
+                if fresh {
+                    self.source.clear_interruptions();
+                }
+                self.coalescers.clear();
+                self.streams.set_topology(topology);
+                policy::apply_members(&mut self.streams, members);
+                self.source.arm(&mut self.shim, epoch, &self.streams);
+                self.seat_open_streams();
+                CaptureAck::Armed { epoch }
+            }
+            caps => {
+                self.stop_tap();
+                CaptureAck::NotArmed { caps }
+            }
+        };
+        self.deliver();
+        (self.sink)(EngineEvent::Capture(ack));
+    }
+
+    /// Disarms this Mac's capture (R96): its stream is released on its
+    /// target with `trigger` and the cursor comes home; whatever waited to
+    /// be coalesced is dropped. `stop_tap` when sharing is no longer
+    /// wanted. Answers with [`EngineEvent::Capture`] after the release.
+    pub fn capture_disarm(&mut self, trigger: ReleaseTrigger, stop_tap: bool) {
+        let now = self.clock.now_ns();
+        self.source.disarm(
+            &mut self.shim,
+            &mut self.streams,
+            trigger,
+            now,
+            &mut self.out,
+        );
+        self.coalescers.clear();
+        if stop_tap {
+            self.stop_tap();
+        }
+        self.deliver();
+        (self.sink)(EngineEvent::Capture(CaptureAck::Disarmed));
+    }
+
+    /// The source engine routes over a new view from now on: the layout
+    /// without the walls' panels, and the members that make destinations,
+    /// offline Macs, pointer sources and cursor targets (R91–R93). A
+    /// stream on a Mac that left the view ends (R96).
+    pub fn set_view(&mut self, topology: Topology, members: &[Member]) {
+        self.streams.set_topology(topology);
+        policy::apply_members(&mut self.streams, members);
+        let now = self.clock.now_ns();
+        self.source
+            .sync(&mut self.shim, &mut self.streams, now, &mut self.out);
+    }
+
+    /// Brings this Mac's stream home from `from` with `trigger` (R96), but
+    /// only while it is still there: a recall never undoes a later
+    /// crossing.
+    pub fn recall(&mut self, from: &DeviceId, trigger: ReleaseTrigger) {
+        if self.source.target() != Some(*from) {
+            return;
+        }
+        let now = self.clock.now_ns();
+        self.source.recall(
+            &mut self.shim,
+            &mut self.streams,
+            trigger,
+            now,
+            &mut self.out,
+        );
+    }
+
+    /// The desk layer admitted `visitor`, which entered at desk point `at`,
+    /// and opened its stream here: it is seated in this Mac's arbitration
+    /// (R149), so this Mac's own input takes it back (R8 item 1) and is
+    /// kept from claiming this Mac while it is there (R145). A stream of
+    /// this Mac's own that the seat ends (it was idle) is released, and the
+    /// source engine follows. False when arbitration refuses the seat
+    /// (R149 (a)–(d)): this Mac's own input is on its displays and not
+    /// idle, or holds a key or button. While the source engine is
+    /// disarmed nothing is refused: the seat waits for the next arm.
+    pub fn seat(&mut self, visitor: &DeviceId, at: DeskPoint) -> bool {
+        self.seats.insert(*visitor, at);
+        if self.source.mode() == Mode::Disarmed {
+            return true;
+        }
+        let now = self.clock.now_ns();
+        let Some(ended) = self.streams.seat(visitor, &self.device, at, now) else {
+            self.seats.remove(visitor);
+            return false;
+        };
+        self.release_ended(&ended);
+        self.source
+            .sync(&mut self.shim, &mut self.streams, now, &mut self.out);
+        true
+    }
+
+    /// `visitor`'s stream here closed or was released: it leaves this
+    /// Mac's arbitration.
+    pub fn unseat(&mut self, visitor: &DeviceId) {
+        if self.seats.remove(visitor).is_some() && *visitor != self.device {
+            self.streams.end(visitor);
+        }
+    }
+
+    /// Every visitor leaves this Mac's arbitration.
+    pub fn unseat_all(&mut self) {
+        let seated: Vec<DeviceId> = self.seats.keys().copied().collect();
+        for visitor in seated {
+            self.unseat(&visitor);
+        }
+    }
+
+    /// Reports this Mac's own use of its input at home
+    /// ([`EngineEvent::LocalUse`]): the age of its stream's last routed
+    /// input while that stream is on this Mac (R151), and whether a key or
+    /// button is physically down.
+    pub fn local_use(&mut self) {
+        let me = self.device;
+        let now = self.clock.now_ns();
+        let age_ns = (self.streams.target(&me) == Some(me))
+            .then(|| self.streams.last_input(&me))
+            .flatten()
+            .map(|at| now.saturating_sub(at));
+        let holds = !self.source.physical().held().is_empty();
+        (self.sink)(EngineEvent::LocalUse { age_ns, holds });
+    }
+
+    /// How long the engine loop may wait for a wakeup: at most
+    /// [`IDLE_WAIT`], and no longer than until the first coalesced event is
+    /// due (R30).
+    pub fn idle_wait(&mut self) -> Duration {
+        let Some(due) = self
+            .coalescers
+            .values()
+            .filter_map(|c| c.coalescer.deadline())
+            .min()
+        else {
+            return IDLE_WAIT;
+        };
+        let now = self.clock.now_ns();
+        Duration::from_nanos(due.0.saturating_sub(now)).min(IDLE_WAIT)
+    }
+
+    /// Before a visitor's events are processed: the target engine learns
+    /// whether this Mac's own cursor is dissociated from its pointer, as
+    /// the source engine left it.
+    pub fn sync_dissociated(&mut self) {
+        self.target.set_dissociated(self.source.dissociated());
+    }
+
+    /// Seats the visitors whose stream opened while the source engine was
+    /// disarmed.
+    fn seat_open_streams(&mut self) {
+        let now = self.clock.now_ns();
+        let seats: Vec<(DeviceId, DeskPoint)> =
+            self.seats.iter().map(|(v, at)| (*v, *at)).collect();
+        for (visitor, at) in seats {
+            if self.streams.target(&visitor) == Some(self.device) {
+                continue;
+            }
+            if let Some(ended) = self.streams.seat(&visitor, &self.device, at, now) {
+                self.release_ended(&ended);
+            }
+        }
+    }
+
+    /// Releases on this Mac the streams a seat ended here.
+    fn release_ended(&mut self, ended: &[(DeviceId, DeviceId)]) {
+        for (source, device) in ended {
+            if *device == self.device {
+                self.target
+                    .release_stream(&mut self.shim, source, ReleaseTrigger::TakenBack);
+            }
+        }
     }
 
     /// One turn of the engine loop: drain and route this Mac's records with
@@ -1511,6 +1797,8 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
                 .sync(&mut self.shim, &mut self.streams, now, &mut self.out);
         }
         self.deliver();
+        let now = self.clock.now_ns();
+        self.poll_coalescers(now);
         self.collect_fault();
         match self.failure {
             Some(failure) => Turn::Failed(failure),
@@ -1610,13 +1898,33 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
     /// `DisplaysChanged` re-reads the displays after the rest, so whatever
     /// was routed before the change goes out before the releases the change
     /// causes (R73).
+    ///
+    /// The engine thread arbitrates and crosses at once; the desk layer
+    /// turns what leaves here into the desk protocol (ADR 0429, S9 part
+    /// 3):
+    ///
+    /// - What routes home to this Mac is re-injected here (R107), as
+    ///   [`TargetEngine`] input on this Mac's own stream, never sent.
+    /// - Events for another Mac are coalesced per target (R30), keyed by
+    ///   their capture time; a `ReleaseAll` first lets out what its
+    ///   target's coalescer holds.
+    /// - A placement for a locked target keeps only its latest per target
+    ///   (R92); a run of them goes out before the next other output.
+    /// - A stream this Mac's own input ended here (R8 item 1) is closed at
+    ///   once, released with `TAKEN_BACK`, so nothing more of the visitor
+    ///   is injected before the desk layer revokes it.
     fn deliver(&mut self) {
         if self.out.is_empty() {
             return;
         }
         let mut out = std::mem::take(&mut self.out);
         let mut displays_changed = false;
+        let mut places: Vec<(DeviceId, DeskPoint)> = Vec::new();
+        let me = self.device;
         for outgoing in out.drain(..) {
+            if !matches!(outgoing, Outgoing::Place { .. }) {
+                self.sink_places(&mut places);
+            }
             match outgoing {
                 Outgoing::DisplaysChanged => displays_changed = true,
                 Outgoing::Escape(escape) => {
@@ -1627,14 +1935,161 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
                     }
                     (self.sink)(EngineEvent::Output(Outgoing::Escape(escape)));
                 }
-                other => (self.sink)(EngineEvent::Output(other)),
+                Outgoing::Input { target, event } if target == me => {
+                    self.deliver_home(&event, false);
+                }
+                Outgoing::Release { target, event } if target == me => {
+                    self.deliver_home(&event, true);
+                }
+                Outgoing::Input { target, event } => self.coalesce(target, &event),
+                Outgoing::Release { target, event } => {
+                    self.flush_coalescer(&target);
+                    (self.sink)(EngineEvent::Output(Outgoing::Release { target, event }));
+                }
+                // This Mac is never its own cursor target.
+                Outgoing::Place { target, .. } if target == me => {}
+                Outgoing::Place { target, at } => {
+                    match places.iter_mut().find(|(on, _)| *on == target) {
+                        Some(place) => place.1 = at,
+                        None => places.push((target, at)),
+                    }
+                }
+                Outgoing::Ended { source, device } => {
+                    if device == me && source != me {
+                        self.target.close_stream(
+                            &mut self.shim,
+                            &source,
+                            ReleaseTrigger::TakenBack,
+                        );
+                        self.seats.remove(&source);
+                    } else if device == me {
+                        self.target.release_stream(
+                            &mut self.shim,
+                            &source,
+                            ReleaseTrigger::TakenBack,
+                        );
+                    }
+                    (self.sink)(EngineEvent::Output(Outgoing::Ended { source, device }));
+                }
             }
         }
+        self.sink_places(&mut places);
         if self.out.is_empty() {
             self.out = out;
         }
         if displays_changed {
             self.read_displays();
+        }
+    }
+
+    /// R107: an event this Mac's stream routed home is injected here
+    /// through the target engine, as the stream of any source would be:
+    /// the stream opens (or moves to the event's generation) unless the
+    /// event is a release or older than the stream, and validation runs
+    /// with every gate open, since it is this Mac's own hardware (a locked
+    /// console disables the tap, R135). The panels are this Mac's own on
+    /// the desk.
+    fn deliver_home(&mut self, event: &DeskEvent, release: bool) {
+        let me = self.device;
+        let now = self.clock.now_ns();
+        self.sync_dissociated();
+        let stale = self.target.stream(&me).is_some_and(|stream| {
+            stream.epoch() == event.epoch && event.generation < stream.generation()
+        });
+        if !release && !stale {
+            let _ =
+                self.target
+                    .open_stream(&mut self.shim, &me, event.epoch, event.generation, now);
+        }
+        let panels: Vec<Panel> = self
+            .streams
+            .topology()
+            .panels
+            .iter()
+            .filter(|p| p.device == me)
+            .cloned()
+            .collect();
+        let _ = self
+            .target
+            .receive(&mut self.shim, &Gates::OPEN, &panels, &me, event, 0, now);
+    }
+
+    /// R30: one event for `target` into its coalescer; what may leave now
+    /// goes to the sink. A target this Mac's stream left first lets out
+    /// what its coalescer held.
+    fn coalesce(&mut self, target: DeviceId, event: &DeskEvent) {
+        let others: Vec<DeviceId> = self
+            .coalescers
+            .keys()
+            .copied()
+            .filter(|on| *on != target)
+            .collect();
+        for other in others {
+            self.flush_coalescer(&other);
+        }
+        let coalescing = self.coalescers.entry(target).or_insert(Coalescing {
+            coalescer: Coalescer::new(),
+            epoch: event.epoch,
+            generation: event.generation,
+            sequence: event.sequence,
+        });
+        let mut left = Vec::new();
+        coalescing
+            .coalescer
+            .push(event.t_source, event.body, &mut left);
+        // What leaves before this event (a pending motion a key flushes)
+        // keeps the stamps it was pushed with.
+        let earlier = *coalescing;
+        coalescing.epoch = event.epoch;
+        coalescing.generation = event.generation;
+        coalescing.sequence = event.sequence;
+        let latest = *coalescing;
+        let count = left.len();
+        for (index, item) in left.into_iter().enumerate() {
+            let stamps = if index + 1 == count && item.0 == event.t_source {
+                latest
+            } else {
+                earlier
+            };
+            (self.sink)(EngineEvent::Output(Outgoing::Input {
+                target,
+                event: stamps.event(item),
+            }));
+        }
+    }
+
+    /// Lets out what `target`'s coalescer holds and forgets it.
+    fn flush_coalescer(&mut self, target: &DeviceId) {
+        let Some(mut coalescing) = self.coalescers.remove(target) else {
+            return;
+        };
+        let mut left = Vec::new();
+        coalescing.coalescer.flush(&mut left);
+        for item in left {
+            (self.sink)(EngineEvent::Output(Outgoing::Input {
+                target: *target,
+                event: coalescing.event(item),
+            }));
+        }
+    }
+
+    /// R30: lets out every coalesced event whose window has passed.
+    fn poll_coalescers(&mut self, now: u64) {
+        let mut left = Vec::new();
+        for (target, coalescing) in &mut self.coalescers {
+            coalescing.coalescer.poll(SourceTime(now), &mut left);
+            for item in left.drain(..) {
+                (self.sink)(EngineEvent::Output(Outgoing::Input {
+                    target: *target,
+                    event: coalescing.event(item),
+                }));
+            }
+        }
+    }
+
+    fn sink_places(&mut self, places: &mut Vec<(DeviceId, DeskPoint)>) {
+        for (target, at) in places.drain(..) {
+            (self.sink)(EngineEvent::Output(Outgoing::Place { target, at }));
         }
     }
 
@@ -1687,7 +2142,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
             }
             match self.turn() {
                 Turn::Failed(failure) => return Some(failure),
-                Turn::Idle if pass == Jobs::Empty => thread::park_timeout(IDLE_WAIT),
+                Turn::Idle if pass == Jobs::Empty => thread::park_timeout(self.idle_wait()),
                 Turn::Idle | Turn::Busy => {}
             }
         }
@@ -1900,8 +2355,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
-    use muster_desk::event::{DeskBody, Epoch};
+    use muster_desk::event::{
+        DeskBody, Epoch, KeyCode, KeyboardType, LayoutClass, Locks, Modifiers,
+    };
     use muster_desk::geometry::Topology;
+    use muster_desk::keymap::PAGE_KEYBOARD;
+    use muster_desk::policy::MacState;
     use muster_desk::source::{EscapeKind, Mode};
     use muster_desk::validate::{Checked, RecordValidator};
 
@@ -2623,6 +3082,10 @@ mod tests {
         fault: Option<AdapterFailure>,
         /// The order of heartbeats and tap starts.
         log: Vec<&'static str>,
+        /// Event types a started tap does not get (its mask lacks them).
+        tap_missing: u64,
+        /// What was posted, in order.
+        posted: Vec<&'static str>,
     }
 
     impl Fake {
@@ -2644,6 +3107,31 @@ mod tests {
                 disposition: Disposition::Passed as u8,
                 ..ShimRecord::default()
             });
+        }
+
+        /// A passed hardware press or release of the left button at local
+        /// (x, 50).
+        fn button(&mut self, x: f64, down: bool, now: u64) {
+            self.seq += 1;
+            self.records.push_back(ShimRecord {
+                seq: self.seq,
+                t_capture_ns: now,
+                mode_gen: self.mode.map_or(0, |(_, generation)| generation),
+                kind: RecordKind::Event as u32,
+                cg_type: if down { 1 } else { 2 },
+                x,
+                y: 50.0,
+                origin: Origin::Hardware as u8,
+                disposition: Disposition::Passed as u8,
+                ..ShimRecord::default()
+            });
+        }
+
+        /// A notice with the next sequence number.
+        fn notice(&mut self, notice: Notice) {
+            self.seq += 1;
+            self.records
+                .push_back(super::tests::notice(self.seq, notice));
         }
 
         fn answer<T>(&mut self, value: T) -> ShimResult<T> {
@@ -2676,9 +3164,10 @@ mod tests {
         fn tap_start(&mut self, _: TapLocation, _: TapOption, mask: u64) -> ShimResult<u64> {
             self.log.push("tap_start");
             self.tap = true;
-            Ok(mask)
+            Ok(mask & !self.tap_missing)
         }
         fn tap_stop(&mut self) -> ShimResult<()> {
+            self.log.push("tap_stop");
             self.tap = false;
             Ok(())
         }
@@ -2716,6 +3205,7 @@ mod tests {
             _: u8,
             _: u64,
         ) -> ShimResult<Posted> {
+            self.posted.push("motion");
             self.answer(Posted::Done)
         }
         fn post_button(
@@ -2726,15 +3216,19 @@ mod tests {
             _: u8,
             _: u64,
         ) -> ShimResult<Posted> {
+            self.posted.push("button");
             self.answer(Posted::Done)
         }
         fn post_scroll(&mut self, _: LocalPoint, _: &ScrollPost, _: u64) -> ShimResult<Posted> {
+            self.posted.push("scroll");
             self.answer(Posted::Done)
         }
-        fn post_key(&mut self, _: u16, _: bool, _: bool, _: u64, _: u8) -> ShimResult<Posted> {
+        fn post_key(&mut self, _: u16, down: bool, _: bool, _: u64, _: u8) -> ShimResult<Posted> {
+            self.posted.push(if down { "key down" } else { "key up" });
             self.answer(Posted::Done)
         }
         fn release_all(&mut self, _: Option<LocalPoint>) -> ShimResult<u32> {
+            self.posted.push("release all");
             Ok(0)
         }
         fn set_inhibit(&mut self, _: bool) -> ShimResult<()> {
@@ -3258,6 +3752,500 @@ mod tests {
         let capabilities = engine.prepare(false).unwrap();
         assert!(!engine.shim.tap);
         assert!(!capabilities.suppress && capabilities.inject);
+    }
+
+    // -- this Mac's capture (ADR 0429, S9 part 3) -----------------------------
+
+    const MAC_A: DeviceId = DeviceId([0xA1; 32]);
+    const MAC_B: DeviceId = DeviceId([0xB2; 32]);
+    const MAC_C: DeviceId = DeviceId([0xC3; 32]);
+    const RUN: Epoch = Epoch([9; 16]);
+    const POINTER_TYPES: u64 = 1 << 5 | 1 << 6 | 1 << 7;
+
+    /// `devices` side by side, each with one 100-point display.
+    fn row(devices: &[DeviceId]) -> Topology {
+        Topology::new(
+            devices
+                .iter()
+                .enumerate()
+                .map(|(i, device)| desk_panel(*device, i as f64 * 100.0))
+                .collect(),
+        )
+    }
+
+    fn available(devices: &[DeviceId]) -> Vec<Member> {
+        devices
+            .iter()
+            .map(|device| Member {
+                device: *device,
+                state: MacState::Available,
+                ready: true,
+                connected: true,
+                placement: false,
+            })
+            .collect()
+    }
+
+    /// Mac-A's engine thread, its capture armed over `devices` in a row,
+    /// Mac-A first.
+    fn armed(devices: &[DeviceId]) -> (Engine<Fake, TestClock>, Events, TestClock) {
+        let (mut engine, events, clock) = harness(Fake {
+            displays: vec![display("DISPLAY-0", 100.0)],
+            ..Fake::default()
+        });
+        engine.start();
+        engine.capture_arm(RUN, row(devices), &available(devices), true);
+        assert_eq!(acks(&events), [CaptureAck::Armed { epoch: RUN }]);
+        events.lock().unwrap().clear();
+        (engine, events, clock)
+    }
+
+    /// Mac-A's own motion claims its stream, then crosses its right edge
+    /// onto Mac-B.
+    fn cross(engine: &mut Engine<Fake, TestClock>, clock: &TestClock) {
+        for x in [50.0, 99.0] {
+            clock.advance(MS);
+            let now = engine.now_ns();
+            engine.shim.motion(x, 2.0, now);
+            assert_eq!(engine.turn(), Turn::Idle);
+        }
+        assert_eq!(engine.source.target(), Some(MAC_B), "Mac-A sends to Mac-B");
+    }
+
+    fn outputs(events: &Events) -> Vec<Outgoing> {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::Output(output) => Some(output.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn acks(events: &Events) -> Vec<CaptureAck> {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::Capture(ack) => Some(*ack),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn released(output: &Outgoing, device: DeviceId) -> bool {
+        matches!(output, Outgoing::Release { target, event }
+            if *target == device && event.body == DeskBody::ReleaseAll)
+    }
+
+    fn event(sequence: u64, t_ms: u64, body: DeskBody) -> DeskEvent {
+        DeskEvent {
+            epoch: RUN,
+            generation: 1,
+            sequence,
+            t_source: SourceTime(t_ms * MS),
+            body,
+        }
+    }
+
+    fn input(target: DeviceId, event: DeskEvent) -> Outgoing {
+        Outgoing::Input { target, event }
+    }
+
+    fn moved(x: f64, dx: f64) -> DeskBody {
+        DeskBody::Motion {
+            at: DeskPoint { x, y: 50.0 },
+            delta: Delta { dx, dy: 0.0 },
+        }
+    }
+
+    fn key(down: bool) -> DeskBody {
+        DeskBody::Key {
+            code: KeyCode::new(PAGE_KEYBOARD, 0x04),
+            down,
+            repeat: false,
+            mods: Modifiers::EMPTY,
+            locks: Locks::default(),
+            kbd: KeyboardType {
+                raw: 40,
+                class: LayoutClass::Ansi,
+            },
+        }
+    }
+
+    /// R107: what Mac-A's stream routes home is injected on Mac-A through
+    /// the target engine, on Mac-A's own stream, and never sent. The
+    /// release on the control path releases what the stream holds.
+    #[test]
+    fn deliver_own_device_events_locally_r107() {
+        let (mut engine, events, _) = armed(&[MAC_A, MAC_B]);
+        let t0 = engine.now_ns() / MS;
+        engine.out.extend([
+            input(MAC_A, event(1, t0, moved(50.0, 1.0))),
+            input(MAC_A, event(2, t0 + 1, key(true))),
+        ]);
+        engine.deliver();
+        assert!(outputs(&events).is_empty(), "nothing is sent");
+        assert!(engine.target.stream(&MAC_A).is_some());
+        assert_eq!(engine.shim.posted, ["motion", "key down"]);
+
+        engine.out.push(Outgoing::Release {
+            target: MAC_A,
+            event: event(3, t0 + 2, DeskBody::ReleaseAll),
+        });
+        engine.deliver();
+        assert!(outputs(&events).is_empty(), "nothing is sent");
+        assert_eq!(engine.shim.posted, ["motion", "key down", "release all"]);
+    }
+
+    /// R8 item 1, R96: Mac-A's own input takes Mac-A back from a seated
+    /// visitor. The visitor's stream is closed at once, released with
+    /// `TAKEN_BACK`, so nothing more of it is injected, and the desk layer
+    /// hears `Ended`.
+    #[test]
+    fn deliver_ended_releases_visitor_taken_back() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B]);
+        let now = engine.now_ns();
+        engine
+            .target
+            .open_stream(&mut engine.shim, &MAC_B, RUN, 1, now)
+            .unwrap();
+        assert!(engine.seat(&MAC_B, DeskPoint { x: 50.0, y: 50.0 }));
+        assert_eq!(engine.streams.target(&MAC_B), Some(MAC_A));
+
+        clock.advance(MS);
+        let now = engine.now_ns();
+        engine.shim.motion(50.0, 2.0, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert!(outputs(&events).contains(&Outgoing::Ended {
+            source: MAC_B,
+            device: MAC_A
+        }));
+        assert!(engine.target.stream(&MAC_B).is_none(), "closed");
+        assert_eq!(
+            engine.target.counters().releases[ReleaseTrigger::TakenBack.index()],
+            1
+        );
+        assert_eq!(engine.streams.target(&MAC_B), None);
+        assert_eq!(engine.streams.target(&MAC_A), Some(MAC_A));
+    }
+
+    /// R30: motion for another Mac leaves at most once per 4 ms: the first
+    /// at once, the next ones within the window merged (deltas summed, the
+    /// latest position, time and stamps kept) once the window has passed.
+    #[test]
+    fn coalesces_motion_per_target_within_4ms_r30() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B]);
+        let t0 = engine.now_ns() / MS;
+        engine.out.extend([
+            input(MAC_B, event(1, t0, moved(110.0, 1.0))),
+            input(MAC_B, event(2, t0 + 1, moved(112.0, 2.0))),
+            input(MAC_B, event(3, t0 + 2, moved(115.0, 3.0))),
+        ]);
+        engine.deliver();
+        assert_eq!(
+            outputs(&events),
+            [input(MAC_B, event(1, t0, moved(110.0, 1.0)))]
+        );
+        events.lock().unwrap().clear();
+
+        clock.advance(3 * MS);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert!(outputs(&events).is_empty(), "not within 4 ms");
+        clock.advance(MS);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert_eq!(
+            outputs(&events),
+            [input(MAC_B, event(3, t0 + 2, moved(115.0, 5.0)))]
+        );
+    }
+
+    /// R30: a `ReleaseAll` lets out what its target's coalescer holds
+    /// first, and so does a stream that moves on to another Mac.
+    #[test]
+    fn flushes_coalesced_before_release_and_retarget() {
+        let (mut engine, events, _) = armed(&[MAC_A, MAC_B, MAC_C]);
+        let t0 = engine.now_ns() / MS;
+        let release = event(3, t0 + 2, DeskBody::ReleaseAll);
+        engine.out.extend([
+            input(MAC_B, event(1, t0, moved(110.0, 1.0))),
+            input(MAC_B, event(2, t0 + 1, moved(112.0, 2.0))),
+            Outgoing::Release {
+                target: MAC_B,
+                event: release,
+            },
+        ]);
+        engine.deliver();
+        assert_eq!(
+            outputs(&events),
+            [
+                input(MAC_B, event(1, t0, moved(110.0, 1.0))),
+                input(MAC_B, event(2, t0 + 1, moved(112.0, 2.0))),
+                Outgoing::Release {
+                    target: MAC_B,
+                    event: release
+                },
+            ]
+        );
+        events.lock().unwrap().clear();
+
+        engine.out.extend([
+            input(MAC_B, event(4, t0 + 3, moved(150.0, 1.0))),
+            input(MAC_B, event(5, t0 + 4, moved(160.0, 1.0))),
+            input(MAC_C, event(6, t0 + 5, moved(210.0, 1.0))),
+        ]);
+        engine.deliver();
+        assert_eq!(
+            outputs(&events),
+            [
+                input(MAC_B, event(4, t0 + 3, moved(150.0, 1.0))),
+                input(MAC_B, event(5, t0 + 4, moved(160.0, 1.0))),
+                input(MAC_C, event(6, t0 + 5, moved(210.0, 1.0))),
+            ]
+        );
+    }
+
+    /// R30, R83: the loop waits no longer than until the first coalesced
+    /// event is due, and never longer than its idle wait.
+    #[test]
+    fn serve_parks_until_coalescer_deadline() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B]);
+        assert_eq!(engine.idle_wait(), IDLE_WAIT);
+        let t0 = engine.now_ns() / MS;
+        engine.out.extend([
+            input(MAC_B, event(1, t0, moved(110.0, 1.0))),
+            input(MAC_B, event(2, t0 + 1, moved(112.0, 2.0))),
+        ]);
+        engine.deliver();
+        assert_eq!(engine.idle_wait(), Duration::from_millis(4));
+        clock.advance(3 * MS);
+        assert_eq!(engine.idle_wait(), Duration::from_millis(1));
+        clock.advance(2 * MS);
+        assert_eq!(engine.idle_wait(), Duration::ZERO);
+        events.lock().unwrap().clear();
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert_eq!(outputs(&events).len(), 1, "the merged motion left");
+        assert_eq!(engine.idle_wait(), IDLE_WAIT, "nothing waits");
+    }
+
+    /// R91–R93, R96: the source engine routes over the desk layer's view.
+    /// The members make the offline Macs, pointer sources and cursor
+    /// targets; a Mac that became a wall leaves the layout, which ends
+    /// Mac-A's stream on it: Mac-B is told to release and the cursor comes
+    /// home.
+    #[test]
+    fn set_view_applies_members_and_walls() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B, MAC_C]);
+        cross(&mut engine, &clock);
+        events.lock().unwrap().clear();
+
+        let mut members = available(&[MAC_A, MAC_C]);
+        members[1].state = MacState::PointerOnly;
+        members[1].placement = true;
+        let walled = Topology::new(vec![desk_panel(MAC_A, 0.0), desk_panel(MAC_C, 200.0)]);
+        engine.set_view(walled.clone(), &members);
+        engine.deliver();
+        assert_eq!(engine.streams.topology(), &walled);
+        assert_eq!(engine.streams.offline, [MAC_C].into());
+        assert_eq!(engine.streams.pointer_sources, [MAC_C].into());
+        assert_eq!(engine.streams.cursor_targets, [MAC_C].into());
+        assert!(
+            outputs(&events).iter().any(|o| released(o, MAC_B)),
+            "{:?}",
+            outputs(&events)
+        );
+        assert_eq!(engine.source.target(), None);
+        assert_eq!(engine.shim.mode.map(|(m, _)| m), Some(TapMode::Pass));
+    }
+
+    /// A recall brings Mac-A's stream home only from the Mac it is still
+    /// on: a recall never undoes a later crossing.
+    #[test]
+    fn recall_only_if_still_on_that_target() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B, MAC_C]);
+        cross(&mut engine, &clock);
+        events.lock().unwrap().clear();
+        engine.recall(&MAC_C, ReleaseTrigger::PeerLost);
+        engine.deliver();
+        assert_eq!(engine.source.target(), Some(MAC_B));
+        assert!(outputs(&events).is_empty());
+
+        engine.recall(&MAC_B, ReleaseTrigger::PeerLost);
+        engine.deliver();
+        assert_ne!(engine.source.target(), Some(MAC_B));
+        assert!(outputs(&events).iter().any(|o| released(o, MAC_B)));
+        assert_eq!(engine.shim.mode.map(|(m, _)| m), Some(TapMode::Pass));
+    }
+
+    /// R149: a visitor whose stream opens here is seated in Mac-A's
+    /// arbitration, at once while armed and at the next arm otherwise, and
+    /// leaves it when its stream closes. Mac-A's own input on Mac-A refuses
+    /// the seat until it has been idle 1.5 s with nothing held; then the
+    /// seat ends Mac-A's own stream there.
+    #[test]
+    fn open_stream_seats_visitor_and_close_unseats() {
+        let at = DeskPoint { x: 50.0, y: 50.0 };
+        let (mut engine, _, clock) = harness(Fake {
+            displays: vec![display("DISPLAY-0", 100.0)],
+            ..Fake::default()
+        });
+        engine.start();
+        assert!(engine.seat(&MAC_B, at), "nothing is refused while disarmed");
+        assert_eq!(engine.streams.target(&MAC_B), None);
+        let devices = [MAC_A, MAC_B, MAC_C];
+        engine.capture_arm(RUN, row(&devices), &available(&devices), true);
+        assert_eq!(engine.streams.target(&MAC_B), Some(MAC_A), "seated");
+        engine.unseat(&MAC_B);
+        assert_eq!(engine.streams.target(&MAC_B), None);
+
+        clock.advance(MS);
+        let now = engine.now_ns();
+        engine.shim.motion(50.0, 2.0, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert_eq!(engine.streams.target(&MAC_A), Some(MAC_A));
+        assert!(!engine.seat(&MAC_C, at), "Mac-A's own input is here");
+        assert_eq!(engine.streams.target(&MAC_C), None);
+
+        clock.advance(1_600 * MS);
+        assert!(engine.seat(&MAC_C, at));
+        assert_eq!(engine.streams.target(&MAC_C), Some(MAC_A));
+        assert_eq!(engine.streams.target(&MAC_A), None);
+        engine.unseat_all();
+        assert_eq!(engine.streams.target(&MAC_C), None);
+    }
+
+    /// R103, R105, R87: capture arms only when the tap captures the
+    /// pointer; a tap that cannot is stopped again, and unreadable
+    /// permissions measure nothing. Three interruptions within 60 s stop
+    /// sharing unless the owner started it again in between (`fresh`).
+    #[test]
+    fn capture_arm_only_when_can_send_and_clears_interruptions_when_fresh() {
+        let devices = [MAC_A, MAC_B];
+        let (mut engine, events, _) = harness(Fake {
+            tap_missing: POINTER_TYPES,
+            ..Fake::default()
+        });
+        engine.capture_arm(RUN, row(&devices), &available(&devices), true);
+        let acks_seen = acks(&events);
+        assert!(
+            matches!(acks_seen[..], [CaptureAck::NotArmed { caps: Some(caps) }]
+                if !caps.can_send() && caps.capture_keyboard),
+            "{acks_seen:?}"
+        );
+        assert!(!engine.shim.tap, "the tap is stopped again");
+        assert_eq!(engine.shim.log, ["heartbeat", "tap_start", "tap_stop"]);
+        assert_eq!(engine.source.mode(), Mode::Disarmed);
+
+        let (mut engine, events, _) = harness(Fake {
+            permissions_error: Some(ShimError::Denied),
+            ..Fake::default()
+        });
+        engine.capture_arm(RUN, row(&devices), &available(&devices), true);
+        assert_eq!(acks(&events), [CaptureAck::NotArmed { caps: None }]);
+        assert!(!engine.shim.tap);
+
+        for fresh in [false, true] {
+            let (mut engine, events, clock) = armed(&devices);
+            let mut resumes = Vec::new();
+            for n in 0..3 {
+                if n > 0 {
+                    engine.capture_arm(RUN, row(&devices), &available(&devices), fresh && n == 2);
+                }
+                clock.advance(MS);
+                engine.shim.notice(Notice::WatchdogExpired);
+                assert_eq!(engine.turn(), Turn::Idle);
+                assert_eq!(engine.source.mode(), Mode::Disarmed);
+                resumes.extend(outputs(&events).iter().filter_map(|o| match o {
+                    Outgoing::Escape(escape) => Some(escape.resumes),
+                    _ => None,
+                }));
+                events.lock().unwrap().clear();
+            }
+            assert_eq!(resumes, [true, true, fresh], "fresh {fresh}");
+        }
+    }
+
+    /// The disarm releases Mac-A's stream on its target before it answers;
+    /// the tap keeps running while sharing is still wanted, so the next arm
+    /// does not start it again, and stops when asked.
+    #[test]
+    fn capture_disarm_stops_tap_when_asked() {
+        let devices = [MAC_A, MAC_B];
+        let (mut engine, events, clock) = armed(&devices);
+        assert!(engine.shim.tap);
+        cross(&mut engine, &clock);
+        events.lock().unwrap().clear();
+
+        engine.capture_disarm(ReleaseTrigger::DisplaysChanged, false);
+        let seen = events.lock().unwrap().clone();
+        let release = seen
+            .iter()
+            .position(|e| matches!(e, EngineEvent::Output(o) if released(o, MAC_B)))
+            .expect("Mac-B is told to release");
+        let ack = seen
+            .iter()
+            .position(|e| *e == EngineEvent::Capture(CaptureAck::Disarmed))
+            .expect("the disarm is answered");
+        assert!(release < ack, "{seen:?}");
+        assert!(engine.shim.tap, "the tap keeps running");
+        assert_eq!(engine.source.mode(), Mode::Disarmed);
+
+        engine.capture_arm(RUN, row(&devices), &available(&devices), false);
+        let starts = engine
+            .shim
+            .log
+            .iter()
+            .filter(|l| **l == "tap_start")
+            .count();
+        assert_eq!(starts, 1, "not started twice");
+        engine.capture_disarm(ReleaseTrigger::DeskStopped, true);
+        assert!(!engine.shim.tap);
+        assert_eq!(engine.shim.log.last(), Some(&"tap_stop"));
+        assert_eq!(acks(&events).last(), Some(&CaptureAck::Disarmed));
+    }
+
+    /// R8 item 1, R151: Mac-A's own use at home is the age of its stream's
+    /// last routed input while that stream is on Mac-A, and whether a key or
+    /// button is physically down; nothing while its stream is elsewhere.
+    #[test]
+    fn local_use_from_last_input_and_physical_held() {
+        let (mut engine, events, clock) = armed(&[MAC_A, MAC_B]);
+        let sampled = |engine: &mut Engine<Fake, TestClock>| {
+            engine.local_use();
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    EngineEvent::LocalUse { age_ns, holds } => Some((*age_ns, *holds)),
+                    _ => None,
+                })
+                .expect("a sample")
+        };
+        assert_eq!(sampled(&mut engine), (None, false));
+
+        clock.advance(MS);
+        let now = engine.now_ns();
+        engine.shim.motion(50.0, 2.0, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        clock.advance(300 * MS);
+        assert_eq!(sampled(&mut engine), (Some(300 * MS), false));
+
+        let now = engine.now_ns();
+        engine.shim.button(50.0, true, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert_eq!(sampled(&mut engine), (Some(0), true));
+        let now = engine.now_ns();
+        engine.shim.button(50.0, false, now);
+        assert_eq!(engine.turn(), Turn::Idle);
+        assert_eq!(sampled(&mut engine), (Some(0), false));
+
+        cross(&mut engine, &clock);
+        assert_eq!(sampled(&mut engine), (None, false), "Mac-A sends");
     }
 
     /// R13: the engine clock is the shim's clock and moves forward.

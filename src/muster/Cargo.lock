@@ -2672,6 +2672,7 @@ dependencies = [
  "muster-browser",
  "muster-core",
  "muster-desk",
+ "muster-i18n",
  "muster-local",
  "muster-logs",
  "muster-monitors",
