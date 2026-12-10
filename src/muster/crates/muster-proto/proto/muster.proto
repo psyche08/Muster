@@ -1580,6 +1580,7 @@ message AgentMessage {
   repeated InteractionQuestion questions = 13; // Recorded prompts. Only a matching pending interaction can receive an answer.
   repeated bytes preview_jpegs = 12; // bounded thumbnails in provider order
   AgentWorkSpan work = 11; // kind "work": a completed turn's collapsed work (ADR 0160)
+  DisplayText text_text = 20; // `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0412)
 }
 
 // The records a `work` outline record stands for. `hash` is SHA-256 over the

@@ -16,6 +16,12 @@ pub(crate) fn op_result(result: &mut v1::OpResult) {
     put(&mut result.message, result.text.as_ref());
 }
 
+/// A transcript message Muster wrote itself (a Claude card body). Rendered
+/// before the timeline splits message text into parts.
+pub(crate) fn message(message: &mut v1::AgentMessage) {
+    put(&mut message.text, message.text_text.as_ref());
+}
+
 /// Every daemon message a view carries, rendered for this app. Applied to
 /// the finished view, so app-core decides on the daemon's English and only
 /// the shell sees the person's language.
@@ -27,6 +33,7 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
         }
         for block in &mut chat.timeline {
             for message in block.message.iter_mut().chain(block.activity.iter_mut()) {
+                self::message(message);
                 questions(&mut message.questions);
                 if let Some(cache) = message.usage.as_mut().and_then(|u| u.cache_expiry.as_mut()) {
                     put(&mut cache.label, cache.label_text.as_ref());
@@ -88,6 +95,10 @@ fn questions(questions: &mut [v1::InteractionQuestion]) {
         put(&mut question.header, question.header_text.as_ref());
         for option in &mut question.options {
             put(&mut option.description, option.description_text.as_ref());
+            let action = option.id.strip_prefix("action:");
+            if let Some(key) = action.and_then(muster_agent::claude_cards::action_label) {
+                option.label = muster_i18n::text(key).to_owned();
+            }
         }
     }
 }
@@ -141,5 +152,52 @@ mod tests {
         };
         op_result(&mut result);
         assert_eq!(result.message, message);
+    }
+
+    #[test]
+    fn card_bodies_and_action_labels_show_in_this_app() {
+        use muster_i18n::t;
+        let (text, text_text) = muster_agent::display_text::keyed_with(
+            muster_i18n::k::claude_cards::PROPOSAL_BODY,
+            &[("detail", "Work".to_owned())],
+            &[
+                ("title", display!(claude_cards::TASK)),
+                ("status", display!(claude_cards::PROPOSAL_WAITING)),
+            ],
+        )
+        .split();
+        let mut card = v1::AgentMessage {
+            text,
+            text_text,
+            ..Default::default()
+        };
+        message(&mut card);
+        assert_eq!(
+            card.text,
+            t!(
+                claude_cards::PROPOSAL_BODY,
+                title = t!(claude_cards::TASK),
+                status = t!(claude_cards::PROPOSAL_WAITING),
+                detail = "Work"
+            )
+        );
+        let mut asked = vec![v1::InteractionQuestion {
+            options: vec![
+                v1::QuestionOption {
+                    id: "action:commit".into(),
+                    label: "Commit".into(),
+                    ..Default::default()
+                },
+                v1::QuestionOption {
+                    id: "0".into(),
+                    label: "Wait here".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }];
+        questions(&mut asked);
+        assert_eq!(asked[0].options[0].label, t!(claude_cards::ACTION_COMMIT));
+        assert_eq!(asked[0].options[1].label, "Wait here");
     }
 }

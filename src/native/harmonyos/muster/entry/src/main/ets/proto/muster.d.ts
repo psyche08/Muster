@@ -10858,6 +10858,9 @@ export namespace muster {
 
             /** AgentMessage work */
             work?: (muster.v1.IAgentWorkSpan|null);
+
+            /** AgentMessage textText */
+            textText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents an AgentMessage. */
@@ -10907,6 +10910,9 @@ export namespace muster {
 
             /** AgentMessage work. */
             public work?: (muster.v1.IAgentWorkSpan|null);
+
+            /** AgentMessage textText. */
+            public textText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new AgentMessage instance using the specified properties.

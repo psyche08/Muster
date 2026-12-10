@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b (daemon errors, actions, card bodies) pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies and action labels implemented, daemon errors, queue and interaction actions and the trace span pending
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -37,7 +37,7 @@ Slices:
 - **Slice 1 (this change):** `muster-i18n` and the ABI; every display string in `muster-app-core` (about 420 literals); the Apple String Catalog (about 700 UI strings plus usage descriptions); the language picker; the checker.
 - **Slice 2:** Android, HarmonyOS and Windows native catalogs, with their locale passed in the core configuration and `set_locale`, and each shell's language choice.
 - **Slice 3a:** display text that `muster-agent` and `musterd` write for a person and send over RPC travels as a catalog name, described below. It covers blackout status, the two results musterd wrote in Chinese (a send the person confirmed, answered questions), Multica installation stages, runtime routes and service access, the Chrome extension, Vision and Voice input status lines, the chat options note, cache lifetime estimates, and the headings and option text of Claude desktop's cards. The stable AX recovery keys that ADR 0414 attaches to operation results render from the `recovery` domain.
-- **Slice 3b:** the rest of what the daemon writes. Its English error and refusal text (about 1,200 literals, through `fail()` and `settle`) gains names. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. Claude card bodies, which are message text, gain a keyed form. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
+- **Slice 3b:** the rest of what the daemon writes. Its English error and refusal text (about 1,200 literals, through `fail()` and `settle`) gains names. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. Claude card bodies, which are message text, gain a keyed form: `AgentMessage.text_text` carries the body's catalog form when Muster wrote its words (a task proposal's layout and status, a withdrawn proposal, an empty list of start targets), and app-core renders it before the timeline splits message text into parts. What Claude wrote in a card stays as Claude wrote it. The labels of options that run a Claude card action follow from the option's id (`action:<name>`, `claude_cards::action_label`), so they need no schema change. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
 
 ### Daemon text (slice 3)
 
@@ -62,7 +62,7 @@ The daemon has no way to know the client's language: one daemon serves phones an
 
 ## Consequences
 
-- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names. Daemon errors (slice 3b) are still English, and Claude card bodies still Chinese.
+- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names. Daemon errors (slice 3b) and the model-fallback notice are still English.
 - Adding `DisplayText` fields moved a number of generated Swift messages, `Envelope` among them, to heap storage. SwiftProtobuf chooses this by message size. The Swift API is unchanged.
 - The same fields grew Rust's `AgentMessage` to more than 840 bytes, so `muster_agent::Event::Message` became the enum's large variant and `clippy::large_enum_variant` fired at `event.rs`, a file slice 3a did not touch. `Event::Message` and `Event::State` now hold a `Box<AgentMessage>` and a `Box<AgentSession>`. Boxing only the message would leave `State` (about 608 bytes) more than 200 bytes above the next variant, `Interaction` (about 152).
 - New display text needs a catalog entry in both languages. The checker and `build.rs` fail the build or CI otherwise. Translations are reviewed in the catalog files rather than at call sites.
@@ -102,3 +102,10 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 
 - Round 20's clippy (macOS and Linux) reported `clippy::large_enum_variant` at `muster-agent/src/event.rs:7`: `Event::Message` was at least 840 bytes against 608 for `State`.
 - On this Mac, with only `Message` boxed, `cargo check -p muster-agent -p musterd --tests` passed, but `cargo clippy --workspace --tests` still reported the lint at `event.rs:7`, now for `State`. Boxing `State` as well was done by reading every construction and match site (15 sends and pushes, one `map`, `handler.rs` and one test), with `rustfmt --check` on the touched files. Per the coordinating session's rule, sessions other than it no longer compile, so the compile, clippy and tests of this change run there.
+
+### Slice 3b: card bodies and action labels
+
+- By the coordinating session's rule only it compiles, so this part was checked here without a build: `rustfmt --check` on the touched Rust files; the catalog against the rules `muster-i18n/build.rs` enforces (TOML shape, both locales, matching placeholders, snake-case names), with a script; `scripts/check-i18n.py` (631 Rust entries); `scripts/check-public-content.py`; `scripts/check-adr.sh`. Every `model::Message` literal without `..` gained `text_text`; `to_proto` was the one exhaustive `AgentMessage` literal.
+- Swift protos regenerated with `protoc-gen-swift` 1.38.1, HarmonyOS protos with `protobufjs-cli` 1.3.3 (additions only).
+- New tests: `claude_cards::tests::the_words_muster_writes_in_a_card_body_are_catalog_text` and `daemon_text::tests::card_bodies_and_action_labels_show_in_this_app`; two card tests now expect the English statuses.
+- Not yet run: the compile, clippy and tests of this part, the app builds, and a look at a task proposal card and an action option in both languages.

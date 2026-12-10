@@ -27972,6 +27972,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IInteractionQuestion>|null} [questions] AgentMessage questions
              * @property {Array.<Uint8Array>|null} [previewJpegs] AgentMessage previewJpegs
              * @property {muster.v1.IAgentWorkSpan|null} [work] AgentMessage work
+             * @property {muster.v1.IDisplayText|null} [textText] AgentMessage textText
              */
 
             /**
@@ -28096,6 +28097,14 @@ export const muster = $root.muster = (() => {
             AgentMessage.prototype.work = null;
 
             /**
+             * AgentMessage textText.
+             * @member {muster.v1.IDisplayText|null|undefined} textText
+             * @memberof muster.v1.AgentMessage
+             * @instance
+             */
+            AgentMessage.prototype.textText = null;
+
+            /**
              * Creates a new AgentMessage instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentMessage
@@ -28151,6 +28160,8 @@ export const muster = $root.muster = (() => {
                 if (message.questions != null && message.questions.length)
                     for (let i = 0; i < message.questions.length; ++i)
                         $root.muster.v1.InteractionQuestion.encode(message.questions[i], writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
+                if (message.textText != null && Object.hasOwnProperty.call(message, "textText"))
+                    $root.muster.v1.DisplayText.encode(message.textText, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -28242,6 +28253,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 11: {
                             message.work = $root.muster.v1.AgentWorkSpan.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 20: {
+                            message.textText = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:

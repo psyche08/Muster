@@ -158,7 +158,8 @@ fn session_timeline(
     );
     fn decorate(blocks: &mut [app::ChatBlock], allowed: bool) {
         for b in blocks {
-            if let Some(m) = &b.message {
+            if let Some(m) = &mut b.message {
+                crate::daemon_text::message(m);
                 b.parts = muster_terminal::commands::parts(m, allowed);
             }
             decorate(&mut b.children, allowed);

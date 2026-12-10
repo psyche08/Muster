@@ -6874,6 +6874,16 @@ public nonisolated struct Muster_V1_AgentMessage: @unchecked Sendable {
   /// Clears the value of `work`. Subsequent reads from it will return its default value.
   public mutating func clearWork() {_uniqueStorage()._work = nil}
 
+  /// `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0412)
+  public var textText: Muster_V1_DisplayText {
+    get {_storage._textText ?? Muster_V1_DisplayText()}
+    set {_uniqueStorage()._textText = newValue}
+  }
+  /// Returns true if `textText` has been explicitly set.
+  public var hasTextText: Bool {_storage._textText != nil}
+  /// Clears the value of `textText`. Subsequent reads from it will return its default value.
+  public mutating func clearTextText() {_uniqueStorage()._textText = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -19723,7 +19733,7 @@ nonisolated extension Muster_V1_AgentWatchRequest: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentMessage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{3}ts_unix\0\u{1}kind\0\u{1}usage\0\u{1}phase\0\u{3}tool_name\0\u{3}tool_call_id\0\u{3}tool_status\0\u{1}work\0\u{3}preview_jpegs\0\u{1}questions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}role\0\u{1}text\0\u{3}ts_unix\0\u{1}kind\0\u{1}usage\0\u{1}phase\0\u{3}tool_name\0\u{3}tool_call_id\0\u{3}tool_status\0\u{1}work\0\u{3}preview_jpegs\0\u{1}questions\0\u{4}\u{7}text_text\0")
 
   fileprivate class _StorageClass {
     var _id: String = String()
@@ -19739,6 +19749,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
     var _questions: [Muster_V1_InteractionQuestion] = []
     var _previewJpegs: [Data] = []
     var _work: Muster_V1_AgentWorkSpan? = nil
+    var _textText: Muster_V1_DisplayText? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19762,6 +19773,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
       _questions = source._questions
       _previewJpegs = source._previewJpegs
       _work = source._work
+      _textText = source._textText
     }
   }
 
@@ -19793,6 +19805,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
         case 11: try { try decoder.decodeSingularMessageField(value: &_storage._work) }()
         case 12: try { try decoder.decodeRepeatedBytesField(value: &_storage._previewJpegs) }()
         case 13: try { try decoder.decodeRepeatedMessageField(value: &_storage._questions) }()
+        case 20: try { try decoder.decodeSingularMessageField(value: &_storage._textText) }()
         default: break
         }
       }
@@ -19844,6 +19857,9 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
       if !_storage._questions.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._questions, fieldNumber: 13)
       }
+      try { if let v = _storage._textText {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19866,6 +19882,7 @@ nonisolated extension Muster_V1_AgentMessage: SwiftProtobuf.Message, SwiftProtob
         if _storage._questions != rhs_storage._questions {return false}
         if _storage._previewJpegs != rhs_storage._previewJpegs {return false}
         if _storage._work != rhs_storage._work {return false}
+        if _storage._textText != rhs_storage._textText {return false}
         return true
       }
       if !storagesAreEqual {return false}
