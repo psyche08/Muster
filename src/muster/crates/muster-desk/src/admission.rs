@@ -8,8 +8,10 @@
 //! 1. **Link.** The `Enter` came on the peer's current link and the peer is
 //!    a desk candidate with an entry on this Mac; otherwise
 //!    [`Reason::NotMember`].
-//! 2. **Path.** The path is direct, or this Mac allows relay; otherwise
-//!    [`Reason::RelayPath`].
+//! 2. **Path.** When the pair is bound to a desk lane (ADR 0452), the
+//!    `Enter` came over that lane; otherwise [`Reason::InterfaceDown`]. Off
+//!    a lane, the PeerLink path is direct, or this Mac allows relay;
+//!    otherwise [`Reason::RelayPath`]. A lane is never relayed.
 //! 3. **Stamps.** The epoch is this Mac's run epoch ([`Reason::StaleEpoch`])
 //!    and the layout stamp is this Mac's ([`Reason::StaleGeometry`]).
 //! 4. **Grant.** `authorize(peer, Desk(Input))`, or `Desk(PointerPlacement)`
@@ -94,11 +96,14 @@ pub enum Reason {
     SecureInput = 28,
     Interrupted = 29,
     Incompatible = 30,
+    /// The pair's desk is bound to an interface whose lane is down (ADR
+    /// 0452).
+    InterfaceDown = 31,
 }
 
 impl Reason {
     /// Every reason, in code order: `ALL[n].code() == n`.
-    pub const ALL: [Reason; 31] = [
+    pub const ALL: [Reason; 32] = [
         Reason::None,
         Reason::Locked,
         Reason::Asleep,
@@ -130,6 +135,7 @@ impl Reason {
         Reason::SecureInput,
         Reason::Interrupted,
         Reason::Incompatible,
+        Reason::InterfaceDown,
     ];
 
     /// The wire code.
@@ -348,9 +354,15 @@ pub struct Facts<'a> {
     pub candidate: bool,
     /// This Mac holds an entry for the peer.
     pub entry: bool,
+    /// The PeerLink path to the peer; ignored on a lane.
     pub path: Path,
     /// `DeskPolicy.allow_relay`.
     pub allow_relay: bool,
+    /// The pair is bound to a desk lane (ADR 0452): an explicit binding at
+    /// either end, or one learned over Thunderbolt.
+    pub lane_required: bool,
+    /// The link the `Enter` came on runs over a desk lane.
+    pub on_lane: bool,
     /// The run register's epoch.
     pub run_epoch: Epoch,
     /// The replica's layout stamp.
@@ -628,7 +640,10 @@ impl Seat {
             return Err(Reason::NotMember);
         }
         // 2. Path.
-        if facts.path == Path::Relay && !facts.allow_relay {
+        if facts.lane_required && !facts.on_lane {
+            return Err(Reason::InterfaceDown);
+        }
+        if !facts.on_lane && facts.path == Path::Relay && !facts.allow_relay {
             return Err(Reason::RelayPath);
         }
         // 3. Stamps.

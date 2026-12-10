@@ -307,8 +307,18 @@ impl Diagnostics {
     }
 
     /// The window as `DeskStatus.diagnostics` shows it; `path` is each
-    /// peer's PeerLink path now.
+    /// peer's PeerLink path now. No link names its carrier.
     pub fn report(&self, path: impl Fn(&DeviceId) -> v1::DeskPath) -> v1::DeskDiagnostics {
+        self.report_carried(path, |_, _| String::new())
+    }
+
+    /// [`Diagnostics::report`], with each link's carrier now as `carrier`
+    /// names it for a peer and direction (ADR 0452).
+    pub fn report_carried(
+        &self,
+        path: impl Fn(&DeviceId) -> v1::DeskPath,
+        carrier: impl Fn(&DeviceId, Direction) -> String,
+    ) -> v1::DeskDiagnostics {
         v1::DeskDiagnostics {
             links: self
                 .links
@@ -333,6 +343,7 @@ impl Diagnostics {
                         .collect(),
                     inbound: *direction == Direction::Inbound,
                     motion_histogram: link.histogram.to_vec(),
+                    carrier: carrier(peer, *direction),
                 })
                 .collect(),
             window_started_unix_ms: self.started_unix_ms,

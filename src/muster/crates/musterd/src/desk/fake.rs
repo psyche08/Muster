@@ -972,6 +972,8 @@ mod tests {
             entry: true,
             path: Path::Direct,
             allow_relay: false,
+            lane_required: false,
+            on_lane: false,
             run_epoch: Epoch([0; 16]),
             layout: Stamp::ZERO,
             topology: &topology,

@@ -358,6 +358,12 @@ pub struct DeskPolicy {
     /// It keeps sharing off whatever `sharing` says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stopped_reason: Option<String>,
+    /// Which interface this Mac's desk uses (ADR 0452), as
+    /// `muster desk options --interface` stores it: `thunderbolt`, `wifi`,
+    /// `ethernet`, `peerlink` or a BSD name. `None` is `auto`, the default,
+    /// and is never stored. Read it through [`DeskPolicy::interface_choice`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
 }
 
 /// [`DeskPolicy`] as stored, with the switch builds before ADR 0450 wrote.
@@ -373,6 +379,7 @@ struct StoredDeskPolicy {
     send_clipboard: bool,
     grants: BTreeMap<DeviceId, DeskGrant>,
     stopped_reason: Option<String>,
+    interface: Option<String>,
 }
 
 impl From<StoredDeskPolicy> for DeskPolicy {
@@ -396,9 +403,16 @@ impl From<StoredDeskPolicy> for DeskPolicy {
             send_clipboard: stored.send_clipboard,
             grants: stored.grants,
             stopped_reason: stored.stopped_reason,
+            // An `auto` written by hand reads as the default it is.
+            interface: stored
+                .interface
+                .filter(|text| !text.is_empty() && text != AUTO_INTERFACE),
         }
     }
 }
+
+/// [`DeskPolicy::interface`]'s default (ADR 0452).
+pub const AUTO_INTERFACE: &str = "auto";
 
 /// What one member may do on this Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -436,6 +450,21 @@ impl DeskGrant {
 }
 
 impl DeskPolicy {
+    /// The interface this Mac's desk uses, as the owner chose it (ADR
+    /// 0452): `auto` unless the owner chose another.
+    pub fn interface_choice(&self) -> &str {
+        self.interface.as_deref().unwrap_or(AUTO_INTERFACE)
+    }
+
+    /// Stores the owner's interface choice, already checked and in its
+    /// canonical form; `auto` is stored as nothing. Whether it changed.
+    pub fn set_interface(&mut self, choice: &str) -> bool {
+        let next = (choice != AUTO_INTERFACE && !choice.is_empty()).then(|| choice.to_string());
+        let changed = self.interface != next;
+        self.interface = next;
+        changed
+    }
+
     /// "Share keyboard and mouse on this Mac" as stored (ADR 0450): on
     /// unless the owner turned it off or it stopped by itself.
     pub fn enabled(&self) -> bool {
@@ -1786,6 +1815,9 @@ mod tests {
         assert!(desk.enabled() && desk.sharing.is_none());
         assert!(!desk.allow_relay && !desk.follow_desk_locks);
         assert!(!desk.send_clipboard && desk.grants.is_empty());
+        // ADR 0452: the interface is `auto` and stored as nothing.
+        assert_eq!(desk.interface_choice(), "auto");
+        assert!(desk.interface.is_none());
         let stored = serde_json::json!({
             "open_ports": [],
             "allow_locked_control": false,
@@ -1803,6 +1835,27 @@ mod tests {
             .insert(DeviceId([9; 32]), DeskGrant::new_entry(pairing));
         let text = serde_json::to_string(&policy).unwrap();
         assert_eq!(serde_json::from_str::<LocalPolicy>(&text).unwrap(), policy);
+        assert!(!text.contains("\"interface\""), "{text}");
+
+        // An explicit interface is stored and read back; `auto` again
+        // stores nothing (ADR 0452).
+        assert!(policy.desk.set_interface("bridge0"));
+        assert!(!policy.desk.set_interface("bridge0"));
+        assert_eq!(policy.desk.interface_choice(), "bridge0");
+        let text = serde_json::to_string(&policy).unwrap();
+        assert!(text.contains("\"interface\":\"bridge0\""), "{text}");
+        let read = serde_json::from_str::<LocalPolicy>(&text).unwrap();
+        assert_eq!(read.desk.interface_choice(), "bridge0");
+        assert_eq!(read, policy);
+        assert!(policy.desk.set_interface("auto"));
+        assert!(policy.desk.interface.is_none());
+        let text = serde_json::to_string(&policy).unwrap();
+        assert!(!text.contains("\"interface\""), "{text}");
+        // An `auto` stored by hand reads as the default.
+        let mut value = serde_json::to_value(&policy).unwrap();
+        value["desk"]["interface"] = serde_json::json!("auto");
+        let read = serde_json::from_value::<LocalPolicy>(value).unwrap();
+        assert!(read.desk.interface.is_none());
     }
 
     /// Sharing on by default (ADR 0450): a fresh policy is on and stores no

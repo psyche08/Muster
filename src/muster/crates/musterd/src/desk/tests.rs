@@ -202,6 +202,7 @@ async fn send_clipboard_option_written_alone() {
         follow_desk_locks: None,
         allow_relay: None,
         send_clipboard,
+        interface: None,
     };
     let start = daemon.desk.generation();
     apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
@@ -217,6 +218,57 @@ async fn send_clipboard_option_written_alone() {
     assert_eq!(daemon.desk.generation(), start + 1);
     apply(daemon, Op::SetOptions(options(Some(false)))).unwrap();
     assert!(!desk(daemon).send_clipboard);
+    daemon.shutdown().await;
+}
+
+/// `set_options.interface` (ADR 0452): checked before anything is written,
+/// stored in its canonical form (`vnet` is `peerlink`, `auto` is stored as
+/// nothing), shown in `DeskPolicy.interface`, and every write, even of the
+/// same value, counts for the engine to forget what it learned, while only
+/// a change bumps the lease generation.
+#[tokio::test]
+async fn interface_option_checked_and_stored() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    let options = |interface: &str| v1::DeskOptions {
+        interface: Some(interface.into()),
+        ..Default::default()
+    };
+    assert_eq!(status(daemon).unwrap().policy.unwrap().interface, "auto");
+    let start = daemon.desk.generation();
+    let writes = daemon.desk.interface_writes();
+    for bad in ["Wifi", "bluetooth", "en0x", ""] {
+        let refused = apply(daemon, Op::SetOptions(options(bad)));
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{bad:?}");
+    }
+    assert_eq!(daemon.desk.generation(), start);
+    assert_eq!(daemon.desk.interface_writes(), writes);
+    apply(daemon, Op::SetOptions(options("bridge0"))).unwrap();
+    assert_eq!(desk(daemon).interface_choice(), "bridge0");
+    assert_eq!(daemon.desk.generation(), start + 1);
+    assert_eq!(daemon.desk.interface_writes(), writes + 1);
+
+    apply(daemon, Op::SetOptions(options("vnet"))).unwrap();
+    assert_eq!(desk(daemon).interface.as_deref(), Some("peerlink"));
+    assert_eq!(daemon.store().policy().unwrap().desk, desk(daemon));
+    assert_eq!(
+        status(daemon).unwrap().policy.unwrap().interface,
+        "peerlink"
+    );
+    assert_eq!(daemon.desk.generation(), start + 2);
+    // The same value again writes nothing, and still forgets.
+    apply(daemon, Op::SetOptions(options("peerlink"))).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 2);
+    assert_eq!(daemon.desk.interface_writes(), writes + 3);
+    // `auto` is the default and stored as nothing.
+    apply(daemon, Op::SetOptions(options("auto"))).unwrap();
+    assert!(desk(daemon).interface.is_none());
+    assert_eq!(daemon.desk.interface_writes(), writes + 4);
+    // An absent field keeps the interface and forgets nothing.
+    apply(daemon, Op::SetOptions(options("thunderbolt"))).unwrap();
+    apply(daemon, Op::SetOptions(v1::DeskOptions::default())).unwrap();
+    assert_eq!(desk(daemon).interface_choice(), "thunderbolt");
+    assert_eq!(daemon.desk.interface_writes(), writes + 5);
     daemon.shutdown().await;
 }
 
@@ -446,6 +498,7 @@ async fn desk_requests_refused_from_a_member() {
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
             send_clipboard: Some(true),
+            interface: Some("peerlink".into()),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
         // So is a placement (ADR 0451).

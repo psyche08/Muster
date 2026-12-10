@@ -54,6 +54,17 @@
 //! copies only while some route allows one, ends every transfer when the
 //! run stops or changes epoch, and binds clip streams to their control link
 //! as it binds input streams.
+//!
+//! **Lanes (ADR 0452).** Every link has a carrier: PeerLink, or a desk lane
+//! bound to one interface ([`super::binding`]). The engine tells muster-net
+//! which Macs it wants lanes to and what it learned, follows the lanes'
+//! events, dials each link over the carrier the pair needs, refuses a
+//! control link over PeerLink when the pair is bound to a lane
+//! (`INTERFACE_DOWN`), resets an input or clip stream on another carrier
+//! than its link's, and moves a pair's idle links onto its Thunderbolt lane.
+//! When a lane goes down its links close: the source comes home with
+//! `INTERFACE_DOWN`, the target releases everything, and a bound pair waits
+//! for its lane without using attempts.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -83,14 +94,19 @@ use muster_desk::{
     Delivery, DeskDoc, Inventory, Outgoing, Panel, Refusal, ReleaseTrigger, Replica, Stamp, Tile,
     Topology,
 };
+use muster_net::lane::{
+    LaneBinding, LaneEvent, LaneInfo, LaneInterface, LaneKind, LaneState, LaneStatus, LaneWants,
+    PeerWant,
+};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::adapter::{self, Adapter, Messages};
+use super::binding::{self, Carrier, Marks, Need, Via};
 use super::capture::{self, CaptureAck, CaptureView, Holds, LocalSample, PeerFacts, Pending};
 use super::clip::{ClipEvent, Clipboard, FenceFacts, Launcher, Route};
 use super::diagnostics::{self, Crossing, Diagnostics, Direction};
@@ -164,6 +180,9 @@ struct Link {
     peer: DeviceId,
     dir: Dir,
     nonce: u64,
+    /// The connection its control stream runs on; its input and clip
+    /// streams must come on the same one (ADR 0452).
+    carrier: Carrier,
     /// What the peer declared in its `Hello` on this link (§4.1).
     features: Features,
     control: Arc<Outbox>,
@@ -197,6 +216,8 @@ struct Parked {
     /// `Input` or `Clip`.
     role: StreamRole,
     stream: Stream,
+    /// The connection it came on.
+    via: Via,
     until: Instant,
 }
 
@@ -221,6 +242,9 @@ struct PeerState {
     invited: Option<(Instant, u64)>,
     /// The peer's `Inventory` and `DeskDoc` waiting for their turn.
     applying: Applying,
+    /// The reason the peer's desk gate gave when it last refused this
+    /// Mac's link; cleared when a link comes up (ADR 0452).
+    refused: Option<Reason>,
 }
 
 /// One peer's `Inventory` and `DeskDoc` application (§4.7): at most one
@@ -471,6 +495,15 @@ pub(crate) struct Engine {
     status_layout: Stamp,
     /// The placement watched after this Mac wrote it (ADR 0451).
     placing: Option<PendingPlace>,
+    /// muster-net's lane events (ADR 0452); `None` once they ended.
+    lane_events: Option<broadcast::Receiver<LaneEvent>>,
+    /// The Thunderbolt bindings learned in this run (ADR 0452).
+    marks: Marks,
+    /// What this Mac last told muster-net it wants of lanes.
+    lane_wants: Option<LaneWants>,
+    /// [`super::Desk::interface_writes`] as last seen: a write forgets the
+    /// marks.
+    interface_writes: u64,
 }
 
 impl Engine {
@@ -580,8 +613,13 @@ impl Engine {
             step_due: true,
             status_layout: Stamp::ZERO,
             placing: None,
+            lane_events: Some(daemon.node().subscribe_lanes()),
+            marks: Marks::default(),
+            lane_wants: None,
+            interface_writes: daemon.desk.interface_writes(),
         };
         engine.refresh_members(daemon);
+        engine.sync_lane_wants(daemon);
         engine.publish_run();
         engine
     }
@@ -590,9 +628,22 @@ impl Engine {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut messages = self.adapter.take_messages();
+        let mut lanes = self.lane_events.take();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break,
+                lane = next_lane(&mut lanes) => {
+                    let Some(daemon) = self.daemon.upgrade() else { break };
+                    match lane {
+                        Ok(event) => self.lane_event(&daemon, event),
+                        // Events were missed: everything is looked at again.
+                        Err(broadcast::error::RecvError::Lagged(_)) => self.lanes_changed(&daemon),
+                        Err(broadcast::error::RecvError::Closed) => lanes = None,
+                    }
+                    if self.step_due {
+                        self.sharing_step(&daemon);
+                    }
+                }
                 event = rx.recv() => match event {
                     Some(event) => {
                         let Some(daemon) = self.daemon.upgrade() else { break };
@@ -622,6 +673,10 @@ impl Engine {
             }
         }
         self.shutdown();
+        // No lane is wanted without the desk (ADR 0452).
+        if let Some(daemon) = self.daemon.upgrade() {
+            daemon.node().set_lane_wants(LaneWants::default());
+        }
         // The engine thread destroys its handle before the service ends
         // (R144).
         self.adapter.stop().await;
@@ -673,15 +728,19 @@ impl Engine {
                 peer,
                 hello,
                 stream,
+                carrier,
             } => match hello.role {
-                StreamRole::Control => self.inbound_control(peer, hello, stream),
-                StreamRole::Input | StreamRole::Clip => self.inbound_input(peer, hello, stream),
+                StreamRole::Control => self.inbound_control(daemon, peer, hello, stream, carrier),
+                StreamRole::Input | StreamRole::Clip => {
+                    self.inbound_input(peer, hello, stream, carrier.via())
+                }
             },
             Event::LinkUp {
                 peer,
                 hello,
                 stream,
-            } => self.link_up(daemon, peer, hello, stream),
+                carrier,
+            } => self.link_up(daemon, peer, hello, stream, carrier),
             Event::LinkFailed { peer, failure } => self.link_failed(peer, failure),
             Event::InputOpened { link, send, recv } => {
                 let Some(entry) = self.links.get_mut(&link) else {
@@ -738,6 +797,7 @@ impl Engine {
         dir: Dir,
         theirs: &wire::Hello,
         send: quinn::SendStream,
+        carrier: Carrier,
     ) -> u64 {
         self.next_link += 1;
         let id = self.next_link;
@@ -757,6 +817,7 @@ impl Engine {
                 peer,
                 dir,
                 nonce: theirs.link_nonce,
+                carrier,
                 features: theirs.features,
                 control,
                 tasks: vec![writer.abort_handle()],
@@ -807,8 +868,29 @@ impl Engine {
         }
     }
 
-    /// A gated `Hello{CONTROL}` from `peer`: this Mac becomes its target.
-    fn inbound_control(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream) {
+    /// A gated `Hello{CONTROL}` from `peer` on `carrier`: this Mac becomes
+    /// its target. A pair bound to a lane takes no control link over
+    /// PeerLink: the gate answers `Refuse{INTERFACE_DOWN}` (ADR 0452).
+    fn inbound_control(
+        &mut self,
+        daemon: &Arc<Daemon>,
+        peer: DeviceId,
+        hello: wire::Hello,
+        stream: Stream,
+        carrier: Carrier,
+    ) {
+        if !carrier.on_lane() && self.lane_required(daemon, &peer) {
+            log::info!(
+                "desk: refused {}'s link over PeerLink: the pair is bound to its lane",
+                peer.short()
+            );
+            tokio::spawn(async move {
+                let mut stream = stream;
+                service::refuse(&mut stream.send, Reason::InterfaceDown).await;
+                let _ = stream.send.finish();
+            });
+            return;
+        }
         let old = self.peers.get(&peer).and_then(|p| p.inbound);
         if let Some(old) = old {
             if self
@@ -823,8 +905,13 @@ impl Engine {
             // Slot replacement (§4.6): the old link's admission ends first.
             self.close_link(old, CLOSE_CODE, "replaced by a new link");
         }
+        let via = carrier.via();
+        let lane = match &carrier {
+            Carrier::Lane(lane) => Some(lane.clone()),
+            Carrier::PeerLink => None,
+        };
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::In, &hello, send);
+        let id = self.new_link(peer, Dir::In, &hello, send, carrier);
         self.peers.entry(peer).or_default().inbound = Some(id);
         // The reply goes out only now that the slot is registered (§4.2).
         let reply = self.hello(StreamRole::Control, hello.link_nonce);
@@ -843,13 +930,23 @@ impl Engine {
             None => Vec::new(),
         };
         for parked in parked {
-            self.bind_stream(id, parked.role, parked.stream);
+            if parked.via == via {
+                self.bind_stream(id, parked.role, parked.stream);
+            } else {
+                // Another carrier than its link's (ADR 0452).
+                parked.stream.reset(UNBOUND_CODE);
+            }
         }
         log::info!("desk: {} linked to this Mac", peer.short());
+        if let Some(lane) = lane {
+            self.learn(daemon, peer, &lane);
+        }
     }
 
-    /// An input or clip stream from `peer`.
-    fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream) {
+    /// An input or clip stream from `peer` that came on `via`: it binds to
+    /// the peer's control slot of its `link_nonce` only on that link's own
+    /// carrier (ADR 0452).
+    fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream, via: Via) {
         if hello.role == StreamRole::Clip {
             self.clip.stream_opened();
             if !self.clip.features().has(Features::CLIP) {
@@ -865,7 +962,16 @@ impl Engine {
                 .is_some_and(|l| l.nonce == hello.link_nonce)
         });
         if let Some(id) = slot {
-            self.bind_stream(id, hello.role, stream);
+            if self.links.get(&id).is_some_and(|l| l.carrier.via() == via) {
+                self.bind_stream(id, hello.role, stream);
+            } else {
+                log::info!(
+                    "desk: {} opened a {:?} stream on another carrier than its link's",
+                    peer.short(),
+                    hello.role
+                );
+                stream.reset(UNBOUND_CODE);
+            }
             return;
         }
         if state.retired.contains(&hello.link_nonce) {
@@ -881,6 +987,7 @@ impl Engine {
             nonce: hello.link_nonce,
             role: hello.role,
             stream,
+            via,
             until: Instant::now() + PARK,
         });
     }
@@ -929,6 +1036,7 @@ impl Engine {
         peer: DeviceId,
         hello: wire::Hello,
         stream: Stream,
+        carrier: Carrier,
     ) {
         let state = self.peers.entry(peer).or_default();
         state.connecting = false;
@@ -938,8 +1046,14 @@ impl Engine {
         }
         state.attempts = 0;
         state.incompatible_until = None;
+        state.refused = None;
+        let via = carrier.via();
+        let lane = match &carrier {
+            Carrier::Lane(lane) => Some(lane.clone()),
+            Carrier::PeerLink => None,
+        };
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::Out, &hello, send);
+        let id = self.new_link(peer, Dir::Out, &hello, send, carrier);
         self.peers.entry(peer).or_default().outbound = Some(id);
         self.after_hello(id, &hello);
         self.send_invite(peer);
@@ -950,19 +1064,31 @@ impl Engine {
             daemon.node(),
             peer,
             id,
+            via,
             input,
             self.tx.clone(),
         ));
         if let Some(link) = self.links.get_mut(&id) {
             link.tasks.push(task.abort_handle());
         }
-        log::info!("desk: linked to {}", peer.short());
+        match lane {
+            Some(lane) => {
+                log::info!("desk: linked to {} over {}", peer.short(), lane.interface);
+                self.learn(daemon, peer, &lane);
+            }
+            None => log::info!("desk: linked to {}", peer.short()),
+        }
     }
 
     fn link_failed(&mut self, peer: DeviceId, failure: Failure) {
         let now = Instant::now();
         let state = self.peers.entry(peer).or_default();
         state.connecting = false;
+        if let Failure::Refused(reason) = failure {
+            // Kept for status: a peer bound to its lane refuses this Mac's
+            // link over PeerLink with `INTERFACE_DOWN` (ADR 0452).
+            state.refused = Some(reason);
+        }
         if failure == Failure::Incompatible {
             log::info!(
                 "desk: {} took desk.v1 and dropped it; it needs a newer Muster",
@@ -999,6 +1125,33 @@ impl Engine {
     /// finishes the control stream (resets it for any code but
     /// [`CLOSE_CODE`]).
     fn close_link(&mut self, id: u64, code: u32, why: &str) {
+        // A link whose lane ended went down with it (ADR 0452), whether its
+        // stream's end or the lane's event came first.
+        let interruption = match self.links.get(&id).map(|l| &l.carrier) {
+            Some(Carrier::Lane(lane)) if !self.lane_up(lane) => Reason::InterfaceDown,
+            _ => Reason::Interrupted,
+        };
+        self.close_link_as(id, code, why, interruption);
+    }
+
+    /// Whether `lane` is still up: muster-net lists no lane whose
+    /// connection closed, so a stream that ended with its lane finds it
+    /// gone.
+    fn lane_up(&self, lane: &LaneInfo) -> bool {
+        self.daemon.upgrade().is_none_or(|daemon| {
+            daemon
+                .node()
+                .lanes_up()
+                .iter()
+                .any(|up| up.stable_id == lane.stable_id)
+        })
+    }
+
+    /// [`Engine::close_link`], with the reason a crossing or an admission
+    /// the link carried ends with: `INTERRUPTED`, or `INTERFACE_DOWN` when
+    /// its lane went down (ADR 0452). Neither counts as an interruption of
+    /// this Mac's capture (R87).
+    fn close_link_as(&mut self, id: u64, code: u32, why: &str, interruption: Reason) {
         let Some(link) = self.links.remove(&id) else {
             return;
         };
@@ -1057,7 +1210,7 @@ impl Engine {
             // No admission survives its link (§4.6 step 1).
             Dir::In => {
                 if let Some(ended) = self.seat.link_ended(&link.peer, id) {
-                    self.ended(ended);
+                    self.ended_as(ended, interruption);
                 }
             }
             // The source returns Home (step 2) and its capture is recalled.
@@ -1075,9 +1228,9 @@ impl Engine {
                         Direction::Outbound,
                         now_ns,
                         v1::DeskHistoryKind::Interruption,
-                        Reason::Interrupted,
+                        interruption,
                     );
-                    if let Some(left) = self.go_home(Reason::Interrupted, false) {
+                    if let Some(left) = self.go_home(interruption, false) {
                         self.holds.link_lost(left.target, now);
                         if left.captured {
                             self.capture_recall(left.target, ReleaseTrigger::PeerLost);
@@ -1117,6 +1270,282 @@ impl Engine {
         if close {
             log::warn!("desk: {} sent too many malformed frames", peer.short());
             self.abort_link(id, PROTOCOL_CODE, "protocol errors");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Lanes (ADR 0452)
+    // -----------------------------------------------------------------------
+
+    /// This Mac's binding as its owner chose it; `auto` for anything this
+    /// build does not read.
+    fn binding(daemon: &Daemon) -> LaneBinding {
+        let policy = daemon.policy().read().unwrap();
+        LaneBinding::parse(policy.desk.interface_choice()).unwrap_or_default()
+    }
+
+    /// The Macs this Mac wants desk lanes to: the desk candidates it holds
+    /// an entry for, the ones it opens links to.
+    fn lane_peers(&self, daemon: &Daemon) -> BTreeSet<DeviceId> {
+        let roster = daemon.roster().read().unwrap();
+        let policy = daemon.policy().read().unwrap();
+        policy
+            .desk
+            .grants
+            .keys()
+            .copied()
+            .filter(|peer| policy::roster_candidate(roster.state(), &self.me, peer).is_ok())
+            .collect()
+    }
+
+    /// What the pair's links need now, and the lane status it was read
+    /// from.
+    fn need(&self, daemon: &Daemon, peer: &DeviceId) -> (Need, LaneStatus) {
+        let status = daemon.node().lane_status(peer);
+        let need = binding::need(&Self::binding(daemon), &status, self.marks.learned(peer));
+        (need, status)
+    }
+
+    /// The pair is bound to its lane: a control link or an `Enter` over
+    /// PeerLink is refused with `INTERFACE_DOWN`. Only for a Mac this Mac
+    /// holds an entry for: anyone else is no member here anyway.
+    fn lane_required(&self, daemon: &Daemon, peer: &DeviceId) -> bool {
+        let entry = policy::entry(&daemon.policy().read().unwrap(), peer);
+        entry && self.need(daemon, peer).0 == Need::Lane
+    }
+
+    /// A desk control link with `peer` completed its `Hello` over `lane`:
+    /// under `auto` a Thunderbolt lane teaches the pair its binding, strict
+    /// from now on. A bare lane handshake never does.
+    fn learn(&mut self, daemon: &Arc<Daemon>, peer: DeviceId, lane: &LaneInfo) {
+        if !binding::learns(&Self::binding(daemon), lane) {
+            return;
+        }
+        let token = daemon.node().lane_status(&peer).peer_run_token;
+        if self.marks.learn(peer, token) {
+            log::info!(
+                "desk: learned Thunderbolt with {} on {}",
+                peer.short(),
+                lane.interface
+            );
+            self.sync_lane_wants(daemon);
+            self.step_due = true;
+        }
+    }
+
+    /// Tells muster-net which Macs this Mac wants lanes to, its binding and
+    /// what it learned, when that changed. A Mac no longer wanted loses its
+    /// mark.
+    fn sync_lane_wants(&mut self, daemon: &Arc<Daemon>) {
+        let peers = self.lane_peers(daemon);
+        if self.marks.retain(|peer| peers.contains(peer)) {
+            log::info!("desk: learned bindings of Macs no longer on the desk forgotten");
+        }
+        let wants = LaneWants {
+            binding: Self::binding(daemon),
+            peers: peers
+                .into_iter()
+                .map(|peer| {
+                    let learned = self.marks.learned(&peer);
+                    (peer, PeerWant { learned })
+                })
+                .collect(),
+        };
+        if self.lane_wants.as_ref() != Some(&wants) {
+            daemon.node().set_lane_wants(wants.clone());
+            self.lane_wants = Some(wants);
+        }
+    }
+
+    fn lane_event(&mut self, daemon: &Arc<Daemon>, event: LaneEvent) {
+        self.step_due = true;
+        match event {
+            LaneEvent::Up(lane) => {
+                log::info!(
+                    "desk: lane up with {} on {}",
+                    lane.peer.short(),
+                    lane.interface
+                );
+                // The pair is usable again at once: no backoff is left over
+                // from waiting for its lane.
+                if let Some(state) = self.peers.get_mut(&lane.peer) {
+                    state.attempts = 0;
+                    state.next_attempt = None;
+                }
+                self.lanes_tick(daemon);
+                self.connect_due(daemon, Instant::now());
+            }
+            LaneEvent::Down { lane, cause } => {
+                log::info!(
+                    "desk: lane down with {} on {} ({cause:?})",
+                    lane.peer.short(),
+                    lane.interface
+                );
+                self.lane_down(&lane);
+            }
+            LaneEvent::Offer(peer) => self.offer_changed(daemon, peer),
+            LaneEvent::Interfaces => {}
+        }
+    }
+
+    /// Lane events were missed: every mark and link is looked at again.
+    fn lanes_changed(&mut self, daemon: &Arc<Daemon>) {
+        self.step_due = true;
+        let marked: Vec<DeviceId> = self.marks.peers().copied().collect();
+        for peer in marked {
+            self.offer_changed(daemon, peer);
+        }
+        self.lanes_tick(daemon);
+    }
+
+    /// A lane went down: every link it carried closes. A crossing on it
+    /// comes home and an admission on it ends, both with `INTERFACE_DOWN`;
+    /// neither counts toward the interruption limit (R87).
+    fn lane_down(&mut self, lane: &LaneInfo) {
+        let carried: Vec<u64> = self
+            .links
+            .iter()
+            .filter(|(_, l)| {
+                matches!(&l.carrier, Carrier::Lane(on)
+                    if on.peer == lane.peer && on.stable_id == lane.stable_id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in carried {
+            self.close_link_as(
+                id,
+                CLOSE_CODE,
+                "its desk lane went down",
+                Reason::InterfaceDown,
+            );
+        }
+        // A pair that is not bound links again at once; a bound one waits
+        // for its lane without using attempts ([`Engine::connect_due`]).
+        if let Some(state) = self.peers.get_mut(&lane.peer) {
+            state.attempts = 0;
+            state.next_attempt = None;
+        }
+    }
+
+    /// The peer's offer changed: a mark it no longer holds under another run
+    /// token is forgotten (it restarted, or its owner wrote
+    /// `--interface`).
+    fn offer_changed(&mut self, daemon: &Arc<Daemon>, peer: DeviceId) {
+        let status = daemon.node().lane_status(&peer);
+        if self
+            .marks
+            .offer(&peer, status.peer_learned, status.peer_run_token)
+        {
+            log::info!(
+                "desk: {} forgot its Thunderbolt binding with this Mac; so does this Mac",
+                peer.short()
+            );
+            self.sync_lane_wants(daemon);
+        }
+    }
+
+    /// Each tick: an `--interface` write on this Mac forgets every mark,
+    /// and once muster-net hears that this Mac learned nothing, a new run
+    /// token tells the peers to forget theirs; muster-net hears what this
+    /// Mac wants; a link on a lane that is gone,
+    /// or over PeerLink while the pair is bound to a lane that is down,
+    /// closes with `INTERFACE_DOWN`; and this Mac's link over PeerLink moves
+    /// onto the pair's lane once neither this Mac's crossing nor a visit
+    /// from the peer is on it. A link over PeerLink to this Mac is the
+    /// peer's to move.
+    fn lanes_tick(&mut self, daemon: &Arc<Daemon>) {
+        let writes = daemon.desk.interface_writes();
+        if writes != self.interface_writes {
+            self.interface_writes = writes;
+            if self.marks.forget_all() {
+                log::info!("desk: --interface written: learned bindings forgotten");
+            }
+            // In this order: an offer under the new token that still said
+            // "learned" would let a peer keep its mark.
+            self.sync_lane_wants(daemon);
+            daemon.node().renew_lane_token();
+        }
+        self.sync_lane_wants(daemon);
+        if self.links.is_empty() {
+            return;
+        }
+        let up: BTreeSet<usize> = daemon
+            .node()
+            .lanes_up()
+            .iter()
+            .map(|lane| lane.stable_id)
+            .collect();
+        let busy: BTreeSet<DeviceId> = self
+            .source_target()
+            .into_iter()
+            .chain(self.seat.visitor().map(|v| v.source()))
+            .collect();
+        let peers: BTreeSet<DeviceId> = self.links.values().map(|l| l.peer).collect();
+        let mut close: Vec<(u64, &'static str, Reason)> = Vec::new();
+        let mut moving = Vec::new();
+        for peer in peers {
+            let (need, status) = self.need(daemon, &peer);
+            let lane_up = status.lane.is_some();
+            for (id, link) in self.links.iter().filter(|(_, l)| l.peer == peer) {
+                match &link.carrier {
+                    Carrier::Lane(lane) if !up.contains(&lane.stable_id) => {
+                        close.push((*id, "its desk lane is down", Reason::InterfaceDown));
+                    }
+                    Carrier::Lane(_) => {}
+                    Carrier::PeerLink if need == Need::Lane && !lane_up => close.push((
+                        *id,
+                        "the pair is bound to its desk lane, which is down",
+                        Reason::InterfaceDown,
+                    )),
+                    Carrier::PeerLink
+                        if link.dir == Dir::Out
+                            && need.wants_lane()
+                            && lane_up
+                            && !busy.contains(&peer) =>
+                    {
+                        close.push((*id, "moving onto the desk lane", Reason::Interrupted));
+                        moving.push(peer);
+                    }
+                    Carrier::PeerLink => {}
+                }
+            }
+        }
+        for (id, why, reason) in close {
+            self.close_link_as(id, CLOSE_CODE, why, reason);
+        }
+        // The move is not a failure: the link is dialed again at once.
+        for peer in moving {
+            if let Some(state) = self.peers.get_mut(&peer) {
+                state.attempts = 0;
+                state.next_attempt = None;
+            }
+        }
+    }
+
+    /// `DeskPeerStatus.lane` for `peer`.
+    fn lane_view(&self, daemon: &Daemon, peer: &DeviceId) -> v1::DeskLane {
+        let (need, status) = self.need(daemon, peer);
+        v1::DeskLane {
+            binding: Self::binding(daemon).to_string(),
+            learned: self.marks.learned(peer),
+            state: lane_state(binding::shown(need, status.state)) as i32,
+            interface: status.interface.clone().unwrap_or_default(),
+            kind: status
+                .kind
+                .map_or(v1::DeskInterfaceKind::Unknown, interface_kind) as i32,
+            remote: status
+                .lane
+                .as_ref()
+                .map(|lane| lane.remote.to_string())
+                .unwrap_or_default(),
+            peer_interface: status.peer_interface.clone().unwrap_or_default(),
+            peer_binding: status
+                .peer_binding
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            rtt_us: status.rtt.map_or(0, micros),
+            required: need == Need::Lane,
         }
     }
 
@@ -1628,6 +2057,8 @@ impl Engine {
             (policy::entry(&policy, &peer), policy.desk.allow_relay)
         };
         let topology = self.replica.topology();
+        let on_lane = self.links.get(&id).is_some_and(|l| l.carrier.on_lane());
+        let lane_required = self.lane_required(daemon, &peer);
         let facts = Facts {
             peer,
             link: id,
@@ -1636,6 +2067,8 @@ impl Engine {
             entry,
             path: policy::path(daemon, &peer),
             allow_relay,
+            lane_required,
+            on_lane,
             run_epoch: self.replica.run().epoch(),
             layout: self.replica.layout_stamp(),
             topology: &topology,
@@ -1809,6 +2242,13 @@ impl Engine {
     /// An admission ended: release what the visitor holds and tell it when
     /// this Mac ended it.
     fn ended(&mut self, ended: Ended) {
+        self.ended_as(ended, Reason::Interrupted);
+    }
+
+    /// [`Engine::ended`], with the reason history records when the link
+    /// ended under the admission: `INTERRUPTED`, or `INTERFACE_DOWN` when
+    /// its lane went down (ADR 0452).
+    fn ended_as(&mut self, ended: Ended, interruption: Reason) {
         let trigger = match ended.cause {
             EndCause::Left(_) | EndCause::ReleasedAll(_) => ReleaseTrigger::Returned,
             EndCause::StaleHeartbeat | EndCause::Replaced => ReleaseTrigger::GenerationChanged,
@@ -1839,7 +2279,7 @@ impl Engine {
                 Direction::Inbound,
                 now_ns,
                 v1::DeskHistoryKind::Interruption,
-                Reason::Interrupted,
+                interruption,
             ),
             _ => {}
         }
@@ -2784,13 +3224,16 @@ impl Engine {
             .iter()
             .map(|device| {
                 let state = self.peers.get(device);
-                let linked_out = state
+                let outbound = state
                     .and_then(|s| s.outbound)
-                    .is_some_and(|l| self.links.contains_key(&l));
+                    .and_then(|l| self.links.get(&l));
+                let linked_out = outbound.is_some();
                 let status = state.and_then(|s| s.status.clone());
                 // Only a linked Mac has a path; one that does not allow a
-                // relayed path must be reached directly (§14 item 9).
+                // relayed path must be reached directly (§14 item 9). A
+                // desk lane is never relayed (ADR 0452).
                 let relay_ok = !linked_out
+                    || outbound.is_some_and(|l| l.carrier.on_lane())
                     || status.as_ref().is_none_or(|s| s.rights.relay)
                     || policy::path(daemon, device) == Path::Direct;
                 PeerFacts {
@@ -2938,6 +3381,7 @@ impl Engine {
         if self.replica.rearrange_due() {
             self.rearrange();
         }
+        self.lanes_tick(daemon);
         self.connect_due(daemon, now);
         self.sharing_step(daemon);
         self.publish_run();
@@ -2993,6 +3437,9 @@ impl Engine {
         let mut status = self.status(daemon, false);
         for peer in &mut status.peers {
             peer.rtt_us = 0;
+            if let Some(lane) = &mut peer.lane {
+                lane.rtt_us = 0;
+            }
         }
         if self.published.as_ref() != Some(&status) {
             self.published = Some(status);
@@ -3126,7 +3573,9 @@ impl Engine {
         }
     }
 
-    /// Opens this Mac's link to every candidate it holds an entry for.
+    /// Opens this Mac's link to every candidate it holds an entry for, over
+    /// the carrier the pair needs (ADR 0452). A pair bound to a lane that is
+    /// down is not dialed and uses no attempt: it links once the lane is up.
     fn connect_due(&mut self, daemon: &Arc<Daemon>, now: Instant) {
         let entries: Vec<DeviceId> = {
             let roster = daemon.roster().read().unwrap();
@@ -3148,6 +3597,12 @@ impl Engine {
             {
                 continue;
             }
+            let (need, status) = self.need(daemon, &peer);
+            let lane = need.wants_lane() && status.lane.is_some();
+            if need == Need::Lane && !lane {
+                continue;
+            }
+            let state = self.peers.entry(peer).or_default();
             state.connecting = true;
             let nonce = rand::random::<u64>() | 1;
             let hello = self.hello(StreamRole::Control, nonce);
@@ -3156,6 +3611,7 @@ impl Engine {
                 self.adverts.clone(),
                 peer,
                 hello,
+                lane,
                 self.tx.clone(),
             ));
         }
@@ -3615,6 +4071,25 @@ impl Engine {
                     .and_then(|l| l.rtt)
                     .or_else(|| inbound.and_then(|l| l.rtt));
                 let status = state.and_then(|s| s.status.as_ref());
+                let lane = self.lane_view(daemon, &peer);
+                // A pair bound to its lane while the lane is down, or one
+                // whose gate refused this Mac's link for that, is
+                // unavailable with `INTERFACE_DOWN` (ADR 0452), whatever its
+                // last `Status` said.
+                let interface_down = outbound.is_none()
+                    && entries.contains(&peer)
+                    && ((lane.required && lane.state != v1::DeskLaneState::Up as i32)
+                        || state.and_then(|s| s.refused) == Some(Reason::InterfaceDown));
+                let mut reasons: Vec<i32> = status.map_or_else(Vec::new, |s| {
+                    s.reasons
+                        .iter()
+                        .map(|r| diagnostics::reason_code(*r))
+                        .collect()
+                });
+                if interface_down {
+                    reasons.retain(|r| *r != diagnostics::reason_code(Reason::InterfaceDown));
+                    reasons.insert(0, diagnostics::reason_code(Reason::InterfaceDown));
+                }
                 v1::DeskPeerStatus {
                     device_id: peer.to_hex(),
                     entry: entries.contains(&peer),
@@ -3623,15 +4098,14 @@ impl Engine {
                     incompatible: state
                         .and_then(|s| s.incompatible_until)
                         .is_some_and(|until| now < until),
-                    availability: status.map_or(v1::DeskAvailability::Unknown, |s| {
-                        availability(s.availability)
-                    }) as i32,
-                    reasons: status.map_or_else(Vec::new, |s| {
-                        s.reasons
-                            .iter()
-                            .map(|r| diagnostics::reason_code(*r))
-                            .collect()
-                    }),
+                    availability: if interface_down {
+                        v1::DeskAvailability::Unavailable
+                    } else {
+                        status.map_or(v1::DeskAvailability::Unknown, |s| {
+                            availability(s.availability)
+                        })
+                    } as i32,
+                    reasons,
                     occupancy: status.map_or(v1::DeskOccupancy::Free, |s| occupancy(s.occupancy))
                         as i32,
                     rights_for_you: status.map(|s| v1::DeskRights {
@@ -3647,6 +4121,7 @@ impl Engine {
                         v1::DeskPath::Unknown
                     } as i32,
                     rtt_us: rtt.map_or(0, micros),
+                    lane: Some(lane),
                 }
             })
             .collect();
@@ -3729,10 +4204,31 @@ impl Engine {
                 .permissions()
                 .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
-                self.diagnostics
-                    .report(|peer| path(policy::path(daemon, peer)))
+                self.diagnostics.report_carried(
+                    |peer| path(policy::path(daemon, peer)),
+                    |peer, direction| self.carrier_name(peer, direction),
+                )
             }),
+            interfaces: daemon
+                .node()
+                .lane_interfaces()
+                .iter()
+                .map(desk_interface)
+                .collect(),
         }
+    }
+
+    /// The carrier of the link with `peer` in `direction` now: "peerlink",
+    /// or its desk lane's interface; "" while none is up (ADR 0452).
+    fn carrier_name(&self, peer: &DeviceId, direction: Direction) -> String {
+        let state = self.peers.get(peer);
+        let id = match direction {
+            Direction::Inbound => state.and_then(|s| s.inbound),
+            Direction::Outbound => state.and_then(|s| s.outbound),
+        };
+        id.and_then(|id| self.links.get(&id))
+            .map(|l| l.carrier.name())
+            .unwrap_or_default()
     }
 
     fn snapshot(&self) -> DeskSnapshot {
@@ -3772,6 +4268,9 @@ impl Engine {
                     turns: state.applying.turns,
                     clip: outbound.is_some_and(|l| l.features.has(Features::CLIP)),
                     inbound_nonce: inbound.map(|l| l.nonce),
+                    inbound_carrier: inbound.map(|l| l.carrier.name()),
+                    outbound_carrier: outbound.map(|l| l.carrier.name()),
+                    learned: self.marks.learned(id),
                 }
             })
             .collect();
@@ -3919,6 +4418,7 @@ impl Engine {
                 *peer,
                 Route {
                     link: id,
+                    via: link.carrier.via(),
                     hello: self.hello(StreamRole::Clip, link.nonce),
                     allowed: gate.allows(),
                 },
@@ -4008,6 +4508,16 @@ async fn next_message(messages: &mut Option<Messages>) -> Option<adapter::Messag
     }
 }
 
+/// The next lane event; pending forever once the events ended.
+async fn next_lane(
+    lanes: &mut Option<broadcast::Receiver<LaneEvent>>,
+) -> Result<LaneEvent, broadcast::error::RecvError> {
+    match lanes {
+        Some(lanes) => lanes.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// A duration in whole microseconds, saturating at `u32::MAX`.
 fn micros(duration: Duration) -> u32 {
     u32::try_from(duration.as_micros()).unwrap_or(u32::MAX)
@@ -4063,6 +4573,39 @@ fn source_exit(
 /// The reconnect backoff: 1, 2, 4, then 8 s (§4.6).
 fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(1 << attempts.min(3))
+}
+
+/// A lane state as `DeskLaneState` (ADR 0452).
+fn lane_state(state: LaneState) -> v1::DeskLaneState {
+    match state {
+        LaneState::Up => v1::DeskLaneState::Up,
+        LaneState::Connecting => v1::DeskLaneState::Connecting,
+        LaneState::Down => v1::DeskLaneState::Down,
+        LaneState::PeerDown => v1::DeskLaneState::PeerDown,
+        LaneState::Unreachable => v1::DeskLaneState::Unreachable,
+        LaneState::Blocked => v1::DeskLaneState::Blocked,
+        LaneState::Unsupported => v1::DeskLaneState::Unsupported,
+        LaneState::NotUsed => v1::DeskLaneState::NotUsed,
+    }
+}
+
+fn interface_kind(kind: LaneKind) -> v1::DeskInterfaceKind {
+    match kind {
+        LaneKind::Thunderbolt => v1::DeskInterfaceKind::Thunderbolt,
+        LaneKind::Wifi => v1::DeskInterfaceKind::Wifi,
+        LaneKind::Ethernet => v1::DeskInterfaceKind::Ethernet,
+        LaneKind::Other => v1::DeskInterfaceKind::Other,
+    }
+}
+
+/// One of this Mac's lane interfaces as `DeskStatus.interfaces` shows it.
+fn desk_interface(interface: &LaneInterface) -> v1::DeskInterface {
+    v1::DeskInterface {
+        name: interface.name.clone(),
+        kind: interface_kind(interface.kind) as i32,
+        up: interface.up,
+        lane_port: interface.port.map_or(0, u32::from),
+    }
 }
 
 fn reason(code: i32) -> Reason {
@@ -4356,6 +4899,8 @@ mod tests {
             entry: true,
             path: Path::Direct,
             allow_relay: false,
+            lane_required: false,
+            on_lane: false,
             run_epoch: Epoch([0; 16]),
             layout: Stamp::ZERO,
             topology: &topology,

@@ -479,6 +479,15 @@ Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = n
 - **Stamps.** `LayoutStamp.author` and `RunStamp.author` are an unauthenticated LWW tie-break that must be exactly a DeviceId's length. They are never shown as who did something: a run stop is attributed to the connection peer that delivered it (§5.9). Signing stamps with the author's device key is a possible later hardening, not v1 (§14 item 21).
 - **Attribution.** Invites, lock requests and clipboard transfers are attributed to the connection's peer (R14 note).
 
+### 4.9 Carriers: PeerLink or a desk lane (ADR 0452)
+
+- **Lanes.** A desk lane is a QUIC connection to one member on a socket bound to one interface, beside PeerLink (`muster_net::lane`). It carries `desk.v1` only; the relay never carries one. A pair without Thunderbolt and without an explicit binding opens none and behaves exactly as above.
+- **Binding.** `DeskPolicy.interface` (`muster desk options --interface`) is per Mac: `auto` (default), `thunderbolt`, `wifi`, `ethernet`, `peerlink` (alias `vnet`) or a BSD name. An explicit binding at either end makes the pair strict: its desk runs only over a lane. Under `auto` a pair prefers a Thunderbolt lane while one is up, and learns it, strict for the rest of the musterd run on both Macs, when a desk control link completes its `Hello` over it. An `--interface` write or a musterd restart on either Mac forgets.
+- **Carrier per link.** Each link runs on PeerLink or on one lane, and its input and clip streams open on the same one; the target resets a stream on another carrier. A strict pair's control link over PeerLink is refused with `Refuse{INTERFACE_DOWN}`, and a strict pair whose lane is down is not dialed.
+- **Lane down.** Its links close: the source comes home with `INTERFACE_DOWN` (history `INTERRUPTION`) and recalls its capture, the target releases what it injected, and neither counts toward R87. Nothing moves to another path; the peer reads unavailable with `INTERFACE_DOWN` until the lane returns, and the pair links at once when it does.
+- **Moving onto a lane.** A Mac's own link over PeerLink moves onto the pair's Thunderbolt lane once neither its crossing nor a visit from that peer is on it.
+- **Status.** `DeskPeerStatus.lane` (binding, learned, state, interface, the peer's binding and interface, lane RTT, `required`), `DeskLinkDiagnostics.carrier` and `DeskStatus.interfaces`.
+
 ---
 
 ## 5. Desk model and arbitration
@@ -551,7 +560,7 @@ Target (one per Mac). The occupant is one of:
 ### 5.5 Admission (checked in order; the first failure answers `Refuse{reason}`)
 
 1. **Link.** The link is current for the peer (§4.6) and the peer is a candidate (§4.1, §5.1) with an entry here. Otherwise `NOT_MEMBER`.
-2. **Path.** The path is direct, or this Mac's `allow_relay` is on. Otherwise `RELAY_PATH`.
+2. **Carrier and path.** A pair bound to a lane (§4.9) admits only over the lane, else `INTERFACE_DOWN`. Over PeerLink the path is direct, or this Mac's `allow_relay` is on; otherwise `RELAY_PATH`. A lane is never relayed.
 3. **Stamps.** `epoch` equals the local `run.epoch`, else `STALE_EPOCH`. The layout stamp matches, else `STALE_GEOMETRY`.
 4. **Grant.** `authorize(peer, Desk(Input))`, or `Desk(PointerPlacement)` when locked, on a fresh `TargetState`. Otherwise `NOT_GRANTED`.
 5. **Availability** (§5.8). `AVAILABLE`; or `POINTER_ONLY` with `pointer_only` requested and `accepts_placement`. Otherwise the first suspension reason.
@@ -791,7 +800,7 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
 | T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
 | T's monitors: restore | an active, non-controlled-only Desktop member that holds `Desk(Displays)` (cover and lock ignored) **or** is the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
 | Lock together | `Desk(Input)` on the receiver plus its `follow_desk_locks` | receiver | — | refused |
-| Relay path | T's `allow_relay` | T at `Enter` and on path change | — | — |
+| Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452) | T at `Enter` and on path change | — | — |
 
 ### 6.4 Locked and covered targets
 
@@ -1414,7 +1423,13 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - The desk stops and does not auto-resume. B shows that A stopped the desk, and Resume on B starts it again.
   - A desk-wide dim that A requested is restored.
 - **A11.** Run `kill -9` on musterd on B while A holds Command on B. After launchd restarts musterd, no modifier is stuck (R144, D22).
-- **A12.** Force the relay path (block the LAN).
+- **A12a.** Thunderbolt (ADR 0452). Join A and B with a Thunderbolt cable, both on Wi-Fi too and both `auto`.
+  - `muster desk status` on each shows the lane up on the Thunderbolt Bridge, learned, and each link's carrier is the bridge.
+  - Hold a key on B from A and pull the cable: A comes home within about 0.15 s, nothing stays down on B, and both read B or A unavailable with `INTERFACE_DOWN`; input does not continue over Wi-Fi.
+  - Plug it back in: the desk is usable within 5 s of the link passing traffic.
+  - `muster desk options --interface auto` on A, then pull the cable: the pair uses Wi-Fi.
+  - Restart musterd on B with the cable out: the pair uses Wi-Fi until the cable is back.
+- **A12b.** Force the relay path (block the LAN) under `muster desk options --interface peerlink` on both Macs.
   - `Enter` is refused with `RELAY_PATH` until B allows relay.
   - Measure the latency over relay.
   - Replace the connection (toggle Wi-Fi) mid-stream: nothing is stuck, and no stale frame acts.

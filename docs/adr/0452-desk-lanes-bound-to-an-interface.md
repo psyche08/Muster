@@ -2,10 +2,9 @@
 
 - Date: 2026-12-10
 - Status: Proposed. Phase A (interface classification and the lane
-  transport in muster-net) is written and checked by reading only; build,
-  tests and device acceptance are pending. Phase B (the desk's binding,
-  status, CLI and wire fields) follows in the next commit. Until then no
-  desk behaviour changes.
+  transport in muster-net) and phase B (the desk's binding, status, CLI
+  and wire fields) are written and checked by reading only; build, tests
+  and device acceptance are pending.
 - Related: [ADR 0428](0428-desk-v1-service-over-peerlink.md) (`desk.v1`
   over PeerLink, admission); [ADR 0429](0429-macos-keyboard-and-mouse-sharing.md);
   [ADR 0450](0450-share-keyboard-and-mouse-by-default.md) and
@@ -266,9 +265,12 @@ Field numbers are the next free ones, append only:
 
 - `DeskPolicy.interface = 8` (0450 took 7), `DeskOptions.interface = 4`.
 - `DeskPeerStatus.lane = 13`: a `DeskLane` with binding, learned, state,
-  interface, kind, remote, peer interface, peer binding and lane RTT.
-  `DeskLaneState`: unknown, up, connecting, down, peer down, unreachable,
-  blocked, unsupported, not used. `DeskInterfaceKind`: unknown,
+  interface, kind, remote, peer interface, peer binding, lane RTT and
+  `required = 10` (the desk runs only over the lane: an explicit binding at
+  either end, or a learned mark), so a client need not derive strictness
+  from the two bindings. `DeskLaneState`: unknown 0, up, connecting, down,
+  peer down, unreachable, blocked, unsupported, 8 reserved (the mismatch
+  state the review dropped), not used 9. `DeskInterfaceKind`: unknown,
   thunderbolt, wifi, ethernet, other.
 - `DeskLinkDiagnostics.carrier = 13`, `DeskStatus.interfaces = 10`.
 - `INTERFACE_DOWN = 31` in `desk.proto` `Reason` and `muster.proto`
@@ -276,7 +278,7 @@ Field numbers are the next free ones, append only:
 
 ### 9. Phasing
 
-- **Phase A (this commit):** `muster_platform::netif` and
+- **Phase A (first commit):** `muster_platform::netif` and
   `macos::netif`; `muster_net::lane` (endpoints, registry, offers, dial
   schedule, probe, events), the lane TLS configs, the `lane` service
   admission and dispatch, `ServiceHandler::accepts_lane`/`handle_lane`
@@ -285,10 +287,53 @@ Field numbers are the next free ones, append only:
   `lane_interfaces`, `open_lane`, `lane_run_token`, `renew_lane_token`).
   musterd installs the macOS interface source with the desk adapter but sets
   no lane wants, so no interface is read and no lane socket opens yet.
-- **Phase B (next commit):** the binding rules above (`desk/binding.rs`),
-  learned marks, the desk engine's carrier per link and its use of lanes,
-  admission's `INTERFACE_DOWN`, the wire fields, CLI text, and the
-  desk-and-displays updates (§4, §5.5, §6.3, §13).
+- **Phase B (second commit):** the binding rules above (`desk/binding.rs`),
+  learned marks, the desk engine's carrier per link and its use of lanes
+  (§10), admission's `INTERFACE_DOWN`, the wire fields, CLI text, and the
+  desk-and-displays updates (§4.9, §5.5, §6.3, §13).
+
+### 10. Carriers in the desk engine (phase B)
+
+- **Wants.** The engine tells muster-net which Macs it wants lanes to (the
+  desk candidates it holds an entry for), this Mac's binding and, per
+  peer, whether it learned the pair. It wants nothing once it stops.
+- **Every link has a carrier**: PeerLink, or one lane. A link's input and
+  clip streams open on its carrier, and the target resets one that comes
+  on another carrier (`UNBOUND`), parked or not.
+- **Dialing.** A pair that needs nothing but PeerLink dials as before. One
+  that prefers or needs a lane dials over it while it is up. A pair that
+  needs a lane that is down is not dialed and uses no attempt; a lane
+  coming up resets the pair's backoff and dials at once.
+- **Refusal.** A control link over PeerLink from a peer this Mac holds an
+  entry for, while the pair needs a lane, gets `Refuse{INTERFACE_DOWN}`;
+  the dialer keeps the reason for status.
+- **Lane down.** Every link the lane carried closes. A crossing on it comes
+  home with `INTERFACE_DOWN` in its history and its capture recalled
+  (`PeerLost`); an admission on it ends and the target releases what it
+  injected. Neither counts toward the interruption limit (R87). A link
+  whose stream ends with its lane reads the same, whichever this Mac hears
+  first: muster-net lists no lane whose connection closed.
+- **Moving onto the lane.** This Mac's own link over PeerLink moves onto
+  the pair's Thunderbolt lane while neither this Mac's crossing nor a visit
+  from that peer is on it; a link to this Mac is the peer's to move.
+- **Learning** happens when this Mac's link completes its `Hello` over a
+  Thunderbolt lane, or a peer's control link over one is taken, while this
+  Mac is `auto`. An `--interface` write is counted; at its next tick the
+  engine forgets every mark, tells muster-net it learned nothing, and only
+  then renews the run token, so no offer under the new token still says
+  `learned`. A peer's offer under another token without `learned` drops
+  this Mac's mark for it.
+- **Admission check 2** takes the link's carrier: a pair that needs a lane
+  admits an `Enter` only over it (`INTERFACE_DOWN`), and `RELAY_PATH`
+  applies to PeerLink only; a lane counts as direct in this Mac's capture
+  view too.
+- **Status.** A peer this Mac holds an entry for, with no link from this
+  Mac, reads unavailable with `INTERFACE_DOWN` first while the pair needs a
+  lane that is not up, or while its gate refused this Mac's link for that
+  reason. Its `DeskLane` is always filled; a pair that needs a lane its
+  bindings cannot form reads unreachable, never not used.
+  `DeskLinkDiagnostics.carrier` names each link's carrier, and
+  `DeskStatus.interfaces` this Mac's lane interfaces.
 
 ## Consequences
 
@@ -315,12 +360,25 @@ Field numbers are the next free ones, append only:
   grant, otherwise status reads BLOCKED.
 - Bridge membership uses locally declared XNU structures. If the call ever
   fails, the bridge is bindable by name (`--interface bridge0`).
+- `muster desk status` adds the interface choice, this Mac's lane
+  interfaces and, under each entry whose pair uses a lane, a lane line; an
+  unavailable pair with `INTERFACE_DOWN` gets the `--interface auto` or
+  `--interface peerlink` hint. A pair without Thunderbolt prints as before.
+- Marks live in the desk engine. A restart of the desk service within one
+  run of musterd forgets this Mac's marks but not the peer's, which keeps
+  that pair strict from the peer's side until the lane is back (this Mac
+  then learns again) or either owner writes `--interface`.
+- The desk still learns a peer's `desk.v1` advert over PeerLink, so a pair
+  whose only path is the lane does not link; this is the same limit as the
+  offers' above.
 
 ## Verification
 
-Phase A was checked by reading only. Build, clippy and the tests below
-are pending the main session's build round; device acceptance is pending
-too.
+Phase A and phase B were checked by reading only. Build, clippy and the
+tests below are pending the main session's build round; device acceptance
+is pending too.
+
+### Phase A
 
 - Read against the code: every `Verifier` literal sets `lane`; no
   `ServiceHandler` implementor needs a change (the new methods have
@@ -390,3 +448,58 @@ too.
   while `bridge0` is down, which kernel events a cable pull raises, whether
   `bridge0` keeps its addresses, the link training time, and Local Network
   privacy for lane sends.
+
+### Phase B
+
+- Read against the code: every admission `Facts` literal sets
+  `lane_required` and `on_lane`; every `DeskOptions` literal sets
+  `interface` or takes the default; every `Event::Inbound` and
+  `Event::LinkUp` carries its carrier and every `Failure::Refused` its
+  reason; `Reason::ALL` holds 32 and the wire test's name check reads
+  `INTERFACE_DOWN` from `desk.proto`; no match on `Reason` lists every
+  variant (none names `INCOMPATIBLE` outside `ALL`), so the new one needs
+  no other arm; no Swift or ArkTS code outside the generated files reads
+  the changed messages; the engine takes the roster lock before the
+  policy lock, as elsewhere, and holds neither while it reads the binding.
+- Generated code: Swift with protoc-gen-swift 1.38.1 and the HarmonyOS
+  `muster.js`/`muster.d.ts` were regenerated from the changed
+  `muster.proto`.
+- `rustfmt --edition 2024 --check` passes on every touched Rust file.
+- Tests written, not run:
+  - `muster-desk` admission: the check order with `INTERFACE_DOWN` second;
+    a pair bound to a lane admits only over it, and `RELAY_PATH` does not
+    apply on a lane.
+  - `musterd::desk::binding`: the binding table (`need`), learning only
+    under `auto` over Thunderbolt, unreachable instead of not used for a
+    strict pair, marks following the peer's run token, forgetting.
+  - `musterd::desk` unit tests: `set_options.interface` checked before any
+    write, stored canonically (`vnet` as `peerlink`, `auto` as nothing),
+    shown in `DeskPolicy.interface`, and every write counted.
+  - `muster-core` policy: `interface` absent by default, stored and read
+    back, and an `auto` stored by hand read as the default.
+  - `tests/desk_service.rs` (loopback, a fake interface table per Mac):
+    links move onto the lane and both Macs learn; the lane going down under
+    a crossing sends the source home with `INTERFACE_DOWN` and its capture
+    recalled, the target releases everything, both record it, sharing stays
+    on, both read `INTERFACE_DOWN` and nothing moves to PeerLink, and the
+    pair is back on the lane and crossing after the link returns; a lane
+    without a desk `Hello` teaches nothing; an `--interface` write on one
+    Mac forgets on both, so a later lane loss falls back to PeerLink; a
+    restart of one Mac forgets on both; an explicit binding is strict at
+    both ends and shows both bindings until `--interface peerlink`; a pair
+    with Wi-Fi only opens no lane port, forms no lane and stays on
+    PeerLink.
+  - `muster-cli`: `--interface` parsing, the lane line in each state, the
+    `INTERFACE_DOWN` hint and the interfaces line.
+  - Not covered by a desk test: an older peer reading unsupported (the
+    binding table covers `auto` against it; `tests/lanes.rs` covers the
+    verdict).
+- Deviations from the design above, by review: `DeskLane.required` is
+  added; `DeskLaneState` 8 is reserved for the dropped mismatch state; a
+  refusal's reason shows in status only for `INTERFACE_DOWN`, so
+  `NOT_MEMBER` status is unchanged; the run token is renewed by the engine
+  after it forgot its marks rather than at the write itself.
+- Pending a device: A12a and A12b (desk-and-displays §13); the time from a
+  cable pull to Home, and from the link's return to a usable desk; that a
+  learned pair stays off Wi-Fi after the pull; the move onto the lane at
+  the next Home on a pair that was linked before the cable went in.

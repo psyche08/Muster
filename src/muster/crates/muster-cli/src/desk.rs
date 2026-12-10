@@ -60,6 +60,11 @@ pub(crate) enum DeskCommand {
         /// Send this Mac's clipboard to shared Macs that let it in
         #[arg(long)]
         send_clipboard: Option<Switch>,
+        /// Which interface the desk uses: auto (Thunderbolt when both Macs
+        /// have it), thunderbolt, wifi, ethernet, peerlink (or vnet), or a
+        /// BSD name such as bridge0. Any write forgets what was learned
+        #[arg(long, value_name = "INTERFACE")]
+        interface: Option<String>,
     },
     /// Place a Mac beside another, keeping its own arrangement of displays
     Place {
@@ -146,16 +151,19 @@ async fn call(client: &Client, op: Op) -> anyhow::Result<v1::DeskStatus> {
     }
 }
 
-/// `set_options` with only the switches given; the others keep their value.
+/// `set_options` with only the options given; the others keep their value.
+/// musterd checks the interface (ADR 0452).
 fn options(
     follow_locks: Option<Switch>,
     relay: Option<Switch>,
     send_clipboard: Option<Switch>,
+    interface: Option<String>,
 ) -> v1::DeskOptions {
     v1::DeskOptions {
         follow_desk_locks: follow_locks.map(Switch::on),
         allow_relay: relay.map(Switch::on),
         send_clipboard: send_clipboard.map(Switch::on),
+        interface,
     }
 }
 
@@ -231,10 +239,11 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             follow_locks,
             relay,
             send_clipboard,
+            interface,
         } => {
             call(
                 client,
-                Op::SetOptions(options(follow_locks, relay, send_clipboard)),
+                Op::SetOptions(options(follow_locks, relay, send_clipboard, interface)),
             )
             .await?
         }
@@ -388,6 +397,88 @@ fn reasons(codes: &[i32]) -> String {
     names.join(", ")
 }
 
+/// A `DeskLaneState` or `DeskInterfaceKind` name as the owner reads it.
+fn lane_state(code: i32) -> String {
+    v1::DeskLaneState::try_from(code).map_or_else(
+        |_| format!("state {code}"),
+        |state| {
+            state
+                .as_str_name()
+                .trim_start_matches("DESK_LANE_STATE_")
+                .to_ascii_lowercase()
+                .replace('_', " ")
+        },
+    )
+}
+
+fn interface_kind(code: i32) -> String {
+    v1::DeskInterfaceKind::try_from(code).map_or_else(
+        |_| format!("kind {code}"),
+        |kind| {
+            kind.as_str_name()
+                .trim_start_matches("DESK_INTERFACE_KIND_")
+                .to_ascii_lowercase()
+        },
+    )
+}
+
+/// The PeerLink path as the owner reads it: "direct" or "relay".
+fn path(code: i32) -> &'static str {
+    match v1::DeskPath::try_from(code) {
+        Ok(v1::DeskPath::Direct) => "direct",
+        Ok(v1::DeskPath::Relay) => "relay",
+        _ => "peerlink",
+    }
+}
+
+/// The pair's desk lane (ADR 0452), for an entry's second line; nothing for
+/// a pair that uses none, so a pair without Thunderbolt reads as before.
+/// An `auto` pair that has not learned Thunderbolt and whose Thunderbolt
+/// lane is not up says so and names the path it uses instead.
+fn lane_line(name: &str, peer: &v1::DeskPeerStatus) -> Option<String> {
+    use v1::DeskLaneState as L;
+    let lane = peer.lane.as_ref()?;
+    let state = L::try_from(lane.state).ok();
+    if matches!(state, Some(L::NotUsed | L::Unknown)) && !lane.required {
+        return None;
+    }
+    let waiting = matches!(
+        state,
+        Some(L::Connecting | L::Down | L::PeerDown | L::Unreachable)
+    );
+    if lane.binding == "auto" && !lane.required && waiting {
+        return Some(format!(
+            "    thunderbolt not connected; using {}",
+            path(peer.path)
+        ));
+    }
+    let mut line = format!("    lane {}", lane_state(lane.state));
+    if !lane.interface.is_empty() {
+        line.push_str(&format!(
+            " on {} ({})",
+            lane.interface,
+            interface_kind(lane.kind)
+        ));
+    }
+    if lane.rtt_us > 0 {
+        line.push_str(&format!(", rtt {} us", lane.rtt_us));
+    }
+    line.push_str(&format!("; binding {}", lane.binding));
+    if lane.learned {
+        line.push_str(", learned");
+    }
+    if !lane.peer_binding.is_empty() || !lane.peer_interface.is_empty() {
+        line.push_str(&format!("; {name}"));
+        if !lane.peer_interface.is_empty() {
+            line.push_str(&format!(" {}", lane.peer_interface));
+        }
+        if !lane.peer_binding.is_empty() {
+            line.push_str(&format!(" binding {}", lane.peer_binding));
+        }
+    }
+    Some(line)
+}
+
 fn availability(code: i32) -> Option<String> {
     match v1::DeskAvailability::try_from(code) {
         Ok(v1::DeskAvailability::Unknown) => None,
@@ -433,6 +524,15 @@ fn entry_lines(
     if peer.rtt_us > 0 {
         first.push_str(&format!(", rtt {} us", peer.rtt_us));
     }
+    let lane = lane_line(name, peer);
+    // The pair is bound to a lane that is down (ADR 0452): only the owner
+    // can loosen the binding.
+    let interface_down = peer
+        .reasons
+        .contains(&(v1::DeskReason::InterfaceDown as i32))
+        .then(|| {
+            "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink".to_owned()
+        });
     let input = peer.rights_for_you.as_ref().is_some_and(|r| r.input);
     let paused = peer.availability == v1::DeskAvailability::Unavailable as i32
         && peer.reasons.contains(&(v1::DeskReason::Paused as i32));
@@ -447,7 +547,34 @@ fn entry_lines(
     } else {
         None
     };
-    std::iter::once(first).chain(waiting).collect()
+    std::iter::once(first)
+        .chain(lane)
+        .chain(interface_down)
+        .chain(waiting)
+        .collect()
+}
+
+/// This Mac's lane interfaces (ADR 0452), one line; nothing without any.
+fn interfaces_line(interfaces: &[v1::DeskInterface]) -> Option<String> {
+    if interfaces.is_empty() {
+        return None;
+    }
+    let listed: Vec<String> = interfaces
+        .iter()
+        .map(|i| {
+            let mut text = format!(
+                "{} {} {}",
+                i.name,
+                interface_kind(i.kind),
+                if i.up { "up" } else { "down" }
+            );
+            if i.lane_port != 0 {
+                text.push_str(&format!(" (lane port {})", i.lane_port));
+            }
+            text
+        })
+        .collect();
+    Some(format!("interfaces: {}", listed.join(", ")))
 }
 
 /// The `stopped_reason` of musterd's Flowbar guard (ADR 0429).
@@ -499,12 +626,20 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
     let policy = status.policy.clone().unwrap_or_default();
     println!("{}", mode_line(status));
     println!(
-        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}",
+        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}  interface: {}",
         sharing(&policy),
         policy.follow_desk_locks,
         policy.allow_relay,
         policy.send_clipboard,
+        if policy.interface.is_empty() {
+            "auto"
+        } else {
+            policy.interface.as_str()
+        },
     );
+    if let Some(line) = interfaces_line(&status.interfaces) {
+        println!("{line}");
+    }
     for grant in &policy.grants {
         let peer = status.peers.iter().find(|p| p.device_id == grant.device_id);
         for line in entry_lines(&name(&grant.device_id), grant, peer) {
@@ -590,19 +725,160 @@ mod tests {
             follow_locks,
             relay,
             send_clipboard,
+            interface,
         } = desk(&["options", "--send-clipboard", "on"]).unwrap()
         else {
             unreachable!()
         };
         assert_eq!(
-            options(follow_locks, relay, send_clipboard),
+            options(follow_locks, relay, send_clipboard, interface),
             v1::DeskOptions {
                 follow_desk_locks: None,
                 allow_relay: None,
                 send_clipboard: Some(true),
+                interface: None,
             }
         );
         assert!(desk(&["options", "--send-clipboard", "maybe"]).is_err());
+    }
+
+    /// `options --interface` passes what was typed; musterd checks it
+    /// (ADR 0452).
+    #[test]
+    fn desk_options_interface_alone() {
+        for typed in ["auto", "thunderbolt", "wifi", "peerlink", "vnet", "bridge0"] {
+            let DeskCommand::Options {
+                follow_locks,
+                relay,
+                send_clipboard,
+                interface,
+            } = desk(&["options", "--interface", typed]).unwrap()
+            else {
+                unreachable!()
+            };
+            assert_eq!(
+                options(follow_locks, relay, send_clipboard, interface),
+                v1::DeskOptions {
+                    interface: Some(typed.into()),
+                    ..v1::DeskOptions::default()
+                }
+            );
+        }
+        assert!(desk(&["options", "--interface"]).is_err());
+    }
+
+    fn lane(state: v1::DeskLaneState, required: bool) -> v1::DeskLane {
+        v1::DeskLane {
+            binding: "auto".into(),
+            learned: required,
+            state: state as i32,
+            interface: "bridge0".into(),
+            kind: v1::DeskInterfaceKind::Thunderbolt as i32,
+            peer_interface: "bridge0".into(),
+            peer_binding: "auto".into(),
+            required,
+            ..v1::DeskLane::default()
+        }
+    }
+
+    /// An entry's lane line (ADR 0452): none for a pair that uses no lane;
+    /// a learned pair's lane up, with its RTT; a learned pair whose lane is
+    /// down is unavailable with INTERFACE_DOWN and the hint; an `auto` pair
+    /// without a Thunderbolt lane says it uses its PeerLink path.
+    #[test]
+    fn entry_shows_the_lane() {
+        use v1::{DeskAvailability as A, DeskLaneState as L, DeskReason as R};
+        let grant = v1::DeskGrant {
+            device_id: "ab".repeat(32),
+            input: true,
+            clipboard: false,
+            displays: false,
+        };
+        let with = |lane: v1::DeskLane, availability: A, reasons: &[R]| v1::DeskPeerStatus {
+            lane: Some(lane),
+            ..peer(availability, reasons, true)
+        };
+        let first = "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us";
+        assert_eq!(
+            entry_lines(
+                "Mac-B",
+                &grant,
+                Some(&with(lane(L::NotUsed, false), A::Available, &[]))
+            ),
+            [first]
+        );
+        let up = v1::DeskLane {
+            rtt_us: 210,
+            ..lane(L::Up, true)
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&with(up, A::Available, &[]))),
+            [
+                first,
+                "    lane up on bridge0 (thunderbolt), rtt 210 us; binding auto, learned; Mac-B bridge0 binding auto",
+            ]
+        );
+        let down = v1::DeskPeerStatus {
+            linked_out: false,
+            ..with(lane(L::Down, true), A::Unavailable, &[R::InterfaceDown])
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&down)),
+            [
+                "  Mac-B: input true clipboard false displays false; linked out false in false, unavailable (interface_down), rtt 1234 us",
+                "    lane down on bridge0 (thunderbolt); binding auto, learned; Mac-B bridge0 binding auto",
+                "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink",
+            ]
+        );
+        let unplugged = v1::DeskPeerStatus {
+            path: v1::DeskPath::Direct as i32,
+            ..with(lane(L::Down, false), A::Available, &[])
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&unplugged)),
+            [first, "    thunderbolt not connected; using direct"]
+        );
+        let explicit = v1::DeskLane {
+            binding: "wifi".into(),
+            kind: v1::DeskInterfaceKind::Wifi as i32,
+            interface: "en0".into(),
+            peer_interface: String::new(),
+            peer_binding: "peerlink".into(),
+            ..lane(L::Unreachable, true)
+        };
+        assert_eq!(
+            lane_line(
+                "Mac-B",
+                &with(explicit, A::Unavailable, &[R::InterfaceDown])
+            ),
+            Some(
+                "    lane unreachable on en0 (wifi); binding wifi, learned; Mac-B binding peerlink"
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn interfaces_line_lists_each() {
+        assert_eq!(interfaces_line(&[]), None);
+        let interfaces = [
+            v1::DeskInterface {
+                name: "bridge0".into(),
+                kind: v1::DeskInterfaceKind::Thunderbolt as i32,
+                up: true,
+                lane_port: 52011,
+            },
+            v1::DeskInterface {
+                name: "en0".into(),
+                kind: v1::DeskInterfaceKind::Wifi as i32,
+                up: false,
+                lane_port: 0,
+            },
+        ];
+        assert_eq!(
+            interfaces_line(&interfaces).unwrap(),
+            "interfaces: bridge0 thunderbolt up (lane port 52011), en0 wifi down"
+        );
     }
 
     fn peer(

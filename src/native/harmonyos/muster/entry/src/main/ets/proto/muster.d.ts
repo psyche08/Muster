@@ -6453,6 +6453,9 @@ export namespace muster {
 
             /** DeskPolicy enabledByDefault */
             enabledByDefault?: (boolean|null);
+
+            /** DeskPolicy interface */
+            "interface"?: (string|null);
         }
 
         /** Represents a DeskPolicy. */
@@ -6484,6 +6487,9 @@ export namespace muster {
 
             /** DeskPolicy enabledByDefault. */
             public enabledByDefault: boolean;
+
+            /** DeskPolicy interface. */
+            public interface: string;
 
             /**
              * Creates a new DeskPolicy instance using the specified properties.
@@ -6796,6 +6802,9 @@ export namespace muster {
 
             /** DeskOptions sendClipboard */
             sendClipboard?: (boolean|null);
+
+            /** DeskOptions interface */
+            "interface"?: (string|null);
         }
 
         /** Represents a DeskOptions. */
@@ -6815,6 +6824,9 @@ export namespace muster {
 
             /** DeskOptions sendClipboard. */
             public sendClipboard?: (boolean|null);
+
+            /** DeskOptions interface. */
+            public interface?: (string|null);
 
             /**
              * Creates a new DeskOptions instance using the specified properties.
@@ -7237,7 +7249,8 @@ export namespace muster {
             DESK_REASON_CHORD = 27,
             DESK_REASON_SECURE_INPUT = 28,
             DESK_REASON_INTERRUPTED = 29,
-            DESK_REASON_INCOMPATIBLE = 30
+            DESK_REASON_INCOMPATIBLE = 30,
+            DESK_REASON_INTERFACE_DOWN = 31
         }
 
         /** DeskAvailability enum. */
@@ -7370,6 +7383,9 @@ export namespace muster {
 
             /** DeskPeerStatus rttUs */
             rttUs?: (number|null);
+
+            /** DeskPeerStatus lane */
+            lane?: (muster.v1.IDeskLane|null);
         }
 
         /** Represents a DeskPeerStatus. */
@@ -7417,6 +7433,9 @@ export namespace muster {
             /** DeskPeerStatus rttUs. */
             public rttUs: number;
 
+            /** DeskPeerStatus lane. */
+            public lane?: (muster.v1.IDeskLane|null);
+
             /**
              * Creates a new DeskPeerStatus instance using the specified properties.
              * @param [properties] Properties to set
@@ -7444,6 +7463,204 @@ export namespace muster {
 
             /**
              * Gets the default type url for DeskPeerStatus
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of a DeskLane. */
+        interface IDeskLane {
+
+            /** DeskLane binding */
+            binding?: (string|null);
+
+            /** DeskLane learned */
+            learned?: (boolean|null);
+
+            /** DeskLane state */
+            state?: (muster.v1.DeskLaneState|null);
+
+            /** DeskLane interface */
+            "interface"?: (string|null);
+
+            /** DeskLane kind */
+            kind?: (muster.v1.DeskInterfaceKind|null);
+
+            /** DeskLane remote */
+            remote?: (string|null);
+
+            /** DeskLane peerInterface */
+            peerInterface?: (string|null);
+
+            /** DeskLane peerBinding */
+            peerBinding?: (string|null);
+
+            /** DeskLane rttUs */
+            rttUs?: (number|null);
+
+            /** DeskLane required */
+            required?: (boolean|null);
+        }
+
+        /** Represents a DeskLane. */
+        class DeskLane implements IDeskLane {
+
+            /**
+             * Constructs a new DeskLane.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskLane);
+
+            /** DeskLane binding. */
+            public binding: string;
+
+            /** DeskLane learned. */
+            public learned: boolean;
+
+            /** DeskLane state. */
+            public state: muster.v1.DeskLaneState;
+
+            /** DeskLane interface. */
+            public interface: string;
+
+            /** DeskLane kind. */
+            public kind: muster.v1.DeskInterfaceKind;
+
+            /** DeskLane remote. */
+            public remote: string;
+
+            /** DeskLane peerInterface. */
+            public peerInterface: string;
+
+            /** DeskLane peerBinding. */
+            public peerBinding: string;
+
+            /** DeskLane rttUs. */
+            public rttUs: number;
+
+            /** DeskLane required. */
+            public required: boolean;
+
+            /**
+             * Creates a new DeskLane instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskLane instance
+             */
+            public static create(properties?: muster.v1.IDeskLane): muster.v1.DeskLane;
+
+            /**
+             * Encodes the specified DeskLane message. Does not implicitly {@link muster.v1.DeskLane.verify|verify} messages.
+             * @param message DeskLane message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskLane, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskLane message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskLane
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskLane;
+
+            /**
+             * Gets the default type url for DeskLane
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** DeskLaneState enum. */
+        enum DeskLaneState {
+            DESK_LANE_STATE_UNKNOWN = 0,
+            DESK_LANE_STATE_UP = 1,
+            DESK_LANE_STATE_CONNECTING = 2,
+            DESK_LANE_STATE_DOWN = 3,
+            DESK_LANE_STATE_PEER_DOWN = 4,
+            DESK_LANE_STATE_UNREACHABLE = 5,
+            DESK_LANE_STATE_BLOCKED = 6,
+            DESK_LANE_STATE_UNSUPPORTED = 7,
+            DESK_LANE_STATE_NOT_USED = 9
+        }
+
+        /** DeskInterfaceKind enum. */
+        enum DeskInterfaceKind {
+            DESK_INTERFACE_KIND_UNKNOWN = 0,
+            DESK_INTERFACE_KIND_THUNDERBOLT = 1,
+            DESK_INTERFACE_KIND_WIFI = 2,
+            DESK_INTERFACE_KIND_ETHERNET = 3,
+            DESK_INTERFACE_KIND_OTHER = 4
+        }
+
+        /** Properties of a DeskInterface. */
+        interface IDeskInterface {
+
+            /** DeskInterface name */
+            name?: (string|null);
+
+            /** DeskInterface kind */
+            kind?: (muster.v1.DeskInterfaceKind|null);
+
+            /** DeskInterface up */
+            up?: (boolean|null);
+
+            /** DeskInterface lanePort */
+            lanePort?: (number|null);
+        }
+
+        /** Represents a DeskInterface. */
+        class DeskInterface implements IDeskInterface {
+
+            /**
+             * Constructs a new DeskInterface.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskInterface);
+
+            /** DeskInterface name. */
+            public name: string;
+
+            /** DeskInterface kind. */
+            public kind: muster.v1.DeskInterfaceKind;
+
+            /** DeskInterface up. */
+            public up: boolean;
+
+            /** DeskInterface lanePort. */
+            public lanePort: number;
+
+            /**
+             * Creates a new DeskInterface instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskInterface instance
+             */
+            public static create(properties?: muster.v1.IDeskInterface): muster.v1.DeskInterface;
+
+            /**
+             * Encodes the specified DeskInterface message. Does not implicitly {@link muster.v1.DeskInterface.verify|verify} messages.
+             * @param message DeskInterface message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskInterface, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskInterface message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskInterface
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskInterface;
+
+            /**
+             * Gets the default type url for DeskInterface
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -7698,6 +7915,9 @@ export namespace muster {
 
             /** DeskLinkDiagnostics motionHistogram */
             motionHistogram?: ((number|Long)[]|null);
+
+            /** DeskLinkDiagnostics carrier */
+            carrier?: (string|null);
         }
 
         /** Represents a DeskLinkDiagnostics. */
@@ -7744,6 +7964,9 @@ export namespace muster {
 
             /** DeskLinkDiagnostics motionHistogram. */
             public motionHistogram: (number|Long)[];
+
+            /** DeskLinkDiagnostics carrier. */
+            public carrier: string;
 
             /**
              * Creates a new DeskLinkDiagnostics instance using the specified properties.
@@ -8110,6 +8333,9 @@ export namespace muster {
 
             /** DeskStatus colorSlots */
             colorSlots?: ({ [k: string]: number }|null);
+
+            /** DeskStatus interfaces */
+            interfaces?: (muster.v1.IDeskInterface[]|null);
         }
 
         /** Represents a DeskStatus. */
@@ -8147,6 +8373,9 @@ export namespace muster {
 
             /** DeskStatus colorSlots. */
             public colorSlots: { [k: string]: number };
+
+            /** DeskStatus interfaces. */
+            public interfaces: muster.v1.IDeskInterface[];
 
             /**
              * Creates a new DeskStatus instance using the specified properties.

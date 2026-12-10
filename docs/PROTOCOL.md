@@ -126,6 +126,7 @@ Constants: prefix `muster1:`, version 1, `PROOF_DOMAIN = "MUSTER-INVITE-PROOF-V1
 - Streams use §8's Hello and ACK. A lane refuses `pair`, `roster`, `roster-scopes`, `heartbeat`, `forward`, `remote-desktop` and `lane`; other services only when the application takes them on a lane (the desk).
 - A second connection for a lane within 2 s: in a simultaneous dial the one the lower DeviceId initiated survives; of two that one end dialed, that end keeps one and closes the other, and the accepting end keeps its registered one until then and takes the survivor.
 - Close codes: 0 `replaced` / `duplicate` (a second connection for a lane), 1 `not a member`, 2 lane down (the closing end's interface, or its shutdown), 3 not wanted.
+- musterd takes `desk.v1` on a lane while its desk service runs. A desk link's input and clip streams use the connection its control stream uses; one on another connection is reset as unbound. A control stream over PeerLink from a pair whose desk is bound to a lane is answered `Refuse{INTERFACE_DOWN}` (desk reason 31).
 
 ### 5.2 Outer Public Relay: Domain Identity
 

@@ -74,6 +74,7 @@ enum Reason {
   STALE_GEOMETRY = 18; STALE_EPOCH = 19; RATE_LIMITED = 20; LOCAL_INPUT = 21; SILENCE = 22;
   OVERLOADED = 23; GRANT_REVOKED = 24; RELEASED = 25; DISPLAY_CHANGED = 26; CHORD = 27;
   SECURE_INPUT = 28; INTERRUPTED = 29; INCOMPATIBLE = 30;
+  INTERFACE_DOWN = 31;   // the pair's desk is bound to an interface whose lane is down (ADR 0452)
 }
 enum Occupancy { FREE = 0; LOCAL_ACTIVE = 1; REMOTE = 2; }
 message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool relay = 4; } // informational

@@ -16533,6 +16533,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IDeskGrant>|null} [grants] DeskPolicy grants
              * @property {string|null} [stoppedReason] DeskPolicy stoppedReason
              * @property {boolean|null} [enabledByDefault] DeskPolicy enabledByDefault
+             * @property {string|null} ["interface"] DeskPolicy interface
              */
 
             /**
@@ -16608,6 +16609,14 @@ export const muster = $root.muster = (() => {
             DeskPolicy.prototype.enabledByDefault = false;
 
             /**
+             * DeskPolicy interface.
+             * @member {string} interface
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype["interface"] = "";
+
+            /**
              * Creates a new DeskPolicy instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskPolicy
@@ -16650,6 +16659,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 6, wireType 2 =*/50).string(message.stoppedReason);
                 if (message.enabledByDefault != null && Object.hasOwnProperty.call(message, "enabledByDefault"))
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.enabledByDefault);
+                if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message["interface"]);
                 return writer;
             };
 
@@ -16715,6 +16726,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 7: {
                             message.enabledByDefault = reader.bool();
+                            break;
+                        }
+                    case 8: {
+                            message["interface"] = reader.string();
                             break;
                         }
                     default:
@@ -17443,6 +17458,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [followDeskLocks] DeskOptions followDeskLocks
              * @property {boolean|null} [allowRelay] DeskOptions allowRelay
              * @property {boolean|null} [sendClipboard] DeskOptions sendClipboard
+             * @property {string|null} ["interface"] DeskOptions interface
              */
 
             /**
@@ -17484,6 +17500,14 @@ export const muster = $root.muster = (() => {
              */
             DeskOptions.prototype.sendClipboard = null;
 
+            /**
+             * DeskOptions interface.
+             * @member {string|null|undefined} interface
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype["interface"] = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -17502,6 +17526,12 @@ export const muster = $root.muster = (() => {
             // Virtual OneOf for proto3 optional field
             Object.defineProperty(DeskOptions.prototype, "_sendClipboard", {
                 get: $util.oneOfGetter($oneOfFields = ["sendClipboard"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_interface", {
+                get: $util.oneOfGetter($oneOfFields = ["interface"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17539,6 +17569,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.allowRelay);
                 if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.sendClipboard);
+                if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message["interface"]);
                 return writer;
             };
 
@@ -17586,6 +17618,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 3: {
                             message.sendClipboard = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message["interface"] = reader.string();
                             break;
                         }
                     default:
@@ -18560,6 +18596,7 @@ export const muster = $root.muster = (() => {
          * @property {number} DESK_REASON_SECURE_INPUT=28 DESK_REASON_SECURE_INPUT value
          * @property {number} DESK_REASON_INTERRUPTED=29 DESK_REASON_INTERRUPTED value
          * @property {number} DESK_REASON_INCOMPATIBLE=30 DESK_REASON_INCOMPATIBLE value
+         * @property {number} DESK_REASON_INTERFACE_DOWN=31 DESK_REASON_INTERFACE_DOWN value
          */
         v1.DeskReason = (function() {
             const valuesById = {}, values = Object.create(valuesById);
@@ -18594,6 +18631,7 @@ export const muster = $root.muster = (() => {
             values[valuesById[28] = "DESK_REASON_SECURE_INPUT"] = 28;
             values[valuesById[29] = "DESK_REASON_INTERRUPTED"] = 29;
             values[valuesById[30] = "DESK_REASON_INCOMPATIBLE"] = 30;
+            values[valuesById[31] = "DESK_REASON_INTERFACE_DOWN"] = 31;
             return values;
         })();
 
@@ -18844,6 +18882,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [acceptsPlacement] DeskPeerStatus acceptsPlacement
              * @property {muster.v1.DeskPath|null} [path] DeskPeerStatus path
              * @property {number|null} [rttUs] DeskPeerStatus rttUs
+             * @property {muster.v1.IDeskLane|null} [lane] DeskPeerStatus lane
              */
 
             /**
@@ -18959,6 +18998,14 @@ export const muster = $root.muster = (() => {
             DeskPeerStatus.prototype.rttUs = 0;
 
             /**
+             * DeskPeerStatus lane.
+             * @member {muster.v1.IDeskLane|null|undefined} lane
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.lane = null;
+
+            /**
              * Creates a new DeskPeerStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskPeerStatus
@@ -19014,6 +19061,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 11, wireType 0 =*/88).int32(message.path);
                 if (message.rttUs != null && Object.hasOwnProperty.call(message, "rttUs"))
                     writer.uint32(/* id 12, wireType 0 =*/96).uint32(message.rttUs);
+                if (message.lane != null && Object.hasOwnProperty.call(message, "lane"))
+                    $root.muster.v1.DeskLane.encode(message.lane, writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -19112,6 +19161,10 @@ export const muster = $root.muster = (() => {
                             message.rttUs = reader.uint32();
                             break;
                         }
+                    case 13: {
+                            message.lane = $root.muster.v1.DeskLane.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -19141,6 +19194,502 @@ export const muster = $root.muster = (() => {
             };
 
             return DeskPeerStatus;
+        })();
+
+        v1.DeskLane = (function() {
+
+            /**
+             * Properties of a DeskLane.
+             * @memberof muster.v1
+             * @interface IDeskLane
+             * @property {string|null} [binding] DeskLane binding
+             * @property {boolean|null} [learned] DeskLane learned
+             * @property {muster.v1.DeskLaneState|null} [state] DeskLane state
+             * @property {string|null} ["interface"] DeskLane interface
+             * @property {muster.v1.DeskInterfaceKind|null} [kind] DeskLane kind
+             * @property {string|null} [remote] DeskLane remote
+             * @property {string|null} [peerInterface] DeskLane peerInterface
+             * @property {string|null} [peerBinding] DeskLane peerBinding
+             * @property {number|null} [rttUs] DeskLane rttUs
+             * @property {boolean|null} [required] DeskLane required
+             */
+
+            /**
+             * Constructs a new DeskLane.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskLane.
+             * @implements IDeskLane
+             * @constructor
+             * @param {muster.v1.IDeskLane=} [properties] Properties to set
+             */
+            function DeskLane(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskLane binding.
+             * @member {string} binding
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.binding = "";
+
+            /**
+             * DeskLane learned.
+             * @member {boolean} learned
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.learned = false;
+
+            /**
+             * DeskLane state.
+             * @member {muster.v1.DeskLaneState} state
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.state = 0;
+
+            /**
+             * DeskLane interface.
+             * @member {string} interface
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype["interface"] = "";
+
+            /**
+             * DeskLane kind.
+             * @member {muster.v1.DeskInterfaceKind} kind
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.kind = 0;
+
+            /**
+             * DeskLane remote.
+             * @member {string} remote
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.remote = "";
+
+            /**
+             * DeskLane peerInterface.
+             * @member {string} peerInterface
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.peerInterface = "";
+
+            /**
+             * DeskLane peerBinding.
+             * @member {string} peerBinding
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.peerBinding = "";
+
+            /**
+             * DeskLane rttUs.
+             * @member {number} rttUs
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.rttUs = 0;
+
+            /**
+             * DeskLane required.
+             * @member {boolean} required
+             * @memberof muster.v1.DeskLane
+             * @instance
+             */
+            DeskLane.prototype.required = false;
+
+            /**
+             * Creates a new DeskLane instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskLane
+             * @static
+             * @param {muster.v1.IDeskLane=} [properties] Properties to set
+             * @returns {muster.v1.DeskLane} DeskLane instance
+             */
+            DeskLane.create = function create(properties) {
+                return new DeskLane(properties);
+            };
+
+            /**
+             * Encodes the specified DeskLane message. Does not implicitly {@link muster.v1.DeskLane.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskLane
+             * @static
+             * @param {muster.v1.IDeskLane} message DeskLane message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskLane.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.binding != null && Object.hasOwnProperty.call(message, "binding"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.binding);
+                if (message.learned != null && Object.hasOwnProperty.call(message, "learned"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.learned);
+                if (message.state != null && Object.hasOwnProperty.call(message, "state"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.state);
+                if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message["interface"]);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).int32(message.kind);
+                if (message.remote != null && Object.hasOwnProperty.call(message, "remote"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.remote);
+                if (message.peerInterface != null && Object.hasOwnProperty.call(message, "peerInterface"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.peerInterface);
+                if (message.peerBinding != null && Object.hasOwnProperty.call(message, "peerBinding"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.peerBinding);
+                if (message.rttUs != null && Object.hasOwnProperty.call(message, "rttUs"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).uint32(message.rttUs);
+                if (message.required != null && Object.hasOwnProperty.call(message, "required"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.required);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskLane message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskLane
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskLane} DeskLane
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskLane.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskLane();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.binding = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.learned = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.state = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message["interface"] = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 6: {
+                            message.remote = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.peerInterface = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.peerBinding = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.rttUs = reader.uint32();
+                            break;
+                        }
+                    case 10: {
+                            message.required = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskLane
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskLane
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskLane.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskLane";
+            };
+
+            return DeskLane;
+        })();
+
+        /**
+         * DeskLaneState enum.
+         * @name muster.v1.DeskLaneState
+         * @enum {number}
+         * @property {number} DESK_LANE_STATE_UNKNOWN=0 DESK_LANE_STATE_UNKNOWN value
+         * @property {number} DESK_LANE_STATE_UP=1 DESK_LANE_STATE_UP value
+         * @property {number} DESK_LANE_STATE_CONNECTING=2 DESK_LANE_STATE_CONNECTING value
+         * @property {number} DESK_LANE_STATE_DOWN=3 DESK_LANE_STATE_DOWN value
+         * @property {number} DESK_LANE_STATE_PEER_DOWN=4 DESK_LANE_STATE_PEER_DOWN value
+         * @property {number} DESK_LANE_STATE_UNREACHABLE=5 DESK_LANE_STATE_UNREACHABLE value
+         * @property {number} DESK_LANE_STATE_BLOCKED=6 DESK_LANE_STATE_BLOCKED value
+         * @property {number} DESK_LANE_STATE_UNSUPPORTED=7 DESK_LANE_STATE_UNSUPPORTED value
+         * @property {number} DESK_LANE_STATE_NOT_USED=9 DESK_LANE_STATE_NOT_USED value
+         */
+        v1.DeskLaneState = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_LANE_STATE_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_LANE_STATE_UP"] = 1;
+            values[valuesById[2] = "DESK_LANE_STATE_CONNECTING"] = 2;
+            values[valuesById[3] = "DESK_LANE_STATE_DOWN"] = 3;
+            values[valuesById[4] = "DESK_LANE_STATE_PEER_DOWN"] = 4;
+            values[valuesById[5] = "DESK_LANE_STATE_UNREACHABLE"] = 5;
+            values[valuesById[6] = "DESK_LANE_STATE_BLOCKED"] = 6;
+            values[valuesById[7] = "DESK_LANE_STATE_UNSUPPORTED"] = 7;
+            values[valuesById[9] = "DESK_LANE_STATE_NOT_USED"] = 9;
+            return values;
+        })();
+
+        /**
+         * DeskInterfaceKind enum.
+         * @name muster.v1.DeskInterfaceKind
+         * @enum {number}
+         * @property {number} DESK_INTERFACE_KIND_UNKNOWN=0 DESK_INTERFACE_KIND_UNKNOWN value
+         * @property {number} DESK_INTERFACE_KIND_THUNDERBOLT=1 DESK_INTERFACE_KIND_THUNDERBOLT value
+         * @property {number} DESK_INTERFACE_KIND_WIFI=2 DESK_INTERFACE_KIND_WIFI value
+         * @property {number} DESK_INTERFACE_KIND_ETHERNET=3 DESK_INTERFACE_KIND_ETHERNET value
+         * @property {number} DESK_INTERFACE_KIND_OTHER=4 DESK_INTERFACE_KIND_OTHER value
+         */
+        v1.DeskInterfaceKind = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_INTERFACE_KIND_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_INTERFACE_KIND_THUNDERBOLT"] = 1;
+            values[valuesById[2] = "DESK_INTERFACE_KIND_WIFI"] = 2;
+            values[valuesById[3] = "DESK_INTERFACE_KIND_ETHERNET"] = 3;
+            values[valuesById[4] = "DESK_INTERFACE_KIND_OTHER"] = 4;
+            return values;
+        })();
+
+        v1.DeskInterface = (function() {
+
+            /**
+             * Properties of a DeskInterface.
+             * @memberof muster.v1
+             * @interface IDeskInterface
+             * @property {string|null} [name] DeskInterface name
+             * @property {muster.v1.DeskInterfaceKind|null} [kind] DeskInterface kind
+             * @property {boolean|null} [up] DeskInterface up
+             * @property {number|null} [lanePort] DeskInterface lanePort
+             */
+
+            /**
+             * Constructs a new DeskInterface.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskInterface.
+             * @implements IDeskInterface
+             * @constructor
+             * @param {muster.v1.IDeskInterface=} [properties] Properties to set
+             */
+            function DeskInterface(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskInterface name.
+             * @member {string} name
+             * @memberof muster.v1.DeskInterface
+             * @instance
+             */
+            DeskInterface.prototype.name = "";
+
+            /**
+             * DeskInterface kind.
+             * @member {muster.v1.DeskInterfaceKind} kind
+             * @memberof muster.v1.DeskInterface
+             * @instance
+             */
+            DeskInterface.prototype.kind = 0;
+
+            /**
+             * DeskInterface up.
+             * @member {boolean} up
+             * @memberof muster.v1.DeskInterface
+             * @instance
+             */
+            DeskInterface.prototype.up = false;
+
+            /**
+             * DeskInterface lanePort.
+             * @member {number} lanePort
+             * @memberof muster.v1.DeskInterface
+             * @instance
+             */
+            DeskInterface.prototype.lanePort = 0;
+
+            /**
+             * Creates a new DeskInterface instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskInterface
+             * @static
+             * @param {muster.v1.IDeskInterface=} [properties] Properties to set
+             * @returns {muster.v1.DeskInterface} DeskInterface instance
+             */
+            DeskInterface.create = function create(properties) {
+                return new DeskInterface(properties);
+            };
+
+            /**
+             * Encodes the specified DeskInterface message. Does not implicitly {@link muster.v1.DeskInterface.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskInterface
+             * @static
+             * @param {muster.v1.IDeskInterface} message DeskInterface message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskInterface.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.name);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.kind);
+                if (message.up != null && Object.hasOwnProperty.call(message, "up"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.up);
+                if (message.lanePort != null && Object.hasOwnProperty.call(message, "lanePort"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint32(message.lanePort);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskInterface message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskInterface
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskInterface} DeskInterface
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskInterface.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskInterface();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.up = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.lanePort = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskInterface
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskInterface
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskInterface.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskInterface";
+            };
+
+            return DeskInterface;
         })();
 
         v1.DeskDocSummary = (function() {
@@ -19714,6 +20263,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IDeskDropCount>|null} [drops] DeskLinkDiagnostics drops
              * @property {boolean|null} [inbound] DeskLinkDiagnostics inbound
              * @property {Array.<number|Long>|null} [motionHistogram] DeskLinkDiagnostics motionHistogram
+             * @property {string|null} [carrier] DeskLinkDiagnostics carrier
              */
 
             /**
@@ -19832,6 +20382,14 @@ export const muster = $root.muster = (() => {
             DeskLinkDiagnostics.prototype.motionHistogram = $util.emptyArray;
 
             /**
+             * DeskLinkDiagnostics carrier.
+             * @member {string} carrier
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.carrier = "";
+
+            /**
              * Creates a new DeskLinkDiagnostics instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskLinkDiagnostics
@@ -19890,6 +20448,8 @@ export const muster = $root.muster = (() => {
                         writer.uint64(message.motionHistogram[i]);
                     writer.ldelim();
                 }
+                if (message.carrier != null && Object.hasOwnProperty.call(message, "carrier"))
+                    writer.uint32(/* id 13, wireType 2 =*/106).string(message.carrier);
                 return writer;
             };
 
@@ -19992,6 +20552,10 @@ export const muster = $root.muster = (() => {
                                 reader.len = end;
                             } else
                                 message.motionHistogram.push(reader.uint64());
+                            break;
+                        }
+                    case 13: {
+                            message.carrier = reader.string();
                             break;
                         }
                     default:
@@ -20802,6 +21366,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IDeskPermissions|null} [permissions] DeskStatus permissions
              * @property {muster.v1.IDeskDiagnostics|null} [diagnostics] DeskStatus diagnostics
              * @property {Object.<string,number>|null} [colorSlots] DeskStatus colorSlots
+             * @property {Array.<muster.v1.IDeskInterface>|null} [interfaces] DeskStatus interfaces
              */
 
             /**
@@ -20817,6 +21382,7 @@ export const muster = $root.muster = (() => {
                 this.peers = [];
                 this.invites = [];
                 this.colorSlots = {};
+                this.interfaces = [];
                 if (properties)
                     for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
                         if (properties[keys[i]] != null && keys[i] !== "__proto__")
@@ -20896,6 +21462,14 @@ export const muster = $root.muster = (() => {
             DeskStatus.prototype.colorSlots = $util.emptyObject;
 
             /**
+             * DeskStatus interfaces.
+             * @member {Array.<muster.v1.IDeskInterface>} interfaces
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.interfaces = $util.emptyArray;
+
+            /**
              * Creates a new DeskStatus instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeskStatus
@@ -20948,6 +21522,9 @@ export const muster = $root.muster = (() => {
                 if (message.colorSlots != null && Object.hasOwnProperty.call(message, "colorSlots"))
                     for (let keys = Object.keys(message.colorSlots), i = 0; i < keys.length; ++i)
                         writer.uint32(/* id 9, wireType 2 =*/74).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 0 =*/16).uint32(message.colorSlots[keys[i]]).ldelim();
+                if (message.interfaces != null && message.interfaces.length)
+                    for (let i = 0; i < message.interfaces.length; ++i)
+                        $root.muster.v1.DeskInterface.encode(message.interfaces[i], writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -21063,6 +21640,12 @@ export const muster = $root.muster = (() => {
                             if (key === "__proto__")
                                 $util.makeProp(message.colorSlots, key);
                             message.colorSlots[key] = value;
+                            break;
+                        }
+                    case 10: {
+                            if (!(message.interfaces && message.interfaces.length))
+                                message.interfaces = [];
+                            message.interfaces.push($root.muster.v1.DeskInterface.decode(reader, reader.uint32(), undefined, long + 1));
                             break;
                         }
                     default:

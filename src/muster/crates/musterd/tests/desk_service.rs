@@ -14,13 +14,15 @@
 //! stream binding, liveness and per-target admission, the replicated
 //! layout and run register, invites, Take Back, resume after a lost link
 //! and the diagnostics, with the fake input adapter on every Mac; and
-//! clipboard sharing (ADR 0431) over a board in memory. Mac-A,
-//! Mac-B and Mac-C are synthetic; a test that needs a phone or a
-//! controlled-only member joins Mac-B as one.
+//! clipboard sharing (ADR 0431) over a board in memory; and desk lanes
+//! (ADR 0452) over a fake interface table whose one interface holds
+//! 127.0.0.1. Mac-A, Mac-B and Mac-C are synthetic; a test that needs a
+//! phone or a controlled-only member joins Mac-B as one.
 //!
 //! Some tests speak the wire format themselves over a raw `desk.v1`
 //! stream, so that they control exactly which frame arrives when.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,9 @@ use muster_desk::event::{
 use muster_desk::source::{Escape, EscapeKind};
 use muster_desk::wire::{self, Framer, StreamRole};
 use muster_desk::{Outgoing, ReleaseTrigger, Stamp};
+use muster_net::lane::{
+    InterfaceChange, InterfaceSource, LaneBinding, LaneKind, LaneWants, LocalInterface, PeerWant,
+};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1::{self, desk_request::Op, request::Req};
@@ -47,6 +52,7 @@ use musterd::desk_testing::{
     UNKNOWN_ROLE_CODE,
 };
 use musterd::{Daemon, DaemonConfig};
+use tokio::sync::mpsc;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -4797,6 +4803,7 @@ async fn share_clipboard(mac: &Mac, peers: &[DeviceId]) {
         follow_desk_locks: None,
         allow_relay: None,
         send_clipboard: Some(true),
+        interface: None,
     };
     owner(mac, Op::SetOptions(options)).await.unwrap();
 }
@@ -5883,6 +5890,466 @@ async fn threaded_paused_hotplug_reaches_peer() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert_eq!(status(b).await.mode, v1::DeskMode::Paused as i32);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Desk lanes (ADR 0452)
+// ---------------------------------------------------------------------------
+
+/// The interface each Mac's fake table names: on loopback, 127.0.0.1 stands
+/// in for a Thunderbolt Bridge address, as in muster-net's lane tests.
+const LANE: &str = "lo0";
+
+/// A Mac's interface table with one interface on loopback, whose link the
+/// test unplugs and plugs back in.
+struct Interfaces {
+    interfaces: std::sync::Mutex<Vec<LocalInterface>>,
+    changes: std::sync::Mutex<Option<mpsc::UnboundedSender<InterfaceChange>>>,
+}
+
+impl Interfaces {
+    fn new(name: &str, kind: LaneKind) -> Arc<Self> {
+        Arc::new(Self {
+            interfaces: std::sync::Mutex::new(vec![LocalInterface {
+                index: 1,
+                name: name.into(),
+                kind,
+                up: true,
+                v4: vec![Ipv4Addr::LOCALHOST],
+                v6_link_local: Vec::new(),
+                members: Vec::new(),
+            }]),
+            changes: std::sync::Mutex::new(None),
+        })
+    }
+
+    fn thunderbolt() -> Arc<Self> {
+        Self::new(LANE, LaneKind::Thunderbolt)
+    }
+
+    /// The link goes down or comes back, and the kernel says so.
+    fn set_up(&self, up: bool) {
+        let name = {
+            let mut interfaces = self.interfaces.lock().unwrap();
+            interfaces[0].up = up;
+            interfaces[0].name.clone()
+        };
+        if let Some(changes) = self.changes.lock().unwrap().as_ref() {
+            let _ = changes.send(InterfaceChange {
+                touched: vec![name],
+            });
+        }
+    }
+}
+
+impl InterfaceSource for Interfaces {
+    fn snapshot(&self) -> Vec<LocalInterface> {
+        self.interfaces.lock().unwrap().clone()
+    }
+
+    fn watch(&self) -> Option<mpsc::UnboundedReceiver<InterfaceChange>> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        *self.changes.lock().unwrap() = Some(sender);
+        Some(receiver)
+    }
+}
+
+/// Both Macs' links to each other run on the desk lane, input streams
+/// included, and each Mac learned the pair's Thunderbolt binding.
+async fn on_lane(a: &DeskHandle, a_id: DeviceId, b: &DeskHandle, b_id: DeviceId) {
+    let laned = |peer: DeviceId| {
+        move |s: &DeskSnapshot| {
+            s.peer(&peer).is_some_and(|p| {
+                p.outbound
+                    && p.outbound_input
+                    && p.inbound
+                    && p.inbound_input
+                    && p.outbound_carrier.as_deref() == Some(LANE)
+                    && p.inbound_carrier.as_deref() == Some(LANE)
+                    && p.learned
+            })
+        }
+    };
+    until("Mac-A's links on the lane", a, laned(b_id)).await;
+    until("Mac-B's links on the lane", b, laned(a_id)).await;
+}
+
+/// Both Macs' links to each other run over PeerLink.
+async fn on_peerlink(a: &DeskHandle, a_id: DeviceId, b: &DeskHandle, b_id: DeviceId) {
+    let linked = |peer: DeviceId| {
+        move |s: &DeskSnapshot| {
+            s.peer(&peer).is_some_and(|p| {
+                p.outbound
+                    && p.inbound
+                    && p.outbound_carrier.as_deref() == Some("peerlink")
+                    && p.inbound_carrier.as_deref() == Some("peerlink")
+            })
+        }
+    };
+    until("Mac-A's links over PeerLink", a, linked(b_id)).await;
+    until("Mac-B's links over PeerLink", b, linked(a_id)).await;
+}
+
+/// Mac-A and Mac-B, each with a Thunderbolt interface on loopback, paired
+/// on their desk lane; Mac-A's interface table, to unplug.
+async fn laned_pair() -> (
+    Vec<Mac>,
+    DeskHandle,
+    DeskHandle,
+    DeskSnapshot,
+    Arc<Interfaces>,
+) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let a_lo0 = Interfaces::thunderbolt();
+    a.node().set_interface_source(a_lo0.clone());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    let desk_view = paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    (macs, a_desk, b_desk, desk_view, a_lo0)
+}
+
+/// This Mac's `DeskPeerStatus` for `peer`.
+fn peer_status(status: &v1::DeskStatus, peer: DeviceId) -> v1::DeskPeerStatus {
+    status
+        .peers
+        .iter()
+        .find(|p| p.device_id == peer.to_hex())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// This Mac's `DeskPeerStatus` for `peer` once `check` holds.
+async fn peer_until(
+    mac: &Mac,
+    peer: DeviceId,
+    what: &str,
+    check: impl Fn(&v1::DeskPeerStatus) -> bool,
+) -> v1::DeskPeerStatus {
+    let started = Instant::now();
+    loop {
+        let shown = peer_status(&status(mac).await, peer);
+        if check(&shown) {
+            return shown;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{} never read {what}: {shown:#?}",
+            mac.name
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Unavailable, `INTERFACE_DOWN` first.
+fn reads_interface_down(shown: &v1::DeskPeerStatus) -> bool {
+    shown.availability == v1::DeskAvailability::Unavailable as i32
+        && shown.reasons.first() == Some(&(v1::DeskReason::InterfaceDown as i32))
+}
+
+/// `peer` reads unavailable on this Mac, `INTERFACE_DOWN` first.
+async fn interface_down(mac: &Mac, peer: DeviceId) -> v1::DeskPeerStatus {
+    peer_until(mac, peer, "INTERFACE_DOWN", reads_interface_down).await
+}
+
+/// The link's history has an interruption by its lane going down.
+fn lane_went_down(status: &v1::DeskStatus, peer: DeviceId, inbound: bool) -> bool {
+    link(status, peer, inbound).history.iter().any(|h| {
+        h.kind == v1::DeskHistoryKind::Interruption as i32
+            && h.reason == v1::DeskReason::InterfaceDown as i32
+    })
+}
+
+/// A pair with Thunderbolt moves its links onto the lane and learns it
+/// (ADR 0452). The lane going down under a crossing sends the source home
+/// with `INTERFACE_DOWN`, its capture recalled, and the target releases
+/// everything; neither counts against sharing (R87). Strict once learned,
+/// the pair does not fall back to PeerLink: both Macs read unavailable with
+/// `INTERFACE_DOWN`. When the link returns the pair links over the lane
+/// again and the next push crosses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lane_down_mid_crossing_comes_home_with_interface_down() {
+    let (macs, a_desk, b_desk, desk_view, a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let shown = status(a).await;
+    assert_eq!(link(&shown, b.id(), false).carrier, LANE);
+    let lane = peer_status(&shown, b.id()).lane.expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::Up as i32);
+    assert_eq!(lane.interface, LANE);
+    assert_eq!(lane.kind, v1::DeskInterfaceKind::Thunderbolt as i32);
+    assert_eq!(
+        (lane.binding.as_str(), lane.peer_binding.as_str()),
+        ("auto", "auto")
+    );
+    assert!(lane.learned && lane.required, "{lane:#?}");
+    assert!(
+        shown
+            .interfaces
+            .iter()
+            .any(|i| i.name == LANE && i.up && i.lane_port != 0),
+        "{:#?}",
+        shown.interfaces
+    );
+
+    armed(&a_desk).await;
+    a_desk
+        .capture_all(vec![
+            captured(b.id(), motion(center(&desk_view, b.id()), 5.0)),
+            captured(b.id(), key(0x04, true)),
+        ])
+        .await;
+    let first = sending(&a_desk, b.id()).await;
+    wait("the key down", || keys(&b_desk.injected()).len() == 1).await;
+
+    // The Thunderbolt cable comes out.
+    a_lo0.set_up(false);
+    let home = until("Mac-A home", &a_desk, |s| s.source == SourceView::Home).await;
+    assert_eq!(
+        home.capture.recalls,
+        [(b.id(), ReleaseTrigger::PeerLost)],
+        "{home:#?}"
+    );
+    let freed = until("Mac-B's seat to free", &b_desk, |s| s.visitor.is_none()).await;
+    assert_eq!(freed.last_end, Some(EndCause::LinkEnded));
+    assert!(b_desk.injected().contains(&Injected::ReleaseAll));
+    a_desk.capture(released(b.id())).await;
+    assert!(lane_went_down(&status(a).await, b.id(), false));
+    assert!(lane_went_down(&status(b).await, a.id(), true));
+
+    // Strict: nothing moves to PeerLink.
+    let on_a = interface_down(a, b.id()).await;
+    assert!(on_a.lane.as_ref().is_some_and(|l| l.required && l.learned));
+    interface_down(b, a.id()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        let p = view.peer(&peer).expect("the peer");
+        assert!(!p.outbound && !p.inbound && p.learned, "{p:#?}");
+    }
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.stopped_reason.is_empty());
+
+    // The cable goes back in: the pair links over the lane, and once Mac-B
+    // has sent its `Status` the next push crosses.
+    a_lo0.set_up(true);
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    until("Mac-B open again", &a_desk, |s| open(s, b.id())).await;
+    a_desk
+        .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
+        .await;
+    let again = sending(&a_desk, b.id()).await;
+    assert!(again > first, "{again} {first}");
+    assert_eq!(
+        peer_status(&status(a).await, b.id()).availability,
+        v1::DeskAvailability::Available as i32
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Only a desk control link whose `Hello` completed over a Thunderbolt
+/// lane teaches the pair its binding; a lane alone does not (ADR 0452).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn learned_only_after_a_desk_hello_over_the_lane() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    // Mac-B's node wants the lane, but no desk runs there to answer.
+    b.node().set_lane_wants(LaneWants {
+        binding: LaneBinding::Auto,
+        peers: [(a.id(), PeerWant::default())].into_iter().collect(),
+    });
+    wait("the lane", || a.node().lane(&b.id()).is_some()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let bare = a_desk.snapshot().await;
+    assert!(
+        bare.peer(&b.id()).is_none_or(|p| !p.learned && !p.outbound),
+        "{bare:#?}"
+    );
+    let lane = peer_status(&status(a).await, b.id())
+        .lane
+        .expect("the pair's lane");
+    assert_eq!(lane.state, v1::DeskLaneState::Up as i32);
+    assert!(!lane.learned && !lane.required, "{lane:#?}");
+
+    // With the desk on Mac-B the first `Hello` over the lane teaches both.
+    let b_desk = desk(b, "B").await;
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// `--interface` written on one Mac, even the value it holds, forgets what
+/// both Macs learned (ADR 0452). The links stay on the lane, and when it
+/// then goes down the pair uses PeerLink instead of reading
+/// `INTERFACE_DOWN`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn interface_write_forgets_on_both_macs() {
+    let (macs, a_desk, b_desk, _, a_lo0) = laned_pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let auto = v1::DeskOptions {
+        interface: Some("auto".into()),
+        ..v1::DeskOptions::default()
+    };
+    let written = owner(a, Op::SetOptions(auto)).await.unwrap();
+    assert_eq!(written.policy.unwrap().interface, "auto");
+    until("Mac-A forgot", &a_desk, |s| {
+        s.peer(&b.id()).is_some_and(|p| !p.learned)
+    })
+    .await;
+    until("Mac-B forgot", &b_desk, |s| {
+        s.peer(&a.id()).is_some_and(|p| !p.learned)
+    })
+    .await;
+    let kept = a_desk.snapshot().await;
+    let p = kept.peer(&b.id()).unwrap();
+    assert_eq!(p.outbound_carrier.as_deref(), Some(LANE), "{p:#?}");
+    assert!(!peer_status(&status(b).await, a.id()).lane.unwrap().required);
+
+    a_lo0.set_up(false);
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        let shown = peer_status(&status(mac).await, peer);
+        assert!(
+            !shown
+                .reasons
+                .contains(&(v1::DeskReason::InterfaceDown as i32)),
+            "{shown:#?}"
+        );
+        assert!(shown.lane.is_some_and(|l| !l.required && !l.learned));
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A restart of either Mac forgets what both learned (ADR 0452): with the
+/// lane down the pair reads `INTERFACE_DOWN` until Mac-B restarts, then
+/// uses PeerLink, and moves back onto the lane, learning it again, once
+/// the link returns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_forgets_the_binding() {
+    let (macs, a_desk, b_desk, _, a_lo0) = laned_pair().await;
+    let mut macs = macs.into_iter();
+    let (a, b) = (macs.next().unwrap(), macs.next().unwrap());
+    a_lo0.set_up(false);
+    interface_down(&a, b.id()).await;
+    drop(b_desk);
+    let b = restart(b).await;
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    let b_desk = desk(&b, "B").await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        assert!(view.peer(&peer).is_some_and(|p| !p.learned), "{view:#?}");
+    }
+    a_lo0.set_up(true);
+    on_lane(&a_desk, a.id(), &b_desk, b.id()).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Bindings are per end, and an explicit one is strict from the first
+/// moment (ADR 0452): Mac-A bound to Wi-Fi, with no Wi-Fi lane between
+/// them, links with Mac-B neither way; both read unavailable with
+/// `INTERFACE_DOWN` and show both bindings. `--interface peerlink` on
+/// Mac-A brings PeerLink back at both ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn explicit_binding_is_strict_at_both_ends() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node().set_interface_source(Interfaces::thunderbolt());
+    b.node().set_interface_source(Interfaces::thunderbolt());
+    mesh(&[a, b]).await;
+    let interface = |choice: &str| {
+        Op::SetOptions(v1::DeskOptions {
+            interface: Some(choice.into()),
+            ..v1::DeskOptions::default()
+        })
+    };
+    owner(a, interface("wifi")).await.unwrap();
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+
+    // Each Mac shows both bindings once it has the other's offer.
+    let bound = |mine: &'static str, theirs: &'static str| {
+        move |shown: &v1::DeskPeerStatus| {
+            reads_interface_down(shown)
+                && shown.lane.as_ref().is_some_and(|l| {
+                    l.binding == mine
+                        && l.peer_binding == theirs
+                        && l.required
+                        && l.state != v1::DeskLaneState::Up as i32
+                })
+        }
+    };
+    peer_until(a, b.id(), "both bindings", bound("wifi", "auto")).await;
+    peer_until(b, a.id(), "both bindings", bound("auto", "wifi")).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    for (desk, peer) in [(&a_desk, b.id()), (&b_desk, a.id())] {
+        let view = desk.snapshot().await;
+        assert!(
+            view.peer(&peer).is_none_or(|p| !p.outbound && !p.inbound),
+            "{view:#?}"
+        );
+    }
+
+    owner(a, interface("peerlink")).await.unwrap();
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        let lane = peer_status(&status(mac).await, peer).lane.unwrap();
+        assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+        assert!(!lane.required);
+    }
+    assert!(a.node().lanes_up().is_empty() && b.node().lanes_up().is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A pair without Thunderbolt is as before ADR 0452: with only a Wi-Fi
+/// interface at each end, `auto` opens no lane endpoint and forms no lane,
+/// the links run over PeerLink, and the status lists the interface with no
+/// lane port and the pair's lane as not used.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_thunderbolt_no_lane() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    a.node()
+        .set_interface_source(Interfaces::new("en0", LaneKind::Wifi));
+    b.node()
+        .set_interface_source(Interfaces::new("en0", LaneKind::Wifi));
+    mesh(&[a, b]).await;
+    let a_desk = desk(a, "A").await;
+    let b_desk = desk(b, "B").await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    on_peerlink(&a_desk, a.id(), &b_desk, b.id()).await;
+    for (mac, peer) in [(a, b.id()), (b, a.id())] {
+        assert!(mac.node().lanes_up().is_empty());
+        let shown = status(mac).await;
+        assert_eq!(
+            shown.interfaces,
+            [v1::DeskInterface {
+                name: "en0".into(),
+                kind: v1::DeskInterfaceKind::Wifi as i32,
+                up: true,
+                lane_port: 0,
+            }]
+        );
+        let lane = peer_status(&shown, peer).lane.unwrap();
+        assert_eq!(lane.state, v1::DeskLaneState::NotUsed as i32, "{lane:#?}");
+        assert!(!lane.required && !lane.learned);
+        assert_eq!(lane.binding, "auto");
+        assert_eq!(link(&shown, peer, false).carrier, "peerlink");
+    }
     a.shutdown().await;
     b.shutdown().await;
 }

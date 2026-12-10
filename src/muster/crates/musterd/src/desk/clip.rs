@@ -69,7 +69,8 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
-use super::service::{CLIP_PRIORITY, Event, PROTOCOL_CODE, Stream};
+use super::binding::Via;
+use super::service::{self, CLIP_PRIORITY, Event, PROTOCOL_CODE, Stream};
 
 /// A clip stream the receiver refused at its fence (§6.3), or whose bytes
 /// were not a transfer.
@@ -244,6 +245,8 @@ pub(crate) enum Outcome {
 pub(crate) struct Route {
     /// This Mac's control link to the peer.
     pub link: u64,
+    /// That link's carrier, which its clip streams open on (ADR 0452).
+    pub via: Via,
     /// The `Hello` that opens a clip stream on that link.
     pub hello: wire::Hello,
     /// `SendGate::allows`.
@@ -687,6 +690,7 @@ impl Clipboard {
         tokio::spawn(send(
             node.clone(),
             peer,
+            route.via,
             route.hello,
             clip,
             id,
@@ -1154,6 +1158,7 @@ async fn read(mut recv: RecvStream, mut reader: Reader, stream: u64, tx: mpsc::S
 async fn send(
     node: Arc<Node>,
     peer: DeviceId,
+    via: Via,
     hello: wire::Hello,
     clip: Arc<Clip>,
     id: u64,
@@ -1162,19 +1167,20 @@ async fn send(
     cancel: CancellationToken,
     tx: mpsc::Sender<Event>,
 ) {
-    let outcome = transfer(&node, peer, hello, &clip, id, epoch, delay, &cancel).await;
+    let outcome = transfer(&node, peer, via, hello, &clip, id, epoch, delay, &cancel).await;
     let _ = tx
         .send(Event::Clip(ClipEvent::Sent { peer, id, outcome }))
         .await;
 }
 
-/// One clip stream: `Hello{CLIP}`, the header, the chunks, the end; then
-/// the receiver's answer. Cancelling resets the stream, so the receiver
-/// drops what it holds.
+/// One clip stream on the link's carrier `via`: `Hello{CLIP}`, the header,
+/// the chunks, the end; then the receiver's answer. Cancelling resets the
+/// stream, so the receiver drops what it holds.
 #[allow(clippy::too_many_arguments)]
 async fn transfer(
     node: &Arc<Node>,
     peer: DeviceId,
+    via: Via,
     hello: wire::Hello,
     clip: &Clip,
     id: u64,
@@ -1185,7 +1191,7 @@ async fn transfer(
     let opened = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Outcome::Aborted,
-        opened = tokio::time::timeout(OPEN, node.open(peer, muster_proto::DESK, wire::VERSION)) => opened,
+        opened = tokio::time::timeout(OPEN, service::open_via(node, peer, via)) => opened,
     };
     let Ok(Ok((mut send, mut recv))) = opened else {
         return Outcome::Failed;

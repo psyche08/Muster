@@ -9,6 +9,8 @@
 //! per-link measurements, [`clip`] clipboard sharing over the same links
 //! (ADR 0431), [`capture`] the pure half of this Mac's own capture (which
 //! Macs its pointer may enter, holds, the events waiting for an `Admit`).
+//! [`binding`] decides which carrier each pair's links use, PeerLink or a
+//! desk lane bound to one interface (ADR 0452).
 //! [`adapter`] holds the input adapter (ADR 0429): on a macOS desktop the
 //! daemon runs the service with the macOS input adapter ([`mac`]), fed by
 //! the session signals ([`session`]) and keeping the crash record
@@ -21,6 +23,7 @@
 //! of its own (ADR 0429 §3).
 
 pub(crate) mod adapter;
+pub(crate) mod binding;
 pub(crate) mod capture;
 pub(crate) mod clip;
 pub(crate) mod diagnostics;
@@ -81,6 +84,9 @@ pub(crate) struct Desk {
     /// owner never chose to share: sharing reads off until it ends, with
     /// nothing written (ADR 0450, [`flowbar::hold`]).
     held: AtomicBool,
+    /// Every `--interface` write bumps it, even of the same value; the desk
+    /// engine then forgets the bindings it learned (ADR 0452).
+    interface_writes: AtomicU64,
 }
 
 /// The Flowbar guard's process lister; none by default.
@@ -196,6 +202,12 @@ impl Desk {
     /// Sets the hold; whether it changed.
     fn set_held(&self, held: bool) -> bool {
         self.held.swap(held, Ordering::AcqRel) != held
+    }
+
+    /// How many `--interface` writes this run of musterd has seen (ADR
+    /// 0452).
+    pub(crate) fn interface_writes(&self) -> u64 {
+        self.interface_writes.load(Ordering::Acquire)
     }
 
     /// The input permissions as the running adapter last read them for
@@ -354,6 +366,7 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
             })
             .collect(),
         stopped_reason,
+        interface: desk.interface_choice().to_string(),
     }
 }
 
@@ -443,6 +456,7 @@ pub(crate) async fn full_status(
             status.doc = engine.doc;
             status.permissions = engine.permissions;
             status.diagnostics = engine.diagnostics;
+            status.interfaces = engine.interfaces;
         }
     }
     Ok(status)
@@ -656,23 +670,45 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
         // is written, and either choice clears a stop that came by itself
         // (§5.9).
         Op::SetEnabled(on) => write(daemon, |desk| Ok(desk.choose(on)))?,
-        Op::SetOptions(options) => write(daemon, |desk| {
-            let mut edited = false;
-            if let Some(on) = options.follow_desk_locks {
-                edited |= desk.follow_desk_locks != on;
-                desk.follow_desk_locks = on;
+        Op::SetOptions(options) => {
+            // Checked before anything is written (ADR 0452).
+            let interface = options
+                .interface
+                .as_deref()
+                .map(parse_interface)
+                .transpose()?;
+            let edited = write(daemon, |desk| {
+                let mut edited = false;
+                if let Some(on) = options.follow_desk_locks {
+                    edited |= desk.follow_desk_locks != on;
+                    desk.follow_desk_locks = on;
+                }
+                if let Some(on) = options.allow_relay {
+                    edited |= desk.allow_relay != on;
+                    desk.allow_relay = on;
+                }
+                // The sender's own switch: it never widens a grant (ADR 0431).
+                if let Some(on) = options.send_clipboard {
+                    edited |= desk.send_clipboard != on;
+                    desk.send_clipboard = on;
+                }
+                if let Some(interface) = &interface {
+                    edited |= desk.set_interface(interface);
+                }
+                Ok(edited)
+            })?;
+            // Any `--interface` write, even of the same value, forgets what
+            // this Mac learned; the desk engine then offers a new run token,
+            // which tells every peer to forget too (ADR 0452).
+            if interface.is_some() {
+                daemon.desk.interface_writes.fetch_add(1, Ordering::AcqRel);
+                log::info!(
+                    "desk: interface set to {}; learned bindings forgotten",
+                    daemon.policy().read().unwrap().desk.interface_choice()
+                );
             }
-            if let Some(on) = options.allow_relay {
-                edited |= desk.allow_relay != on;
-                desk.allow_relay = on;
-            }
-            // The sender's own switch: it never widens a grant (ADR 0431).
-            if let Some(on) = options.send_clipboard {
-                edited |= desk.send_clipboard != on;
-                desk.send_clipboard = on;
-            }
-            Ok(edited)
-        })?,
+            edited || interface.is_some()
+        }
         Op::AddMember(grant) => {
             let peer = device(&grant.device_id)?;
             let pairing = candidate(daemon, peer)?;
@@ -737,6 +773,18 @@ fn upsert(desk: &mut DeskPolicy, peer: DeviceId, next: DeskGrant) -> bool {
 
 fn device(hex: &str) -> Result<DeviceId, Error> {
     DeviceId::from_hex(hex).map_err(|e| Error::Invalid(e.to_string()))
+}
+
+/// `DeskOptions.interface` in the form the policy stores (ADR 0452):
+/// `vnet` is `peerlink`, and a BSD name stays as typed.
+fn parse_interface(text: &str) -> Result<String, Error> {
+    muster_net::lane::LaneBinding::parse(text)
+        .map(|binding| binding.to_string())
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "no interface {text:?}: use auto, thunderbolt, wifi, ethernet, peerlink or a BSD name such as bridge0"
+            ))
+        })
 }
 
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {
