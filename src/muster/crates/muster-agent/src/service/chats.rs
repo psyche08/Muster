@@ -186,14 +186,14 @@ impl AgentService {
                 let (line, seen) = &entry.transcript.lines[*index];
                 events.push(Event::Message {
                     session: id.clone(),
-                    message: AgentMessage {
+                    message: Box::new(AgentMessage {
                         id: entry.transcript.message_id(*index),
                         role: line.role.as_str().into(),
                         text: line.text.clone(),
                         ts_unix: *seen,
                         kind: model::MessageKind::Text.as_str().into(),
                         ..Default::default()
-                    },
+                    }),
                 });
             }
             if !delta.changed.is_empty() {
@@ -201,7 +201,7 @@ impl AgentService {
                 touched = true;
             }
             if touched && let Some(session) = Self::project_chat(&inner, &id) {
-                events.push(Event::State(session));
+                events.push(Event::State(Box::new(session)));
             }
             id
         };

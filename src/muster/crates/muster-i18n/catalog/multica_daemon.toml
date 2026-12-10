@@ -1,0 +1,187 @@
+# Multica text the daemon writes (ADR 0412 slice 3): installation stages,
+# each provider's runtime routes in Settings (ADR 0374) and access to another
+# device's service. The daemon sends the name; the client renders it.
+
+[stage_checking_setup]
+en = "Checking the installation settings and the Apple container environment"
+zh-Hans = "检查安装配置与 Apple 容器环境"
+
+[stage_checking_dependencies]
+en = "Checking the existing container dependencies"
+zh-Hans = "检查已有容器依赖"
+
+[stage_checking_service]
+en = "Checking the container and the service"
+zh-Hans = "检查容器与服务状态"
+
+[stage_preparing_directories]
+en = "Preparing the data directory and workspaces"
+zh-Hans = "准备数据目录与工作区"
+
+[stage_creating_container]
+en = "Downloading the container image and creating the container (this can take a few minutes)"
+zh-Hans = "下载容器镜像并创建容器（可能需要几分钟）"
+
+[stage_installing_dependencies]
+en = "Installing the container dependencies and the Multica CLI (this can take a few minutes)"
+zh-Hans = "安装容器依赖与 Multica CLI（可能需要几分钟）"
+
+[stage_writing_config]
+en = "Writing the Multica service configuration"
+zh-Hans = "写入 Multica 服务配置"
+
+[stage_installing_host_cli]
+en = "Installing the Multica CLI on this Mac"
+zh-Hans = "安装本机 Multica CLI"
+
+[stage_failed]
+en = "Installation did not finish. Check the log, then try again"
+zh-Hans = "安装未完成，请检查日志后重试"
+
+[stage_finished]
+en = "Installation finished. Sign in to Multica in Terminal"
+zh-Hans = "安装完成，请在终端登录 Multica"
+
+[service_not_shared]
+en = "This device does not share Multica, or this device has no permission to view it"
+zh-Hans = "此设备未开放 Multica，或当前设备没有查看权限"
+
+[route_desktop]
+en = "{label} desktop app"
+zh-Hans = "{label} 桌面 App"
+note = "Where a provider's Multica tasks run. {label} is the provider, such as Codex."
+
+[route_cli]
+en = "CLI: {path}"
+zh-Hans = "CLI：{path}"
+same = true
+note = "Only the colon differs: Chinese takes the full-width one."
+
+[route_gateway]
+en = "CatBoss model {model} · CLI: {path}"
+zh-Hans = "CatBoss 模型 {model} · CLI：{path}"
+
+[route_unavailable]
+en = "Unavailable"
+zh-Hans = "不可用"
+
+[route_undetermined]
+en = "Cannot tell"
+zh-Hans = "无法判断"
+
+[route_current]
+en = "Current: {destination}"
+zh-Hans = "当前：{destination}"
+note = "{destination} is one of the route_desktop, route_cli or route_gateway texts."
+
+[choice_auto]
+en = "Automatic (desktop app first, then CLI)"
+zh-Hans = "自动（桌面 App 优先，其次 CLI）"
+
+[choice_desktop]
+en = "{label} desktop app (subscription account)"
+zh-Hans = "{label} 桌面 App（订阅账号）"
+
+[choice_cli]
+en = "{label} CLI (the account signed in on this Mac)"
+zh-Hans = "{label} CLI（本机登录的账号）"
+
+[choice_orca]
+en = "Orca's codex CLI"
+zh-Hans = "Orca 的 codex CLI"
+
+[choice_catboss]
+en = "CatBoss gateway"
+zh-Hans = "CatBoss 网关"
+
+[choice_custom]
+en = "Custom executable"
+zh-Hans = "自定义可执行文件"
+
+[desktop_installed]
+en = "Installed"
+zh-Hans = "已安装"
+
+[desktop_not_installed]
+en = "Not installed"
+zh-Hans = "未安装"
+
+[apps_unreadable]
+en = "Cannot read the list of installed apps"
+zh-Hans = "无法读取应用清单"
+
+[missing_cli]
+en = "No native CLI found (scripts and Node wrappers are not accepted)"
+zh-Hans = "没有找到原生 CLI（不接受脚本或 Node 包装）"
+
+[not_native]
+en = "{path}: missing, or not a native executable (scripts and Node wrappers are not accepted)"
+zh-Hans = "{path}：不存在或不是原生可执行文件（不接受脚本或 Node 包装）"
+
+[container_writable]
+en = "{path}: in a directory the Multica container can write, so it cannot be used"
+zh-Hans = "{path}：位于 Multica 容器可写入的目录中，不能使用"
+
+[orca_missing]
+en = "Orca is not installed, or no standalone native codex was found"
+zh-Hans = "Orca 未安装，或没有找到独立的原生 codex"
+
+[orca_codex]
+en = "{path} (Orca bundles no codex; this is the standalone codex its terminals run)"
+zh-Hans = "{path}（Orca 未内置 codex，这是它的终端会运行的独立 codex）"
+
+[catboss_detail]
+en = "Through the gateway at 127.0.0.1:{port} on this Mac, with its own CLI configuration; CLI: {path}"
+zh-Hans = "经本机 127.0.0.1:{port} 网关，使用独立的 CLI 配置；CLI：{path}"
+
+[custom_detail]
+en = "The absolute path of a native executable on this Mac: not a script or Node wrapper, and not inside the Multica data directory or a workspace"
+zh-Hans = "本机原生可执行文件的绝对路径；不接受脚本或 Node 包装，也不能位于 Multica 数据目录或工作区中"
+
+[route_unrecognized]
+en = "The saved route is not recognized (it may come from a newer Muster). New tasks will be refused; choose a route again"
+zh-Hans = "已保存的通道无法识别（可能来自更新版本的 Muster）；新任务会被拒绝，请重新选择"
+
+[nothing_available]
+en = "No desktop app or CLI is available. New tasks will be refused"
+zh-Hans = "没有可用的桌面 App 或 CLI；新任务会被拒绝"
+
+[chosen_unavailable]
+en = "The chosen route is unavailable. New tasks will be refused, not sent another way"
+zh-Hans = "所选通道当前不可用；新任务会被拒绝，不会改走其他通道"
+
+[chosen_unavailable_because]
+en = "The chosen route is unavailable. New tasks will be refused, not sent another way. Reason: {reason}"
+zh-Hans = "所选通道当前不可用；新任务会被拒绝，不会改走其他通道。原因：{reason}"
+note = "{reason} is the unavailable choice's detail, such as missing_cli."
+
+# An issue's status. The client finds the entry by the status key Multica
+# uses (status_<key>), so a new status needs an entry here.
+
+[status_backlog]
+en = "Backlog"
+zh-Hans = "待办积压"
+
+[status_todo]
+en = "To do"
+zh-Hans = "待处理"
+
+[status_in_progress]
+en = "In progress"
+zh-Hans = "进行中"
+
+[status_in_review]
+en = "In review"
+zh-Hans = "审核中"
+
+[status_done]
+en = "Done"
+zh-Hans = "已完成"
+
+[status_blocked]
+en = "Blocked"
+zh-Hans = "被阻塞"
+
+[status_cancelled]
+en = "Cancelled"
+zh-Hans = "已取消"

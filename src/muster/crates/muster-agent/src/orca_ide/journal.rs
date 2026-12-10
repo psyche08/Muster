@@ -449,6 +449,7 @@ fn options(value: &Value) -> Vec<QuestionOption> {
             id: text(&option["id"]).to_owned(),
             label: text(&option["label"]).to_owned(),
             description: text(&option["description"]).to_owned(),
+            description_text: None,
         })
         .collect()
 }
@@ -490,6 +491,7 @@ pub fn prompt(item: &Item) -> Option<Prompt> {
                 options: options(&body["options"]),
                 multi_select: false,
                 allow_text: false,
+                header_text: None,
             };
             (true, text(&body["title"]).to_owned(), vec![question])
         }
@@ -505,6 +507,7 @@ pub fn prompt(item: &Item) -> Option<Prompt> {
                         multi_select: question["multiSelect"].as_bool().unwrap_or(false),
                         allow_text: !question["freeTextQuestionId"].is_null()
                             || !question["freeTextInput"].is_null(),
+                        header_text: None,
                     })
                     .collect(),
                 // The single-question form: Orca's own answer path names it
@@ -520,6 +523,7 @@ pub fn prompt(item: &Item) -> Option<Prompt> {
                     multi_select: false,
                     allow_text: !body["freeTextQuestionId"].is_null()
                         || !body["freeTextInput"].is_null(),
+                    header_text: None,
                 }],
             };
             (false, text(&body["question"]).to_owned(), questions)

@@ -277,6 +277,7 @@ fn parse_questions(value: &Value) -> Option<Vec<InteractionQuestion>> {
                                 id: i.to_string(),
                                 label: text(&o["label"], 4096).filter(|l| !l.is_empty())?,
                                 description: text(&o["description"], 8192).unwrap_or_default(),
+                                description_text: None,
                             })
                         })
                         .collect()
@@ -288,6 +289,7 @@ fn parse_questions(value: &Value) -> Option<Vec<InteractionQuestion>> {
                 options,
                 multi_select: q["multiSelect"] == true,
                 allow_text: true,
+                header_text: None,
             })
         })
         .collect()

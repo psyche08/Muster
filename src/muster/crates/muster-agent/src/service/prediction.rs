@@ -54,7 +54,7 @@ impl AgentService {
             };
             inner.predictions.insert(id.clone(), pending);
             if let Some(session) = Self::project_locked(&inner, &id) {
-                let _ = self.events.send(Event::State(session));
+                let _ = self.events.send(Event::State(Box::new(session)));
             }
         }
         let service = self.clone();
@@ -92,7 +92,7 @@ impl AgentService {
                 Self::project_locked(&inner, &id)
             };
             if let Some(session) = session {
-                let _ = service.events.send(Event::State(session));
+                let _ = service.events.send(Event::State(Box::new(session)));
             }
         });
     }
@@ -109,7 +109,7 @@ impl AgentService {
         if inner.predictions.remove(id).is_some()
             && let Some(session) = Self::project_locked(&inner, id)
         {
-            let _ = self.events.send(Event::State(session));
+            let _ = self.events.send(Event::State(Box::new(session)));
         }
     }
 }

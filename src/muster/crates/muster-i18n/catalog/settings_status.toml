@@ -1,0 +1,64 @@
+# Status lines the daemon writes under Settings › Chrome extension, Vision and
+# Voice input (ADR 0412 slice 3). The daemon sends the name; the client
+# renders it.
+
+[browser_connected]
+en = "Chrome extension connected"
+zh-Hans = "Chrome 扩展已连接"
+
+[browser_host_ready]
+en = "Native host ready. Load the extension in Chrome, then Check connection."
+zh-Hans = "原生宿主已就绪。请在 Chrome 中加载扩展，然后点“检查连接”。"
+
+[browser_set_up]
+en = "Set up the native host, then load the extension in Chrome."
+zh-Hans = "请先设置原生宿主，再在 Chrome 中加载扩展。"
+
+[test_failed]
+en = "Test failed: {error}"
+zh-Hans = "测试失败：{error}"
+note = "{error} is the service's or the network's own message, usually in English."
+
+[vision_macos_only]
+en = "Muster looks at app windows only on macOS"
+zh-Hans = "Muster 只在 macOS 上查看应用窗口"
+
+[vision_key_removed]
+en = "API key removed; Muster no longer looks"
+zh-Hans = "已删除 API 密钥；Muster 不再查看窗口"
+
+[vision_saved_off]
+en = "Saved; Muster does not look"
+zh-Hans = "已保存；Muster 不会查看窗口"
+
+[vision_saved_on]
+en = "Saved; Muster looks when a native send fails"
+zh-Hans = "已保存；原生发送失败时 Muster 会查看窗口"
+
+[vision_answered]
+en = "The model answered: {answer}"
+zh-Hans = "模型回答：{answer}"
+
+[voice_needs_keychain]
+en = "Voice input keeps its API key in the keychain of a Mac or an iPhone"
+zh-Hans = "语音输入的 API 密钥只能存放在 Mac 或 iPhone 的钥匙串中"
+
+[voice_key_removed]
+en = "API key removed; voice input is off"
+zh-Hans = "已删除 API 密钥；语音输入已关闭"
+
+[voice_saved_on]
+en = "Saved; the composer offers voice input"
+zh-Hans = "已保存；输入框会提供语音输入"
+
+[voice_saved_off]
+en = "Saved; voice input is off"
+zh-Hans = "已保存；语音输入已关闭"
+
+[voice_answered_silence]
+en = "The service answered (silence transcribes as nothing)"
+zh-Hans = "服务已响应（静音识别结果为空）"
+
+[voice_answered]
+en = "The service answered: {answer}"
+zh-Hans = "服务回答：{answer}"

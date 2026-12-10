@@ -20,3 +20,23 @@ zh-Hans = "正在解除强制遮罩…"
 [locked]
 en = "The Mac is locked; unlock it to turn this on"
 zh-Hans = "Mac 已锁屏；解锁后才能开启"
+
+# The Mac's own report of the mask, sent to the phone (ADR 0412 slice 3).
+# While turning on and off it reuses `turning_on` / `turning_off`.
+
+[mac_covered]
+en = "All screens covered · The Mac stays awake"
+zh-Hans = "所有屏幕已遮盖 · Mac 保持唤醒"
+
+[mac_waiting]
+en = "Waiting for a screen to cover…"
+zh-Hans = "正在等待可遮盖的屏幕…"
+
+[mac_retrying]
+en = "Blackout is not ready; retrying: {error}"
+zh-Hans = "强制遮罩未就绪，正在重试：{error}"
+note = "{error} is the display helper's error, in English."
+
+[mac_off]
+en = "Off"
+zh-Hans = "已关闭"

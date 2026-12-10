@@ -398,6 +398,7 @@ pub(crate) fn parse(args: &Value, call_id: &str, session: &str) -> Option<Pendin
                     .chars()
                     .take(8192)
                     .collect(),
+                description_text: None,
             });
         }
         questions.push(InteractionQuestion {
@@ -407,6 +408,7 @@ pub(crate) fn parse(args: &Value, call_id: &str, session: &str) -> Option<Pendin
             options,
             multi_select: q["multiSelect"] == true,
             allow_text: true,
+            header_text: None,
         });
     }
     Some(PendingInteraction {

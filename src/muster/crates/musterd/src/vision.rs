@@ -8,6 +8,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use muster_agent::cloud::{Request, Response};
+use muster_agent::display;
+use muster_agent::display_text::Text;
 use muster_agent::vision::{self as rules, Config, Format};
 use muster_proto::v1::{self, error::Code, op_result::Status, response::Resp};
 use tokio_util::sync::CancellationToken;
@@ -57,13 +59,15 @@ pub async fn request(daemon: &Daemon, r: v1::VisionRequest) -> Result<v1::Vision
     let action =
         Action::try_from(r.action).map_err(|_| Error::Invalid("unknown vision action".into()))?;
     if !cfg!(target_os = "macos") {
+        let (message, message_text) = display!(settings_status::VISION_MACOS_ONLY).split();
         return Ok(v1::VisionStatus {
-            message: "Muster looks at app windows only on macOS".into(),
+            message,
+            message_text,
             ..Default::default()
         });
     }
     let message = match action {
-        Action::Get => String::new(),
+        Action::Get => Text::default(),
         Action::Save => save(daemon, r).await?,
         Action::Test => test(daemon).await,
         Action::ClearKey => {
@@ -71,14 +75,15 @@ pub async fn request(daemon: &Daemon, r: v1::VisionRequest) -> Result<v1::Vision
             let mut config = config(daemon);
             config.enabled = false;
             save_config(daemon, &config)?;
-            "API key removed; Muster no longer looks".into()
+            display!(settings_status::VISION_KEY_REMOVED)
         }
     };
     Ok(status(daemon, message))
 }
 
-fn status(daemon: &Daemon, message: String) -> v1::VisionStatus {
+fn status(daemon: &Daemon, message: Text) -> v1::VisionStatus {
     let config = config(daemon);
+    let (message, message_text) = message.split();
     v1::VisionStatus {
         supported: true,
         enabled: config.enabled,
@@ -89,10 +94,11 @@ fn status(daemon: &Daemon, message: String) -> v1::VisionStatus {
         screen_recording: capture::allowed(),
         message,
         busy: false,
+        message_text,
     }
 }
 
-async fn save(daemon: &Daemon, r: v1::VisionRequest) -> Result<String, Error> {
+async fn save(daemon: &Daemon, r: v1::VisionRequest) -> Result<Text, Error> {
     let config = Config {
         enabled: r.enabled,
         format: Format::parse(&r.api_format).map_err(Error::Invalid)?,
@@ -113,16 +119,16 @@ async fn save(daemon: &Daemon, r: v1::VisionRequest) -> Result<String, Error> {
     }
     save_config(daemon, &config)?;
     if !config.enabled {
-        return Ok("Saved; Muster does not look".into());
+        return Ok(display!(settings_status::VISION_SAVED_OFF));
     }
     // The person is at this Mac: the one moment the system prompt helps.
     if !capture::allowed() {
         blocking(|| Ok(capture::request())).await?;
     }
-    Ok("Saved; Muster looks when a native send fails".into())
+    Ok(display!(settings_status::VISION_SAVED_ON))
 }
 
-async fn test(daemon: &Daemon) -> String {
+async fn test(daemon: &Daemon) -> Text {
     let config = Config {
         enabled: true,
         ..config(daemon)
@@ -139,11 +145,11 @@ async fn test(daemon: &Daemon) -> String {
     }
     .await;
     match result {
-        Ok(text) => format!(
-            "The model answered: {}",
-            rules::diagnosis(&text).unwrap_or_default()
+        Ok(text) => display!(
+            settings_status::VISION_ANSWERED,
+            answer = rules::diagnosis(&text).unwrap_or_default()
         ),
-        Err(error) => format!("Test failed: {error}"),
+        Err(error) => display!(settings_status::TEST_FAILED, error = error),
     }
 }
 
@@ -385,6 +391,7 @@ mod tests {
             result_id: String::new(),
             unconfirmed: unconfirmed.into(),
             recovery: String::new(),
+            text: None,
         })
     }
 

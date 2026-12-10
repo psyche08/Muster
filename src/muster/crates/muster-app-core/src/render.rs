@@ -12,7 +12,9 @@ use muster_i18n::{k, t};
 
 #[cfg(test)]
 pub fn view_model(state: &State) -> app::ViewModel {
-    project(state, true)
+    let mut vm = project(state, true);
+    crate::daemon_text::view(&mut vm);
+    vm
 }
 
 /// Only the list badge combines descendant activity. Stored sessions and the
@@ -793,6 +795,7 @@ impl Renderer {
         let agents = vm.agents.as_mut().unwrap();
         (agents.sessions, agents.sections) = self.catalog.rows.as_ref().unwrap().clone();
         agents.launch_labels = crate::catalog::launch_labels(&agents.sessions);
+        crate::daemon_text::view(&mut vm);
         Some(vm.encode_to_vec())
     }
     pub fn push(&mut self, state: &State, ctx: &Ctx) {
@@ -1478,6 +1481,7 @@ mod tests {
         let mode = v1::DisplayBlackout {
             enabled: true,
             status: "active".into(),
+            status_text: None,
         };
         phone.manual_devices.insert(
             "mac".into(),

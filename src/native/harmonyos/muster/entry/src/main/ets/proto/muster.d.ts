@@ -223,6 +223,131 @@ export namespace muster {
             }
         }
 
+        /** Properties of a DisplayText. */
+        interface IDisplayText {
+
+            /** DisplayText key */
+            key?: (string|null);
+
+            /** DisplayText args */
+            args?: ({ [k: string]: string }|null);
+
+            /** DisplayText nested */
+            nested?: ({ [k: string]: muster.v1.DisplayText.IPart }|null);
+        }
+
+        /** Represents a DisplayText. */
+        class DisplayText implements IDisplayText {
+
+            /**
+             * Constructs a new DisplayText.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDisplayText);
+
+            /** DisplayText key. */
+            public key: string;
+
+            /** DisplayText args. */
+            public args: { [k: string]: string };
+
+            /** DisplayText nested. */
+            public nested: { [k: string]: muster.v1.DisplayText.IPart };
+
+            /**
+             * Creates a new DisplayText instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DisplayText instance
+             */
+            public static create(properties?: muster.v1.IDisplayText): muster.v1.DisplayText;
+
+            /**
+             * Encodes the specified DisplayText message. Does not implicitly {@link muster.v1.DisplayText.verify|verify} messages.
+             * @param message DisplayText message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDisplayText, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DisplayText message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DisplayText
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DisplayText;
+
+            /**
+             * Gets the default type url for DisplayText
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        namespace DisplayText {
+
+            /** Properties of a Part. */
+            interface IPart {
+
+                /** Part key */
+                key?: (string|null);
+
+                /** Part args */
+                args?: ({ [k: string]: string }|null);
+            }
+
+            /** Represents a Part. */
+            class Part implements IPart {
+
+                /**
+                 * Constructs a new Part.
+                 * @param [properties] Properties to set
+                 */
+                constructor(properties?: muster.v1.DisplayText.IPart);
+
+                /** Part key. */
+                public key: string;
+
+                /** Part args. */
+                public args: { [k: string]: string };
+
+                /**
+                 * Creates a new Part instance using the specified properties.
+                 * @param [properties] Properties to set
+                 * @returns Part instance
+                 */
+                public static create(properties?: muster.v1.DisplayText.IPart): muster.v1.DisplayText.Part;
+
+                /**
+                 * Encodes the specified Part message. Does not implicitly {@link muster.v1.DisplayText.Part.verify|verify} messages.
+                 * @param message Part message or plain object to encode
+                 * @param [writer] Writer to encode to
+                 * @returns Writer
+                 */
+                public static encode(message: muster.v1.DisplayText.IPart, writer?: $protobuf.Writer): $protobuf.Writer;
+
+                /**
+                 * Decodes a Part message from the specified reader or buffer.
+                 * @param reader Reader or buffer to decode from
+                 * @param [length] Message length if known beforehand
+                 * @returns Part
+                 * @throws {Error} If the payload is not a reader or valid buffer
+                 * @throws {$protobuf.util.ProtocolError} If required fields are missing
+                 */
+                public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DisplayText.Part;
+
+                /**
+                 * Gets the default type url for Part
+                 * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+                 * @returns The default type url
+                 */
+                public static getTypeUrl(typeUrlPrefix?: string): string;
+            }
+        }
+
         /** Properties of an Ack. */
         interface IAck {
         }
@@ -286,6 +411,9 @@ export namespace muster {
 
             /** OpResult recovery */
             recovery?: (string|null);
+
+            /** OpResult text */
+            text?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents an OpResult. */
@@ -311,6 +439,9 @@ export namespace muster {
 
             /** OpResult recovery. */
             public recovery: string;
+
+            /** OpResult text. */
+            public text?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new OpResult instance using the specified properties.
@@ -3750,6 +3881,9 @@ export namespace muster {
 
             /** DisplayBlackout status */
             status?: (string|null);
+
+            /** DisplayBlackout statusText */
+            statusText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a DisplayBlackout. */
@@ -3766,6 +3900,9 @@ export namespace muster {
 
             /** DisplayBlackout status. */
             public status: string;
+
+            /** DisplayBlackout statusText. */
+            public statusText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new DisplayBlackout instance using the specified properties.
@@ -11057,6 +11194,12 @@ export namespace muster {
 
             /** CacheExpiry observedGapSeconds */
             observedGapSeconds?: (number|Long|null);
+
+            /** CacheExpiry labelText */
+            labelText?: (muster.v1.IDisplayText|null);
+
+            /** CacheExpiry detailText */
+            detailText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a CacheExpiry. */
@@ -11082,6 +11225,12 @@ export namespace muster {
 
             /** CacheExpiry observedGapSeconds. */
             public observedGapSeconds: (number|Long);
+
+            /** CacheExpiry labelText. */
+            public labelText?: (muster.v1.IDisplayText|null);
+
+            /** CacheExpiry detailText. */
+            public detailText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new CacheExpiry instance using the specified properties.
@@ -11512,6 +11661,9 @@ export namespace muster {
 
             /** InteractionQuestion allowText */
             allowText?: (boolean|null);
+
+            /** InteractionQuestion headerText */
+            headerText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents an InteractionQuestion. */
@@ -11540,6 +11692,9 @@ export namespace muster {
 
             /** InteractionQuestion allowText. */
             public allowText: boolean;
+
+            /** InteractionQuestion headerText. */
+            public headerText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new InteractionQuestion instance using the specified properties.
@@ -11585,6 +11740,9 @@ export namespace muster {
 
             /** QuestionOption description */
             description?: (string|null);
+
+            /** QuestionOption descriptionText */
+            descriptionText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a QuestionOption. */
@@ -11604,6 +11762,9 @@ export namespace muster {
 
             /** QuestionOption description. */
             public description: string;
+
+            /** QuestionOption descriptionText. */
+            public descriptionText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new QuestionOption instance using the specified properties.
@@ -13007,6 +13168,9 @@ export namespace muster {
 
             /** AgentChatOptions modelFixed */
             modelFixed?: (boolean|null);
+
+            /** AgentChatOptions noteText */
+            noteText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents an AgentChatOptions. */
@@ -13035,6 +13199,9 @@ export namespace muster {
 
             /** AgentChatOptions modelFixed. */
             public modelFixed: boolean;
+
+            /** AgentChatOptions noteText. */
+            public noteText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new AgentChatOptions instance using the specified properties.
@@ -13321,6 +13488,9 @@ export namespace muster {
 
             /** BrowserStatus message */
             message?: (string|null);
+
+            /** BrowserStatus messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a BrowserStatus. */
@@ -13343,6 +13513,9 @@ export namespace muster {
 
             /** BrowserStatus message. */
             public message: string;
+
+            /** BrowserStatus messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new BrowserStatus instance using the specified properties.
@@ -14487,6 +14660,9 @@ export namespace muster {
 
             /** MulticaService message */
             message?: (string|null);
+
+            /** MulticaService messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a MulticaService. */
@@ -14518,6 +14694,9 @@ export namespace muster {
 
             /** MulticaService message. */
             public message: string;
+
+            /** MulticaService messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new MulticaService instance using the specified properties.
@@ -14755,6 +14934,12 @@ export namespace muster {
 
             /** MulticaRouteChoice detail */
             detail?: (string|null);
+
+            /** MulticaRouteChoice titleText */
+            titleText?: (muster.v1.IDisplayText|null);
+
+            /** MulticaRouteChoice detailText */
+            detailText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a MulticaRouteChoice. */
@@ -14777,6 +14962,12 @@ export namespace muster {
 
             /** MulticaRouteChoice detail. */
             public detail: string;
+
+            /** MulticaRouteChoice titleText. */
+            public titleText?: (muster.v1.IDisplayText|null);
+
+            /** MulticaRouteChoice detailText. */
+            public detailText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new MulticaRouteChoice instance using the specified properties.
@@ -14831,6 +15022,12 @@ export namespace muster {
 
             /** MulticaRouteStatus message */
             message?: (string|null);
+
+            /** MulticaRouteStatus effectiveText */
+            effectiveText?: (muster.v1.IDisplayText|null);
+
+            /** MulticaRouteStatus messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a MulticaRouteStatus. */
@@ -14859,6 +15056,12 @@ export namespace muster {
 
             /** MulticaRouteStatus message. */
             public message: string;
+
+            /** MulticaRouteStatus effectiveText. */
+            public effectiveText?: (muster.v1.IDisplayText|null);
+
+            /** MulticaRouteStatus messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new MulticaRouteStatus instance using the specified properties.
@@ -14943,6 +15146,9 @@ export namespace muster {
 
             /** MulticaStatus routes */
             routes?: (muster.v1.IMulticaRouteStatus[]|null);
+
+            /** MulticaStatus messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a MulticaStatus. */
@@ -15002,6 +15208,9 @@ export namespace muster {
             /** MulticaStatus routes. */
             public routes: muster.v1.IMulticaRouteStatus[];
 
+            /** MulticaStatus messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
+
             /**
              * Creates a new MulticaStatus instance using the specified properties.
              * @param [properties] Properties to set
@@ -15052,6 +15261,9 @@ export namespace muster {
 
             /** MulticaInstallation log */
             log?: (string|null);
+
+            /** MulticaInstallation stageText */
+            stageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a MulticaInstallation. */
@@ -15077,6 +15289,9 @@ export namespace muster {
 
             /** MulticaInstallation log. */
             public log: string;
+
+            /** MulticaInstallation stageText. */
+            public stageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new MulticaInstallation instance using the specified properties.
@@ -16095,6 +16310,9 @@ export namespace muster {
 
             /** VisionStatus busy */
             busy?: (boolean|null);
+
+            /** VisionStatus messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a VisionStatus. */
@@ -16132,6 +16350,9 @@ export namespace muster {
 
             /** VisionStatus busy. */
             public busy: boolean;
+
+            /** VisionStatus messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new VisionStatus instance using the specified properties.
@@ -16379,6 +16600,9 @@ export namespace muster {
 
             /** VoiceInputStatus presets */
             presets?: (muster.v1.IVoiceInputPreset[]|null);
+
+            /** VoiceInputStatus messageText */
+            messageText?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents a VoiceInputStatus. */
@@ -16419,6 +16643,9 @@ export namespace muster {
 
             /** VoiceInputStatus presets. */
             public presets: muster.v1.IVoiceInputPreset[];
+
+            /** VoiceInputStatus messageText. */
+            public messageText?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new VoiceInputStatus instance using the specified properties.

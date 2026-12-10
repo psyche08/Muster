@@ -191,7 +191,7 @@ impl Source {
             entry.info.turn_progress = None;
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
-            let _ = self.events.send(Event::State(entry.info.clone()));
+            let _ = self.events.send(Event::State(Box::new(entry.info.clone())));
         }
     }
     pub async fn refresh(&self, id: &str) -> Result<(), Error> {
@@ -261,7 +261,7 @@ impl Source {
                 if !old_messages.contains(message) {
                     let _ = self.events.send(Event::Message {
                         session: id.into(),
-                        message: message.clone(),
+                        message: Box::new(message.clone()),
                     });
                 }
             }
@@ -279,7 +279,7 @@ impl Source {
                 let _ = self.events.send(Event::Interaction(interaction.clone()));
             }
         }
-        let _ = self.events.send(Event::State(next.info));
+        let _ = self.events.send(Event::State(Box::new(next.info)));
         Ok(())
     }
     pub async fn history(

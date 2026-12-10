@@ -686,6 +686,7 @@ impl NativeAppController {
             effort,
             note,
             model_fixed: false,
+            note_text: None, // the app's or Accessibility's own reason
         })
     }
 }

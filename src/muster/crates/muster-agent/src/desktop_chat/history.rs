@@ -29,8 +29,8 @@ pub fn history_opener(app: ChatApp, tree: &AxTree) -> Option<usize> {
                         | "See all"
                         | "Chats"
                         | "History"
-                        | "所有聊天"
-                        | "全部会话"
+                        | "所有聊天" // i18n: protocol (desktop app label)
+                        | "全部会话" // i18n: protocol (desktop app label)
                 )
         })
         .map(|(i, _)| i)
@@ -63,7 +63,7 @@ pub(super) fn history_scope(app: ChatApp, tree: &AxTree, i: usize) -> bool {
 pub(super) fn more_label(label: &str) -> bool {
     matches!(
         label,
-        "Load more" | "Show more" | "More conversations" | "Next page" | "加载更多" | "下一页"
+        "Load more" | "Show more" | "More conversations" | "Next page" | "加载更多" | "下一页" // i18n: protocol (desktop app label)
     ) || (label.starts_with("Show ") && label.ends_with(" more in Recents"))
 }
 pub fn history_more(app: ChatApp, tree: &AxTree) -> Option<usize> {
@@ -87,7 +87,7 @@ pub fn history_loading(app: ChatApp, tree: &AxTree) -> bool {
                 || (!n.enabled && more_label(n.label()))
                 || matches!(
                     n.label(),
-                    "Loading…" | "Loading..." | "Loading chats" | "加载中"
+                    "Loading…" | "Loading..." | "Loading chats" | "加载中" // i18n: protocol (desktop app label)
                 ))
     })
 }
