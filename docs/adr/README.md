@@ -550,3 +550,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0442](0442-read-claude-desktop-suggestion-before-forking.md) | Accepted; macOS source tests verified, integration rerun and installed acceptance pending | Read Claude Desktop's own suggestion before forking |
 | [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests on the build Mac, Windows tests and installed acceptance pending | Write Windows folders without the verbatim prefix |
 | [0444](0444-windows-system-updater-trusted-by-the-release-key.md) | Proposed; nothing implemented | Update Windows installations from a SYSTEM updater that trusts the release key instead of Windows Installer patches |
+| [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending | Refuse with the cause when a session's desktop app is not running |

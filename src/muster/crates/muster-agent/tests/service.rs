@@ -701,6 +701,66 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
     assert!(service.require_desktop_input("unknown-session").is_ok());
 }
 
+/// The 2026-12-10 report: a Codex CLI in an Orca terminal pane held the
+/// thread, the Codex app was not running, and the phone's prompt failed
+/// with "not visible in its native app". The catalog keeps the thread on
+/// the Codex app's route (ADR 0212), and the refusal for a closed app says
+/// where the session was started (ADR 0445).
+#[tokio::test]
+async fn a_codex_thread_started_in_a_terminal_names_the_terminal_when_the_app_is_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions/2026/12/01");
+    std::fs::create_dir_all(&day).unwrap();
+    let terminal = "0190f0c1-0000-7000-8000-0000000000c1";
+    let desktop = "0190f0c1-0000-7000-8000-0000000000d1";
+    for (id, originator, source) in [
+        (terminal, "codex_cli_rs", "cli"),
+        (desktop, "Codex Desktop", "vscode"),
+    ] {
+        std::fs::write(
+            day.join(format!("rollout-2026-12-01T09-00-00-{id}.jsonl")),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"/repo\",\"originator\":\"{originator}\",\"source\":\"{source}\"}}}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let service = AgentService::start(AgentConfig {
+        codex_home: Some(dir.path().into()),
+        claude_home: None,
+        catdesk_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        ..AgentConfig::default()
+    });
+    service.rescan().await;
+    let session = service.session(terminal).expect("the CLI thread is listed");
+    assert_eq!(
+        (session.provider.as_str(), session.launch.as_str()),
+        ("codex", "cli")
+    );
+    // Still the Codex app's session: nothing refuses it before the app is
+    // looked for, so a running Codex app keeps taking its prompts.
+    assert!(service.require_desktop_input(terminal).is_ok());
+    let refused = muster_agent::route::app_not_running(&session.provider, &session.launch).unwrap();
+    assert!(
+        refused.contains("started from the command line")
+            && refused.contains("cannot type into a Codex CLI running in a terminal")
+            && refused.contains("Nothing was changed."),
+        "{refused}"
+    );
+    let session = service.session(desktop).expect("the app thread is listed");
+    assert_eq!(session.launch, "desktop");
+    let refused = muster_agent::route::app_not_running(&session.provider, &session.launch).unwrap();
+    assert!(
+        refused.starts_with("The Codex app is not running on this Mac"),
+        "{refused}"
+    );
+}
+
 /// The 2026-10-03 Mac-B target: Claude.app had archived the conversation,
 /// so its sidebar never listed it and every send failed after an unlock.
 #[tokio::test]

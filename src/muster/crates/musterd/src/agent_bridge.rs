@@ -696,10 +696,15 @@ pub async fn ensure_native(
         let (navigation_title, title_is_unique) = agent
             .native_navigation_title(session)
             .ok_or_else(|| crate::Error::NotFound(session.into()))?;
+        // Whether the session's app has a profile but no running process:
+        // then the refusal names the app and the session's origin (ADR
+        // 0445) instead of the generic words below.
+        let mut app_closed = false;
         for profile in profiles() {
             if profile.app.provider != target.provider {
                 continue;
             }
+            app_closed = true;
             let resolver = resolver(profile, &agent);
             if let Some(pid) = app_pids(profile).into_iter().next() {
                 log::info!(
@@ -742,6 +747,12 @@ pub async fn ensure_native(
                 );
                 return Ok(());
             }
+        }
+        if app_closed
+            && let Some(reason) =
+                muster_agent::route::app_not_running(&target.provider, &target.launch)
+        {
+            return Err(crate::Error::Unavailable(reason));
         }
     }
     let _ = (agent, session, inspect);
