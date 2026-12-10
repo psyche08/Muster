@@ -16,8 +16,10 @@
 //! the active display IDs immediately before the call, in the same
 //! main-thread turn, and passes them to [`guard`]. The guard holds at the
 //! moment of the call only. If the displays that stayed go away later
-//! (unplugged, or a lid closed), nothing here brings the disconnected one
-//! back; the configuration lasts for the login session, so a logout does.
+//! (unplugged, or a lid closed), [`crate::recover`] decides when musterd
+//! reconnects one by itself (ADR 0448), and counts those calls in
+//! [`Disconnected::recoveries`]. The configuration lasts for the login
+//! session, so a logout brings every display back too.
 
 use std::collections::BTreeSet;
 
@@ -36,6 +38,11 @@ pub struct Disconnected {
     /// came back.
     #[serde(default)]
     pub seen_gone: bool,
+    /// Reconnects musterd made by itself while no display was active
+    /// ([`crate::recover`]), since a list last showed a display active. Kept
+    /// with the entry, so a musterd that restarts in a loop stays bounded.
+    #[serde(default)]
+    pub recoveries: u8,
 }
 
 impl Disconnected {
@@ -46,6 +53,7 @@ impl Disconnected {
             name: name.to_owned(),
             built_in,
             seen_gone: false,
+            recoveries: 0,
         }
     }
 }
@@ -320,6 +328,13 @@ mod tests {
         };
         assert_eq!(decode(text.as_bytes()), [remembered(D3, false), five]);
         assert!(decode(b"[").is_empty());
+        // ADR 0448: the recovery count round-trips, reads as 0 from a record
+        // written before it, and a fresh disconnect starts it again.
+        assert!(decode(text.as_bytes()).iter().all(|d| d.recoveries == 0));
+        list[1].recoveries = 2;
+        assert_eq!(decode(&encode(&list)), list);
+        remember(&mut list, remembered(D3, false));
+        assert_eq!(list[1].recoveries, 0);
         assert!(forget(&mut list, D4));
         assert!(!forget(&mut list, D4));
         assert_eq!(list, [remembered(D3, false)]);

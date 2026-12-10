@@ -62,6 +62,40 @@ class PruneTests(unittest.TestCase):
         (self.mac / 'releases.osx-arm64.json').write_text(json.dumps({'Assets': [{'Version': '1.0.40', 'FileName': p.name, 'Size': p.stat().st_size, 'SHA256': hashlib.sha256(p.read_bytes()).hexdigest()}]}))
         self.assertEqual(prune.obsolete_files(self.root), [])
 
+    def portable(self, bundle, package):
+        nuspec = ('<?xml version="1.0" encoding="utf-8"?><package xmlns="http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd">'
+                  f'<metadata><id>Muster</id><version>{package}</version></metadata></package>')
+        with zipfile.ZipFile(self.mac / 'Muster-osx-arm64-Portable.zip', 'w') as z:
+            z.writestr('Muster.app/Contents/Info.plist', plistlib.dumps({'CFBundleShortVersionString': bundle}))
+            z.writestr('Muster.app/Contents/Resources/sq.version', nuspec)
+
+    def feed(self, version):
+        p = self.mac / f'Muster-{version}-osx-arm64-full.nupkg'
+        p.write_bytes(version.encode())
+        (self.mac / 'releases.osx-arm64.json').write_text(json.dumps({'Assets': [{'Version': version, 'FileName': p.name, 'Size': p.stat().st_size, 'SHA256': hashlib.sha256(p.read_bytes()).hexdigest()}]}))
+        (self.mac / 'releases.osx-arm64.json.sig').write_text('sig')
+        return p
+
+    def test_keeps_a_prerelease_feed_that_matches_the_portable_package(self):
+        self.portable('1.7.0', '1.7.0-beta1')
+        self.feed('1.7.0-beta1')
+        old = self.mac / 'Muster-1.6.1-osx-arm64-full.nupkg'
+        old.write_text('old')
+        self.assertEqual(prune.obsolete_files(self.root), [old])
+
+    def test_removes_a_prerelease_feed_once_the_portable_is_final(self):
+        self.portable('1.7.0', '1.7.0')
+        package = self.feed('1.7.0-beta1')
+        self.assertEqual(set(prune.obsolete_files(self.root)),
+                         {package, self.mac / 'releases.osx-arm64.json', self.mac / 'releases.osx-arm64.json.sig'})
+
+    def test_prunes_a_superseded_prerelease_page(self):
+        self.portable('1.7.0', '1.7.0')
+        old = self.root / '1.7.0-beta1'
+        old.mkdir()
+        (old / 'Muster-1.7.0-beta1-macos-arm64.zip').write_text('old')
+        self.assertEqual(prune.obsolete_files(self.root), [old / 'Muster-1.7.0-beta1-macos-arm64.zip'])
+
 
 if __name__ == '__main__':
     unittest.main()

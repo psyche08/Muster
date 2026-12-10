@@ -9,6 +9,8 @@
 //! per-link measurements, [`clip`] clipboard sharing over the same links
 //! (ADR 0431), [`capture`] the pure half of this Mac's own capture (which
 //! Macs its pointer may enter, holds, the events waiting for an `Admit`).
+//! [`binding`] decides which carrier each pair's links use, PeerLink or a
+//! desk lane bound to one interface (ADR 0452).
 //! [`adapter`] holds the input adapter (ADR 0429): on a macOS desktop the
 //! daemon runs the service with the macOS input adapter ([`mac`]), fed by
 //! the session signals ([`session`]) and keeping the crash record
@@ -21,6 +23,7 @@
 //! of its own (ADR 0429 §3).
 
 pub(crate) mod adapter;
+pub(crate) mod binding;
 pub(crate) mod capture;
 pub(crate) mod clip;
 pub(crate) mod diagnostics;
@@ -39,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, TargetState};
+use muster_core::policy::{DeskGrant, DeskPolicy, DesktopPairing, LocalPolicy, TargetState};
 use muster_core::{DeviceId, DeviceKind};
 use muster_desk::shim::{Access, InputPermissions, PermissionRequest};
 use muster_proto::v1::{self, desk_request::Op};
@@ -77,6 +80,13 @@ pub(crate) struct Desk {
     sharing: Mutex<Option<DeviceId>>,
     /// What the Flowbar guard lists processes with (ADR 0429).
     processes: Mutex<Processes>,
+    /// Flowbar's Universal Control ran at the last look while this Mac's
+    /// owner never chose to share: sharing reads off until it ends, with
+    /// nothing written (ADR 0450, [`flowbar::hold`]).
+    held: AtomicBool,
+    /// Every `--interface` write bumps it, even of the same value; the desk
+    /// engine then forgets the bindings it learned (ADR 0452).
+    interface_writes: AtomicU64,
 }
 
 /// The Flowbar guard's process lister; none by default.
@@ -183,6 +193,23 @@ impl Desk {
             .0 = lister;
     }
 
+    /// Whether Flowbar's Universal Control holds a default the owner never
+    /// chose off (ADR 0450).
+    pub(crate) fn held(&self) -> bool {
+        self.held.load(Ordering::Acquire)
+    }
+
+    /// Sets the hold; whether it changed.
+    fn set_held(&self, held: bool) -> bool {
+        self.held.swap(held, Ordering::AcqRel) != held
+    }
+
+    /// How many `--interface` writes this run of musterd has seen (ADR
+    /// 0452).
+    pub(crate) fn interface_writes(&self) -> u64 {
+        self.interface_writes.load(Ordering::Acquire)
+    }
+
     /// The input permissions as the running adapter last read them for
     /// musterd itself (R102); `None` without a desk service.
     pub(crate) fn permissions(&self) -> Option<InputPermissions> {
@@ -257,6 +284,9 @@ pub(crate) async fn stop_service(daemon: &Daemon) {
     }
     daemon.desk.set_run_active(false);
     daemon.desk.set_sharing(None);
+    // No guard watches a Flowbar hold without the service; the next one
+    // looks again at once (ADR 0450).
+    daemon.desk.set_held(false);
 }
 
 /// Whether the privacy cover, Locked Use or the blackout is up. Any of them
@@ -284,7 +314,21 @@ pub(crate) fn target(daemon: &Daemon, locked: bool) -> TargetState {
         covered: covered(daemon),
         host: Some(daemon.device_id()),
         run_active: daemon.desk.run_active(),
+        held: daemon.desk.held(),
     }
+}
+
+/// Whether this Mac shares keyboard and mouse now: the owner's switch, a
+/// stop, and Flowbar's hold of a default never chosen (ADR 0450). No
+/// reader in musterd looks at the stored switch alone: it asks here,
+/// through [`target`], or with [`Desk::held`] under its own policy lock.
+pub(crate) fn shares(daemon: &Daemon) -> bool {
+    daemon
+        .policy()
+        .read()
+        .unwrap()
+        .desk
+        .shares(daemon.desk.held())
 }
 
 fn now_ms() -> u64 {
@@ -294,10 +338,20 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// The desk policy as the wire shows it: no pairing binding.
-pub(crate) fn view(desk: &DeskPolicy) -> v1::DeskPolicy {
+/// The desk policy as the wire shows it: no pairing binding. `enabled` is
+/// whether this Mac shares now; while Flowbar's Universal Control holds a
+/// default (`held`), it reads off with `stopped_reason` "flowbar" for as
+/// long as the hold lasts (ADR 0450).
+pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
+    let held = held && desk.sharing.is_none() && desk.enabled();
+    let stopped_reason = if held {
+        flowbar::STOPPED_REASON.to_string()
+    } else {
+        desk.stopped_reason.clone().unwrap_or_default()
+    };
     v1::DeskPolicy {
-        enabled: desk.enabled,
+        enabled: desk.shares(held),
+        enabled_by_default: desk.sharing.is_none(),
         follow_desk_locks: desk.follow_desk_locks,
         allow_relay: desk.allow_relay,
         send_clipboard: desk.send_clipboard,
@@ -311,8 +365,48 @@ pub(crate) fn view(desk: &DeskPolicy) -> v1::DeskPolicy {
                 displays: grant.displays,
             })
             .collect(),
-        stopped_reason: desk.stopped_reason.clone().unwrap_or_default(),
+        stopped_reason,
+        interface: desk.interface_choice().to_string(),
     }
+}
+
+/// Builds before ADR 0450 stored the switch as `enabled`, which started
+/// off and was written on every save. [`DeskPolicy`] reads it when the
+/// policy loads; at daemon start this logs what that reading gave, once,
+/// and stores `policy` in the new form, so the next start reads the
+/// owner's choice as stored instead.
+pub(crate) fn note_stored_switch(
+    store: &muster_store::Store,
+    policy: &LocalPolicy,
+) -> Result<(), Error> {
+    let Some(bytes) = store.meta("policy")? else {
+        return Ok(());
+    };
+    let old_switch = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .as_ref()
+        .and_then(|stored| stored.get("desk"))
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|desk| desk.contains_key("enabled") && !desk.contains_key("sharing"));
+    if !old_switch {
+        return Ok(());
+    }
+    let desk = &policy.desk;
+    if let Some(reason) = &desk.stopped_reason {
+        log::info!(
+            "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
+        );
+    } else if desk.sharing == Some(false) {
+        log::info!(
+            "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
+        );
+    } else {
+        log::info!(
+            "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+        );
+    }
+    store.set_policy(policy)?;
+    Ok(())
 }
 
 /// The status from the policy and the kv records alone: what holds whether
@@ -322,7 +416,10 @@ pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
     let mut invites: Vec<_> = kv.invites(now_ms())?.into_iter().collect();
     invites.sort_by_key(|(peer, invite)| (invite.received_unix_ms, *peer));
     Ok(v1::DeskStatus {
-        policy: Some(view(&daemon.policy().read().unwrap().desk)),
+        policy: Some(view(
+            &daemon.policy().read().unwrap().desk,
+            daemon.desk.held(),
+        )),
         invites: invites
             .into_iter()
             .map(|(peer, invite)| v1::DeskInvite {
@@ -359,6 +456,7 @@ pub(crate) async fn full_status(
             status.doc = engine.doc;
             status.permissions = engine.permissions;
             status.diagnostics = engine.diagnostics;
+            status.interfaces = engine.interfaces;
         }
     }
     Ok(status)
@@ -395,8 +493,8 @@ pub(crate) async fn watch(daemon: &Daemon, events: &EventSink) -> Result<(), Err
 }
 
 /// One of the local owner's requests other than `Watch`: the writes go
-/// through [`apply`]; Take Back, Resume, Apply and the diagnostics reset are
-/// the running engine's, and a permission request the adapter's. An
+/// through [`apply`]; Take Back, Resume, Apply, Place and the diagnostics
+/// reset are the running engine's, and a permission request the adapter's. An
 /// `AddMember` also sends the Mac an `Invite` (§6.5). A `false` release,
 /// resume or reset asks nothing. Turning sharing on and Resume are refused
 /// while Flowbar's Universal Control is connected ([`flowbar`]).
@@ -451,6 +549,20 @@ pub(crate) async fn request(daemon: &Daemon, op: Op) -> Result<(), Error> {
                     tiles,
                     base,
                     force,
+                    reply,
+                })
+                .await
+                .ok_or_else(stopped)??;
+        }
+        Op::Place(place) => {
+            let moved = device(&place.device_id)?;
+            let of = device(&place.of)?;
+            let side = side(place.side)?;
+            running(daemon)?
+                .ask(|reply| service::Command::Place {
+                    device: moved,
+                    side,
+                    of,
                     reply,
                 })
                 .await
@@ -512,6 +624,20 @@ fn stopped() -> Error {
     ))
 }
 
+/// The side of `DeskRequest.place` (ADR 0451).
+fn side(value: i32) -> Result<muster_desk::arrange::Side, Error> {
+    use muster_desk::arrange::Side;
+    match v1::DeskSide::try_from(value) {
+        Ok(v1::DeskSide::Right) => Ok(Side::Right),
+        Ok(v1::DeskSide::Left) => Ok(Side::Left),
+        Ok(v1::DeskSide::Above) => Ok(Side::Above),
+        Ok(v1::DeskSide::Below) => Ok(Side::Below),
+        Ok(v1::DeskSide::Unknown) | Err(_) => Err(Error::Invalid(format!(
+            "no placement side numbered {value}"
+        ))),
+    }
+}
+
 /// A tile of an Apply, in desk coordinates.
 fn tile(tile: &v1::DeskTile) -> Result<muster_desk::Tile, Error> {
     let frame = tile
@@ -540,38 +666,56 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
         Op::Release(_)
         | Op::Resume(_)
         | Op::ApplyLayout(_)
+        | Op::Place(_)
         | Op::ResetDiagnostics(_)
         | Op::RequestPermission(_) => {
             return Err(Error::Invalid(muster_agent::display!(
                 daemon_errors::DESK_ENGINE_ANSWERS_REQUEST
             )));
         }
-        Op::SetEnabled(on) => write(daemon, |desk| {
-            // Turning sharing on clears a stop that came by itself (§5.9).
-            let edited = desk.enabled != on || (on && desk.stopped_reason.is_some());
-            desk.enabled = on;
-            if on {
-                desk.stopped_reason = None;
+        // The owner's choice (ADR 0450): an off on a Mac sharing by default
+        // is written, and either choice clears a stop that came by itself
+        // (§5.9).
+        Op::SetEnabled(on) => write(daemon, |desk| Ok(desk.choose(on)))?,
+        Op::SetOptions(options) => {
+            // Checked before anything is written (ADR 0452).
+            let interface = options
+                .interface
+                .as_deref()
+                .map(parse_interface)
+                .transpose()?;
+            let edited = write(daemon, |desk| {
+                let mut edited = false;
+                if let Some(on) = options.follow_desk_locks {
+                    edited |= desk.follow_desk_locks != on;
+                    desk.follow_desk_locks = on;
+                }
+                if let Some(on) = options.allow_relay {
+                    edited |= desk.allow_relay != on;
+                    desk.allow_relay = on;
+                }
+                // The sender's own switch: it never widens a grant (ADR 0431).
+                if let Some(on) = options.send_clipboard {
+                    edited |= desk.send_clipboard != on;
+                    desk.send_clipboard = on;
+                }
+                if let Some(interface) = &interface {
+                    edited |= desk.set_interface(interface);
+                }
+                Ok(edited)
+            })?;
+            // Any `--interface` write, even of the same value, forgets what
+            // this Mac learned; the desk engine then offers a new run token,
+            // which tells every peer to forget too (ADR 0452).
+            if interface.is_some() {
+                daemon.desk.interface_writes.fetch_add(1, Ordering::AcqRel);
+                log::info!(
+                    "desk: interface set to {}; learned bindings forgotten",
+                    daemon.policy().read().unwrap().desk.interface_choice()
+                );
             }
-            Ok(edited)
-        })?,
-        Op::SetOptions(options) => write(daemon, |desk| {
-            let mut edited = false;
-            if let Some(on) = options.follow_desk_locks {
-                edited |= desk.follow_desk_locks != on;
-                desk.follow_desk_locks = on;
-            }
-            if let Some(on) = options.allow_relay {
-                edited |= desk.allow_relay != on;
-                desk.allow_relay = on;
-            }
-            // The sender's own switch: it never widens a grant (ADR 0431).
-            if let Some(on) = options.send_clipboard {
-                edited |= desk.send_clipboard != on;
-                desk.send_clipboard = on;
-            }
-            Ok(edited)
-        })?,
+            edited || interface.is_some()
+        }
         Op::AddMember(grant) => {
             let peer = device(&grant.device_id)?;
             let pairing = candidate(daemon, peer)?;
@@ -637,6 +781,18 @@ fn upsert(desk: &mut DeskPolicy, peer: DeviceId, next: DeskGrant) -> bool {
 
 fn device(hex: &str) -> Result<DeviceId, Error> {
     DeviceId::from_hex(hex).map_err(|e| Error::Invalid(e.to_string().into()))
+}
+
+/// `DeskOptions.interface` in the form the policy stores (ADR 0452):
+/// `vnet` is `peerlink`, and a BSD name stays as typed.
+fn parse_interface(text: &str) -> Result<String, Error> {
+    muster_net::lane::LaneBinding::parse(text)
+        .map(|binding| binding.to_string())
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "no interface {text:?}: use auto, thunderbolt, wifi, ethernet, peerlink or a BSD name such as bridge0"
+            ))
+        })
 }
 
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {

@@ -27,11 +27,12 @@
 //! ([`Pending`]) until the `Admit`, which flushes them under the target's
 //! generation; a `Release` from the source engine sends `ReleaseAll` and
 //! `Leave`. Every exit this engine decides (a refusal, the `Enter` timeout
-//! of max(300 ms, 2 × RTT), a revoke, silence, a lost link, a stop) recalls
-//! the source engine from that Mac, and a refused or unanswered Mac, or one
-//! whose link was lost under the crossing, is a wall for a while: a push
-//! stops at its edge and never skips past it (§4.6 step 5). A late `Admit`
-//! is answered with `ReleaseAll` + `Leave`. Whether capture is armed
+//! of 2 × RTT within 300 ms to 1 s, a revoke, silence, a lost link, a
+//! stop) recalls the source engine from that Mac, and a refused or
+//! unanswered Mac, or one whose link was lost under the crossing, is a wall
+//! for a while: a push stops at its edge and never skips past it (§4.6
+//! step 5). A late `Admit` is answered with `ReleaseAll` + `Leave`.
+//! Whether capture is armed
 //! follows the sharing policy ([`Sharing`]): the owner's switch, the run,
 //! this Mac's availability and displays, its escapes (the chord stops the
 //! run; the third interruption within 60 s turns sharing off, R87). The
@@ -53,6 +54,17 @@
 //! copies only while some route allows one, ends every transfer when the
 //! run stops or changes epoch, and binds clip streams to their control link
 //! as it binds input streams.
+//!
+//! **Lanes (ADR 0452).** Every link has a carrier: PeerLink, or a desk lane
+//! bound to one interface ([`super::binding`]). The engine tells muster-net
+//! which Macs it wants lanes to and what it learned, follows the lanes'
+//! events, dials each link over the carrier the pair needs, refuses a
+//! control link over PeerLink when the pair is bound to a lane
+//! (`INTERFACE_DOWN`), resets an input or clip stream on another carrier
+//! than its link's, and moves a pair's idle links onto its Thunderbolt lane.
+//! When a lane goes down its links close: the source comes home with
+//! `INTERFACE_DOWN`, the target releases everything, and a bound pair waits
+//! for its lane without using attempts.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -64,9 +76,10 @@ use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::arrange::Side;
 use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::InventoryPanel;
-use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
+use muster_desk::doc::{AppliedTile, DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
 use muster_desk::policy::{
     MacState, Member, PauseReason, ReadinessState, Sharing, SharingCommand, Suspension,
@@ -81,14 +94,19 @@ use muster_desk::{
     Delivery, DeskDoc, Inventory, Outgoing, Panel, Refusal, ReleaseTrigger, Replica, Stamp, Tile,
     Topology,
 };
+use muster_net::lane::{
+    LaneBinding, LaneEvent, LaneInfo, LaneInterface, LaneKind, LaneState, LaneStatus, LaneWants,
+    PeerWant,
+};
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
 use muster_proto::v1;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::adapter::{self, Adapter, Messages};
+use super::binding::{self, Carrier, Marks, Need, Via};
 use super::capture::{self, CaptureAck, CaptureView, Holds, LocalSample, PeerFacts, Pending};
 use super::clip::{ClipEvent, Clipboard, FenceFacts, Launcher, Route};
 use super::diagnostics::{self, Crossing, Diagnostics, Direction};
@@ -107,16 +125,24 @@ use crate::{Daemon, Error};
 const OCCUPANT_IDLE: Duration = Duration::from_secs(5 * 60);
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
+/// How long a placement asked for here is watched after it is written
+/// ([`PendingPlace`]).
+const PLACE_GUARD: Duration = Duration::from_secs(2);
 /// Heartbeats while a stream is admitted or entering on the link, and
 /// otherwise (§4.6).
 const HEARTBEAT_BUSY: Duration = Duration::from_millis(250);
 const HEARTBEAT_IDLE: Duration = Duration::from_secs(1);
-/// The source returns Home after this much silence while it sends.
+/// The source returns Home after this much silence while it sends or
+/// points. An `Enter` waits for its own timeout instead; one that times out
+/// on a link silent this long counts as a lost link (ADR 0449).
 const SOURCE_SILENCE: Duration = Duration::from_secs(1);
 /// Either side closes a link after this much silence.
 const LINK_SILENCE: Duration = Duration::from_secs(3);
-/// The shortest `Enter` timeout; twice the link's RTT when longer.
+/// The `Enter` timeout is twice the link's RTT, at least this...
 const ENTER_TIMEOUT: Duration = Duration::from_millis(300);
+/// ... and at most this, so an unanswered `Enter` on a slow path still ends
+/// before the source's silence rules would (ADR 0449).
+const ENTER_TIMEOUT_MAX: Duration = Duration::from_secs(1);
 /// `Enter` per peer per second (§4.7).
 const ENTERS_PER_SECOND: usize = 20;
 /// Retired inbound nonces kept per peer, to close their streams at once.
@@ -154,6 +180,9 @@ struct Link {
     peer: DeviceId,
     dir: Dir,
     nonce: u64,
+    /// The connection its control stream runs on; its input and clip
+    /// streams must come on the same one (ADR 0452).
+    carrier: Carrier,
     /// What the peer declared in its `Hello` on this link (§4.1).
     features: Features,
     control: Arc<Outbox>,
@@ -167,8 +196,17 @@ struct Link {
     heartbeat_sent: Instant,
     heartbeat_seq: u64,
     sent: VecDeque<(u64, Instant)>,
+    /// The peer's last heartbeat `seq`, echoed in this Mac's next one, and
+    /// when it arrived: the echo carries how long it was held here.
     peer_seq: u64,
+    peer_seq_at: Option<Instant>,
+    /// The last round trip with the peer's hold left out (ADR 0449).
     rtt: Option<Duration>,
+    /// The last round trip from a peer older than ADR 0449, which does not
+    /// say how long it held the echo: up to a heartbeat interval too long.
+    /// It only sets the `Enter` timeout, which before ADR 0449 it did
+    /// alone; it is never shown.
+    legacy_rtt: Option<Duration>,
     errors: ProtocolErrors,
     status_sent: Option<proto::Status>,
 }
@@ -178,6 +216,8 @@ struct Parked {
     /// `Input` or `Clip`.
     role: StreamRole,
     stream: Stream,
+    /// The connection it came on.
+    via: Via,
     until: Instant,
 }
 
@@ -202,6 +242,10 @@ struct PeerState {
     invited: Option<(Instant, u64)>,
     /// The peer's `Inventory` and `DeskDoc` waiting for their turn.
     applying: Applying,
+    /// The reason the peer's desk gate gave when it refused this Mac's
+    /// latest attempt; cleared by a link or a failure of another kind (ADR
+    /// 0452).
+    refused: Option<Reason>,
 }
 
 /// One peer's `Inventory` and `DeskDoc` application (§4.7): at most one
@@ -324,6 +368,38 @@ enum Captured {
     Place(DeskPoint),
 }
 
+/// A placement this Mac's owner asked for a moment ago (ADR 0451). A Mac
+/// that had not seen it yet may re-arrange the layout before it in the same
+/// round; that layout wins on the author alone, and adopting it would undo
+/// the placement after the command reported success. While it is watched,
+/// such an adoption places again, once. A layout the owner wrote on
+/// another Mac, an Apply or a placement, is never placed over.
+#[derive(Clone, Debug)]
+struct PendingPlace {
+    device: DeviceId,
+    side: Side,
+    of: DeviceId,
+    /// The layout revision the placement was written as.
+    placed: Stamp,
+    /// The applied layer held before the placement. An automatic
+    /// re-arrange copies the applied layer of the layout it starts from;
+    /// an Apply or a placement writes its own.
+    before: Vec<AppliedTile>,
+    until: Instant,
+    /// It was placed again already.
+    retried: bool,
+}
+
+impl PendingPlace {
+    /// Whether the adopted layout `layout`, with applied layer `applied`,
+    /// is a re-arrange written without seeing the placement: no newer than
+    /// it (a Mac that saw it writes above it) and with the applied layer of
+    /// the layout before it.
+    fn unseen_rearrange(&self, layout: Stamp, applied: &[AppliedTile]) -> bool {
+        layout.lamport <= self.placed.lamport && applied == self.before.as_slice()
+    }
+}
+
 /// When the visitor's input was last seen here (ADR 0429).
 struct VisitorInput {
     source: DeviceId,
@@ -363,7 +439,8 @@ pub(crate) struct Engine {
     unsaved: BTreeSet<DeviceId>,
     /// Invites to send, by peer, once this Mac's link to it is up.
     invites: HashMap<DeviceId, u64>,
-    /// `DeskPolicy.enabled` at the last tick, to see a pause.
+    /// Whether this Mac shared at the last tick ([`super::shares`]), to
+    /// see a pause.
     enabled: bool,
     /// The last status published to `daemon.changed`, without RTTs.
     published: Option<EngineStatus>,
@@ -414,6 +491,20 @@ pub(crate) struct Engine {
     lost: BTreeMap<DeviceId, Lost>,
     /// A step of the sharing policy is due after this event.
     step_due: bool,
+    /// The layout revision `Status` was last published under: a new one
+    /// sends `Status` again on every inbound link (ADR 0451).
+    status_layout: Stamp,
+    /// The placement watched after this Mac wrote it (ADR 0451).
+    placing: Option<PendingPlace>,
+    /// muster-net's lane events (ADR 0452); `None` once they ended.
+    lane_events: Option<broadcast::Receiver<LaneEvent>>,
+    /// The Thunderbolt bindings learned in this run (ADR 0452).
+    marks: Marks,
+    /// What this Mac last told muster-net it wants of lanes.
+    lane_wants: Option<LaneWants>,
+    /// [`super::Desk::interface_writes`] as last seen: a write forgets the
+    /// marks.
+    interface_writes: u64,
 }
 
 impl Engine {
@@ -472,7 +563,7 @@ impl Engine {
         if let Err(error) = replica.set_own_inventory(inventory.clone()) {
             log::warn!("desk: this Mac's displays were refused: {error}");
         }
-        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        let enabled = super::shares(daemon);
         let mut engine = Engine {
             daemon: Arc::downgrade(daemon),
             me,
@@ -521,8 +612,15 @@ impl Engine {
             remote_host: false,
             lost: BTreeMap::new(),
             step_due: true,
+            status_layout: Stamp::ZERO,
+            placing: None,
+            lane_events: Some(daemon.node().subscribe_lanes()),
+            marks: Marks::default(),
+            lane_wants: None,
+            interface_writes: daemon.desk.interface_writes(),
         };
         engine.refresh_members(daemon);
+        engine.sync_lane_wants(daemon);
         engine.publish_run();
         engine
     }
@@ -531,9 +629,22 @@ impl Engine {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut messages = self.adapter.take_messages();
+        let mut lanes = self.lane_events.take();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break,
+                lane = next_lane(&mut lanes) => {
+                    let Some(daemon) = self.daemon.upgrade() else { break };
+                    match lane {
+                        Ok(event) => self.lane_event(&daemon, event),
+                        // Events were missed: everything is looked at again.
+                        Err(broadcast::error::RecvError::Lagged(_)) => self.lanes_changed(&daemon),
+                        Err(broadcast::error::RecvError::Closed) => lanes = None,
+                    }
+                    if self.step_due {
+                        self.sharing_step(&daemon);
+                    }
+                }
                 event = rx.recv() => match event {
                     Some(event) => {
                         let Some(daemon) = self.daemon.upgrade() else { break };
@@ -545,9 +656,16 @@ impl Engine {
                     None => break,
                 },
                 Some(message) = next_message(&mut messages) => {
-                    let Some(daemon) = self.daemon.upgrade() else { break };
-                    self.adapter_message(&daemon, message);
-                    self.sharing_step(&daemon);
+                    // `select!` takes no cfg on a branch. Off macOS no engine
+                    // thread runs, and the message type has no value.
+                    #[cfg(target_os = "macos")]
+                    {
+                        let Some(daemon) = self.daemon.upgrade() else { break };
+                        self.adapter_message(&daemon, message);
+                        self.sharing_step(&daemon);
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    match message {}
                 }
                 _ = tick.tick() => {
                     let Some(daemon) = self.daemon.upgrade() else { break };
@@ -556,6 +674,10 @@ impl Engine {
             }
         }
         self.shutdown();
+        // No lane is wanted without the desk (ADR 0452).
+        if let Some(daemon) = self.daemon.upgrade() {
+            daemon.node().set_lane_wants(LaneWants::default());
+        }
         // The engine thread destroys its handle before the service ends
         // (R144).
         self.adapter.stop().await;
@@ -607,15 +729,19 @@ impl Engine {
                 peer,
                 hello,
                 stream,
+                carrier,
             } => match hello.role {
-                StreamRole::Control => self.inbound_control(peer, hello, stream),
-                StreamRole::Input | StreamRole::Clip => self.inbound_input(peer, hello, stream),
+                StreamRole::Control => self.inbound_control(daemon, peer, hello, stream, carrier),
+                StreamRole::Input | StreamRole::Clip => {
+                    self.inbound_input(peer, hello, stream, carrier.via())
+                }
             },
             Event::LinkUp {
                 peer,
                 hello,
                 stream,
-            } => self.link_up(daemon, peer, hello, stream),
+                carrier,
+            } => self.link_up(daemon, peer, hello, stream, carrier),
             Event::LinkFailed { peer, failure } => self.link_failed(peer, failure),
             Event::InputOpened { link, send, recv } => {
                 let Some(entry) = self.links.get_mut(&link) else {
@@ -672,6 +798,7 @@ impl Engine {
         dir: Dir,
         theirs: &wire::Hello,
         send: quinn::SendStream,
+        carrier: Carrier,
     ) -> u64 {
         self.next_link += 1;
         let id = self.next_link;
@@ -691,17 +818,22 @@ impl Engine {
                 peer,
                 dir,
                 nonce: theirs.link_nonce,
+                carrier,
                 features: theirs.features,
                 control,
                 tasks: vec![writer.abort_handle()],
                 input_in: None,
                 input_out: None,
                 heard: now,
-                heartbeat_sent: now,
+                // The first heartbeat leaves at the next tick, so the RTT is
+                // known a round trip and a peer interval after link-up.
+                heartbeat_sent: now.checked_sub(HEARTBEAT_IDLE).unwrap_or(now),
                 heartbeat_seq: 0,
                 sent: VecDeque::new(),
                 peer_seq: 0,
+                peer_seq_at: None,
                 rtt: None,
+                legacy_rtt: None,
                 errors: ProtocolErrors::default(),
                 status_sent: None,
             },
@@ -737,8 +869,29 @@ impl Engine {
         }
     }
 
-    /// A gated `Hello{CONTROL}` from `peer`: this Mac becomes its target.
-    fn inbound_control(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream) {
+    /// A gated `Hello{CONTROL}` from `peer` on `carrier`: this Mac becomes
+    /// its target. A pair bound to a lane takes no control link over
+    /// PeerLink: the gate answers `Refuse{INTERFACE_DOWN}` (ADR 0452).
+    fn inbound_control(
+        &mut self,
+        daemon: &Arc<Daemon>,
+        peer: DeviceId,
+        hello: wire::Hello,
+        stream: Stream,
+        carrier: Carrier,
+    ) {
+        if !carrier.on_lane() && self.lane_required(daemon, &peer) {
+            log::info!(
+                "desk: refused {}'s link over PeerLink: the pair is bound to its lane",
+                peer.short()
+            );
+            tokio::spawn(async move {
+                let mut stream = stream;
+                service::refuse(&mut stream.send, Reason::InterfaceDown).await;
+                let _ = stream.send.finish();
+            });
+            return;
+        }
         let old = self.peers.get(&peer).and_then(|p| p.inbound);
         if let Some(old) = old {
             if self
@@ -753,8 +906,13 @@ impl Engine {
             // Slot replacement (§4.6): the old link's admission ends first.
             self.close_link(old, CLOSE_CODE, "replaced by a new link");
         }
+        let via = carrier.via();
+        let lane = match &carrier {
+            Carrier::Lane(lane) => Some(lane.clone()),
+            Carrier::PeerLink => None,
+        };
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::In, &hello, send);
+        let id = self.new_link(peer, Dir::In, &hello, send, carrier);
         self.peers.entry(peer).or_default().inbound = Some(id);
         // The reply goes out only now that the slot is registered (§4.2).
         let reply = self.hello(StreamRole::Control, hello.link_nonce);
@@ -773,13 +931,34 @@ impl Engine {
             None => Vec::new(),
         };
         for parked in parked {
-            self.bind_stream(id, parked.role, parked.stream);
+            if parked.via == via {
+                self.bind_stream(id, parked.role, parked.stream);
+            } else {
+                // Another carrier than its link's (ADR 0452).
+                parked.stream.reset(UNBOUND_CODE);
+            }
         }
         log::info!("desk: {} linked to this Mac", peer.short());
+        // Its `Hello` shows it speaks `desk.v1` now. A mark from a stream it
+        // took and dropped (a peer whose daemon was stopping its desk
+        // service, say) no longer holds this Mac's own link back for
+        // `INCOMPATIBLE_FOR`; the dial follows on the next tick.
+        if let Some(state) = self.peers.get_mut(&peer) {
+            if state.incompatible_until.take().is_some() {
+                log::info!("desk: {} speaks desk.v1 again", peer.short());
+                state.attempts = 0;
+                state.next_attempt = None;
+            }
+        }
+        if let Some(lane) = lane {
+            self.learn(daemon, peer, &lane);
+        }
     }
 
-    /// An input or clip stream from `peer`.
-    fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream) {
+    /// An input or clip stream from `peer` that came on `via`: it binds to
+    /// the peer's control slot of its `link_nonce` only on that link's own
+    /// carrier (ADR 0452).
+    fn inbound_input(&mut self, peer: DeviceId, hello: wire::Hello, stream: Stream, via: Via) {
         if hello.role == StreamRole::Clip {
             self.clip.stream_opened();
             if !self.clip.features().has(Features::CLIP) {
@@ -795,7 +974,16 @@ impl Engine {
                 .is_some_and(|l| l.nonce == hello.link_nonce)
         });
         if let Some(id) = slot {
-            self.bind_stream(id, hello.role, stream);
+            if self.links.get(&id).is_some_and(|l| l.carrier.via() == via) {
+                self.bind_stream(id, hello.role, stream);
+            } else {
+                log::info!(
+                    "desk: {} opened a {:?} stream on another carrier than its link's",
+                    peer.short(),
+                    hello.role
+                );
+                stream.reset(UNBOUND_CODE);
+            }
             return;
         }
         if state.retired.contains(&hello.link_nonce) {
@@ -811,6 +999,7 @@ impl Engine {
             nonce: hello.link_nonce,
             role: hello.role,
             stream,
+            via,
             until: Instant::now() + PARK,
         });
     }
@@ -859,6 +1048,7 @@ impl Engine {
         peer: DeviceId,
         hello: wire::Hello,
         stream: Stream,
+        carrier: Carrier,
     ) {
         let state = self.peers.entry(peer).or_default();
         state.connecting = false;
@@ -868,8 +1058,14 @@ impl Engine {
         }
         state.attempts = 0;
         state.incompatible_until = None;
+        state.refused = None;
+        let via = carrier.via();
+        let lane = match &carrier {
+            Carrier::Lane(lane) => Some(lane.clone()),
+            Carrier::PeerLink => None,
+        };
         let Stream { send, recv, reader } = stream;
-        let id = self.new_link(peer, Dir::Out, &hello, send);
+        let id = self.new_link(peer, Dir::Out, &hello, send, carrier);
         self.peers.entry(peer).or_default().outbound = Some(id);
         self.after_hello(id, &hello);
         self.send_invite(peer);
@@ -880,19 +1076,33 @@ impl Engine {
             daemon.node(),
             peer,
             id,
+            via,
             input,
             self.tx.clone(),
         ));
         if let Some(link) = self.links.get_mut(&id) {
             link.tasks.push(task.abort_handle());
         }
-        log::info!("desk: linked to {}", peer.short());
+        match lane {
+            Some(lane) => {
+                log::info!("desk: linked to {} over {}", peer.short(), lane.interface);
+                self.learn(daemon, peer, &lane);
+            }
+            None => log::info!("desk: linked to {}", peer.short()),
+        }
     }
 
     fn link_failed(&mut self, peer: DeviceId, failure: Failure) {
         let now = Instant::now();
         let state = self.peers.entry(peer).or_default();
         state.connecting = false;
+        // The latest attempt's refusal, for status: a peer bound to its lane
+        // refuses this Mac's link over PeerLink with `INTERFACE_DOWN` (ADR
+        // 0452). A later failure of another kind ends what it said.
+        state.refused = match failure {
+            Failure::Refused(reason) => Some(reason),
+            _ => None,
+        };
         if failure == Failure::Incompatible {
             log::info!(
                 "desk: {} took desk.v1 and dropped it; it needs a newer Muster",
@@ -929,6 +1139,33 @@ impl Engine {
     /// finishes the control stream (resets it for any code but
     /// [`CLOSE_CODE`]).
     fn close_link(&mut self, id: u64, code: u32, why: &str) {
+        // A link whose lane ended went down with it (ADR 0452), whether its
+        // stream's end or the lane's event came first.
+        let interruption = match self.links.get(&id).map(|l| &l.carrier) {
+            Some(Carrier::Lane(lane)) if !self.lane_up(lane) => Reason::InterfaceDown,
+            _ => Reason::Interrupted,
+        };
+        self.close_link_as(id, code, why, interruption);
+    }
+
+    /// Whether `lane` is still up: muster-net lists no lane whose
+    /// connection closed, so a stream that ended with its lane finds it
+    /// gone.
+    fn lane_up(&self, lane: &LaneInfo) -> bool {
+        self.daemon.upgrade().is_none_or(|daemon| {
+            daemon
+                .node()
+                .lanes_up()
+                .iter()
+                .any(|up| up.stable_id == lane.stable_id)
+        })
+    }
+
+    /// [`Engine::close_link`], with the reason a crossing or an admission
+    /// the link carried ends with: `INTERRUPTED`, or `INTERFACE_DOWN` when
+    /// its lane went down (ADR 0452). Neither counts as an interruption of
+    /// this Mac's capture (R87).
+    fn close_link_as(&mut self, id: u64, code: u32, why: &str, interruption: Reason) {
         let Some(link) = self.links.remove(&id) else {
             return;
         };
@@ -987,7 +1224,7 @@ impl Engine {
             // No admission survives its link (§4.6 step 1).
             Dir::In => {
                 if let Some(ended) = self.seat.link_ended(&link.peer, id) {
-                    self.ended(ended);
+                    self.ended_as(ended, interruption);
                 }
             }
             // The source returns Home (step 2) and its capture is recalled.
@@ -1005,9 +1242,9 @@ impl Engine {
                         Direction::Outbound,
                         now_ns,
                         v1::DeskHistoryKind::Interruption,
-                        Reason::Interrupted,
+                        interruption,
                     );
-                    if let Some(left) = self.go_home(Reason::Interrupted, false) {
+                    if let Some(left) = self.go_home(interruption, false) {
                         self.holds.link_lost(left.target, now);
                         if left.captured {
                             self.capture_recall(left.target, ReleaseTrigger::PeerLost);
@@ -1047,6 +1284,287 @@ impl Engine {
         if close {
             log::warn!("desk: {} sent too many malformed frames", peer.short());
             self.abort_link(id, PROTOCOL_CODE, "protocol errors");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Lanes (ADR 0452)
+    // -----------------------------------------------------------------------
+
+    /// This Mac's binding as its owner chose it; `auto` for anything this
+    /// build does not read.
+    fn binding(daemon: &Daemon) -> LaneBinding {
+        let policy = daemon.policy().read().unwrap();
+        LaneBinding::parse(policy.desk.interface_choice()).unwrap_or_default()
+    }
+
+    /// The Macs this Mac wants desk lanes to: the desk candidates it holds
+    /// an entry for, the ones it opens links to.
+    fn lane_peers(&self, daemon: &Daemon) -> BTreeSet<DeviceId> {
+        let roster = daemon.roster().read().unwrap();
+        let policy = daemon.policy().read().unwrap();
+        policy
+            .desk
+            .grants
+            .keys()
+            .copied()
+            .filter(|peer| policy::roster_candidate(roster.state(), &self.me, peer).is_ok())
+            .collect()
+    }
+
+    /// What the pair's links need now, and the lane status it was read
+    /// from.
+    fn need(&self, daemon: &Daemon, peer: &DeviceId) -> (Need, LaneStatus) {
+        let status = daemon.node().lane_status(peer);
+        let need = binding::need(&Self::binding(daemon), &status, self.marks.learned(peer));
+        (need, status)
+    }
+
+    /// The pair is bound to its lane: a control link or an `Enter` over
+    /// PeerLink is refused with `INTERFACE_DOWN`. Only for a Mac this Mac
+    /// holds an entry for: anyone else is no member here anyway.
+    fn lane_required(&self, daemon: &Daemon, peer: &DeviceId) -> bool {
+        let entry = policy::entry(&daemon.policy().read().unwrap(), peer);
+        entry && self.need(daemon, peer).0 == Need::Lane
+    }
+
+    /// A desk control link with `peer` completed its `Hello` over `lane`:
+    /// under `auto` a Thunderbolt lane teaches the pair its binding, strict
+    /// from now on. A bare lane handshake never does.
+    fn learn(&mut self, daemon: &Arc<Daemon>, peer: DeviceId, lane: &LaneInfo) {
+        if !binding::learns(&Self::binding(daemon), lane) {
+            return;
+        }
+        let token = daemon.node().lane_status(&peer).peer_run_token;
+        if self.marks.learn(peer, token) {
+            log::info!(
+                "desk: learned Thunderbolt with {} on {}",
+                peer.short(),
+                lane.interface
+            );
+            self.sync_lane_wants(daemon);
+            self.step_due = true;
+        }
+    }
+
+    /// Tells muster-net which Macs this Mac wants lanes to, its binding and
+    /// what it learned, when that changed. A Mac no longer wanted loses its
+    /// mark.
+    fn sync_lane_wants(&mut self, daemon: &Arc<Daemon>) {
+        let peers = self.lane_peers(daemon);
+        if self.marks.retain(|peer| peers.contains(peer)) {
+            log::info!("desk: learned bindings of Macs no longer on the desk forgotten");
+        }
+        let wants = LaneWants {
+            binding: Self::binding(daemon),
+            peers: peers
+                .into_iter()
+                .map(|peer| {
+                    let learned = self.marks.learned(&peer);
+                    (peer, PeerWant { learned })
+                })
+                .collect(),
+        };
+        if self.lane_wants.as_ref() != Some(&wants) {
+            daemon.node().set_lane_wants(wants.clone());
+            self.lane_wants = Some(wants);
+        }
+    }
+
+    fn lane_event(&mut self, daemon: &Arc<Daemon>, event: LaneEvent) {
+        self.step_due = true;
+        match event {
+            LaneEvent::Up(lane) => {
+                log::info!(
+                    "desk: lane up with {} on {}",
+                    lane.peer.short(),
+                    lane.interface
+                );
+                // The pair is usable again at once: no backoff is left over
+                // from waiting for its lane.
+                if let Some(state) = self.peers.get_mut(&lane.peer) {
+                    state.attempts = 0;
+                    state.next_attempt = None;
+                }
+                self.lanes_tick(daemon);
+                self.connect_due(daemon, Instant::now());
+            }
+            LaneEvent::Down { lane, cause } => {
+                log::info!(
+                    "desk: lane down with {} on {} ({cause:?})",
+                    lane.peer.short(),
+                    lane.interface
+                );
+                self.lane_down(&lane);
+            }
+            LaneEvent::Offer(peer) => self.offer_changed(daemon, peer),
+            LaneEvent::Interfaces => {}
+        }
+    }
+
+    /// Lane events were missed: every mark and link is looked at again.
+    fn lanes_changed(&mut self, daemon: &Arc<Daemon>) {
+        self.step_due = true;
+        let marked: Vec<DeviceId> = self.marks.peers().copied().collect();
+        for peer in marked {
+            self.offer_changed(daemon, peer);
+        }
+        self.lanes_tick(daemon);
+    }
+
+    /// A lane went down: every link it carried closes. A crossing on it
+    /// comes home and an admission on it ends, both with `INTERFACE_DOWN`;
+    /// neither counts toward the interruption limit (R87).
+    fn lane_down(&mut self, lane: &LaneInfo) {
+        let carried: Vec<u64> = self
+            .links
+            .iter()
+            .filter(|(_, l)| {
+                matches!(&l.carrier, Carrier::Lane(on)
+                    if on.peer == lane.peer && on.stable_id == lane.stable_id)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in carried {
+            self.close_link_as(
+                id,
+                CLOSE_CODE,
+                "its desk lane went down",
+                Reason::InterfaceDown,
+            );
+        }
+        // A pair that is not bound links again at once; a bound one waits
+        // for its lane without using attempts ([`Engine::connect_due`]).
+        if let Some(state) = self.peers.get_mut(&lane.peer) {
+            state.attempts = 0;
+            state.next_attempt = None;
+        }
+    }
+
+    /// The peer's offer changed: a mark it no longer holds under another run
+    /// token is forgotten (it restarted, or its owner wrote
+    /// `--interface`), and so is one with a peer that says `peerlink`: its
+    /// owner chose PeerLink, or it no longer wants this Mac on its desk.
+    fn offer_changed(&mut self, daemon: &Arc<Daemon>, peer: DeviceId) {
+        let status = daemon.node().lane_status(&peer);
+        let forgot = if status.peer_binding == Some(LaneBinding::PeerLink) {
+            self.marks.forget(&peer)
+        } else {
+            self.marks
+                .offer(&peer, status.peer_learned, status.peer_run_token)
+        };
+        if forgot {
+            log::info!(
+                "desk: {} forgot its Thunderbolt binding with this Mac; so does this Mac",
+                peer.short()
+            );
+            self.sync_lane_wants(daemon);
+        }
+    }
+
+    /// Each tick: an `--interface` write on this Mac forgets every mark,
+    /// and once muster-net hears that this Mac learned nothing, a new run
+    /// token tells the peers to forget theirs; muster-net hears what this
+    /// Mac wants; a link on a lane that is gone,
+    /// or over PeerLink while the pair is bound to a lane that is down,
+    /// closes with `INTERFACE_DOWN`; and this Mac's link over PeerLink moves
+    /// onto the pair's lane once neither this Mac's crossing nor a visit
+    /// from the peer is on it. A link over PeerLink to this Mac is the
+    /// peer's to move.
+    fn lanes_tick(&mut self, daemon: &Arc<Daemon>) {
+        let writes = daemon.desk.interface_writes();
+        if writes != self.interface_writes {
+            self.interface_writes = writes;
+            if self.marks.forget_all() {
+                log::info!("desk: --interface written: learned bindings forgotten");
+            }
+            // In this order: an offer under the new token that still said
+            // "learned" would let a peer keep its mark.
+            self.sync_lane_wants(daemon);
+            daemon.node().renew_lane_token();
+        }
+        self.sync_lane_wants(daemon);
+        if self.links.is_empty() {
+            return;
+        }
+        let up: BTreeSet<usize> = daemon
+            .node()
+            .lanes_up()
+            .iter()
+            .map(|lane| lane.stable_id)
+            .collect();
+        let busy: BTreeSet<DeviceId> = self
+            .source_target()
+            .into_iter()
+            .chain(self.seat.visitor().map(|v| v.source()))
+            .collect();
+        let peers: BTreeSet<DeviceId> = self.links.values().map(|l| l.peer).collect();
+        let mut close: Vec<(u64, &'static str, Reason)> = Vec::new();
+        let mut moving = Vec::new();
+        for peer in peers {
+            let (need, status) = self.need(daemon, &peer);
+            let lane_up = status.lane.is_some();
+            for (id, link) in self.links.iter().filter(|(_, l)| l.peer == peer) {
+                match &link.carrier {
+                    Carrier::Lane(lane) if !up.contains(&lane.stable_id) => {
+                        close.push((*id, "its desk lane is down", Reason::InterfaceDown));
+                    }
+                    Carrier::Lane(_) => {}
+                    Carrier::PeerLink if need == Need::Lane && !lane_up => close.push((
+                        *id,
+                        "the pair is bound to its desk lane, which is down",
+                        Reason::InterfaceDown,
+                    )),
+                    Carrier::PeerLink
+                        if link.dir == Dir::Out
+                            && need.wants_lane()
+                            && lane_up
+                            && !busy.contains(&peer) =>
+                    {
+                        close.push((*id, "moving onto the desk lane", Reason::Interrupted));
+                        moving.push(peer);
+                    }
+                    Carrier::PeerLink => {}
+                }
+            }
+        }
+        for (id, why, reason) in close {
+            self.close_link_as(id, CLOSE_CODE, why, reason);
+        }
+        // The move is not a failure: the link is dialed again at once.
+        for peer in moving {
+            if let Some(state) = self.peers.get_mut(&peer) {
+                state.attempts = 0;
+                state.next_attempt = None;
+            }
+        }
+    }
+
+    /// `DeskPeerStatus.lane` for `peer`.
+    fn lane_view(&self, daemon: &Daemon, peer: &DeviceId) -> v1::DeskLane {
+        let (need, status) = self.need(daemon, peer);
+        let required = binding::required(need, &status);
+        v1::DeskLane {
+            binding: Self::binding(daemon).to_string(),
+            learned: self.marks.learned(peer),
+            state: lane_state(binding::shown(required, status.state)) as i32,
+            interface: status.interface.clone().unwrap_or_default(),
+            kind: status
+                .kind
+                .map_or(v1::DeskInterfaceKind::Unknown, interface_kind) as i32,
+            remote: status
+                .lane
+                .as_ref()
+                .map(|lane| lane.remote.to_string())
+                .unwrap_or_default(),
+            peer_interface: status.peer_interface.clone().unwrap_or_default(),
+            peer_binding: status
+                .peer_binding
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+            rtt_us: status.rtt.map_or(0, micros),
+            required,
         }
     }
 
@@ -1135,13 +1653,21 @@ impl Engine {
             return;
         };
         link.peer_seq = heartbeat.seq;
+        link.peer_seq_at = Some(now);
         if heartbeat.echo != 0 {
             if let Some(at) = link.sent.iter().position(|(seq, _)| *seq == heartbeat.echo) {
-                let rtt = now.saturating_duration_since(link.sent[at].1);
-                link.rtt = Some(rtt);
+                let elapsed = now.saturating_duration_since(link.sent[at].1);
                 link.sent.drain(..=at);
-                let rtt_us = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
-                self.diagnostics.rtt(peer, dir.direction(), rtt_us);
+                match rtt_sample(elapsed, heartbeat.echo_held_us) {
+                    Some(rtt) => {
+                        link.rtt = Some(rtt);
+                        let rtt_us = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
+                        self.diagnostics.rtt(peer, dir.direction(), rtt_us);
+                    }
+                    None if heartbeat.echo_held_us.is_none() => link.legacy_rtt = Some(elapsed),
+                    // A hold longer than the round trip: no sample.
+                    None => {}
+                }
             }
         }
         if dir == Dir::In {
@@ -1307,11 +1833,18 @@ impl Engine {
             RunMerge::Older => answer = true,
             RunMerge::Same => {}
         }
+        let adopted = received.layout == LayoutMerge::Adopted;
         match received.layout {
             LayoutMerge::Adopted => forward = true,
             LayoutMerge::Older => answer = true,
             LayoutMerge::Same | LayoutMerge::Rejected(_) => {}
         }
+        // The adopted layout as the placement guard judges it, before a
+        // re-arrange below can write over it.
+        let guarded = (adopted && self.placing.is_some()).then(|| {
+            let doc = self.replica.doc();
+            (doc.layout, doc.applied)
+        });
         if answer {
             self.push(id, F::Doc(wire::doc_to_wire(&self.replica.doc())));
         }
@@ -1320,6 +1853,71 @@ impl Engine {
         }
         if self.replica.rearrange_due() {
             self.rearrange();
+        }
+        if let Some((layout, applied)) = guarded {
+            self.keep_placement(layout, &applied);
+        }
+    }
+
+    /// After a layout from a peer was adopted (`layout`, with the applied
+    /// layer `applied`): if it is a re-arrange written without seeing the
+    /// placement this Mac wrote a moment ago, and it undid that placement,
+    /// places again, once (ADR 0451). The new layout is above both, so
+    /// every Mac adopts it. Any other layout that moves the placed Mac was
+    /// written after the placement, or is the owner's own Apply or
+    /// placement on another Mac, and last-writer-wins stands: placing over
+    /// it would undo a command that reported success there.
+    fn keep_placement(&mut self, layout: Stamp, applied: &[AppliedTile]) {
+        let Some(pending) = self.placing.take() else {
+            return;
+        };
+        if pending.until <= Instant::now() {
+            return;
+        }
+        let (device, side, of) = (pending.device, pending.side, pending.of);
+        if self.replica.placement_holds(device, side, of) {
+            self.placing = Some(pending);
+            return;
+        }
+        if !pending.unseen_rearrange(layout, applied) {
+            log::info!(
+                "desk: a newer layout moved {} from {side:?} of {}; it was written after \
+                 the placement or is the owner's own arrangement, so it stands",
+                device.short(),
+                of.short()
+            );
+            return;
+        }
+        if pending.retried {
+            log::info!(
+                "desk: a newer layout undid the placement of {} {side:?} of {} again; \
+                 run the placement again to restore it",
+                device.short(),
+                of.short()
+            );
+            return;
+        }
+        match self.replica.place(device, side, of) {
+            Ok((doc, slid)) => {
+                log::info!(
+                    "desk: a newer layout undid the placement of {} {side:?} of {}; \
+                     placed again (slid {slid} points)",
+                    device.short(),
+                    of.short()
+                );
+                self.broadcast_doc(None);
+                self.placing = Some(PendingPlace {
+                    placed: doc.layout,
+                    retried: true,
+                    ..pending
+                });
+            }
+            Err(error) => log::info!(
+                "desk: the placement of {} {side:?} of {} was undone and cannot be \
+                 restored: {error}",
+                device.short(),
+                of.short()
+            ),
         }
     }
 
@@ -1478,6 +2076,8 @@ impl Engine {
             (policy::entry(&policy, &peer), policy.desk.allow_relay)
         };
         let topology = self.replica.topology();
+        let on_lane = self.links.get(&id).is_some_and(|l| l.carrier.on_lane());
+        let lane_required = self.lane_required(daemon, &peer);
         let facts = Facts {
             peer,
             link: id,
@@ -1486,6 +2086,8 @@ impl Engine {
             entry,
             path: policy::path(daemon, &peer),
             allow_relay,
+            lane_required,
+            on_lane,
             run_epoch: self.replica.run().epoch(),
             layout: self.replica.layout_stamp(),
             topology: &topology,
@@ -1526,6 +2128,15 @@ impl Engine {
             Answer::Refuse { reason, .. } => {
                 log::info!("desk: refused {}: {reason:?}", peer.short());
                 self.push(id, frame);
+                // A source refused under an older layout revision holds
+                // this Mac off until it hears a `Status`. The one the new
+                // revision sent may have left before this `Enter` came, so
+                // the next tick sends one after the `Refuse` (ADR 0451).
+                if reason == Reason::StaleGeometry && enter.layout != self.replica.layout_stamp() {
+                    if let Some(link) = self.links.get_mut(&id) {
+                        link.status_sent = None;
+                    }
+                }
             }
         }
     }
@@ -1650,6 +2261,13 @@ impl Engine {
     /// An admission ended: release what the visitor holds and tell it when
     /// this Mac ended it.
     fn ended(&mut self, ended: Ended) {
+        self.ended_as(ended, Reason::Interrupted);
+    }
+
+    /// [`Engine::ended`], with the reason history records when the link
+    /// ended under the admission: `INTERRUPTED`, or `INTERFACE_DOWN` when
+    /// its lane went down (ADR 0452).
+    fn ended_as(&mut self, ended: Ended, interruption: Reason) {
         let trigger = match ended.cause {
             EndCause::Left(_) | EndCause::ReleasedAll(_) => ReleaseTrigger::Returned,
             EndCause::StaleHeartbeat | EndCause::Replaced => ReleaseTrigger::GenerationChanged,
@@ -1680,7 +2298,7 @@ impl Engine {
                 Direction::Inbound,
                 now_ns,
                 v1::DeskHistoryKind::Interruption,
-                Reason::Interrupted,
+                interruption,
             ),
             _ => {}
         }
@@ -1885,7 +2503,7 @@ impl Engine {
     }
 
     /// Sends the `Enter` of a crossing into `target` over `link` and waits
-    /// for the answer until max(300 ms, 2 × RTT) (§4.6).
+    /// for the answer until its timeout ([`enter_timeout`], §4.6).
     #[allow(clippy::too_many_arguments)]
     fn begin_enter(
         &mut self,
@@ -1907,17 +2525,13 @@ impl Engine {
             at,
             pointer_only,
         };
-        let rtt = self
-            .links
-            .get(&link)
-            .and_then(|l| l.rtt)
-            .unwrap_or_default();
+        let rtt = self.links.get(&link).and_then(|l| l.rtt.or(l.legacy_rtt));
         self.push(link, F::Enter(wire::enter_to_wire(&enter)));
         self.source = Source::Entering {
             target,
             link,
             request,
-            deadline: Instant::now() + ENTER_TIMEOUT.max(rtt * 2),
+            deadline: Instant::now() + enter_timeout(rtt),
             started_ns,
             enter_ns: self.now_ns(),
             reply,
@@ -2536,9 +3150,7 @@ impl Engine {
         let processes = daemon.desk.processes();
         if super::flowbar::universal_control_live(&processes.named(super::flowbar::INPUT_HELPER)) {
             log::warn!("desk: Flowbar's Universal Control is connected; capture not armed");
-            if let Err(error) = super::flowbar::stop(daemon) {
-                log::warn!("desk: sharing not stopped for Flowbar: {error}");
-            }
+            super::flowbar::found(daemon, true);
             return;
         }
         let fresh = std::mem::take(&mut self.fresh);
@@ -2631,13 +3243,16 @@ impl Engine {
             .iter()
             .map(|device| {
                 let state = self.peers.get(device);
-                let linked_out = state
+                let outbound = state
                     .and_then(|s| s.outbound)
-                    .is_some_and(|l| self.links.contains_key(&l));
+                    .and_then(|l| self.links.get(&l));
+                let linked_out = outbound.is_some();
                 let status = state.and_then(|s| s.status.clone());
                 // Only a linked Mac has a path; one that does not allow a
-                // relayed path must be reached directly (§14 item 9).
+                // relayed path must be reached directly (§14 item 9). A
+                // desk lane is never relayed (ADR 0452).
                 let relay_ok = !linked_out
+                    || outbound.is_some_and(|l| l.carrier.on_lane())
                     || status.as_ref().is_none_or(|s| s.rights.relay)
                     || policy::path(daemon, device) == Path::Direct;
                 PeerFacts {
@@ -2707,8 +3322,8 @@ impl Engine {
             self.ended(ended);
         }
         let run_active = self.replica.run().active();
-        let enabled = daemon.policy().read().unwrap().desk.enabled;
-        self.adapter.tick(now_ns, enabled, enabled && run_active);
+        let enabled = super::shares(daemon);
+        self.adapter.tick(now_ns, enabled);
         // This Mac's own use while it shares (R151).
         if self.sharing.wanted() {
             if let Some(sample) = self.adapter.sample_local_use() {
@@ -2723,7 +3338,21 @@ impl Engine {
             }
         }
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
+        // A new layout revision sends `Status` again on every inbound link,
+        // even unchanged: a source that this Mac refused for stale geometry
+        // a moment ago holds it off until a `Status` arrives, and can now
+        // cross under the revision both hold (ADR 0451).
+        let layout = self.replica.layout_stamp();
+        if layout != self.status_layout {
+            self.status_layout = layout;
+            for link in self.links.values_mut().filter(|l| l.dir == Dir::In) {
+                link.status_sent = None;
+            }
+        }
         self.publish_status(daemon, &status);
+        if self.placing.as_ref().is_some_and(|p| p.until <= now) {
+            self.placing = None;
+        }
         if self.enabled && !conditions.enabled {
             self.diagnostics
                 .history_all(now_ns, v1::DeskHistoryKind::Pause, Reason::Paused);
@@ -2732,28 +3361,26 @@ impl Engine {
         self.clip_tick(daemon, conditions.locked(), now);
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
-        // silence, Pause. A captured crossing that timed out or went silent
-        // recalls the source engine (bridge 4.10); a Mac that never
-        // answered is a wall for a while, and one whose link went silent
-        // is a wall until it links again and sends its `Status` first
-        // (§4.6 step 5), as if the link had closed: its link and its last
-        // `Status`, which may still show it free, stay until the link times
-        // out. A pause disarms the capture.
+        // silence, Pause ([`source_exit`]). A captured crossing that timed
+        // out or went silent recalls the source engine (bridge 4.10); a Mac
+        // that never answered is a wall for a while, and one whose link
+        // went silent is a wall until it links again and sends its `Status`
+        // first (§4.6 step 5), as if the link had closed: its link and its
+        // last `Status`, which may still show it free, stay until the link
+        // times out. A pause disarms the capture.
         let home = match &self.source {
-            Source::Entering { deadline, .. } if *deadline <= now => Some((Reason::Silence, false)),
-            Source::Entering { link, .. } | Source::Sending { link, .. } => {
-                let silent = self
-                    .links
-                    .get(link)
-                    .is_none_or(|l| now.saturating_duration_since(l.heard) > SOURCE_SILENCE);
-                if silent {
-                    Some((Reason::Silence, true))
-                } else if !conditions.enabled {
-                    Some((Reason::Paused, false))
-                } else {
-                    None
-                }
-            }
+            Source::Entering { deadline, link, .. } => source_exit(
+                Some(*deadline),
+                self.links.get(link).map(|l| l.heard),
+                conditions.enabled,
+                now,
+            ),
+            Source::Sending { link, .. } => source_exit(
+                None,
+                self.links.get(link).map(|l| l.heard),
+                conditions.enabled,
+                now,
+            ),
             Source::Home => None,
         };
         if let Some((why, link_silent)) = home {
@@ -2773,6 +3400,7 @@ impl Engine {
         if self.replica.rearrange_due() {
             self.rearrange();
         }
+        self.lanes_tick(daemon);
         self.connect_due(daemon, now);
         self.sharing_step(daemon);
         self.publish_run();
@@ -2828,6 +3456,9 @@ impl Engine {
         let mut status = self.status(daemon, false);
         for peer in &mut status.peers {
             peer.rtt_us = 0;
+            if let Some(lane) = &mut peer.lane {
+                lane.rtt_us = 0;
+            }
         }
         if self.published.as_ref() != Some(&status) {
             self.published = Some(status);
@@ -2928,17 +3559,27 @@ impl Engine {
             }
             link.heartbeat_seq += 1;
             link.heartbeat_sent = now;
-            link.sent.push_back((link.heartbeat_seq, now));
+            // The clock at the push itself, for the round trip and the hold
+            // alike: the tick's own work before this is not the path's.
+            let pushed = Instant::now();
+            link.sent.push_back((link.heartbeat_seq, pushed));
             while link.sent.len() > 16 {
                 link.sent.pop_front();
             }
+            // How long the peer's last `seq` waited here, so the peer can
+            // leave it out of its round trip (ADR 0449).
+            let echo_held_us = match link.peer_seq_at {
+                Some(at) if link.peer_seq != 0 => {
+                    Some(micros(pushed.saturating_duration_since(at)))
+                }
+                _ => None,
+            };
             let heartbeat = proto::Heartbeat {
                 seq: link.heartbeat_seq,
                 echo: link.peer_seq,
-                rtt_us: link
-                    .rtt
-                    .map_or(0, |rtt| u32::try_from(rtt.as_micros()).unwrap_or(u32::MAX)),
+                rtt_us: link.rtt.map_or(0, micros),
                 generation: busy.map_or(0, |(_, generation)| generation),
+                echo_held_us,
             };
             if link.control.push(F::Heartbeat(heartbeat)) == Pushed::Full {
                 close.push((*id, "its control queue is full"));
@@ -2951,7 +3592,9 @@ impl Engine {
         }
     }
 
-    /// Opens this Mac's link to every candidate it holds an entry for.
+    /// Opens this Mac's link to every candidate it holds an entry for, over
+    /// the carrier the pair needs (ADR 0452). A pair bound to a lane that is
+    /// down is not dialed and uses no attempt: it links once the lane is up.
     fn connect_due(&mut self, daemon: &Arc<Daemon>, now: Instant) {
         let entries: Vec<DeviceId> = {
             let roster = daemon.roster().read().unwrap();
@@ -2973,6 +3616,12 @@ impl Engine {
             {
                 continue;
             }
+            let (need, status) = self.need(daemon, &peer);
+            let lane = need.wants_lane() && status.lane.is_some();
+            if need == Need::Lane && !lane {
+                continue;
+            }
+            let state = self.peers.entry(peer).or_default();
             state.connecting = true;
             let nonce = rand::random::<u64>() | 1;
             let hello = self.hello(StreamRole::Control, nonce);
@@ -2981,6 +3630,7 @@ impl Engine {
                 self.adverts.clone(),
                 peer,
                 hello,
+                lane,
                 self.tx.clone(),
             ));
         }
@@ -3041,6 +3691,14 @@ impl Engine {
                 reply,
             } => {
                 let _ = reply.send(self.apply_layout(&tiles, base, force));
+            }
+            Command::Place {
+                device,
+                side,
+                of,
+                reply,
+            } => {
+                let _ = reply.send(self.place(device, side, of));
             }
             Command::ResetDiagnostics(reply) => {
                 let now_ns = self.now_ns();
@@ -3110,7 +3768,7 @@ impl Engine {
     /// `DeskRequest.resume`: the desk runs again in a new epoch. Offered on
     /// every Mac whose sharing is on (§5.9).
     fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
-        if !daemon.policy().read().unwrap().desk.enabled {
+        if !super::shares(daemon) {
             return Err(Error::Unavailable(muster_agent::display!(
                 daemon_errors::KEYBOARD_MOUSE_SHARING_OFF_MAC
             )));
@@ -3158,6 +3816,9 @@ impl Engine {
             Ok(_) => {
                 log::info!("desk: applied a layout of {} displays", tiles.len());
                 self.broadcast_doc(None);
+                // The owner's newer arrangement replaces a placement still
+                // watched (ADR 0451).
+                self.placing = None;
                 Ok(())
             }
             Err(DocError::NotSynced(device)) => Err(Error::Unavailable(muster_agent::display!(
@@ -3168,6 +3829,38 @@ impl Engine {
                 daemon_errors::LAYOUT_REFUSED,
                 error = error
             ))),
+        }
+    }
+
+    /// The owner's placement: `device` on `side` of `of`, written as an
+    /// Apply and published (ADR 0451). It is watched for a while
+    /// ([`PendingPlace`]).
+    fn place(&mut self, device: DeviceId, side: Side, of: DeviceId) -> Result<(), Error> {
+        let before = self.replica.doc().applied;
+        match self.replica.place(device, side, of) {
+            Ok((doc, slid)) => {
+                log::info!(
+                    "desk: placed {} {side:?} of {} (slid {slid} points)",
+                    device.short(),
+                    of.short()
+                );
+                self.broadcast_doc(None);
+                self.placing = Some(PendingPlace {
+                    device,
+                    side,
+                    of,
+                    placed: doc.layout,
+                    before,
+                    until: Instant::now() + PLACE_GUARD,
+                    retried: false,
+                });
+                Ok(())
+            }
+            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
+                "the displays of {} are not known yet",
+                device.short()
+            ))),
+            Err(error) => Err(Error::Invalid(format!("placement refused: {error}"))),
         }
     }
 
@@ -3295,11 +3988,6 @@ impl Engine {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn adapter_message(&mut self, _: &Arc<Daemon>, message: adapter::Message) {
-        match message {}
-    }
-
     /// This Mac's displays changed: a new inventory to every link at once
     /// (§4.6 step 4) and a re-arrange. A change in the usable display set,
     /// any display added, removed, moved or resized in this Mac's own
@@ -3349,11 +4037,13 @@ impl Engine {
         // repeated interruptions with "Turn On Again". The Flowbar guard's
         // stop (ADR 0429) is PAUSED with `stopped_reason` "flowbar": turning
         // sharing on is refused until Universal Control is disconnected in
-        // Flowbar, so the panel must not offer it as a plain retry.
+        // Flowbar, so the panel must not offer it as a plain retry. So is
+        // its hold of sharing on by default (ADR 0450), which ends by
+        // itself.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
             (
-                policy.desk.enabled,
+                policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.as_deref() == Some(INTERRUPTED_REASON),
                 policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
             )
@@ -3406,6 +4096,25 @@ impl Engine {
                     .and_then(|l| l.rtt)
                     .or_else(|| inbound.and_then(|l| l.rtt));
                 let status = state.and_then(|s| s.status.as_ref());
+                let lane = self.lane_view(daemon, &peer);
+                // A pair bound to its lane while the lane is down, or one
+                // whose gate refused this Mac's link for that, is
+                // unavailable with `INTERFACE_DOWN` (ADR 0452), whatever its
+                // last `Status` said.
+                let interface_down = outbound.is_none()
+                    && entries.contains(&peer)
+                    && ((lane.required && lane.state != v1::DeskLaneState::Up as i32)
+                        || state.and_then(|s| s.refused) == Some(Reason::InterfaceDown));
+                let mut reasons: Vec<i32> = status.map_or_else(Vec::new, |s| {
+                    s.reasons
+                        .iter()
+                        .map(|r| diagnostics::reason_code(*r))
+                        .collect()
+                });
+                if interface_down {
+                    reasons.retain(|r| *r != diagnostics::reason_code(Reason::InterfaceDown));
+                    reasons.insert(0, diagnostics::reason_code(Reason::InterfaceDown));
+                }
                 v1::DeskPeerStatus {
                     device_id: peer.to_hex(),
                     entry: entries.contains(&peer),
@@ -3414,15 +4123,14 @@ impl Engine {
                     incompatible: state
                         .and_then(|s| s.incompatible_until)
                         .is_some_and(|until| now < until),
-                    availability: status.map_or(v1::DeskAvailability::Unknown, |s| {
-                        availability(s.availability)
-                    }) as i32,
-                    reasons: status.map_or_else(Vec::new, |s| {
-                        s.reasons
-                            .iter()
-                            .map(|r| diagnostics::reason_code(*r))
-                            .collect()
-                    }),
+                    availability: if interface_down {
+                        v1::DeskAvailability::Unavailable
+                    } else {
+                        status.map_or(v1::DeskAvailability::Unknown, |s| {
+                            availability(s.availability)
+                        })
+                    } as i32,
+                    reasons,
                     occupancy: status.map_or(v1::DeskOccupancy::Free, |s| occupancy(s.occupancy))
                         as i32,
                     rights_for_you: status.map(|s| v1::DeskRights {
@@ -3437,11 +4145,24 @@ impl Engine {
                     } else {
                         v1::DeskPath::Unknown
                     } as i32,
-                    rtt_us: rtt.map_or(0, |rtt| u32::try_from(rtt.as_micros()).unwrap_or(u32::MAX)),
+                    rtt_us: rtt.map_or(0, micros),
+                    lane: Some(lane),
                 }
             })
             .collect();
         let doc = self.replica.doc();
+        // A display's native rectangle and built-in flag, from the newest
+        // inventory known for its Mac (ADR 0451).
+        let native = |device: &DeviceId, uuid: &str| {
+            let inventory = if *device == self.me {
+                Some(&self.inventory)
+            } else {
+                self.replica.cached_inventory(device)
+            };
+            inventory
+                .and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
+                .map_or((None, false), |p| (Some(rect(&p.local)), p.built_in))
+        };
         let run = self.replica.run();
         // Secure Input is reported, never a condition of this Mac's seat
         // or its `Status`, and leaves the mode as it is (R133, R134).
@@ -3460,11 +4181,15 @@ impl Engine {
                 tiles: doc
                     .tiles
                     .iter()
-                    .map(|t| v1::DeskTile {
-                        device_id: t.device.to_hex(),
-                        uuid: t.uuid.clone(),
-                        frame: Some(rect(&t.frame)),
-                        local: None,
+                    .map(|t| {
+                        let (local, built_in) = native(&t.device, &t.uuid);
+                        v1::DeskTile {
+                            device_id: t.device.to_hex(),
+                            uuid: t.uuid.clone(),
+                            frame: Some(rect(&t.frame)),
+                            local,
+                            built_in,
+                        }
                     })
                     .collect(),
                 applied: doc
@@ -3475,6 +4200,7 @@ impl Engine {
                         uuid: t.uuid.clone(),
                         frame: Some(rect(&t.frame)),
                         local: Some(rect(&t.local)),
+                        built_in: native(&t.device, &t.uuid).1,
                     })
                     .collect(),
                 run: Some(v1::DeskRun {
@@ -3503,10 +4229,31 @@ impl Engine {
                 .permissions()
                 .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
-                self.diagnostics
-                    .report(|peer| path(policy::path(daemon, peer)))
+                self.diagnostics.report_carried(
+                    |peer| path(policy::path(daemon, peer)),
+                    |peer, direction| self.carrier_name(peer, direction),
+                )
             }),
+            interfaces: daemon
+                .node()
+                .lane_interfaces()
+                .iter()
+                .map(desk_interface)
+                .collect(),
         }
+    }
+
+    /// The carrier of the link with `peer` in `direction` now: "peerlink",
+    /// or its desk lane's interface; "" while none is up (ADR 0452).
+    fn carrier_name(&self, peer: &DeviceId, direction: Direction) -> String {
+        let state = self.peers.get(peer);
+        let id = match direction {
+            Direction::Inbound => state.and_then(|s| s.inbound),
+            Direction::Outbound => state.and_then(|s| s.outbound),
+        };
+        id.and_then(|id| self.links.get(&id))
+            .map(|l| l.carrier.name())
+            .unwrap_or_default()
     }
 
     fn snapshot(&self) -> DeskSnapshot {
@@ -3546,6 +4293,9 @@ impl Engine {
                     turns: state.applying.turns,
                     clip: outbound.is_some_and(|l| l.features.has(Features::CLIP)),
                     inbound_nonce: inbound.map(|l| l.nonce),
+                    inbound_carrier: inbound.map(|l| l.carrier.name()),
+                    outbound_carrier: outbound.map(|l| l.carrier.name()),
+                    learned: self.marks.learned(id),
                 }
             })
             .collect();
@@ -3568,6 +4318,7 @@ impl Engine {
                 view: self.pushed.clone(),
                 recalls: self.recalls.iter().copied().collect(),
                 dropped: self.capture_dropped,
+                resume_walls: self.holds.resume_walls(Instant::now()),
             },
         }
     }
@@ -3626,7 +4377,7 @@ impl Engine {
             let policy = daemon.policy().read().unwrap();
             let desk = &policy.desk;
             helper_wanted(
-                desk.enabled,
+                desk.shares(daemon.desk.held()),
                 run_active,
                 desk.stopped_reason.is_some(),
                 desk.grants.values().any(|grant| grant.clipboard),
@@ -3664,7 +4415,7 @@ impl Engine {
         let (enabled, stopped, send_clipboard) = {
             let policy = daemon.policy().read().unwrap();
             (
-                policy.desk.enabled,
+                policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.is_some(),
                 policy.desk.send_clipboard,
             )
@@ -3692,6 +4443,7 @@ impl Engine {
                 *peer,
                 Route {
                     link: id,
+                    via: link.carrier.via(),
                     hello: self.hello(StreamRole::Clip, link.nonce),
                     allowed: gate.allows(),
                 },
@@ -3716,14 +4468,8 @@ impl Engine {
 /// panel shows as repeated interruptions (§5.9).
 fn interrupted_off(daemon: &Daemon) {
     let edit = daemon.desk.edit();
-    let written = super::write(daemon, |desk| {
-        if !desk.enabled {
-            return Ok(false);
-        }
-        desk.enabled = false;
-        desk.stopped_reason = Some(INTERRUPTED_REASON.into());
-        Ok(true)
-    });
+    // Sticky whatever the owner chose, a default included (ADR 0450).
+    let written = super::write(daemon, |desk| Ok(desk.stop(INTERRUPTED_REASON)));
     drop(edit);
     match written {
         Ok(true) => {
@@ -3787,9 +4533,104 @@ async fn next_message(messages: &mut Option<Messages>) -> Option<adapter::Messag
     }
 }
 
+/// The next lane event; pending forever once the events ended.
+async fn next_lane(
+    lanes: &mut Option<broadcast::Receiver<LaneEvent>>,
+) -> Result<LaneEvent, broadcast::error::RecvError> {
+    match lanes {
+        Some(lanes) => lanes.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// A duration in whole microseconds, saturating at `u32::MAX`.
+fn micros(duration: Duration) -> u32 {
+    u32::try_from(duration.as_micros()).unwrap_or(u32::MAX)
+}
+
+/// One round trip from a heartbeat echo (ADR 0449): `elapsed` from sending
+/// the echoed `seq` to hearing its echo, less the `held_us` the peer says
+/// the `seq` waited there. None when the peer did not say, as a peer older
+/// than ADR 0449 does not, or when its hold is longer than the round trip.
+fn rtt_sample(elapsed: Duration, held_us: Option<u32>) -> Option<Duration> {
+    elapsed.checked_sub(Duration::from_micros(u64::from(held_us?)))
+}
+
+/// How long an `Enter` waits for its answer: twice the link's RTT, within
+/// [`ENTER_TIMEOUT`] and [`ENTER_TIMEOUT_MAX`] (§4.6, ADR 0449).
+fn enter_timeout(rtt: Option<Duration>) -> Duration {
+    rtt.unwrap_or_default()
+        .saturating_mul(2)
+        .clamp(ENTER_TIMEOUT, ENTER_TIMEOUT_MAX)
+}
+
+/// Why the source returns Home at `now`, if it does, and whether its link
+/// counts as lost (§4.6, ADR 0449). `deadline` is the pending `Enter`'s;
+/// None while Sending or Pointing. `heard` is the last time anything came on
+/// the link, None once the link is gone.
+///
+/// - Sending or Pointing, the source goes Home after [`SOURCE_SILENCE`]:
+///   the link is lost.
+/// - An `Enter` waits for its deadline alone. Before its `Admit` the target
+///   heartbeats only every second, so the gap since it was last heard
+///   passes a second for a moment each second, and the silence rule would
+///   end an `Enter` pending then as a lost link. At the deadline the
+///   `Enter` times out; the link counts as lost only if it has been silent
+///   for [`SOURCE_SILENCE`] by then. A link that closes ends it at once
+///   (`close_link`).
+/// - Otherwise a pause on this Mac sends it Home.
+fn source_exit(
+    deadline: Option<Instant>,
+    heard: Option<Instant>,
+    enabled: bool,
+    now: Instant,
+) -> Option<(Reason, bool)> {
+    let silent = heard.is_none_or(|heard| now.saturating_duration_since(heard) > SOURCE_SILENCE);
+    match deadline {
+        Some(_) if heard.is_none() => Some((Reason::Silence, true)),
+        Some(deadline) if deadline <= now => Some((Reason::Silence, silent)),
+        None if silent => Some((Reason::Silence, true)),
+        _ if !enabled => Some((Reason::Paused, false)),
+        _ => None,
+    }
+}
+
 /// The reconnect backoff: 1, 2, 4, then 8 s (§4.6).
 fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(1 << attempts.min(3))
+}
+
+/// A lane state as `DeskLaneState` (ADR 0452).
+fn lane_state(state: LaneState) -> v1::DeskLaneState {
+    match state {
+        LaneState::Up => v1::DeskLaneState::Up,
+        LaneState::Connecting => v1::DeskLaneState::Connecting,
+        LaneState::Down => v1::DeskLaneState::Down,
+        LaneState::PeerDown => v1::DeskLaneState::PeerDown,
+        LaneState::Unreachable => v1::DeskLaneState::Unreachable,
+        LaneState::Blocked => v1::DeskLaneState::Blocked,
+        LaneState::Unsupported => v1::DeskLaneState::Unsupported,
+        LaneState::NotUsed => v1::DeskLaneState::NotUsed,
+    }
+}
+
+fn interface_kind(kind: LaneKind) -> v1::DeskInterfaceKind {
+    match kind {
+        LaneKind::Thunderbolt => v1::DeskInterfaceKind::Thunderbolt,
+        LaneKind::Wifi => v1::DeskInterfaceKind::Wifi,
+        LaneKind::Ethernet => v1::DeskInterfaceKind::Ethernet,
+        LaneKind::Other => v1::DeskInterfaceKind::Other,
+    }
+}
+
+/// One of this Mac's lane interfaces as `DeskStatus.interfaces` shows it.
+fn desk_interface(interface: &LaneInterface) -> v1::DeskInterface {
+    v1::DeskInterface {
+        name: interface.name.clone(),
+        kind: interface_kind(interface.kind) as i32,
+        up: interface.up,
+        lane_port: interface.port.map_or(0, u32::from),
+    }
 }
 
 fn reason(code: i32) -> Reason {
@@ -3945,6 +4786,113 @@ mod tests {
         assert_eq!(delays, vec![1, 2, 4, 8, 8, 8]);
     }
 
+    /// A round trip leaves out how long the peer held the echoed `seq`
+    /// (ADR 0449); a peer that does not say gives no sample, and neither
+    /// does a hold longer than the round trip.
+    #[test]
+    fn rtt_sample_leaves_out_the_peers_hold() {
+        let ms = Duration::from_millis;
+        assert_eq!(rtt_sample(ms(1_003), Some(1_000_000)), Some(ms(3)));
+        assert_eq!(
+            rtt_sample(ms(250), Some(249_400)),
+            Some(Duration::from_micros(600))
+        );
+        assert_eq!(rtt_sample(ms(18), Some(0)), Some(ms(18)));
+        assert_eq!(rtt_sample(ms(5), Some(5_000)), Some(Duration::ZERO));
+        assert_eq!(rtt_sample(ms(5), Some(5_001)), None);
+        assert_eq!(rtt_sample(ms(5), Some(u32::MAX)), None);
+        assert_eq!(rtt_sample(ms(1_003), None), None);
+    }
+
+    /// The placement guard places again only over a re-arrange written
+    /// without seeing the placement: no newer than it, and with the applied
+    /// layer held before it. A layout written above it, or another Mac's
+    /// Apply or placement at the same time, stands (ADR 0451).
+    #[test]
+    fn placement_guard_judges_only_unseen_rearranges() {
+        let tile = |device: DeviceId, uuid: &str, x: f64| AppliedTile {
+            device,
+            uuid: uuid.to_owned(),
+            frame: Rect::new(x, 0.0, 1000.0, 700.0),
+            local: Rect::new(0.0, 0.0, 1000.0, 700.0),
+        };
+        let before = vec![
+            tile(MAC_A, "A-display", 0.0),
+            tile(MAC_B, "B-display", 1000.0),
+        ];
+        let theirs = vec![
+            tile(MAC_A, "A-display", 0.0),
+            tile(MAC_B, "B-display", -1000.0),
+        ];
+        let stamp = |lamport: u64, author: DeviceId| Stamp { lamport, author };
+        let pending = PendingPlace {
+            device: MAC_B,
+            side: Side::Above,
+            of: MAC_A,
+            placed: stamp(7, MAC_A),
+            before: before.clone(),
+            until: Instant::now(),
+            retried: false,
+        };
+        // A re-arrange of the layout before it, in the same round.
+        assert!(pending.unseen_rearrange(stamp(7, MAC_B), &before));
+        // Written above it: its writer saw it, or wrote after it.
+        assert!(!pending.unseen_rearrange(stamp(8, MAC_B), &before));
+        assert!(!pending.unseen_rearrange(stamp(8, MAC_B), &theirs));
+        // Mac-B's owner's Apply or placement at the same time.
+        assert!(!pending.unseen_rearrange(stamp(7, MAC_B), &theirs));
+        assert!(!pending.unseen_rearrange(stamp(7, MAC_B), &[]));
+    }
+
+    /// An `Enter` waits twice the RTT, at least 300 ms and at most 1 s;
+    /// with no RTT yet, 300 ms.
+    #[test]
+    fn enter_timeout_is_twice_the_rtt_within_bounds() {
+        let ms = Duration::from_millis;
+        assert_eq!(enter_timeout(None), ms(300));
+        assert_eq!(enter_timeout(Some(Duration::ZERO)), ms(300));
+        assert_eq!(enter_timeout(Some(ms(18))), ms(300));
+        assert_eq!(enter_timeout(Some(ms(150))), ms(300));
+        assert_eq!(enter_timeout(Some(ms(400))), ms(800));
+        assert_eq!(enter_timeout(Some(ms(500))), ms(1_000));
+        assert_eq!(enter_timeout(Some(Duration::from_secs(2))), ms(1_000));
+        assert_eq!(enter_timeout(Some(Duration::MAX)), ms(1_000));
+    }
+
+    /// An `Enter` is ended by its deadline alone, and classified by the
+    /// link's silence then; Sending or Pointing, silence ends the crossing;
+    /// a pause ends either (§4.6, ADR 0449).
+    #[test]
+    fn source_exit_entering_waits_for_its_deadline() {
+        let now = Instant::now() + Duration::from_secs(60);
+        let ago = |ms: u64| Some(now - Duration::from_millis(ms));
+        let later = Some(now + Duration::from_millis(100));
+        let due = Some(now);
+        let silence = Some((Reason::Silence, false));
+        let lost = Some((Reason::Silence, true));
+        let paused = Some((Reason::Paused, false));
+
+        // Entering: a gap of over a second before the deadline is no exit.
+        assert_eq!(source_exit(later, ago(1_050), true, now), None);
+        assert_eq!(source_exit(later, ago(2_900), true, now), None);
+        assert_eq!(source_exit(later, ago(10), false, now), paused);
+        assert_eq!(source_exit(later, ago(1_050), false, now), paused);
+        // At the deadline it times out, as a lost link once silent for 1 s.
+        assert_eq!(source_exit(due, ago(50), true, now), silence);
+        assert_eq!(source_exit(due, ago(1_000), true, now), silence);
+        assert_eq!(source_exit(due, ago(1_001), true, now), lost);
+        assert_eq!(source_exit(due, ago(50), false, now), silence);
+        // A link that is gone is lost at once.
+        assert_eq!(source_exit(later, None, true, now), lost);
+
+        // Sending or Pointing: silence for over 1 s, then a pause.
+        assert_eq!(source_exit(None, ago(1_000), true, now), None);
+        assert_eq!(source_exit(None, ago(1_001), true, now), lost);
+        assert_eq!(source_exit(None, ago(1_001), false, now), lost);
+        assert_eq!(source_exit(None, ago(10), false, now), paused);
+        assert_eq!(source_exit(None, None, true, now), lost);
+    }
+
     /// An admission whose stream the target engine cannot open ends at
     /// once, and the source is refused instead of admitted: the seat is
     /// free for the next Mac, and nothing was injected.
@@ -3976,6 +4924,8 @@ mod tests {
             entry: true,
             path: Path::Direct,
             allow_relay: false,
+            lane_required: false,
+            on_lane: false,
             run_epoch: Epoch([0; 16]),
             layout: Stamp::ZERO,
             topology: &topology,

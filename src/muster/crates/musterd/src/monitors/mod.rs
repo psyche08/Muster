@@ -39,6 +39,9 @@
 //!   a display list shows it active again. The ping allows 10 s while a
 //!   configuration runs, and no DDC request goes out from the moment one is
 //!   queued until 3 s after the last one ends (§7.3).
+//! - **Recovery** ([`recover`], ADR 0448): when a list shows no display
+//!   active and a display this Mac disconnected could come back, musterd
+//!   reconnects one by itself once someone is at the Mac, within bounds.
 //! - **Local operations**: Request/Response 347 `MonitorsRequest`, and
 //!   Event 347 streaming `MonitorsStatus`. All are the local owner's.
 //!
@@ -49,6 +52,7 @@
 
 mod helper;
 mod record;
+mod recover;
 #[cfg(test)]
 mod tests;
 
@@ -84,6 +88,7 @@ use tokio::time::Instant;
 use crate::Error;
 use helper::{Helper, Launcher, Notice, Started, Watched};
 use record::{Loaded, Records};
+use recover::Recovering;
 
 pub(crate) use muster_monitors::quiet::Cover;
 
@@ -108,15 +113,30 @@ const DDC_LOG_LEN: usize = 256;
 pub(crate) trait Env: Send + Sync + 'static {
     /// Whether Flowbar runs with its brightness sync on. It may block.
     fn flowbar_brightness_sync(&self) -> bool;
+    /// How long ago the last keyboard or pointer event was, at most
+    /// [`muster_monitors::recover::IDLE_CAP`] (ADR 0448). It must not block.
+    fn input_idle(&self) -> Duration;
 }
 
 #[cfg(target_os = "macos")]
 struct System;
 
+// The recovery reads an idle time at the adapter's cap as no input, not as a
+// touch a day ago (ADR 0448).
+#[cfg(target_os = "macos")]
+const _: () = assert!(
+    muster_platform::macos::input::USER_INPUT_IDLE_CAP.as_secs()
+        == muster_monitors::recover::IDLE_CAP.as_secs()
+);
+
 #[cfg(target_os = "macos")]
 impl Env for System {
     fn flowbar_brightness_sync(&self) -> bool {
         muster_platform::macos::flowbar::brightness_sync_running()
+    }
+
+    fn input_idle(&self) -> Duration {
+        muster_platform::macos::input::user_input_idle()
     }
 }
 
@@ -224,6 +244,7 @@ enum Msg {
         answer: Result<Body, CallError>,
     },
     DdcLog(oneshot::Sender<Vec<DdcEntry>>),
+    RecoveryText(oneshot::Sender<String>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -252,7 +273,14 @@ impl Monitors {
         let records = Records::new(store);
         let loaded = records.load();
         let (published, status) = watch::channel(v1::MonitorsStatus::default());
-        let actor = Actor::new(records, loaded, launcher, tx.downgrade(), published);
+        let actor = Actor::new(
+            records,
+            loaded,
+            launcher,
+            env.clone(),
+            tx.downgrade(),
+            published,
+        );
         let flowbar = tokio::spawn(watch_flowbar(env, tx.downgrade()));
         let actor = tokio::spawn(actor.run(rx));
         Monitors {
@@ -330,6 +358,16 @@ impl Monitors {
             return Vec::new();
         }
         log.await.unwrap_or_default()
+    }
+
+    /// The recovery's state and latest events (ADR 0448), as
+    /// `muster debug monitors-recovery` prints them.
+    pub(crate) async fn recovery_text(&self) -> String {
+        let (reply, text) = oneshot::channel();
+        if self.tx.send(Msg::RecoveryText(reply)).is_err() {
+            return String::new();
+        }
+        text.await.unwrap_or_default()
     }
 
     /// Stops the helper and the actor.
@@ -504,6 +542,8 @@ enum Cut {
 struct ConfigRequest {
     uuid: String,
     enabled: bool,
+    /// A reconnect the recovery asked for, and its episode (ADR 0448).
+    recover: Option<u64>,
 }
 
 impl ConfigRequest {
@@ -542,6 +582,7 @@ struct RunReply {
 struct Actor {
     records: Records,
     launcher: Arc<dyn Launcher>,
+    env: Arc<dyn Env>,
     tx: mpsc::WeakUnboundedSender<Msg>,
     published: watch::Sender<v1::MonitorsStatus>,
     started: Instant,
@@ -595,6 +636,7 @@ struct Actor {
     configs: VecDeque<(ConfigRequest, Reply)>,
     config: Option<InFlight>,
     config_seq: u64,
+    recovering: Recovering,
 
     replies: Vec<Reply>,
     rev: u64,
@@ -606,12 +648,14 @@ impl Actor {
         records: Records,
         loaded: Loaded,
         launcher: Arc<dyn Launcher>,
+        env: Arc<dyn Env>,
         tx: mpsc::WeakUnboundedSender<Msg>,
         published: watch::Sender<v1::MonitorsStatus>,
     ) -> Actor {
         let mut actor = Actor {
             records,
             launcher,
+            env,
             tx,
             published,
             started: Instant::now(),
@@ -651,6 +695,7 @@ impl Actor {
             configs: VecDeque::new(),
             config: None,
             config_seq: 0,
+            recovering: Recovering::default(),
             replies: Vec::new(),
             rev: 0,
             last: None,
@@ -733,6 +778,7 @@ impl Actor {
                     system_asleep: false,
                     screens_asleep: observed.screens_asleep,
                 };
+                self.recovering.session_known = true;
                 self.apply_session(now);
             }
             Msg::Cover { cover, raised, ack } => self.cover(cover, raised, ack, now),
@@ -807,6 +853,9 @@ impl Actor {
             Msg::DdcLog(reply) => {
                 let _ = reply.send(self.ddc_log.iter().cloned().collect());
             }
+            Msg::RecoveryText(reply) => {
+                let _ = reply.send(self.recovery_text(now));
+            }
             Msg::Shutdown(ack) => {
                 let _ = ack.send(());
             }
@@ -863,10 +912,12 @@ impl Actor {
             Op::Disconnect(uuid) => Ok(Wait::Configure(ConfigRequest {
                 uuid,
                 enabled: false,
+                recover: None,
             })),
             Op::Connect(uuid) => Ok(Wait::Configure(ConfigRequest {
                 uuid,
                 enabled: true,
+                recover: None,
             })),
             Op::Forget(uuid) => {
                 if self.configuring_display(&uuid) {
@@ -944,26 +995,56 @@ impl Actor {
 
     fn session_signal(&mut self, signal: SessionSignal, now: Mono) {
         let session = &mut self.session;
-        match signal {
-            SessionSignal::WillSleep => session.system_asleep = true,
+        // A wake, a return to the console or a finished login: the displays
+        // are read again, and a recovery needs input from after it.
+        let woke = match signal {
+            SessionSignal::WillSleep => {
+                session.system_asleep = true;
+                false
+            }
             SessionSignal::DidWake => {
                 session.system_asleep = false;
-                self.lists.wanted = true;
+                true
             }
-            SessionSignal::ScreenLocked => session.screen_locked = true,
-            SessionSignal::ScreenUnlocked => session.screen_locked = false,
-            SessionSignal::ScreensDidSleep => session.screens_asleep = true,
+            SessionSignal::ScreenLocked => {
+                session.screen_locked = true;
+                false
+            }
+            SessionSignal::ScreenUnlocked => {
+                session.screen_locked = false;
+                false
+            }
+            SessionSignal::ScreensDidSleep => {
+                session.screens_asleep = true;
+                false
+            }
             SessionSignal::ScreensDidWake => {
                 session.screens_asleep = false;
-                self.lists.wanted = true;
+                true
             }
-            SessionSignal::SessionResignedActive => session.on_console = false,
-            SessionSignal::SessionBecameActive => session.on_console = true,
-            SessionSignal::LoginDone => session.login_done = true,
-            SessionSignal::LoginEnded => session.login_done = false,
+            SessionSignal::SessionResignedActive => {
+                session.on_console = false;
+                false
+            }
+            SessionSignal::SessionBecameActive => {
+                session.on_console = true;
+                true
+            }
+            SessionSignal::LoginDone => {
+                session.login_done = true;
+                true
+            }
+            SessionSignal::LoginEnded => {
+                session.login_done = false;
+                false
+            }
             // An idle sleep that was only asked about, and the early part of a
             // wake: neither changes what the displays do.
-            SessionSignal::SleepCancelled | SessionSignal::WillPowerOn => {}
+            SessionSignal::SleepCancelled | SessionSignal::WillPowerOn => false,
+        };
+        if woke {
+            self.lists.wanted = true;
+            self.recovery_woke(now);
         }
         self.apply_session(now);
     }
@@ -1017,6 +1098,7 @@ impl Actor {
                 self.covers.remove(&cover);
                 log::info!("monitors: {cover:?} released");
                 self.quiet.signal(QuietSignal::Cover { cover, raised }, now);
+                self.recovery_woke(now);
             }
         }
     }
@@ -1279,7 +1361,10 @@ impl Actor {
         }
         match displays {
             Ok(displays) => self.apply_list(displays, now),
-            Err(error) => log::warn!("monitors: cannot list the displays: {error}"),
+            Err(error) => {
+                log::warn!("monitors: cannot list the displays: {error}");
+                self.recovery_list_failed(now);
+            }
         }
         self.replies.append(&mut self.lists.current);
         self.refresh_reads(now);
@@ -1298,13 +1383,19 @@ impl Actor {
             .map(|display| display.uuid.clone())
             .collect();
         let reconciled = disconnect::reconcile(&self.disconnected, &active);
-        if reconciled != self.disconnected {
+        let mut changed = reconciled != self.disconnected;
+        if changed {
             for gone in &self.disconnected {
                 if !disconnect::hidden(&reconciled, &gone.uuid) {
                     log::info!("monitors: disconnected display {} came back", gone.uuid);
                 }
             }
             self.disconnected = reconciled;
+        }
+        // Every display listed, the disconnected ones included, decides
+        // whether one must come back (ADR 0448).
+        changed |= self.recovery_listed(&displays, now);
+        if changed {
             self.save_disconnected();
         }
         // A display this Mac disconnected is listed only as disconnected,
@@ -1975,9 +2066,14 @@ impl Actor {
                 }
             };
             log::info!(
-                "monitors: asking the helper to {} display {} (last id {}, gone {:?})",
+                "monitors: asking the helper to {} display {}{} (last id {}, gone {:?})",
                 request.verb(),
                 request.uuid,
+                if configuration.recover {
+                    " as a recovery"
+                } else {
+                    ""
+                },
                 configuration.last_id,
                 configuration.gone
             );
@@ -2005,14 +2101,23 @@ impl Actor {
         }
         let uuid = &request.uuid;
         if request.enabled {
-            let Some(entry) = self.disconnected.iter().find(|d| d.uuid == *uuid) else {
+            let Some(last_id) = self
+                .disconnected
+                .iter()
+                .find(|d| d.uuid == *uuid)
+                .map(|d| d.last_id)
+            else {
                 return Err(not_disconnected(uuid));
             };
+            if let Some(episode) = request.recover {
+                self.recovery_sending(episode, uuid)?;
+            }
             return Ok(Configuration {
                 uuid: uuid.clone(),
                 enabled: true,
-                last_id: entry.last_id,
+                last_id,
                 gone: Vec::new(),
+                recover: request.recover.is_some(),
             });
         }
         if disconnect::hidden(&self.disconnected, uuid) {
@@ -2052,6 +2157,7 @@ impl Actor {
                 .filter(|d| d.uuid != *uuid && self.shown.contains(&d.uuid))
                 .map(|d| d.uuid.clone())
                 .collect(),
+            recover: false,
         })
     }
 
@@ -2063,7 +2169,11 @@ impl Actor {
         self.configuring.store(false, Ordering::Release);
         self.sync_configuring(now);
         let uuid = request.uuid.as_str();
-        match configured(answer) {
+        let answer = configured(answer);
+        if let Some(episode) = request.recover {
+            self.recovery_answered(episode, uuid, answer.as_ref().copied(), now);
+        }
+        match answer {
             Ok(display) => {
                 if request.enabled {
                     log::info!(
@@ -2099,10 +2209,16 @@ impl Actor {
                 }
             }
             Err(error) => {
-                log::warn!(
-                    "monitors: could not {} display {uuid}: {error}",
-                    request.verb()
-                );
+                if request.recover.is_some() {
+                    // The recovery logged it; the next list decides what
+                    // comes next.
+                    self.want_list();
+                } else {
+                    log::warn!(
+                        "monitors: could not {} display {uuid}: {error}",
+                        request.verb()
+                    );
+                }
                 if !request.enabled {
                     if error.may_have_changed() {
                         log::warn!(
@@ -2179,6 +2295,8 @@ impl Actor {
                 log::info!("monitors: Flowbar syncs brightness; not putting {uuid}'s level back");
             }
         }
+        // Before the list and the configuration it may ask for (ADR 0448).
+        self.recover(now);
         let HelperState::Running { helper, .. } = &self.helper else {
             return;
         };
@@ -2208,22 +2326,33 @@ impl Actor {
     }
 
     /// Whether a stopped helper may start: never under a cover; after one,
-    /// once the displays have settled (§7.4); after a crash, once the
-    /// backoff has passed.
+    /// once the displays have been steady for the settle time (§7.4), asleep
+    /// or not: it only lists them, and nothing is put back until they have
+    /// settled awake. While no display is active the ones this Mac
+    /// disconnected may read asleep for as long as that lasts, and the
+    /// recovery needs the helper (ADR 0448). After a crash, once the backoff
+    /// has passed.
     fn may_start(&self, now: Mono) -> bool {
         self.quiet.frozen().is_none()
-            && (!self.stopped_for_cover || self.quiet.settled(now))
+            && (!self.stopped_for_cover || now >= self.quiet.steady_at())
             && self.restart_at.is_none_or(|at| at <= now)
     }
 
     /// The next time something may happen without a message.
     fn next_wake(&self, now: Mono) -> Option<Mono> {
         // The settle end also lets a helper stopped for a cover start again.
-        let mut wakes = vec![self.quiet.opens_at(now), self.quiet.settles_at(now)];
+        let mut wakes = vec![
+            self.quiet.opens_at(now),
+            self.quiet.settles_at(now),
+            self.recovering.wake,
+        ];
         match &self.helper {
             HelperState::Down => {
                 if self.quiet.frozen().is_none() {
                     wakes.push(self.restart_at);
+                    if self.stopped_for_cover {
+                        wakes.push(Some(self.quiet.steady_at()));
+                    }
                 }
             }
             HelperState::Running { .. } => {
@@ -2396,6 +2525,9 @@ fn configuration_error(request: &ConfigRequest, error: ConfigureError) -> Error 
             muster_agent::display!(daemon_errors::DISPLAY_NOT_FOUND, uuid = uuid),
         ),
         ConfigureError::Refused(Refusal::NoControl) => no_configuration(),
+        ConfigureError::Refused(Refusal::DisplayActive) => Error::Conflict(format!(
+            "display {uuid} was not reconnected: another display is active"
+        )),
         ConfigureError::Failed {
             step: ConfigurationStep::Complete,
             ..

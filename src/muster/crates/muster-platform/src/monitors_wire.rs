@@ -45,8 +45,9 @@ use serde::{Deserialize, Serialize};
 pub const FLAG: &str = "--monitors";
 /// The protocol both sides speak; the helper announces it in
 /// [`Event::Ready`]. They ship in one bundle, so a mismatch is an
-/// installation mid-upgrade. 2 added [`Op::Configure`] (ADR 0434).
-pub const PROTOCOL: u32 = 2;
+/// installation mid-upgrade. 2 added [`Op::Configure`] (ADR 0434); 3 added
+/// [`Configuration::recover`] and [`Refusal::DisplayActive`] (ADR 0448).
+pub const PROTOCOL: u32 = 3;
 /// How often musterd pings the helper's main thread.
 pub const PING_INTERVAL: Duration = Duration::from_secs(1);
 /// How long an echo may take before musterd kills the helper.
@@ -119,6 +120,13 @@ pub struct Configuration {
     /// while the system still lists them active.
     #[serde(default)]
     pub gone: Vec<String>,
+    /// A reconnect musterd makes by itself because no display was left
+    /// active (ADR 0448). The helper reads the active display IDs again in
+    /// the same turn as the call and refuses with
+    /// [`Refusal::DisplayActive`] if any display other than this one is
+    /// active, whether or not its UUID can be read.
+    #[serde(default)]
+    pub recover: bool,
 }
 
 impl Configuration {
@@ -382,6 +390,10 @@ pub enum Refusal {
     /// Disconnecting the display would leave no active display. The helper
     /// read the active list just before the call it did not make.
     LastDisplay,
+    /// A recovery's reconnect ([`Configuration::recover`]) found a display
+    /// active in the list the helper read just before the call it did not
+    /// make (ADR 0448).
+    DisplayActive,
     /// An earlier DDC operation on the display passed its deadline and never
     /// returned; DDC stays off for it until the helper restarts.
     Wedged,
@@ -807,6 +819,14 @@ mod tests {
                 enabled: false,
                 last_id: 4,
                 gone: vec![OTHER.into()],
+                recover: false,
+            }),
+            Op::Configure(Configuration {
+                uuid: UUID.into(),
+                enabled: true,
+                last_id: 4,
+                gone: Vec::new(),
+                recover: true,
             }),
         ] {
             let request = Request { id: 7, op };
@@ -822,8 +842,31 @@ mod tests {
                 enabled: true,
                 last_id: 0,
                 gone: Vec::new(),
+                recover: false,
             })
         );
+        // ADR 0448: protocol 3 names the recovery and its refusal.
+        assert_eq!(PROTOCOL, 3);
+        let line = format!(
+            r#"{{"id":4,"op":{{"configure":{{"uuid":"{UUID}","enabled":true,"recover":true}}}}}}"#
+        );
+        assert!(matches!(
+            serde_json::from_str::<Request>(&line).unwrap().op,
+            Op::Configure(Configuration { recover: true, .. })
+        ));
+        let refused = Reply {
+            id: 4,
+            body: Body::Refused(Refusal::DisplayActive),
+        };
+        assert!(
+            String::from_utf8(encode(&refused))
+                .unwrap()
+                .contains("\"display_active\"")
+        );
+        assert_eq!(round_trip(&refused), refused);
+        let refusal = configured(Ok(refused.body)).unwrap_err();
+        assert_eq!(refusal, ConfigureError::Refused(Refusal::DisplayActive));
+        assert!(!refusal.may_have_changed());
     }
 
     /// ADR 0434: a display configuration holds the helper's main thread, so
@@ -836,6 +879,7 @@ mod tests {
             enabled: false,
             last_id: 4,
             gone: vec![OTHER.into()],
+            recover: false,
         };
         let op = Op::Configure(configuration.clone());
         assert_eq!(op.deadline(), CONFIGURATION_PING_DEADLINE);

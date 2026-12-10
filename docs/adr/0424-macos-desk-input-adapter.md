@@ -160,7 +160,10 @@ linked against new Rust mirrors.
      the desk is active (R73, R133); status every second, reported for
      diagnostics (R82) and checked by `Liveness` for a stalled `t1_tick`
      while a tap runs (R81) and for ring gaps beyond what the shim counts
-     in `dropped_pass` (R49, R143).
+     in `dropped_pass` (R49, R143). (Since ADR 0451 musterd keeps the
+     engine thread active for its whole run, paused or not, so a display
+     change on a Mac whose sharing is off still reaches its peers within
+     the 1 s poll. The engine code is unchanged.)
   3. Source keepalives, target timers and reconciliation with arbitration.
   4. Delivery, in order: an escape is forwarded, and `TAP_THREAD_EXITED`
      also ends the adapter (R143); every other output goes to the desk

@@ -1,7 +1,8 @@
 // Portions of this file are ported from Flowbar `Sources/Flowbar/Universal/
 // DeskArranger.swift` and `Tests/FlowbarTests/DeskArrangerTests.swift`,
 // MIT License, Copyright (c) 2026 Sheng. The full MIT notice is in
-// docs/third-party/flowbar-MIT.txt.
+// docs/third-party/flowbar-MIT.txt. [`Side`], [`place`] and the
+// `place_tests` module are Muster's own (ADR 0451), not from Flowbar.
 
 //! The deterministic desk arranger (ADR 0425; Flowbar `DeskArranger`).
 //!
@@ -26,6 +27,10 @@
 //! arrangements, never on the order the peers are given in, and arranging an
 //! arrangement again leaves it as it is. The shared layout ([`crate::doc`])
 //! relies on both: Macs that re-arrange concurrently converge.
+//!
+//! [`place`] is the owner's one arrangement action (ADR 0451): one Mac, in
+//! its native arrangement, beside another Mac's display. It is Muster's own
+//! and has no Flowbar counterpart.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -207,6 +212,96 @@ pub fn seam(a: &Rect, b: &Rect) -> f64 {
         length = length.max(a.max_x().min(b.max_x()) - a.x.max(b.x));
     }
     length
+}
+
+/// Which side of another Mac's display a Mac is placed on (ADR 0451). Desk
+/// coordinates grow downward, as macOS's do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Right,
+    Left,
+    Above,
+    Below,
+}
+
+/// One Mac placed beside another (ADR 0451; Muster's own, not from Flowbar).
+///
+/// `moving` is that Mac's displays, each with its native rectangle in
+/// `local`; their `frame`s are ignored. The Mac keeps its native arrangement
+/// and moves as a whole, so that its display `moving_anchor` (a panel id)
+/// sits on `side` of `beside`, a display's desk frame:
+///
+/// - right: its left edge on that display's right edge, tops aligned;
+/// - left: its right edge on that display's left edge, tops aligned;
+/// - above: its bottom edge on that display's top edge, left edges aligned;
+/// - below: its top edge on that display's bottom edge, left edges aligned.
+///
+/// If one of its displays then overlaps one of `fixed`, the whole Mac slides
+/// further away along the same axis, by the smallest distance that clears
+/// every overlap. Returns the placed displays and that distance, zero when
+/// nothing overlapped. Without `moving_anchor` among `moving`, its first
+/// display is the anchor.
+pub fn place(
+    fixed: &[Panel],
+    moving: &[Panel],
+    moving_anchor: &str,
+    beside: &Rect,
+    side: Side,
+) -> (Vec<Panel>, f64) {
+    let Some(anchor) = moving
+        .iter()
+        .find(|p| p.id == moving_anchor)
+        .or_else(|| moving.first())
+    else {
+        return (Vec::new(), 0.0);
+    };
+    let (a, t) = (anchor.local, *beside);
+    let (x, y) = match side {
+        Side::Right => (t.max_x(), t.y),
+        Side::Left => (t.x - a.width, t.y),
+        Side::Above => (t.x, t.y - a.height),
+        Side::Below => (t.x, t.max_y()),
+    };
+    let (dx, dy) = (x - a.x, y - a.y);
+    let placed: Vec<Panel> = moving
+        .iter()
+        .map(|p| placing(p, p.local.x + dx, p.local.y + dy))
+        .collect();
+    let (ux, uy) = match side {
+        Side::Right => (1.0, 0.0),
+        Side::Left => (-1.0, 0.0),
+        Side::Above => (0.0, -1.0),
+        Side::Below => (0.0, 1.0),
+    };
+    // A free spot along the axis starts where one moved display has just
+    // passed one fixed display; the nearest one that clears them all wins.
+    let mut distances = vec![0.0];
+    for m in placed.iter().map(|p| p.frame) {
+        for f in fixed.iter().map(|p| p.frame) {
+            let clears = match side {
+                Side::Right => f.max_x() - m.x,
+                Side::Left => m.max_x() - f.x,
+                Side::Above => m.max_y() - f.y,
+                Side::Below => f.max_y() - m.y,
+            };
+            if clears > 0.0 {
+                distances.push(clears);
+            }
+        }
+    }
+    distances.sort_by(f64::total_cmp);
+    // The largest distance puts every moved display past every fixed one,
+    // so one of them always fits.
+    for distance in distances {
+        let moved: Vec<Panel> = placed
+            .iter()
+            .map(|p| shifted(p, ux * distance, uy * distance))
+            .collect();
+        if fits(&moved, fixed) {
+            return (moved, distance);
+        }
+    }
+    (placed, 0.0)
 }
 
 // Placement.
@@ -914,5 +1009,236 @@ mod tests {
             DeskPoint { x: 40.0, y: 10.0 },
             Delta { dx: 0.0, dy: -20.0 }
         ));
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    //! Muster's own tests of [`place`] (ADR 0451), not from Flowbar. Each
+    //! side is checked for both Macs: Mac-B moved beside Mac-A and Mac-A
+    //! moved beside Mac-B.
+
+    use super::*;
+
+    const MAC_A: DeviceId = DeviceId([1; 32]);
+    const MAC_B: DeviceId = DeviceId([2; 32]);
+
+    fn native(device: DeviceId, uuid: &str, local: Rect) -> Panel {
+        Panel {
+            id: Panel::id_for(&device, uuid),
+            device,
+            name: uuid.to_owned(),
+            local,
+            frame: local,
+        }
+    }
+
+    /// Mac-A: a built-in display A1 and an external display A2 above it,
+    /// reaching 192 points further left.
+    fn mac_a() -> Vec<Panel> {
+        vec![
+            native(MAC_A, "A1", Rect::new(0.0, 0.0, 1728.0, 1117.0)),
+            native(MAC_A, "A2", Rect::new(-192.0, -1080.0, 1920.0, 1080.0)),
+        ]
+    }
+
+    /// Mac-B: a built-in display B1 and an external display B2 above it,
+    /// left edges aligned.
+    fn mac_b() -> Vec<Panel> {
+        vec![
+            native(MAC_B, "B1", Rect::new(0.0, 0.0, 1728.0, 1117.0)),
+            native(MAC_B, "B2", Rect::new(0.0, -1080.0, 1920.0, 1080.0)),
+        ]
+    }
+
+    fn frames(panels: &[Panel]) -> Vec<(String, Rect)> {
+        panels.iter().map(|p| (p.name.clone(), p.frame)).collect()
+    }
+
+    fn at(name: &str, x: f64, y: f64, width: f64, height: f64) -> (String, Rect) {
+        (name.to_owned(), Rect::new(x, y, width, height))
+    }
+
+    /// Places `moving` on `side` of `fixed`'s first display, and checks the
+    /// result is a valid, connected desk.
+    fn placed(fixed: &[Panel], moving: &[Panel], side: Side) -> (Vec<(String, Rect)>, f64) {
+        let other = fixed[0].frame;
+        let (moved, slid) = place(fixed, moving, &moving[0].id, &other, side);
+        let mut desk = fixed.to_vec();
+        desk.extend(moved.iter().cloned());
+        Topology::new(desk.clone()).validate().unwrap();
+        assert!(is_connected(&desk), "{side:?}: {desk:#?}");
+        for (before, after) in moving.iter().zip(&moved) {
+            assert_eq!(before.local, after.local, "the native rectangle is kept");
+        }
+        (frames(&moved), slid)
+    }
+
+    /// One display each: the moved Mac touches the other on the side asked,
+    /// tops or left edges aligned, and nothing slides.
+    #[test]
+    fn place_single_displays_on_every_side() {
+        let a = vec![native(MAC_A, "A1", Rect::new(0.0, 0.0, 1000.0, 700.0))];
+        let b = vec![native(MAC_B, "B1", Rect::new(0.0, 0.0, 800.0, 600.0))];
+        let cases = [
+            (Side::Right, (1000.0, 0.0), (800.0, 0.0)),
+            (Side::Left, (-800.0, 0.0), (-1000.0, 0.0)),
+            (Side::Above, (0.0, -600.0), (0.0, -700.0)),
+            (Side::Below, (0.0, 700.0), (0.0, 600.0)),
+        ];
+        for (side, (bx, by), (ax, ay)) in cases {
+            assert_eq!(
+                placed(&a, &b, side),
+                (vec![at("B1", bx, by, 800.0, 600.0)], 0.0),
+                "Mac-B {side:?} of Mac-A"
+            );
+            assert_eq!(
+                placed(&b, &a, side),
+                (vec![at("A1", ax, ay, 1000.0, 700.0)], 0.0),
+                "Mac-A {side:?} of Mac-B"
+            );
+        }
+    }
+
+    /// Mac-B beside Mac-A, both with an external display above the
+    /// built-in: Mac-B keeps its native arrangement, and slides away only
+    /// as far as clears Mac-A's displays.
+    #[test]
+    fn place_mac_b_on_every_side_of_mac_a() {
+        let (a, b) = (mac_a(), mac_b());
+        // Right: B2 meets A2's right edge, B1 A1's; nothing overlaps.
+        assert_eq!(
+            placed(&a, &b, Side::Right),
+            (
+                vec![
+                    at("B1", 1728.0, 0.0, 1728.0, 1117.0),
+                    at("B2", 1728.0, -1080.0, 1920.0, 1080.0),
+                ],
+                0.0
+            )
+        );
+        // Left: B2 would overlap A2 by 384, so Mac-B slides 384 left.
+        assert_eq!(
+            placed(&a, &b, Side::Left),
+            (
+                vec![
+                    at("B1", -2112.0, 0.0, 1728.0, 1117.0),
+                    at("B2", -2112.0, -1080.0, 1920.0, 1080.0),
+                ],
+                384.0
+            )
+        );
+        // Above: B1 would overlap A2, so Mac-B goes above A2.
+        assert_eq!(
+            placed(&a, &b, Side::Above),
+            (
+                vec![
+                    at("B1", 0.0, -2197.0, 1728.0, 1117.0),
+                    at("B2", 0.0, -3277.0, 1920.0, 1080.0),
+                ],
+                1080.0
+            )
+        );
+        // Below: B2 would overlap A1, so Mac-B goes below A1.
+        assert_eq!(
+            placed(&a, &b, Side::Below),
+            (
+                vec![
+                    at("B1", 0.0, 2197.0, 1728.0, 1117.0),
+                    at("B2", 0.0, 1117.0, 1920.0, 1080.0),
+                ],
+                1080.0
+            )
+        );
+    }
+
+    /// The other order: Mac-A beside Mac-B.
+    #[test]
+    fn place_mac_a_on_every_side_of_mac_b() {
+        let (a, b) = (mac_a(), mac_b());
+        // Right: A2 would overlap B2 by 384, so Mac-A slides 384 right and
+        // the external displays meet.
+        assert_eq!(
+            placed(&b, &a, Side::Right),
+            (
+                vec![
+                    at("A1", 2112.0, 0.0, 1728.0, 1117.0),
+                    at("A2", 1920.0, -1080.0, 1920.0, 1080.0),
+                ],
+                384.0
+            )
+        );
+        // Left: A2 ends where B2 starts; nothing overlaps.
+        assert_eq!(
+            placed(&b, &a, Side::Left),
+            (
+                vec![
+                    at("A1", -1728.0, 0.0, 1728.0, 1117.0),
+                    at("A2", -1920.0, -1080.0, 1920.0, 1080.0),
+                ],
+                0.0
+            )
+        );
+        assert_eq!(
+            placed(&b, &a, Side::Above),
+            (
+                vec![
+                    at("A1", 0.0, -2197.0, 1728.0, 1117.0),
+                    at("A2", -192.0, -3277.0, 1920.0, 1080.0),
+                ],
+                1080.0
+            )
+        );
+        assert_eq!(
+            placed(&b, &a, Side::Below),
+            (
+                vec![
+                    at("A1", 0.0, 2197.0, 1728.0, 1117.0),
+                    at("A2", -192.0, 1117.0, 1920.0, 1080.0),
+                ],
+                1080.0
+            )
+        );
+    }
+
+    /// The fixed Mac may sit anywhere on the desk: the moved Mac follows the
+    /// other display's desk frame, not its native one.
+    #[test]
+    fn place_follows_the_other_desk_frame() {
+        let a: Vec<Panel> = mac_a().iter().map(|p| shifted(p, 2112.0, 0.0)).collect();
+        let other = a[0].frame;
+        let b = mac_b();
+        let (moved, slid) = place(&a, &b, &b[0].id, &other, Side::Right);
+        assert_eq!(slid, 0.0);
+        assert_eq!(
+            frames(&moved),
+            vec![
+                at("B1", 3840.0, 0.0, 1728.0, 1117.0),
+                at("B2", 3840.0, -1080.0, 1920.0, 1080.0),
+            ]
+        );
+    }
+
+    /// The anchor is the display named, wherever it sits natively; an
+    /// unknown name falls back to the first display, and no display gives
+    /// nothing.
+    #[test]
+    fn place_uses_the_anchor_named() {
+        let a = vec![native(MAC_A, "A1", Rect::new(0.0, 0.0, 1000.0, 700.0))];
+        let other = a[0].frame;
+        let b = mac_b();
+        // B2 as the anchor: B2's top at A1's top, B1 below it.
+        let (moved, slid) = place(&a, &b, &b[1].id, &other, Side::Right);
+        assert_eq!(slid, 0.0);
+        assert_eq!(
+            frames(&moved),
+            vec![
+                at("B1", 1000.0, 1080.0, 1728.0, 1117.0),
+                at("B2", 1000.0, 0.0, 1920.0, 1080.0),
+            ]
+        );
+        let (moved, _) = place(&a, &b, "no such display", &other, Side::Right);
+        assert_eq!(moved[0].frame, Rect::new(1000.0, 0.0, 1728.0, 1117.0));
+        assert_eq!(place(&a, &[], "A1", &other, Side::Right), (Vec::new(), 0.0));
     }
 }

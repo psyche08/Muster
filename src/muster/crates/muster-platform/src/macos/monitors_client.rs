@@ -473,7 +473,7 @@ mod tests {
     /// A stand-in helper: a shell script that announces itself and then
     /// does what `script` says with the requests on its stdin.
     async fn stand_in(script: &str) -> (MonitorsClient, mpsc::UnboundedReceiver<Notice>) {
-        let ready = r#"{"event":{"ready":{"protocol":2,"pid":1,"watching":true,"display_services":true,"ddc":false,"configuration":true}}}"#;
+        let ready = r#"{"event":{"ready":{"protocol":3,"pid":1,"watching":true,"display_services":true,"ddc":false,"configuration":true}}}"#;
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg(format!("echo '{ready}'; {script}"));
         MonitorsClient::start(command).await.unwrap()

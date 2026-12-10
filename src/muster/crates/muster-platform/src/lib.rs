@@ -12,6 +12,9 @@ pub mod locked_use;
 pub mod monitors_wire;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
+// The desk lanes' interface rules and kernel-event decoder (ADR 0452):
+// OS-free, so they are checked on every host; only macOS reads interfaces.
+pub mod netif;
 // The desk pasteboard helper's protocol and request loop (ADR 0431): OS-free,
 // so it is checked on every host; the helper's pasteboard and its client are
 // macOS-only.

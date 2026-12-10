@@ -857,12 +857,25 @@ message PolicySetRequest {
 // may come in, one Mac at a time: its own entries, never a roster scope, and
 // never replicated. Codes and values only, never display text.
 message DeskPolicy {
-  bool enabled = 1;           // "Share keyboard and mouse on this Mac"; starts off
+  // "Share keyboard and mouse on this Mac", as it is now: on unless this
+  // Mac's owner turned it off, it stopped by itself, or Flowbar's
+  // Universal Control holds a default off (ADR 0450).
+  bool enabled = 1;
   bool follow_desk_locks = 2;
   bool allow_relay = 3;
   bool send_clipboard = 4;    // the sender's master switch; never widens a grant
   repeated DeskGrant grants = 5;
-  string stopped_reason = 6;  // "" unless sharing stopped by itself
+  // "" unless sharing stopped by itself or Flowbar holds it off (see
+  // enabled_by_default).
+  string stopped_reason = 6;
+  // The owner never chose: sharing is on by default (ADR 0450). Then a
+  // stopped_reason "flowbar" lasts only while Flowbar's Universal Control
+  // is connected, and sharing is on again by itself once it is not.
+  bool enabled_by_default = 7;
+  // Which interface this Mac's desk uses (ADR 0452): "auto" (Thunderbolt
+  // when both Macs have it, otherwise PeerLink), "thunderbolt", "wifi",
+  // "ethernet", "peerlink", or a BSD name such as "bridge0". Never empty.
+  string interface = 8;
 }
 
 // What `device_id` may do on this Mac. The daemon binds each entry to the
@@ -891,7 +904,7 @@ message DeskInvite {
 message DeskRequest {
   oneof op {
     bool watch = 1;                  // false answers the status once, with diagnostics
-    bool set_enabled = 2;            // "Share keyboard and mouse on this Mac"; on clears stopped_reason
+    bool set_enabled = 2;            // records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
     DeskGrant add_member = 3;        // stores this Mac's entry, replacing one, and sends Invite
     DeskGrant set_rights = 4;        // an existing entry's rights; its pairing is kept
     string remove_member = 5;        // device id
@@ -908,6 +921,7 @@ message DeskRequest {
     // re-read.
     uint32 request_permission = 14;
     bool reset_diagnostics = 15;     // starts a new diagnostics window
+    DeskPlace place = 16;            // one Mac beside another (ADR 0451); answers DeskStatus
   }
 }
 
@@ -919,6 +933,10 @@ message DeskOptions {
   // (ADR 0431). It never widens a grant; each receiver's own clipboard
   // right still decides.
   optional bool send_clipboard = 3;
+  // DeskPolicy.interface (ADR 0452): "auto", "thunderbolt", "wifi",
+  // "ethernet", "peerlink" (alias "vnet") or a BSD name. Any write, even
+  // of the same value, forgets what this Mac and its peers learned.
+  optional string interface = 4;
 }
 
 // Apply from the arrangement editor: the whole layout, every display this
@@ -926,9 +944,31 @@ message DeskOptions {
 // displays each Mac reported and publishes it one revision above every
 // layout seen. A stream already admitted keeps the layout it entered under.
 message DeskLayoutApply {
-  repeated DeskTile tiles = 1;  // desk coordinates; `local` is ignored
+  repeated DeskTile tiles = 1;  // desk coordinates; `local` and `built_in` are ignored
   DeskStamp base = 2;           // the layout the draft started from; absent: not checked
   bool force = 3;               // apply even if the layout changed since `base`
+}
+
+// The owner's one arrangement action (ADR 0451): `device_id` keeps its
+// native arrangement and moves as a whole so that its anchor display (its
+// only built-in display, else its main display) touches the anchor display
+// of `of` on `side`, sliding further only as far as clears the other
+// displays. Every other Mac stays where it is. musterd writes the result
+// as an Apply, so later re-arranges keep it, and refuses it as it would
+// refuse that Apply.
+message DeskPlace {
+  string device_id = 1;  // the Mac that moves
+  DeskSide side = 2;
+  string of = 3;         // device id of the Mac it is placed beside
+}
+
+// Desk coordinates grow downward, as macOS's do.
+enum DeskSide {
+  DESK_SIDE_UNKNOWN = 0;
+  DESK_SIDE_RIGHT = 1;
+  DESK_SIDE_LEFT = 2;
+  DESK_SIDE_ABOVE = 3;
+  DESK_SIDE_BELOW = 4;
 }
 
 message DeskRect {
@@ -943,7 +983,11 @@ message DeskTile {
   string device_id = 1;
   string uuid = 2;       // the display's UUID on that Mac
   DeskRect frame = 3;    // desk coordinates
-  DeskRect local = 4;    // applied tiles only: the display's own rectangle at Apply
+  // The display's own rectangle in its Mac's coordinates: for an applied
+  // tile, at Apply; for a layout tile, from the newest inventory this Mac
+  // holds of that Mac, absent if it holds none (ADR 0451).
+  DeskRect local = 4;
+  bool built_in = 5;     // that inventory reports it built in (ADR 0451)
 }
 
 // A layout or run revision: a lamport count and the Mac that wrote it.
@@ -1001,6 +1045,7 @@ enum DeskReason {
   DESK_REASON_SECURE_INPUT = 28;
   DESK_REASON_INTERRUPTED = 29;
   DESK_REASON_INCOMPATIBLE = 30;
+  DESK_REASON_INTERFACE_DOWN = 31;     // the pair's desk is bound to an interface whose lane is down (ADR 0452)
 }
 
 enum DeskAvailability {
@@ -1045,7 +1090,52 @@ message DeskPeerStatus {
   DeskRights rights_for_you = 9;
   bool accepts_placement = 10;
   DeskPath path = 11;
-  uint32 rtt_us = 12;                 // from the desk heartbeats; 0 when not measured
+  uint32 rtt_us = 12;                 // the desk heartbeat round trip, the peer's hold left out (ADR 0449); 0 when not measured, as for a peer older than ADR 0449
+  DeskLane lane = 13;                 // the pair's desk lane (ADR 0452); absent while the desk service does not run
+}
+
+// How the desk reaches one Mac (ADR 0452): over PeerLink, or over a desk
+// lane bound to one interface.
+message DeskLane {
+  string binding = 1;          // this Mac's DeskPolicy.interface
+  bool learned = 2;            // this pair learned Thunderbolt in this run of musterd: strict until forgotten
+  DeskLaneState state = 3;
+  string interface = 4;        // this Mac's interface the state is about; "" when none
+  DeskInterfaceKind kind = 5;
+  string remote = 6;           // the peer's lane address while the lane is up
+  string peer_interface = 7;   // the peer's interface, as its offer says
+  string peer_binding = 8;     // the peer's DeskPolicy.interface, as its offer says; "" when it sent none
+  uint32 rtt_us = 9;           // the lane's QUIC round trip; 0 while it is not up
+  bool required = 10;          // the desk runs only over the lane: an explicit binding at either end, or learned
+}
+
+enum DeskLaneState {
+  DESK_LANE_STATE_UNKNOWN = 0;
+  DESK_LANE_STATE_UP = 1;
+  DESK_LANE_STATE_CONNECTING = 2;    // the first burst of dials is running
+  DESK_LANE_STATE_DOWN = 3;          // no interface this Mac's binding allows is up with an address
+  DESK_LANE_STATE_PEER_DOWN = 4;     // the peer offers no endpoint this pair may use that is up
+  DESK_LANE_STATE_UNREACHABLE = 5;   // both ends are up and no handshake completes, or the two bindings allow no lane
+  DESK_LANE_STATE_BLOCKED = 6;       // this system refused the send: Local Network privacy
+  DESK_LANE_STATE_UNSUPPORTED = 7;   // an older Muster without desk lanes
+  reserved 8;                        // a mismatch state the design review dropped
+  DESK_LANE_STATE_NOT_USED = 9;      // no lane for this pair: the desk follows PeerLink
+}
+
+enum DeskInterfaceKind {
+  DESK_INTERFACE_KIND_UNKNOWN = 0;
+  DESK_INTERFACE_KIND_THUNDERBOLT = 1;
+  DESK_INTERFACE_KIND_WIFI = 2;
+  DESK_INTERFACE_KIND_ETHERNET = 3;
+  DESK_INTERFACE_KIND_OTHER = 4;
+}
+
+// One of this Mac's interfaces a desk lane may bind (ADR 0452).
+message DeskInterface {
+  string name = 1;             // BSD name
+  DeskInterfaceKind kind = 2;
+  bool up = 3;                 // its link is active
+  uint32 lane_port = 4;        // the lane's UDP port while an endpoint is open on it; 0 otherwise
 }
 
 // The replicated desk document as this Mac holds it.
@@ -1075,7 +1165,7 @@ message DeskDiagnostics {
 
 message DeskLinkDiagnostics {
   string peer = 1;
-  uint32 rtt_us = 2;                        // from the desk heartbeats
+  uint32 rtt_us = 2;                        // the desk heartbeat round trip on this link, the peer's hold left out (ADR 0449); 0 when not measured
   DeskPath path = 3;
   DeskPercentiles crossing = 4;             // source: a crossing's start to its Admit
   DeskPercentiles enter_admit = 5;          // source: Enter queued to Admit
@@ -1086,6 +1176,7 @@ message DeskLinkDiagnostics {
   repeated DeskDropCount drops = 10;        // per bucket, nonzero only
   bool inbound = 11;                        // the peer's link: this Mac is its target
   repeated uint64 motion_histogram = 12;    // inter-arrival counts: <2, <4, <8, <16, <32, <64, >=64 ms
+  string carrier = 13;                      // the link's carrier now (ADR 0452): "peerlink", or the lane's interface such as "bridge0"; "" while no link is up
 }
 
 // Nearest-rank percentiles of the last 4096 samples; max and samples cover
@@ -1101,7 +1192,7 @@ enum DeskCrossingResult {
   DESK_CROSSING_RESULT_UNKNOWN = 0;
   DESK_CROSSING_RESULT_ADMITTED = 1;
   DESK_CROSSING_RESULT_REFUSED = 2;
-  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within max(300 ms, 2 x RTT)
+  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0449)
   DESK_CROSSING_RESULT_LATE_ADMIT = 4;  // an Admit after the timeout, answered with ReleaseAll and Leave
   DESK_CROSSING_RESULT_ABANDONED = 5;   // the link closed or another crossing replaced it
 }
@@ -1159,6 +1250,7 @@ message DeskStatus {
   DeskPermissions permissions = 7;      // absent while no input adapter has read them
   DeskDiagnostics diagnostics = 8;      // one-shot answers only, never on the watch stream
   map<string, uint32> color_slots = 9;  // device id -> identity colour slot
+  repeated DeskInterface interfaces = 10; // this Mac's lane interfaces while the desk wants a lane (ADR 0452)
 }
 
 // A grant as macOS answers musterd's own preflight (input-spec R104 Access).

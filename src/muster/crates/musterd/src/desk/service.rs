@@ -1,18 +1,21 @@
-//! The `desk.v1` service over PeerLink (ADR 0428; desk-and-displays §4).
+//! The `desk.v1` service over PeerLink (ADR 0428; desk-and-displays §4)
+//! and over desk lanes (ADR 0452).
 //!
 //! This module moves bytes: it reads each stream's `Hello`, applies the
 //! desk gate before any frame is processed, opens this Mac's own links, and
 //! runs the bounded outboxes and the stream readers. Everything they read
-//! goes to the desk [`engine`](super::engine), one task that owns the desk.
+//! goes to the desk [`engine`](super::engine), one task that owns the desk,
+//! with the carrier each stream came on ([`Carrier`]).
 //!
 //! Identity is always the authenticated connection's `peer`; no payload
 //! names a sender.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
+use muster_desk::admission::Reason;
 use muster_desk::event::{DeskBody, DeskEvent, Epoch};
 use muster_desk::wire::{self, Incoming, Reader, StreamRole, WireError};
 use muster_desk::{Outgoing, Panel, ReleaseTrigger, Stamp, Tile};
@@ -27,6 +30,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::adapter::{Adapter, Reach, Spec};
+use super::binding::{Carrier, Via};
 use super::capture::CaptureView;
 use super::clip::{ClipEvent, ClipView, Launcher};
 use super::engine::Engine;
@@ -68,6 +72,12 @@ pub(crate) const INCOMPATIBLE_FOR: Duration = Duration::from_secs(60);
 pub(crate) const PARK: Duration = Duration::from_millis(500);
 /// How long an advertised service set is trusted on one connection.
 const ADVERT_TTL: Duration = Duration::from_secs(60);
+/// How long an advert without a compatible `desk.v1` is trusted. The peer
+/// advertises `desk.v1` only while its desk service runs, so one that
+/// starts or restarts its service on the same connection is asked again
+/// within this, by the next reconnect attempt either way, and not a minute
+/// later.
+const UNADVERTISED_TTL: Duration = Duration::from_secs(2);
 const ADVERT_TIMEOUT: Duration = Duration::from_secs(3);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 /// The control outbox (§4.7): 64 queued frames besides the latest-wins
@@ -100,8 +110,11 @@ pub(crate) enum Failure {
     Unreachable,
     /// The peer does not advertise `desk.v1`.
     NotAdvertised,
-    /// The peer's desk gate refused this Mac.
-    Refused,
+    /// The peer's desk gate refused this Mac, with the reason its `Refuse`
+    /// gave ([`Reason::None`] when there was none): `NOT_MEMBER`, or
+    /// `INTERFACE_DOWN` when the pair is bound to a lane and this link came
+    /// over PeerLink (ADR 0452).
+    Refused(Reason),
     /// The service was accepted and then dropped before the `Hello` reply:
     /// a peer without the desk service (§4.1).
     Incompatible,
@@ -117,12 +130,14 @@ pub(crate) enum Event {
         peer: DeviceId,
         hello: wire::Hello,
         stream: Stream,
+        carrier: Carrier,
     },
     /// This Mac's link to `peer` got its `Hello` reply.
     LinkUp {
         peer: DeviceId,
         hello: wire::Hello,
         stream: Stream,
+        carrier: Carrier,
     },
     LinkFailed {
         peer: DeviceId,
@@ -165,7 +180,14 @@ pub(crate) struct DeskService {
     reach: Reach,
     cancel: CancellationToken,
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    /// Where every `desk.v1` stream to this Mac goes instead of its engine,
+    /// once a test asked for them ([`DeskHandle::divert`]).
+    diverted: Mutex<Option<mpsc::UnboundedSender<Diverted>>>,
 }
+
+/// A `desk.v1` stream a test takes in place of this Mac's engine: its peer
+/// and its two halves, nothing read yet.
+pub type Diverted = (DeviceId, SendStream, RecvStream);
 
 impl DeskService {
     /// Starts the service with the adapter `spec` names. The macOS adapter
@@ -225,6 +247,7 @@ impl DeskService {
             reach,
             cancel,
             task: tokio::sync::Mutex::new(Some(task)),
+            diverted: Mutex::new(None),
         })
     }
 
@@ -246,17 +269,28 @@ impl DeskService {
         }
     }
 
-    /// A `desk.v1` stream from `peer`, after muster-net admitted the
-    /// service. Reads its `Hello`, applies the desk gate (§4.1), and hands
-    /// the stream to the engine.
+    /// A `desk.v1` stream from `peer` on `carrier`, after muster-net
+    /// admitted the service. Reads its `Hello`, applies the desk gate
+    /// (§4.1), and hands the stream to the engine, which checks the carrier
+    /// against the pair's binding (ADR 0452).
     pub(crate) async fn accept(
         &self,
         daemon: &Arc<Daemon>,
         peer: DeviceId,
         version: u32,
+        carrier: Carrier,
         send: SendStream,
         mut recv: RecvStream,
     ) {
+        let diverted = self
+            .diverted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(diverted) = diverted {
+            let _ = diverted.send((peer, send, recv));
+            return;
+        }
         let mut reader = Reader::new();
         if version != VERSION {
             log::info!("desk: {} asked for version {version}", peer.short());
@@ -287,7 +321,7 @@ impl DeskService {
             log::info!("desk: refused {} ({why})", peer.short());
             let mut stream = Stream { send, recv, reader };
             if hello.role == StreamRole::Control {
-                refuse_not_member(&mut stream.send).await;
+                refuse(&mut stream.send, Reason::NotMember).await;
                 let _ = stream.send.finish();
             } else {
                 stream.reset(UNBOUND_CODE);
@@ -301,6 +335,7 @@ impl DeskService {
                 peer,
                 hello,
                 stream,
+                carrier,
             })
             .await;
     }
@@ -330,10 +365,12 @@ async fn gate(daemon: &Arc<Daemon>, adverts: &Adverts, peer: DeviceId) -> Result
     }
 }
 
-async fn refuse_not_member(send: &mut SendStream) {
+/// The desk gate's answer to a control `Hello` it refuses: `Refuse` with
+/// `reason`, before the stream is finished.
+pub(crate) async fn refuse(send: &mut SendStream, reason: Reason) {
     let refuse = F::Refuse(proto::Refuse {
         request: 0,
-        reason: proto::Reason::NotMember as i32,
+        reason: wire::reason_to_wire(reason),
         occupancy: 0,
     });
     if let Ok(bytes) = wire::encode(&proto::Frame { f: Some(refuse) }, StreamRole::Control) {
@@ -358,7 +395,8 @@ async fn first_hello(recv: &mut RecvStream, reader: &mut Reader) -> Result<wire:
 }
 
 /// Per-peer `DeviceInfo` adverts, trusted for one connection and at most
-/// [`ADVERT_TTL`]. Compatibility only: the roster is the security check.
+/// [`ADVERT_TTL`] ([`UNADVERTISED_TTL`] without a compatible `desk.v1`).
+/// Compatibility only: the roster is the security check.
 #[derive(Default)]
 pub(crate) struct Adverts {
     cache: Mutex<HashMap<DeviceId, Cached>>,
@@ -370,6 +408,20 @@ struct Cached {
     advert: Advert,
 }
 
+impl Cached {
+    /// Whether this advert still answers for `connection` at `now`: a
+    /// compatible one for [`ADVERT_TTL`], any other for
+    /// [`UNADVERTISED_TTL`].
+    fn fresh(&self, connection: usize, now: Instant) -> bool {
+        let ttl = if self.advert.compatible() {
+            ADVERT_TTL
+        } else {
+            UNADVERTISED_TTL
+        };
+        self.connection == connection && now.saturating_duration_since(self.at) < ttl
+    }
+}
+
 impl Adverts {
     pub(crate) async fn get(&self, daemon: &Arc<Daemon>, peer: DeviceId) -> Option<Advert> {
         let node = daemon.node();
@@ -377,7 +429,7 @@ impl Adverts {
         if let Some(connection) = connection {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(cached) = cache.get(&peer) {
-                if cached.connection == connection && cached.at.elapsed() < ADVERT_TTL {
+                if cached.fresh(connection, Instant::now()) {
                     return Some(cached.advert.clone());
                 }
             }
@@ -799,7 +851,8 @@ pub(crate) async fn watch_end(
 
 enum Reply {
     Hello(wire::Hello),
-    Refused,
+    /// The desk gate's `Refuse`, with its reason.
+    Refused(Reason),
     /// The peer finished or reset the stream it had accepted.
     Dropped,
     /// The connection went away.
@@ -807,13 +860,15 @@ enum Reply {
     Invalid,
 }
 
-/// Opens this Mac's link to `peer`: its control stream, then the `Hello`
-/// reply within [`HELLO_REPLY`] (§4.1, §4.2).
+/// Opens this Mac's link to `peer`: its control stream, over the pair's
+/// desk lane when `lane` and over PeerLink otherwise (ADR 0452), then the
+/// `Hello` reply within [`HELLO_REPLY`] (§4.1, §4.2).
 pub(crate) async fn connect(
     daemon: Weak<Daemon>,
     adverts: Arc<Adverts>,
     peer: DeviceId,
     hello: wire::Hello,
+    lane: bool,
     tx: mpsc::Sender<Event>,
 ) {
     let failed = |failure| Event::LinkFailed { peer, failure };
@@ -827,12 +882,19 @@ pub(crate) async fn connect(
         let _ = tx.send(failed(Failure::NotAdvertised)).await;
         return;
     }
-    let (mut send, mut recv) = match tokio::time::timeout(
-        OPEN_TIMEOUT,
-        node.open(peer, muster_proto::DESK, VERSION),
-    )
-    .await
-    {
+    let opened = if lane {
+        tokio::time::timeout(
+            OPEN_TIMEOUT,
+            node.open_lane(peer, muster_proto::DESK, VERSION),
+        )
+        .await
+        .map(|opened| opened.map(|(send, recv, lane)| (send, recv, Carrier::Lane(lane))))
+    } else {
+        tokio::time::timeout(OPEN_TIMEOUT, node.open(peer, muster_proto::DESK, VERSION))
+            .await
+            .map(|opened| opened.map(|(send, recv)| (send, recv, Carrier::PeerLink)))
+    };
+    let (mut send, mut recv, carrier) = match opened {
         Ok(Ok(streams)) => streams,
         _ => {
             let _ = tx.send(failed(Failure::Unreachable)).await;
@@ -872,7 +934,10 @@ pub(crate) async fn connect(
                 Ok(Some(Incoming::Hello(hello))) => return Reply::Hello(hello),
                 Ok(Some(_)) => return Reply::Invalid,
                 Ok(None) => {}
-                Err(WireError::NoHello) if first_is_refuse(&received) => return Reply::Refused,
+                Err(WireError::NoHello) => match first_refusal(&received) {
+                    Some(reason) => return Reply::Refused(reason),
+                    None => return Reply::Invalid,
+                },
                 Err(_) => return Reply::Invalid,
             }
             match recv.read(&mut buf).await {
@@ -893,6 +958,7 @@ pub(crate) async fn connect(
             peer,
             hello: reply,
             stream: Stream { send, recv, reader },
+            carrier,
         },
         Err(failure) => failed(failure),
     };
@@ -905,34 +971,61 @@ pub(crate) async fn connect(
 fn answered(reply: Option<Reply>) -> Result<wire::Hello, Failure> {
     match reply {
         Some(Reply::Hello(reply)) if reply.role == StreamRole::Control => Ok(reply),
-        Some(Reply::Refused | Reply::Hello(_) | Reply::Invalid) => Err(Failure::Refused),
+        Some(Reply::Refused(reason)) => Err(Failure::Refused(reason)),
+        Some(Reply::Hello(_) | Reply::Invalid) => Err(Failure::Refused(Reason::None)),
         Some(Reply::Dropped) => Err(Failure::Incompatible),
         Some(Reply::Lost) => Err(Failure::Unreachable),
         None => Err(Failure::NoReply),
     }
 }
 
-/// Whether the first frame in `bytes` is a `Refuse`: the desk gate's answer.
-fn first_is_refuse(bytes: &[u8]) -> bool {
+/// The reason of the `Refuse` that is the first frame in `bytes`, the desk
+/// gate's answer; [`Reason::None`] for a code this version does not know.
+/// `None` when the first frame is not a `Refuse`.
+fn first_refusal(bytes: &[u8]) -> Option<Reason> {
     let mut framer = wire::Framer::new(wire::MAX_CONTROL_FRAME);
-    let Ok(frames) = framer.feed(bytes) else {
-        return false;
-    };
-    frames
-        .first()
-        .is_some_and(|payload| matches!(wire::decode(payload), Ok(Some(F::Refuse(_)))))
+    let frames = framer.feed(bytes).ok()?;
+    match wire::decode(frames.first()?) {
+        Ok(Some(F::Refuse(refuse))) => {
+            Some(wire::reason_from_wire(refuse.reason).unwrap_or(Reason::None))
+        }
+        _ => None,
+    }
 }
 
-/// Opens the input stream of link `link`, after its `Hello` reply (§4.2).
+/// Opens a `desk.v1` stream to `peer` on the connection `via` names: a
+/// link's input and clip streams use the link's own carrier, never another
+/// (ADR 0452). A lane that is no longer up fails.
+pub(crate) async fn open_via(
+    node: &Arc<Node>,
+    peer: DeviceId,
+    via: Via,
+) -> Result<(SendStream, RecvStream), Error> {
+    match via {
+        Via::PeerLink => Ok(node.open(peer, muster_proto::DESK, VERSION).await?),
+        Via::Lane(id) => {
+            let (connection, _) = node
+                .lane(&peer)
+                .filter(|(_, lane)| lane.stable_id == id)
+                .ok_or_else(|| Error::Unavailable("the desk lane is down".into()))?;
+            Ok(node
+                .open_on(&connection, muster_proto::DESK, VERSION)
+                .await?)
+        }
+    }
+}
+
+/// Opens the input stream of link `link` on `via`, after its `Hello` reply
+/// (§4.2).
 pub(crate) async fn open_input(
     node: Arc<Node>,
     peer: DeviceId,
     link: u64,
+    via: Via,
     hello: wire::Hello,
     tx: mpsc::Sender<Event>,
 ) {
-    let opened =
-        tokio::time::timeout(OPEN_TIMEOUT, node.open(peer, muster_proto::DESK, VERSION)).await;
+    let opened = tokio::time::timeout(OPEN_TIMEOUT, open_via(&node, peer, via)).await;
     let event = match opened {
         Ok(Ok((mut send, recv))) => {
             let _ = send.set_priority(INPUT_PRIORITY);
@@ -986,6 +1079,10 @@ pub struct CaptureSnapshot {
     /// Captured events dropped: for a target this Mac was recalled from,
     /// or other than motion while pointing (R92).
     pub dropped: u64,
+    /// The Macs a crossing lost its link to, walls until they link again
+    /// and send their `Status` (§4.6 step 5); a refused or unanswered Mac
+    /// is held for a while instead, and is not listed.
+    pub resume_walls: BTreeSet<DeviceId>,
 }
 
 /// One peer as the desk engine sees it.
@@ -1016,6 +1113,12 @@ pub struct PeerView {
     /// The `link_nonce` of the peer's link to this Mac, which its input
     /// and clip streams name.
     pub inbound_nonce: Option<u64>,
+    /// The carrier of the peer's link to this Mac and of this Mac's link to
+    /// it: "peerlink", or the desk lane's interface (ADR 0452).
+    pub inbound_carrier: Option<String>,
+    pub outbound_carrier: Option<String>,
+    /// This Mac learned the pair's Thunderbolt binding in this run.
+    pub learned: bool,
 }
 
 /// The desk engine's state, for tests.
@@ -1076,6 +1179,8 @@ pub(crate) struct EngineStatus {
     pub doc: Option<v1::DeskDocSummary>,
     pub permissions: Option<v1::DeskPermissions>,
     pub diagnostics: Option<v1::DeskDiagnostics>,
+    /// This Mac's lane interfaces (ADR 0452).
+    pub interfaces: Vec<v1::DeskInterface>,
 }
 
 /// What the local owner's requests and the tests ask of the engine.
@@ -1107,6 +1212,13 @@ pub(crate) enum Command {
         tiles: Vec<Tile>,
         base: Option<Stamp>,
         force: bool,
+        reply: oneshot::Sender<Result<(), Error>>,
+    },
+    /// `DeskRequest.place` (ADR 0451): `device` on `side` of `of`.
+    Place {
+        device: DeviceId,
+        side: muster_desk::arrange::Side,
+        of: DeviceId,
         reply: oneshot::Sender<Result<(), Error>>,
     },
     /// `DeskRequest.reset_diagnostics`.
@@ -1224,6 +1336,19 @@ impl DeskHandle {
         self.service
             .ask(|reply| Command::SetDisplays(displays, reply))
             .await;
+    }
+
+    /// Every `desk.v1` stream to this Mac from now on comes to the test,
+    /// unread, instead of to its engine, so the test plays this Mac's side
+    /// of a link another Mac opens. This Mac still advertises `desk.v1`.
+    pub fn divert(&self) -> mpsc::UnboundedReceiver<Diverted> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        *self
+            .service
+            .diverted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        rx
     }
 
     /// Holds back each `Admit` this Mac sends.
@@ -1354,6 +1479,39 @@ impl DeskHandle {
 mod tests {
     use super::*;
 
+    /// A peer that did not advertise a compatible `desk.v1` is asked again
+    /// after [`UNADVERTISED_TTL`], so a desk service it starts later is
+    /// seen on the next attempt; a compatible advert holds for
+    /// [`ADVERT_TTL`], and only on the connection it came over.
+    #[test]
+    fn unadvertised_desk_is_asked_again_soon() {
+        let at = Instant::now();
+        let cached = |desk| Cached {
+            connection: 7,
+            at,
+            advert: Advert {
+                desk,
+                platform: std::env::consts::OS.into(),
+            },
+        };
+        let after = |d: Duration| at + d;
+        let without = cached(false);
+        assert!(without.fresh(7, after(Duration::from_millis(1_900))));
+        assert!(!without.fresh(7, after(UNADVERTISED_TTL)));
+        let with = cached(true);
+        assert!(with.fresh(7, after(Duration::from_secs(59))));
+        assert!(!with.fresh(7, after(ADVERT_TTL)));
+        assert!(!with.fresh(8, after(Duration::ZERO)));
+        let elsewhere = Cached {
+            advert: Advert {
+                desk: true,
+                platform: "windows-or-linux".into(),
+            },
+            ..cached(true)
+        };
+        assert!(!elsewhere.fresh(7, after(UNADVERTISED_TTL)));
+    }
+
     /// A `Hello` reply that is late is retried with the backoff; only a
     /// stream taken and dropped marks the peer incompatible for a minute.
     #[test]
@@ -1368,8 +1526,13 @@ mod tests {
             Failure::Unreachable
         );
         assert_eq!(
-            answered(Some(Reply::Refused)).unwrap_err(),
-            Failure::Refused
+            answered(Some(Reply::Refused(Reason::NotMember))).unwrap_err(),
+            Failure::Refused(Reason::NotMember)
+        );
+        // The refusal keeps its reason (ADR 0452).
+        assert_eq!(
+            answered(Some(Reply::Refused(Reason::InterfaceDown))).unwrap_err(),
+            Failure::Refused(Reason::InterfaceDown)
         );
         let hello = wire::Hello {
             version: wire::VERSION,
@@ -1382,12 +1545,41 @@ mod tests {
         };
         assert_eq!(
             answered(Some(Reply::Hello(hello))).unwrap_err(),
-            Failure::Refused
+            Failure::Refused(Reason::None)
         );
         let control = wire::Hello {
             role: StreamRole::Control,
             ..hello
         };
         assert_eq!(answered(Some(Reply::Hello(control))).unwrap(), control);
+    }
+
+    /// The gate's `Refuse` keeps its reason for the dialer (ADR 0452):
+    /// `INTERFACE_DOWN` reads as itself, a code this version does not know
+    /// as no reason, and a first frame that is not a `Refuse` as none.
+    #[test]
+    fn first_refusal_reads_the_reason() {
+        let encode =
+            |f: F| wire::encode(&proto::Frame { f: Some(f) }, StreamRole::Control).unwrap();
+        let refuse = |reason: i32| {
+            F::Refuse(proto::Refuse {
+                request: 0,
+                reason,
+                occupancy: 0,
+            })
+        };
+        for reason in [Reason::InterfaceDown, Reason::NotMember] {
+            let bytes = encode(refuse(wire::reason_to_wire(reason)));
+            assert_eq!(first_refusal(&bytes), Some(reason));
+        }
+        assert_eq!(first_refusal(&encode(refuse(9_999))), Some(Reason::None));
+        let heartbeat = F::Heartbeat(proto::Heartbeat {
+            seq: 1,
+            echo: 0,
+            rtt_us: 0,
+            generation: 0,
+            echo_held_us: None,
+        });
+        assert_eq!(first_refusal(&encode(heartbeat)), None);
     }
 }

@@ -46,9 +46,20 @@
 //! correct the layout, so this Mac does, starting from the refused layout:
 //! it is the newest, and it keeps what its writer knew of the Macs this Mac
 //! cannot see. A re-arrange is `arrange(peers, remembered: [applied,
-//! tiles])`. The arranger is deterministic and idempotent, so concurrent
-//! re-arranges converge, and a display that is unplugged and plugged back in
-//! returns to where it was applied.
+//! tiles])`, followed by the held layout's applied layer and tiles when it
+//! starts from a refused one. An arrangement that places fewer than two
+//! Macs is left out of `remembered` (ADR 0451): it says nothing about where
+//! Macs are relative to each other, so two Macs that meet with layouts of
+//! their own are both placed afresh, the lower `DeviceId` at its native
+//! coordinates, and both compute the same layout. The arranger is
+//! deterministic and idempotent, so concurrent re-arranges converge, and a
+//! display that is unplugged and plugged back in returns to where it was
+//! applied.
+//!
+//! **Placement.** Where the Macs sit relative to each other is the owner's
+//! choice: [`Replica::place`] puts one Mac on a side of another and commits
+//! it as an Apply, so the applied layer keeps it through later re-arranges
+//! (ADR 0451). The automatic placement is only a starting point.
 //!
 //! **Bounds.** Stamps have `lamport < 2^62` and an author exactly a
 //! `DeviceId` long; local stamps use `checked_add` and are never written at
@@ -318,6 +329,13 @@ pub enum DocError {
     Misrepresents(DeviceId),
     /// The arrangement has no tiles.
     Empty,
+    /// The device has no tiles on the layout, so nothing can be placed
+    /// beside it (ADR 0451).
+    NotPlaced(DeviceId),
+    /// A Mac cannot be placed beside itself.
+    NextToItself(DeviceId),
+    /// The placement would leave some display that no shared edge reaches.
+    Unreachable,
 }
 
 impl From<StampError> for DocError {
@@ -348,6 +366,13 @@ impl fmt::Display for DocError {
                 write!(f, "the layout does not match the displays of {device:?}")
             }
             DocError::Empty => f.write_str("the arrangement has no displays"),
+            DocError::NotPlaced(device) => write!(f, "{device:?} is not on the layout"),
+            DocError::NextToItself(device) => {
+                write!(f, "{device:?} cannot be placed beside itself")
+            }
+            DocError::Unreachable => {
+                f.write_str("the placement would leave a display that no edge reaches")
+            }
         }
     }
 }
@@ -711,7 +736,9 @@ impl Replica {
     /// Whether this Mac must re-arrange and publish: its own displays
     /// changed since it last wrote the layout, the layout it holds
     /// misrepresents them, or it refused a newer layout that misrepresents
-    /// a connected member (nobody else may correct that one).
+    /// a connected member (nobody else may correct that one). Only the
+    /// displays and their native rectangles count: a new name or built-in
+    /// flag moves no tile, so it writes no new layout revision (ADR 0451).
     pub fn rearrange_due(&self) -> bool {
         let Some(own) = &self.own else {
             return false;
@@ -720,24 +747,39 @@ impl Replica {
             || self
                 .own_basis
                 .as_ref()
-                .is_some_and(|basis| basis.panels != own.panels)
+                .is_some_and(|basis| !same_geometry(basis, own))
             || !matches(&tiles_in(&self.tiles, &self.this), own)
     }
 
-    /// An automatic re-arrange: `arrange(peers, remembered: [applied,
-    /// tiles])` over this Mac's own displays, the live displays of every
-    /// accountable synced member and the current tiles of every other
-    /// accountable member, published one lamport above everything seen. The
-    /// tiles and the applied layer come from the refused layout if there is
-    /// one (it is newer), otherwise from the held one; the applied layer is
-    /// copied unchanged.
+    /// An automatic re-arrange: `arrange(peers, remembered)` over this
+    /// Mac's own displays, the live displays of every accountable synced
+    /// member and the current tiles of every other accountable member,
+    /// published one lamport above everything seen. The base tiles and
+    /// applied layer come from the refused layout if there is one (it is
+    /// newer), otherwise from the held one; the applied layer is copied
+    /// unchanged.
+    ///
+    /// The remembered arrangements are, in order, the base applied layer,
+    /// the base tiles and, when the base is a refused layout, the held
+    /// applied layer and tiles, so a pair the held layout arranged keeps its
+    /// place beside a newer layout that left it out. An arrangement that
+    /// places fewer than two Macs records nothing about where Macs are
+    /// relative to each other and is left out (ADR 0451): two Macs that
+    /// meet with layouts of their own are both newcomers, the one with the
+    /// lower `DeviceId` keeps its native coordinates and the other joins
+    /// it, so both compute the same layout whichever of theirs was newer. A
+    /// lone Mac re-arranges to its native coordinates.
     pub fn rearrange(&mut self) -> Result<DeskDoc, DocError> {
         if self.own.is_none() {
             return Err(DocError::NoInventory(self.this));
         }
-        let (base_tiles, base_applied) = match &self.refused {
-            Some(refused) => (&refused.tiles, &refused.applied),
-            None => (&self.tiles, &self.applied),
+        let (base_tiles, base_applied, held) = match &self.refused {
+            Some(refused) => (
+                &refused.tiles,
+                &refused.applied,
+                Some((&self.tiles, &self.applied)),
+            ),
+            None => (&self.tiles, &self.applied, None),
         };
         let mut devices = self.accountable(base_tiles);
         devices.insert(self.this);
@@ -762,9 +804,17 @@ impl Replica {
                 });
             }
         }
-        let applied = self.applied_panels(base_applied);
-        let remembered = self.remembered_tiles(base_tiles);
-        let arranged = arrange::arrange(&peers, &[&applied, &remembered]);
+        let mut sources = vec![
+            self.applied_panels(base_applied),
+            self.remembered_tiles(base_tiles),
+        ];
+        if let Some((tiles, applied)) = held {
+            sources.push(self.applied_panels(applied));
+            sources.push(self.remembered_tiles(tiles));
+        }
+        sources.retain(|source| relates_macs(source));
+        let remembered: Vec<&[Panel]> = sources.iter().map(Vec::as_slice).collect();
+        let arranged = arrange::arrange(&peers, &remembered);
         let tiles = arranged
             .panels
             .iter()
@@ -871,6 +921,162 @@ impl Replica {
             return Err(DocError::TooManyApplied(applied.len()));
         }
         self.write_layout(draft.to_vec(), applied)
+    }
+
+    /// Places `device` on `side` of `of` (ADR 0451), the owner's one
+    /// arrangement action. `device` keeps its native arrangement and moves
+    /// as a whole so that its anchor display touches `of`'s anchor display
+    /// on that side ([`arrange::place`]), sliding further along the same
+    /// axis only as far as clears the other displays. Every other Mac keeps
+    /// its tiles. A Mac's anchor is its only built-in display; else its
+    /// display at the native origin (its main display); else its first by
+    /// (y, x).
+    ///
+    /// The result is committed as an Apply ([`Replica::apply_layout`]), so
+    /// the applied layer keeps it through later re-arranges, and it is
+    /// refused as an Apply would be. `of` must have tiles on the layout
+    /// (`NotPlaced`), and a placement that would leave a display no shared
+    /// edge reaches is refused (`Unreachable`). Returns the document to
+    /// publish and how far `device` slid.
+    pub fn place(
+        &mut self,
+        device: DeviceId,
+        side: arrange::Side,
+        of: DeviceId,
+    ) -> Result<(DeskDoc, f64), DocError> {
+        let (draft, slid) = self.placement(device, side, of)?;
+        let doc = self.apply_layout(&draft)?;
+        Ok((doc, slid))
+    }
+
+    /// Whether the held layout has `device` where [`Replica::place`] would
+    /// put it now, within half a point. When no placement can be computed
+    /// there is nothing to put right, so the answer is yes.
+    pub fn placement_holds(&self, device: DeviceId, side: arrange::Side, of: DeviceId) -> bool {
+        let Ok((draft, _)) = self.placement(device, side, of) else {
+            return true;
+        };
+        let want = tiles_in(&draft, &device);
+        let have = tiles_in(&self.tiles, &device);
+        want.len() == have.len()
+            && want.iter().all(|w| {
+                have.iter()
+                    .any(|h| h.uuid == w.uuid && close(&h.frame, &w.frame))
+            })
+    }
+
+    /// The draft [`Replica::place`] applies, and how far `device` slid.
+    fn placement(
+        &self,
+        device: DeviceId,
+        side: arrange::Side,
+        of: DeviceId,
+    ) -> Result<(Vec<Tile>, f64), DocError> {
+        if device == of {
+            return Err(DocError::NextToItself(device));
+        }
+        let other = self.placing(&of)?;
+        if other.iter().all(|d| d.frame.is_none()) {
+            return Err(DocError::NotPlaced(of));
+        }
+        // An anchor without a tile: the layout does not show `of`'s
+        // displays as they are yet.
+        let beside = anchor(&other)
+            .and_then(|d| d.frame)
+            .ok_or(DocError::Misrepresents(of))?;
+        let moving = self.placing(&device)?;
+        let Some(moving_anchor) = anchor(&moving) else {
+            return Err(DocError::NoInventory(device));
+        };
+        let moving_anchor = Panel::id_for(&device, &moving_anchor.uuid);
+        let moving: Vec<Panel> = moving
+            .iter()
+            .map(|d| panel(&device, &d.uuid, &d.name, d.local, d.local))
+            .collect();
+        let mut draft: Vec<Tile> = self
+            .tiles
+            .iter()
+            .filter(|t| t.device != device && self.is_member(&t.device))
+            .cloned()
+            .collect();
+        let fixed: Vec<Panel> = draft
+            .iter()
+            .map(|t| panel(&t.device, &t.uuid, "", t.frame, t.frame))
+            .collect();
+        let (moved, slid) = arrange::place(&fixed, &moving, &moving_anchor, &beside, side);
+        draft.extend(moved.iter().map(|p| Tile {
+            device,
+            uuid: display_uuid(p).to_owned(),
+            frame: p.frame,
+        }));
+        let desk: Vec<Panel> = fixed.into_iter().chain(moved).collect();
+        if !arrange::is_connected(&desk) {
+            return Err(DocError::Unreachable);
+        }
+        Ok((draft, slid))
+    }
+
+    /// A Mac's displays for [`Replica::place`]: live, or for a disconnected
+    /// member as [`Replica::apply_layout`] takes them (its tiles, else its
+    /// cached inventory), each with its frame on the held tiles if it has
+    /// one.
+    fn placing(&self, device: &DeviceId) -> Result<Vec<Placing>, DocError> {
+        let frame = |uuid: &str| {
+            tiles_in(&self.tiles, device)
+                .into_iter()
+                .find(|t| t.uuid == uuid)
+                .map(|t| t.frame)
+        };
+        match self.displays(device) {
+            Displays::Live(inventory) => Ok(inventory
+                .panels
+                .iter()
+                .map(|p| Placing {
+                    uuid: p.uuid.clone(),
+                    name: p.name.clone(),
+                    local: p.local,
+                    built_in: p.built_in,
+                    frame: frame(&p.uuid),
+                })
+                .collect()),
+            Displays::Cached(cache) => {
+                let built_in = |uuid: &str| {
+                    cache
+                        .and_then(|c| c.panel(uuid))
+                        .is_some_and(|p| p.built_in)
+                };
+                let tiles = tile_panels(device, cache, &self.tiles);
+                if !tiles.is_empty() {
+                    Ok(tiles
+                        .iter()
+                        .map(|p| Placing {
+                            uuid: display_uuid(p).to_owned(),
+                            name: p.name.clone(),
+                            local: p.local,
+                            built_in: built_in(display_uuid(p)),
+                            frame: Some(p.frame),
+                        })
+                        .collect())
+                } else if let Some(cache) = cache {
+                    Ok(cache
+                        .panels
+                        .iter()
+                        .map(|p| Placing {
+                            uuid: p.uuid.clone(),
+                            name: p.name.clone(),
+                            local: p.local,
+                            built_in: p.built_in,
+                            frame: None,
+                        })
+                        .collect())
+                } else {
+                    Err(DocError::NoInventory(*device))
+                }
+            }
+            Displays::Unsynced => Err(DocError::NotSynced(*device)),
+            Displays::Unknown => Err(DocError::NoInventory(*device)),
+            Displays::NotMember => Err(DocError::NotMember(*device)),
+        }
     }
 
     /// The release chord on this Mac: the run register stops the desk.
@@ -1023,6 +1229,55 @@ impl Replica {
     }
 }
 
+/// One display of a Mac being placed or placed beside (ADR 0451).
+struct Placing {
+    uuid: String,
+    name: String,
+    /// Its native rectangle.
+    local: Rect,
+    built_in: bool,
+    /// Its frame on the held tiles, if it has one.
+    frame: Option<Rect>,
+}
+
+/// The display a Mac is placed by: its only built-in display; else its
+/// display at the native origin, its main display; else its first by
+/// (y, x).
+fn anchor(displays: &[Placing]) -> Option<&Placing> {
+    let mut built_in = displays.iter().filter(|d| d.built_in);
+    if let (Some(only), None) = (built_in.next(), built_in.next()) {
+        return Some(only);
+    }
+    displays
+        .iter()
+        .find(|d| d.local.x == 0.0 && d.local.y == 0.0)
+        .or_else(|| {
+            displays.iter().min_by(|a, b| {
+                a.local
+                    .y
+                    .total_cmp(&b.local.y)
+                    .then(a.local.x.total_cmp(&b.local.x))
+            })
+        })
+}
+
+/// Two frames within half a point of each other.
+fn close(a: &Rect, b: &Rect) -> bool {
+    const TOLERANCE: f64 = 0.5;
+    (a.x - b.x).abs() <= TOLERANCE
+        && (a.y - b.y).abs() <= TOLERANCE
+        && (a.width - b.width).abs() <= TOLERANCE
+        && (a.height - b.height).abs() <= TOLERANCE
+}
+
+/// Whether `panels` place at least two Macs: only then do they record
+/// where Macs are relative to each other (ADR 0451).
+fn relates_macs(panels: &[Panel]) -> bool {
+    panels
+        .first()
+        .is_some_and(|first| panels.iter().any(|p| p.device != first.device))
+}
+
 fn tiles_in<'t>(tiles: &'t [Tile], device: &DeviceId) -> Vec<&'t Tile> {
     tiles.iter().filter(|t| t.device == *device).collect()
 }
@@ -1067,6 +1322,16 @@ fn display_uuid(panel: &Panel) -> &str {
     panel.id.get(prefix_len..).unwrap_or("")
 }
 
+/// Whether two inventories of one Mac have the same displays at the same
+/// native rectangles, in any order; names and built-in flags aside. UUIDs
+/// are unique within a validated inventory.
+fn same_geometry(a: &Inventory, b: &Inventory) -> bool {
+    a.panels.len() == b.panels.len()
+        && a.panels
+            .iter()
+            .all(|p| b.panel(&p.uuid).is_some_and(|q| q.local == p.local))
+}
+
 /// Whether `tiles` are exactly the displays of `inventory`: the same UUIDs,
 /// each the same size. Both sides are validated, so UUIDs are unique.
 fn matches(tiles: &[&Tile], inventory: &Inventory) -> bool {
@@ -1094,6 +1359,7 @@ fn validate_tiles(tiles: &[Tile]) -> Result<(), GeometryError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arrange::Side;
     use crate::run::{RunReason, Transition, mint_epoch};
 
     // Mac-A (this Mac unless a test says otherwise), Mac-B, Mac-C, and Mac-D,
@@ -2046,5 +2312,547 @@ mod tests {
             Replica::restore(A, bad_basis),
             Err(DocError::InvalidInventory(_))
         ));
+    }
+
+    // Placement (ADR 0451).
+
+    fn screen(
+        uuid: &str,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        built_in: bool,
+    ) -> InventoryPanel {
+        InventoryPanel {
+            uuid: uuid.to_owned(),
+            name: uuid.to_owned(),
+            local: Rect::new(x, y, width, height),
+            built_in,
+        }
+    }
+
+    /// A Mac with a built-in display `<prefix>1` and an external display
+    /// `<prefix>2` above it, reaching `reach` points further left.
+    fn laptop(prefix: char, reach: f64) -> Inventory {
+        inventory(
+            1,
+            &[
+                screen(&format!("{prefix}1"), 0.0, 0.0, 1728.0, 1117.0, true),
+                screen(
+                    &format!("{prefix}2"),
+                    -reach,
+                    -1080.0,
+                    1920.0,
+                    1080.0,
+                    false,
+                ),
+            ],
+        )
+    }
+
+    /// Mac `this` with an entry for `peer`, before they meet: it wrote a
+    /// layout of its own displays `solo` times (lamport `solo`).
+    fn alone(this: DeviceId, own: &Inventory, peer: DeviceId, solo: u64) -> Replica {
+        let mut replica = Replica::new(this);
+        replica.set_members([peer]);
+        replica.set_entries([peer]);
+        replica.set_own_inventory(own.clone()).unwrap();
+        for _ in 0..solo {
+            replica.rearrange().unwrap();
+        }
+        replica
+    }
+
+    /// [`alone`], then connected to `peer` and synced with its displays.
+    fn met(
+        this: DeviceId,
+        own: &Inventory,
+        peer: DeviceId,
+        theirs: &Inventory,
+        solo: u64,
+    ) -> Replica {
+        let mut replica = alone(this, own, peer, solo);
+        replica.link_up(peer, 1);
+        replica.receive_inventory(peer, 1, theirs.clone()).unwrap();
+        replica
+    }
+
+    /// Two Macs that meet with layouts of their own place the lower
+    /// `DeviceId` at its native coordinates and the other beside it, the
+    /// same on both, whichever of their own layouts was newer and whether
+    /// or not one adopted the other's first.
+    #[test]
+    fn solo_layouts_converge_with_the_lower_id_native() {
+        // Mac-A's displays, Mac-B's, and where Mac-B's go when it joins.
+        let cases = [
+            (
+                laptop('a', 192.0),
+                laptop('b', 0.0),
+                [
+                    Rect::new(1728.0, 0.0, 1728.0, 1117.0),
+                    Rect::new(1728.0, -1080.0, 1920.0, 1080.0),
+                ],
+            ),
+            (
+                laptop('a', 0.0),
+                laptop('b', 192.0),
+                [
+                    Rect::new(2112.0, 0.0, 1728.0, 1117.0),
+                    Rect::new(1920.0, -1080.0, 1920.0, 1080.0),
+                ],
+            ),
+        ];
+        for (own_a, own_b, joined) in &cases {
+            for (solo_a, solo_b) in [(1, 5), (5, 1)] {
+                let mut a = met(A, own_a, B, own_b, solo_a);
+                let mut b = met(B, own_b, A, own_a, solo_b);
+                let from_a = a.rearrange().unwrap();
+                let from_b = b.rearrange().unwrap();
+                assert_eq!(from_a.tiles, from_b.tiles, "both Macs compute one layout");
+                for p in &own_a.panels {
+                    assert_eq!(frame(&from_a, &p.uuid), p.local, "Mac-A stays native");
+                }
+                assert_eq!([frame(&from_a, "b1"), frame(&from_a, "b2")], *joined);
+
+                // A Mac that adopted the other's own layout first computes
+                // the same.
+                let mut late = met(A, own_a, B, own_b, 0);
+                let lone_b = alone(B, own_b, A, solo_b).doc();
+                assert_eq!(
+                    late.receive(B, lone_b).unwrap().layout,
+                    LayoutMerge::Adopted
+                );
+                assert!(late.rearrange_due());
+                assert_eq!(late.rearrange().unwrap().tiles, from_a.tiles);
+
+                // The newer of the two is kept on both, and neither
+                // re-arranges again.
+                a.receive(B, from_b.clone()).unwrap();
+                b.receive(A, from_a.clone()).unwrap();
+                assert_eq!(a.doc(), b.doc());
+                assert!(!a.rearrange_due());
+                assert!(!b.rearrange_due());
+            }
+        }
+    }
+
+    /// A Mac left alone on the desk re-arranges to its native coordinates:
+    /// a layout of one Mac records nothing to keep.
+    #[test]
+    fn lone_mac_rearranges_to_native() {
+        let mut a = connected(A, &[B]);
+        let pair = vec![tile(B, "b1", 0.0, 100.0), tile(A, "a1", 100.0, 100.0)];
+        assert_eq!(
+            a.receive(B, layout(B, 1, pair)).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        // Mac-B leaves the desk, then Mac-A's display changes.
+        a.set_members(Vec::<DeviceId>::new());
+        a.set_own_inventory(inventory(2, &[display("a1", 0.0, 120.0)]))
+            .unwrap();
+        assert!(a.rearrange_due());
+        let lone = a.rearrange().unwrap();
+        assert_eq!(lone.tiles, vec![tile(A, "a1", 0.0, 120.0)]);
+    }
+
+    /// A newer layout one Mac wrote alone, refused because it leaves out a
+    /// pair this Mac holds, is re-arranged with that pair where the held
+    /// layout has it and the newcomer beside it.
+    #[test]
+    fn refused_newer_solo_layout_keeps_the_held_pair() {
+        // Mac-C is a connected member; Mac-A holds an entry for Mac-B only.
+        let mut a = replica(A, &[B, C], &[B], &[B, C]);
+        let pair = vec![tile(B, "b1", 0.0, 100.0), tile(A, "a1", 100.0, 100.0)];
+        assert_eq!(
+            a.receive(B, layout(B, 3, pair)).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        let solo_c = vec![tile(C, "c1", 0.0, 100.0)];
+        assert_eq!(
+            a.receive(C, layout(C, 7, solo_c)).unwrap().layout,
+            LayoutMerge::Rejected(Rejection::Misrepresents(B))
+        );
+        assert!(a.rearrange_due());
+        let fixed = a.rearrange().unwrap();
+        assert_eq!(fixed.layout.lamport, 8);
+        assert_eq!(frame(&fixed, "b1"), Rect::new(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(frame(&fixed, "a1"), Rect::new(100.0, 0.0, 100.0, 100.0));
+        assert_eq!(frame(&fixed, "c1"), Rect::new(200.0, 0.0, 100.0, 100.0));
+    }
+
+    /// Mac-B on every side of Mac-A and Mac-A on every side of Mac-B, each
+    /// from the automatic placement. The moved Mac keeps its native
+    /// arrangement, its built-in display meets the other's on the side
+    /// asked unless it has to slide clear, the other Mac stays where it
+    /// was, the applied layer holds every display with its native
+    /// rectangle, and the peer adopts the result.
+    #[test]
+    fn place_on_every_side_in_both_orders() {
+        let (own_a, own_b) = (laptop('a', 192.0), laptop('b', 0.0));
+        let built_in = |x, y| Rect::new(x, y, 1728.0, 1117.0);
+        let external = |x, y| Rect::new(x, y, 1920.0, 1080.0);
+        // (moved, side, of, slid, the moved Mac's built-in, its external)
+        let cases = [
+            (
+                B,
+                Side::Right,
+                A,
+                0.0,
+                built_in(1728.0, 0.0),
+                external(1728.0, -1080.0),
+            ),
+            (
+                B,
+                Side::Left,
+                A,
+                384.0,
+                built_in(-2112.0, 0.0),
+                external(-2112.0, -1080.0),
+            ),
+            (
+                B,
+                Side::Above,
+                A,
+                1080.0,
+                built_in(0.0, -2197.0),
+                external(0.0, -3277.0),
+            ),
+            (
+                B,
+                Side::Below,
+                A,
+                1080.0,
+                built_in(0.0, 2197.0),
+                external(0.0, 1117.0),
+            ),
+            (
+                A,
+                Side::Right,
+                B,
+                384.0,
+                built_in(3840.0, 0.0),
+                external(3648.0, -1080.0),
+            ),
+            (
+                A,
+                Side::Left,
+                B,
+                0.0,
+                built_in(0.0, 0.0),
+                external(-192.0, -1080.0),
+            ),
+            (
+                A,
+                Side::Above,
+                B,
+                1080.0,
+                built_in(1728.0, -2197.0),
+                external(1536.0, -3277.0),
+            ),
+            (
+                A,
+                Side::Below,
+                B,
+                1080.0,
+                built_in(1728.0, 2197.0),
+                external(1536.0, 1117.0),
+            ),
+        ];
+        for (moved, side, of, slid, inner, outer) in cases {
+            let what = format!("{} {side:?} of {}", name(moved), name(of));
+            let mut a = met(A, &own_a, B, &own_b, 0);
+            let mut b = met(B, &own_b, A, &own_a, 0);
+            let auto = a.rearrange().unwrap();
+            b.receive(A, auto.clone()).unwrap();
+
+            let (doc, distance) = a.place(moved, side, of).unwrap();
+            assert_eq!(distance, slid, "{what}");
+            assert_eq!(doc.layout.lamport, auto.layout.lamport + 1);
+            let (one, two) = if moved == A {
+                ("a1", "a2")
+            } else {
+                ("b1", "b2")
+            };
+            assert_eq!(frame(&doc, one), inner, "{what}");
+            assert_eq!(frame(&doc, two), outer, "{what}");
+            for kept in auto.tiles.iter().filter(|t| t.device == of) {
+                assert_eq!(frame(&doc, &kept.uuid), kept.frame, "{what}");
+            }
+            assert_eq!(doc.applied.len(), 4);
+            for tile in &doc.applied {
+                let own = if tile.device == A { &own_a } else { &own_b };
+                assert_eq!(tile.local, own.panel(&tile.uuid).unwrap().local);
+                assert_eq!(tile.frame, frame(&doc, &tile.uuid));
+            }
+            assert!(connected_tiles(&doc), "{what}");
+            assert!(a.placement_holds(moved, side, of), "{what}");
+
+            assert_eq!(
+                b.receive(A, doc.clone()).unwrap().layout,
+                LayoutMerge::Adopted
+            );
+            assert!(!b.rearrange_due(), "{what}");
+            assert_eq!(b.doc(), doc);
+        }
+    }
+
+    fn connected_tiles(doc: &DeskDoc) -> bool {
+        let panels: Vec<Panel> = doc
+            .tiles
+            .iter()
+            .map(|t| panel(&t.device, &t.uuid, "", t.frame, t.frame))
+            .collect();
+        arrange::is_connected(&panels)
+    }
+
+    /// The anchor is a Mac's only built-in display; from a Mac that sends
+    /// no built-in flag (older than ADR 0451), its main display.
+    #[test]
+    fn place_falls_back_to_the_main_display() {
+        let own_a = inventory(1, &[screen("a1", 0.0, 0.0, 1000.0, 700.0, false)]);
+        // Mac-B's main display is external, its built-in display below it.
+        let own_b = |built_in| {
+            inventory(
+                1,
+                &[
+                    screen("b2", 0.0, 0.0, 1920.0, 1080.0, false),
+                    screen("b1", 0.0, 1080.0, 1728.0, 1117.0, built_in),
+                ],
+            )
+        };
+        let mut a = met(A, &own_a, B, &own_b(true), 0);
+        a.rearrange().unwrap();
+        let (doc, _) = a.place(B, Side::Right, A).unwrap();
+        assert_eq!(frame(&doc, "b1"), Rect::new(1000.0, 0.0, 1728.0, 1117.0));
+        assert_eq!(
+            frame(&doc, "b2"),
+            Rect::new(1000.0, -1080.0, 1920.0, 1080.0)
+        );
+
+        let mut a = met(A, &own_a, B, &own_b(false), 0);
+        a.rearrange().unwrap();
+        let (doc, _) = a.place(B, Side::Right, A).unwrap();
+        assert_eq!(frame(&doc, "b2"), Rect::new(1000.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(frame(&doc, "b1"), Rect::new(1000.0, 1080.0, 1728.0, 1117.0));
+    }
+
+    /// What a placement refuses; a refusal changes nothing.
+    #[test]
+    fn place_refusals() {
+        // Mac-C is a connected member that Mac-A never added, so it is not
+        // on the layout.
+        let mut a = replica(A, &[B, C], &[B], &[B, C]);
+        a.rearrange().unwrap();
+        let before = a.doc();
+        assert_eq!(a.place(B, Side::Right, C), Err(DocError::NotPlaced(C)));
+        assert_eq!(a.place(B, Side::Right, B), Err(DocError::NextToItself(B)));
+        assert_eq!(a.place(D, Side::Right, A), Err(DocError::NotMember(D)));
+        assert_eq!(a.place(B, Side::Right, D), Err(DocError::NotMember(D)));
+        a.link_up(B, 2);
+        assert_eq!(a.place(B, Side::Left, A), Err(DocError::NotSynced(B)));
+        assert_eq!(a.place(A, Side::Left, B), Err(DocError::NotSynced(B)));
+        assert_eq!(a.doc(), before);
+
+        // On a row Mac-A, Mac-B, Mac-C, moving Mac-B away would leave
+        // Mac-C with no edge to the others. Mac-C placed first, it can go.
+        let mut a = connected(A, &[B, C]);
+        let row = vec![
+            tile(A, "a1", 0.0, 100.0),
+            tile(B, "b1", 100.0, 100.0),
+            tile(C, "c1", 200.0, 100.0),
+        ];
+        a.apply_layout(&row).unwrap();
+        assert_eq!(a.place(B, Side::Left, A), Err(DocError::Unreachable));
+        assert_eq!(a.doc().tiles, row);
+        a.place(C, Side::Below, A).unwrap();
+        let (doc, _) = a.place(B, Side::Left, A).unwrap();
+        assert_eq!(frame(&doc, "b1"), Rect::new(-100.0, 0.0, 100.0, 100.0));
+        assert_eq!(frame(&doc, "c1"), Rect::new(0.0, 100.0, 100.0, 100.0));
+    }
+
+    /// A placement stays through later display changes: the applied layer
+    /// keeps each Mac's main display where it was placed, and the other
+    /// displays follow macOS around it.
+    #[test]
+    fn placement_survives_display_changes() {
+        let (own_a, own_b) = (laptop('a', 192.0), laptop('b', 0.0));
+        let start = || {
+            let mut a = met(A, &own_a, B, &own_b, 0);
+            let mut b = met(B, &own_b, A, &own_a, 0);
+            b.receive(A, a.rearrange().unwrap()).unwrap();
+            (a, b)
+        };
+        let b_tiles = |doc: &DeskDoc| -> Vec<Tile> {
+            doc.tiles
+                .iter()
+                .filter(|t| t.device == B)
+                .cloned()
+                .collect()
+        };
+        let wider = inventory(
+            2,
+            &[
+                screen("a1", 0.0, 0.0, 2056.0, 1117.0, true),
+                screen("a2", -192.0, -1080.0, 1920.0, 1080.0, false),
+            ],
+        );
+        let narrower = inventory(
+            2,
+            &[
+                screen("a1", 0.0, 0.0, 1512.0, 1117.0, true),
+                screen("a2", -192.0, -1080.0, 1920.0, 1080.0, false),
+            ],
+        );
+
+        // Mac-B right of Mac-A. Mac-A's built-in display gets wider: Mac-B
+        // moves right with its edge. Narrower: Mac-B stays, still reached
+        // through the external displays.
+        let (mut a, _) = start();
+        let (right, _) = a.place(B, Side::Right, A).unwrap();
+        a.set_own_inventory(wider.clone()).unwrap();
+        let after = a.rearrange().unwrap();
+        assert_eq!(after.applied, right.applied);
+        assert_eq!(frame(&after, "b1"), Rect::new(2056.0, 0.0, 1728.0, 1117.0));
+        assert_eq!(
+            frame(&after, "b2"),
+            Rect::new(2056.0, -1080.0, 1920.0, 1080.0)
+        );
+        let (mut a, _) = start();
+        a.place(B, Side::Right, A).unwrap();
+        a.set_own_inventory(narrower).unwrap();
+        let after = a.rearrange().unwrap();
+        assert_eq!(b_tiles(&after), b_tiles(&right));
+        assert!(connected_tiles(&after));
+
+        // Mac-B left of Mac-A. Mac-A's built-in display gets wider: nothing
+        // of Mac-B moves.
+        let (mut a, mut b) = start();
+        let (left, _) = a.place(B, Side::Left, A).unwrap();
+        b.receive(A, left.clone()).unwrap();
+        a.set_own_inventory(wider).unwrap();
+        assert_eq!(b_tiles(&a.rearrange().unwrap()), b_tiles(&left));
+
+        // Mac-B's external display is dragged 300 points right in its
+        // Displays settings: Mac-B re-arranges, its built-in display stays
+        // where it was placed, and all of Mac-B stays left of Mac-A.
+        let dragged = inventory(
+            2,
+            &[
+                screen("b1", 0.0, 0.0, 1728.0, 1117.0, true),
+                screen("b2", 300.0, -1080.0, 1920.0, 1080.0, false),
+            ],
+        );
+        b.set_own_inventory(dragged).unwrap();
+        assert!(b.rearrange_due());
+        let after = b.rearrange().unwrap();
+        assert_eq!(frame(&after, "b1"), frame(&left, "b1"));
+        let b_right = after
+            .tiles
+            .iter()
+            .filter(|t| t.device == B)
+            .map(|t| t.frame.max_x())
+            .fold(f64::MIN, f64::max);
+        let a_left = after
+            .tiles
+            .iter()
+            .filter(|t| t.device == A)
+            .map(|t| t.frame.x)
+            .fold(f64::MAX, f64::min);
+        assert!(b_right <= a_left, "{after:#?}");
+        assert!(connected_tiles(&after));
+    }
+
+    /// A placement that a concurrent re-arrange on the other Mac undid is
+    /// noticed, and placing again restores it on both (critic U3-1).
+    #[test]
+    fn placement_holds_until_a_concurrent_rearrange_undoes_it() {
+        let (own_a, own_b) = (laptop('a', 192.0), laptop('b', 0.0));
+        let mut a = met(A, &own_a, B, &own_b, 0);
+        let mut b = met(B, &own_b, A, &own_a, 0);
+        b.receive(A, a.rearrange().unwrap()).unwrap();
+        let (placed, _) = a.place(B, Side::Left, A).unwrap();
+        assert!(a.placement_holds(B, Side::Left, A));
+        assert!(!a.placement_holds(B, Side::Right, A));
+
+        // Before Mac-B hears of it, its displays change and it re-arranges
+        // from the layout it holds, at the same lamport: its author wins.
+        let dragged = inventory(
+            2,
+            &[
+                screen("b1", 0.0, 0.0, 1728.0, 1117.0, true),
+                screen("b2", 300.0, -1080.0, 1920.0, 1080.0, false),
+            ],
+        );
+        b.set_own_inventory(dragged.clone()).unwrap();
+        let rearranged = b.rearrange().unwrap();
+        assert_eq!(rearranged.layout.lamport, placed.layout.lamport);
+        a.receive_inventory(B, 1, dragged).unwrap();
+        assert_eq!(
+            a.receive(B, rearranged.clone()).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        assert_eq!(b.receive(A, placed).unwrap().layout, LayoutMerge::Older);
+        assert!(!a.placement_holds(B, Side::Left, A));
+
+        // Placing again goes above both, and Mac-B adopts it.
+        let (again, _) = a.place(B, Side::Left, A).unwrap();
+        assert!(again.layout > rearranged.layout);
+        assert_eq!(
+            b.receive(A, again.clone()).unwrap().layout,
+            LayoutMerge::Adopted
+        );
+        assert!(b.placement_holds(B, Side::Left, A));
+        assert!(!b.rearrange_due());
+
+        // Where no placement can be computed there is nothing to restore.
+        a.link_up(B, 2);
+        assert!(a.placement_holds(B, Side::Left, A));
+    }
+
+    /// A display's new name or built-in flag moves no tile, so no
+    /// re-arrange is due and no layout revision is written, also against a
+    /// basis stored before ADR 0451 with every flag false. Only the
+    /// displays and their native rectangles count, in any order.
+    #[test]
+    fn flag_or_name_change_needs_no_rearrange() {
+        let before = inventory(
+            1,
+            &[
+                screen("a1", 0.0, 0.0, 1728.0, 1117.0, false),
+                screen("a2", 1728.0, 0.0, 1920.0, 1080.0, false),
+            ],
+        );
+        let mut a = met(A, &before, B, &laptop('b', 0.0), 0);
+        let auto = a.rearrange().unwrap();
+        assert!(!a.rearrange_due());
+
+        // The built-in flag is read late (a lid opened, or the first read
+        // after an upgrade), a display is renamed, and the displays come in
+        // another order.
+        let mut renamed = screen("a2", 1728.0, 0.0, 1920.0, 1080.0, false);
+        renamed.name = "Studio".to_owned();
+        let flagged = inventory(2, &[renamed, screen("a1", 0.0, 0.0, 1728.0, 1117.0, true)]);
+        a.set_own_inventory(flagged.clone()).unwrap();
+        assert!(!a.rearrange_due());
+        assert_eq!(a.layout_stamp(), auto.layout);
+
+        // The same after a restart, against the basis stored with every
+        // flag false.
+        let mut restored = Replica::restore(A, a.stored()).unwrap();
+        assert_eq!(restored.own_basis(), Some(&before));
+        restored.set_own_inventory(flagged).unwrap();
+        assert!(!restored.rearrange_due());
+
+        // A display that moved in this Mac's own coordinates re-arranges.
+        a.set_own_inventory(inventory(
+            3,
+            &[
+                screen("a1", 0.0, 0.0, 1728.0, 1117.0, true),
+                screen("a2", 1728.0, 100.0, 1920.0, 1080.0, false),
+            ],
+        ))
+        .unwrap();
+        assert!(a.rearrange_due());
     }
 }

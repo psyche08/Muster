@@ -101,7 +101,9 @@ This record covers all of them.
   - an active roster member;
   - of kind `Desktop` (not a phone, not controlled-only);
   - not this Mac;
-  - advertising `desk.v1`.
+  - advertising `desk.v1`. (ADR 0452: an advert without a compatible
+    `desk.v1` is trusted for 2 s, not 60 s, so a peer that starts its desk
+    service later is accepted on its next attempt.)
 
   Identity is always the authenticated connection's peer; payloads name no
   sender.
@@ -113,7 +115,8 @@ This record covers all of them.
 - **Old peers.** A peer that takes the stream and drops it before the
   `Hello` reply is marked incompatible for 60 s. A reply that does not
   come within 2 s is retried with the reconnect backoff instead (see
-  Departures).
+  Departures). (ADR 0452: a control `Hello` from a peer marked
+  incompatible clears the mark, and this Mac dials it back at once.)
 - **Liveness and timing:**
   - Heartbeats every 250 ms while entering or admitted, and every 1 s
     otherwise.

@@ -929,7 +929,7 @@ impl Daemon {
             web_window: policy.web_window.as_ref().map(|window| v1::WebWindow {
                 origin: window.origin.clone(),
             }),
-            desk: Some(Box::new(crate::desk::view(&policy.desk))),
+            desk: Some(Box::new(crate::desk::view(&policy.desk, self.desk.held()))),
         }
     }
 
