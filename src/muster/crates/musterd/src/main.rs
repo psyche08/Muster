@@ -303,6 +303,9 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         Ok(url) if !url.trim().is_empty() => Some(url.trim().to_string()),
         _ => (!cfg!(debug_assertions)).then(|| muster_logs::report::DEFAULT_URL.to_string()),
     };
+    // Keyboard-and-mouse sharing with the macOS input adapter (ADR 0429); a
+    // daemon on another system, or one that does not listen, ignores it.
+    config.desk = true;
     let daemon = Daemon::start(config).await?;
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]

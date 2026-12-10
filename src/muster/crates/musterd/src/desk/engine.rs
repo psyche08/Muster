@@ -1,6 +1,6 @@
 //! The desk engine (ADR 0428): one task that owns this Mac's seat, its
-//! replica of the desk document, the target engine and the input adapter,
-//! and every `desk.v1` link (desk-and-displays §4.2, §4.6, §5.4, §5.5).
+//! replica of the desk document, the input adapter and every `desk.v1` link
+//! (desk-and-displays §4.2, §4.6, §5.4, §5.5).
 //!
 //! **Links.** Between two Macs there are two links, one per direction, each
 //! opened by its source. On a link this Mac is either the target (`In`: the
@@ -12,16 +12,33 @@
 //! **Admission.** The seat ([`Seat`]) answers each `Enter` on its link with
 //! the facts of [`super::policy`]; an `Admit` opens the visitor's stream in
 //! the target engine, which validates and injects its input through the
-//! adapter ([`Shim`]). Silence, a heartbeat of another generation, a
-//! `Leave`, a `ReleaseAll`, a lost link or a revoke ends it, and everything
-//! injected for the visitor is released.
+//! adapter ([`Adapter`]): in this task for the fake adapter, on the engine
+//! thread for the macOS one (ADR 0429). Silence, a heartbeat of another
+//! generation, a `Leave`, a `ReleaseAll`, a lost link or a revoke ends it,
+//! and everything injected for the visitor is released. This Mac's session
+//! (sleep, lock, console, screens, displays) comes from the session signals
+//! and the adapter's displays ([`super::session`]).
 //!
-//! **Source.** This Mac's own side is kept minimal until the adapter's
-//! capture is wired (S9): enter a Mac, send events, leave. It keeps every
-//! rule of the link: the `Enter` timeout of max(300 ms, 2 × RTT), the
-//! `ReleaseAll` + `Leave` answer to a late `Admit`, Home on silence, and
-//! after a lost link a new `Enter` to the Mac it was on and to no other
-//! (§4.6 step 5).
+//! **Source.** This Mac's own keyboard and pointer (ADR 0429, S9 part 3).
+//! The input adapter's source engine routes them over a view of the desk
+//! this engine gives it ([`super::capture`]) and crosses at once; this
+//! engine holds the protocol side (§5.4): the first event for another Mac
+//! sends its `Enter` and waits at the edge with the events that follow
+//! ([`Pending`]) until the `Admit`, which flushes them under the target's
+//! generation; a `Release` from the source engine sends `ReleaseAll` and
+//! `Leave`. Every exit this engine decides (a refusal, the `Enter` timeout
+//! of max(300 ms, 2 × RTT), a revoke, silence, a lost link, a stop) recalls
+//! the source engine from that Mac, and a refused or unanswered Mac, or one
+//! whose link was lost under the crossing, is a wall for a while: a push
+//! stops at its edge and never skips past it (§4.6 step 5). A late `Admit`
+//! is answered with `ReleaseAll` + `Leave`. Whether capture is armed
+//! follows the sharing policy ([`Sharing`]): the owner's switch, the run,
+//! this Mac's availability and displays, its escapes (the chord stops the
+//! run; the third interruption within 60 s turns sharing off, R87). The
+//! test handle can still enter a Mac, send and leave on its own.
+//!
+//! **Sharing (ADR 0429).** The engine publishes whom this Mac shares
+//! keyboard and mouse with, for the update deferral.
 //!
 //! **Document.** The replica merges each `DeskDoc` from a Mac this Mac holds
 //! an entry for, publishes local writes (a re-arrange, an Apply, the chord,
@@ -37,25 +54,32 @@
 //! run stops or changes epoch, and binds clip streams to their control link
 //! as it binds input streams.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
+use muster_desk::admission::Conditions;
 use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
 use muster_desk::clipboard::{SendGate, helper_wanted};
+use muster_desk::doc::InventoryPanel;
 use muster_desk::doc::{DocError, InventoryMerge, LayoutMerge, Stored};
 use muster_desk::event::{DeskBody, DeskEvent, DeskPoint, Epoch, SourceTime};
-use muster_desk::policy::ReadinessState;
+use muster_desk::policy::{
+    MacState, Member, PauseReason, ReadinessState, Sharing, SharingCommand, Suspension,
+};
+use muster_desk::rate::Enqueued;
 use muster_desk::run::{RunError, RunMerge, RunReason, Transition, mint_epoch};
+use muster_desk::shim::{Access, InputPermissions};
+use muster_desk::source::{Escape, EscapeKind};
 use muster_desk::validate::Gates;
 use muster_desk::wire::{self, Features, Incoming, ProtocolErrors, Rights, StreamRole};
 use muster_desk::{
-    Delivery, DeskDoc, Inventory, Panel, Refusal, ReleaseTrigger, Replica, Shim, Stamp,
-    TargetConfig, TargetEngine, Tile,
+    Delivery, DeskDoc, Inventory, Outgoing, Panel, Refusal, ReleaseTrigger, Replica, Stamp, Tile,
+    Topology,
 };
 use muster_proto::desk::v1 as proto;
 use muster_proto::desk::v1::frame::F;
@@ -64,17 +88,23 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::adapter::{self, Adapter, Messages};
+use super::capture::{self, CaptureAck, CaptureView, Holds, LocalSample, PeerFacts, Pending};
 use super::clip::{ClipEvent, Clipboard, FenceFacts, Launcher, Route};
 use super::diagnostics::{self, Crossing, Diagnostics, Direction};
-use super::fake::{FakeAdapter, FakeDisplay};
 use super::policy;
 use super::service::{
-    self, Adverts, CLOSE_CODE, Command, DeskSnapshot, EngineStatus, Event, Failure, InputOutbox,
-    Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream, UNBOUND_CODE,
+    self, Adverts, CLOSE_CODE, CaptureSnapshot, Command, DeskSnapshot, EngineStatus, Event,
+    Failure, InputOutbox, Lost, Outbox, PARK, PROTOCOL_CODE, PeerView, Pushed, SourceView, Stream,
+    UNBOUND_CODE,
 };
+use super::session::Feed;
 use super::store::{DeskStore, Invite, StoredDoc};
 use crate::{Daemon, Error};
 
+/// A visitor whose input this Mac has not seen for this long no longer
+/// holds back an unattended update (desk-and-displays §5.5).
+const OCCUPANT_IDLE: Duration = Duration::from_secs(5 * 60);
 /// The engine's tick.
 const TICK: Duration = Duration::from_millis(50);
 /// Heartbeats while a stream is admitted or entering on the link, and
@@ -97,11 +127,11 @@ const PARKED: usize = 4;
 const INVITE_EVERY: Duration = Duration::from_secs(60);
 /// `Inventory` and `DeskDoc` application per peer (§4.7).
 const APPLY_EVERY: Duration = Duration::from_millis(100);
-/// How long after a lost link this Mac goes back to the Mac it was on, once
-/// the link returns (§4.6 step 5). Until the adapter's capture tells
-/// whether the person still pushes into that Mac's tile (S9), this window
-/// stands in for it.
-const RESUME_WINDOW: Duration = Duration::from_secs(10);
+/// At most this many recalls are kept for the snapshot.
+const RECALLS_KEPT: usize = 32;
+/// The `stopped_reason` of sharing turned off by the third interruption
+/// within 60 s (R87, desk-and-displays §5.9).
+const INTERRUPTED_REASON: &str = "interrupted";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Dir {
@@ -246,6 +276,8 @@ impl Applying {
     }
 }
 
+/// This Mac's own side of §5.4: Home, Entering(T, request), and Sending
+/// or Pointing(T, generation).
 enum Source {
     Home,
     Entering {
@@ -257,13 +289,48 @@ enum Source {
         started_ns: u64,
         enter_ns: u64,
         reply: Option<oneshot::Sender<Result<u64, String>>>,
+        /// The captured events waiting for the answer; `None` for a
+        /// crossing the test handle started.
+        pending: Option<Pending>,
+        /// The `Enter` asked for a pointer-only admission (R92, R93).
+        pointer_only: bool,
     },
+    /// Sending, or Pointing when the target admitted pointer-only.
     Sending {
         target: DeviceId,
         link: u64,
         generation: u64,
         sequence: u64,
+        pointer_only: bool,
+        /// This Mac's capture crossed; the test handle's crossings did not.
+        captured: bool,
     },
+}
+
+/// A crossing [`Engine::go_home`] ended.
+#[derive(Clone, Copy, Debug)]
+struct Left {
+    target: DeviceId,
+    /// It was still waiting for its answer.
+    entering: bool,
+    /// This Mac's capture had crossed: its source engine is recalled.
+    captured: bool,
+}
+
+/// One captured output for a target, as [`Engine::capture_output`] takes
+/// it.
+enum Captured {
+    Input(DeskEvent),
+    Place(DeskPoint),
+}
+
+/// When the visitor's input was last seen here (ADR 0429).
+struct VisitorInput {
+    source: DeviceId,
+    generation: u64,
+    seen: Instant,
+    /// How much older a test made it.
+    aged: Duration,
 }
 
 pub(crate) struct Engine {
@@ -272,10 +339,11 @@ pub(crate) struct Engine {
     tx: mpsc::Sender<Event>,
     adverts: Arc<Adverts>,
     origin: Instant,
-    adapter: FakeAdapter,
+    adapter: Adapter,
+    /// This Mac's session signals (ADR 0427, §5.8).
+    feed: Arc<Feed>,
     seat: Seat,
     replica: Replica,
-    target: TargetEngine,
     inventory: Inventory,
     links: HashMap<u64, Link>,
     peers: HashMap<DeviceId, PeerState>,
@@ -293,9 +361,6 @@ pub(crate) struct Engine {
     dirty: bool,
     /// Members whose last inventory changed since it was last persisted.
     unsaved: BTreeSet<DeviceId>,
-    /// The Mac this Mac was sending to when its link was lost, and until
-    /// when to go back to it (§4.6 step 5).
-    resume: Option<(DeviceId, Instant)>,
     /// Invites to send, by peer, once this Mac's link to it is up.
     invites: HashMap<DeviceId, u64>,
     /// `DeskPolicy.enabled` at the last tick, to see a pause.
@@ -304,12 +369,58 @@ pub(crate) struct Engine {
     published: Option<EngineStatus>,
     /// Clipboard sharing (ADR 0431).
     clip: Clipboard,
+    /// The admitted visitor's last input (ADR 0429).
+    visitor_input: Option<VisitorInput>,
+    /// This Mac's capture (S9 part 3): whether it is wanted and armed (R87,
+    /// R90, R96).
+    sharing: Sharing,
+    /// The epoch the adapter acknowledged arming for.
+    armed: Option<Epoch>,
+    /// Refusal holds and resume walls (§4.6).
+    holds: Holds,
+    /// The layout the view routes over: the one the crossing entered under
+    /// while it lasts, otherwise the latest (§5.10).
+    pinned: (Stamp, Topology),
+    /// The view last given to the adapter; `None` while not armed.
+    pushed: Option<CaptureView>,
+    /// The Mac the source engine was recalled from, until it is seen
+    /// leaving it or routing elsewhere: its outputs for that Mac are
+    /// dropped meanwhile.
+    recalling: Option<DeviceId>,
+    /// The recalls sent, oldest first.
+    recalls: VecDeque<(DeviceId, ReleaseTrigger)>,
+    /// Captured events dropped after a recall or while pointing.
+    capture_dropped: u64,
+    /// The source time of the last captured input, for a placement.
+    last_t: Option<SourceTime>,
+    /// Secure Input is on (R133): this Mac's edges are solid in its source
+    /// engine; reported, never a condition of its seat (R134).
+    secure_input: bool,
+    /// This Mac's own input holds a key or button (R151).
+    local_holds: bool,
+    /// This Mac as a sharing member at the last step.
+    own: Option<Member>,
+    /// The owner's switch and the run were both on at the last step.
+    switched_on: bool,
+    /// The next arm follows a start: interruptions count afresh (R87).
+    fresh: bool,
+    /// A target that admitted this Mac pointer-only without offering
+    /// placement: a cursor target while this Mac points on it (§5.4).
+    forced_cursor: Option<DeviceId>,
+    /// A test's stand-in for a Remote host session on this Mac.
+    remote_host: bool,
+    /// A test's stand-in for Macs whose frames, or only whose `Status`
+    /// frames, are lost on the way here while their links stay open.
+    lost: BTreeMap<DeviceId, Lost>,
+    /// A step of the sharing policy is due after this event.
+    step_due: bool,
 }
 
 impl Engine {
     pub(crate) fn new(
         daemon: &Arc<Daemon>,
-        adapter: FakeAdapter,
+        adapter: Adapter,
+        feed: Arc<Feed>,
         tx: mpsc::Sender<Event>,
         adverts: Arc<Adverts>,
         launcher: Option<Arc<dyn Launcher>>,
@@ -369,9 +480,9 @@ impl Engine {
             adverts,
             origin: Instant::now(),
             adapter,
+            feed,
             seat: Seat::new(me),
             replica,
-            target: TargetEngine::new(me, TargetConfig::default()),
             inventory,
             links: HashMap::new(),
             peers: HashMap::new(),
@@ -387,11 +498,29 @@ impl Engine {
             diagnostics: Diagnostics::new(0, super::now_ms()),
             dirty: true,
             unsaved: BTreeSet::new(),
-            resume: None,
             invites: HashMap::new(),
             enabled,
             published: None,
             clip,
+            visitor_input: None,
+            sharing: Sharing::new(),
+            armed: None,
+            holds: Holds::default(),
+            pinned: (Stamp::ZERO, Topology::default()),
+            pushed: None,
+            recalling: None,
+            recalls: VecDeque::new(),
+            capture_dropped: 0,
+            last_t: None,
+            secure_input: false,
+            local_holds: false,
+            own: None,
+            switched_on: false,
+            fresh: false,
+            forced_cursor: None,
+            remote_host: false,
+            lost: BTreeMap::new(),
+            step_due: true,
         };
         engine.refresh_members(daemon);
         engine.publish_run();
@@ -401,6 +530,7 @@ impl Engine {
     pub(crate) async fn run(mut self, mut rx: mpsc::Receiver<Event>, cancel: CancellationToken) {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut messages = self.adapter.take_messages();
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => break,
@@ -408,9 +538,17 @@ impl Engine {
                     Some(event) => {
                         let Some(daemon) = self.daemon.upgrade() else { break };
                         self.event(&daemon, event);
+                        if self.step_due {
+                            self.sharing_step(&daemon);
+                        }
                     }
                     None => break,
                 },
+                Some(message) = next_message(&mut messages) => {
+                    let Some(daemon) = self.daemon.upgrade() else { break };
+                    self.adapter_message(&daemon, message);
+                    self.sharing_step(&daemon);
+                }
                 _ = tick.tick() => {
                     let Some(daemon) = self.daemon.upgrade() else { break };
                     self.tick(&daemon);
@@ -418,9 +556,13 @@ impl Engine {
             }
         }
         self.shutdown();
+        // The engine thread destroys its handle before the service ends
+        // (R144).
+        self.adapter.stop().await;
         // The desk service or musterd stops: the pasteboard helper ends
         // before the engine does.
         self.clip.shutdown().await;
+        log::info!("desk service stopped");
     }
 
     fn now_ns(&self) -> u64 {
@@ -433,8 +575,11 @@ impl Engine {
             self.ended(ended);
         }
         self.go_home(Reason::Stopped, true);
-        self.target
-            .release_all_streams(&mut self.adapter, ReleaseTrigger::DeskStopped);
+        if self.armed.is_some() {
+            self.capture_disarm(ReleaseTrigger::DeskStopped, true);
+        }
+        self.adapter
+            .release_all_streams(ReleaseTrigger::DeskStopped);
         let ids: Vec<u64> = self.links.keys().copied().collect();
         for id in ids {
             self.close_link(id, CLOSE_CODE, "the desk service stopped");
@@ -447,11 +592,16 @@ impl Engine {
         if let Some(daemon) = self.daemon.upgrade() {
             self.persist(&daemon);
             daemon.desk.set_run_active(false);
+            daemon.desk.set_sharing(None);
         }
-        log::info!("desk service stopped");
     }
 
     fn event(&mut self, daemon: &Arc<Daemon>, event: Event) {
+        // Input batches are the hot path; the frames among the incoming
+        // that change the view ask for a step themselves.
+        if !matches!(event, Event::Incoming { .. }) {
+            self.step_due = true;
+        }
         match event {
             Event::Inbound {
                 peer,
@@ -840,13 +990,15 @@ impl Engine {
                     self.ended(ended);
                 }
             }
-            // The source returns Home (step 2), and goes back to the same
-            // Mac once the link returns (step 5).
+            // The source returns Home (step 2) and its capture is recalled.
+            // The Mac it was on is a wall until its link and `Status`
+            // return (step 5): the push stops at its edge instead of
+            // skipping past it to the next Mac, and once it is back the
+            // person still pushing into it crosses again, under a new
+            // generation.
             Dir::Out => {
+                self.step_due = true;
                 if self.source_link() == Some(id) {
-                    if let Source::Sending { target, .. } = self.source {
-                        self.resume = Some((target, now + RESUME_WINDOW));
-                    }
                     let now_ns = self.now_ns();
                     self.diagnostics.history(
                         link.peer,
@@ -855,7 +1007,12 @@ impl Engine {
                         v1::DeskHistoryKind::Interruption,
                         Reason::Interrupted,
                     );
-                    self.go_home(Reason::Interrupted, false);
+                    if let Some(left) = self.go_home(Reason::Interrupted, false) {
+                        self.holds.link_lost(left.target, now);
+                        if left.captured {
+                            self.capture_recall(left.target, ReleaseTrigger::PeerLost);
+                        }
+                    }
                 }
             }
         }
@@ -901,8 +1058,15 @@ impl Engine {
         let Some(link) = self.links.get_mut(&id) else {
             return;
         };
+        let lost = self.lost.get(&link.peer).copied();
+        if lost == Some(Lost::Everything) {
+            return;
+        }
         link.heard = Instant::now();
         let (peer, dir) = (link.peer, link.dir);
+        if lost == Some(Lost::Status) && matches!(incoming, Incoming::Frame(F::Status(_))) {
+            return;
+        }
         match incoming {
             Incoming::Hello(_) => {}
             Incoming::Ignored { first } => {
@@ -925,6 +1089,18 @@ impl Engine {
             (_, F::Doc(doc)) => self.doc(daemon, id, peer, doc),
             (Dir::Out, F::Status(status)) => {
                 self.peers.entry(peer).or_default().status = Some(wire::status_from_wire(&status));
+                // Its seat said what it is now (§4.6): a hold over it lifts,
+                // and a placement it never offered ends once this Mac no
+                // longer points on it.
+                self.holds.status(&peer);
+                let pointing = matches!(
+                    self.source,
+                    Source::Sending { target, pointer_only: true, .. } if target == peer
+                );
+                if self.forced_cursor == Some(peer) && !pointing {
+                    self.forced_cursor = None;
+                }
+                self.step_due = true;
             }
             (Dir::In, F::Enter(enter)) => self.target_enter(daemon, id, peer, enter),
             (Dir::In, F::ReleaseAll(release)) => {
@@ -1176,8 +1352,8 @@ impl Engine {
     fn run_changed(&mut self, transition: Transition, reason: Reason) {
         self.publish_run();
         let now_ns = self.now_ns();
+        self.step_due = true;
         if transition.stopped() {
-            self.resume = None;
             self.diagnostics
                 .history_all(now_ns, v1::DeskHistoryKind::Stop, reason);
         } else if transition.started() {
@@ -1191,9 +1367,13 @@ impl Engine {
             if let Some(ended) = self.seat.revoke(reason) {
                 self.ended(ended);
             }
-            self.target
-                .release_all_streams(&mut self.adapter, ReleaseTrigger::DeskStopped);
-            self.go_home(reason, true);
+            self.adapter
+                .release_all_streams(ReleaseTrigger::DeskStopped);
+            if let Some(left) = self.go_home(reason, true) {
+                if left.captured {
+                    self.capture_recall(left.target, ReleaseTrigger::DeskStopped);
+                }
+            }
         }
     }
 
@@ -1207,6 +1387,9 @@ impl Engine {
     // Target
     // -----------------------------------------------------------------------
 
+    /// This Mac's own use of its keyboard and mouse at home (§5.6): the
+    /// last input the test handle or the source engine reported, and
+    /// whether a key or button is held (R151).
     fn local_use(&self) -> Option<LocalUse> {
         if !matches!(self.source, Source::Home) {
             // While this Mac sends, its input does not occupy its seat.
@@ -1214,12 +1397,32 @@ impl Engine {
         }
         self.last_local.map(|last_input_ns| LocalUse {
             last_input_ns,
-            holds: false,
+            holds: self.local_holds,
         })
     }
 
-    fn readiness(&self) -> ReadinessState {
-        self.adapter.readiness()
+    /// The source engine's sample of this Mac's own use (R151): its input
+    /// last routed home `age_ns` ago on the engine's clock, converted to
+    /// this engine's, never earlier than the last one known.
+    fn local_sample(&mut self, sample: LocalSample) {
+        if let Some(age_ns) = sample.age_ns {
+            let at = self.now_ns().saturating_sub(age_ns);
+            self.last_local = Some(self.last_local.map_or(at, |last| last.max(at)));
+        }
+        self.local_holds = sample.holds;
+    }
+
+    /// This Mac's state for the seat (§5.8): the adapter's readiness, and
+    /// the session from the signals and the adapter's displays.
+    fn conditions(&self, daemon: &Daemon, run_active: bool) -> Conditions {
+        let mut conditions = policy::conditions(
+            daemon,
+            self.adapter.readiness(),
+            self.adapter.session(&self.feed),
+            run_active,
+        );
+        conditions.remote_host |= self.remote_host;
+        conditions
     }
 
     fn own_panels(&self) -> Vec<Panel> {
@@ -1264,7 +1467,7 @@ impl Engine {
         }
         state.enters.push_back(now);
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
         let candidate = {
             let roster = daemon.roster().read().unwrap();
@@ -1297,10 +1500,9 @@ impl Engine {
         }
         let answer = open_admitted(
             &mut self.seat,
-            &mut self.target,
             &mut self.adapter,
             &peer,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             local,
             now_ns,
@@ -1309,6 +1511,12 @@ impl Engine {
         match answer {
             Answer::Admit { generation, .. } => {
                 log::info!("desk: admitted {} (generation {generation})", peer.short());
+                self.visitor_input = Some(VisitorInput {
+                    source: peer,
+                    generation,
+                    seen: now,
+                    aged: Duration::ZERO,
+                });
                 if self.admit_delay.is_zero() {
                     self.push(id, frame);
                 } else {
@@ -1325,20 +1533,32 @@ impl Engine {
     fn target_input(&mut self, daemon: &Arc<Daemon>, id: u64, peer: DeviceId, batch: wire::Batch) {
         let now_ns = self.now_ns();
         let fresh = self.seat.input(&peer, id, batch.generation, now_ns);
+        if fresh {
+            // Input, not the heartbeats that keep a parked pointer here.
+            self.visitor_input = Some(VisitorInput {
+                source: peer,
+                generation: batch.generation,
+                seen: Instant::now(),
+                aged: Duration::ZERO,
+            });
+        }
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
         let in_desk = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
         } && policy::entry(&daemon.policy().read().unwrap(), &peer);
+        let session = &conditions.session;
         let gates = Gates {
             authenticated: true,
             source_in_desk: in_desk,
             input_granted: granted.input,
-            console_unlocked: !conditions.locked(),
-            displays_awake: true,
-            no_locked_use: !conditions.session.locked_use(),
+            console_unlocked: !conditions.locked() && !session.suspended(Suspension::Session),
+            displays_awake: !session.suspended(Suspension::Sleep)
+                && !session.suspended(Suspension::Screens)
+                && !session.suspended(Suspension::Displays),
+            no_locked_use: !session.locked_use(),
             keyboard_allowed: true,
         };
         let visitor = self
@@ -1379,15 +1599,9 @@ impl Engine {
             };
             match screen {
                 Screen::Inject => {
-                    let received = self.target.receive(
-                        &mut self.adapter,
-                        &gates,
-                        &panels,
-                        &peer,
-                        &event,
-                        size,
-                        now_ns,
-                    );
+                    let received = self
+                        .adapter
+                        .receive(&peer, gates, &panels, event, size, now_ns);
                     if fresh && matches!(received, Err(Refusal::Dropped(_))) {
                         self.diagnostics.dropped(
                             peer,
@@ -1398,12 +1612,8 @@ impl Engine {
                 }
                 Screen::Pointer => {
                     if let Some(at) = event.body.at() {
-                        self.target.place(
-                            &mut self.adapter,
-                            &panels,
-                            at,
-                            conditions.accepts_placement(),
-                        );
+                        self.adapter
+                            .place(&peer, &panels, at, conditions.accepts_placement());
                     }
                 }
                 Screen::Ignore => {}
@@ -1415,6 +1625,26 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// The Mac this Mac shares keyboard and mouse with now (§5.5): the Mac
+    /// it sends to, or a visitor whose input was seen here in the last
+    /// [`OCCUPANT_IDLE`]. A visitor that holds a key or button is one of
+    /// them: its source sends `Held` at least every 250 ms while anything
+    /// is held, and this Mac releases what it holds after 1 s without
+    /// input (R120). A pointer parked here, kept only by heartbeats, is
+    /// not.
+    fn sharing_with(&self, now: Instant) -> Option<DeviceId> {
+        if let Source::Sending { target, .. } = self.source {
+            return Some(target);
+        }
+        let visitor = self.seat.visitor()?;
+        let input = self.visitor_input.as_ref()?;
+        let idle = now.saturating_duration_since(input.seen) + input.aged;
+        (input.source == visitor.source()
+            && input.generation == visitor.generation()
+            && idle < OCCUPANT_IDLE)
+            .then_some(input.source)
     }
 
     /// An admission ended: release what the visitor holds and tell it when
@@ -1434,8 +1664,7 @@ impl Engine {
             EndCause::Revoked(Reason::DisplayChanged) => ReleaseTrigger::DisplaysChanged,
             EndCause::Revoked(_) => ReleaseTrigger::Suspended,
         };
-        self.target
-            .close_stream(&mut self.adapter, &ended.source, trigger);
+        self.adapter.close_stream(&ended.source, trigger);
         self.last_end = Some(ended.cause);
         let now_ns = self.now_ns();
         match ended.cause {
@@ -1507,19 +1736,31 @@ impl Engine {
         }
     }
 
+    /// The Mac this Mac's crossing is entering or on.
+    fn source_target(&self) -> Option<DeviceId> {
+        match self.source {
+            Source::Home => None,
+            Source::Entering { target, .. } | Source::Sending { target, .. } => Some(target),
+        }
+    }
+
     /// Every exit of the source; it sends `ReleaseAll` and `Leave` first
     /// when `notify` (§5.4). A crossing still waiting for its answer is
-    /// recorded as timed out (`Silence` past its deadline) or abandoned.
-    fn go_home(&mut self, why: Reason, notify: bool) {
+    /// recorded as timed out (`Silence` past its deadline) or abandoned,
+    /// and the events waiting with it are dropped. Returns the crossing
+    /// that ended, if there was one.
+    fn go_home(&mut self, why: Reason, notify: bool) -> Option<Left> {
         let now = Instant::now();
+        self.step_due = true;
         match std::mem::replace(&mut self.source, Source::Home) {
-            Source::Home => {}
+            Source::Home => None,
             Source::Entering {
                 target,
                 deadline,
                 started_ns,
                 enter_ns,
                 reply,
+                pending,
                 ..
             } => {
                 let result = if why == Reason::Silence && deadline <= now {
@@ -1542,16 +1783,31 @@ impl Engine {
                 if let Some(reply) = reply {
                     let _ = reply.send(Err(format!("{why:?}")));
                 }
+                Some(Left {
+                    target,
+                    entering: true,
+                    captured: pending.is_some(),
+                })
             }
             Source::Sending {
+                target,
                 link,
                 generation,
                 sequence,
+                captured,
                 ..
             } => {
                 if notify {
                     self.release_and_leave(link, generation, sequence + 1, why);
                 }
+                if self.forced_cursor == Some(target) {
+                    self.forced_cursor = None;
+                }
+                Some(Left {
+                    target,
+                    entering: false,
+                    captured,
+                })
             }
         }
     }
@@ -1576,13 +1832,13 @@ impl Engine {
         );
     }
 
-    /// A crossing into `target`; `reply` hears the generation, or why not.
+    /// The test handle's crossing into `target`; `reply` hears the
+    /// generation, or why not.
     fn source_enter(
         &mut self,
         target: DeviceId,
         reply: Option<oneshot::Sender<Result<u64, String>>>,
     ) {
-        let started_ns = self.now_ns();
         let refuse = |reply: Option<oneshot::Sender<Result<u64, String>>>, why: &str| {
             if let Some(reply) = reply {
                 let _ = reply.send(Err(why.into()));
@@ -1609,6 +1865,7 @@ impl Engine {
             link: old,
             generation,
             sequence,
+            ..
         } = self.source
         {
             if current != target {
@@ -1619,17 +1876,36 @@ impl Engine {
             self.go_home(Reason::None, false);
         }
         self.source = Source::Home;
+        let at = DeskPoint {
+            x: panel.frame.x + panel.frame.width / 2.0,
+            y: panel.frame.y + panel.frame.height / 2.0,
+        };
+        let layout = self.replica.layout_stamp();
+        self.begin_enter(target, link, at, layout, false, None, reply);
+    }
+
+    /// Sends the `Enter` of a crossing into `target` over `link` and waits
+    /// for the answer until max(300 ms, 2 × RTT) (§4.6).
+    #[allow(clippy::too_many_arguments)]
+    fn begin_enter(
+        &mut self,
+        target: DeviceId,
+        link: u64,
+        at: DeskPoint,
+        layout: Stamp,
+        pointer_only: bool,
+        pending: Option<Pending>,
+        reply: Option<oneshot::Sender<Result<u64, String>>>,
+    ) {
+        let started_ns = self.now_ns();
         self.next_request += 1;
         let request = self.next_request;
         let enter = Enter {
             request,
             epoch: self.replica.run().epoch(),
-            layout: self.replica.layout_stamp(),
-            at: DeskPoint {
-                x: panel.frame.x + panel.frame.width / 2.0,
-                y: panel.frame.y + panel.frame.height / 2.0,
-            },
-            pointer_only: false,
+            layout,
+            at,
+            pointer_only,
         };
         let rtt = self
             .links
@@ -1645,7 +1921,10 @@ impl Engine {
             started_ns,
             enter_ns: self.now_ns(),
             reply,
+            pending,
+            pointer_only,
         };
+        self.step_due = true;
     }
 
     fn source_admitted(&mut self, id: u64, peer: DeviceId, admit: proto::Admit) {
@@ -1676,35 +1955,63 @@ impl Engine {
             self.release_and_leave(id, admit.generation, 1, Reason::None);
             return;
         }
-        if let Source::Entering {
+        let Source::Entering {
             started_ns,
             enter_ns,
             reply,
+            pending,
+            pointer_only: asked,
             ..
-        } = std::mem::replace(
-            &mut self.source,
-            Source::Sending {
-                target: peer,
-                link: id,
+        } = std::mem::replace(&mut self.source, Source::Home)
+        else {
+            return;
+        };
+        self.step_due = true;
+        // A locked Mac points wherever it is admitted (R93).
+        let pointer_only = admit.pointer_only || asked;
+        self.source = Source::Sending {
+            target: peer,
+            link: id,
+            generation: admit.generation,
+            sequence: 0,
+            pointer_only,
+            captured: pending.is_some(),
+        };
+        self.diagnostics.crossing(
+            peer,
+            now_ns,
+            Crossing {
+                started_ns,
+                enter_ns,
+                result: v1::DeskCrossingResult::Admitted,
+                reason: None,
                 generation: admit.generation,
-                sequence: 0,
             },
-        ) {
-            self.diagnostics.crossing(
-                peer,
-                now_ns,
-                Crossing {
-                    started_ns,
-                    enter_ns,
-                    result: v1::DeskCrossingResult::Admitted,
-                    reason: None,
-                    generation: admit.generation,
-                },
-            );
-            if let Some(reply) = reply {
-                let _ = reply.send(Ok(admit.generation));
-            }
+        );
+        if let Some(reply) = reply {
+            let _ = reply.send(Ok(admit.generation));
         }
+        let Some(pending) = pending else {
+            return;
+        };
+        // Pointing on a Mac the view did not make a cursor target: it is
+        // one while this Mac points on it, so the source engine places the
+        // cursor rather than moving it (§5.4).
+        let cursor = self.pushed.as_ref().is_some_and(|v| v.cursor_target(&peer));
+        if pointer_only && !cursor {
+            self.forced_cursor = Some(peer);
+        }
+        // The events that waited at the edge, under the target's generation
+        // (§5.4, R14).
+        let fallback = self.last_t.unwrap_or(SourceTime(now_ns));
+        let (events, dropped) = pending.admit(
+            admit.generation,
+            self.replica.run().epoch(),
+            pointer_only,
+            fallback,
+        );
+        self.capture_dropped = self.capture_dropped.saturating_add(dropped);
+        self.capture_push(peer, events);
     }
 
     fn source_refused(&mut self, id: u64, peer: DeviceId, refuse: proto::Refuse) {
@@ -1720,9 +2027,11 @@ impl Engine {
             started_ns,
             enter_ns,
             reply,
+            pending,
             ..
         } = std::mem::replace(&mut self.source, Source::Home)
         {
+            self.step_due = true;
             let now_ns = self.now_ns();
             self.diagnostics.crossing(
                 peer,
@@ -1738,6 +2047,12 @@ impl Engine {
             if let Some(reply) = reply {
                 let _ = reply.send(Err(format!("{why:?}")));
             }
+            // The source engine comes back, and the Mac is a wall for a
+            // while (bridge 4.10).
+            if pending.is_some() {
+                self.holds.refused(peer, Instant::now());
+                self.capture_recall(peer, ReleaseTrigger::TakenBack);
+            }
         }
     }
 
@@ -1749,7 +2064,7 @@ impl Engine {
         if current {
             let why = reason(revoke.reason);
             self.last_revoke = Some(why);
-            self.source = Source::Home;
+            let left = self.go_home(why, false);
             let now_ns = self.now_ns();
             self.diagnostics.history(
                 peer,
@@ -1759,15 +2074,20 @@ impl Engine {
                 why,
             );
             log::info!("desk: sent back home: {why:?}");
+            if left.is_some_and(|l| l.captured) {
+                self.capture_recall(peer, ReleaseTrigger::TakenBack);
+            }
         }
     }
 
+    /// The test handle's events for the Mac it is on.
     fn source_send(&mut self, epoch: Option<Epoch>, bodies: Vec<DeskBody>) -> bool {
         let Source::Sending {
             target,
             link,
             generation,
             sequence,
+            ..
         } = self.source
         else {
             return false;
@@ -1776,7 +2096,8 @@ impl Engine {
             return false;
         };
         let epoch = epoch.unwrap_or_else(|| self.replica.run().epoch());
-        let t_source = SourceTime(u64::try_from(self.origin.elapsed().as_micros()).unwrap_or(0));
+        // The source's engine clock in nanoseconds (R13).
+        let t_source = SourceTime(self.now_ns());
         let mut next = sequence;
         let mut fits = true;
         for body in bodies {
@@ -1809,37 +2130,541 @@ impl Engine {
         fits
     }
 
-    /// Goes back to the Mac this Mac was sending to when its link was lost,
-    /// once the link and its input stream are up again, and to no other Mac
-    /// (§4.6 step 5).
-    fn resume_due(&mut self, now: Instant, enabled: bool) {
-        let Some((target, until)) = self.resume else {
-            return;
-        };
-        if now > until || !enabled || !self.replica.run().active() {
-            self.resume = None;
+    // -----------------------------------------------------------------------
+    // This Mac's capture (ADR 0429, S9 part 3)
+    // -----------------------------------------------------------------------
+
+    /// What this Mac's source engine emitted, in its order (bridge 4).
+    /// Events, placements and releases count only while the desk is shared
+    /// and the adapter armed for the run.
+    fn capture_output(&mut self, daemon: &Arc<Daemon>, output: Outgoing) {
+        self.step_due = true;
+        let armed = self.armed.is_some() && self.armed == self.sharing.active();
+        match output {
+            Outgoing::Escape(escape) => self.capture_escape(daemon, escape),
+            // This Mac's own hardware took it back from a visitor (R8 item
+            // 1, §5.6 rule 1); the engine thread closed its stream. Its own
+            // input is home by then, even when the `Ended` comes before the
+            // release of the Mac it came back from.
+            Outgoing::Ended { source, device } => {
+                let visiting = self.seat.visitor().is_some_and(|v| v.source() == source);
+                if device == self.me && visiting {
+                    if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
+                        self.ended(ended);
+                    }
+                }
+            }
+            // The engine thread re-reads the displays and reports them.
+            Outgoing::DisplaysChanged => {}
+            Outgoing::Input { target, event } if armed => {
+                self.last_t = Some(event.t_source);
+                self.capture_event(target, Captured::Input(event));
+            }
+            Outgoing::Place { target, at } if armed => {
+                self.capture_event(target, Captured::Place(at));
+            }
+            Outgoing::Release { target, .. } if armed => self.capture_release(target),
+            Outgoing::Input { .. } | Outgoing::Place { .. } | Outgoing::Release { .. } => {}
+        }
+    }
+
+    /// A captured event or placement for `target` (bridge 4.1-4.4, 4.6,
+    /// 4.7).
+    fn capture_event(&mut self, target: DeviceId, item: Captured) {
+        // Events that route home are re-injected on the engine thread
+        // (R107).
+        if target == self.me {
             return;
         }
-        if !matches!(self.source, Source::Home) {
+        // The source engine was recalled from `target` and has not left it
+        // yet: nothing is buffered for it.
+        if self.recalling == Some(target) {
+            self.capture_dropped = self.capture_dropped.saturating_add(1);
             return;
         }
-        let ready = self
+        // Routing to another Mac, it has left the one it was recalled from.
+        self.end_recall();
+        // The source engine releases a Mac before it enters the next; if
+        // that was not seen, this event stands for it.
+        if let Some(current) = self.source_target() {
+            if current != target {
+                self.capture_release(current);
+            }
+        }
+        match &mut self.source {
+            Source::Home => self.capture_enter(target, item),
+            Source::Entering {
+                pending: Some(pending),
+                ..
+            } => {
+                let enqueued = match item {
+                    Captured::Input(event) => pending.input(event),
+                    Captured::Place(at) => pending.place(at),
+                };
+                // A discrete event that does not fit (R32).
+                if enqueued == Enqueued::Reset {
+                    self.overloaded(target);
+                }
+            }
+            // The test handle's crossing: nothing captured goes with it.
+            Source::Entering { .. } => {
+                self.capture_dropped = self.capture_dropped.saturating_add(1);
+            }
+            Source::Sending { .. } => self.capture_send(target, item),
+        }
+    }
+
+    /// The first event for `target` while Home: its `Enter`, the event
+    /// waiting at the edge (bridge 4.1). Without a link and an input
+    /// stream the source engine comes back and the Mac is a wall for a
+    /// while.
+    fn capture_enter(&mut self, target: DeviceId, item: Captured) {
+        let at = match &item {
+            Captured::Input(event) => event.body.at(),
+            Captured::Place(at) => Some(*at),
+        }
+        .or_else(|| {
+            self.pinned
+                .1
+                .panels
+                .iter()
+                .find(|p| p.device == target)
+                .map(|p| DeskPoint {
+                    x: p.frame.x + p.frame.width / 2.0,
+                    y: p.frame.y + p.frame.height / 2.0,
+                })
+        });
+        let link = self
             .peers
             .get(&target)
             .and_then(|p| p.outbound)
-            .and_then(|l| self.links.get(&l))
-            .is_some_and(|l| l.input_out.is_some());
-        let placed = self
-            .replica
-            .topology()
+            .filter(|id| self.links.get(id).is_some_and(|l| l.input_out.is_some()));
+        let (Some(at), Some(link)) = (at, link) else {
+            log::info!("desk: {} cannot be entered now", target.short());
+            self.holds.refused(target, Instant::now());
+            self.capture_recall(target, ReleaseTrigger::PeerLost);
+            return;
+        };
+        let pointer_only = self
+            .pushed
+            .as_ref()
+            .is_some_and(|v| v.cursor_target(&target) || v.pointer_source(&self.me));
+        let mut pending = Pending::new(self.replica.run().epoch());
+        match item {
+            Captured::Input(event) => pending.input(event),
+            Captured::Place(at) => pending.place(at),
+        };
+        let layout = self.pinned.0;
+        self.begin_enter(target, link, at, layout, pointer_only, Some(pending), None);
+    }
+
+    /// One captured event or placement for the Mac this Mac sends to or
+    /// points on, under its generation and the next sequence (bridge 4.4).
+    fn capture_send(&mut self, target: DeviceId, item: Captured) {
+        let Source::Sending {
+            generation,
+            sequence,
+            pointer_only,
+            ..
+        } = self.source
+        else {
+            return;
+        };
+        let mut event = match item {
+            Captured::Input(event) => event,
+            Captured::Place(at) => DeskEvent {
+                epoch: Epoch::default(),
+                generation: 0,
+                sequence: 0,
+                t_source: self.last_t.unwrap_or(SourceTime(self.now_ns())),
+                body: DeskBody::Motion {
+                    at,
+                    delta: muster_desk::Delta::ZERO,
+                },
+            },
+        };
+        // Pointing carries plain motion only (R92).
+        if pointer_only && !matches!(event.body, DeskBody::Motion { .. }) {
+            self.capture_dropped = self.capture_dropped.saturating_add(1);
+            return;
+        }
+        event.epoch = self.replica.run().epoch();
+        event.generation = generation;
+        event.sequence = sequence + 1;
+        self.capture_push(target, vec![event]);
+    }
+
+    /// Puts `events`, stamped for the admission, on the crossing's input
+    /// stream. A discrete event that does not fit sends the target
+    /// `ReleaseAll` and `Leave` and recalls the source engine (R32, §4.7).
+    fn capture_push(&mut self, target: DeviceId, events: Vec<DeskEvent>) {
+        let Source::Sending { link, sequence, .. } = self.source else {
+            return;
+        };
+        let outbox = self.links.get(&link).and_then(|l| l.input_out.clone());
+        let mut last = sequence;
+        let mut fits = outbox.is_some();
+        if let Some(outbox) = outbox {
+            for event in events {
+                let next = event.sequence;
+                if outbox.push(event).is_err() {
+                    fits = false;
+                    break;
+                }
+                last = next;
+            }
+        }
+        if let Source::Sending { sequence, .. } = &mut self.source {
+            *sequence = last;
+        }
+        if !fits {
+            self.overloaded(target);
+        }
+    }
+
+    /// The crossing into `target` overflowed its bound (R32): Home with
+    /// `OVERLOADED`, and the source engine is recalled.
+    fn overloaded(&mut self, target: DeviceId) {
+        self.diagnostics.dropped(
+            target,
+            Direction::Outbound,
+            v1::DeskDropBucket::InputOverloaded,
+        );
+        self.go_home(Reason::Overloaded, true);
+        self.capture_recall(target, ReleaseTrigger::StreamReset);
+    }
+
+    /// The source engine left `target` (bridge 4.5): it moved on, came
+    /// home, was disarmed, or answered a recall. A Mac it is on hears
+    /// `ReleaseAll` and `Leave`, with `SECURE_INPUT` while Secure Input is
+    /// on; a crossing still entering is abandoned, and a late `Admit` is
+    /// answered as one.
+    fn capture_release(&mut self, target: DeviceId) {
+        if self.recalling == Some(target) {
+            self.end_recall();
+        }
+        let why = if self.secure_input {
+            Reason::SecureInput
+        } else {
+            Reason::None
+        };
+        match self.source {
+            Source::Sending { target: on, .. } if on == target => {
+                self.go_home(why, true);
+            }
+            Source::Entering { target: on, .. } if on == target => {
+                self.go_home(Reason::None, false);
+            }
+            _ => {}
+        }
+    }
+
+    /// Takes the source engine back from `target` with `trigger`, if it is
+    /// still there (bridge 4.10); its outputs for `target` are dropped
+    /// until it is seen leaving or routing elsewhere.
+    fn capture_recall(&mut self, target: DeviceId, trigger: ReleaseTrigger) {
+        self.recalling = Some(target);
+        if self.recalls.len() >= RECALLS_KEPT {
+            self.recalls.pop_front();
+        }
+        self.recalls.push_back((target, trigger));
+        self.adapter.recall(&target, trigger);
+        self.step_due = true;
+    }
+
+    /// The source engine was seen leaving the Mac it was recalled from, or
+    /// routing elsewhere, or capture was disarmed: it is recalled no more.
+    /// A recall still waiting for room on the engine thread is dropped, or
+    /// it would undo a later crossing into that Mac.
+    fn end_recall(&mut self) {
+        if let Some(target) = self.recalling.take() {
+            self.adapter.forget_recall(&target);
+        }
+    }
+
+    /// An escape: local control was restored on this Mac (R87, R90). The
+    /// sharing policy decides what it means, whatever the source engine
+    /// suggested: the chord stops the run on every Mac; the third
+    /// interruption within 60 s turns sharing off with `stopped_reason`
+    /// "interrupted" (§5.9).
+    fn capture_escape(&mut self, daemon: &Arc<Daemon>, escape: Escape) {
+        let now_ns = self.now_ns();
+        let wanted = self.sharing.wanted();
+        let commands = self.sharing.on_escape(&escape, now_ns);
+        self.run_sharing(daemon, commands);
+        if let EscapeKind::Chord(_) = escape.kind {
+            self.chord();
+        }
+        let repeated = self
+            .sharing
+            .last_pause()
+            .is_some_and(|p| matches!(p.reason, PauseReason::RepeatedInterruptions(_)));
+        if wanted && !self.sharing.wanted() && repeated {
+            interrupted_off(daemon);
+        }
+    }
+
+    /// The release chord (R90): the run stops on every Mac and stays
+    /// stopped until Resume.
+    fn chord(&mut self) -> bool {
+        match self.replica.chord() {
+            Ok(_) => {
+                self.broadcast_doc(None);
+                self.run_changed(
+                    Transition {
+                        was_active: true,
+                        active: false,
+                        epoch_changed: false,
+                    },
+                    Reason::Chord,
+                );
+                true
+            }
+            Err(error) => {
+                log::warn!("desk: chord not written: {error}");
+                false
+            }
+        }
+    }
+
+    /// This Mac's own hardware took it back (§5.6 rule 1): while its own
+    /// input is home, a visitor is revoked with `LOCAL_INPUT`.
+    fn local_takeover(&mut self) {
+        if matches!(self.source, Source::Home) {
+            if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
+                self.ended(ended);
+            }
+        }
+    }
+
+    /// One step of this Mac's sharing (bridge 3, 6): the pinned layout and
+    /// the holds, this Mac's own state, the owner's switch and the run,
+    /// re-arming, and the view, given to the adapter when it changed.
+    fn sharing_step(&mut self, daemon: &Arc<Daemon>) {
+        self.step_due = false;
+        let now = Instant::now();
+        let now_ns = self.now_ns();
+        let run_active = self.replica.run().active();
+        let epoch = self.replica.run().epoch();
+        if matches!(self.source, Source::Home) {
+            self.pinned = (self.replica.layout_stamp(), self.replica.topology());
+        }
+        self.holds.basis(self.replica.layout_stamp(), epoch);
+        self.holds.expire(now);
+        let conditions = self.conditions(daemon, run_active);
+        let mut commands = Vec::new();
+
+        // This Mac's own availability and readiness (R91, R143). Other
+        // Macs' changes only change the view: the policy's desk-wide
+        // pauses are not this Mac's to take.
+        let own = capture::own_member(self.me, &conditions);
+        if let Some(before) = self.own.replace(own) {
+            if before != own {
+                commands.extend(match conditions.adapter {
+                    ReadinessState::Failed(failure) if before.ready => {
+                        self.sharing.adapter_failed(failure, now_ns)
+                    }
+                    _ => self.sharing.availability_changed(now_ns),
+                });
+            }
+        }
+        // The owner's switch and the run register (R90).
+        let on = conditions.enabled && run_active;
+        if on != self.switched_on {
+            self.switched_on = on;
+            if on {
+                self.fresh = true;
+                let members = self.view(daemon, &conditions, now).members;
+                commands.extend(self.sharing.start(&members, || epoch));
+            } else if self.sharing.wanted() || self.sharing.active().is_some() {
+                let reason = if conditions.enabled {
+                    PauseReason::Chord
+                } else {
+                    PauseReason::Owner
+                };
+                commands.extend(self.sharing.pause(reason, false, now_ns));
+            }
+        }
+        // A desk armed under another run re-arms under this one.
+        if self.sharing.active().is_some_and(|active| active != epoch) {
+            commands.extend(self.sharing.pause(PauseReason::Availability, true, now_ns));
+        }
+        self.run_sharing(daemon, commands);
+        if !self.sharing.wanted() && self.armed.is_none() {
+            return;
+        }
+        let mut view = self.view(daemon, &conditions, now);
+        let commands = self.sharing.resume_if_ready(&view.members, || epoch);
+        if !commands.is_empty() {
+            self.run_sharing(daemon, commands);
+            view = self.view(daemon, &conditions, now);
+        }
+        if self.armed.is_some() && self.pushed.as_ref() != Some(&view) {
+            self.adapter.set_view(&view);
+            self.pushed = Some(view);
+        }
+    }
+
+    fn run_sharing(&mut self, daemon: &Arc<Daemon>, commands: Vec<SharingCommand>) {
+        for command in commands {
+            match command {
+                SharingCommand::Arm { epoch } => self.capture_arm(daemon, epoch),
+                SharingCommand::Disarm { trigger } => {
+                    let stop_tap = !self.sharing.wanted();
+                    self.capture_disarm(trigger, stop_tap);
+                }
+                // Desk-wide dimming arrives with S12.
+                SharingCommand::RestoreDimming => {}
+            }
+        }
+    }
+
+    /// Arms this Mac's capture for `epoch` (bridge 6.2): only while sharing
+    /// is on, the run active, the adapter ready and this Mac available or
+    /// pointer-only, and never while Flowbar's Universal Control is
+    /// connected (D2, §14 item 16), which turns sharing off instead.
+    fn capture_arm(&mut self, daemon: &Arc<Daemon>, epoch: Epoch) {
+        let now = Instant::now();
+        let run_active = self.replica.run().active();
+        let conditions = self.conditions(daemon, run_active);
+        let own = capture::own_member(self.me, &conditions);
+        if !(conditions.enabled && run_active && own.ready && own.state != MacState::Unavailable) {
+            log::debug!("desk: capture not armed: this Mac cannot share now");
+            return;
+        }
+        // Once per arm: listing the processes is quick, and an arm is rare.
+        let processes = daemon.desk.processes();
+        if super::flowbar::universal_control_live(&processes.named(super::flowbar::INPUT_HELPER)) {
+            log::warn!("desk: Flowbar's Universal Control is connected; capture not armed");
+            if let Err(error) = super::flowbar::stop(daemon) {
+                log::warn!("desk: sharing not stopped for Flowbar: {error}");
+            }
+            return;
+        }
+        let fresh = std::mem::take(&mut self.fresh);
+        let view = self.view(daemon, &conditions, now);
+        if let Some(ack) = self.adapter.capture_arm(epoch, &view, fresh) {
+            self.capture_ack(ack);
+        }
+        if self.armed.is_some() {
+            self.pushed = Some(view);
+        }
+    }
+
+    /// Disarms this Mac's capture (bridge 6.2): a crossing it made comes
+    /// home and is released on its target (R96).
+    fn capture_disarm(&mut self, trigger: ReleaseTrigger, stop_tap: bool) {
+        let captured = matches!(
+            self.source,
+            Source::Entering {
+                pending: Some(_),
+                ..
+            } | Source::Sending { captured: true, .. }
+        );
+        if captured {
+            let why = if self.secure_input {
+                Reason::SecureInput
+            } else {
+                Reason::None
+            };
+            self.go_home(why, true);
+        }
+        self.end_recall();
+        self.pushed = None;
+        // Capture is off from the request on: what the source engine
+        // emits until the engine thread runs the disarm no longer counts
+        // (R96), and an arm the disarm overtook is answered to nobody.
+        if self.armed.take().is_some() {
+            log::info!("desk: this Mac's capture is disarmed");
+        }
+        if let Some(ack) = self.adapter.capture_disarm(trigger, stop_tap) {
+            self.capture_ack(ack);
+        }
+    }
+
+    fn capture_ack(&mut self, ack: CaptureAck) {
+        match ack {
+            CaptureAck::Armed { epoch } => {
+                log::info!("desk: this Mac's capture is armed");
+                self.armed = Some(epoch);
+            }
+            CaptureAck::NotArmed { caps } => {
+                log::info!("desk: this Mac's capture is not armed: it cannot send ({caps:?})");
+                self.armed = None;
+            }
+            // `capture_disarm` already took it.
+            CaptureAck::Disarmed => log::debug!("desk: the source engine is disarmed"),
+        }
+    }
+
+    /// The view of the desk for this Mac's source engine (bridge 3) over
+    /// the pinned layout.
+    fn view(&self, daemon: &Daemon, conditions: &Conditions, now: Instant) -> CaptureView {
+        let (stamp, topology) = &self.pinned;
+        let devices: BTreeSet<DeviceId> = topology
             .panels
             .iter()
-            .any(|p| p.device == target);
-        if ready && placed {
-            self.resume = None;
-            log::info!("desk: back to {} after its link returned", target.short());
-            self.source_enter(target, None);
-        }
+            .map(|p| p.device)
+            .filter(|d| *d != self.me)
+            .collect();
+        let candidates: BTreeSet<DeviceId> = {
+            let roster = daemon.roster().read().unwrap();
+            devices
+                .iter()
+                .copied()
+                .filter(|d| policy::roster_candidate(roster.state(), &self.me, d).is_ok())
+                .collect()
+        };
+        let entries: BTreeSet<DeviceId> = {
+            let policy = daemon.policy().read().unwrap();
+            devices
+                .iter()
+                .copied()
+                .filter(|d| policy::entry(&policy, d))
+                .collect()
+        };
+        let admitted = match self.source {
+            Source::Sending { target, .. } => Some(target),
+            _ => None,
+        };
+        let peers: Vec<PeerFacts> = devices
+            .iter()
+            .map(|device| {
+                let state = self.peers.get(device);
+                let linked_out = state
+                    .and_then(|s| s.outbound)
+                    .is_some_and(|l| self.links.contains_key(&l));
+                let status = state.and_then(|s| s.status.clone());
+                // Only a linked Mac has a path; one that does not allow a
+                // relayed path must be reached directly (§14 item 9).
+                let relay_ok = !linked_out
+                    || status.as_ref().is_none_or(|s| s.rights.relay)
+                    || policy::path(daemon, device) == Path::Direct;
+                PeerFacts {
+                    device: *device,
+                    entry: entries.contains(device),
+                    candidate: candidates.contains(device),
+                    incompatible: state
+                        .and_then(|s| s.incompatible_until)
+                        .is_some_and(|until| now < until),
+                    linked_out,
+                    status,
+                    relay_ok,
+                    admitted_here: admitted == Some(*device),
+                    pointing_here: self.forced_cursor == Some(*device),
+                }
+            })
+            .collect();
+        capture::classify(
+            self.me,
+            topology,
+            *stamp,
+            conditions,
+            &peers,
+            &self.holds,
+            self.source_target(),
+            now,
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -1881,9 +2706,16 @@ impl Engine {
         if let Some(ended) = self.seat.tick(now_ns) {
             self.ended(ended);
         }
-        self.target.tick(&mut self.adapter, now_ns);
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let enabled = daemon.policy().read().unwrap().desk.enabled;
+        self.adapter.tick(now_ns, enabled, enabled && run_active);
+        // This Mac's own use while it shares (R151).
+        if self.sharing.wanted() {
+            if let Some(sample) = self.adapter.sample_local_use() {
+                self.local_sample(sample);
+            }
+        }
+        let conditions = self.conditions(daemon, run_active);
         if let Some(source) = self.seat.visitor().map(|v| v.source()) {
             let granted = policy::grants(daemon, &source, conditions.locked(), run_active);
             if let Some(ended) = self.seat.recheck(&conditions, granted) {
@@ -1893,7 +2725,6 @@ impl Engine {
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
         self.publish_status(daemon, &status);
         if self.enabled && !conditions.enabled {
-            self.resume = None;
             self.diagnostics
                 .history_all(now_ns, v1::DeskHistoryKind::Pause, Reason::Paused);
         }
@@ -1901,26 +2732,41 @@ impl Engine {
         self.clip_tick(daemon, conditions.locked(), now);
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
-        // silence, Pause.
+        // silence, Pause. A captured crossing that timed out or went silent
+        // recalls the source engine (bridge 4.10); a Mac that never
+        // answered is a wall for a while, and one whose link went silent
+        // is a wall until it links again and sends its `Status` first
+        // (§4.6 step 5), as if the link had closed: its link and its last
+        // `Status`, which may still show it free, stay until the link times
+        // out. A pause disarms the capture.
         let home = match &self.source {
-            Source::Entering { deadline, .. } if *deadline <= now => Some(Reason::Silence),
+            Source::Entering { deadline, .. } if *deadline <= now => Some((Reason::Silence, false)),
             Source::Entering { link, .. } | Source::Sending { link, .. } => {
                 let silent = self
                     .links
                     .get(link)
                     .is_none_or(|l| now.saturating_duration_since(l.heard) > SOURCE_SILENCE);
                 if silent {
-                    Some(Reason::Silence)
+                    Some((Reason::Silence, true))
                 } else if !conditions.enabled {
-                    Some(Reason::Paused)
+                    Some((Reason::Paused, false))
                 } else {
                     None
                 }
             }
             Source::Home => None,
         };
-        if let Some(why) = home {
-            self.go_home(why, true);
+        if let Some((why, link_silent)) = home {
+            if let Some(left) = self.go_home(why, true) {
+                if left.captured && why == Reason::Silence {
+                    if link_silent {
+                        self.holds.link_lost(left.target, now);
+                    } else if left.entering {
+                        self.holds.timed_out(left.target, now);
+                    }
+                    self.capture_recall(left.target, ReleaseTrigger::PeerLost);
+                }
+            }
         }
 
         self.tick_links(now);
@@ -1928,8 +2774,9 @@ impl Engine {
             self.rearrange();
         }
         self.connect_due(daemon, now);
-        self.resume_due(now, conditions.enabled);
+        self.sharing_step(daemon);
         self.publish_run();
+        daemon.desk.set_sharing(self.sharing_with(Instant::now()));
         self.persist(daemon);
         self.publish_changes(daemon);
     }
@@ -2151,10 +2998,7 @@ impl Engine {
             Command::Status { diagnostics, reply } => {
                 let _ = reply.send(self.status(daemon, diagnostics));
             }
-            Command::Enter { target, reply } => {
-                self.resume = None;
-                self.source_enter(target, Some(reply));
-            }
+            Command::Enter { target, reply } => self.source_enter(target, Some(reply)),
             Command::Send {
                 epoch,
                 bodies,
@@ -2163,41 +3007,17 @@ impl Engine {
                 let _ = reply.send(self.source_send(epoch, bodies));
             }
             Command::Leave(reply) => {
-                self.resume = None;
                 self.go_home(Reason::None, true);
                 let _ = reply.send(());
             }
             Command::LocalInput(reply) => {
                 self.last_local = Some(self.now_ns());
-                self.resume = None;
                 // Own hardware wins while this Mac is Home (§5.6).
-                if matches!(self.source, Source::Home) {
-                    if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
-                        self.ended(ended);
-                    }
-                }
+                self.local_takeover();
                 let _ = reply.send(());
             }
             Command::Chord(reply) => {
-                let done = match self.replica.chord() {
-                    Ok(_) => {
-                        self.broadcast_doc(None);
-                        self.run_changed(
-                            Transition {
-                                was_active: true,
-                                active: false,
-                                epoch_changed: false,
-                            },
-                            Reason::Chord,
-                        );
-                        true
-                    }
-                    Err(error) => {
-                        log::warn!("desk: chord not written: {error}");
-                        false
-                    }
-                };
-                let _ = reply.send(done);
+                let _ = reply.send(self.chord());
             }
             Command::Resume(reply) => {
                 let _ = reply.send(self.resume_desk(daemon));
@@ -2233,7 +3053,9 @@ impl Engine {
                 let _ = reply.send(());
             }
             Command::SetDisplays(displays, reply) => {
-                self.displays_changed(daemon, displays);
+                if let Some(panels) = self.adapter.set_displays(displays) {
+                    self.displays_changed(daemon, panels);
+                }
                 let _ = reply.send(());
             }
             Command::AdmitDelay(delay, reply) => {
@@ -2242,6 +3064,44 @@ impl Engine {
             }
             Command::ClipChunkDelay(delay, reply) => {
                 self.clip.set_chunk_delay(delay);
+                let _ = reply.send(());
+            }
+            Command::IdleVisitor(by, reply) => {
+                if let Some(input) = self.visitor_input.as_mut() {
+                    input.aged += by;
+                }
+                let _ = reply.send(());
+            }
+            Command::Capture(outputs, reply) => {
+                for output in outputs {
+                    self.capture_output(daemon, output);
+                }
+                let _ = reply.send(());
+            }
+            Command::SecureInput(on, reply) => {
+                self.set_secure_input(on);
+                let _ = reply.send(());
+            }
+            Command::RemoteHost(on, reply) => {
+                self.remote_host = on;
+                let _ = reply.send(());
+            }
+            Command::Lose(peer, lost, reply) => {
+                if lost != Lost::Nothing {
+                    self.lost.insert(peer, lost);
+                } else if self.lost.remove(&peer).is_some() {
+                    // What was lost, its `Status` among it, is not sent
+                    // again on these links: the peer links again.
+                    let links: Vec<u64> = self
+                        .links
+                        .iter()
+                        .filter(|(_, link)| link.peer == peer)
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for id in links {
+                        self.abort_link(id, CLOSE_CODE, "its frames were lost");
+                    }
+                }
                 let _ = reply.send(());
             }
         }
@@ -2364,6 +3224,76 @@ impl Engine {
         }
     }
 
+    /// Secure Input at this Mac (R133): a reason in `DeskStatus`, and the
+    /// reason of the release that follows it.
+    fn set_secure_input(&mut self, on: bool) {
+        if self.secure_input != on {
+            log::info!("desk: Secure Input is {}", if on { "on" } else { "off" });
+            self.step_due = true;
+        }
+        self.secure_input = on;
+    }
+
+    /// What the engine thread reported (ADR 0429): this Mac's displays; a
+    /// stream it could not open or seat, which ends the admission it was
+    /// opened for; what this Mac's source engine emitted and how an arm or
+    /// disarm went (S9 part 3); a sample of this Mac's own use; Secure
+    /// Input.
+    #[cfg(target_os = "macos")]
+    fn adapter_message(&mut self, daemon: &Arc<Daemon>, message: adapter::Message) {
+        match self.adapter.message(message) {
+            Some(adapter::Effect::Panels(panels)) => self.displays_changed(daemon, panels),
+            Some(adapter::Effect::Capture(output)) => self.capture_output(daemon, output),
+            Some(adapter::Effect::CaptureAck(ack)) => self.capture_ack(ack),
+            Some(adapter::Effect::LocalUse(sample)) => self.local_sample(sample),
+            Some(adapter::Effect::SecureInput(on)) => self.set_secure_input(on),
+            Some(adapter::Effect::SeatRefused { source, generation }) => {
+                let current = self
+                    .seat
+                    .visitor()
+                    .is_some_and(|v| v.source() == source && v.generation() == generation);
+                if current {
+                    log::info!(
+                        "desk: this Mac's own input holds it; {} sent home",
+                        source.short()
+                    );
+                    if let Some(ended) = self.seat.revoke(Reason::LocalInput) {
+                        self.ended(ended);
+                    }
+                }
+            }
+            Some(adapter::Effect::OpenFailed {
+                source,
+                generation,
+                refusal,
+            }) => {
+                let current = self
+                    .seat
+                    .visitor()
+                    .is_some_and(|v| v.source() == source && v.generation() == generation);
+                if current {
+                    log::warn!(
+                        "desk: stream of {} not opened ({refusal:?}); revoked",
+                        source.short()
+                    );
+                    let reason = match refusal {
+                        Refusal::TooManyStreams => Reason::Busy,
+                        _ => Reason::AdapterDown,
+                    };
+                    if let Some(ended) = self.seat.revoke(reason) {
+                        self.ended(ended);
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn adapter_message(&mut self, _: &Arc<Daemon>, message: adapter::Message) {
+        match message {}
+    }
+
     /// This Mac's displays changed: a new inventory to every link at once
     /// (§4.6 step 4) and a re-arrange. A change in the usable display set,
     /// any display added, removed, moved or resized in this Mac's own
@@ -2371,12 +3301,11 @@ impl Engine {
     /// point computed from the old geometry is used again (R73, §5.7): the
     /// visitor is revoked with `DISPLAY_CHANGED`, and this Mac's own input
     /// comes home from another Mac, releasing what it held there.
-    fn displays_changed(&mut self, daemon: &Arc<Daemon>, displays: Vec<FakeDisplay>) {
+    fn displays_changed(&mut self, daemon: &Arc<Daemon>, panels: Vec<InventoryPanel>) {
         let before = geometry(&self.inventory);
-        self.adapter.set_displays(displays);
         self.inventory = Inventory {
             rev: next_inventory_rev(daemon),
-            panels: self.adapter.inventory_panels(),
+            panels,
         };
         if let Err(error) = self.replica.set_own_inventory(self.inventory.clone()) {
             log::warn!("desk: this Mac's displays were refused: {error}");
@@ -2394,6 +3323,9 @@ impl Engine {
                 log::info!("desk: this Mac's displays changed; back home");
                 self.go_home(Reason::DisplayChanged, true);
             }
+            // The capture re-arms over the new displays (R73).
+            let commands = self.sharing.displays_changed(self.now_ns());
+            self.run_sharing(daemon, commands);
         }
         self.dirty = true;
         if self.replica.rearrange_due() {
@@ -2404,13 +3336,19 @@ impl Engine {
     /// The engine's half of `DeskStatus` (§4.4).
     fn status(&self, daemon: &Arc<Daemon>, with_diagnostics: bool) -> EngineStatus {
         let run_active = self.replica.run().active();
-        let conditions = policy::conditions(daemon, self.readiness(), run_active);
+        let conditions = self.conditions(daemon, run_active);
         let reasons = conditions.reasons();
+        // Only the interruption limit (R87, `stopped_reason`
+        // "interrupted") is INTERRUPTED, the mode menu-bar-ui §3.6 shows as
+        // repeated interruptions with "Turn On Again". The Flowbar guard's
+        // stop (ADR 0429) is PAUSED with `stopped_reason` "flowbar": turning
+        // sharing on is refused until Universal Control is disconnected in
+        // Flowbar, so the panel must not offer it as a plain retry.
         let (enabled, interrupted, entries) = {
             let policy = daemon.policy().read().unwrap();
             (
                 policy.desk.enabled,
-                policy.desk.stopped_reason.as_deref() == Some("interrupted"),
+                policy.desk.stopped_reason.as_deref() == Some(INTERRUPTED_REASON),
                 policy.desk.grants.keys().copied().collect::<BTreeSet<_>>(),
             )
         };
@@ -2433,8 +3371,12 @@ impl Engine {
             } else {
                 v1::DeskMode::Receiving
             }
-        } else if matches!(self.source, Source::Sending { .. }) {
-            v1::DeskMode::Sending
+        } else if let Source::Sending { pointer_only, .. } = self.source {
+            if pointer_only {
+                v1::DeskMode::Pointing
+            } else {
+                v1::DeskMode::Sending
+            }
         } else if !reasons.is_empty() {
             v1::DeskMode::Unavailable
         } else {
@@ -2495,11 +3437,16 @@ impl Engine {
             .collect();
         let doc = self.replica.doc();
         let run = self.replica.run();
+        // Secure Input is reported, never a condition of this Mac's seat
+        // or its `Status`, and leaves the mode as it is (R133, R134).
+        let secure_input = self.secure_input.then_some(Reason::SecureInput);
         EngineStatus {
             mode,
             reasons: reasons
                 .iter()
-                .map(|r| diagnostics::reason_code(*r))
+                .copied()
+                .chain(secure_input)
+                .map(diagnostics::reason_code)
                 .collect(),
             peers,
             doc: Some(v1::DeskDocSummary {
@@ -2545,6 +3492,10 @@ impl Engine {
                     .map(DeviceId::to_hex)
                     .collect(),
             }),
+            permissions: self
+                .adapter
+                .permissions()
+                .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
                 self.diagnostics
                     .report(|peer| path(policy::path(daemon, peer)))
@@ -2558,8 +3509,17 @@ impl Engine {
             Source::Home => SourceView::Home,
             Source::Entering { target, .. } => SourceView::Entering(target),
             Source::Sending {
-                target, generation, ..
+                target,
+                generation,
+                pointer_only: false,
+                ..
             } => SourceView::Sending { target, generation },
+            Source::Sending {
+                target,
+                generation,
+                pointer_only: true,
+                ..
+            } => SourceView::Pointing { target, generation },
         };
         let mut peers: Vec<PeerView> = self
             .peers
@@ -2597,6 +3557,12 @@ impl Engine {
             peers,
             parked: self.peers.values().map(|p| p.parked.len()).sum(),
             clip: self.clip.view(),
+            capture: CaptureSnapshot {
+                armed: self.armed,
+                view: self.pushed.clone(),
+                recalls: self.recalls.iter().copied().collect(),
+                dropped: self.capture_dropped,
+            },
         }
     }
 
@@ -2639,7 +3605,8 @@ impl Engine {
     }
 
     fn locked(&self, daemon: &Arc<Daemon>) -> bool {
-        policy::conditions(daemon, self.readiness(), self.replica.run().active()).locked()
+        self.conditions(daemon, self.replica.run().active())
+            .locked()
     }
 
     /// The helper runs only while this Mac takes part and some grant has
@@ -2738,18 +3705,41 @@ impl Engine {
     }
 }
 
-/// Opens the stream of a visitor the seat admitted in the target engine.
-/// If the engine cannot take it, the admission ends before the source hears
-/// of it, and the source is refused instead: an `Admit` with no stream
-/// behind it would drop every event the source sends and hold the seat
-/// until its silence ran out.
-#[allow(clippy::too_many_arguments)]
-fn open_admitted<S: Shim + ?Sized>(
+/// The third interruption within 60 s (R87): sharing turns off until the
+/// owner turns it on again, with `stopped_reason` "interrupted", which the
+/// panel shows as repeated interruptions (§5.9).
+fn interrupted_off(daemon: &Daemon) {
+    let edit = daemon.desk.edit();
+    let written = super::write(daemon, |desk| {
+        if !desk.enabled {
+            return Ok(false);
+        }
+        desk.enabled = false;
+        desk.stopped_reason = Some(INTERRUPTED_REASON.into());
+        Ok(true)
+    });
+    drop(edit);
+    match written {
+        Ok(true) => {
+            log::warn!("desk: input capture stopped three times within a minute; sharing is off");
+            let _ = daemon.changed.send(());
+        }
+        Ok(false) => {}
+        Err(error) => log::warn!("desk: sharing not turned off after interruptions: {error}"),
+    }
+}
+
+/// Opens the stream of a visitor the seat admitted in the target engine,
+/// for the `Enter`'s epoch and at its desk point (an engine thread seats it
+/// there, R149). If the engine cannot take it, the admission ends before
+/// the source hears of it, and the source is refused instead: an `Admit`
+/// with no stream behind it would drop every event the source sends and
+/// hold the seat until its silence ran out.
+fn open_admitted(
     seat: &mut Seat,
-    target: &mut TargetEngine,
-    shim: &mut S,
+    adapter: &mut Adapter,
     peer: &DeviceId,
-    epoch: Epoch,
+    (epoch, at): (Epoch, DeskPoint),
     answer: Answer,
     local: Option<LocalUse>,
     now_ns: u64,
@@ -2762,7 +3752,7 @@ fn open_admitted<S: Shim + ?Sized>(
     else {
         return answer;
     };
-    let Err(refusal) = target.open_stream(shim, peer, epoch, generation, now_ns) else {
+    let Err(refusal) = adapter.open_stream(peer, epoch, generation, at, now_ns) else {
         return answer;
     };
     let reason = match refusal {
@@ -2780,6 +3770,14 @@ fn open_admitted<S: Shim + ?Sized>(
         request,
         reason,
         occupancy: seat.occupancy(local, now_ns),
+    }
+}
+
+/// The next engine-thread message; never, without an engine thread.
+async fn next_message(messages: &mut Option<Messages>) -> Option<adapter::Message> {
+    match messages {
+        Some(messages) => messages.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -2838,6 +3836,25 @@ fn restore(me: DeviceId, stored: &StoredDoc) -> Result<Replica, String> {
         },
     )
     .map_err(|e| e.to_string())
+}
+
+fn access(access: Access) -> v1::DeskAccess {
+    match access {
+        Access::Granted => v1::DeskAccess::Granted,
+        Access::Denied => v1::DeskAccess::Denied,
+        Access::NotDetermined => v1::DeskAccess::NotDetermined,
+    }
+}
+
+/// `DeskStatus.permissions` (R104).
+fn permissions(read: &InputPermissions, restart_required: bool) -> v1::DeskPermissions {
+    v1::DeskPermissions {
+        accessibility: access(read.accessibility) as i32,
+        input_monitoring: access(read.input_monitoring) as i32,
+        listen_event: access(read.listen_event) as i32,
+        post_event: access(read.post_event) as i32,
+        restart_required,
+    }
 }
 
 fn availability(availability: Availability) -> v1::DeskAvailability {
@@ -2906,11 +3923,12 @@ fn frame_name(frame: &F) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use muster_desk::admission::{Conditions, Granted};
+    use muster_desk::admission::Granted;
     use muster_desk::target::MAX_STREAMS;
     use muster_desk::{Rect, Topology};
 
     use super::*;
+    use crate::desk::fake::{FakeAdapter, FakeDisplay};
 
     const MAC_A: DeviceId = DeviceId([1; 32]);
     const MAC_B: DeviceId = DeviceId([2; 32]);
@@ -2927,7 +3945,10 @@ mod tests {
     #[test]
     fn admission_without_a_stream_is_refused() {
         let display = FakeDisplay::new("A-display", 1000.0, 700.0);
-        let mut adapter = FakeAdapter::ready(vec![display.clone()]);
+        let shim = FakeAdapter::ready(vec![display.clone()]);
+        let log = shim.log();
+        let dir = tempfile::tempdir().unwrap();
+        let mut adapter = Adapter::local(MAC_A, dir.path(), shim);
         let topology = Topology::new(vec![Panel {
             id: Panel::id_for(&MAC_A, &display.uuid),
             device: MAC_A,
@@ -2968,11 +3989,10 @@ mod tests {
             pointer_only: false,
         };
         // The target engine already holds as many streams as it takes.
-        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
         for n in 0..MAX_STREAMS {
             let other = DeviceId([u8::try_from(n + 10).unwrap(); 32]);
-            target
-                .open_stream(&mut adapter, &other, Epoch([0; 16]), 1, 1)
+            adapter
+                .open_stream(&other, Epoch([0; 16]), 1, DeskPoint::default(), 1)
                 .unwrap();
         }
         let mut seat = Seat::new(MAC_A);
@@ -2980,10 +4000,9 @@ mod tests {
         assert!(matches!(decision.answer, Answer::Admit { .. }));
         let answer = open_admitted(
             &mut seat,
-            &mut target,
             &mut adapter,
             &MAC_B,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             None,
             1,
@@ -2997,18 +4016,17 @@ mod tests {
             }
         );
         assert!(seat.visitor().is_none());
-        assert!(adapter.log().lock().unwrap().is_empty());
+        assert!(log.lock().unwrap().is_empty());
 
         // With room in the target engine the same Enter is admitted, and
         // its stream is open.
-        let mut target = TargetEngine::new(MAC_A, TargetConfig::default());
+        let mut adapter = Adapter::local(MAC_A, dir.path(), FakeAdapter::ready(vec![display]));
         let decision = seat.enter(&facts, &enter);
         let answer = open_admitted(
             &mut seat,
-            &mut target,
             &mut adapter,
             &MAC_B,
-            enter.epoch,
+            (enter.epoch, enter.at),
             decision.answer,
             None,
             1,

@@ -22,9 +22,10 @@
 //! - [`SimDesk`]: several Macs, each with its own [`SimShim`], source and
 //!   target engine and the policy pieces of [`crate::policy`], over a fake
 //!   link that the test can cut. It plays the desk layer: arbitration
-//!   ([`Streams`]), the sharing intent ([`Sharing`]), delivery of each
-//!   engine's output to the target Mac, and a stand-in arrangement of the
-//!   saved layout when display sizes change.
+//!   ([`Streams`]) and the admission of a stream into it
+//!   ([`SimDesk::seat`], R149), the sharing intent ([`Sharing`]), delivery
+//!   of each engine's output to the target Mac, and a stand-in arrangement
+//!   of the saved layout when display sizes change.
 //!
 //! Every Mac runs one engine loop per tick ([`SimDesk::step`]): the watchdog
 //! of its shim, [`pump`], the periodic reads of [`Cadence`], keepalives and
@@ -37,7 +38,7 @@ use std::rc::Rc;
 
 use muster_core::DeviceId;
 
-use crate::event::{Button, Delta, Epoch, LocalPoint, Modifiers};
+use crate::event::{Button, Delta, DeskPoint, Epoch, LocalPoint, Modifiers};
 use crate::geometry::{Panel, Rect, Topology};
 use crate::held::{InjectedHeld, ReleaseTrigger, modifier_of};
 use crate::keymap::macos::{self, flags};
@@ -1885,6 +1886,30 @@ impl SimDesk {
     /// Puts `id`'s cursor at a local point without an event.
     pub fn place_cursor(&mut self, id: DeviceId, x: f64, y: f64) {
         self.mac(id).shim.set_cursor(LocalPoint { x, y });
+    }
+
+    /// The desk layer admits `source`'s stream onto `device` at desk point
+    /// `at` and seats it in arbitration (R149). The streams the seat ended
+    /// are released where they were and their sources are told, as for a
+    /// route that ends them (`Outgoing::Ended`, R96); then every engine is
+    /// reconciled (R150). `None` when arbitration refuses the seat.
+    pub fn seat(
+        &mut self,
+        source: DeviceId,
+        device: DeviceId,
+        at: DeskPoint,
+    ) -> Option<Vec<(DeviceId, DeviceId)>> {
+        let now = self.now();
+        let ended = self.streams.seat(&source, &device, at, now)?;
+        let out = ended
+            .iter()
+            .map(|(source, device)| Outgoing::Ended {
+                source: *source,
+                device: *device,
+            })
+            .collect();
+        self.settle(device, out);
+        Some(ended)
     }
 
     /// Reconciles every engine with arbitration, then delivers `out` and

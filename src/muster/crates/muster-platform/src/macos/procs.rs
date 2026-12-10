@@ -15,19 +15,43 @@ pub fn pids_by_executable(path: &Path) -> Vec<u32> {
     pids_where(|running| Path::new(running) == path)
 }
 
+/// The executable paths of the running processes whose executable's file
+/// name is `name` (the desk's Flowbar guard, ADR 0429).
+pub fn executables_named(name: &str) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    each_process(|_, path| {
+        let path = Path::new(path);
+        if path.file_name().is_some_and(|file| file == name) {
+            out.push(path.to_path_buf());
+        }
+    });
+    out
+}
+
 fn pids_where(matches: impl Fn(&str) -> bool) -> Vec<u32> {
     let mut out = Vec::new();
+    each_process(|pid, path| {
+        if matches(path) {
+            out.push(pid);
+        }
+    });
+    out
+}
+
+/// Calls `visit` with the pid and executable path of every process this
+/// user may inspect.
+fn each_process(mut visit: impl FnMut(u32, &str)) {
     // SAFETY: a null buffer asks for the size only.
     let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     if count <= 0 {
-        return out;
+        return;
     }
     let mut pids = vec![0i32; count as usize + 64];
     let bytes = (pids.len() * std::mem::size_of::<i32>()) as i32;
     // SAFETY: the buffer is valid for `bytes` bytes.
     let got = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
     if got <= 0 {
-        return out;
+        return;
     }
     let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     for &pid in &pids[..got as usize] {
@@ -40,11 +64,8 @@ fn pids_where(matches: impl Fn(&str) -> bool) -> Vec<u32> {
             continue;
         }
         let text = String::from_utf8_lossy(&path[..len as usize]);
-        if matches(text.as_ref()) {
-            out.push(pid as u32);
-        }
+        visit(pid as u32, text.as_ref());
     }
-    out
 }
 
 /// Observe files held by the signed Codex desktop's own worker. This does not
@@ -223,7 +244,8 @@ pub fn process_bundle(pid: u32) -> Option<std::path::PathBuf> {
     bundle_for_executable(Path::new(path)).map(Path::to_path_buf)
 }
 
-fn bundle_for_executable(path: &Path) -> Option<&Path> {
+/// The app bundle an executable in its `Contents/MacOS` belongs to.
+pub fn bundle_for_executable(path: &Path) -> Option<&Path> {
     if !path.is_absolute() {
         return None;
     }
@@ -239,6 +261,22 @@ fn bundle_for_executable(path: &Path) -> Option<&Path> {
 #[cfg(test)]
 mod bundle_tests {
     use super::*;
+
+    /// The Flowbar guard lists processes by their executable's file name
+    /// (ADR 0429): this test binary finds itself, and a name no process has
+    /// finds nothing.
+    #[test]
+    fn lists_executables_by_file_name() {
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_str().unwrap();
+        assert!(
+            executables_named(name)
+                .iter()
+                .all(|path| path.file_name() == exe.file_name())
+        );
+        assert!(!executables_named(name).is_empty());
+        assert!(executables_named("no-process-is-named-this").is_empty());
+    }
 
     #[test]
     fn finds_this_process_by_its_exact_executable() {

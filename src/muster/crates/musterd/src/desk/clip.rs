@@ -125,11 +125,10 @@ pub(crate) trait Launcher: Send + Sync {
 }
 
 /// `muster-panel --desk-pasteboard`, the bundle's helper on the general
-/// pasteboard. The desk service runs only under tests until the macOS input
-/// adapter is wired (S9, ADR 0429), which starts it with
-/// [`panel::PanelLauncher`].
+/// pasteboard. The macOS daemon starts the desk service with the input
+/// adapter and [`panel::PanelLauncher`] (S9, ADR 0429:
+/// `Daemon::start_desk_adapter`); tests use `FakePasteboard` instead.
 #[cfg(target_os = "macos")]
-#[allow(dead_code)]
 pub(crate) mod panel {
     use std::sync::Arc;
 

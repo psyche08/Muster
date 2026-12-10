@@ -171,9 +171,10 @@ peer's `Route` is the sender's gate; its `FenceFacts` are the receiver's.
 - **Status.** `Rights.clipboard` in each `Status` is now
   `authorize(peer, Desk(Clipboard))`, like `input`.
 - **The helper on macOS.** `clip::panel::PanelLauncher` starts the bundle's
-  `muster-panel --desk-pasteboard` through `PasteboardClient::spawn`. No
-  shipped build starts the desk service until S9 wires the macOS adapter,
-  so it is not called yet.
+  `muster-panel --desk-pasteboard` through `PasteboardClient::spawn`. S9
+  (ADR 0429) calls it: `Daemon::start_desk_adapter` starts the service
+  with `Spec::Mac` and the `PanelLauncher`, so the shipped macOS daemon
+  declares `CLIP` and shares the clipboard.
 - **Tests.** `FakePasteboard` is a board in memory behind a stand-in
   helper that runs the real `Watcher`, starts not reading like the real
   client, and counts reads of its contents.
