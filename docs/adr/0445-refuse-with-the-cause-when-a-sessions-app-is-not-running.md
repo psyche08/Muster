@@ -1,7 +1,9 @@
 # ADR 0445: Refuse with the cause when a session's desktop app is not running
 
 - Date: 2026-12-10
-- Status: Accepted; source tests verified, installed-device acceptance pending
+- Status: Accepted; source tests verified, installed-device acceptance pending.
+  Decision 4 and the command-line words are amended by
+  [ADR 0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md)
 - Related: [ADR 0212](0212-forced-mask-tiles-and-session-launch.md) (launch
   origin), [ADR 0340](0340-orca-app-provider.md) section 15 (Orca terminal
   agents), [ADR 0414](0414-align-accessibility-failures-with-orca-computer-use.md)
@@ -55,7 +57,9 @@ same way.
      command line, Muster reaches it only through the app, which is not
      running, and Muster cannot type into the provider's CLI running in a
      terminal, such as one in Orca; continue there, or open the session in
-     the app and try again.
+     the app and try again. (ADR 0446 changes these words: Muster reaches
+     the CLI in an Orca terminal, through Orca, while Orca runs it and the
+     owner's switch is on.)
 
    Both end with "Nothing was changed.", which is true: the refusal comes
    before the operation ledger, the attachments and any keystroke.
@@ -70,7 +74,9 @@ same way.
    That is what ADR 0340 records for an Orca session reaching
    `ax-select-session`.
 4. Delivery into an Orca terminal pane is not decided here. It stays with
-   ADR 0340 section 15 and its open decision 1.
+   ADR 0340 section 15 and its open decision 1. (Decided since by ADR
+   0446: the owner said yes, and a session that runs in an Orca terminal
+   takes Orca's route.)
 
 ## Alternatives
 
@@ -110,7 +116,9 @@ same way.
 
 - Source tests (build Mac, macOS):
   - `muster-agent` unit test
-    `route::tests::a_closed_app_is_named_and_a_terminal_session_says_muster_cannot_type_there`:
+    `route::tests::a_closed_app_is_named_and_a_terminal_session_says_muster_cannot_type_there`
+    (renamed by ADR 0446 to
+    `a_closed_app_is_named_and_a_terminal_session_is_told_which_terminal_muster_reaches`):
     the words for a `cli` session, for every other launch origin, for
     Claude, and `None` for a provider with no desktop app.
   - `muster-agent` service test

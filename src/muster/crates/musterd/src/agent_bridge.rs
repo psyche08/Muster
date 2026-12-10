@@ -63,7 +63,10 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
             let pids = app_pids(profile);
             for pid in pids {
                 for session in discover(profile, pid, resolver) {
-                    if agent.retains_native_controller(&session) {
+                    // A CLI in an Orca terminal is driven through Orca
+                    // (ADR 0446), also while the desktop app shows it.
+                    if agent.retains_native_controller(&session) || agent.driven_by_plugin(&session)
+                    {
                         continue;
                     }
                     if agent.session(&session).is_none() {

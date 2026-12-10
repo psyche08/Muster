@@ -301,6 +301,14 @@ impl SessionRoute {
         }
     }
 
+    /// The same session while an app's own interface drives it although
+    /// its provider's app is driven otherwise: a Codex or Claude Code CLI
+    /// that runs in an Orca terminal (ADR 0446).
+    pub fn through_plugin(mut self) -> SessionRoute {
+        self.route = Route::Plugin;
+        self
+    }
+
     /// The channel most operations on the session take.
     pub fn route(&self) -> Route {
         self.route
@@ -346,17 +354,17 @@ pub fn creatable() -> Vec<&'static str> {
 /// app.
 ///
 /// `launch` is the session's launch origin ([`crate::launch`]). It shapes
-/// the words only and routes nothing: a session started from the command
-/// line is still reached only through its app (ADR 0212). The person may
-/// be watching that session live in a terminal, Orca's for one, so its
-/// words say Muster cannot type there instead of asking for an app the
-/// person never opened.
+/// the words only and routes nothing (ADR 0212). The person may be
+/// watching that session live in a terminal, so its words say where
+/// Muster can reach such a session instead of asking only for an app the
+/// person never opened: an Orca terminal, through Orca (ADR 0446), and no
+/// other.
 pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
     let app = muster_core::apps::app(provider)?;
     let (agent, source) = (app.agent_label, app.source_label);
     Some(if launch == "cli" {
         format!(
-            "This {agent} session was started from the command line, and Muster reaches it only through the {source} app, which is not running on this Mac. Muster cannot type into a {agent} CLI running in a terminal, such as one in Orca: continue there, or open the session in the {source} app and try again. Nothing was changed."
+            "This {agent} session was started from the command line, and Muster reaches it through the {source} app, which is not running on this Mac. Of the terminals a {agent} CLI runs in, Muster reaches only Orca's, while Orca runs it and Orca's control through Muster is turned on: otherwise continue in the terminal, or open the session in the {source} app and try again. Nothing was changed."
         )
     } else {
         format!(
@@ -373,16 +381,16 @@ mod tests {
     /// Codex CLI in an Orca terminal pane held, on a Mac where the Codex
     /// app was not running, failed with "not visible in its native app".
     /// The refusal names the app that is missing and, for a session
-    /// started from the command line, that Muster cannot type into the
-    /// terminal (ADR 0445).
+    /// started from the command line, the one terminal Muster reaches
+    /// (ADR 0445, ADR 0446).
     #[test]
-    fn a_closed_app_is_named_and_a_terminal_session_says_muster_cannot_type_there() {
+    fn a_closed_app_is_named_and_a_terminal_session_is_told_which_terminal_muster_reaches() {
         let terminal = app_not_running("codex", "cli").unwrap();
         for words in [
             "started from the command line",
             "the Codex app, which is not running on this Mac",
-            "cannot type into a Codex CLI running in a terminal",
-            "Orca",
+            "Muster reaches only Orca's",
+            "Orca's control through Muster is turned on",
             "Nothing was changed.",
         ] {
             assert!(terminal.contains(words), "{words:?} in {terminal:?}");

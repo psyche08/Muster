@@ -21,6 +21,7 @@ use crate::provider::{ScanState, WatchRoot};
 use crate::viewer::Discovered;
 
 pub mod create;
+pub mod identity;
 pub mod journal;
 pub mod live;
 pub mod options;

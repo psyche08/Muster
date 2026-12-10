@@ -551,3 +551,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests verified on macOS, Windows and Linux, fixture follow-up included; installed acceptance pending | Write Windows folders without the verbatim prefix |
 | [0444](0444-windows-system-updater-trusted-by-the-release-key.md) | Proposed; nothing implemented | Update Windows installations from a SYSTEM updater that trusts the release key instead of Windows Installer patches |
 | [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending | Refuse with the cause when a session's desktop app is not running |
+| [0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md) | Accepted; source tests verified against a scripted Orca, running-instance and installed-device acceptance pending | Send to a Codex or Claude Code CLI in an Orca terminal through Orca |

@@ -748,7 +748,7 @@ async fn a_codex_thread_started_in_a_terminal_names_the_terminal_when_the_app_is
     let refused = muster_agent::route::app_not_running(&session.provider, &session.launch).unwrap();
     assert!(
         refused.contains("started from the command line")
-            && refused.contains("cannot type into a Codex CLI running in a terminal")
+            && refused.contains("Muster reaches only Orca's")
             && refused.contains("Nothing was changed."),
         "{refused}"
     );

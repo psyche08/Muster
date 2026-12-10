@@ -32,6 +32,9 @@ use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessSta
 use crate::model::{ControllerKind, PendingInteraction, SessionState};
 use crate::{AgentService, Error};
 
+mod terminal;
+pub use terminal::Terminal;
+
 /// How often the daemon reads the link.
 const PERIOD: Duration = Duration::from_secs(2);
 /// How long Orca may stay silent on a read or an answer.
@@ -302,6 +305,12 @@ pub struct Bridge {
     pending: Mutex<HashMap<String, PendingSend>>,
     /// The last confirmed send of each chat.
     confirmed: Mutex<HashMap<String, String>>,
+    /// The Codex and Claude Code sessions Orca's terminals run (ADR 0446).
+    hosting: Mutex<terminal::Hosting>,
+    /// The prompt to each of those sessions that Orca has not confirmed.
+    prompts: Mutex<HashMap<String, terminal::PendingPrompt>>,
+    /// The last confirmed prompt to each of those sessions.
+    prompted: Mutex<HashMap<String, String>>,
 }
 
 fn now_ms() -> u64 {
@@ -348,6 +357,9 @@ impl Bridge {
             status: Mutex::new(Status::Unreachable(None)),
             pending: Mutex::new(HashMap::new()),
             confirmed: Mutex::new(HashMap::new()),
+            hosting: Mutex::new(terminal::Hosting::default()),
+            prompts: Mutex::new(HashMap::new()),
+            prompted: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1348,6 +1360,7 @@ pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
             let controller = Chat::new(session.id, at.clone(), bridge.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }
+        terminal::refresh(agent, bridge, link, &at, &send);
     }
     let mut launches = Vec::new();
     for process in [previous.process(), status.process()].into_iter().flatten() {
@@ -2942,6 +2955,337 @@ mod tests {
             [(false, WAITING.to_owned()), (true, WAITING.to_owned())]
         );
         attached(&service, &[new]).await;
+        assert!(orca.methods().is_empty());
+    }
+
+    // -----------------------------------------------------------------
+    // A Codex CLI in an Orca terminal (ADR 0446)
+
+    const THREAD: &str = "0190f0c1-0000-7000-8000-00000000a0a1";
+    const ORCA_AGENT: &str = "5b0c1d2e-0000-4000-8000-0000000000e1";
+    const HANDLE: &str = "term_synthetic1";
+    const PANE: &str = "tab-1:leaf-1";
+    const PROMPT_CAPS: &[&str] = &[
+        rpc::TERMINAL_PROMPT_DELIVERY,
+        rpc::TERMINAL_AGENT_ID,
+        rpc::REPLAY_ONLY_RETRY,
+    ];
+
+    /// What the scripted Orca shows of its terminals; a test changes it.
+    #[derive(Clone)]
+    struct Panes {
+        /// The agent `agent.list` shows in the pane; `None` lists nothing.
+        listed: Arc<Mutex<Option<&'static str>>>,
+        /// The agent the pane runs when it is asked right before a send.
+        runs: Arc<Mutex<&'static str>>,
+        /// What `terminal.agentStatus` says.
+        status: Arc<Mutex<&'static str>>,
+        /// The stages of a receipt; a replay of a key Orca never answered
+        /// is refused as Orca refuses it.
+        stages: Arc<Mutex<Vec<&'static str>>>,
+        answered: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Panes {
+        fn new() -> Self {
+            Self {
+                listed: Arc::new(Mutex::new(Some("done"))),
+                runs: Arc::new(Mutex::new(ORCA_AGENT)),
+                status: Arc::new(Mutex::new("idle")),
+                stages: Arc::new(Mutex::new(vec!["input_accepted", "turn_started"])),
+                answered: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
+        fn script(&self) -> Script {
+            let panes = self.clone();
+            Box::new(move |request| {
+                let params = &request["params"];
+                Some(match request["method"].as_str().unwrap() {
+                    "agent.list" => match *panes.listed.lock().unwrap() {
+                        Some(state) => json!({"agents": [{
+                            "orcaSessionId": ORCA_AGENT, "kind": "terminal", "agent": "codex",
+                            "state": state, "worktreeId": "wt-1", "workspace": "repo",
+                            "paneKey": PANE, "title": "codex", "updatedAt": 1}],
+                            "truncated": false}),
+                        None => json!({"agents": [], "truncated": false}),
+                    },
+                    "terminal.agentId" => {
+                        assert_eq!(params["paneKey"], PANE);
+                        let runs = *panes.runs.lock().unwrap();
+                        json!({"orcaSessionId": format!("orca_session_id:{runs}")})
+                    }
+                    "terminal.resolvePane" => {
+                        json!({"terminal": {"handle": HANDLE, "connected": true, "worktreeId": "wt-1"}})
+                    }
+                    "terminal.agentStatus" => json!({"agentStatus": {"handle": HANDLE,
+                        "isRunningAgent": true, "status": *panes.status.lock().unwrap()}}),
+                    "terminal.send" => {
+                        let key = request["orchestrationRequestId"]
+                            .as_str()
+                            .unwrap()
+                            .to_owned();
+                        let replay = request["orchestrationContractVersion"] == 2;
+                        let mut answered = panes.answered.lock().unwrap();
+                        if replay && !answered.contains(&key) {
+                            // The answer is a refusal: this harness writes
+                            // every reply as a result, so the shape is
+                            // checked by its absence of a receipt.
+                            return Some(json!({}));
+                        }
+                        if !replay {
+                            answered.push(key.clone());
+                        }
+                        let stages = panes.stages.lock().unwrap().clone();
+                        json!({"send": {"handle": HANDLE, "accepted": true, "bytesWritten": 5,
+                            "prompt": {"requestId": key, "stages": stages, "provider": "codex",
+                                "observation": "supported"}}})
+                    }
+                    other => panic!("unexpected {other}"),
+                })
+            })
+        }
+    }
+
+    /// A Codex CLI thread, as the catalog lists it, and Orca's record that
+    /// one of its terminal agents is that thread.
+    fn codex_thread(orca: &Orca) -> tempfile::TempDir {
+        let codex = tempfile::tempdir().unwrap();
+        let day = codex.path().join("sessions/2026/12/01");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join(format!("rollout-2026-12-01T09-00-00-{THREAD}.jsonl")),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{THREAD}\",\"cwd\":\"/repo\",\"originator\":\"codex_cli_rs\",\"source\":\"cli\"}}}}\n"
+            ),
+        )
+        .unwrap();
+        let identities = crate::orca_ide::identity::tests::record(orca.dir.path());
+        crate::orca_ide::identity::tests::link(&identities, ORCA_AGENT, "codex", THREAD, "local");
+        codex
+    }
+
+    async fn codex_service(orca: &Orca, codex: &Path) -> Arc<AgentService> {
+        let service = AgentService::start(crate::AgentConfig {
+            codex_home: Some(codex.to_owned()),
+            claude_home: None,
+            claude_desktop: None,
+            catdesk_home: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        service
+    }
+
+    fn plugin(service: &AgentService) -> bool {
+        service
+            .route(THREAD)
+            .is_some_and(|route| route.route() == crate::route::Route::Plugin)
+    }
+
+    fn sent(orca: &Orca) -> Vec<Value> {
+        orca.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request["method"] == "terminal.send")
+            .cloned()
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_codex_cli_in_an_orca_terminal_takes_its_prompt_through_orca() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+
+        // Before Orca is read the thread is the Codex app's.
+        assert!(!plugin(&service));
+        refresh(&service, &bridge, &Mac::new());
+        assert!(plugin(&service), "the terminal's thread goes through Orca");
+        assert!(service.driven_by_plugin(THREAD));
+        assert!(service.require_desktop_input(THREAD).is_ok());
+        assert_eq!(service.session(THREAD).unwrap().state, "idle");
+
+        service.send_to(THREAD, "hello").await.unwrap();
+        assert_eq!(
+            orca.methods(),
+            [
+                "agent.list",
+                "terminal.agentId",
+                "terminal.resolvePane",
+                "terminal.agentStatus",
+                "terminal.send"
+            ]
+        );
+        let [send] = sent(&orca).try_into().unwrap();
+        let params = &send["params"];
+        assert_eq!(params["terminal"], HANDLE);
+        assert_eq!(params["text"], "hello");
+        assert_eq!(params["enter"], true);
+        assert_eq!(params["agentPrompt"], true);
+        assert_eq!(params["client"]["type"], "desktop");
+        assert!(params.get("interrupt").is_none());
+        assert!(params.get("requireAgentStatus").is_none());
+        assert!(crate::viewer::is_uuid(
+            send["orchestrationRequestId"].as_str().unwrap()
+        ));
+        assert!(send.get("orchestrationContractVersion").is_none());
+        // Answers and stops stay in the terminal.
+        let controller = service.controller(THREAD).unwrap();
+        assert!(matches!(
+            controller.interrupt().await,
+            Err(Error::Unavailable(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_prompt_orca_did_not_see_start_is_held_and_its_receipt_asked_for_without_typing() {
+        let panes = Panes::new();
+        *panes.stages.lock().unwrap() = vec!["input_accepted"];
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        let at = bridge.serving().unwrap();
+
+        let first = bridge.prompt(&at, THREAD, Some("op-1".into()), "hello", None);
+        assert!(matches!(first, Err(Error::UnknownOutcome(_))), "{first:?}");
+        // The same operation again is a lookup, never a second prompt.
+        let again = bridge.prompt(&at, THREAD, Some("op-1".into()), "hello", None);
+        assert!(matches!(again, Err(Error::Unconfirmed { .. })), "{again:?}");
+        // Another operation waits for the first one.
+        let other = bridge.prompt(&at, THREAD, Some("op-2".into()), "next", None);
+        assert!(
+            matches!(other, Err(Error::Unconfirmed { ref operation, .. }) if operation == "op-1")
+        );
+
+        // The agent starts on it: the replay finds the receipt, the first
+        // prompt is sent, and the next one goes out.
+        *panes.stages.lock().unwrap() = vec!["input_accepted", "turn_started"];
+        bridge
+            .prompt(&at, THREAD, Some("op-2".into()), "next", None)
+            .unwrap();
+        let sends = sent(&orca);
+        let typed: Vec<&Value> = sends
+            .iter()
+            .filter(|send| send.get("orchestrationContractVersion").is_none())
+            .collect();
+        assert_eq!(typed.len(), 2, "each prompt is typed once: {sends:?}");
+        assert_eq!(typed[0]["params"]["text"], "hello");
+        assert_eq!(typed[1]["params"]["text"], "next");
+        assert_ne!(
+            typed[0]["orchestrationRequestId"],
+            typed[1]["orchestrationRequestId"]
+        );
+        let replays: Vec<&Value> = sends
+            .iter()
+            .filter(|send| send["orchestrationContractVersion"] == 2)
+            .collect();
+        assert!(!replays.is_empty());
+        for replay in replays {
+            assert_eq!(
+                replay["orchestrationRequestId"],
+                typed[0]["orchestrationRequestId"]
+            );
+            assert_eq!(replay["params"]["text"], "hello");
+        }
+        assert!(
+            bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "op-2")
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn nothing_is_typed_into_a_pane_that_runs_another_agent_or_waits_for_an_approval() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        let at = bridge.serving().unwrap();
+
+        *panes.runs.lock().unwrap() = "0b5c1d2e-0000-4000-8000-0000000000f2";
+        let other = bridge.prompt(&at, THREAD, Some("op-1".into()), "hello", None);
+        assert!(matches!(other, Err(Error::Unavailable(_))), "{other:?}");
+
+        *panes.runs.lock().unwrap() = ORCA_AGENT;
+        *panes.status.lock().unwrap() = "permission";
+        let waiting = bridge.prompt(&at, THREAD, Some("op-2".into()), "hello", None);
+        assert!(matches!(waiting, Err(Error::Conflict(_))), "{waiting:?}");
+        assert!(sent(&orca).is_empty());
+
+        // Nothing was held: the next prompt goes out.
+        *panes.status.lock().unwrap() = "working";
+        bridge
+            .prompt(&at, THREAD, Some("op-3".into()), "hello", None)
+            .unwrap();
+        assert_eq!(sent(&orca).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_orca_without_prompt_receipts_gets_nothing_typed() {
+        let panes = Panes::new();
+        let orca = Orca::start(&[rpc::TERMINAL_AGENT_ID], panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+
+        let refused = service.send_to(THREAD, "hello").await;
+        assert!(matches!(refused, Err(Error::Unavailable(_))), "{refused:?}");
+        assert!(sent(&orca).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closed_terminal_gives_the_thread_back_to_the_codex_app() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        refresh(&service, &bridge, &mac);
+        assert!(plugin(&service));
+        let launch = bridge.serving().unwrap().process;
+        attached(&service, &[launch]).await;
+
+        *panes.listed.lock().unwrap() = None;
+        refresh(&service, &bridge, &mac);
+        attached(&service, &[]).await;
+        assert!(!plugin(&service));
+        assert!(!service.driven_by_plugin(THREAD));
+
+        // Turned off, nothing of Orca's is read and the thread stays the
+        // Codex app's.
+        *panes.listed.lock().unwrap() = Some("working");
+        let off = Bridge::new(
+            orca.dir.path().to_owned(),
+            crate::orca_ide::Switch::default(),
+        );
+        let before = orca.methods().len();
+        refresh(&service, &off, &mac);
+        assert!(!plugin(&service));
+        assert_eq!(orca.methods().len(), before);
+    }
+
+    #[tokio::test]
+    async fn no_terminal_agent_is_asked_for_before_orca_identifies_one() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let service = service(&orca).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
         assert!(orca.methods().is_empty());
     }
 }
