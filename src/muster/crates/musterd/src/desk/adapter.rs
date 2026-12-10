@@ -30,12 +30,12 @@ use std::time::Instant;
 use muster_core::DeviceId;
 use muster_desk::doc::InventoryPanel;
 use muster_desk::event::{DeskEvent, DeskPoint, Epoch};
-use muster_desk::policy::{
-    Availability, Inhibit, InhibitAck, InputCapabilities, ReadinessState, Suspension, recover,
-};
 #[cfg(target_os = "macos")]
-use muster_desk::shim::ShimError;
-use muster_desk::shim::{Access, InputPermissions, PermissionRequest, Shim};
+use muster_desk::policy::InputCapabilities;
+use muster_desk::policy::{Availability, Inhibit, InhibitAck, ReadinessState, Suspension, recover};
+#[cfg(target_os = "macos")]
+use muster_desk::shim::{Access, ShimError};
+use muster_desk::shim::{InputPermissions, PermissionRequest, Shim};
 use muster_desk::validate::Gates;
 use muster_desk::{Panel, Refusal, ReleaseTrigger, TargetConfig, TargetEngine};
 

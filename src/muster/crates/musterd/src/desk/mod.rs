@@ -69,7 +69,8 @@ pub(crate) struct Desk {
     /// beside the one it replaces.
     lifecycle: tokio::sync::Mutex<()>,
     /// This Mac's session signals, which the signals thread writes and the
-    /// macOS adapter's service reads (ADR 0429).
+    /// macOS adapter's service reads (ADR 0429). Off macOS nothing reads it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     feed: Arc<session::Feed>,
     /// The Mac this Mac shares keyboard and mouse with now, as the desk
     /// engine publishes it for the update deferral (ADR 0429).

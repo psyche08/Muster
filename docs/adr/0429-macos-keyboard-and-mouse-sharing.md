@@ -504,7 +504,7 @@ already a wall (`REMOTE_CONTROLLED`).
   language until ADR 0412 slice 3 sends keys that the client renders (ADR
   0412 rejects translating daemon text in place; menu-bar-ui §10 item 5).
   They are catalog entries now, so slice 3 only has to send their keys.
-  musterd shows no text of its own on this Mac's screen (§3).
+  The desk shows no text of its own on this Mac's screen (§3).
 - **The Flowbar stop in the panel.** menu-bar-ui has no row for it. The
   stop reports `PAUSED` with `stopped_reason` "flowbar" (Decision §5). For
   S16: when `stopped_reason` is "flowbar", show "Disconnect Universal
@@ -890,6 +890,53 @@ removed. The checks below ran after `cargo clean -p musterd -p muster-cli
 - Not run: anything off macOS. musterd still uses muster-i18n on every
   platform (the update deferral in `lib.rs` and the Flowbar refusal), so
   the dependency stays.
+
+### Review fixes on the integration (2026-12-10, macOS build Mac)
+
+The review of the integration compiled musterd off macOS for the first
+time. It found three warnings that S9 brought in, against the review-fix
+record above, which said the macOS-only items were gated:
+`InputCapabilities` and `Access` were imported in `desk/adapter.rs` for
+every platform but used only by the macOS `restart_required`, and the
+`Desk.feed` field is read only by the macOS `Desk::feed()`. The two
+imports are now gated on macOS. The field is still written on every
+platform (`lib.rs` builds the desk with it), so it takes
+`#[cfg_attr(not(target_os = "macos"), allow(dead_code))]`, as the
+`session.rs` items do. Nothing changed on macOS. The Departures sentence
+on display language now says the desk shows no text of its own, because
+other features still use the notice helper (§3).
+
+Every cargo run followed `cargo clean -p` of the crates it checks for its
+target, in the build lock:
+
+- `cargo check -p musterd --tests --target x86_64-pc-windows-gnu`: the
+  three warnings are gone, and no other warning is in a file this branch
+  changed. The 48 lib warnings left are existing ones in unchanged files
+  (`multica`, `locked_use/mod.rs`, `desktop_session/host.rs` and
+  muster-agent's `catdesk_app.rs` and `deepseek_app.rs`).
+- `cargo check -p musterd --tests --target aarch64-apple-ios`: the lib
+  has no warnings. The lib tests have 2, in the unchanged
+  `desktop_session/occupancy.rs` and `desktop_session/engine.rs`.
+  `cargo check -p muster-ffi --target aarch64-apple-ios`: no warnings.
+- `cargo check -p muster-desk -p muster-platform -p musterd -p muster-cli
+  -p muster-i18n`, with and without `--tests`: pass, no warnings.
+- `cargo clippy --no-deps` on muster-desk, muster-platform, musterd and
+  muster-cli with `--tests`: no finding in a changed file. Only the known
+  findings in unchanged files remain.
+- `cargo test -p musterd --test desk_service`: 63 pass. `cargo test -p
+  musterd desk::`: 44 unit tests pass. `cargo test -p muster-platform
+  desk_input`: 32 pass. `cargo test -p muster-platform pasteboard`: 6
+  unit and 2 integration tests pass. `cargo test -p muster-i18n`: 5 pass.
+  `cargo test -p muster-cli desk`: 4 pass.
+- `rustfmt --edition 2024 --check` on the changed Rust files,
+  `scripts/check-public-content.py`, `scripts/check-i18n.py`,
+  `src/muster/scripts/check-layers.py` and `scripts/check-adr.sh
+  origin/main`: pass.
+- Not run: Linux and Android, because this Mac has no
+  `x86_64-unknown-linux-gnu` target and no Android NDK. The desk code
+  has only macOS and not-macOS paths, so Linux takes the same paths as
+  the Windows and iOS checks above. The Linux job (L) still confirms it
+  under `-D warnings`.
 
 ### Coordinator checks still to run
 
