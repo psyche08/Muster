@@ -103,7 +103,6 @@ async fn a_watched_codex_session_gets_one_suggestion_per_completed_turn() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -179,7 +178,6 @@ fn service(
     AgentService::start(AgentConfig {
         codex_home: codex.map(Into::into),
         claude_home: claude.map(Into::into),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

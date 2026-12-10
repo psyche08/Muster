@@ -72,7 +72,6 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: Some(dir.join("codex")),
         claude_home: Some(dir.join("claude")),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

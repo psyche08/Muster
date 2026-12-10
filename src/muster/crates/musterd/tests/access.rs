@@ -38,7 +38,6 @@ fn config(dir: &std::path::Path, relay: Option<String>, name: &str) -> DaemonCon
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: Some(dir.join("codex")),
         claude_home: Some(dir.join("claude")),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -759,6 +758,8 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
             "agents".into(),
             "agents:codex".into(),
             "agents:claude".into(),
+            // A provider removed in ADR 0447: a roster that still grants it
+            // is accepted, and the grant matches nothing.
             "agents:catdesk".into(),
         ],
         role: "member".into(),

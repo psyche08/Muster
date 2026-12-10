@@ -108,8 +108,8 @@ enum Command {
     },
     /// Replace a member's scopes (and role). Modules: chats, agents and
     /// terminals are device-level switches; chats:<provider> (chatgpt,
-    /// claude) and agents:<provider> (codex, claude, catdesk) count only under their
-    /// switch. Also locked.control, browser.view, browser.control,
+    /// claude) and agents:<provider> (codex, claude, deepseek, orca-ide) count only
+    /// under their switch. Also locked.control, browser.view, browser.control,
     /// net:<proto>/<port>, network.admin
     Scopes {
         device: String,
@@ -155,7 +155,7 @@ enum Command {
         /// did not start.
         #[arg(long)]
         offer_tasks: Option<bool>,
-        /// Let the Accessibility controller drive this app (bundle id, e.g. com.catpaw.cowork).
+        /// Let the Accessibility controller drive this app (bundle id, e.g. com.openai.codex).
         /// For Orca (com.stablyai.orca), which is not driven through
         /// Accessibility, the entry lets Muster use the credential Orca
         /// keeps on this Mac to control its sessions.

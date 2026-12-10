@@ -301,6 +301,14 @@ impl SessionRoute {
         }
     }
 
+    /// The same session while an app's own interface drives it although
+    /// its provider's app is driven otherwise: a Codex or Claude Code CLI
+    /// that runs in an Orca terminal (ADR 0446).
+    pub fn through_plugin(mut self) -> SessionRoute {
+        self.route = Route::Plugin;
+        self
+    }
+
     /// The channel most operations on the session take.
     pub fn route(&self) -> Route {
         self.route
@@ -340,9 +348,72 @@ pub fn creatable() -> Vec<&'static str> {
     offered.into_iter().map(|(_, provider)| provider).collect()
 }
 
+/// Why an operation on a session of the desktop app `provider` stopped
+/// before anything was typed: the app that carries it has no running
+/// process on this Mac (ADR 0445). `None` when `provider` names no desktop
+/// app.
+///
+/// `launch` is the session's launch origin ([`crate::launch`]). It shapes
+/// the words only and routes nothing (ADR 0212). The person may be
+/// watching that session live in a terminal, so its words say where
+/// Muster can reach such a session instead of asking only for an app the
+/// person never opened: an Orca terminal, through Orca (ADR 0446), and no
+/// other.
+pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
+    let app = muster_core::apps::app(provider)?;
+    let (agent, source) = (app.agent_label, app.source_label);
+    Some(if launch == "cli" {
+        format!(
+            "This {agent} session was started from the command line, and Muster reaches it through the {source} app, which is not running on this Mac. Of the terminals a {agent} CLI runs in, Muster reaches only Orca's, while Orca runs it and Orca's control through Muster is turned on: otherwise continue in the terminal, or open the session in the {source} app and try again. Nothing was changed."
+        )
+    } else {
+        format!(
+            "The {source} app is not running on this Mac, and Muster reaches {agent} sessions only through it. Open the session in the {source} app, then try again. Nothing was changed."
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 2026-12-10 report: a phone's prompt for a Codex thread that a
+    /// Codex CLI in an Orca terminal pane held, on a Mac where the Codex
+    /// app was not running, failed with "not visible in its native app".
+    /// The refusal names the app that is missing and, for a session
+    /// started from the command line, the one terminal Muster reaches
+    /// (ADR 0445, ADR 0446).
+    #[test]
+    fn a_closed_app_is_named_and_a_terminal_session_is_told_which_terminal_muster_reaches() {
+        let terminal = app_not_running("codex", "cli").unwrap();
+        for words in [
+            "started from the command line",
+            "the Codex app, which is not running on this Mac",
+            "Muster reaches only Orca's",
+            "Orca's control through Muster is turned on",
+            "Nothing was changed.",
+        ] {
+            assert!(terminal.contains(words), "{words:?} in {terminal:?}");
+        }
+        for launch in ["desktop", "", "ide", "exec", "sdk"] {
+            let closed = app_not_running("codex", launch).unwrap();
+            assert!(
+                closed.starts_with("The Codex app is not running on this Mac"),
+                "{launch:?}: {closed:?}"
+            );
+            assert!(!closed.contains("terminal"), "{launch:?}: {closed:?}");
+            assert!(closed.ends_with("Nothing was changed."), "{closed:?}");
+        }
+        let claude = app_not_running("claude", "desktop").unwrap();
+        assert!(
+            claude.starts_with("The Claude app is not running")
+                && claude.contains("Claude Code sessions"),
+            "{claude:?}"
+        );
+        // Not a desktop app: the caller keeps its own words.
+        assert_eq!(app_not_running("codex-cli", "cli"), None);
+        assert_eq!(app_not_running("nobody", "desktop"), None);
+    }
 
     /// Orca's control route is offered only by a machine that advertises
     /// its owner's switch; what never uses the route is offered either
@@ -384,7 +455,7 @@ mod tests {
             capabilities_on("orca-ide", Domain::App, &["agent", switch]),
             Some(declared)
         );
-        for provider in ["claude", "codex", "catdesk", "deepseek"] {
+        for provider in ["claude", "codex", "deepseek"] {
             assert_eq!(owner_switch(provider), None);
             assert_eq!(
                 capabilities_on::<&str>(provider, Domain::App, &[]),
@@ -500,17 +571,15 @@ mod tests {
     #[test]
     fn the_cells_the_daemon_refused_before_are_still_refused() {
         let app = |provider| capabilities(provider, Domain::App).unwrap();
-        assert!(!app("catdesk").offers(Capability::Queue));
-        assert!(!app("catdesk").offers(Capability::Questions));
-        assert!(!app("catdesk").offers(Capability::ModelOptions));
-        assert!(!app("catdesk").offers(Capability::Organize));
+        assert!(!app("deepseek").offers(Capability::Queue));
+        assert!(!app("deepseek").offers(Capability::ModelOptions));
         assert!(!app("deepseek").offers(Capability::Organize));
         assert!(app("codex").offers(Capability::Queue));
         assert!(app("claude").offers(Capability::Questions));
         assert!(app("claude").offers(Capability::ModelOptions));
         assert!(app("codex").offers(Capability::Organize));
         assert_eq!(
-            app("catdesk").availability(Capability::Queue),
+            app("deepseek").availability(Capability::Queue),
             Availability::Unsupported("queued messages")
         );
     }
@@ -519,7 +588,48 @@ mod tests {
     fn a_cloud_session_takes_a_prompt_where_its_profile_says_and_nothing_else() {
         assert_eq!(offered("claude", Domain::Cloud), [Capability::Send]);
         assert!(offered("codex", Domain::Cloud).is_empty());
-        assert_eq!(capabilities("catdesk", Domain::Cloud), None);
+        assert_eq!(capabilities("deepseek", Domain::Cloud), None);
+    }
+
+    /// CatDesk was removed (ADR 0447). A catalog row, session id or request
+    /// from an older device that still names it is an unknown provider:
+    /// nothing is profiled or routed for it, and each operation on it is
+    /// refused on its own, never with a panic.
+    #[test]
+    fn a_removed_provider_is_unknown_and_refused_per_request() {
+        use muster_proto::v1::{
+            AgentOrganizeRequest, AgentSession, agent_organize_request::Action,
+        };
+        const RETIRED: &str = "catdesk";
+        assert!(Provider::parse(RETIRED).is_none());
+        assert!(crate::profile::app(RETIRED).is_none());
+        assert!(Provider::all().all(|p| p.as_str() != RETIRED));
+        assert_eq!(capabilities(RETIRED, Domain::App), None);
+        assert_eq!(capabilities_on::<&str>(RETIRED, Domain::App, &[]), None);
+        assert_eq!(Route::of_app(RETIRED), Route::Accessibility);
+        assert_eq!(Domain::of("cloud:catdesk:1"), Domain::App);
+        const ID: &str = "0199a4e7-1d2c-7ab0-8c3d-4e5f60718293";
+        let session = AgentSession {
+            id: ID.into(),
+            provider: RETIRED.into(),
+            mode: "code".into(),
+            ..Default::default()
+        };
+        let request = AgentOrganizeRequest {
+            session: ID.into(),
+            action: Action::CreateSection as i32,
+            name: "Later".into(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            crate::organization::prepare(&crate::AgentConfig::default(), &session, &request),
+            Err(crate::Error::Unavailable(_))
+        ));
+        let queue: crate::queue::Source = std::sync::Arc::new(|| Ok(Vec::new()));
+        assert!(matches!(
+            crate::queue::Admission::new(queue, RETIRED, "hello"),
+            Err(crate::Error::Invalid(_))
+        ));
     }
 
     #[test]

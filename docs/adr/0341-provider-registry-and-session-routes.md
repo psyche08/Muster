@@ -1,7 +1,9 @@
 # ADR 0341: One provider registry, typed session routes, and a provider-neutral agent service
 
 - Date: 2026-11-27
-- Status: Accepted; implemented in steps 1–8 on `feature/refactor` (results at the end)
+- Status: Accepted; implemented in steps 1–8 on `feature/refactor` (results at the end).
+  The CatDesk entries of the registry and driver table are superseded by
+  [ADR 0447](0447-remove-catdesk-support.md)
 - Related: [MODULES](../MODULES.md) §3–5, [Agent Halo](../architecture/agent-halo.md) §3.6.4,
   [Agent control design](../AGENT_CONTROL_DESIGN.md),
   [ADR 0093](0093-app-and-cli-capability-control-design.md),

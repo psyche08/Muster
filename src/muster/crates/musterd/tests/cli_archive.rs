@@ -70,7 +70,6 @@ async fn locked_mac_archive() {
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().join("claude")),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: Some(dir.path().join("desktop")),

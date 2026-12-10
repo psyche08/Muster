@@ -434,7 +434,6 @@ mod tests {
             codex_home: Some(dir.path().to_owned()),
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: Default::default(),
             ..Default::default()

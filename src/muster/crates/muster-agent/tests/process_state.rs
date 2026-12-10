@@ -55,7 +55,6 @@ async fn a_native_attach_never_replaces_a_controller_of_a_live_app() {
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -106,7 +105,6 @@ async fn runtime_overrides_stale_transcript_and_late_exit_cannot_detach_new_laun
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -211,7 +209,6 @@ async fn worker_file_evidence_tracks_background_turn_without_granting_control() 
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -278,7 +275,6 @@ async fn paginated_history_thread_takes_evidence_from_its_open_rollout() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -327,7 +323,6 @@ async fn resumed_rollout_is_selected_by_message_time_not_directory_order() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -359,7 +354,6 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().into()),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -386,11 +380,11 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
         activity: SessionState::Running,
         status_unix: muster_agent::model::parse_ts("2026-09-29T01:00:00Z"),
     };
-    service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)], None);
+    service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)]);
     assert_eq!(service.session(SESSION).unwrap().state, "running");
     let mut f = std::fs::OpenOptions::new().append(true).open(path).unwrap();
     writeln!(f,"{{\"type\":\"assistant\",\"timestamp\":\"2026-09-29T02:00:00Z\",\"message\":{{\"role\":\"assistant\",\"content\":\"done\",\"stop_reason\":\"end_turn\"}}}}").unwrap();
-    service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)], None);
+    service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)]);
     assert_eq!(
         service.session(SESSION).unwrap().state,
         "running",
@@ -398,12 +392,12 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
     );
     let mut waiting = registration();
     waiting.activity = SessionState::WaitingApproval;
-    service.observe_runtime(vec![], vec![(waiting, ProcessState::Running)], None);
+    service.observe_runtime(vec![], vec![(waiting, ProcessState::Running)]);
     assert_eq!(service.session(SESSION).unwrap().state, "waiting_approval");
     let mut idle = registration();
     idle.activity = SessionState::Idle;
     idle.status_unix = muster_agent::model::parse_ts("2026-09-29T02:01:00Z");
-    service.observe_runtime(vec![], vec![(idle, ProcessState::Running)], None);
+    service.observe_runtime(vec![], vec![(idle, ProcessState::Running)]);
     assert_eq!(service.session(SESSION).unwrap().state, "idle");
     *native.activity.lock().unwrap() = SessionState::WaitingApproval;
     assert_eq!(
@@ -414,12 +408,12 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
     *native.activity.lock().unwrap() = SessionState::Running;
     let mut unknown = registration();
     unknown.activity = SessionState::Unknown;
-    service.observe_runtime(vec![], vec![(unknown, ProcessState::Running)], None);
+    service.observe_runtime(vec![], vec![(unknown, ProcessState::Running)]);
     assert_eq!(
         service.session(SESSION).unwrap().state,
         "idle",
         "without worker activity, the transcript remains the fallback"
     );
-    service.observe_runtime(vec![], vec![(registration(), ProcessState::Ended)], None);
+    service.observe_runtime(vec![], vec![(registration(), ProcessState::Ended)]);
     assert_eq!(service.session(SESSION).unwrap().state, "ended");
 }

@@ -104,7 +104,7 @@ struct StoreStamp {
 }
 fn store_stamp(path: &Path) -> Option<StoreStamp> {
     Some(StoreStamp {
-        file: crate::catdesk::stamp(path).ok()?,
+        file: crate::discovery::sqlite_stamp(path).ok()?,
         #[cfg(unix)]
         inode: {
             use std::os::unix::fs::MetadataExt;
@@ -1054,7 +1054,7 @@ impl Viewer for History {
         &self.d.path
     }
     fn stamp(&self) -> std::io::Result<(SystemTime, u64)> {
-        crate::catdesk::stamp(&self.d.path)
+        crate::discovery::sqlite_stamp(&self.d.path)
     }
     fn changed_stamp(
         &self,

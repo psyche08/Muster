@@ -32,7 +32,6 @@ async fn locked_receipt_lookup_requires_current_grants_and_exact_original_body()
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

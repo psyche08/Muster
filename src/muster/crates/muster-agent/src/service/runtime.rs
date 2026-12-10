@@ -5,25 +5,19 @@ use crate::*;
 impl AgentService {
     /// Read-only OS evidence; it never attaches a controller or grants input.
     pub fn observe_runtime_files(&self, files: Vec<(controller::ProcessIdentity, PathBuf)>) {
-        self.observe_runtime(files, Vec::new(), None);
+        self.observe_runtime(files, Vec::new());
     }
 
-    /// `catdesk`: what the running CatDesk reported through its socket, for
-    /// the verified process serving it. Its live status is the app's own
-    /// view of activity; the store holds no process binding.
+    /// `files`: the transcripts the apps' verified processes hold open;
+    /// `claude`: the sessions Claude Code's runtime registry reports.
     pub fn observe_runtime(
         &self,
         files: Vec<(controller::ProcessIdentity, PathBuf)>,
         claude: Vec<(claude_runtime::Registration, ProcessState)>,
-        catdesk: Option<catdesk_app::Runtime>,
     ) {
         let catalog = self.inner.lock().unwrap().catalog.clone();
         let mut reader = self.activity_reader.lock().unwrap();
         let mut observed = HashMap::new();
-        let mut projects = Vec::new();
-        if let Some(runtime) = &catdesk {
-            crate::catdesk::observe(runtime, &catalog, &mut observed, &mut projects);
-        }
         for (process, path) in files {
             // Codex's paginated history lists a thread from its shared SQLite
             // store, while the worker still writes that thread's own rollout.
@@ -45,7 +39,7 @@ impl AgentService {
         reader.retain(|id| observed.contains_key(id));
         let changed = {
             let mut inner = self.inner.lock().unwrap();
-            let mut changed = inner.runtime.len() != observed.len()
+            let changed = inner.runtime.len() != observed.len()
                 || observed.iter().any(|(id, new)| {
                     inner.runtime.get(id).is_none_or(|old| {
                         old.observed.elapsed() >= RUNTIME_FRESHNESS
@@ -54,13 +48,6 @@ impl AgentService {
                     })
                 });
             inner.runtime = observed;
-            for (id, project) in projects {
-                if let Some(d) = inner.catalog.get_mut(&id) {
-                    changed |= d.meta.cwd != project;
-                    d.meta.cwd = project.clone();
-                }
-                inner.projects.insert(id, project);
-            }
             changed
         };
         drop(reader);

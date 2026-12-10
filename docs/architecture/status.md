@@ -161,6 +161,14 @@ acceptance was performed in this change.
   unverified. The device records in ADR 0052/0054/0060/0064/0072 are historical
   and were not reproduced.
 
+### 8.13 CatDesk Removed (2026-12-10)
+
+[ADR 0447](../adr/0447-remove-catdesk-support.md) removed CatDesk support:
+its profile, store viewer, command-socket runtime, page-row session list and
+selection-replacement drafting are gone. The §8.2, §8.7 and §8.8 entries
+that describe CatDesk are history. Settings, grants and catalog rows that
+still name it load unchanged and match no app.
+
 ## 9. Risks and Open Validation Questions (P0 Must Answer)
 
 **Locked Use update (2026-09-28)**: Acceptance records are in [LOCKED_USE.md](../LOCKED_USE.md).
@@ -175,5 +183,5 @@ disconnection, and crashes still require independent verification. One successfu
 6. **Coexistence with local proxies**: macOS Surge/Clash utun versus vnet route priority; reuse `physdial` physical-interface binding and `doh` Fake-IP bypass experience. Phones no longer have this issue because there is no VPN.
 7. **`russh` interoperability with macOS sshd**: `ecdsa-sha2-nistp256` public-key authentication with hardware signing callbacks; first-trust host-fingerprint UI; long-session keepalives and reconnection after forwarding-stream loss.
 8. **iOS backgrounding**: Service links/forwarding streams disconnect in background, interrupting SSH; approval notifications require APNs. Relay may send content-free notifications by DeviceId, as post-P2 work.
-9. **Catdesk and Ghostty integration**: Catdesk reading, unique location, and AX profile exist in source but have no device acceptance (its window is not exposed to AX while locked, and its Lexical composer needs selection replacement rather than `AXValue`); Ghostty awaits migration, with no promise of output reading or locked operation. Verify each application's signature identity, post-upgrade control/interface changes, and unsupported-capability rejection independently.
+9. **Ghostty integration**: Ghostty awaits migration, with no promise of output reading or locked operation. Verify each application's signature identity, post-upgrade control/interface changes, and unsupported-capability rejection independently.
 10. **Rust sockets and tokio on HarmonyOS**: Validate with the OpenHarmony NDK. If sockets are unavailable, HarmonyOS is the only platform that must retain raw socket callbacks.

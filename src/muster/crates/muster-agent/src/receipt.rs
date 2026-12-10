@@ -26,8 +26,6 @@ enum Inner {
     },
     /// A paginated thread without a verifiable rollout may still produce queue evidence.
     NoRollout,
-    /// CatDesk keeps no transcript file: its store is read instead.
-    Catdesk(crate::catdesk::Receipt),
 }
 
 impl Receipt {
@@ -39,10 +37,6 @@ impl Receipt {
             invalidated: false,
             turn_ended: None,
         }))
-    }
-    /// The receipt CatDesk's store gives.
-    pub(crate) fn catdesk(receipt: crate::catdesk::Receipt) -> Self {
-        Self(Inner::Catdesk(receipt))
     }
     /// The receipt for a discovered session, from whatever its provider keeps.
     pub fn for_session(session: &Discovered, text: &str) -> std::io::Result<Self> {
@@ -62,13 +56,12 @@ impl Receipt {
     pub fn invalidated(&self) -> bool {
         match &self.0 {
             Inner::Transcript { invalidated, .. } => *invalidated,
-            Inner::Catdesk(receipt) => receipt.invalidated(),
             Inner::NoRollout => false,
         }
     }
     /// When a turn first ended after the press with the text still absent
     /// (provider time, Unix seconds). `None` until then, after a rewrite, and
-    /// for CatDesk, whose store has no turn records.
+    /// for a receipt that tails no transcript.
     pub fn turn_ended(&self) -> Option<u64> {
         match &self.0 {
             Inner::Transcript {
@@ -88,7 +81,6 @@ impl Receipt {
                 invalidated,
                 turn_ended,
             } => (tail, *provider, text, invalidated, turn_ended),
-            Inner::Catdesk(receipt) => return receipt.confirmed(),
             Inner::NoRollout => return false,
         };
         let Ok(read) = tail.read() else {

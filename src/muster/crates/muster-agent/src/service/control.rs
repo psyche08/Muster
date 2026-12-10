@@ -34,6 +34,11 @@ impl AgentService {
                 "a cloud session is not driven through a desktop app".into(),
             ));
         }
+        // Driven through another app's interface (ADR 0446), the session
+        // does not need its provider's desktop app to show it.
+        if self.driven_by_plugin(id) {
+            return Ok(());
+        }
         let entry = {
             let inner = self.inner.lock().unwrap();
             inner

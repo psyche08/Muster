@@ -64,7 +64,7 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 | Chats | `chats` | Device-level switch; when off, all providers below are ineffective, but selected providers remain stored |
 | | `chats:<provider>` | Ordinary desktop-App chats (`chatgpt`, `claude`, not their coding Agents). Service not yet implemented; authorization comes first |
 | Agents | `agents` | Device-level switch, as above |
-| | `agents:<provider>` | Agent sessions for that provider: viewing, preview, files, git, sending, approval, interruption (`codex`, `claude`, `catdesk`) |
+| | `agents:<provider>` | Agent sessions for that provider: viewing, preview, files, git, sending, approval, interruption (`codex`, `claude`, `deepseek`, `orca-ide`) |
 | | `locked.control` | Device-level switch for control while locked; requires **both** target-local policy and a Presence signature. Also covers locked Chrome operations and cover |
 | Terminals | `terminals` | Device-level switch: view/input all terminal sessions, create, close, resize |
 | Other | `browser.view` / `browser.control` | Read/control Chrome pages |
@@ -82,7 +82,7 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 - An explicit Network service offer and, in Advanced, the open-port list. Earlier port-only configurations remain in force until the device adopts this setting.
 - Receiver-owned service grants for Agents, Terminals and Network. A receiver can allow all paired devices or assign devices to a whole service or supported selectors. The agent selectors are providers, and terminal selectors are view and control. Network selectors are protocol and port in Advanced. A member's active membership is required everywhere. Agents and Terminals fall back to the older roster grants until configured locally. Network also requires the signed member grant.
 - Whether locked control is permitted;
-- AX-controllable App allowlist: Codex, Claude, and Catdesk only after its independent profile and identity verification are complete.
+- AX-controllable App allowlist: Codex and Claude by default; any other app only after its independent profile and identity verification are complete.
 
 **Controlled-only devices.** A `server` record is a Linux machine, which is
 controlled only ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)):

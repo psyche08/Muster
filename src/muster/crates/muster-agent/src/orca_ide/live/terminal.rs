@@ -1,0 +1,678 @@
+//! Codex and Claude Code CLIs that run in Orca's terminals, driven through
+//! Orca (ADR 0446). Muster lists such a conversation as its own Codex or
+//! Claude Code session; while Orca shows it in a terminal, a message for
+//! it goes through Orca's runtime as a keyed terminal prompt, the way
+//! Orca's own desktop client sends one, and not through the provider's
+//! desktop app.
+//!
+//! Which conversation a terminal agent is comes from Orca's identity record
+//! ([`identity`]); which panes show it, from `agent.list`. Right before a
+//! prompt is typed, the pane is asked again which agent it runs, its
+//! terminal is resolved, and the terminal must run an agent that is not
+//! waiting for an approval. A prompt is keyed by Muster's operation, so
+//! Orca keeps a receipt of it and answers a repeated key from that receipt:
+//! nothing is ever typed twice, and a lost reply is looked up with a
+//! replay-only request that cannot type anything.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use super::*;
+use crate::orca_ide::identity::{self, Agent};
+
+/// How long Orca watches for the agent to start a turn after a prompt is
+/// submitted. Only a turn Orca saw start makes the prompt sent.
+const SUBMIT_WAIT: Duration = Duration::from_secs(8);
+
+/// The prefix Orca's terminal calls give its session ids.
+const ORCA_SESSION: &str = "orca_session_id:";
+
+/// One terminal agent that is one of Muster's sessions.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Hosted {
+    /// Orca's session id of the agent, bare.
+    pub(super) orca: String,
+    pub(super) agent: Agent,
+    /// The panes that show it, as `(paneKey, worktreeId)`.
+    pub(super) panes: Vec<(String, String)>,
+    pub(super) state: SessionState,
+}
+
+/// The terminal agents the last successful read found, by Muster session.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Hosting {
+    /// The runtime they were read under.
+    pub(super) at: Option<Serving>,
+    pub(super) sessions: HashMap<String, Hosted>,
+}
+
+impl Hosting {
+    fn get(&self, at: &Serving, session: &str) -> Option<&Hosted> {
+        self.at
+            .as_ref()
+            .filter(|read| *read == at)
+            .and_then(|_| self.sessions.get(session))
+    }
+}
+
+/// A prompt Orca has not confirmed, with what it takes to ask for its
+/// receipt again: the same key, terminal and text.
+#[derive(Clone)]
+pub(super) struct PendingPrompt {
+    operation: String,
+    key: String,
+    /// Set once the terminal is resolved, right before the prompt is sent.
+    handle: Option<String>,
+    text: String,
+    confirmation: Option<crate::control_guard::Confirmation>,
+}
+
+fn bare(id: &str) -> &str {
+    id.strip_prefix(ORCA_SESSION).unwrap_or(id)
+}
+
+/// What Orca's hook state says a terminal agent does.
+fn state_of(state: &str) -> SessionState {
+    match state {
+        "working" => SessionState::Running,
+        "waiting" | "blocked" => SessionState::WaitingApproval,
+        "done" => SessionState::Idle,
+        _ => SessionState::Unknown,
+    }
+}
+
+/// The terminal agents of an `agent.list` result: `(orca, agent, pane,
+/// worktree, state)` for each terminal row of a Codex or Claude Code agent
+/// that Orca identified.
+fn rows(result: &Value) -> Vec<(String, Agent, String, String, SessionState)> {
+    let Some(agents) = result["agents"].as_array() else {
+        return Vec::new();
+    };
+    agents
+        .iter()
+        .filter(|row| row["kind"] == "terminal")
+        .filter_map(|row| {
+            let orca = bare(row["orcaSessionId"].as_str()?);
+            let agent = Agent::of(row["agent"].as_str()?)?;
+            let pane = row["paneKey"].as_str().filter(|p| !p.is_empty())?;
+            let worktree = row["worktreeId"].as_str().filter(|w| !w.is_empty())?;
+            (!orca.is_empty()).then(|| {
+                (
+                    orca.to_owned(),
+                    agent,
+                    pane.to_owned(),
+                    worktree.to_owned(),
+                    state_of(row["state"].as_str().unwrap_or_default()),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Reads which of Muster's sessions run in an Orca terminal now. `known`
+/// says whether Muster lists a session of that agent under that id. `None`
+/// when Orca could not be read: what was known stays known.
+fn read(
+    link: &rpc::Link,
+    home: &Path,
+    known: &dyn Fn(&str, Agent) -> bool,
+) -> Option<HashMap<String, Hosted>> {
+    let db = identity::path(home);
+    // Orca writes the record when it first identifies an agent: without it
+    // no terminal agent is anyone's conversation yet.
+    if !db.is_file() {
+        return Some(HashMap::new());
+    }
+    let request = Request::agent_list(None).ok()?;
+    let result = link
+        .call(&Launch(link.process()), &request, TIMEOUT)
+        .inspect_err(|error| log::debug!(target: "agent", "Orca's agents: {error}"))
+        .ok()?;
+    let rows = rows(&result);
+    let ids: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
+    let links = identity::links(&db, &ids)
+        .inspect_err(|error| log::debug!(target: "agent", "Orca's agent identities: {error}"))
+        .ok()?;
+    let mut hosted: HashMap<String, Hosted> = HashMap::new();
+    for (orca, agent, pane, worktree, state) in rows {
+        let Some(link) = links.get(&orca).filter(|link| link.agent == agent) else {
+            continue;
+        };
+        if !known(&link.native, agent) {
+            continue;
+        }
+        let entry = hosted.entry(link.native.clone()).or_insert_with(|| Hosted {
+            orca: orca.clone(),
+            agent,
+            panes: Vec::new(),
+            state,
+        });
+        // One conversation is one Orca session; a second id for it would
+        // leave the target unclear, so neither is driven.
+        if entry.orca != orca {
+            entry.panes.clear();
+            entry.state = SessionState::Unknown;
+            entry.orca.clear();
+            continue;
+        }
+        if !entry.orca.is_empty() {
+            entry.panes.push((pane, worktree));
+        }
+    }
+    hosted.retain(|_, hosted| !hosted.orca.is_empty());
+    Some(hosted)
+}
+
+/// Brings the terminal agents up to date after a read of the launch `at`
+/// serves: a controller for each of Muster's sessions an Orca terminal
+/// shows, its state, and its detachment once no terminal shows it.
+pub(super) fn refresh(
+    agent: &AgentService,
+    bridge: &Arc<Bridge>,
+    link: &rpc::Link,
+    at: &Serving,
+    send: &dyn Fn(&str, ControllerEvent),
+) {
+    let known =
+        |session: &str, of: Agent| agent.session_provider(session).as_deref() == Some(of.as_str());
+    let Some(found) = read(link, &bridge.home, &known) else {
+        return;
+    };
+    let previous = std::mem::replace(
+        &mut *bridge.hosting.lock().unwrap(),
+        Hosting {
+            at: Some(at.clone()),
+            sessions: found.clone(),
+        },
+    );
+    for (session, process) in agent.controllers_of(ControllerKind::Plugin) {
+        if process == at.process
+            && previous.sessions.contains_key(&session)
+            && !found.contains_key(&session)
+        {
+            send(&session, ControllerEvent::Detached { process });
+        }
+    }
+    for (session, hosted) in &found {
+        let controller = Terminal::new(session.clone(), at.clone(), bridge.clone());
+        if agent.attach_native(controller as Arc<dyn Controller>) {
+            log::info!(
+                target: "agent",
+                "{} session {} runs in an Orca terminal; it is driven through Orca",
+                hosted.agent.as_str(),
+                session.chars().take(8).collect::<String>()
+            );
+        }
+        let was = previous.get(at, session).map(|h| h.state);
+        if was != Some(hosted.state) {
+            send(session, ControllerEvent::State(hosted.state));
+        }
+    }
+}
+
+/// The key of the prompt of `operation`: the same operation is always the
+/// same key, also after a daemon restart.
+fn prompt_key(session: &str, operation: &str) -> String {
+    let mut bytes = mark("muster.orca.terminal-prompt", session, operation);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex = hex::encode(bytes);
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
+/// What Orca's receipt of a prompt says (ADR 0340, section 15):
+/// `Some(true)` when Orca saw the agent start a turn on it, `Some(false)`
+/// when Orca typed nothing, `None` otherwise. Orca's `input_accepted` alone
+/// is not a send: it means the text was pasted, and Orca may have held the
+/// submit back, or the agent may be at a prompt of its own.
+fn outcome(result: &Value) -> Option<bool> {
+    let send = &result["send"];
+    match send["accepted"].as_bool()? {
+        true => {
+            let prompt = &send["prompt"];
+            let started = prompt["stages"]
+                .as_array()
+                .is_some_and(|stages| stages.iter().any(|stage| stage == "turn_started"));
+            (started && prompt["observation"] == "supported").then_some(true)
+        }
+        false if send["bytesWritten"].as_u64() == Some(0) => Some(false),
+        false => None,
+    }
+}
+
+/// Why Orca typed nothing, for the person who sent it.
+fn refused(result: &Value) -> String {
+    let reason = result["send"]["refusedReason"].as_str().unwrap_or_default();
+    match reason {
+        "permission" | "approval-unseen" => {
+            "the agent in the Orca terminal is waiting for an approval; answer it there first"
+                .into()
+        }
+        "no-agent" => "no agent is running in that Orca terminal".into(),
+        _ => "Orca did not type the message into the terminal".into(),
+    }
+}
+
+impl Bridge {
+    /// The terminal a prompt for `session` goes to, checked right before
+    /// it is sent: the one pane that shows the session still runs its
+    /// agent, its terminal is connected, and the agent is not waiting for
+    /// an approval. Nothing is typed by any of these reads.
+    fn terminal_of(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        session: &str,
+    ) -> Result<(Arc<rpc::Link>, String), Error> {
+        let not_sent = |why: &str| Error::Unavailable(format!("{why}; nothing was sent"));
+        let Some((link, _)) = self.live(leave, at) else {
+            return Err(CallError::NotSent(Self::absent(
+                leave,
+                "it is not running in the launch this session was read from",
+            ))
+            .into());
+        };
+        let hosted = self
+            .hosting
+            .lock()
+            .unwrap()
+            .get(at, session)
+            .cloned()
+            .ok_or_else(|| not_sent("This session no longer runs in an Orca terminal"))?;
+        let [(pane, worktree)] = hosted.panes.as_slice() else {
+            return Err(not_sent(
+                "This session is open in more than one Orca terminal; send from Orca",
+            ));
+        };
+        let call = |request: Request| {
+            link.call(&Launch(at.process), &request, TIMEOUT)
+                .map_err(unread)
+        };
+        let now = call(Request::terminal_agent_id(pane, worktree)?)?;
+        if now["orcaSessionId"].as_str().map(bare) != Some(hosted.orca.as_str()) {
+            return Err(not_sent("The Orca terminal no longer runs this session"));
+        }
+        let terminal = call(Request::terminal_resolve_pane(pane, worktree)?)?;
+        let terminal = &terminal["terminal"];
+        let handle = terminal["handle"]
+            .as_str()
+            .filter(|handle| rpc::valid_terminal_handle(handle))
+            .ok_or_else(|| not_sent("Orca did not name the session's terminal"))?;
+        if terminal["connected"] != true {
+            return Err(not_sent("The session's Orca terminal is not connected"));
+        }
+        let status = call(Request::terminal_agent_status(handle)?)?;
+        let status = &status["agentStatus"];
+        if status["isRunningAgent"] != true {
+            return Err(not_sent(
+                "No agent is running in the session's Orca terminal",
+            ));
+        }
+        if status["status"] == "permission" {
+            return Err(Error::Conflict(
+                "The agent in the Orca terminal is waiting for an approval; answer it there first. Nothing was sent".into(),
+            ));
+        }
+        Ok((link, handle.to_owned()))
+    }
+
+    /// Asks Orca for the receipt of a prompt this daemon holds. Replay-only:
+    /// a key Orca never saw is refused, never typed. `false` is "not
+    /// shown", never "not sent".
+    pub(super) fn prompt_lookup(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        session: &str,
+        operation: &str,
+    ) -> Result<bool, Error> {
+        let row = self
+            .prompts
+            .lock()
+            .unwrap()
+            .get(session)
+            .filter(|row| row.operation == operation)
+            .cloned();
+        let Some(row) = row else {
+            let prompted = self.prompted.lock().unwrap();
+            return Ok(prompted.get(session).is_some_and(|op| op == operation));
+        };
+        let Some(handle) = &row.handle else {
+            return Ok(false);
+        };
+        let request = Request::terminal_prompt(handle, &row.text, &row.key, SUBMIT_WAIT, true)?;
+        match self.operate(leave, at, &request, SEND_TIMEOUT) {
+            Ok(result) if outcome(&result) == Some(true) => {
+                self.settle_prompt(session, operation)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Records a prompt Orca confirmed: the daemon's own record first.
+    fn settle_prompt(&self, session: &str, operation: &str) -> Result<(), Error> {
+        let confirmation = {
+            let prompts = self.prompts.lock().unwrap();
+            match prompts.get(session) {
+                Some(row) if row.operation == operation => row.confirmation.clone(),
+                _ => return Ok(()),
+            }
+        };
+        if let Some(confirm) = confirmation
+            && let Err(error) = confirm()
+        {
+            return Err(Error::UnknownOutcome(format!(
+                "Orca typed the message, but recording that failed ({error}); it is not sent again"
+            )));
+        }
+        let mut prompts = self.prompts.lock().unwrap();
+        if prompts
+            .get(session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            prompts.remove(session);
+        }
+        self.prompted
+            .lock()
+            .unwrap()
+            .insert(session.into(), operation.into());
+        Ok(())
+    }
+
+    fn release_prompt(&self, session: &str, operation: &str) {
+        let mut prompts = self.prompts.lock().unwrap();
+        if prompts
+            .get(session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            prompts.remove(session);
+        }
+    }
+
+    /// Types `text` into the Orca terminal that runs `session` and submits
+    /// it, once. Blocking.
+    pub(super) fn prompt(
+        &self,
+        at: &Serving,
+        session: &str,
+        operation: Option<String>,
+        text: &str,
+        confirmation: Option<crate::control_guard::Confirmation>,
+    ) -> Result<(), Error> {
+        let leave = self.leave();
+        let operation = match operation {
+            Some(operation) => operation,
+            None => format!("unnamed-{}", fresh_id()?),
+        };
+        let key = prompt_key(session, &operation);
+        // One unconfirmed prompt per session, taken under the lock.
+        loop {
+            let held = {
+                let mut prompts = self.prompts.lock().unwrap();
+                match prompts.get(session) {
+                    Some(held) => Some(held.operation.clone()),
+                    None => {
+                        if self.prompted.lock().unwrap().get(session) == Some(&operation) {
+                            return Ok(());
+                        }
+                        prompts.insert(
+                            session.to_owned(),
+                            PendingPrompt {
+                                operation: operation.clone(),
+                                key: key.clone(),
+                                handle: None,
+                                text: text.to_owned(),
+                                confirmation: confirmation.clone(),
+                            },
+                        );
+                        None
+                    }
+                }
+            };
+            let Some(held) = held else { break };
+            if !self.prompt_lookup(leave, at, session, &held)? {
+                return Err(Error::Unconfirmed {
+                    operation: held,
+                    message: "The previous message to the Orca terminal is still unconfirmed"
+                        .into(),
+                });
+            }
+            if held == operation {
+                return Ok(());
+            }
+        }
+        // The hold is taken. Every way out that typed nothing gives it
+        // back; every other keeps it.
+        let prepared = self
+            .terminal_of(leave, at, session)
+            .and_then(|(link, handle)| {
+                let request = Request::terminal_prompt(&handle, text, &key, SUBMIT_WAIT, false)?;
+                Ok((link, handle, request))
+            });
+        let (link, handle, request) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.release_prompt(session, &operation);
+                return Err(error);
+            }
+        };
+        if let Some(row) = self
+            .prompts
+            .lock()
+            .unwrap()
+            .get_mut(session)
+            .filter(|row| row.operation == operation)
+        {
+            row.handle = Some(handle);
+        }
+        let answer = link.call(&Launch(at.process), &request, SEND_TIMEOUT);
+        match answer {
+            Ok(result) => match outcome(&result) {
+                Some(true) => self.settle_prompt(session, &operation),
+                Some(false) => {
+                    self.release_prompt(session, &operation);
+                    Err(Error::Unavailable(format!(
+                        "{}; nothing was sent",
+                        refused(&result)
+                    )))
+                }
+                None => Err(Error::UnknownOutcome(
+                    "Orca has not seen the agent in the terminal start on the message; it is not sent again"
+                        .into(),
+                )),
+            },
+            Err(CallError::NotSent(why)) => {
+                self.release_prompt(session, &operation);
+                Err(CallError::NotSent(why).into())
+            }
+            Err(CallError::Refused(refusal)) if refusal.not_started() => {
+                self.release_prompt(session, &operation);
+                Err(refusal.into())
+            }
+            // No answer, an answer that cannot be read, or a refusal that
+            // does not say nothing was typed: Orca is asked once for its
+            // receipt, and the prompt is never typed again.
+            Err(error) => {
+                if self.prompt_lookup(leave, at, session, &operation)? {
+                    Ok(())
+                } else {
+                    Err(match error {
+                        CallError::Refused(refusal) => refusal.into(),
+                        _ => Error::UnknownOutcome(
+                            "Waiting for Orca's receipt of the message; it is not sent again"
+                                .into(),
+                        ),
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// One of Muster's Codex or Claude Code sessions while an Orca terminal
+/// runs it, driven through the runtime one Orca launch serves.
+pub struct Terminal {
+    session: String,
+    at: Serving,
+    bridge: Arc<Bridge>,
+}
+
+impl Terminal {
+    fn new(session: String, at: Serving, bridge: Arc<Bridge>) -> Arc<Self> {
+        Arc::new(Self {
+            session,
+            at,
+            bridge,
+        })
+    }
+}
+
+#[async_trait]
+impl Controller for Terminal {
+    fn reports_delivery(&self) -> bool {
+        // `rpc::Link::call` marks the attempt before the prompt is written.
+        true
+    }
+    fn kind(&self) -> ControllerKind {
+        ControllerKind::Plugin
+    }
+    fn session_id(&self) -> String {
+        self.session.clone()
+    }
+    fn state(&self) -> SessionState {
+        if !self.bridge.leave().0 {
+            return SessionState::Unknown;
+        }
+        self.bridge
+            .hosting
+            .lock()
+            .unwrap()
+            .get(&self.at, &self.session)
+            .map_or(SessionState::Unknown, |hosted| hosted.state)
+    }
+    fn process_identity(&self) -> ProcessIdentity {
+        self.at.process
+    }
+    /// Ended once no Orca terminal shows the session, or when another
+    /// launch or runtime serves Orca: the next refresh detaches or
+    /// replaces this controller.
+    fn process_state(&self) -> ProcessState {
+        let live = match &*self.bridge.status.lock().unwrap() {
+            Status::Live(link, _) if self.at.is(link) => true,
+            Status::Live(..) => return ProcessState::Ended,
+            Status::Gone(process) if *process == self.at.process => return ProcessState::Ended,
+            _ => false,
+        };
+        let hosting = self.bridge.hosting.lock().unwrap();
+        match hosting.get(&self.at, &self.session) {
+            Some(_) if live => ProcessState::Running,
+            Some(_) => ProcessState::Unknown,
+            None if hosting.at.as_ref() == Some(&self.at) => ProcessState::Ended,
+            None => ProcessState::Unknown,
+        }
+    }
+    fn pending(&self) -> Vec<PendingInteraction> {
+        Vec::new()
+    }
+
+    async fn send(&self, text: &str) -> Result<(), Error> {
+        let operation = crate::control_guard::current_operation().filter(|s| !s.is_empty());
+        let confirmation = crate::control_guard::current_delivery().and_then(|d| d.confirmation());
+        let (bridge, at, session, text) = (
+            self.bridge.clone(),
+            self.at.clone(),
+            self.session.clone(),
+            text.to_owned(),
+        );
+        crate::control_guard::spawn_blocking(move || {
+            bridge.prompt(&at, &session, operation, &text, confirmation)
+        })
+        .await
+        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+    }
+
+    async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
+        let (bridge, at, session, operation) = (
+            self.bridge.clone(),
+            self.at.clone(),
+            self.session.clone(),
+            operation.to_owned(),
+        );
+        tokio::task::spawn_blocking(move || {
+            bridge.prompt_lookup(bridge.leave(), &at, &session, &operation)
+        })
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string()))?
+    }
+
+    fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
+        let leave = self.bridge.leave();
+        if !leave.0 {
+            return Err(Error::Unavailable(format!(
+                "Orca: {OFF}; whether it typed the message cannot be asked, so the send stays held"
+            )));
+        }
+        if self
+            .bridge
+            .prompt_lookup(leave, &self.at, &self.session, operation)?
+        {
+            return Err(Error::Conflict(
+                "Orca already typed the original message".into(),
+            ));
+        }
+        let mut prompts = self.bridge.prompts.lock().unwrap();
+        match prompts.get(&self.session) {
+            Some(row) if row.operation == operation => {
+                prompts.remove(&self.session);
+                Ok(())
+            }
+            Some(_) => Err(Error::Conflict(
+                "Another message to the Orca terminal is unconfirmed".into(),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    fn confirm_delivered(
+        &self,
+        operation: &str,
+        persist: &crate::control_guard::Confirmation,
+    ) -> Result<(), Error> {
+        persist()?;
+        let mut prompts = self.bridge.prompts.lock().unwrap();
+        if prompts
+            .get(&self.session)
+            .is_some_and(|row| row.operation == operation)
+        {
+            prompts.remove(&self.session);
+            self.bridge
+                .prompted
+                .lock()
+                .unwrap()
+                .insert(self.session.clone(), operation.to_owned());
+        }
+        Ok(())
+    }
+
+    async fn respond(&self, _interaction: &str, _option: &str, _answer: &str) -> Result<(), Error> {
+        Err(Error::Unavailable(
+            "This session runs in an Orca terminal; answer it there".into(),
+        ))
+    }
+
+    async fn interrupt(&self) -> Result<(), Error> {
+        Err(Error::Unavailable(
+            "This session runs in an Orca terminal; stop it there".into(),
+        ))
+    }
+
+    async fn stop(&self) {}
+}

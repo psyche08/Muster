@@ -100,7 +100,7 @@ authorization decision to live in Shared Rust. This is where each one is:
 | Link paths, carriers, health, hysteresis | `muster-net::magicsock`, `secure_relay`, `node` | Phones use the lighter relay-only profile |
 | Pairing, gossip, forwarding, vnet filtering | `muster-net::pair`, `gossip`, `forward`, `vnet` | |
 | Operation idempotency | `muster-store` OperationLedger, `musterd::handler::ledgered` | Applied / duplicate / conflict / unknown |
-| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `catdesk` store reader; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
+| Agent session catalog, viewers, change push | `muster-agent` (`service/*`, one module per concern of the agent service, state types in `lib.rs`; `provider`, the per-app drivers the service asks instead of comparing providers; `session_ref`, the session-id grammar and its five domains; `route`, what a session offers and the channel an operation takes (ADR 0341); `jsonl` engine over the profiles' record grammar with `codex` / `claude` / `deepseek` hooks, reading DeepSeek Harness's Zstandard-framed logs through `transcript`; `deepseek_app`, DeepSeek Harness driven through Muster's plugin, `deploy/deepseek-harness`) | |
 | Session control through Accessibility | `muster-agent::controller` trait; `muster-platform::macos::native_app`, `native_chat` | Engine checks: process signature and start time, the target app's input generation (`muster-agent::local_input`), exact echo, one press per attempt, receipts |
 | Desktop Chat mode parsing | `muster-agent::desktop_chat` | Interprets AX snapshots; the platform presses what it is given |
 | Question cards, queued prompts, send receipts | `muster-agent::questions`, `queue`, `receipt`, `unconfirmed` | |
@@ -142,8 +142,8 @@ is shared; a profile can only narrow what it allows.
 
 What is still code per app (architecture §3.6.4): session discovery and
 head metadata (`codex.rs`, `claude.rs`, `deepseek.rs`), the four named hooks of each JSONL
-source (text cleaning, title records, usage, Claude's prompt queue), the
-CatDesk store reader (`catdesk.rs`), question-card protocols
+source (text cleaning, title records, usage, Claude's prompt queue), Orca's
+store reader (`orca_ide/store.rs`), question-card protocols
 (`questions.rs`), Chat mode's model and effort pickers, and the two resolver
 implementations the `session_key` strategies name, and the two cloud
 strategies `[cloud].api` names (`cloud.rs`).
