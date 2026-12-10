@@ -1,7 +1,8 @@
 //! macOS: Core Graphics session state, sleep, wake and session signals, the
 //! display monitors helper and its client, the desk pasteboard helper and its
 //! client, Flowbar's brightness sync, the HID input counter, code signature checks, Accessibility control, the
-//! Secure Enclave signer and the NetHelper XPC client.
+//! Secure Enclave signer, the NetHelper XPC client, and the network
+//! interfaces and kernel events the desk lanes bind to.
 
 pub mod ax;
 mod ax_capture;
@@ -22,6 +23,7 @@ pub mod monitors_helper;
 pub mod native_app;
 pub mod native_chat;
 pub mod nethelper;
+pub mod netif;
 pub mod notice;
 pub mod pasteboard;
 pub mod pasteboard_client;

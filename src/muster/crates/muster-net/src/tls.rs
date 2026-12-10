@@ -19,6 +19,9 @@ use rustls::{DigitallySignedStruct, DistinguishedName, SignatureAlgorithm, Signa
 use crate::Error;
 
 pub const ALPN: &[u8] = b"muster/1";
+/// A desk lane (ADR 0452): a connection of its own on a socket bound to one
+/// interface. A PeerLink endpoint never accepts it, nor a lane PeerLink.
+pub const LANE_ALPN: &[u8] = b"muster-lane/1";
 pub const SERVER_NAME: &str = "muster";
 
 pub type SharedRoster = Arc<RwLock<Roster>>;
@@ -167,6 +170,9 @@ struct Verifier {
     /// Explicit pin (the joiner pins the admin from the invite).
     pin: Option<DeviceId>,
     server_side: bool,
+    /// A desk lane: members only, whatever pairing allows, and a pin narrows
+    /// membership instead of replacing it.
+    lane: bool,
     provider: Arc<CryptoProvider>,
 }
 
@@ -184,20 +190,30 @@ impl Verifier {
         let (id, _) =
             device_id_of(end_entity).map_err(|e| rustls::Error::General(e.to_string()))?;
         if let Some(pin) = self.pin {
-            return if id == pin {
-                Ok(())
-            } else {
+            return if id != pin {
                 Err(rustls::Error::General(format!(
                     "peer {} is not the pinned {}",
                     id.short(),
                     pin.short()
                 )))
+            } else if self.lane && !self.trust.is_member(&id) {
+                Err(rustls::Error::General(format!(
+                    "peer {} is not a member",
+                    id.short()
+                )))
+            } else {
+                Ok(())
             };
         }
         if self.trust.is_member(&id) {
             return Ok(());
         }
-        if self.server_side && self.trust.accept_unknown_clients.load(Ordering::Relaxed) {
+        // An open invite lets a joiner reach the pair service on PeerLink;
+        // it never opens a lane.
+        if self.server_side
+            && !self.lane
+            && self.trust.accept_unknown_clients.load(Ordering::Relaxed)
+        {
             return Ok(());
         }
         Err(rustls::Error::General(format!(
@@ -347,6 +363,7 @@ pub fn server_config(identity: &TlsIdentity, trust: Trust) -> Result<quinn::Serv
         trust,
         pin: None,
         server_side: true,
+        lane: false,
         provider: provider.clone(),
     };
     let mut tls = rustls::ServerConfig::builder_with_provider(provider)
@@ -374,6 +391,7 @@ pub fn client_config(
         trust,
         pin,
         server_side: false,
+        lane: false,
         provider: provider.clone(),
     };
     let mut tls = rustls::ClientConfig::builder_with_provider(provider)
@@ -388,6 +406,78 @@ pub fn client_config(
         .map_err(|e| Error::Tls(e.to_string()))?;
     let mut config = quinn::ClientConfig::new(Arc::new(crypto));
     config.transport_config(transport_config());
+    Ok(config)
+}
+
+/// A lane's QUIC: a lost lane is found within the idle timeout, the first
+/// handshake packet is resent quickly on a link whose round trip is a
+/// millisecond, and nothing caps the MTU for a relay that never carries it.
+fn lane_transport() -> quinn::TransportConfig {
+    let mut transport = quinn::TransportConfig::default();
+    transport.keep_alive_interval(Some(crate::lane::KEEPALIVE));
+    transport.max_idle_timeout(Some(crate::lane::IDLE_TIMEOUT.try_into().expect("fits")));
+    transport.initial_rtt(std::time::Duration::from_millis(100));
+    // Desk streams only: no datagrams on a lane.
+    transport.datagram_receive_buffer_size(None);
+    transport
+}
+
+/// A lane endpoint's server side. Members only: unlike [`server_config`] it
+/// ignores `accept_unknown_clients`, so an open invite never admits a
+/// non-member to a lane. A lane never migrates: its socket is bound to one
+/// interface and its path is that interface.
+pub fn lane_server_config(
+    identity: &TlsIdentity,
+    trust: Trust,
+) -> Result<quinn::ServerConfig, Error> {
+    let provider = provider();
+    let verifier = Verifier {
+        trust,
+        pin: None,
+        server_side: true,
+        lane: true,
+        provider: provider.clone(),
+    };
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| Error::Tls(e.to_string()))?
+        .with_client_cert_verifier(Arc::new(verifier))
+        .with_cert_resolver(Arc::new(FixedCert(identity.certified.clone())));
+    tls.alpn_protocols = vec![LANE_ALPN.to_vec()];
+    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
+        .map_err(|e| Error::Tls(e.to_string()))?;
+    let mut config = quinn::ServerConfig::with_crypto(Arc::new(crypto));
+    config.transport_config(Arc::new(lane_transport()));
+    config.migration(false);
+    Ok(config)
+}
+
+/// A lane dial to `peer`: pinned to that member, which must still be one.
+pub fn lane_client_config(
+    identity: &TlsIdentity,
+    trust: Trust,
+    peer: DeviceId,
+) -> Result<quinn::ClientConfig, Error> {
+    let provider = provider();
+    let verifier = Verifier {
+        trust,
+        pin: Some(peer),
+        server_side: false,
+        lane: true,
+        provider: provider.clone(),
+    };
+    let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| Error::Tls(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_client_cert_resolver(Arc::new(FixedCert(identity.certified.clone())));
+    tls.alpn_protocols = vec![LANE_ALPN.to_vec()];
+    tls.enable_early_data = false;
+    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
+        .map_err(|e| Error::Tls(e.to_string()))?;
+    let mut config = quinn::ClientConfig::new(Arc::new(crypto));
+    config.transport_config(Arc::new(lane_transport()));
     Ok(config)
 }
 

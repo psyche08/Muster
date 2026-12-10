@@ -118,6 +118,14 @@ Constants: prefix `muster1:`, version 1, `PROOF_DOMAIN = "MUSTER-INVITE-PROOF-V1
 - Transport parameters: 5-second keepalive, 30-second idle timeout, 4 MiB DATAGRAM send and receive buffers, `initial_mtu = 1350`, `grease_quic_bit(false)` (every QUIC packet's first byte has bit 0x40 set; section 7 relies on this).
 - Connection deadline: 3 seconds; timeout is failure. Close codes: 0 `replaced` / `shutdown`, 1 `not a member` / `no identity`.
 
+### 5.1.1 Desk Lanes (ADR 0452)
+
+- A lane is a QUIC connection to one member on a UDP socket bound to one local interface (macOS `IPV6_BOUND_IF`/`IP_BOUND_IF` on a dual-stack `[::]:0` socket), outside MagicSock and PeerLink's connection table. The relay never carries one.
+- ALPN `muster-lane/1`, SNI `muster`, TLS 1.3, the same device certificate. The verifier is §5.1's with two differences: it never accepts unknown clients (an open invitation does not reach a lane), and a pin narrows membership instead of replacing it. Migration is off.
+- Transport parameters: 1-second keepalive, 3-second idle timeout, 100 ms initial RTT, no DATAGRAM frames.
+- Streams use §8's Hello and ACK. A lane refuses `pair`, `roster`, `roster-scopes`, `heartbeat`, `forward`, `remote-desktop` and `lane`; other services only when the application takes them on a lane (the desk).
+- Close codes: 0 `replaced` / `duplicate` (a simultaneous dial), 1 `not a member`, 2 lane down (the closing end's interface, or its shutdown), 3 not wanted.
+
 ### 5.2 Outer Public Relay: Domain Identity
 
 | Carrier | Public Endpoint | Wire Encapsulation |
@@ -214,6 +222,7 @@ Constants: `PING = 0x10`, `PONG = 0x11`, `CONTROL_LEN = 41`; `PING_INTERVAL 1.5 
 - Each bidirectional stream starts with Hello: `[HELLO_VERSION u8=1][service str][version u32]`, at most 256 bytes, with a 5-second receiver wait.
 - The receiver then writes **one raw byte**: `0x00 ACK_OK` or `0x01 ACK_REFUSED` (ending the stream after refusal). The initiator waits 10 seconds; timeout is a "service accept" error and any other byte is a protocol error.
 - Admission: anyone may open `pair`; nonmembers cannot open other services. Members may open `roster`, `forward`, and arbitrary names when an application handler is installed. Built-in services ignore `hello.version`; musterd's handler requires `service == "muster" && version == 1`, dropping mismatches immediately after ACK_OK.
+- `lane` (version 1, members only, refused by vnet-only nodes and phones): one lane offer (§5.1.1) each way on one stream, each a §8 message in §1 encoding. The opener writes `[1 u8][run_token u64][learned u8][binding str][n u8 ≤ 8]` then per endpoint `[kind u8: 1 thunderbolt, 2 wifi, 3 ethernet, 4 other][interface str ≤ 15][port u16][up u8][n u8 ≤ 4][fe80 address 16 B]…[n u8 ≤ 4][IPv4 4 B]…`, finishes its side, and reads the reply in the same form (at most 4096 bytes). `binding` is `auto`, `peerlink`, a kind, or `if:<bsd-name>`; an unknown one reads as `auto`. An offer of another version is answered, not read; trailing bytes are ignored. ACK_OK then end of stream or reset without a reply means the peer predates lanes.
 
 ## 9. Pairing and Gossip
 

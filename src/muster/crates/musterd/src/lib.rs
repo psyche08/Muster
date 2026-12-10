@@ -55,6 +55,9 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+// This Mac's interfaces for the desk lanes (ADR 0452).
+#[cfg(target_os = "macos")]
+mod lanes;
 // Display brightness through the monitors helper (ADR 0432). It runs on
 // macOS only. Every other target compiles its OS-free actor, phones
 // included, and never starts it; ADR 0432 records why the phone builds do
@@ -1342,6 +1345,10 @@ impl Daemon {
         // Only this daemon looks at the real processes for Flowbar's
         // Universal Control helper.
         self.desk.set_processes(desk::flowbar::libproc());
+        // Where desk lanes find this Mac's interfaces (ADR 0452). Nothing
+        // is read until the desk wants a lane.
+        self.node()
+            .set_interface_source(Arc::new(lanes::MacInterfaces::default()));
         let pasteboard: Arc<dyn desk::clip::Launcher> = Arc::new(desk::clip::panel::PanelLauncher);
         desk::start_service(self, desk::adapter::Spec::Mac, Some(pasteboard)).await;
     }

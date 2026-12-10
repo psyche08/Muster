@@ -28,8 +28,8 @@ use crate::{Error, forward, gossip, heartbeat, pair};
 
 pub type SharedPolicy = Arc<RwLock<LocalPolicy>>;
 
-const ACK_OK: u8 = 0;
-const ACK_REFUSED: u8 = 1;
+pub(crate) const ACK_OK: u8 = 0;
+pub(crate) const ACK_REFUSED: u8 = 1;
 
 /// How often a registered node reconciles its roster with the relay
 /// mailbox; a (re)registration syncs at once.
@@ -86,6 +86,25 @@ pub trait ServiceHandler: Send + Sync {
         send: SendStream,
         recv: RecvStream,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    /// Whether a stream `peer` opened on a desk lane (ADR 0452) is taken.
+    /// A lane never carries PeerLink's own services, whatever this says.
+    fn accepts_lane(&self, _peer: DeviceId, _hello: &Hello) -> bool {
+        false
+    }
+
+    /// Serves a stream [`ServiceHandler::accepts_lane`] took, already
+    /// acknowledged.
+    fn handle_lane(
+        &self,
+        _node: Arc<Node>,
+        _lane: crate::lane::LaneInfo,
+        _hello: Hello,
+        _send: SendStream,
+        _recv: RecvStream,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(async {})
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -217,6 +236,9 @@ pub struct Node {
     /// Inbound vnet datagrams: (peer, raw IPv4 packet).
     datagram_tx: Option<mpsc::Sender<(DeviceId, bytes::Bytes)>>,
     datagram_rx: Mutex<Option<mpsc::Receiver<(DeviceId, bytes::Bytes)>>>,
+    /// Desk lanes (ADR 0452): connections of their own, never in
+    /// `connections`, on sockets bound to one interface each.
+    lanes: crate::lane::Lanes,
     closed: AtomicBool,
 }
 
@@ -269,6 +291,7 @@ impl Node {
         } else {
             (None, None)
         };
+        let lanes = crate::lane::Lanes::new(config.options.allow_loopback);
         let node = Arc::new(Self {
             retries: Mutex::default(),
             presence,
@@ -295,6 +318,7 @@ impl Node {
             entries_tx,
             datagram_tx,
             datagram_rx: Mutex::new(datagram_rx),
+            lanes,
             closed: AtomicBool::new(false),
         });
         node.sync_vnet_prefix();
@@ -332,6 +356,81 @@ impl Node {
 
     pub fn set_handler(&self, handler: Arc<dyn ServiceHandler>) {
         *self.handler.lock().unwrap() = Some(handler);
+    }
+
+    pub(crate) fn service_handler(&self) -> Option<Arc<dyn ServiceHandler>> {
+        self.handler.lock().unwrap().clone()
+    }
+
+    pub(crate) fn tls_identity(&self) -> &TlsIdentity {
+        &self.identity
+    }
+
+    pub(crate) fn lanes(&self) -> &crate::lane::Lanes {
+        &self.lanes
+    }
+
+    /// Where this device's desk lane interfaces come from (ADR 0452).
+    /// Without a source no lane is ever offered or dialed.
+    pub fn set_interface_source(&self, source: Arc<dyn crate::lane::InterfaceSource>) {
+        self.lanes.set_source(Some(source));
+    }
+
+    /// The members this device may share a desk with over a lane, and its
+    /// binding. The first call starts the lane driver; while no member is
+    /// wanted and no lane is up it does nothing at all.
+    pub fn set_lane_wants(self: &Arc<Self>, wants: crate::lane::LaneWants) {
+        self.lanes.set_wants(self, wants);
+    }
+
+    pub fn subscribe_lanes(&self) -> broadcast::Receiver<crate::lane::LaneEvent> {
+        self.lanes.subscribe()
+    }
+
+    /// The lane to `peer` streams should use: Thunderbolt first, then the
+    /// oldest.
+    pub fn lane(&self, peer: &DeviceId) -> Option<(Connection, crate::lane::LaneInfo)> {
+        self.lanes.lane(peer)
+    }
+
+    /// Every lane that is up.
+    pub fn lanes_up(&self) -> Vec<crate::lane::LaneInfo> {
+        self.lanes.lanes()
+    }
+
+    pub fn lane_status(&self, peer: &DeviceId) -> crate::lane::LaneStatus {
+        self.lanes.status(peer, Instant::now())
+    }
+
+    pub fn lane_interfaces(&self) -> Vec<crate::lane::LaneInterface> {
+        self.lanes.interfaces()
+    }
+
+    /// This run's lane token, told to members in every offer.
+    pub fn lane_run_token(&self) -> u64 {
+        self.lanes.run_token()
+    }
+
+    /// A new run token, offered to every wanted member at once: they drop
+    /// any binding they learned for this device (the owner changed
+    /// `--interface`).
+    pub fn renew_lane_token(&self) {
+        self.lanes.renew_token();
+    }
+
+    /// Opens a service stream on the lane to `peer`; never on PeerLink.
+    pub async fn open_lane(
+        &self,
+        peer: DeviceId,
+        service: &str,
+        version: u32,
+    ) -> Result<(SendStream, RecvStream, crate::lane::LaneInfo), Error> {
+        let (connection, info) = self
+            .lanes
+            .lane(&peer)
+            .ok_or_else(|| crate::lane::no_lane(&peer))?;
+        let (send, recv) = self.open_on(&connection, service, version).await?;
+        Ok((send, recv, info))
     }
 
     /// Offer this host's screen to one selected active member. Replacing an
@@ -1259,21 +1358,25 @@ impl Node {
     /// Closes every connection whose peer is no longer an active member,
     /// except the link to an admin this device is joining through.
     pub fn enforce_membership(&self) {
-        let sock = self.sock();
-        let mut connections = self.connections.lock().unwrap();
-        let roster = self.trust.roster.read().unwrap();
-        connections.retain(|id, connection| {
-            if roster.state().active(id).is_some() || self.pairing.is_joining(id) {
-                true
-            } else {
-                log::info!("closing link to {}: no longer a member", id.short());
-                connection.close(1u32.into(), b"not a member");
-                if let Some(sock) = &sock {
-                    sock.forget_peer(id);
+        {
+            let sock = self.sock();
+            let mut connections = self.connections.lock().unwrap();
+            let roster = self.trust.roster.read().unwrap();
+            connections.retain(|id, connection| {
+                if roster.state().active(id).is_some() || self.pairing.is_joining(id) {
+                    true
+                } else {
+                    log::info!("closing link to {}: no longer a member", id.short());
+                    connection.close(1u32.into(), b"not a member");
+                    if let Some(sock) = &sock {
+                        sock.forget_peer(id);
+                    }
+                    false
                 }
-                false
-            }
-        });
+            });
+        }
+        // A lane is never kept for a joining admin: members only.
+        self.lanes.retain_members(&self.trust);
     }
 
     async fn accept_loop(self: Arc<Self>) {
@@ -1558,6 +1661,7 @@ impl Node {
                         false
                     }
                     (forward::SERVICE, true) => true,
+                    (crate::lane::SERVICE, true) => true,
                     (_, true) => handler.is_some(),
                 };
                 let mut send = send;
@@ -1594,6 +1698,9 @@ impl Node {
                         crate::scope_compat::serve(hello.version, send, recv).await
                     }
                     forward::SERVICE => forward::serve(&node, peer, send, recv).await,
+                    crate::lane::SERVICE => {
+                        crate::lane::serve(&node, peer, connection.stable_id(), send, recv).await
+                    }
                     _ => {
                         handler
                             .expect("checked above")
@@ -1619,6 +1726,7 @@ impl Node {
 
     pub async fn shutdown(&self) {
         self.closed.store(true, Ordering::Relaxed);
+        self.lanes.shutdown();
         self.repair_wake.notify_one();
         self.completed.send_modify(|_| {});
         let transport = self.transport.write().unwrap().take();
