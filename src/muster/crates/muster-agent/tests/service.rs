@@ -43,7 +43,6 @@ async fn claude_navigation_remains_uuid_only_across_renames_and_duplicate_titles
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(home),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: Some(registry.clone()),
@@ -129,7 +128,6 @@ async fn native_codex_title_must_identify_one_session_even_when_another_is_newer
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -231,7 +229,6 @@ async fn a_renamed_claude_session_is_found_by_its_new_title() {
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().into()),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -299,7 +296,6 @@ async fn lists_pages_and_pushes_appended_messages() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(codex_home),
         claude_home: Some(claude_home),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -430,7 +426,6 @@ async fn watcher_pushes_without_polling() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(codex_home.clone()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -513,7 +508,6 @@ async fn transcript_discovery_never_grants_cli_control() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(codex),
         claude_home: Some(claude),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -568,7 +562,6 @@ async fn list_recency_uses_messages_not_file_touch_or_metadata() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(home.into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -609,7 +602,6 @@ async fn queue_changes_push_without_a_transcript_write_or_visible_controller() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -682,7 +674,6 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().into()),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -728,7 +719,6 @@ async fn a_codex_thread_started_in_a_terminal_names_the_terminal_when_the_app_is
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -793,7 +783,6 @@ async fn sessions_archived_in_claude_app_are_hidden_and_refused_before_unlock() 
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().into()),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: Some(registry.path().into()),
@@ -907,7 +896,6 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(codex),
         claude_home: Some(claude),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -1061,7 +1049,6 @@ async fn reopening_reads_new_bytes_before_the_background_poll() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -1101,7 +1088,6 @@ async fn active_session_watches_outlive_idle_eviction_and_release_independently(
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -1156,7 +1142,6 @@ async fn resumed_transcript_notifies_watchers_to_reload_the_new_segment() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -1214,7 +1199,6 @@ async fn claude_queue_is_visible_and_retires_when_provider_dequeues_it() {
     let service = AgentService::start(AgentConfig {
         codex_home: None,
         claude_home: Some(dir.path().into()),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,
@@ -1302,7 +1286,6 @@ async fn index_only_rename_pushes_without_waiting_for_periodic_rescan() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         poll: Duration::from_secs(60),
@@ -1345,7 +1328,6 @@ async fn entry_refresh_uses_native_uuid_title_and_survives_a_sidebar_rescan() {
         codex_home: None,
         claude_home: Some(home),
         claude_desktop: Some(registry),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         poll: Duration::from_secs(60),
@@ -1407,7 +1389,6 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
     let config = AgentConfig {
         codex_home: None,
         claude_home: Some(home),
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: Some(registry),
@@ -1523,7 +1504,6 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
     let service = AgentService::start(AgentConfig {
         codex_home: Some(dir.path().into()),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

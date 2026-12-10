@@ -615,7 +615,7 @@ mod tests {
     fn formatted_queue_admission_preserves_identity_uniqueness_and_full_text() {
         const SUBMITTED: &str = "Read https://example.com/plan";
         const FORMATTED: &str = "Read [https://example.com/plan](https://example.com/plan)";
-        for provider in ["codex", "claude", "catdesk"] {
+        for provider in ["codex", "claude", "deepseek"] {
             let items = Arc::new(std::sync::Mutex::new(vec![QueuedMessage::test(
                 "old", "before",
             )]));

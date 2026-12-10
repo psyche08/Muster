@@ -422,7 +422,6 @@ mod tests {
         let service = crate::AgentService::start(crate::AgentConfig {
             codex_home: Some(dir.path().into()),
             claude_home: None,
-            catdesk_home: None,
             deepseek_home: None,
             claude_desktop: None,
             poll: Duration::from_secs(3600),

@@ -97,7 +97,7 @@ impl PendingReaders {
 }
 
 pub fn read_snapshot(path: &Path, provider: Provider, session: &str) -> Option<Snapshot> {
-    // CatDesk question cards are not read yet; its store is not JSONL.
+    // Question cards are read from JSONL transcripts only.
     if !provider.file_transcripts() {
         return None;
     }

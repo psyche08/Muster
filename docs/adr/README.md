@@ -455,9 +455,9 @@ superseding decisions get new numbers and bidirectional links.
 | [0338](0338-harmony-remote-presentation.md) | Accepted for implementation | Divide the HarmonyOS Remote workspace into device selection and a compact viewer |
 | [0339](0339-harmony-agent-catalog-layout.md) | Accepted for implementation | Give HarmonyOS agent sessions a title-first catalog |
 | [0340](0340-orca-app-provider.md) | Proposed | Adapt Orca.app as an App provider over its own runtime interface |
-| [0341](0341-provider-registry-and-session-routes.md) | Proposed; design recorded, implementation pending | One provider registry, typed session routes, and a provider-neutral agent service |
+| [0341](0341-provider-registry-and-session-routes.md) | Proposed; design recorded, implementation pending; CatDesk entries superseded by 0447 | One provider registry, typed session routes, and a provider-neutral agent service |
 | [0342](0342-codex-typography-tokens.md) | Accepted for implementation | Align Agent-session typography with Codex desktop through one token table |
-| [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
+| [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded; page rows superseded by 0447 | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
 | [0344](0344-version-1-2-0.md) | Accepted for packaging | Release Muster 1.2.0 |
 | [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
 | [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
@@ -550,5 +550,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0442](0442-read-claude-desktop-suggestion-before-forking.md) | Accepted; macOS source tests verified, integration rerun and installed acceptance pending | Read Claude Desktop's own suggestion before forking |
 | [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests verified on macOS, Windows and Linux, fixture follow-up included; installed acceptance pending | Write Windows folders without the verbatim prefix |
 | [0444](0444-windows-system-updater-trusted-by-the-release-key.md) | Proposed; nothing implemented | Update Windows installations from a SYSTEM updater that trusts the release key instead of Windows Installer patches |
-| [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending | Refuse with the cause when a session's desktop app is not running |
+| [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending; command-socket case superseded by 0447 | Refuse with the cause when a session's desktop app is not running |
 | [0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md) | Accepted; source tests verified against a scripted Orca, running-instance and installed-device acceptance pending | Send to a Codex or Claude Code CLI in an Orca terminal through Orca |
+| [0447](0447-remove-catdesk-support.md) | Accepted; source tests verified on macOS, other platforms and installed-device acceptance pending | Remove CatDesk support; settings, grants and rows that still name it load and match nothing |

@@ -163,13 +163,6 @@ impl AgentService {
                     new_catalog.insert(d.id.clone(), d);
                 }
             }
-            for (id, d) in new_catalog.iter_mut() {
-                if d.meta.cwd.as_os_str().is_empty()
-                    && let Some(project) = inner.projects.get(id)
-                {
-                    d.meta.cwd = project.clone();
-                }
-            }
             if inner.metadata_generation != metadata_generation {
                 for (id, d) in &mut new_catalog {
                     if let Some(current) = inner.catalog.get(id)

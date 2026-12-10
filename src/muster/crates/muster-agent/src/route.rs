@@ -455,7 +455,7 @@ mod tests {
             capabilities_on("orca-ide", Domain::App, &["agent", switch]),
             Some(declared)
         );
-        for provider in ["claude", "codex", "catdesk", "deepseek"] {
+        for provider in ["claude", "codex", "deepseek"] {
             assert_eq!(owner_switch(provider), None);
             assert_eq!(
                 capabilities_on::<&str>(provider, Domain::App, &[]),
@@ -571,17 +571,15 @@ mod tests {
     #[test]
     fn the_cells_the_daemon_refused_before_are_still_refused() {
         let app = |provider| capabilities(provider, Domain::App).unwrap();
-        assert!(!app("catdesk").offers(Capability::Queue));
-        assert!(!app("catdesk").offers(Capability::Questions));
-        assert!(!app("catdesk").offers(Capability::ModelOptions));
-        assert!(!app("catdesk").offers(Capability::Organize));
+        assert!(!app("deepseek").offers(Capability::Queue));
+        assert!(!app("deepseek").offers(Capability::ModelOptions));
         assert!(!app("deepseek").offers(Capability::Organize));
         assert!(app("codex").offers(Capability::Queue));
         assert!(app("claude").offers(Capability::Questions));
         assert!(app("claude").offers(Capability::ModelOptions));
         assert!(app("codex").offers(Capability::Organize));
         assert_eq!(
-            app("catdesk").availability(Capability::Queue),
+            app("deepseek").availability(Capability::Queue),
             Availability::Unsupported("queued messages")
         );
     }
@@ -590,7 +588,48 @@ mod tests {
     fn a_cloud_session_takes_a_prompt_where_its_profile_says_and_nothing_else() {
         assert_eq!(offered("claude", Domain::Cloud), [Capability::Send]);
         assert!(offered("codex", Domain::Cloud).is_empty());
-        assert_eq!(capabilities("catdesk", Domain::Cloud), None);
+        assert_eq!(capabilities("deepseek", Domain::Cloud), None);
+    }
+
+    /// CatDesk was removed (ADR 0447). A catalog row, session id or request
+    /// from an older device that still names it is an unknown provider:
+    /// nothing is profiled or routed for it, and each operation on it is
+    /// refused on its own, never with a panic.
+    #[test]
+    fn a_removed_provider_is_unknown_and_refused_per_request() {
+        use muster_proto::v1::{
+            AgentOrganizeRequest, AgentSession, agent_organize_request::Action,
+        };
+        const RETIRED: &str = "catdesk";
+        assert!(Provider::parse(RETIRED).is_none());
+        assert!(crate::profile::app(RETIRED).is_none());
+        assert!(Provider::all().all(|p| p.as_str() != RETIRED));
+        assert_eq!(capabilities(RETIRED, Domain::App), None);
+        assert_eq!(capabilities_on::<&str>(RETIRED, Domain::App, &[]), None);
+        assert_eq!(Route::of_app(RETIRED), Route::Accessibility);
+        assert_eq!(Domain::of("cloud:catdesk:1"), Domain::App);
+        const ID: &str = "0199a4e7-1d2c-7ab0-8c3d-4e5f60718293";
+        let session = AgentSession {
+            id: ID.into(),
+            provider: RETIRED.into(),
+            mode: "code".into(),
+            ..Default::default()
+        };
+        let request = AgentOrganizeRequest {
+            session: ID.into(),
+            action: Action::CreateSection as i32,
+            name: "Later".into(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            crate::organization::prepare(&crate::AgentConfig::default(), &session, &request),
+            Err(crate::Error::Unavailable(_))
+        ));
+        let queue: crate::queue::Source = std::sync::Arc::new(|| Ok(Vec::new()));
+        assert!(matches!(
+            crate::queue::Admission::new(queue, RETIRED, "hello"),
+            Err(crate::Error::Invalid(_))
+        ));
     }
 
     #[test]

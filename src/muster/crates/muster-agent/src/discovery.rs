@@ -4,6 +4,7 @@ use crate::{AgentConfig, model::Provider, provider::ScanState, viewer::Discovere
 use std::{
     collections::{BTreeSet, HashSet},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 /// FSEvents uses physical paths (for example /private/var), while callers may
@@ -133,6 +134,21 @@ pub(crate) fn store_changed(changes: &Changes, home: &Path, name: &str) -> bool 
         .iter()
         .any(|n| changes.touches(&home.join(n)))
 }
+
+/// What changes when an SQLite store does: a write lands in the WAL first
+/// and reaches the main file only at a checkpoint, so both count.
+pub(crate) fn sqlite_stamp(db: &Path) -> std::io::Result<(SystemTime, u64)> {
+    let main = std::fs::metadata(db)?;
+    let mut modified = main.modified().unwrap_or(UNIX_EPOCH);
+    let mut len = main.len();
+    let mut wal = db.as_os_str().to_owned();
+    wal.push("-wal");
+    if let Ok(wal) = std::fs::metadata(PathBuf::from(wal)) {
+        modified = modified.max(wal.modified().unwrap_or(UNIX_EPOCH));
+        len = len.wrapping_add(wal.len());
+    }
+    Ok((modified, len))
+}
 pub(crate) fn scoped_paths(changes: &Changes, roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut paths = BTreeSet::new();
     for root in roots {
@@ -174,7 +190,6 @@ mod tests {
             codex_home: Some(root.join("codex")),
             claude_home: Some(root.join("claude")),
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: Default::default(),
             ..Default::default()
