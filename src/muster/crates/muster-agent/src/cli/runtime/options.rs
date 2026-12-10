@@ -143,7 +143,7 @@ pub(super) fn pick<'a>(models: &'a [Model], name: &str) -> Result<&'a Model, Err
         .iter()
         .find(|m| m.name == name)
         .or_else(|| models.iter().find(|m| m.value == name))
-        .ok_or_else(|| Error::Invalid("This model is not offered for the session".into()))
+        .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::MODEL_NOT_OFFERED_SESSION)))
 }
 
 /// The effort value a person chose for `model`, by name or value.
@@ -153,7 +153,7 @@ pub(super) fn pick_effort(model: &Model, name: &str) -> Result<String, Error> {
         .iter()
         .find(|e| effort_name(e) == name || e.as_str() == name)
         .cloned()
-        .ok_or_else(|| Error::Invalid("This effort is not offered for the model".into()))
+        .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::EFFORT_NOT_OFFERED_MODEL)))
 }
 
 /// How an effort value is shown: `xhigh` reads XHigh, as in Orca and the

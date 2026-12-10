@@ -217,9 +217,9 @@ impl crate::provider::AppDriver for Driver {
         archived: bool,
     ) -> Result<(), crate::Error> {
         if archived {
-            return Err(crate::Error::Unavailable(format!(
-                "Claude Code session {} is archived, so Claude.app no longer lists it; unarchive it there first. Nothing was sent.",
-                &session[..8.min(session.len())]
+            return Err(crate::Error::Unavailable(crate::display!(
+                agent_errors::CLAUDE_SESSION_ARCHIVED,
+                session = &session[..8.min(session.len())]
             )));
         }
         desktop_input(session, entrypoint, || {
@@ -1082,9 +1082,10 @@ pub fn desktop_input(
 ) -> Result<(), crate::Error> {
     match entrypoint {
         Some(client) if client != "claude-desktop" && !registered() => {
-            Err(crate::Error::Unavailable(format!(
-                "Claude Code session {} was started from the command line ({client}), not in Claude.app, and no Claude.app conversation drives it. Muster types only into conversations open in a desktop app, so this session cannot be controlled; nothing was sent.",
-                &session[..8.min(session.len())]
+            Err(crate::Error::Unavailable(crate::display!(
+                agent_errors::CLAUDE_SESSION_FROM_COMMAND_LINE,
+                session = &session[..8.min(session.len())],
+                client = client
             )))
         }
         _ => Ok(()),

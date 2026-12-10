@@ -587,9 +587,9 @@ pub fn admit_focused_submit(
     let target = application == SubmitApplicationFocus::Matching
         || application == SubmitApplicationFocus::NotSupplied && same_focused_window;
     if enabled != Some(true) || focused != Some(true) || !target {
-        return Err(Error::Conflict(
-            "The question submit focus changed; no activation key sent".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::QUESTION_SUBMIT_FOCUS_CHANGED_NO_ACTIVATION
+        )));
     }
     Ok(())
 }
@@ -606,9 +606,9 @@ pub fn poll_focused_submit(
     elapsed: std::time::Duration,
 ) -> Result<bool, Error> {
     if sample >= 6 || elapsed >= std::time::Duration::from_millis(250) {
-        return Err(Error::Conflict(
-            "Question Submit focus did not settle in time; no activation key sent".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::QUESTION_SUBMIT_FOCUS_DID_NOT_SETTLE
+        )));
     }
     let admission = admit_focused_submit(enabled, focused, application, same_focused_window);
     if admission.is_ok() {
@@ -633,24 +633,26 @@ pub fn validate(
         || interaction.questions.is_empty()
         || answers.len() != interaction.questions.len()
     {
-        return Err(Error::Invalid(
-            "Answer every question before submitting".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ANSWER_EVERY_QUESTION_BEFORE_SUBMITTING
+        )));
     }
     let by_id: HashMap<_, _> = answers
         .iter()
         .map(|a| (a.question_id.as_str(), a))
         .collect();
     if by_id.len() != answers.len() {
-        return Err(Error::Invalid("Duplicate question answer".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::DUPLICATE_QUESTION_ANSWER
+        )));
     }
     interaction
         .questions
         .iter()
         .map(|q| {
-            let a = by_id
-                .get(q.id.as_str())
-                .ok_or_else(|| Error::Invalid("Missing question answer".into()))?;
+            let a = by_id.get(q.id.as_str()).ok_or_else(|| {
+                Error::Invalid(crate::display!(agent_errors::MISSING_QUESTION_ANSWER))
+            })?;
             let text = a.text.trim();
             if text.len() > 8192
                 || text
@@ -658,16 +660,22 @@ pub fn validate(
                     .any(|c| c.is_control() && c != '\n' && c != '\t')
                 || (!q.allow_text && !text.is_empty())
             {
-                return Err(Error::Invalid("Invalid custom answer".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::INVALID_CUSTOM_ANSWER
+                )));
             }
             let ids: HashSet<_> = a.option_ids.iter().collect();
             if ids.len() != a.option_ids.len()
                 || (!q.multi_select && a.option_ids.len() + usize::from(!text.is_empty()) > 1)
             {
-                return Err(Error::Invalid("Choose one answer for this question".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::CHOOSE_ONE_ANSWER_QUESTION
+                )));
             }
             if ids.is_empty() && text.is_empty() {
-                return Err(Error::Invalid("Select an option or enter an answer".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::SELECT_OPTION_ENTER_ANSWER
+                )));
             }
             let labels = a
                 .option_ids
@@ -677,7 +685,9 @@ pub fn validate(
                         .iter()
                         .find(|o| &o.id == id)
                         .map(|o| o.label.clone())
-                        .ok_or_else(|| Error::Invalid("This option is no longer offered".into()))
+                        .ok_or_else(|| {
+                            Error::Invalid(crate::display!(agent_errors::OPTION_NO_LONGER_OFFERED))
+                        })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(AnswerPlan {

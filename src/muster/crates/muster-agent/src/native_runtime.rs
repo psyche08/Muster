@@ -97,7 +97,7 @@ impl Inventory {
             cli: cli(provider).filter(|path| native_executable(path)),
             orca: orca_cli(provider, orca_installed),
             catboss_port: catboss::port().map_err(|error| match error {
-                Error::Invalid(message) => message,
+                Error::Invalid(message) => message.into(),
                 other => other.to_string(),
             }),
         }
@@ -141,14 +141,14 @@ fn custom_program(path: &Path) -> Result<(), Error> {
         || !path.is_absolute()
         || text.chars().any(char::is_control)
     {
-        return Err(Error::Invalid(
-            "Enter the absolute path of a native executable".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ENTER_ABSOLUTE_PATH_NATIVE_EXECUTABLE
+        )));
     }
     if !native_executable(path) {
-        return Err(Error::Invalid(
-            "The custom runtime must be an executable Mach-O or ELF file, not a script".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::CUSTOM_RUNTIME_MUST_EXECUTABLE_MACH_O
+        )));
     }
     Ok(())
 }
@@ -158,7 +158,9 @@ fn custom_program(path: &Path) -> Result<(), Error> {
 /// host cannot serve now is refused rather than stored.
 pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Result<Route, Error> {
     if !matches!(provider, "codex" | "claude") {
-        return Err(Error::Invalid("Choose the Codex or Claude runtime".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::CHOOSE_CODEX_CLAUDE_RUNTIME
+        )));
     }
     let kind = route.kind;
     let label = if provider == "codex" {
@@ -171,35 +173,39 @@ pub fn validate_route(provider: &str, route: Route, inventory: &Inventory) -> Re
         RouteKind::Desktop => match inventory.desktop {
             Some(true) => {}
             Some(false) => {
-                return Err(Error::Invalid(format!(
-                    "The {label} desktop application is not installed"
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::DESKTOP_APP_NOT_INSTALLED,
+                    app = label
                 )));
             }
             None => {
-                return Err(Error::Unavailable(
-                    "Desktop application inventory is unavailable".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    daemon_errors::DESKTOP_APPLICATION_INVENTORY_UNAVAILABLE
+                )));
             }
         },
         RouteKind::Cli | RouteKind::Catboss if inventory.native_cli().is_none() => {
-            return Err(Error::Invalid(format!(
-                "No native {label} CLI was found on this Mac"
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::NATIVE_CLI_NOT_FOUND,
+                app = label
             )));
         }
         RouteKind::Cli => {}
         RouteKind::Orca if provider != "codex" => {
-            return Err(Error::Invalid("The Orca route is for Codex only".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_ROUTE_CODEX_ONLY
+            )));
         }
         RouteKind::Orca if !inventory.orca.as_deref().is_some_and(native_executable) => {
-            return Err(Error::Invalid(
-                "Orca is not installed, or no standalone native codex CLI was found for it".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_NOT_INSTALLED_NO_STANDALONE_NATIVE
+            )));
         }
         RouteKind::Orca => {}
         RouteKind::Catboss => {
             crate::cli::runtime::catboss::model_id(&route.catboss_model)?;
             if let Err(Some(port)) = inventory.catboss() {
-                return Err(Error::Invalid(port.to_owned()));
+                return Err(Error::Invalid(port.to_owned().into()));
             }
         }
         RouteKind::Custom => custom_program(&route.custom_path)?,
@@ -232,9 +238,9 @@ pub fn route_destination(route: &Route, inventory: &Inventory) -> Result<Destina
             Some(true) => Destination::Desktop,
             Some(false) => Destination::Unavailable,
             None => {
-                return Err(Error::Unavailable(
-                    "Desktop application inventory is unavailable".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    daemon_errors::DESKTOP_APPLICATION_INVENTORY_UNAVAILABLE
+                )));
             }
         },
         RouteKind::Cli => cli.map_or(Destination::Unavailable, Destination::Cli),
@@ -290,14 +296,16 @@ pub fn handoff_arrived(
 ) -> Result<bool, Error> {
     use crate::local_input::Owner;
     if input_changed {
-        return Err(Error::Conflict(
-            "User input during foreground handoff".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::USER_INPUT_DURING_FOREGROUND_HANDOFF
+        )));
     }
     match foreground {
         Owner::Process(pid) if pid == target => Ok(true),
         Owner::Process(pid) if pid == previous => Ok(false),
-        _ => Err(Error::Conflict("Foreground changed during handoff".into())),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::FOREGROUND_CHANGED_DURING_HANDOFF
+        ))),
     }
 }
 
@@ -306,9 +314,9 @@ impl NativeConsole {
     /// the original focus owner must still be known, or this must be covered.
     pub fn check_navigation(self, current: Self) -> Result<(), Error> {
         if self == Self::Waiting || self != current {
-            return Err(Error::Conflict(
-                "Foreground owner changed or is unavailable during session navigation".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::FOREGROUND_OWNER_CHANGED_UNAVAILABLE_DURING
+            )));
         }
         Ok(())
     }
@@ -334,11 +342,13 @@ impl NativeConsole {
     pub fn check_wait(self, provider: &str) -> Result<(), Error> {
         match self {
             Self::Covered | Self::Provider => Ok(()),
-            Self::Background(_) => Err(Error::Conflict(format!(
-                "{provider} has no safe background route; nothing was submitted"
+            Self::Background(_) => Err(Error::Conflict(crate::display!(
+                agent_errors::NO_BACKGROUND_ROUTE,
+                provider = provider
             ))),
-            Self::Waiting => Err(Error::Conflict(format!(
-                "Cannot identify the foreground window for {provider}; nothing was submitted"
+            Self::Waiting => Err(Error::Conflict(crate::display!(
+                agent_errors::FOREGROUND_WINDOW_UNKNOWN,
+                provider = provider
             ))),
         }
     }
@@ -415,7 +425,9 @@ pub fn session_window<T: PartialEq + Clone>(
         .filter(|w| !before_route.contains(w))
         .collect();
     if fresh.len() > 1 {
-        return Err(Error::Conflict("New window identity is ambiguous".into()));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::NEW_WINDOW_IDENTITY_AMBIGUOUS
+        )));
     }
     if let Some(window) = fresh.first() {
         return Ok(Some((*window).clone()));
@@ -443,9 +455,9 @@ pub fn destination(installed: Option<bool>, cli: Option<PathBuf>) -> Result<Dest
         Some(false) => Ok(cli
             .map(Destination::Cli)
             .unwrap_or(Destination::Unavailable)),
-        None => Err(Error::Unavailable(
-            "Desktop application inventory is unavailable".into(),
-        )),
+        None => Err(Error::Unavailable(crate::display!(
+            daemon_errors::DESKTOP_APPLICATION_INVENTORY_UNAVAILABLE
+        ))),
     }
 }
 
@@ -667,12 +679,14 @@ pub fn codex_sidebar_project(bytes: &[u8], cwd: &Path) -> Option<String> {
 /// navigating, including when a form already shows that name.
 pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> {
     if codex_lists_directory(state, cwd) == Some(false) {
-        return Err(Error::Invalid(
-            "Directory is not a project in the ChatGPT app".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::DIRECTORY_NOT_PROJECT_CHATGPT_APP
+        )));
     }
     codex_sidebar_project(state, cwd).ok_or_else(|| {
-        Error::Conflict("Codex project is unreadable, ambiguous or has multiple roots".into())
+        Error::Conflict(crate::display!(
+            agent_errors::CODEX_PROJECT_UNREADABLE_AMBIGUOUS_HAS_MULTIPLE
+        ))
     })
 }
 

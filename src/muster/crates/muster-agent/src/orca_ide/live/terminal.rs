@@ -271,7 +271,9 @@ impl Bridge {
         at: &Serving,
         session: &str,
     ) -> Result<(Arc<rpc::Link>, String), Error> {
-        let not_sent = |why: &str| Error::Unavailable(format!("{why}; nothing was sent"));
+        let not_sent = |why: &str| {
+            Error::Unavailable(crate::display!(agent_errors::NOT_SENT_BECAUSE, why = why))
+        };
         let Some((link, _)) = self.live(leave, at) else {
             return Err(CallError::NotSent(Self::absent(
                 leave,
@@ -316,9 +318,9 @@ impl Bridge {
             ));
         }
         if status["status"] == "permission" {
-            return Err(Error::Conflict(
-                "The agent in the Orca terminal is waiting for an approval; answer it there first. Nothing was sent".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::AGENT_ORCA_TERMINAL_WAITING_APPROVAL_ANSWER
+            )));
         }
         Ok((link, handle.to_owned()))
     }
@@ -369,8 +371,9 @@ impl Bridge {
         if let Some(confirm) = confirmation
             && let Err(error) = confirm()
         {
-            return Err(Error::UnknownOutcome(format!(
-                "Orca typed the message, but recording that failed ({error}); it is not sent again"
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_TYPED_RECORD_FAILED,
+                error = error
             )));
         }
         let mut prompts = self.prompts.lock().unwrap();
@@ -441,8 +444,9 @@ impl Bridge {
             if !self.prompt_lookup(leave, at, session, &held)? {
                 return Err(Error::Unconfirmed {
                     operation: held,
-                    message: "The previous message to the Orca terminal is still unconfirmed"
-                        .into(),
+                    message: crate::display!(
+                        agent_errors::PREVIOUS_ORCA_TERMINAL_MESSAGE_UNCONFIRMED
+                    ),
                 });
             }
             if held == operation {
@@ -479,15 +483,14 @@ impl Bridge {
                 Some(true) => self.settle_prompt(session, &operation),
                 Some(false) => {
                     self.release_prompt(session, &operation);
-                    Err(Error::Unavailable(format!(
-                        "{}; nothing was sent",
-                        refused(&result)
+                    Err(Error::Unavailable(crate::display!(
+                        agent_errors::NOT_SENT_BECAUSE,
+                        why = refused(&result)
                     )))
                 }
-                None => Err(Error::UnknownOutcome(
-                    "Orca has not seen the agent in the terminal start on the message; it is not sent again"
-                        .into(),
-                )),
+                None => Err(Error::UnknownOutcome(crate::display!(
+                    agent_errors::ORCA_HAS_NOT_SEEN_AGENT_TERMINAL
+                ))),
             },
             Err(CallError::NotSent(why)) => {
                 self.release_prompt(session, &operation);
@@ -506,10 +509,9 @@ impl Bridge {
                 } else {
                     Err(match error {
                         CallError::Refused(refusal) => refusal.into(),
-                        _ => Error::UnknownOutcome(
-                            "Waiting for Orca's receipt of the message; it is not sent again"
-                                .into(),
-                        ),
+                        _ => Error::UnknownOutcome(crate::display!(
+                            agent_errors::WAITING_ORCA_RECEIPT_MESSAGE_NOT_SENT
+                        )),
                     })
                 }
             }
@@ -596,7 +598,7 @@ impl Controller for Terminal {
             bridge.prompt(&at, &session, operation, &text, confirmation)
         })
         .await
-        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+        .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
     }
 
     async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
@@ -610,23 +612,23 @@ impl Controller for Terminal {
             bridge.prompt_lookup(bridge.leave(), &at, &session, &operation)
         })
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))?
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?
     }
 
     fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
         let leave = self.bridge.leave();
         if !leave.0 {
-            return Err(Error::Unavailable(format!(
-                "Orca: {OFF}; whether it typed the message cannot be asked, so the send stays held"
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_OFF_TYPED_UNKNOWN
             )));
         }
         if self
             .bridge
             .prompt_lookup(leave, &self.at, &self.session, operation)?
         {
-            return Err(Error::Conflict(
-                "Orca already typed the original message".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::ORCA_ALREADY_TYPED_ORIGINAL_MESSAGE
+            )));
         }
         let mut prompts = self.bridge.prompts.lock().unwrap();
         match prompts.get(&self.session) {
@@ -634,9 +636,9 @@ impl Controller for Terminal {
                 prompts.remove(&self.session);
                 Ok(())
             }
-            Some(_) => Err(Error::Conflict(
-                "Another message to the Orca terminal is unconfirmed".into(),
-            )),
+            Some(_) => Err(Error::Conflict(crate::display!(
+                agent_errors::ANOTHER_MESSAGE_ORCA_TERMINAL_UNCONFIRMED
+            ))),
             None => Ok(()),
         }
     }
@@ -663,15 +665,15 @@ impl Controller for Terminal {
     }
 
     async fn respond(&self, _interaction: &str, _option: &str, _answer: &str) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "This session runs in an Orca terminal; answer it there".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::SESSION_RUNS_ORCA_TERMINAL_ANSWER_THERE
+        )))
     }
 
     async fn interrupt(&self) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "This session runs in an Orca terminal; stop it there".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::SESSION_RUNS_ORCA_TERMINAL_STOP_THERE
+        )))
     }
 
     async fn stop(&self) {}

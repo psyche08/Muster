@@ -244,9 +244,9 @@ pub fn check() -> Result<(), crate::Error> {
     if CHECK.try_with(|check| check()).unwrap_or(true) {
         Ok(())
     } else {
-        Err(crate::Error::Unavailable(
-            "console authorization ended".into(),
-        ))
+        Err(crate::Error::Unavailable(crate::display!(
+            agent_errors::CONSOLE_AUTHORIZATION_ENDED
+        )))
     }
 }
 
@@ -266,10 +266,9 @@ pub async fn wait_for_quiet(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(crate::Error::Conflict(
-                "The app is being used locally; nothing was written or sent. Retry when it is idle"
-                    .into(),
-            ));
+            return Err(crate::Error::Conflict(crate::display!(
+                agent_errors::APP_BEING_USED_LOCALLY_NOTHING_WRITTEN
+            )));
         }
         if !waited {
             log::info!("native admission: waiting for local input to become quiet");
@@ -321,11 +320,14 @@ where
         check()?;
         if tokio::time::Instant::now() >= deadline {
             return Err(if wait_for_quiet {
-                crate::Error::Conflict(
-                    "local input is still active; nothing was written or sent".into(),
-                )
+                crate::Error::Conflict(crate::display!(
+                    agent_errors::LOCAL_INPUT_STILL_ACTIVE_NOTHING_WRITTEN
+                ))
             } else {
-                crate::Error::Unavailable(format!("{name}: desktop content is not ready"))
+                crate::Error::Unavailable(crate::display!(
+                    agent_errors::DESKTOP_CONTENT_NOT_READY,
+                    name = name
+                ))
             });
         }
         let before = generation();
@@ -352,8 +354,9 @@ where
         // A slow synchronous AX read may return a valid-looking snapshot after
         // its budget. Do not let that late read admit a navigation or write.
         if tokio::time::Instant::now() >= deadline {
-            return Err(crate::Error::Unavailable(format!(
-                "{name}: observation exceeded its preparation budget; nothing was written or sent"
+            return Err(crate::Error::Unavailable(crate::display!(
+                agent_errors::OBSERVATION_OVER_BUDGET,
+                name = name
             )));
         }
         if let Some(prepared) = prepared {

@@ -89,27 +89,27 @@ pub trait Controller: Send + Sync {
     }
     /// Read-only check of the native question controls. Never chooses/submits.
     fn question_diagnostic(&self) -> Result<String, Error> {
-        Err(Error::Unavailable(
-            "Native question diagnostics unavailable".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_QUESTION_DIAGNOSTICS_UNAVAILABLE
+        )))
     }
     async fn model_options(
         &self,
         _set: Option<(&str, &str)>,
     ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
-        Err(Error::Unavailable(
-            "Model and effort choices are unavailable for this controller".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::MODEL_EFFORT_CHOICES_UNAVAILABLE_CONTROLLER
+        )))
     }
     async fn organize(&self, _plan: &crate::organization::Plan) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "Native organization is unavailable for this controller".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_ORGANIZATION_UNAVAILABLE_CONTROLLER
+        )))
     }
     async fn complete(&self) -> Result<String, Error> {
-        Err(Error::Unavailable(
-            "Native prompt completion is unavailable".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_PROMPT_COMPLETION_UNAVAILABLE
+        )))
     }
     async fn send(&self, text: &str) -> Result<(), Error>;
     /// Read-only host evidence for an existing, exactly ledger-bound send.
@@ -139,9 +139,9 @@ pub trait Controller: Send + Sync {
     /// Runs the provider's own context compaction (`/compact`) only when the
     /// native prompt is empty: an automatic write never replaces a draft.
     async fn compact(&self) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "Compaction is unavailable for this controller".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::COMPACTION_UNAVAILABLE_CONTROLLER
+        )))
     }
     /// `option` is one of the interaction's options; `answer` is free text
     /// for questions.
@@ -151,9 +151,9 @@ pub trait Controller: Send + Sync {
         _interaction: &str,
         _answers: &[muster_proto::v1::QuestionAnswer],
     ) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "Question forms are not supported by this controller".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::QUESTION_FORMS_NOT_SUPPORTED_CONTROLLER
+        )))
     }
     /// Sends a queued message now or deletes it, with the app's own row
     /// controls.
@@ -162,9 +162,9 @@ pub trait Controller: Send + Sync {
         _interaction: &str,
         _action: crate::queue::Action,
     ) -> Result<(), Error> {
-        Err(Error::Unavailable(
-            "Queued messages are unavailable for this controller".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::QUEUED_MESSAGES_UNAVAILABLE_CONTROLLER
+        )))
     }
     async fn interrupt(&self) -> Result<(), Error>;
     async fn stop(&self);

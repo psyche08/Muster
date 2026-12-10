@@ -126,9 +126,11 @@ impl AgentService {
     }
 
     pub fn cli_source(&self) -> Result<&Arc<cli::Source>, Error> {
-        self.cli
-            .as_ref()
-            .ok_or_else(|| Error::Unavailable("CLI sessions are unavailable on this device".into()))
+        self.cli.as_ref().ok_or_else(|| {
+            Error::Unavailable(crate::display!(
+                agent_errors::CLI_SESSIONS_UNAVAILABLE_DEVICE
+            ))
+        })
     }
 
     pub fn watch_session(self: &Arc<Self>, session: &str) -> SessionWatch {

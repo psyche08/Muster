@@ -29,7 +29,12 @@ impl AgentService {
             }
             match inner.catalog.get(id) {
                 Some(d) => d.clone(),
-                None => return Err(Error::NotFound(format!("session {id}"))),
+                None => {
+                    return Err(Error::NotFound(crate::display!(
+                        daemon_errors::SESSION_MISSING,
+                        session = id
+                    )));
+                }
             }
         };
         let source = discovered.clone();
@@ -57,9 +62,9 @@ impl AgentService {
             } else if let Some((records, hooks)) = discovered.provider.jsonl() {
                 Box::new(jsonl::JsonlViewer::open(&discovered, records, hooks))
             } else {
-                return Err(Error::Unavailable(format!(
-                    "{} sessions have no history reader",
-                    discovered.provider.as_str()
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::NO_HISTORY_READER,
+                    provider = discovered.provider.as_str()
                 )));
             };
             let stat = viewer.stamp().map_err(|e| Error::Io(e.to_string()))?;
@@ -89,9 +94,9 @@ impl AgentService {
             .get(id)
             .is_some_and(|d| d.path == source.path && d.provider == source.provider)
         {
-            return Err(Error::Conflict(
-                "Session source changed while opening history".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::SESSION_SOURCE_CHANGED_WHILE_OPENING_HISTORY
+            )));
         }
         let open = inner.open.entry(id.to_string()).or_insert(parsed);
         // The whole file was read: its newest title outlives the viewer.
@@ -119,7 +124,9 @@ impl AgentService {
                 .unwrap()
                 .sides
                 .as_ref()
-                .ok_or_else(|| Error::Unavailable("Side history unavailable".into()))?
+                .ok_or_else(|| {
+                    Error::Unavailable(crate::display!(agent_errors::SIDE_HISTORY_UNAVAILABLE))
+                })?
                 .history(request);
         }
         if Domain::of(&request.session) == Domain::Cli {
@@ -156,9 +163,9 @@ impl AgentService {
                             current.path == source.path && current.provider == source.provider
                         })
                     {
-                        return Err(Error::Conflict(
-                            "Session source changed while reading indexed history".into(),
-                        ));
+                        return Err(Error::Conflict(crate::display!(
+                            agent_errors::SESSION_SOURCE_CHANGED_WHILE_READING_INDEXED
+                        )));
                     }
                     let service = self.clone();
                     let session = request.session.clone();

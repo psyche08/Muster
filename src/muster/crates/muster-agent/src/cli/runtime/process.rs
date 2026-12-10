@@ -208,7 +208,9 @@ impl Process {
             && let Some(sender) = self.waiting.lock().unwrap().remove(&key)
         {
             let _ = sender.send(if failed {
-                Err(Error::Conflict("CLI agent refused the request".into()))
+                Err(Error::Conflict(crate::display!(
+                    agent_errors::CLI_AGENT_REFUSED_REQUEST
+                )))
             } else {
                 Ok(value)
             });

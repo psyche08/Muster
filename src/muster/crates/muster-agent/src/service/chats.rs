@@ -53,11 +53,11 @@ impl AgentService {
 
     /// Reads only the desktop app's catalog database, never credentials or transcripts.
     pub fn local_chatgpt_catalog(&self) -> Result<muster_proto::v1::AgentChatCatalog, Error> {
-        let home = self
-            .config
-            .codex_home
-            .as_ref()
-            .ok_or_else(|| Error::Unavailable("ChatGPT catalog home is unavailable".into()))?;
+        let home = self.config.codex_home.as_ref().ok_or_else(|| {
+            Error::Unavailable(crate::display!(
+                agent_errors::CHATGPT_CATALOG_HOME_UNAVAILABLE
+            ))
+        })?;
         self.chatgpt_catalog.lock().unwrap().read_home(home)
     }
 
@@ -220,9 +220,9 @@ impl AgentService {
         match inner.chats.get(id) {
             Some(entry) => Ok(Some(entry)),
             None if desktop_chat::is_new_session(id) => Ok(None),
-            None => Err(Error::Unavailable(
-                "This conversation has not been observed. Reopen it from the desktop Chats list to read its history.".into(),
-            )),
+            None => Err(Error::Unavailable(crate::display!(
+                agent_errors::CONVERSATION_HAS_NOT_BEEN_OBSERVED_REOPEN
+            ))),
         }
     }
 

@@ -23,7 +23,11 @@ impl Contract {
         let Some(value) = state.get("control") else {
             return Ok(None);
         };
-        let invalid = || crate::Error::Unavailable("Unsupported App plugin contract".into());
+        let invalid = || {
+            crate::Error::Unavailable(crate::display!(
+                agent_errors::UNSUPPORTED_APP_PLUGIN_CONTRACT
+            ))
+        };
         if value["version"] != 1 || value["domain"] != "app" || value["provider"] != provider {
             return Err(invalid());
         }
@@ -57,18 +61,18 @@ impl Contract {
         request: &mut Value,
     ) -> Result<(), crate::Error> {
         if !request["op"].as_str().is_some_and(|op| self.offers(op)) {
-            return Err(crate::Error::Unavailable(
-                "App plugin does not offer this operation".into(),
-            ));
+            return Err(crate::Error::Unavailable(crate::display!(
+                agent_errors::APP_PLUGIN_DOES_NOT_OFFER_OPERATION
+            )));
         }
         if session.is_empty()
             || session.len() > 128
             || operation.is_empty()
             || operation.len() > 256
         {
-            return Err(crate::Error::Invalid(
-                "Invalid App plugin operation binding".into(),
-            ));
+            return Err(crate::Error::Invalid(crate::display!(
+                agent_errors::INVALID_APP_PLUGIN_OPERATION_BINDING
+            )));
         }
         request["control"] = json!({"version":1,"domain":"app","epoch":self.epoch,
             "sessionId":session,"operationId":operation});

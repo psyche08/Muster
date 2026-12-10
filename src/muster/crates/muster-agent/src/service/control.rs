@@ -13,9 +13,9 @@ impl AgentService {
             .get(id)
             .is_some_and(|d| d.hidden)
         {
-            return Err(Error::Unavailable(
-                "Subagent transcripts are read-only; use the parent session".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::SUBAGENT_TRANSCRIPTS_READ_ONLY_USE_PARENT
+            )));
         }
         Ok(())
     }
@@ -24,15 +24,15 @@ impl AgentService {
     /// channel exists. Claude records which client wrote a session.
     pub fn require_desktop_input(&self, id: &str) -> Result<(), Error> {
         if Domain::of(id) == Domain::Cli {
-            return Err(Error::Unavailable(
-                "CLI sessions use their native provider process".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLI_SESSIONS_USE_THEIR_NATIVE_PROVIDER
+            )));
         }
         self.require_writable(id)?;
         if Domain::of(id) == Domain::Cloud {
-            return Err(Error::Unavailable(
-                "a cloud session is not driven through a desktop app".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLOUD_SESSION_NOT_DRIVEN_THROUGH_DESKTOP
+            )));
         }
         // Driven through another app's interface (ADR 0446), the session
         // does not need its provider's desktop app to show it.
@@ -78,7 +78,7 @@ impl AgentService {
     ) -> Result<String, Error> {
         let session = self
             .session(&request.session)
-            .ok_or_else(|| Error::NotFound(request.session.clone()))?;
+            .ok_or_else(|| Error::NotFound(request.session.clone().into()))?;
         if self.archives_in_muster(&request) {
             let modified = self
                 .inner
@@ -102,7 +102,7 @@ impl AgentService {
             organization::prepare(&config, &session, &requested)
         })
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))??;
+        .map_err(|e| Error::Unavailable(e.to_string().into()))??;
         if plan.no_op {
             return Ok(request.session);
         }
@@ -116,15 +116,15 @@ impl AgentService {
             let confirmed =
                 control_guard::spawn_blocking(move || organization::confirmed(&config, &read))
                     .await
-                    .map_err(|e| Error::Unavailable(e.to_string()))?;
+                    .map_err(|e| Error::Unavailable(e.to_string().into()))?;
             if let Ok(Some(subject)) = confirmed {
                 self.rescan().await;
                 return Ok(subject);
             }
             if Instant::now() >= until {
-                return Err(Error::UnknownOutcome(
-                    "Native files did not confirm the action; refresh before retrying".into(),
-                ));
+                return Err(Error::UnknownOutcome(crate::display!(
+                    agent_errors::NATIVE_FILES_DID_NOT_CONFIRM_ACTION
+                )));
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
@@ -185,9 +185,9 @@ impl AgentService {
             return Err(Error::Conflict(reason.into()));
         }
         if Domain::of(id) == Domain::SideChat {
-            return Err(Error::Unavailable(
-                "Use the side chat action for this conversation".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::USE_SIDE_CHAT_ACTION_CONVERSATION
+            )));
         }
         Ok(())
     }
@@ -195,12 +195,15 @@ impl AgentService {
     pub async fn send_to(&self, id: &str, text: &str) -> Result<String, Error> {
         self.check_send_target(id)?;
         if text.trim().is_empty() {
-            return Err(Error::Invalid("empty message".into()));
+            return Err(Error::Invalid(crate::display!(agent_errors::EMPTY_MESSAGE)));
         }
         if Domain::of(id) == Domain::Cloud {
             let (source, remote) = self.cloud_source(id)?;
             if !self.inner.lock().unwrap().cloud.contains_key(id) {
-                return Err(Error::NotFound(format!("session {id}")));
+                return Err(Error::NotFound(crate::display!(
+                    daemon_errors::SESSION_MISSING,
+                    session = id
+                )));
             }
             source.send(&remote, text).await?;
             // The prompt shows up in the session's events: read them soon.
@@ -274,9 +277,9 @@ impl AgentService {
         self.require_writable(id)?;
         if Domain::of(id) == Domain::Cloud {
             let (source, _) = self.cloud_source(id)?;
-            return Err(Error::Unavailable(format!(
-                "{} does not offer interrupting a turn",
-                source.cloud().label
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLOUD_NO_INTERRUPT,
+                app = source.cloud().label
             )));
         }
         let controller = self
@@ -286,7 +289,7 @@ impl AgentService {
             .controllers
             .get(id)
             .cloned()
-            .ok_or_else(|| Error::Conflict("no controller for this session".into()))?;
+            .ok_or_else(|| Error::Conflict(crate::display!(agent_errors::NO_CONTROLLER_SESSION)))?;
         entered(controller).interrupt().await
     }
 }

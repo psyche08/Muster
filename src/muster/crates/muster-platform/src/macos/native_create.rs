@@ -26,7 +26,7 @@ const WINDOW_STARTUP: Duration = Duration::from_secs(90);
 // All native creation entry points already hold the daemon's provider lock.
 static CODEX_WINDOW: Mutex<Option<CreationWindow<Element>>> = Mutex::new(None);
 
-fn unavailable(s: impl Into<String>) -> Error {
+fn unavailable(s: impl Into<muster_agent::display_text::Text>) -> Error {
     Error::Unavailable(s.into())
 }
 fn conflict(s: &str) -> Error {
@@ -622,9 +622,10 @@ async fn choose_claude_environment(
             break Err(if items.is_empty() {
                 unavailable("The environment picker did not open; nothing was submitted")
             } else {
-                Error::Invalid(format!(
-                    "Claude does not list the {name} environment; nothing was submitted"
-                ))
+                Error::Invalid(
+                    format!("Claude does not list the {name} environment; nothing was submitted")
+                        .into(),
+                )
             });
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -690,10 +691,13 @@ async fn choose_claude_directory(
                 muster_agent::native_runtime::directory_label_matches(l, cwd, home.as_deref())
             })
         },
-        Error::Invalid(format!(
-            "{} is not a folder Claude lists; open it in Claude first. Nothing was submitted",
-            cwd.display()
-        )),
+        Error::Invalid(
+            format!(
+                "{} is not a folder Claude lists; open it in Claude first. Nothing was submitted",
+                cwd.display()
+            )
+            .into(),
+        ),
     )
     .await
 }
@@ -1591,7 +1595,7 @@ pub async fn submit(
     stage("submit");
     control_guard::delivery_attempt();
     guard.press(&send).map_err(|e| {
-        Error::UnknownOutcome(format!("Native submit attempted: {e}; do not replay"))
+        Error::UnknownOutcome(format!("Native submit attempted: {e}; do not replay").into())
     })?;
     Ok(Submitted {
         guard,

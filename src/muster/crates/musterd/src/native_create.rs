@@ -388,12 +388,9 @@ async fn through_orca(
                 // The queue may have waited: check the Mac again just
                 // before Orca is asked.
                 if platform.locked() {
-                    return Err(muster_agent::Error::Unavailable(
-                        muster_agent::display!(
-                            daemon_errors::MAC_NO_LONGER_UNLOCKED_NOTHING_CREATED
-                        )
-                        .into(),
-                    ));
+                    return Err(muster_agent::Error::Unavailable(muster_agent::display!(
+                        daemon_errors::MAC_NO_LONGER_UNLOCKED_NOTHING_CREATED
+                    )));
                 }
                 bridge.create(process, &operation, &cwd, &prompt)
             })
@@ -402,7 +399,7 @@ async fn through_orca(
             let launched = match launched {
                 Ok(launched) => launched,
                 Err(muster_agent::Error::UnknownOutcome(why)) => {
-                    return Err(Error::UnknownOutcome(why.into()));
+                    return Err(Error::UnknownOutcome(why));
                 }
                 Err(refused) => return Err(refused.into()),
             };
@@ -501,10 +498,9 @@ async fn through_deepseek(
                 // The queue may have waited: check the Mac and the App again
                 // just before the App is touched.
                 if platform.locked() || !deepseek_desktop(platform.as_ref(), &host) {
-                    return Err(muster_agent::Error::Unavailable(
-                        muster_agent::display!(daemon_errors::UNLOCKED_DSH_DESKTOP_APP_NO_LONGER)
-                            .into(),
-                    ));
+                    return Err(muster_agent::Error::Unavailable(muster_agent::display!(
+                        daemon_errors::UNLOCKED_DSH_DESKTOP_APP_NO_LONGER
+                    )));
                 }
                 link.create(&host, &named, &operation, &cwd, &store, &prompt)
             })
@@ -512,9 +508,7 @@ async fn through_deepseek(
             .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
             let created = match created {
                 Ok(()) => Ok(session.clone()),
-                Err(muster_agent::Error::UnknownOutcome(why)) => {
-                    Err(Error::UnknownOutcome(why.into()))
-                }
+                Err(muster_agent::Error::UnknownOutcome(why)) => Err(Error::UnknownOutcome(why)),
                 Err(refused) => return Err(refused.into()),
             };
             // Wait for the app's transcript, which the session's later reads

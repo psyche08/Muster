@@ -74,14 +74,16 @@ impl Navigation {
             .as_ref()
             .and_then(|n| n.0.disclosure.get())
             .ok_or_else(|| {
-                Error::Unavailable("no owned desktop snapshot for nested navigation".into())
+                Error::Unavailable(crate::display!(
+                    agent_errors::NO_OWNED_DESKTOP_SNAPSHOT_NESTED_NAVIGATION
+                ))
             })?;
         owner()?;
         let mut journal = slot.lock().unwrap();
         if journal.is_some() {
-            return Err(Error::Conflict(
-                "a nested disclosure is already borrowed".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::NESTED_DISCLOSURE_ALREADY_BORROWED
+            )));
         }
         check()?;
         *journal = Some(BorrowedDisclosure {
@@ -131,9 +133,9 @@ impl Navigation {
         if let Ok(scope) = NAVIGATION.try_with(Clone::clone) {
             let bound = scope.0.window.get_or_init(|| Box::new(current.clone()));
             if bound.downcast_ref::<W>() != Some(&current) {
-                return Err(Error::Conflict(
-                    "The selected desktop window changed; operation stopped".into(),
-                ));
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::SELECTED_DESKTOP_WINDOW_CHANGED_OPERATION
+                )));
             }
         }
         Ok(current)
@@ -197,15 +199,19 @@ pub fn ownership(
     destination: (&Page, Option<&Page>),
 ) -> Result<(), Error> {
     if generation.0 != generation.1 {
-        return Err(Error::Conflict("local HID input changed".into()));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::LOCAL_HID_INPUT_CHANGED
+        )));
     }
     if Some(front.0) != front.1 {
-        return Err(Error::Conflict("foreground application changed".into()));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::FOREGROUND_APPLICATION_CHANGED
+        )));
     }
     if Some(destination.0) != destination.1 {
-        return Err(Error::Conflict(
-            "selected session changed or is unobservable".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::SELECTED_SESSION_CHANGED_UNOBSERVABLE
+        )));
     }
     Ok(())
 }

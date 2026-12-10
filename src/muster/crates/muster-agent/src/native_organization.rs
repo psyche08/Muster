@@ -4,7 +4,9 @@ use crate::{Error, desktop_chat::AxTree};
 
 pub fn unique(tree: &AxTree, root: usize, labels: &[&str], roles: &[&str]) -> Result<usize, Error> {
     if !tree.complete {
-        return Err(Error::Unavailable("Incomplete native controls".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::INCOMPLETE_NATIVE_CONTROLS
+        )));
     }
     let matches: Vec<_> = tree
         .preorder(root)
@@ -16,12 +18,12 @@ pub fn unique(tree: &AxTree, root: usize, labels: &[&str], roles: &[&str]) -> Re
         .collect();
     match matches.as_slice() {
         [one] => Ok(*one),
-        [] => Err(Error::Unavailable(
-            "The native app does not expose this AX control".into(),
-        )),
-        _ => Err(Error::Conflict(
-            "Ambiguous native controls; nothing was changed".into(),
-        )),
+        [] => Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_APP_DOES_NOT_EXPOSE_AX
+        ))),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::AMBIGUOUS_NATIVE_CONTROLS_NOTHING_CHANGED
+        ))),
     }
 }
 pub fn action(tree: &AxTree, root: usize, labels: &[&str]) -> Result<usize, Error> {
@@ -47,7 +49,9 @@ fn token(value: &str, id: &str) -> bool {
 /// already verified window. Never select an unselected row by its title.
 pub fn row(tree: &AxTree, id: &str, title: &str) -> Result<usize, Error> {
     if !tree.complete {
-        return Err(Error::Unavailable("Incomplete sidebar".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::INCOMPLETE_SIDEBAR
+        )));
     }
     let candidates: Vec<_> = tree
         .preorder(0)
@@ -62,12 +66,16 @@ pub fn row(tree: &AxTree, id: &str, title: &str) -> Result<usize, Error> {
     match candidates.as_slice() {
         [one] => return Ok(*one),
         [] => {}
-        _ => return Err(Error::Conflict("Multiple native rows for this UUID".into())),
+        _ => {
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::MULTIPLE_NATIVE_ROWS_UUID
+            )));
+        }
     }
     if title.is_empty() {
-        return Err(Error::Unavailable(
-            "The native sidebar exposes no UUID row".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_SIDEBAR_EXPOSES_NO_UUID_ROW
+        )));
     }
     let candidates: Vec<_> = tree
         .preorder(0)
@@ -81,16 +89,18 @@ pub fn row(tree: &AxTree, id: &str, title: &str) -> Result<usize, Error> {
         .collect();
     match candidates.as_slice() {
         [one] if tree.nodes[*one].selected => Ok(*one),
-        _ => Err(Error::Unavailable(
-            "The native sidebar does not identify the selected UUID row".into(),
-        )),
+        _ => Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_SIDEBAR_DOES_NOT_IDENTIFY_SELECTED
+        ))),
     }
 }
 /// A label is only a navigation candidate. The platform must press it, then
 /// re-resolve the window UUID before opening its row controls.
 pub fn navigation_candidate(tree: &AxTree, title: &str) -> Result<usize, Error> {
     if title.is_empty() {
-        return Err(Error::Unavailable("No native navigation label".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_NATIVE_NAVIGATION_LABEL
+        )));
     }
     if let Ok(sidebar) = sidebar(tree) {
         let label = format!("More options for {title}");
@@ -101,7 +111,9 @@ pub fn navigation_candidate(tree: &AxTree, title: &str) -> Result<usize, Error> 
             .collect();
         if !popups.is_empty() {
             let [popup] = popups.as_slice() else {
-                return Err(Error::Conflict("Ambiguous native sidebar rows".into()));
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::AMBIGUOUS_NATIVE_SIDEBAR_ROWS
+                )));
             };
             // Claude wraps the popup in a group beside the row button.
             // Stop at the nearest row container, never ascend to the sidebar.
@@ -123,15 +135,15 @@ pub fn navigation_candidate(tree: &AxTree, title: &str) -> Result<usize, Error> 
                     [one] if tree.complete => return Ok(*one),
                     [] => parent = tree.nodes[container].parent,
                     _ => {
-                        return Err(Error::Conflict(
-                            "Ambiguous native row beside the title popup".into(),
-                        ));
+                        return Err(Error::Conflict(crate::display!(
+                            agent_errors::AMBIGUOUS_NATIVE_ROW_BESIDE_TITLE_POPUP
+                        )));
                     }
                 }
             }
-            return Err(Error::Unavailable(
-                "No unique native row beside the title popup".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::NO_UNIQUE_NATIVE_ROW_BESIDE_TITLE
+            )));
         }
         return unique(tree, sidebar, &[title], &["AXButton", "AXLink", "AXRow"]);
     }
@@ -156,7 +168,7 @@ pub fn create_trigger(tree: &AxTree) -> Result<usize, Error> {
     let heading = unique(tree, sidebar, &["Recents"], &["AXHeading"])?;
     let parent = tree.nodes[heading]
         .parent
-        .ok_or_else(|| Error::Unavailable("No Recents group".into()))?;
+        .ok_or_else(|| Error::Unavailable(crate::display!(agent_errors::NO_RECENTS_GROUP)))?;
     let controls: Vec<_> = tree.nodes[parent]
         .children
         .iter()
@@ -168,9 +180,9 @@ pub fn create_trigger(tree: &AxTree) -> Result<usize, Error> {
         .collect();
     match controls.as_slice() {
         [one] => Ok(*one),
-        _ => Err(Error::Unavailable(
-            "No unique Recents grouping control".into(),
-        )),
+        _ => Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_UNIQUE_RECENTS_GROUPING_CONTROL
+        ))),
     }
 }
 pub fn deletion_confirmation(tree: &AxTree) -> Result<usize, Error> {
@@ -183,7 +195,9 @@ pub fn deletion_confirmation(tree: &AxTree) -> Result<usize, Error> {
         })
         .collect();
     let [dialog] = dialogs.as_slice() else {
-        return Err(Error::Unavailable("No unique removal confirmation".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_UNIQUE_REMOVAL_CONFIRMATION
+        )));
     };
     let text = tree
         .preorder(*dialog)
@@ -203,9 +217,9 @@ pub fn deletion_confirmation(tree: &AxTree) -> Result<usize, Error> {
             .iter()
             .any(|word| text.contains(word))
     {
-        return Err(Error::Conflict(
-            "Native removal dialog does not promise to preserve conversations and files".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::NATIVE_REMOVAL_DIALOG_DOES_NOT_PROMISE
+        )));
     }
     action(
         tree,
@@ -276,12 +290,12 @@ pub fn menu_action(tree: &AxTree, labels: &[&str]) -> Result<usize, Error> {
     matches.dedup();
     match matches.as_slice() {
         [one] => Ok(*one),
-        [] => Err(Error::Unavailable(
-            "Native menu item is not available".into(),
-        )),
-        _ => Err(Error::Conflict(
-            "Ambiguous native menu items; nothing was changed".into(),
-        )),
+        [] => Err(Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_MENU_ITEM_NOT_AVAILABLE
+        ))),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::AMBIGUOUS_NATIVE_MENU_ITEMS_NOTHING_CHANGED
+        ))),
     }
 }
 /// AXSetValue may complete before Electron publishes the new input value.
@@ -292,9 +306,9 @@ pub fn section_name_ready(value: &str, expected: &str) -> Result<bool, Error> {
     } else if value.is_empty() {
         Ok(false)
     } else {
-        Err(Error::Conflict(
-            "Section name changed before creation".into(),
-        ))
+        Err(Error::Conflict(crate::display!(
+            agent_errors::SECTION_NAME_CHANGED_BEFORE_CREATION
+        )))
     }
 }
 
@@ -308,7 +322,9 @@ pub fn safe_dialog(tree: &AxTree) -> Result<usize, Error> {
         })
         .collect();
     let [one] = dialogs.as_slice() else {
-        return Err(Error::Unavailable("No unique section dialog".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_UNIQUE_SECTION_DIALOG
+        )));
     };
     let text = tree
         .preorder(*one)
@@ -329,9 +345,9 @@ pub fn safe_dialog(tree: &AxTree) -> Result<usize, Error> {
     .iter()
     .any(|s| text.contains(s))
     {
-        return Err(Error::Conflict(
-            "Complete this destructive native dialog manually; no confirmation was pressed".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::COMPLETE_DESTRUCTIVE_NATIVE_DIALOG_MANUALLY_NO
+        )));
     }
     Ok(*one)
 }

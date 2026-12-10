@@ -47,6 +47,13 @@ impl Shown for musterd::Error {
     }
 }
 
+/// The agent service's error, raised in-process on phones.
+impl Shown for muster_agent::Error {
+    fn shown(&self) -> String {
+        rendered(self.named().as_ref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
 /// Errors that carry no catalog text yet, shown as before.
 macro_rules! shown_as_english {
     ($($error:ty),+) => {
@@ -57,7 +64,7 @@ macro_rules! shown_as_english {
         })+
     };
 }
-shown_as_english!(muster_agent::Error, muster_core::Error, std::io::Error);
+shown_as_english!(muster_core::Error, std::io::Error);
 
 /// An operation's result, as toasts and cards quote it.
 pub(crate) fn op_result(result: &mut v1::OpResult) {

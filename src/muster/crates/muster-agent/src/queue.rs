@@ -128,9 +128,9 @@ impl Reader {
         use crate::codex_global_state::{Key, Scope};
         let stamp = crate::codex_global_state::stamp(home);
         if stamp.is_empty() {
-            return Err(Error::Unavailable(
-                "Cannot read the native message queue".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CANNOT_READ_NATIVE_MESSAGE_QUEUE
+            )));
         }
         if !self
             .cached
@@ -263,9 +263,9 @@ pub(crate) fn read_claude(
         }
     }
     if state.pending.len() > 256 {
-        return Err(Error::Unavailable(
-            "Claude queue exceeds the read limit".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::CLAUDE_QUEUE_EXCEEDS_READ_LIMIT
+        )));
     }
     Ok(state
         .pending
@@ -307,32 +307,41 @@ pub fn read_session(
     if path.exists() {
         let db =
             rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|_| Error::Unavailable("Cannot read the native server queue".into()))?;
+                .map_err(|_| {
+                    Error::Unavailable(crate::display!(
+                        agent_errors::CANNOT_READ_NATIVE_SERVER_QUEUE
+                    ))
+                })?;
         db.busy_timeout(std::time::Duration::from_millis(100))
-            .map_err(|e| Error::Unavailable(e.to_string()))?;
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         let mut query = db.prepare("SELECT id, payload_json FROM queued_items WHERE thread_id=?1 ORDER BY queue_order, created_at_ms, id LIMIT 257")
-            .map_err(|_| Error::Unavailable("Native server queue format is unavailable".into()))?;
+            .map_err(|_| Error::Unavailable(crate::display!(agent_errors::NATIVE_SERVER_QUEUE_FORMAT_UNAVAILABLE)))?;
         let rows = query
             .query_map([session], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })
-            .map_err(|e| Error::Unavailable(e.to_string()))?;
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         let mut server = Vec::new();
         let mut bytes_read = 0;
         for row in rows {
-            let (id, json) = row.map_err(|e| Error::Unavailable(e.to_string()))?;
+            let (id, json) = row.map_err(|e| Error::Unavailable(e.to_string().into()))?;
             bytes_read += json.len();
             if json.len() > 4 * 1024 * 1024 || bytes_read > 16 * 1024 * 1024 || server.len() >= 256
             {
-                return Err(Error::Unavailable(
-                    "Native server queue exceeds the read limit".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::NATIVE_SERVER_QUEUE_EXCEEDS_READ_LIMIT
+                )));
             }
-            let payload: Value = serde_json::from_str(&json)
-                .map_err(|_| Error::Unavailable("Cannot decode native queued message".into()))?;
-            let input = payload["input"]
-                .as_array()
-                .ok_or_else(|| Error::Unavailable("Unsupported native queued input".into()))?;
+            let payload: Value = serde_json::from_str(&json).map_err(|_| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::CANNOT_DECODE_NATIVE_QUEUED_MESSAGE
+                ))
+            })?;
+            let input = payload["input"].as_array().ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::UNSUPPORTED_NATIVE_QUEUED_INPUT
+                ))
+            })?;
             let text = input
                 .iter()
                 .filter_map(input_text)
@@ -347,7 +356,7 @@ pub fn read_session(
                 continue;
             }
             let token = serde_json::to_vec(&(session, &id, &payload))
-                .map_err(|e| Error::Unavailable(e.to_string()))?;
+                .map_err(|e| Error::Unavailable(e.to_string().into()))?;
             server.push(QueuedMessage {
                 provider: crate::codex::PROVIDER,
                 source_id: format!("server:{id}"),
@@ -405,7 +414,7 @@ pub struct Admission {
 impl Admission {
     pub fn new(source: Source, provider: &str, text: &str) -> Result<Self, Error> {
         let provider = Provider::parse(provider)
-            .ok_or_else(|| Error::Invalid("Unknown queue provider".into()))?;
+            .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::UNKNOWN_QUEUE_PROVIDER)))?;
         let before = source()?
             .iter()
             .flat_map(|m| m.identities().map(str::to_owned))
@@ -433,7 +442,11 @@ impl Admission {
 
 /// The app's `queued-follow-ups` value, by session.
 fn parse(raw: Option<&Value>) -> Result<HashMap<String, Vec<QueuedMessage>>, Error> {
-    let invalid = || Error::Unavailable("Native message queue format is unavailable".into());
+    let invalid = || {
+        Error::Unavailable(crate::display!(
+            agent_errors::NATIVE_MESSAGE_QUEUE_FORMAT_UNAVAILABLE
+        ))
+    };
     let Some(raw) = raw else {
         return Ok(HashMap::new());
     };
@@ -492,20 +505,21 @@ pub fn selected<'a>(
     id: &str,
     action: Action,
 ) -> Result<&'a QueuedMessage, Error> {
-    let message = messages
-        .iter()
-        .find(|m| m.id == id)
-        .ok_or_else(|| Error::NotFound("This queued message changed or was already sent".into()))?;
+    let message = messages.iter().find(|m| m.id == id).ok_or_else(|| {
+        Error::NotFound(crate::display!(
+            agent_errors::QUEUED_MESSAGE_CHANGED_ALREADY_SENT
+        ))
+    })?;
     match action {
         Action::SendNow if !message.can_send => {
-            return Err(Error::Conflict(
-                "This queued message cannot be sent now".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::QUEUED_MESSAGE_CANNOT_SENT_NOW
+            )));
         }
         Action::Delete if !message.can_delete => {
-            return Err(Error::Conflict(
-                "This queued message cannot be deleted".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::QUEUED_MESSAGE_CANNOT_DELETED
+            )));
         }
         _ => {}
     }
@@ -515,9 +529,9 @@ pub fn selected<'a>(
         .count()
         != 1
     {
-        return Err(Error::Conflict(
-            "Identical queued messages cannot be uniquely selected in the desktop app".into(),
-        ));
+        return Err(Error::Conflict(crate::display!(
+            agent_errors::IDENTICAL_QUEUED_MESSAGES_CANNOT_UNIQUELY
+        )));
     }
     Ok(message)
 }

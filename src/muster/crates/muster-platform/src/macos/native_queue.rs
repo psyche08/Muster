@@ -115,7 +115,7 @@ fn select(
                 Action::Delete => "delete",
             },
             matches.len()
-        )));
+        ).into()));
     }
     Ok(matches[0])
 }

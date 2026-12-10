@@ -57,20 +57,26 @@ const QUEUED_MESSAGES: &str = "agent-session.queued-messages.v2";
 impl From<rpc::Refusal> for Error {
     fn from(refusal: rpc::Refusal) -> Self {
         if refusal.already_resolved() {
-            Error::Conflict("This was already answered in Orca".into())
+            Error::Conflict(crate::display!(agent_errors::ALREADY_ANSWERED_ORCA))
         } else if refusal.stale() {
-            Error::Conflict("This changed in Orca since it was read; read it again".into())
+            Error::Conflict(crate::display!(
+                agent_errors::CHANGED_ORCA_SINCE_READ_READ_AGAIN
+            ))
         } else if refusal.not_started() {
-            Error::Unavailable(format!(
-                "Orca refused ({}): {}; nothing was changed",
-                refusal.code, refusal.message
+            Error::Unavailable(crate::display!(
+                agent_errors::ORCA_REFUSED_UNCHANGED,
+                code = refusal.code,
+                message = refusal.message
             ))
         } else if refusal.outcome_unknown() {
-            Error::UnknownOutcome("Orca does not know what became of the request".into())
+            Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_DOES_NOT_KNOW_WHAT_BECAME
+            ))
         } else {
-            Error::UnknownOutcome(format!(
-                "Orca refused ({}): {}; whether anything changed is not known",
-                refusal.code, refusal.message
+            Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_REFUSED_UNKNOWN,
+                code = refusal.code,
+                message = refusal.message
             ))
         }
     }
@@ -80,8 +86,12 @@ impl From<rpc::Refusal> for Error {
 impl From<CallError> for Error {
     fn from(error: CallError) -> Self {
         match error {
-            CallError::NotSent(why) => Error::Unavailable(format!("Orca: {why}; nothing was sent")),
-            CallError::Unknown(why) => Error::UnknownOutcome(format!("Orca: {why}")),
+            CallError::NotSent(why) => {
+                Error::Unavailable(crate::display!(agent_errors::ORCA_NOT_SENT, why = why))
+            }
+            CallError::Unknown(why) => {
+                Error::UnknownOutcome(crate::display!(agent_errors::ORCA_FAILED, why = why))
+            }
             CallError::Refused(refusal) => refusal.into(),
         }
     }
@@ -89,7 +99,7 @@ impl From<CallError> for Error {
 
 /// A read that failed changed nothing, whatever came back.
 fn unread(error: CallError) -> Error {
-    Error::Unavailable(format!("Orca: {error}; nothing was changed"))
+    Error::Unavailable(crate::display!(agent_errors::ORCA_UNCHANGED, error = error))
 }
 
 /// Whether a `sendRecorded` result says the message is recorded. Only an
@@ -597,9 +607,9 @@ impl Bridge {
     pub fn serving(&self) -> Result<Serving, Error> {
         match &*self.status.lock().unwrap() {
             Status::Live(link, _) => Ok(Serving::of(link)),
-            _ => Err(Error::Unavailable(
-                "Orca is not running on this Mac, or this Orca version is not verified".into(),
-            )),
+            _ => Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_NOT_RUNNING_MAC_ORCA_VERSION
+            ))),
         }
     }
 
@@ -625,9 +635,9 @@ impl Bridge {
     pub fn agents(&self, at: &Serving, directory: &str) -> Result<Vec<create::Offered>, Error> {
         let leave = self.leave();
         let Some((link, _)) = self.live(leave, at) else {
-            return Err(Error::Unavailable(format!(
-                "Orca: {}",
-                Self::absent(leave, "it is no longer running in the launch that was read")
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_FAILED,
+                why = Self::absent(leave, "it is no longer running in the launch that was read")
             )));
         };
         let (_, installed) = Self::workspace(&link, &Launch(at.process), directory)?;
@@ -643,14 +653,14 @@ impl Bridge {
         let shown = match link.call(host, &Request::worktree_show(directory)?, TIMEOUT) {
             Ok(shown) => shown,
             Err(CallError::Refused(refusal)) if refusal.code == "selector_not_found" => {
-                return Err(Error::Unavailable(
-                    "Orca has no workspace at this directory; nothing was created".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_HAS_NO_WORKSPACE_AT_DIRECTORY
+                )));
             }
             Err(CallError::Refused(refusal)) => {
-                return Err(Error::Unavailable(format!(
-                    "Orca refused to look the workspace up ({}); nothing was created",
-                    refusal.code
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_WORKSPACE_LOOKUP_REFUSED,
+                    code = refusal.code
                 )));
             }
             Err(other) => return Err(unread(other)),
@@ -682,9 +692,9 @@ impl Bridge {
         // its one repeat all go out on this link.
         let leave = self.leave();
         let Some((link, _)) = self.live(leave, &at) else {
-            return Err(Error::Unavailable(format!(
-                "Orca: {}; nothing was created",
-                Self::absent(leave, "it is no longer running in the launch that was read")
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_NOT_CREATED,
+                why = Self::absent(leave, "it is no longer running in the launch that was read")
             )));
         };
         let host = Launch(at.process);
@@ -698,8 +708,9 @@ impl Bridge {
             // The first attempt may have created the chat, whatever the
             // second one met.
             Err(CallError::Unknown(_)) => launch().map_err(|error| {
-                Error::UnknownOutcome(format!(
-                    "Orca did not confirm the launch ({error}); it is not sent again"
+                Error::UnknownOutcome(crate::display!(
+                    agent_errors::ORCA_LAUNCH_UNCONFIRMED,
+                    error = error
                 ))
             })?,
             other => other?,
@@ -730,8 +741,9 @@ impl Bridge {
         if let Some(confirm) = confirmation
             && let Err(error) = confirm()
         {
-            return Err(Error::UnknownOutcome(format!(
-                "Orca took the message, but recording that failed ({error}); it is not sent again"
+            return Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_TOOK_RECORD_FAILED,
+                error = error
             )));
         }
         let mut pending = self.pending.lock().unwrap();
@@ -805,7 +817,7 @@ impl Bridge {
             if !self.lookup(leave, at, session, &held)? {
                 return Err(Error::Unconfirmed {
                     operation: held,
-                    message: "The previous Orca send is still unconfirmed".into(),
+                    message: crate::display!(agent_errors::PREVIOUS_ORCA_SEND_UNCONFIRMED),
                 });
             }
             if held == operation {
@@ -827,10 +839,9 @@ impl Bridge {
         let queue = link.host().offers(QUEUED_MESSAGES);
         if !queue && snapshot.state(session) != SessionState::Idle {
             self.release(session, &operation);
-            return Err(Error::Unavailable(
-                "This Orca version cannot hold a message while a turn runs; nothing was sent"
-                    .into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_VERSION_CANNOT_HOLD_MESSAGE_WHILE
+            )));
         }
         // Orca's own record of this operation, from a daemon that ran
         // before this one: a record is the send, and nothing is written a
@@ -840,17 +851,18 @@ impl Bridge {
         match store::operations(&self.db, session, &mark) {
             Err(error) => {
                 self.release(session, &operation);
-                return Err(Error::Unavailable(format!(
-                    "Orca's record of earlier sends cannot be read ({error}); nothing was sent"
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_SEND_RECORD_UNREADABLE,
+                    error = error
                 )));
             }
             Ok(found) if !found.is_empty() => {
                 return if self.lookup(leave, at, session, &operation)? {
                     Ok(())
                 } else {
-                    Err(Error::UnknownOutcome(
-                        "Orca already took this send; waiting for its record of the message. It is not sent again".into(),
-                    ))
+                    Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::ORCA_ALREADY_TOOK_SEND_WAITING_RECORD
+                    )))
                 };
             }
             Ok(_) => {}
@@ -870,9 +882,9 @@ impl Bridge {
                 if self.settle(session, &operation)? {
                     Ok(())
                 } else {
-                    Err(Error::UnknownOutcome(
-                        "Orca took the message, but its send was released here meanwhile".into(),
-                    ))
+                    Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::ORCA_TOOK_MESSAGE_BUT_SEND_RELEASED
+                    )))
                 }
             }
             Err(CallError::NotSent(why)) => {
@@ -892,9 +904,9 @@ impl Bridge {
                 } else {
                     Err(match error {
                         CallError::Refused(refusal) => refusal.into(),
-                        _ => Error::UnknownOutcome(
-                            "Waiting for Orca's record of the message; it is not sent again".into(),
-                        ),
+                        _ => Error::UnknownOutcome(crate::display!(
+                            agent_errors::WAITING_ORCA_RECORD_MESSAGE_NOT_SENT
+                        )),
                     })
                 }
             }
@@ -927,7 +939,12 @@ impl Chat {
                     .into_iter()
                     .find(|prompt| interaction_id(prompt) == interaction)
             })
-            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_MISSING,
+                    interaction = interaction
+                ))
+            })
     }
 
     /// Runs one change off the runtime and reads its outcome.
@@ -935,7 +952,7 @@ impl Chat {
         let (bridge, at) = (self.bridge.clone(), self.at.clone());
         crate::control_guard::spawn_blocking(move || bridge.change(leave, &at, &request, TIMEOUT))
             .await
-            .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+            .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
     }
 
     /// Asks Orca for the chat's model and effort choices.
@@ -961,7 +978,7 @@ impl Chat {
             .await
             .map_err(|e| format!("Orca: {e}"))?;
         options::parse(&result).map_err(|error| match error {
-            Error::Unavailable(why) => why,
+            Error::Unavailable(why) => why.into(),
             other => other.to_string(),
         })
     }
@@ -1024,7 +1041,7 @@ impl Controller for Chat {
             bridge.send(&at, &session, operation, &text, confirmation)
         })
         .await
-        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+        .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
     }
 
     async fn lookup_send(&self, operation: &str) -> Result<bool, Error> {
@@ -1040,7 +1057,7 @@ impl Controller for Chat {
             bridge.lookup(bridge.leave(), &at, &session, &operation)
         })
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))?
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?
     }
 
     fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
@@ -1048,8 +1065,8 @@ impl Controller for Chat {
         // message. With the owner's switch off it cannot be asked.
         let leave = self.bridge.leave();
         if !leave.0 {
-            return Err(Error::Unavailable(format!(
-                "Orca: {OFF}; whether it recorded the message cannot be asked, so the send stays held"
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_OFF_RECORDED_UNKNOWN
             )));
         }
         if self
@@ -1063,9 +1080,9 @@ impl Controller for Chat {
                 .get(&self.session)
                 .is_some_and(|op| op == operation)
         {
-            return Err(Error::Conflict(
-                "Orca already recorded the original message".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::ORCA_ALREADY_RECORDED_ORIGINAL_MESSAGE
+            )));
         }
         let mut pending = self.bridge.pending.lock().unwrap();
         match pending.get(&self.session) {
@@ -1073,7 +1090,9 @@ impl Controller for Chat {
                 pending.remove(&self.session);
                 Ok(())
             }
-            Some(_) => Err(Error::Conflict("Another Orca send is unconfirmed".into())),
+            Some(_) => Err(Error::Conflict(crate::display!(
+                agent_errors::ANOTHER_ORCA_SEND_UNCONFIRMED
+            ))),
             None => Ok(()),
         }
     }
@@ -1103,10 +1122,14 @@ impl Controller for Chat {
         let leave = self.bridge.leave();
         let prompt = self.prompt(leave, interaction)?;
         if !prompt.approval {
-            return Err(Error::Invalid("Use the structured question card".into()));
+            return Err(Error::Invalid(crate::display!(
+                daemon_errors::USE_STRUCTURED_QUESTION_CARD
+            )));
         }
         if !answer.is_empty() {
-            return Err(Error::Invalid("An Orca approval takes no text".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_APPROVAL_TAKES_NO_TEXT
+            )));
         }
         // The card shows names; Orca is told the id of the one option that
         // carries the chosen name.
@@ -1119,7 +1142,11 @@ impl Controller for Chat {
             .filter(|candidate| option_name(candidate) == option);
         let chosen = match (named.next(), named.next()) {
             (Some(chosen), None) if !chosen.id.is_empty() => chosen,
-            _ => return Err(Error::Invalid("This option is not offered".into())),
+            _ => {
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::OPTION_NOT_OFFERED_2
+                )));
+            }
         };
         let request = Request::respond_to_approval(
             &self.session,
@@ -1139,27 +1166,34 @@ impl Controller for Chat {
         let leave = self.bridge.leave();
         let prompt = self.prompt(leave, interaction)?;
         if prompt.approval {
-            return Err(Error::Invalid(
-                "Choose one of the approval's options".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::CHOOSE_ONE_APPROVAL_OPTIONS
+            )));
         }
         let pending = self
             .pending()
             .into_iter()
             .find(|pending| pending.id == interaction)
-            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_MISSING,
+                    interaction = interaction
+                ))
+            })?;
         let plans = crate::questions::validate(&pending, answers)?;
         let mut replies = Vec::new();
         for plan in plans {
             let given = answers
                 .iter()
                 .find(|answer| answer.question_id == plan.question.id)
-                .ok_or_else(|| Error::Invalid("Missing question answer".into()))?;
+                .ok_or_else(|| {
+                    Error::Invalid(crate::display!(agent_errors::MISSING_QUESTION_ANSWER))
+                })?;
             // An option Orca gave no id cannot be named back to it.
             if plan.question.id.is_empty() || given.option_ids.iter().any(String::is_empty) {
-                return Err(Error::Unavailable(
-                    "This question cannot be answered from here; answer it in Orca".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::QUESTION_CANNOT_ANSWERED_FROM_HERE_ANSWER
+                )));
             }
             replies.push(rpc::Answer {
                 question_id: plan.question.id,
@@ -1183,7 +1217,6 @@ impl Controller for Chat {
         &self,
         set: Option<(&str, &str)>,
     ) -> Result<muster_proto::v1::AgentChatOptions, Error> {
-        const AGAIN: &str = "Orca's choices could not be read again";
         // One answer of the owner's switch for both changes and the reads
         // around them.
         let leave = self.bridge.leave();
@@ -1196,13 +1229,15 @@ impl Controller for Chat {
             choices = match self.choices_again(leave).await {
                 Ok(choices) => choices,
                 Err(why) if effort.is_empty() => {
-                    return Err(Error::Unavailable(format!(
-                        "The model was changed, but {AGAIN}: {why}"
+                    return Err(Error::Unavailable(crate::display!(
+                        agent_errors::MODEL_CHANGED_CHOICES_UNREAD,
+                        why = why
                     )));
                 }
                 Err(why) => {
-                    return Err(Error::Conflict(format!(
-                        "The model was changed; the effort was not, because {AGAIN}: {why}"
+                    return Err(Error::Conflict(crate::display!(
+                        agent_errors::MODEL_CHANGED_EFFORT_NOT_UNREAD,
+                        why = why
                     )));
                 }
             };
@@ -1218,21 +1253,26 @@ impl Controller for Chat {
                 Err(error) if model.is_empty() => return Err(error),
                 // The first of the two changes was made.
                 Err(Error::UnknownOutcome(why)) => {
-                    return Err(Error::UnknownOutcome(format!(
-                        "The model was changed; whether the effort was is not known: {why}"
+                    return Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::MODEL_CHANGED_EFFORT_UNKNOWN,
+                        why = why
                     )));
                 }
                 Err(Error::Invalid(why) | Error::Unavailable(why) | Error::Conflict(why)) => {
-                    return Err(Error::Conflict(format!(
-                        "The model was changed; the effort was not: {why}"
+                    return Err(Error::Conflict(crate::display!(
+                        agent_errors::MODEL_CHANGED_EFFORT_NOT,
+                        why = why
                     )));
                 }
                 Err(error) => return Err(error),
             };
-            choices = self
-                .choices_again(leave)
-                .await
-                .map_err(|why| Error::Unavailable(format!("{changed}, but {AGAIN}: {why}")))?;
+            choices = self.choices_again(leave).await.map_err(|why| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::CHANGED_CHOICES_UNREAD,
+                    changed = changed,
+                    why = why
+                ))
+            })?;
         }
         Ok(choices.shown(&self.session))
     }
@@ -1247,13 +1287,15 @@ impl Controller for Chat {
         let (db, session) = (self.bridge.db.clone(), self.session.clone());
         let rows = tokio::task::spawn_blocking(move || source::queued(&db, &session, true))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))??;
+            .map_err(|e| Error::Unavailable(e.to_string().into()))??;
         let card = rows
             .into_iter()
             .find(|(_, row)| row.id == interaction)
             .map(|(card, _)| card)
             .ok_or_else(|| {
-                Error::NotFound("This queued message changed or was already sent".into())
+                Error::NotFound(crate::display!(
+                    agent_errors::QUEUED_MESSAGE_CHANGED_ALREADY_SENT
+                ))
             })?;
         let leave = self.bridge.leave();
         let id = fresh_id()?;
@@ -1271,12 +1313,12 @@ impl Controller for Chat {
         }
         match result["deleted"].as_bool() {
             Some(true) => Ok(()),
-            Some(false) => Err(Error::Conflict(
-                "Orca no longer held this message in its queue".into(),
-            )),
-            None => Err(Error::UnknownOutcome(
-                "Orca did not say whether the message was deleted".into(),
-            )),
+            Some(false) => Err(Error::Conflict(crate::display!(
+                agent_errors::ORCA_NO_LONGER_HELD_MESSAGE_QUEUE
+            ))),
+            None => Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_DID_NOT_SAY_WHETHER_MESSAGE
+            ))),
         }
     }
 
@@ -1289,17 +1331,21 @@ impl Controller for Chat {
             .view(leave, &self.at, &self.session)
             .and_then(|view| view.turn)
             .filter(|turn| turn.state == "running")
-            .ok_or_else(|| Error::Unavailable("Orca shows no running turn to stop".into()))?;
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_SHOWS_NO_RUNNING_TURN_STOP
+                ))
+            })?;
         let request = Request::cancel(&self.session, &fresh_id()?, &turn.id)?;
         let result = self.change(leave, request).await?;
         match result["cancelled"].as_bool() {
             Some(true) => Ok(()),
-            Some(false) => Err(Error::Conflict(
-                "Orca had no running turn to stop by the time it was asked".into(),
-            )),
-            None => Err(Error::UnknownOutcome(
-                "Orca did not say whether the turn was stopped".into(),
-            )),
+            Some(false) => Err(Error::Conflict(crate::display!(
+                agent_errors::ORCA_HAD_NO_RUNNING_TURN_STOP
+            ))),
+            None => Err(Error::UnknownOutcome(crate::display!(
+                agent_errors::ORCA_DID_NOT_SAY_WHETHER_TURN
+            ))),
         }
     }
 
@@ -2256,7 +2302,9 @@ mod tests {
 
     fn message(error: Error) -> String {
         match error {
-            Error::Unavailable(why) | Error::Conflict(why) | Error::UnknownOutcome(why) => why,
+            Error::Unavailable(why) | Error::Conflict(why) | Error::UnknownOutcome(why) => {
+                why.into()
+            }
             other => panic!("{other:?}"),
         }
     }

@@ -213,15 +213,14 @@ fn fail(error: Error) -> Resp {
 impl From<muster_agent::Error> for Error {
     fn from(error: muster_agent::Error) -> Self {
         match error {
-            muster_agent::Error::NotFound(m) => Error::NotFound(m.into()),
-            muster_agent::Error::Invalid(m) => Error::Invalid(m.into()),
-            muster_agent::Error::Unavailable(m) => Error::Unavailable(m.into()),
-            muster_agent::Error::Conflict(m) => Error::Conflict(m.into()),
-            muster_agent::Error::UnknownOutcome(m) => Error::UnknownOutcome(m.into()),
-            muster_agent::Error::Unconfirmed { operation, message } => Error::Unconfirmed {
-                operation,
-                message: message.into(),
-            },
+            muster_agent::Error::NotFound(m) => Error::NotFound(m),
+            muster_agent::Error::Invalid(m) => Error::Invalid(m),
+            muster_agent::Error::Unavailable(m) => Error::Unavailable(m),
+            muster_agent::Error::Conflict(m) => Error::Conflict(m),
+            muster_agent::Error::UnknownOutcome(m) => Error::UnknownOutcome(m),
+            muster_agent::Error::Unconfirmed { operation, message } => {
+                Error::Unconfirmed { operation, message }
+            }
             muster_agent::Error::Io(m) => Error::Unavailable(m.into()),
         }
     }
@@ -2719,7 +2718,7 @@ async fn dispatch(
                 host.store()
                     .ledger()
                     .user_confirm_send(&original.op_id, &original.encode_to_vec())
-                    .map_err(|e| muster_agent::Error::Conflict(e.to_string()))
+                    .map_err(|e| muster_agent::Error::Conflict(e.to_string().into()))
             });
             agent_of(daemon)?.confirm_delivered(&r.session, &r.op_id, &persist)?;
             send_status(daemon, &r)?
@@ -5037,6 +5036,22 @@ mod named_error_tests {
             panic!("a refusal is an error response");
         };
         assert_eq!(plain.text, None);
+    }
+
+    /// An agent-service error keeps its name through musterd's error.
+    #[test]
+    fn an_agent_refusal_reaches_the_client_by_name() {
+        let error = Error::from(muster_agent::Error::NotFound(muster_agent::display!(
+            agent_errors::CLAUDE_SESSION_NOT_FOUND
+        )));
+        let Resp::Error(sent) = fail(error) else {
+            panic!("a refusal is an error response");
+        };
+        assert_eq!(sent.message, "not found: Claude session not found");
+        assert_eq!(
+            muster_agent::display_text::rendered(sent.text.as_ref()),
+            Some(muster_i18n::t!(agent_errors::CLAUDE_SESSION_NOT_FOUND).to_string())
+        );
     }
 
     #[test]

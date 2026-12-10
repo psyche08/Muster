@@ -18,8 +18,8 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
     name (muster_agent::display_text), carry no hardcoded Chinese literal;
   - the crates whose errors carry catalog text (ERROR_SCOPES) build no
     error from an English literal or `format!` sentence: the message is
-    `muster_agent::display!(daemon_errors::…)`. Other crates' English error
-    text is still pending (PENDING).
+    `display!(daemon_errors::…)` or `display!(agent_errors::…)`. Other
+    crates' English error text is still pending (PENDING).
 
 Apple (src/native/apple/MusterApp, Localizable.xcstrings):
   - every entry has an `en` and a `zh-Hans` string unit marked translated,
@@ -104,6 +104,7 @@ DAEMON_SCOPES = [
 # Sources whose errors (`Error::Invalid(…)` and the like) carry catalog text.
 ERROR_SCOPES = [
     CRATES / "musterd/src",
+    CRATES / "muster-agent/src",
 ]
 # Swift sources whose literals the Apple checks read.
 SWIFT_SCOPES = [
@@ -115,7 +116,7 @@ NATIVE = ROOT / "src/native"
 PENDING = [
     (
         "Rust daemon errors",
-        "muster-agent and the crates below it: English error text sent over RPC carries keys (ADR 0412 slice 3b)",
+        "the crates below muster-agent (muster-platform, muster-terminal, muster-net): English error text sent over RPC carries keys (ADR 0412 slice 3b)",
     ),
 ]
 
@@ -292,7 +293,7 @@ def rust_error_literals() -> None:
                     continue
                 problem(
                     f"{rel(path)}:{number}",
-                    f"English error {m.group(1)[:40]!r} (use muster_agent::display!(daemon_errors::…), or mark `// i18n: <why>`)",
+                    f"English error {m.group(1)[:40]!r} (use display!(daemon_errors::…) or display!(agent_errors::…), or mark `// i18n: <why>`)",
                 )
 
 

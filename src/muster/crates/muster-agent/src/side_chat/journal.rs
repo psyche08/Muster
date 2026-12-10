@@ -73,14 +73,14 @@ impl Store {
         question: &str,
     ) -> Result<(String, Option<(i64, Question)>), Error> {
         if !super::available(parent) {
-            return Err(Error::Conflict(
-                "Source session is unavailable or archived".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::SOURCE_SESSION_UNAVAILABLE_ARCHIVED
+            )));
         }
         if question.len() > super::MAX_QUESTION || (child.is_some() && question.trim().is_empty()) {
-            return Err(Error::Invalid(
-                "Enter a side question of up to 8 KiB".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ENTER_SIDE_QUESTION_UP_8_KIB
+            )));
         }
         let created = child.is_none();
         let mut s = if let Some(child) = child {
@@ -88,7 +88,7 @@ impl Store {
                 .get(child)
                 .cloned()
                 .filter(|s| s.parent_session_id == parent.id && s.provider == parent.provider)
-                .ok_or_else(|| Error::NotFound("Side chat".into()))?
+                .ok_or_else(|| Error::NotFound(crate::display!(daemon_errors::SIDE_CHAT)))?
         } else {
             AgentSession {
                 id: format!("btw:{}:{:032x}", parent.id, rand::random::<u128>()),
@@ -147,9 +147,9 @@ impl Store {
                 })
                 .map_err(io)?;
             if count >= 256 {
-                return Err(Error::Conflict(
-                    "This side chat is full; start another from its parent".into(),
-                ));
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::SIDE_CHAT_FULL_START_ANOTHER_FROM
+                )));
             }
             if count == 0 && !created {
                 s.title = question
@@ -199,7 +199,7 @@ impl Store {
         let s = self
             .rows
             .get_mut(id)
-            .ok_or_else(|| Error::NotFound("Side chat".into()))?;
+            .ok_or_else(|| Error::NotFound(crate::display!(daemon_errors::SIDE_CHAT)))?;
         if s.state != "running" {
             return Ok(false);
         }
@@ -232,7 +232,7 @@ impl Store {
         let s = self
             .rows
             .get_mut(id)
-            .ok_or_else(|| Error::NotFound("Side chat".into()))?;
+            .ok_or_else(|| Error::NotFound(crate::display!(daemon_errors::SIDE_CHAT)))?;
         let tx = self.db.transaction().map_err(io)?;
         tx.execute("UPDATE turns SET answer='Side chat ended before the answer arrived',failed=1 WHERE chat=? AND answer IS NULL",[id]).map_err(io)?;
         tx.execute("UPDATE chats SET state='ended' WHERE id=?", [id])
@@ -247,7 +247,7 @@ impl Store {
         req: &v1::AgentMessagesRequest,
     ) -> Result<v1::AgentMessagePage, Error> {
         if !self.rows.contains_key(&req.session) {
-            return Err(Error::NotFound("Side chat".into()));
+            return Err(Error::NotFound(crate::display!(daemon_errors::SIDE_CHAT)));
         }
         let mut q = self
             .db

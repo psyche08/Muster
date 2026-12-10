@@ -19,7 +19,8 @@ impl Latched {
     fn refused(&self, token: &str) -> muster_agent::Error {
         muster_agent::Error::Unconfirmed {
             operation: token.into(),
-            message: format!("Not sent: the earlier send {token} has no provider receipt yet."),
+            message: format!("Not sent: the earlier send {token} has no provider receipt yet.")
+                .into(),
         }
     }
 }

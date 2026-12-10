@@ -959,7 +959,9 @@ fn claude_frame(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error>
             "init" => {
                 let id = string(f, "session_id")?;
                 if !s.provider_id.is_empty() && id != s.provider_id {
-                    return Err(Error::Conflict("Claude resumed a different session".into()));
+                    return Err(Error::Conflict(crate::display!(
+                        agent_errors::CLAUDE_RESUMED_DIFFERENT_SESSION
+                    )));
                 }
                 let model = f["model"].as_str().unwrap_or_default().to_owned();
                 // A new process: usage of a turn that never reached its result
@@ -1175,10 +1177,14 @@ fn answered<'a>(body: &'a Value, reply: PromptReply<'a>) -> Result<Vec<Answer<'a
         .as_array()
         .ok_or_else(|| unavailable("Unsupported question"))?;
     let PromptReply::Answers(answers) = reply else {
-        return Err(Error::Invalid("Answer each question".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ANSWER_EACH_QUESTION
+        )));
     };
     if questions.len() != answers.len() {
-        return Err(Error::Invalid("Answer each question exactly once".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::ANSWER_EACH_QUESTION_EXACTLY_ONCE
+        )));
     }
     let mut out = Vec::new();
     for q in questions {
@@ -1187,11 +1193,15 @@ fn answered<'a>(body: &'a Value, reply: PromptReply<'a>) -> Result<Vec<Answer<'a
             .filter(|a| Some(a.question_id.as_str()) == q["id"].as_str())
             .collect();
         if found.len() != 1 {
-            return Err(Error::Invalid("Question changed".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::QUESTION_CHANGED
+            )));
         }
         let answer = found[0];
         if q["multiSelect"] != true && answer.option_ids.len() > 1 {
-            return Err(Error::Invalid("Choose one option".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::CHOOSE_ONE_OPTION
+            )));
         }
         let mut chosen = Vec::new();
         for option in &answer.option_ids {
@@ -1199,17 +1209,21 @@ fn answered<'a>(body: &'a Value, reply: PromptReply<'a>) -> Result<Vec<Answer<'a
                 q["options"]
                     .as_array()
                     .and_then(|opts| opts.iter().find(|o| o["id"] == *option))
-                    .ok_or_else(|| Error::Invalid("Unknown answer option".into()))?,
+                    .ok_or_else(|| {
+                        Error::Invalid(crate::display!(agent_errors::UNKNOWN_ANSWER_OPTION))
+                    })?,
             );
         }
         let other = answer.text.as_str();
         if !other.is_empty() && (q["freeTextQuestionId"].is_null() || other.len() > 64 * 1024) {
-            return Err(Error::Invalid(
-                "Free text is unavailable or too long".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::FREE_TEXT_UNAVAILABLE_TOO_LONG
+            )));
         }
         if chosen.is_empty() && other.is_empty() {
-            return Err(Error::Invalid("An answer is required".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ANSWER_REQUIRED
+            )));
         }
         out.push((q, chosen, other));
     }
@@ -1241,19 +1255,18 @@ fn form_content(answers: &[Answer<'_>]) -> Result<Value, Error> {
             option["value"].clone()
         } else {
             match q["type"].as_str() {
-                Some("integer") => json!(
-                    other
-                        .trim()
-                        .parse::<i64>()
-                        .map_err(|_| { Error::Invalid("Enter a whole number".into()) })?
-                ),
+                Some("integer") => json!(other.trim().parse::<i64>().map_err(|_| {
+                    Error::Invalid(crate::display!(agent_errors::ENTER_WHOLE_NUMBER))
+                })?),
                 Some("number") => json!(
                     other
                         .trim()
                         .parse::<f64>()
                         .ok()
                         .filter(|n| n.is_finite())
-                        .ok_or_else(|| { Error::Invalid("Enter a number".into()) })?
+                        .ok_or_else(|| {
+                            Error::Invalid(crate::display!(agent_errors::ENTER_NUMBER))
+                        })?
                 ),
                 _ => json!(other),
             }
@@ -1311,12 +1324,15 @@ pub(super) fn response(
             json!({"behavior":"allow","updatedInput":input})
         }
     } else {
-        let option = option.ok_or_else(|| Error::Invalid("Choose an approval option".into()))?;
+        let option = option
+            .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::CHOOSE_APPROVAL_OPTION)))?;
         if !body["options"]
             .as_array()
             .is_some_and(|opts| opts.iter().any(|o| o["id"] == option))
         {
-            return Err(Error::Invalid("Option was not offered".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::OPTION_NOT_OFFERED
+            )));
         }
         if body["method"] == "item/permissions/requestApproval" {
             // Nothing granted is the refusal.

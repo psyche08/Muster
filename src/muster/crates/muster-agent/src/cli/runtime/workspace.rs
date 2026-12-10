@@ -28,12 +28,12 @@ pub(super) fn permission_mode(agent: &str, mode: &str) -> Result<String, Error> 
         // Claude's classifier approves what it judges safe and still asks
         // for the rest, through the same prompt path as the default mode.
         "auto" if agent == "claude" => Ok("auto".into()),
-        "auto" => Err(Error::Invalid(
-            "Permission mode auto applies to Claude sessions only".into(),
-        )),
-        _ => Err(Error::Invalid(
-            "Permission mode must be default or auto".into(),
-        )),
+        "auto" => Err(Error::Invalid(crate::display!(
+            agent_errors::PERMISSION_MODE_AUTO_APPLIES_CLAUDE_SESSIONS
+        ))),
+        _ => Err(Error::Invalid(crate::display!(
+            agent_errors::PERMISSION_MODE_MUST_DEFAULT_AUTO
+        ))),
     }
 }
 
@@ -48,9 +48,9 @@ pub(super) fn check_name(name: &str) -> Result<(), Error> {
     if valid {
         Ok(())
     } else {
-        Err(Error::Invalid(
-            "Worktree names are 1-64 of [A-Za-z0-9._-] and do not start with . or -".into(),
-        ))
+        Err(Error::Invalid(crate::display!(
+            agent_errors::WORKTREE_NAMES_1_64_ZA_Z0
+        )))
     }
 }
 
@@ -67,9 +67,9 @@ pub(super) fn worktree(directory: &Path, name: &str) -> Result<PathBuf, Error> {
     if path.exists() {
         let path = canonical(&path)?;
         if !registered(&listed, &path) {
-            return Err(Error::Conflict(format!(
-                "{} exists and is not a worktree of this repository",
-                path.display()
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::PATH_NOT_WORKTREE,
+                path = path.display()
             )));
         }
         ignore(&main)?;
@@ -79,7 +79,7 @@ pub(super) fn worktree(directory: &Path, name: &str) -> Result<PathBuf, Error> {
         .map_err(|_| unavailable("Could not create the worktree directory"))?;
     let target = path
         .to_str()
-        .ok_or_else(|| Error::Invalid("Worktree path must be UTF-8".into()))?;
+        .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::WORKTREE_PATH_MUST_UTF_8)))?;
     let added = git(
         &main,
         &["worktree", "add", "--detach", "--quiet", target, "HEAD"],
@@ -108,9 +108,9 @@ fn main_checkout(listed: &str) -> Result<PathBuf, Error> {
         .and_then(|line| line.strip_prefix("worktree "))
         .ok_or_else(|| unavailable("Git did not name the repository's main checkout"))?;
     if entry.any(|line| line == "bare") {
-        return Err(Error::Invalid(
-            "A bare repository has no checkout to hold worktrees".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::BARE_REPOSITORY_HAS_NO_CHECKOUT_HOLD
+        )));
     }
     canonical(Path::new(path))
 }
@@ -171,7 +171,9 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, Error> {
         let first = said.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
         let first: String = first.chars().take(300).collect();
         return Err(if first.contains("not a git repository") {
-            Error::Invalid("A worktree needs a directory inside a Git repository".into())
+            Error::Invalid(crate::display!(
+                agent_errors::WORKTREE_NEEDS_DIRECTORY_INSIDE_GIT_REPOSITORY
+            ))
         } else {
             unavailable(&format!("git {} failed: {first}", args[0]))
         });

@@ -100,14 +100,15 @@ fn write_canonical(value: &Value, out: &mut String) -> Result<(), Error> {
             // Orca prints numbers as JavaScript does. Integers agree with
             // that; a float might not, and no request here needs one.
             if !(number.is_i64() || number.is_u64()) {
-                return Err(Error::Invalid(
-                    "a request field holds a non-integer number".into(),
-                ));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::REQUEST_FIELD_HOLDS_NON_INTEGER_NUMBER
+                )));
             }
             out.push_str(&number.to_string());
         }
         Value::String(text) => out.push_str(
-            &serde_json::to_string(text).map_err(|error| Error::Invalid(error.to_string()))?,
+            &serde_json::to_string(text)
+                .map_err(|error| Error::Invalid(error.to_string().into()))?,
         ),
         Value::Array(items) => {
             out.push('[');
@@ -131,7 +132,7 @@ fn write_canonical(value: &Value, out: &mut String) -> Result<(), Error> {
                 }
                 out.push_str(
                     &serde_json::to_string(key)
-                        .map_err(|error| Error::Invalid(error.to_string()))?,
+                        .map_err(|error| Error::Invalid(error.to_string().into()))?,
                 );
                 out.push(':');
                 write_canonical(&fields[key], out)?;
@@ -167,9 +168,9 @@ pub fn operation_id(now_ms: u64, entropy: [u8; 16]) -> Result<String, Error> {
     if valid_operation_id(&id) {
         Ok(id)
     } else {
-        Err(Error::Invalid(
-            "the clock cannot form an operation id".into(),
-        ))
+        Err(Error::Invalid(crate::display!(
+            agent_errors::CLOCK_CANNOT_FORM_OPERATION_ID
+        )))
     }
 }
 
@@ -193,7 +194,10 @@ pub fn valid_session_id(id: &str) -> bool {
 
 fn bounded<'a>(what: &str, value: &'a str, max: usize) -> Result<&'a str, Error> {
     if value.is_empty() || value.len() > max {
-        Err(Error::Invalid(format!("invalid {what}")))
+        Err(Error::Invalid(crate::display!(
+            agent_errors::INVALID_VALUE,
+            what = what
+        )))
     } else {
         Ok(value)
     }
@@ -417,7 +421,9 @@ pub struct Request {
 
 fn session_params(session: &str) -> Result<Map<String, Value>, Error> {
     if !valid_session_id(session) {
-        return Err(Error::Invalid("invalid Orca session id".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::INVALID_ORCA_SESSION_ID
+        )));
     }
     let mut params = Map::new();
     params.insert("sessionId".into(), json!(session));
@@ -455,16 +461,20 @@ impl Request {
         fields: Map<String, Value>,
     ) -> Result<Self, Error> {
         if !valid_session_id(session) {
-            return Err(Error::Invalid("invalid Orca session id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_SESSION_ID
+            )));
         }
         // A group room is not an agent session; Orca refuses it as well.
         if session.starts_with("bot-group-") {
-            return Err(Error::Invalid(
-                "an Orca group room takes no requests".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_GROUP_ROOM_TAKES_NO_REQUESTS
+            )));
         }
         if !valid_operation_id(operation) {
-            return Err(Error::Invalid("invalid Orca operation id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_OPERATION_ID
+            )));
         }
         let fields = Value::Object(fields);
         let digest = fingerprint(method.fingerprinted(), session, &fields)?;
@@ -510,7 +520,9 @@ impl Request {
     fn agent_address(method: Method, session: &str) -> Result<Map<String, Value>, Error> {
         debug_assert!(matches!(method, Method::AgentShow | Method::AgentRead));
         if !valid_session_id(session) {
-            return Err(Error::Invalid("invalid Orca session id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_SESSION_ID
+            )));
         }
         let mut params = Map::new();
         params.insert("id".into(), json!(format!("orca_session_id:{session}")));
@@ -576,7 +588,9 @@ impl Request {
     /// carried under `operation`.
     pub fn send_recorded(session: &str, operation: &str) -> Result<Self, Error> {
         if !valid_operation_id(operation) {
-            return Err(Error::Invalid("invalid Orca operation id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_OPERATION_ID
+            )));
         }
         let mut params = session_params(session)?;
         params.insert("clientMessageId".into(), json!(operation));
@@ -588,9 +602,9 @@ impl Request {
     /// The operation id is also the message's id in Orca's journal.
     pub fn send(session: &str, operation: &str, text: &str, queue: bool) -> Result<Self, Error> {
         if text.trim().is_empty() || text.len() > MAX_PROMPT {
-            return Err(Error::Invalid(
-                "an Orca message must hold text and at most 256 KiB of it".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_MESSAGE_MUST_HOLD_TEXT_AT
+            )));
         }
         let mut fields = Map::new();
         fields.insert(
@@ -614,7 +628,9 @@ impl Request {
 
     fn answer_fields(item: &str, revision: u64) -> Result<Map<String, Value>, Error> {
         if revision == 0 {
-            return Err(Error::Invalid("an answer names a positive revision".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ANSWER_NAMES_POSITIVE_REVISION
+            )));
         }
         let mut fields = Map::new();
         fields.insert("itemId".into(), json!(bounded("item id", item, 4096)?));
@@ -649,14 +665,16 @@ impl Request {
         answers: &[Answer],
     ) -> Result<Self, Error> {
         if answers.is_empty() || answers.len() > 4 {
-            return Err(Error::Invalid(
-                "an Orca question takes one to four answers".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_QUESTION_TAKES_ONE_FOUR_ANSWERS
+            )));
         }
         let mut list = Vec::new();
         for answer in answers {
             if answer.option_ids.len() > 64 {
-                return Err(Error::Invalid("too many options in one answer".into()));
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::TOO_MANY_OPTIONS_ONE_ANSWER
+                )));
             }
             let mut entry = Map::new();
             entry.insert(
@@ -670,7 +688,9 @@ impl Request {
             entry.insert("optionIds".into(), Value::Array(ids));
             if let Some(other) = &answer.other {
                 if other.len() > 64 * 1024 {
-                    return Err(Error::Invalid("an answer's text is too long".into()));
+                    return Err(Error::Invalid(crate::display!(
+                        agent_errors::ANSWER_TEXT_TOO_LONG
+                    )));
                 }
                 entry.insert("other".into(), json!(other));
             }
@@ -756,9 +776,9 @@ impl Request {
             || directory.len() > 4096
             || directory.chars().any(char::is_control)
         {
-            return Err(Error::Invalid(
-                "an Orca workspace is named by an absolute directory".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_WORKSPACE_NAMED_ABSOLUTE_DIRECTORY
+            )));
         }
         let mut params = Map::new();
         params.insert("worktree".into(), json!(format!("path:{directory}")));
@@ -795,7 +815,9 @@ impl Request {
         replay: bool,
     ) -> Result<Self, Error> {
         if !valid_operation_id(operation) {
-            return Err(Error::Invalid("invalid Orca operation id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_OPERATION_ID
+            )));
         }
         if agent.is_empty()
             || agent.len() > 64
@@ -803,12 +825,14 @@ impl Request {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         {
-            return Err(Error::Invalid("invalid Orca agent id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_AGENT_ID
+            )));
         }
         if prompt.trim().is_empty() || prompt.len() > MAX_PROMPT {
-            return Err(Error::Invalid(
-                "an Orca message must hold text and at most 256 KiB of it".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::ORCA_MESSAGE_MUST_HOLD_TEXT_AT
+            )));
         }
         let worktree = bounded("worktree", worktree, 4096)?;
         let mut params = Map::new();
@@ -864,7 +888,9 @@ impl Request {
     /// Whether the terminal `handle` runs an agent now, and what it does.
     pub fn terminal_agent_status(handle: &str) -> Result<Self, Error> {
         if !valid_terminal_handle(handle) {
-            return Err(Error::Invalid("invalid Orca terminal handle".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_TERMINAL_HANDLE
+            )));
         }
         let mut params = Map::new();
         params.insert("terminal".into(), json!(handle));
@@ -886,15 +912,19 @@ impl Request {
         replay: bool,
     ) -> Result<Self, Error> {
         if !valid_terminal_handle(handle) {
-            return Err(Error::Invalid("invalid Orca terminal handle".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_TERMINAL_HANDLE
+            )));
         }
         if text.trim().is_empty() || text.len() > MAX_PROMPT {
-            return Err(Error::Invalid(
-                "a prompt for Orca is empty or longer than Orca accepts".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::PROMPT_ORCA_EMPTY_LONGER_THAN_ORCA
+            )));
         }
         if !crate::viewer::is_uuid(request) {
-            return Err(Error::Invalid("invalid Orca request id".into()));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_REQUEST_ID
+            )));
         }
         let mut params = Map::new();
         params.insert("terminal".into(), json!(handle));
@@ -973,9 +1003,9 @@ fn encode(id: &str, token: &Token, request: &Request) -> Result<Vec<u8>, Error> 
     let mut line = Value::Object(frame).to_string().into_bytes();
     line.push(b'\n');
     if line.len() > MAX_REQUEST {
-        return Err(Error::Invalid(
-            "the request is larger than Orca accepts".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::REQUEST_LARGER_THAN_ORCA_ACCEPTS
+        )));
     }
     Ok(line)
 }
@@ -1082,7 +1112,11 @@ enum Frame {
 }
 
 fn decode(line: &[u8]) -> Result<Frame, Error> {
-    let invalid = || Error::Invalid("Orca sent a reply this build cannot read".into());
+    let invalid = || {
+        Error::Invalid(crate::display!(
+            agent_errors::ORCA_SENT_REPLY_BUILD_CANNOT_READ
+        ))
+    };
     let value: Value = serde_json::from_slice(line).map_err(|_| invalid())?;
     if value["_keepalive"] == true {
         return Ok(Frame::Keepalive);
@@ -1135,7 +1169,8 @@ impl Runtime {
     /// outside `home` is refused: the file must not be able to point this
     /// client at another program's socket.
     pub fn parse(home: &Path, bytes: &[u8]) -> Result<Self, Error> {
-        let invalid = || Error::Unavailable("Orca's runtime file cannot be read".into());
+        let invalid =
+            || Error::Unavailable(crate::display!(agent_errors::ORCA_RUNTIME_FILE_CANNOT_READ));
         let value: Value = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let runtime_id = value["runtimeId"]
             .as_str()
@@ -1163,9 +1198,9 @@ impl Runtime {
             .components()
             .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
         if !endpoint.is_absolute() || !plain || endpoint.parent() != Some(home) {
-            return Err(Error::Unavailable(
-                "Orca's runtime file names a socket outside its data directory".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_RUNTIME_FILE_NAMES_SOCKET_OUTSIDE
+            )));
         }
         let token = value["authToken"]
             .as_str()
@@ -1193,8 +1228,12 @@ impl Host {
     /// Reads a `status.get` result. A host this build was not verified
     /// against is an error, so nothing but the status request reaches it.
     pub fn parse(status: &Value) -> Result<Self, Error> {
-        let unverified =
-            |why: &str| Error::Unavailable(format!("this Orca version is not verified ({why})"));
+        let unverified = |why: &str| {
+            Error::Unavailable(crate::display!(
+                agent_errors::ORCA_VERSION_UNVERIFIED,
+                why = why
+            ))
+        };
         let runtime_id = status["runtimeId"]
             .as_str()
             .ok_or_else(|| unverified("no runtime id"))?
@@ -1216,7 +1255,9 @@ impl Host {
             .as_str()
             .is_some_and(|graph| graph != "ready")
         {
-            return Err(Error::Unavailable("Orca is not ready".into()));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_NOT_READY
+            )));
         }
         let capabilities = status["capabilities"]
             .as_array()
@@ -1247,8 +1288,9 @@ impl Host {
             .find(|capability| !self.offers(capability))
         {
             None => Ok(()),
-            Some(missing) => Err(Error::Unavailable(format!(
-                "this Orca version does not offer {missing}"
+            Some(missing) => Err(Error::Unavailable(crate::display!(
+                agent_errors::ORCA_VERSION_MISSING,
+                missing = missing
             ))),
         }
     }

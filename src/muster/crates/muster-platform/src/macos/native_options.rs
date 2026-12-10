@@ -62,7 +62,7 @@ async fn snapshot(scope: &impl Scope) -> Result<Snapshot, Error> {
         super::super::native_chat::snapshot(&root, false)
     })
     .await
-    .map_err(|e| Error::Unavailable(format!("Reading model controls: {e}")))?;
+    .map_err(|e| Error::Unavailable(format!("Reading model controls: {e}").into()))?;
     scope.check()?;
     if !snap.0.complete {
         return Err(Error::Unavailable(
@@ -81,7 +81,7 @@ fn press(scope: &impl Scope, element: &Element) -> Result<(), Error> {
     }
     element
         .press()
-        .map_err(|e| Error::Unavailable(format!("Model/effort control: {e}")))
+        .map_err(|e| Error::Unavailable(format!("Model/effort control: {e}").into()))
 }
 
 async fn open(scope: &impl Scope, kind: Kind) -> Result<(usize, Snapshot), Error> {
@@ -297,7 +297,7 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
         .ok_or_else(|| Error::Unavailable("The session exposes no AX window".into()))?;
     let app = scope.app();
     item.set_bool("AXFocused", true)
-        .map_err(|e| Error::Unavailable(format!("Model/effort focus: {e}")))?;
+        .map_err(|e| Error::Unavailable(format!("Model/effort focus: {e}").into()))?;
     let step = Step::new("focus model/effort control", Duration::from_secs(1));
     loop {
         step.check()?;
@@ -325,7 +325,7 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
         Key::Power(options::PowerStep::Higher) => app.slider_higher(),
         Key::PowerDone => app.slider_done(),
     }
-    .map_err(|e| Error::Unavailable(format!("Model/effort key: {e}")))
+    .map_err(|e| Error::Unavailable(format!("Model/effort key: {e}").into()))
 }
 
 /// Claude: the model panel's "Effort <level>" entry opens its levels on
@@ -645,7 +645,7 @@ impl NativeAppController {
                     } else {
                         Error::Conflict(format!(
                             "Model changed to {model:?}; effort was not confirmed: {error}. Refresh the options before retrying."
-                        ))
+                        ).into())
                     });
                 }
             }
@@ -660,7 +660,7 @@ impl NativeAppController {
                 };
                 (e, note)
             }
-            Err(Error::Unavailable(e)) => (Vec::new(), e),
+            Err(Error::Unavailable(e)) => (Vec::new(), e.into()),
             Err(e) => return Err(e),
         };
         let effort = efforts

@@ -185,10 +185,9 @@ impl crate::provider::AppDriver for Driver {
         reader: &mut crate::queue::Reader,
         session: &Discovered,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
-        let home = config
-            .codex_home
-            .as_ref()
-            .ok_or_else(|| crate::Error::Unavailable("Codex queue unavailable".into()))?;
+        let home = config.codex_home.as_ref().ok_or_else(|| {
+            crate::Error::Unavailable(crate::display!(agent_errors::CODEX_QUEUE_UNAVAILABLE))
+        })?;
         crate::queue::read_session(reader, home, &session.id)
     }
 

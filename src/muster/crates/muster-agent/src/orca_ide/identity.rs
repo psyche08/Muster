@@ -80,8 +80,10 @@ fn open(db: &Path) -> Result<Connection, Error> {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(io)?;
     if version != VERIFIED_VERSION {
-        return Err(Error::Unavailable(format!(
-            "Orca's agent identity record is version {version}; this build reads version {VERIFIED_VERSION}"
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::ORCA_IDENTITY_VERSION,
+            version = version,
+            verified = VERIFIED_VERSION
         )));
     }
     Ok(conn)

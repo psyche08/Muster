@@ -760,9 +760,9 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
                         format!(
                             "AX navigation reported status {code} after {} ms and may have switched the view; not retried",
                             pressed.elapsed.as_millis()
-                        )
+                        ).into()
                     } else {
-                        format!("AX navigation failed ({code}); not retried")
+                        format!("AX navigation failed ({code}); not retried").into()
                     },
                 ))
             }
@@ -825,8 +825,8 @@ pub async fn select_session(
     let (session, title, resolver) = (session.to_owned(), title.to_owned(), resolver.clone());
     muster_agent::control_guard::spawn_blocking_async(async move {
         let mut trace = Trace::new("select", profile.app.provider, &session);
-        let start =
-            codesign::process_start(pid).ok_or_else(|| Error::NotFound(format!("pid {pid}")))?;
+        let start = codesign::process_start(pid)
+            .ok_or_else(|| Error::NotFound(format!("pid {pid}").into()))?;
         admission(profile, pid)?;
         let app = Element::application(pid);
         app.enable_manual_accessibility();
@@ -865,7 +865,7 @@ pub async fn select_session(
         })
     })
     .await
-    .map_err(|e| Error::Unavailable(format!("AX selection worker failed: {e}")))?
+    .map_err(|e| Error::Unavailable(format!("AX selection worker failed: {e}").into()))?
 }
 
 pub(super) fn check_toggle(
@@ -1131,9 +1131,9 @@ fn find_surface_traced(
                     );
                     // To the caller this is what it was before the state
                     // had a name: no view of the session.
-                    return Err(Error::NotFound(format!(
-                        "session {session} is not open in the app"
-                    )));
+                    return Err(Error::NotFound(
+                        format!("session {session} is not open in the app").into(),
+                    ));
                 };
                 std::thread::sleep(pause);
                 // Not one of the walks a failed node read may repeat.
@@ -1370,9 +1370,10 @@ fn scan_surface(
             return Err(SurfaceScan::NotReady(state, empty));
         }
         Sight::NotOpen => {
-            return Err(
-                Error::NotFound(format!("session {session} is not open in the app")).into(),
-            );
+            return Err(Error::NotFound(
+                format!("session {session} is not open in the app").into(),
+            )
+            .into());
         }
         Sight::Several(..) if one_window => {
             return Err(
@@ -1439,9 +1440,10 @@ fn scan_surface(
         return Err(SurfaceScan::Incomplete(stop));
     }
     if composer.len() > 1 {
-        return Err(
-            Error::Unavailable(format!("expected one prompt, found {}", composer.len())).into(),
-        );
+        return Err(Error::Unavailable(
+            format!("expected one prompt, found {}", composer.len()).into(),
+        )
+        .into());
     }
     Ok(Surface {
         root: app.clone(),
@@ -1716,8 +1718,8 @@ impl NativeAppController {
         muster_agent::control_guard::spawn_blocking(move || admission(profile, pid))
             .await
             .map_err(|_| Error::Unavailable("the Accessibility check stopped".into()))??;
-        let start =
-            codesign::process_start(pid).ok_or_else(|| Error::NotFound(format!("pid {pid}")))?;
+        let start = codesign::process_start(pid)
+            .ok_or_else(|| Error::NotFound(format!("pid {pid}").into()))?;
         let app = Element::application(pid);
         app.enable_manual_accessibility();
         let generation = target_input_generation(pid);
@@ -2308,7 +2310,9 @@ impl NativeAppController {
                         started.elapsed().as_millis()
                     ));
                     clear_editor(Some(self.profile), &composer, with).map_err(|code| {
-                        Error::Unavailable(format!("AX composer clear failed ({code}); not sent"))
+                        Error::Unavailable(
+                            format!("AX composer clear failed ({code}); not sent").into(),
+                        )
                     })?;
                 }
                 Clearing::Wait => {}
@@ -2419,7 +2423,7 @@ impl NativeAppController {
             // rebuild it; resolve the same session again before any text write.
             trace.stage("focus_draft");
             composer.set_bool("AXFocused", true).map_err(|code| {
-                Error::Unavailable(format!("AX composer focus failed ({code}); not sent"))
+                Error::Unavailable(format!("AX composer focus failed ({code}); not sent").into())
             })?;
             let fresh = self.fresh_surface()?;
             let current = fresh.composer.clone().ok_or_else(|| {
@@ -2452,7 +2456,7 @@ impl NativeAppController {
                 trace.stage("write_draft");
                 self.composer_question_guard(expected)?;
                 draft(self.profile, &current, text).map_err(|code| {
-                    Error::Unavailable(format!("AX draft write failed ({code}); not sent"))
+                    Error::Unavailable(format!("AX draft write failed ({code}); not sent").into())
                 })?;
             }
         }
@@ -2588,7 +2592,7 @@ impl NativeAppController {
                             buttons.len()
                         ),
                     };
-                    return Err(Error::Unavailable(message));
+                    return Err(Error::Unavailable(message.into()));
                 }
             }
             tokio::time::sleep(ECHO_POLL).await;
@@ -2900,10 +2904,13 @@ impl Controller for NativeAppController {
         let original = composer.string("AXValue");
         let controls = find_controls(self.profile, &self.surface.lock().unwrap().web_area);
         if let Some(stop) = controls.stop {
-            return Err(Error::Unavailable(format!(
-                "The native control scan was incomplete ({}); no Tab sent",
-                stop.describe()
-            )));
+            return Err(Error::Unavailable(
+                format!(
+                    "The native control scan was incomplete ({}); no Tab sent",
+                    stop.describe()
+                )
+                .into(),
+            ));
         }
         let buttons = controls.send;
         let may_submit = buttons
@@ -2915,9 +2922,9 @@ impl Controller for NativeAppController {
             may_submit,
         )?
         .to_owned();
-        composer
-            .set_bool("AXFocused", true)
-            .map_err(|e| Error::Unavailable(format!("Cannot focus the native prompt ({e})")))?;
+        composer.set_bool("AXFocused", true).map_err(|e| {
+            Error::Unavailable(format!("Cannot focus the native prompt ({e})").into())
+        })?;
         let focused = locate()?;
         if self.app.element("AXFocusedWindow").as_ref() != Some(&self.operation_root()?)
             || self.app.element("AXFocusedUIElement").as_ref() != Some(&focused)
@@ -2935,7 +2942,7 @@ impl Controller for NativeAppController {
         }
         self.app
             .tab()
-            .map_err(|e| Error::Unavailable(format!("Native Tab failed ({e})")))?;
+            .map_err(|e| Error::Unavailable(format!("Native Tab failed ({e})").into()))?;
         let started = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -2957,7 +2964,7 @@ impl Controller for NativeAppController {
                 draft(self.profile, &current, "").map_err(|e| {
                     Error::Unavailable(format!(
                         "Cannot restore empty draft ({e}); check the desktop app before retrying"
-                    ))
+                    ).into())
                 })?;
                 self.app
                     .query_renderer(&self.surface.lock().unwrap().web_area);
@@ -3004,14 +3011,14 @@ impl Controller for NativeAppController {
             let shared = self.shared.lock().unwrap();
             match &shared.interaction {
                 Some(i) if i.id == interaction => {}
-                _ => return Err(Error::NotFound(format!("interaction {interaction}"))),
+                _ => return Err(Error::NotFound(format!("interaction {interaction}").into())),
             }
             shared
                 .options
                 .iter()
                 .find(|(title, _)| title == option)
                 .map(|(_, el)| el.clone())
-                .ok_or_else(|| Error::Invalid(format!("option {option:?} is not offered")))?
+                .ok_or_else(|| Error::Invalid(format!("option {option:?} is not offered").into()))?
         };
         self.check_identity()?;
         let web_area = self.surface.lock().unwrap().web_area.clone();
