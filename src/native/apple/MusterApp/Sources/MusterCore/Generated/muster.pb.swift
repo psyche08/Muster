@@ -4735,7 +4735,8 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   // methods supported on all messages.
 
   /// "Share keyboard and mouse on this Mac", as it is now: on unless this
-  /// Mac's owner turned it off or it stopped by itself (ADR 0450).
+  /// Mac's owner turned it off, it stopped by itself, or Flowbar's
+  /// Universal Control holds a default off (ADR 0450).
   public var enabled: Bool = false
 
   public var followDeskLocks: Bool = false
@@ -4747,7 +4748,8 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
 
   public var grants: [Muster_V1_DeskGrant] = []
 
-  /// "" unless sharing stopped by itself
+  /// "" unless sharing stopped by itself or Flowbar holds it off (see
+  /// enabled_by_default).
   public var stoppedReason: String = String()
 
   /// The owner never chose: sharing is on by default (ADR 0450). Then a

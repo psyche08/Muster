@@ -834,13 +834,16 @@ message PolicySetRequest {
 // never replicated. Codes and values only, never display text.
 message DeskPolicy {
   // "Share keyboard and mouse on this Mac", as it is now: on unless this
-  // Mac's owner turned it off or it stopped by itself (ADR 0450).
+  // Mac's owner turned it off, it stopped by itself, or Flowbar's
+  // Universal Control holds a default off (ADR 0450).
   bool enabled = 1;
   bool follow_desk_locks = 2;
   bool allow_relay = 3;
   bool send_clipboard = 4;    // the sender's master switch; never widens a grant
   repeated DeskGrant grants = 5;
-  string stopped_reason = 6;  // "" unless sharing stopped by itself
+  // "" unless sharing stopped by itself or Flowbar holds it off (see
+  // enabled_by_default).
+  string stopped_reason = 6;
   // The owner never chose: sharing is on by default (ADR 0450). Then a
   // stopped_reason "flowbar" lasts only while Flowbar's Universal Control
   // is connected, and sharing is on again by itself once it is not.

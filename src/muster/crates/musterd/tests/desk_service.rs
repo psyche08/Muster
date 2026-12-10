@@ -3339,7 +3339,9 @@ async fn flowbar_guard_lists_only_with_flowbar_installed() {
 
 /// Where Flowbar is not installed, every arm still looks for its Universal
 /// Control (ADR 0450): one that finds it holds sharing on by default off,
-/// and the guard watches that hold until the helper ends.
+/// and the guard watches that hold until the helper ends. While the helper
+/// runs, the guard's own rounds keep the hold, with no gap in which a
+/// visitor could be let in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn flowbar_hold_found_by_an_arm_ends_with_the_helper() {
     let lister = Arc::new(Uninstalled::default());
@@ -3368,10 +3370,158 @@ async fn flowbar_hold_found_by_an_arm_ends_with_the_helper() {
     assert!(lister.listed.calls() > listed, "the re-arm listed them");
     disarmed(&a_desk).await;
 
+    // The guard watches the hold itself. For longer than one of its 2 s
+    // rounds the hold stays and the capture stays disarmed; meanwhile the
+    // processes are listed again, and only the guard lists them while
+    // sharing is held off (an arm needs sharing on).
+    let listed = lister.listed.calls();
+    let held = |policy: &v1::DeskPolicy| {
+        !policy.enabled
+            && policy.enabled_by_default
+            && policy.stopped_reason == FLOWBAR_STOPPED_REASON
+    };
+    let watched = Instant::now();
+    while watched.elapsed() < Duration::from_millis(2_500) {
+        let policy = status(a).await.policy.unwrap();
+        assert!(held(&policy), "{policy:#?}");
+        let snapshot = a_desk.snapshot().await;
+        assert_eq!(snapshot.capture.armed, None, "{snapshot:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    wait("the guard's look", || lister.listed.calls() > listed).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(held(&policy), "{policy:#?}");
+
     lister.listed.processes.set(&[]);
     armed(&a_desk).await;
     let policy = status(a).await.policy.unwrap();
     assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Flowbar's processes on a Mac where Flowbar is not installed, whose
+/// first lookup of the install waits until the test lets it answer.
+#[derive(Default)]
+struct SlowLookup {
+    listed: Counted,
+    asking: std::sync::atomic::AtomicBool,
+    answer: std::sync::atomic::AtomicBool,
+    answered: std::sync::atomic::AtomicBool,
+}
+
+impl ProcessLister for SlowLookup {
+    fn named(&self, name: &str) -> Vec<RunningProcess> {
+        self.listed.named(name)
+    }
+
+    fn installed(&self, _: &str) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        if !self.asking.swap(true, SeqCst) {
+            let asked = Instant::now();
+            while !self.answer.load(SeqCst) && asked.elapsed() < PATIENCE {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            self.answered.store(true, SeqCst);
+        }
+        false
+    }
+}
+
+/// A guard round that did not look at the processes never ends a hold an
+/// arm set meanwhile (ADR 0450). Here the round is still asking whether
+/// Flowbar is installed, on a Mac where it is not, when a re-arm finds
+/// Universal Control and holds sharing on by default off. The hold
+/// outlasts that round, and the guard then watches it until the helper
+/// ends. A new lister is asked afresh, not answered from the last one's
+/// lookup.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_outlasts_a_guard_round_that_did_not_look() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let (macs, a_desk, _b_desk) = default_pair(Arc::new(Uninstalled::default())).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    // A new lister: the guard's next round asks it whether Flowbar is
+    // installed, and waits for the answer.
+    let lister = Arc::new(SlowLookup::default());
+    a.set_desk_processes(lister.clone());
+    wait("the guard's lookup", || lister.asking.load(SeqCst)).await;
+
+    // Meanwhile Universal Control connects, and a re-arm finds it and
+    // holds sharing off.
+    lister.listed.processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    a_desk.capture(escape(EscapeKind::Watchdog)).await;
+    let held = |policy: &v1::DeskPolicy| {
+        !policy.enabled
+            && policy.enabled_by_default
+            && policy.stopped_reason == FLOWBAR_STOPPED_REASON
+    };
+    let started = Instant::now();
+    while !held(&status(a).await.policy.unwrap()) {
+        assert!(started.elapsed() < PATIENCE, "sharing never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // The round ends without looking at the processes; the hold stays.
+    lister.answer.store(true, SeqCst);
+    wait("the lookup's answer", || lister.answered.load(SeqCst)).await;
+    let watched = Instant::now();
+    while watched.elapsed() < Duration::from_millis(1_000) {
+        let policy = status(a).await.policy.unwrap();
+        assert!(held(&policy), "{policy:#?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    disarmed(&a_desk).await;
+
+    lister.listed.processes.set(&[]);
+    armed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A Flowbar hold lasts only while a desk service watches it (ADR 0450):
+/// once the service stops, this Mac reads on by default again, with mode
+/// OFF, and the next service's guard looks again at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flowbar_hold_ends_with_the_desk_service() {
+    let processes = Arc::new(Processes::default());
+    let (macs, a_desk, _b_desk) = default_pair(processes.clone()).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    processes.set(&[&process(
+        "/Applications/Flowbar.app/Contents/MacOS/FlowbarInput",
+        Some(FLOWBAR_BUNDLE_ID),
+    )]);
+    disarmed(&a_desk).await;
+    let policy = status(a).await.policy.unwrap();
+    assert!(!policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
+
+    a.stop_desk().await;
+    let off = status(a).await;
+    assert_eq!(off.mode, v1::DeskMode::Off as i32, "{off:#?}");
+    let policy = off.policy.unwrap();
+    assert!(policy.enabled && policy.enabled_by_default, "{policy:#?}");
+    assert!(policy.stopped_reason.is_empty(), "{policy:#?}");
+
+    let _a_desk = desk(a, "A").await;
+    let started = Instant::now();
+    let policy = loop {
+        let policy = status(a).await.policy.unwrap();
+        if !policy.enabled {
+            break policy;
+        }
+        assert!(started.elapsed() < PATIENCE, "the next guard never held");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(policy.enabled_by_default, "{policy:#?}");
+    assert_eq!(policy.stopped_reason, FLOWBAR_STOPPED_REASON);
     a.shutdown().await;
     b.shutdown().await;
 }

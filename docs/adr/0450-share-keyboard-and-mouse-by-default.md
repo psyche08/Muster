@@ -116,16 +116,25 @@ reads the owner's choice as stored. The old key is never written again.
 
 ### The guard's cost
 
-- The guard still checks at once when the desk service starts. It then
-  checks every 2 s only while sharing is `enabled()` and Flowbar is
-  installed.
+- The guard lists processes only while sharing is `enabled()` and Flowbar
+  is installed. When the desk service starts with sharing on, it looks up
+  whether Flowbar is installed; only if it is does it list them at once,
+  and then every 2 s. Where Flowbar is not installed, a round lists
+  nothing unless it watches a hold (below).
 - `ProcessLister::installed(bundle_id)` answers "installed". The macOS
   daemon asks Launch Services (`automation::installed`), which launches
   nothing and asks for no permission. An answer it cannot give counts as
   installed. The guard caches the answer for 60 s (`INSTALLED_EVERY`)
-  rather than following Launch Services notifications.
+  rather than following Launch Services notifications. It asks again at
+  once when the lister changes, so a lister a test injects after the
+  service started is never answered from the one before it.
 - A hold is watched until the helper ends, even where Flowbar read as not
-  installed.
+  installed: while one is held, every round lists the processes.
+- A round changes the hold only on its own look. A live helper holds (or
+  stops an owner's on); a helper gone ends only a hold that was there when
+  the round began. A hold an arm set during the round came from a newer
+  look, and a round that did not list (Flowbar not installed) leaves the
+  hold as it is. With sharing not `enabled()`, a round lets any hold go.
 - Every arm still lists the processes itself, whatever the lookup says.
 
 ### Wire and CLI
@@ -187,9 +196,9 @@ reads the owner's choice as stored. The old key is never written again.
 - Development-build owners who kept sharing off with no Mac added read on
   after the upgrade. Nobody is admitted until a Mac is added, and
   `muster desk sharing off` keeps it off from then on.
-- The guard lists processes only on Macs with Flowbar installed. A Flowbar
-  installed while musterd runs is guarded by the arms at once and by the
-  guard within a minute.
+- The guard lists processes only on Macs with Flowbar installed, and
+  while it watches a hold an arm found. A Flowbar installed while musterd
+  runs is guarded by the arms at once and by the guard within a minute.
 - `DeskPolicy.enabled` is gone from `muster-core`. Code that set it now
   calls `choose`, and code that read it calls `enabled()` or `shares()`.
 - Tests that relied on the old off default were audited. Those that mean a
@@ -235,6 +244,54 @@ coordinator's round.
   `flowbar_hold_found_by_an_arm_ends_with_the_helper` (new);
   `flowbar_input_helper_blocks_arm` and the restart test (extended).
 - `muster-cli`: `desk::tests::status_prints_sharing_and_no_service`.
+
+### After review (2026-12-10, this Mac, without compiling)
+
+Still no compiler under the owner's rule; build and tests stay pending the
+coordinator's round. The review found:
+
+- Three existing `desk_service` tests (`flowbar_input_helper_blocks_arm`,
+  `capture_not_armed_while_off_stopped_unready_or_flowbar`,
+  `capture_rearm_checks_flowbar_before_the_guard`) inject their lister
+  after `pair()` started the service. The guard's first round had already
+  cached "not installed" from the default lister for 60 s, so it never
+  listed within the tests' 20 s. The guard now keeps the lister with its
+  cached answer and asks again when `Desk::processes` returns another one
+  (`Arc::ptr_eq`). The tests are unchanged.
+- A round that read no hold at its start, and then did not list (Flowbar
+  read as not installed), could still end a hold an arm set meanwhile; no
+  later round would find the helper again, and the Mac read on with its
+  capture not armed. A round now changes the hold only on its own look:
+  a live helper holds or stops, a helper gone ends only a hold read at the
+  round's start, and with sharing not `enabled()` any hold goes.
+- `flowbar_hold_found_by_an_arm_ends_with_the_helper` now keeps the helper
+  live for longer than a guard round and checks that the hold and the
+  disarmed capture stay, and that the guard itself listed.
+- No test covered `stop_service` ending the hold; one does now.
+- This record, ADR 0429's note and the `flowbar` module docs said the guard
+  always checks at once at service start. They now say it first looks up
+  whether Flowbar is installed and lists only if it is, or while it
+  watches a hold.
+- The `muster.proto` comments on `DeskPolicy.enabled` (1) and
+  `stopped_reason` (6) now name the Flowbar hold. Swift was regenerated
+  with `protoc-gen-swift` 1.38.1 (comments only); pbjs regenerated the
+  HarmonyOS copy with no change, since it carries no `//` comments.
+
+Read for compilation: the guard's cache now holds an
+`Arc<dyn ProcessLister>` across awaits, which is `Send` because
+`ProcessLister: Send + Sync`; `flowbar::installed` takes the lister and
+has the guard as its only caller; `std::sync::Arc` in `flowbar.rs` is now
+imported on every target, since the guard uses it everywhere. No public
+signature or test helper changed. Rerun: `rustfmt --edition 2024 --check`
+on `desk/flowbar.rs` and `tests/desk_service.rs` (clean),
+`scripts/check-public-content.py`, `scripts/check-i18n.py`,
+`src/muster/scripts/check-layers.py` and `scripts/check-adr.sh
+origin/main`.
+
+Written, not run: `desk_service`
+`flowbar_hold_outlasts_a_guard_round_that_did_not_look` and
+`flowbar_hold_ends_with_the_desk_service` (new);
+`flowbar_hold_found_by_an_arm_ends_with_the_helper` (extended).
 
 ### Pending
 

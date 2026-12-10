@@ -10,11 +10,15 @@
 //! bundle whose identifier is [`BUNDLE_ID`]. Flowbar's main app has the same
 //! bundle identifier and does not count, so Flowbar may keep running; the
 //! refusal says to disconnect Universal Control in Flowbar, never to quit
-//! it. The check runs when the owner turns sharing on, at every Resume,
-//! at every arm of this Mac's capture, when the desk service starts with
-//! sharing on, and every [`CHECK_EVERY`] while sharing is on and Flowbar is
-//! installed, which the guard looks up every [`INSTALLED_EVERY`] (ADR 0450:
-//! sharing is on by default, and most Macs never have Flowbar).
+//! it. The check runs when the owner turns sharing on, at every Resume and
+//! at every arm of this Mac's capture. The guard runs it while sharing is
+//! on, but only where Flowbar is installed (ADR 0450: sharing is on by
+//! default, and most Macs never have Flowbar). When the desk service starts
+//! with sharing on, the guard looks up whether Flowbar is installed; only
+//! if it is does it check at once, and then every [`CHECK_EVERY`]. It
+//! looks the install up again every [`INSTALLED_EVERY`]. A hold an arm
+//! found ([`hold`]) it checks every [`CHECK_EVERY`] whatever the lookup
+//! said, until the helper ends.
 //!
 //! What a live helper does depends on the owner's choice (ADR 0450). Sharing
 //! the owner turned on stops, and the stop is sticky: sharing stays off with
@@ -28,9 +32,7 @@
 //! none unless a test injects its own.
 
 use std::path::PathBuf;
-#[cfg(target_os = "macos")]
-use std::sync::Arc;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use muster_i18n::t;
@@ -203,43 +205,60 @@ pub(crate) fn found(daemon: &Daemon, live: bool) {
     }
 }
 
-/// Whether Flowbar is installed, looked up off the async runtime.
-async fn installed(daemon: &Daemon) -> bool {
-    let lister = daemon.desk.processes();
+/// Whether `lister` finds Flowbar installed, looked up off the async
+/// runtime.
+async fn installed(lister: Arc<dyn ProcessLister>) -> bool {
     tokio::task::spawn_blocking(move || lister.installed(BUNDLE_ID))
         .await
         .unwrap_or(true)
 }
 
-/// The guard while a desk service runs: at once, then every
-/// [`CHECK_EVERY`] while sharing is on and Flowbar is installed (looked up
-/// every [`INSTALLED_EVERY`]), it stops sharing the owner turned on, or
-/// holds a default off, while Flowbar's Universal Control is live, and
-/// lets a hold go once it is not.
+/// The guard while a desk service runs. While sharing is on and Flowbar is
+/// installed (looked up every [`INSTALLED_EVERY`], and again whenever the
+/// lister changes), it looks at once and then every [`CHECK_EVERY`]: it
+/// stops sharing the owner turned on, or holds a default off, while
+/// Flowbar's Universal Control is live, and lets a hold go once it is not.
+/// It also watches a hold an arm found where Flowbar read as not installed.
 pub(crate) async fn guard(daemon: Weak<Daemon>, cancel: CancellationToken) {
-    let mut looked_up: Option<(Instant, bool)> = None;
+    // The last lookup: when, its answer, and the lister that gave it.
+    let mut looked_up: Option<(Instant, bool, Arc<dyn ProcessLister>)> = None;
     loop {
         let Some(running) = daemon.upgrade() else {
             return;
         };
         let enabled = running.policy().read().unwrap().desk.enabled();
-        let present = match looked_up {
-            _ if !enabled => false,
+        // Read before this round looks. A hold set after this read came
+        // from an arm whose look is newer than this round's, so this round
+        // must not undo it.
+        let was_held = running.desk.held();
+        let lister = running.desk.processes();
+        let cached = looked_up
+            .as_ref()
+            .filter(|(at, _, asked)| at.elapsed() < INSTALLED_EVERY && Arc::ptr_eq(asked, &lister))
+            .map(|(_, present, _)| *present);
+        let present = if !enabled {
+            false
+        } else if was_held {
             // A hold an arm found is watched until the helper ends, even
             // where Flowbar read as not installed.
-            _ if running.desk.held() => true,
-            Some((at, present)) if at.elapsed() < INSTALLED_EVERY => present,
-            _ => {
-                let present = installed(&running).await;
-                looked_up = Some((Instant::now(), present));
-                present
-            }
+            true
+        } else if let Some(present) = cached {
+            present
+        } else {
+            let present = installed(lister.clone()).await;
+            looked_up = Some((Instant::now(), present, lister));
+            present
         };
         let connected = present && live(&running).await;
         if cancel.is_cancelled() {
             return;
         }
-        found(&running, connected);
+        // With sharing off nothing is held. Otherwise only this round's own
+        // look counts: a live helper holds or stops, and a helper gone
+        // ends only a hold that was there before this round looked.
+        if !enabled || connected || (present && was_held) {
+            found(&running, connected);
+        }
         drop(running);
         tokio::select! {
             _ = cancel.cancelled() => return,
