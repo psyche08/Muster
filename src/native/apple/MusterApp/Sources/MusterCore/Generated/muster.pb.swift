@@ -444,7 +444,7 @@ public nonisolated enum Muster_V1_DeskCrossingResult: SwiftProtobuf.Enum, Swift.
   case admitted // = 1
   case refused // = 2
 
-  /// no answer within max(300 ms, 2 x RTT)
+  /// no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0449)
   case timedOut // = 3
 
   /// an Admit after the timeout, answered with ReleaseAll and Leave
@@ -5174,7 +5174,7 @@ public nonisolated struct Muster_V1_DeskPeerStatus: Sendable {
 
   public var path: Muster_V1_DeskPath = .unknown
 
-  /// from the desk heartbeats; 0 when not measured
+  /// the desk heartbeat round trip, the peer's hold left out (ADR 0449); 0 when not measured, as for a peer older than ADR 0449
   public var rttUs: UInt32 = 0
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5286,7 +5286,7 @@ public nonisolated struct Muster_V1_DeskLinkDiagnostics: @unchecked Sendable {
     set {_uniqueStorage()._peer = newValue}
   }
 
-  /// from the desk heartbeats
+  /// the desk heartbeat round trip on this link, the peer's hold left out (ADR 0449); 0 when not measured
   public var rttUs: UInt32 {
     get {_storage._rttUs}
     set {_uniqueStorage()._rttUs = newValue}

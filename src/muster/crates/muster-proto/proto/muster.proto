@@ -1021,7 +1021,7 @@ message DeskPeerStatus {
   DeskRights rights_for_you = 9;
   bool accepts_placement = 10;
   DeskPath path = 11;
-  uint32 rtt_us = 12;                 // from the desk heartbeats; 0 when not measured
+  uint32 rtt_us = 12;                 // the desk heartbeat round trip, the peer's hold left out (ADR 0449); 0 when not measured, as for a peer older than ADR 0449
 }
 
 // The replicated desk document as this Mac holds it.
@@ -1051,7 +1051,7 @@ message DeskDiagnostics {
 
 message DeskLinkDiagnostics {
   string peer = 1;
-  uint32 rtt_us = 2;                        // from the desk heartbeats
+  uint32 rtt_us = 2;                        // the desk heartbeat round trip on this link, the peer's hold left out (ADR 0449); 0 when not measured
   DeskPath path = 3;
   DeskPercentiles crossing = 4;             // source: a crossing's start to its Admit
   DeskPercentiles enter_admit = 5;          // source: Enter queued to Admit
@@ -1077,7 +1077,7 @@ enum DeskCrossingResult {
   DESK_CROSSING_RESULT_UNKNOWN = 0;
   DESK_CROSSING_RESULT_ADMITTED = 1;
   DESK_CROSSING_RESULT_REFUSED = 2;
-  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within max(300 ms, 2 x RTT)
+  DESK_CROSSING_RESULT_TIMED_OUT = 3;   // no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0449)
   DESK_CROSSING_RESULT_LATE_ADMIT = 4;  // an Admit after the timeout, answered with ReleaseAll and Leave
   DESK_CROSSING_RESULT_ABANDONED = 5;   // the link closed or another crossing replaced it
 }

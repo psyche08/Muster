@@ -271,6 +271,68 @@ fn reasons(codes: &[i32]) -> String {
     names.join(", ")
 }
 
+fn availability(code: i32) -> Option<String> {
+    match v1::DeskAvailability::try_from(code) {
+        Ok(v1::DeskAvailability::Unknown) => None,
+        Ok(known) => Some(
+            known
+                .as_str_name()
+                .trim_start_matches("DESK_AVAILABILITY_")
+                .to_ascii_lowercase()
+                .replace('_', " "),
+        ),
+        Err(_) => Some(format!("availability {code}")),
+    }
+}
+
+/// One of this Mac's entries: what it lets `name` do here, then this
+/// Mac's links with it and what its last `Status` to this Mac said. While
+/// that `Status` shows `name` would admit this Mac but for its grant (the
+/// capture wall), a second line says this Mac waits for it (ADR 0449). A
+/// paused Mac reports no right whatever it granted, so for one the line
+/// names both things that may be missing.
+fn entry_lines(
+    name: &str,
+    grant: &v1::DeskGrant,
+    peer: Option<&v1::DeskPeerStatus>,
+) -> Vec<String> {
+    let mut first = format!(
+        "  {name}: input {} clipboard {} displays {}",
+        grant.input, grant.clipboard, grant.displays
+    );
+    let Some(peer) = peer else {
+        return vec![first];
+    };
+    first.push_str(&format!(
+        "; linked out {} in {}",
+        peer.linked_out, peer.linked_in
+    ));
+    if let Some(availability) = availability(peer.availability) {
+        first.push_str(&format!(", {availability}"));
+        if !peer.reasons.is_empty() {
+            first.push_str(&format!(" ({})", reasons(&peer.reasons)));
+        }
+    }
+    if peer.rtt_us > 0 {
+        first.push_str(&format!(", rtt {} us", peer.rtt_us));
+    }
+    let input = peer.rights_for_you.as_ref().is_some_and(|r| r.input);
+    let paused = peer.availability == v1::DeskAvailability::Unavailable as i32
+        && peer.reasons.contains(&(v1::DeskReason::Paused as i32));
+    let waiting = if input {
+        None
+    } else if peer.availability == v1::DeskAvailability::Available as i32 {
+        Some(format!("    waiting for {name} to allow this Mac"))
+    } else if paused {
+        Some(format!(
+            "    waiting for {name} to turn sharing on and, if it has not, to allow this Mac"
+        ))
+    } else {
+        None
+    };
+    std::iter::once(first).chain(waiting).collect()
+}
+
 async fn print_status(client: &Client, status: &v1::DeskStatus) {
     let names = names(client).await;
     let name = |id: &str| {
@@ -303,23 +365,9 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
     );
     for grant in &policy.grants {
         let peer = status.peers.iter().find(|p| p.device_id == grant.device_id);
-        println!(
-            "  {}: input {} clipboard {} displays {}{}",
-            name(&grant.device_id),
-            grant.input,
-            grant.clipboard,
-            grant.displays,
-            peer.map_or(String::new(), |p| format!(
-                "; linked out {} in {}{}",
-                p.linked_out,
-                p.linked_in,
-                if p.rtt_us > 0 {
-                    format!(", rtt {} us", p.rtt_us)
-                } else {
-                    String::new()
-                }
-            ))
-        );
+        for line in entry_lines(&name(&grant.device_id), grant, peer) {
+            println!("{line}");
+        }
     }
     for invite in &status.invites {
         println!(
@@ -410,6 +458,90 @@ mod tests {
             }
         );
         assert!(desk(&["options", "--send-clipboard", "maybe"]).is_err());
+    }
+
+    fn peer(
+        availability: v1::DeskAvailability,
+        reasons: &[v1::DeskReason],
+        input: bool,
+    ) -> v1::DeskPeerStatus {
+        v1::DeskPeerStatus {
+            device_id: "ab".repeat(32),
+            entry: true,
+            linked_out: true,
+            linked_in: false,
+            availability: availability as i32,
+            reasons: reasons.iter().map(|r| *r as i32).collect(),
+            rights_for_you: Some(v1::DeskRights {
+                input,
+                ..v1::DeskRights::default()
+            }),
+            rtt_us: 1_234,
+            ..v1::DeskPeerStatus::default()
+        }
+    }
+
+    /// Before Mac-B allows this Mac, its entry says this Mac waits for it,
+    /// with Mac-B's availability and reasons; once allowed, it does not
+    /// (ADR 0449). A paused Mac-B reports no right whether or not it
+    /// allowed this Mac, so its line names both.
+    #[test]
+    fn entry_waits_for_the_peer_to_allow() {
+        use v1::{DeskAvailability as A, DeskReason as R};
+        let grant = v1::DeskGrant {
+            device_id: "ab".repeat(32),
+            input: true,
+            clipboard: false,
+            displays: false,
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&peer(A::Available, &[], false))),
+            [
+                "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us",
+                "    waiting for Mac-B to allow this Mac",
+            ]
+        );
+        assert_eq!(
+            entry_lines("Mac-B", &grant, Some(&peer(A::Available, &[], true))),
+            [
+                "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us"
+            ]
+        );
+        assert_eq!(
+            entry_lines(
+                "Mac-B",
+                &grant,
+                Some(&peer(A::Unavailable, &[R::Paused], false))
+            ),
+            [
+                "  Mac-B: input true clipboard false displays false; linked out true in false, unavailable (paused), rtt 1234 us",
+                "    waiting for Mac-B to turn sharing on and, if it has not, to allow this Mac",
+            ]
+        );
+        // A locked Mac-B lets the pointer in only, whatever it granted.
+        assert_eq!(
+            entry_lines(
+                "Mac-B",
+                &grant,
+                Some(&peer(A::PointerOnly, &[R::Locked], false))
+            )
+            .len(),
+            1
+        );
+        // Asleep: offline, nothing to wait for from its owner.
+        assert_eq!(
+            entry_lines(
+                "Mac-B",
+                &grant,
+                Some(&peer(A::Unavailable, &[R::Asleep], false))
+            )
+            .len(),
+            1
+        );
+        assert_eq!(
+            entry_lines("Mac-B", &grant, None),
+            ["  Mac-B: input true clipboard false displays false"]
+        );
     }
 
     /// What `muster desk layout` prints, `--apply` reads back unchanged.

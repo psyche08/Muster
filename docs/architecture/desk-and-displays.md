@@ -228,7 +228,12 @@ message Hello {
   uint64 features = 7;            // LOCK = 1 (S10), CLIP = 2 (S11), MOTION_DATAGRAM = 4 (S21); §4.1
 }
 // generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
-message Heartbeat { uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4; }
+// echo_held_us: µs from receiving `echo` to queueing this heartbeat; present whenever echo != 0 (ADR 0449)
+// rtt_us: the sender's own RTT, informational; receivers ignore it
+message Heartbeat {
+  uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4;
+  optional uint32 echo_held_us = 5;
+}
 
 message Rect  { double x = 1; double y = 2; double w = 3; double h = 4; }
 message Point { double x = 1; double y = 2; }
@@ -380,7 +385,7 @@ message DeskDiagnostics {
   uint64 window_started_unix_ms = 2;           // reset by `muster desk status --json --reset`
 }
 message LinkDiagnostics {
-  string peer = 1; uint32 rtt_us = 2; uint32 path = 3;     // from Heartbeat and PeerInfo.rtt/.path
+  string peer = 1; uint32 rtt_us = 2; uint32 path = 3;     // the heartbeat RTT (§4.6; 0 when not measured) and PeerInfo.path
   Percentiles crossing_ms = 4;                 // source: edge contact → Admit
   Percentiles enter_admit_ms = 5;
   Percentiles motion_interarrival_ms = 6;      // target, on arrival
@@ -435,10 +440,10 @@ QUIC alone detects a dead peer late: keepalive is 5 s and the idle timeout is 15
 | Target receives a `Heartbeat` whose `generation` is not the admitted one | — | end that admission at once as a `Leave`: `release_all`, generation +1 |
 | Source hears nothing for **1 s** while Sending or Pointing | — | return Home (R113); local control restored |
 | Either side hears nothing for **3 s** | — | close the link and reopen with backoff 1/2/4/8 s |
-| `Enter` unanswered for **max(300 ms, 2 × the link's RTT)** | — | treated as `Refuse`; the cursor slides along the edge. The RTT term keeps relay paths (allowed by §5.5 check 2) from timing out on every crossing |
+| `Enter` unanswered for **2 × the link's RTT, at least 300 ms and at most 1 s** (ADR 0449) | — | treated as `Refuse`; the cursor slides along the edge. The RTT term keeps relay paths (allowed by §5.5 check 2) from timing out on every crossing; the cap keeps a timed-out `Enter` shorter than the silence rules even on a slow path. The source's 1 s silence rule does not apply while Entering: before its `Admit` the target heartbeats only every second, so the gap since the source last heard it passes 1 s for a moment each second. At the deadline the `Enter` counts as a lost link (a wall until the target's `Status`, step 5) if the link has been silent for 1 s by then, otherwise as a refusal (a 2 s hold) |
 | Source receives an `Admit` whose `request` is not its current pending `Enter` (late, or for an older request) | — | send `ReleaseAll{gen}` and then `Leave{gen}` on control at once, so the target's seat frees within one RTT |
 
-Per-link round-trip time (RTT) comes from `Heartbeat.echo`, and the path kind (direct or relay) from `Node::peers()` (`PeerInfo.path`, `.rtt`; `C:muster-net/src/node.rs:91-103, 546`).
+Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = now − sent(echo) − echo_held_us**, the last sample, unsmoothed. Each side echoes the peer's latest `seq` in its next periodic heartbeat, so without the hold a sample would add up to a whole peer interval (250 ms or 1 s). A sample whose hold is longer than the round trip is dropped. A peer older than ADR 0449 sends no `echo_held_us`: its round trip is not measured (`rtt_us` 0), and its unadjusted sample only sets the `Enter` timeout, as it did before. A link's first heartbeat leaves at the next tick after link-up, so its RTT is known about a second after link-up. The path kind (direct or relay) comes from `Node::peers()` (`PeerInfo.path`; `C:muster-net/src/node.rs:91-103, 546`). quinn's own `PeerInfo.rtt` is per connection and mixes every PeerLink service; it misses the desk engine's own queueing and is not used.
 
 **Reconnect and connection replacement.** A replaced connection closes every stream on it (`node.rs:783`, `close(.., b"replaced")`). Recovery:
 1. **Target.** A control stream that ends is treated as `Leave`. The target releases everything injected for that source and bumps the generation.
@@ -491,7 +496,7 @@ The desk gate at `Hello` (§4.1) applies this predicate to every desk.v1 peer. `
 
 **The desk.** The desk seen from X is the connected component of the pair graph that contains X.
 - The layout (`DeskDoc`) is replicated within the component.
-- Crossing into Mac T always needs T's own grant for the source. A tile whose owner did not grant input to X is a wall for X: X's `Enter` is refused with `NOT_GRANTED`, and the member row says so.
+- Crossing into Mac T always needs T's own grant for the source. A tile whose owner did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 
 **Membership is not replicated.** Each Mac's entries are local policy. When a member leaves the roster, `enforce_membership` closes its links (`C:muster-net/src/node.rs:1261`), and its entry is void (§6.1).
 
@@ -1290,6 +1295,7 @@ Ported Rust tests carry the MIT notice (D7).
 - **Dd** (S13): `monitors::chord_restores_only_own_dim`, `monitors::cross_requester_dim_keeps_original_level` (Mac-A's chord no longer restores after Mac-C's dim), `monitors::retry_after_partial_failure_keeps_saved_level`, `monitors::arrival_order_not_id_order` (ids in reverse order, one `u64::MAX`), `monitors::requester_counter_reset_restore_applies`, `monitors::restore_undoes_other_requesters_dim`, `remote_set_level_refused_while_locked`, `restore_deferred_under_cover_then_applied_on_release`, `restore_own_dim_after_displays_revoked`, `restore_of_other_requesters_dim_needs_displays`, `monitors::remote_group_updates_after_peer_change`, `monitors::remote_watch_cancelled_on_displays_revoke`, `monitors::panel_open_rereads_remote_display_services_without_ddc`.
 - **AC** (S15): `menu_bar::ambient_watch_survives_background`, `menu_bar::feed_survives_background_while_main_list_watches_all`, `menu_bar::feed_survives_filter_change`, `menu_bar::open_feed_only_session_opens_chat`, `menu_bar::open_after_background_opens_chat`, `menu_bar::open_from_panel_uses_same_draft_key`.
 - **Dd, PL** (S19): `login_handoff::guard_matrix` (flag off and app running both write the record; a later check in the same session does not launch; a hand-off launch in flight; an app pid present but not ready), `handoff::open_arguments_login`, `handoff::reopen_queued_during_windowless_launch`.
+- **D, Dd** (ADR 0449; one `muster-cli` test): `wire::tests::heartbeat_hold_round_trips`, `engine::tests::rtt_sample_leaves_out_the_peers_hold`, `engine::tests::enter_timeout_is_twice_the_rtt_within_bounds`, `engine::tests::source_exit_entering_waits_for_its_deadline`, `desk_service::heartbeat_rtt_is_the_round_trip`, `desk_service::first_heartbeat_at_link_up`, `desk_service::old_peer_heartbeat_gives_no_rtt`, `desk_service::implausible_hold_is_ignored`, `desk_service::unanswered_enter_times_out_not_link_lost`, `desk_service::slow_path_enter_waits_at_most_a_second`, `desk_service::old_peer_slow_admit_is_admitted`, `desk_service::enter_into_a_silent_mac_is_a_lost_link`, `desk_service::waiting_for_the_peer_to_allow`, `muster-cli` `desk::tests::entry_waits_for_the_peer_to_allow`.
 
 ---
 
@@ -1359,13 +1365,15 @@ Every step runs on the installed, signed build with `musterd` from the system La
 - **A1.** Fresh install on A and B. Grant Accessibility to musterd.
   - Record whether a filtering keyboard tap also needs Input Monitoring (OPEN-7), and which identity each privacy pane lists.
   - Readiness must arrive within 5 s (R143).
-- **A2.** On A, add B.
-  - Before B approves, A cannot enter B, with reason `NOT_GRANTED`.
+- **A2.** With sharing on on both Macs, on A, add B.
+  - Before B allows A: A's `muster desk status` shows B available and "waiting for Mac-B to allow this Mac" (`rights_for_you.input` false); A's pointer stops at the shared edge; A's diagnostics show no crossing to B, and A's capture is not armed while B is its only peer; B lists A's invite. (With B's sharing off, B shows paused, and the line asks Mac-B to turn sharing on and, if it has not, to allow this Mac.)
   - B's approve sheet grants A only, with its own toggles (defaults on, off, off). With C paired to A, C stays a wall on B and is listed as a candidate.
+  - After B allows A, crossing works within 1 s with no command on A.
   - Declining leaves no entry.
+  - `NOT_MEMBER` and `NOT_GRANTED` themselves are covered by `desk_service::waiting_for_the_peer_to_allow`, not by this run.
 - **A3.** Cross A→B→A 50 times at both edges.
   - No stuck keys and no lost clicks.
-  - Record `muster desk status --json` fields `LinkDiagnostics.crossing_ms` and `.enter_admit_ms` (p50/p99/max), `.motion_interarrival_ms` p99, `.rtt_us` and `.path` (§4.4).
+  - Record `muster desk status --json` fields `LinkDiagnostics.crossing_ms` and `.enter_admit_ms` (p50/p99/max), `.motion_interarrival_ms` p99, `.rtt_us` and `.path` (§4.4). Since ADR 0449 `rtt_us` is the true round trip (about 0.3–2 ms on a Thunderbolt bridge); before it, readings of 0.3–1 s included the peer's heartbeat interval.
 - **A4.** With C: build an interleaved three-Mac arrangement, then hotplug an external display on B. The arrangement re-arranges and the desk resumes.
 - **A5.** Busy rules:
   - B's own mouse takes B back from A while B is Home; B's Take Back button does the same;
@@ -1389,7 +1397,7 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - `Enter` is refused with `RELAY_PATH` until B allows relay.
   - Measure the latency over relay.
   - Replace the connection (toggle Wi-Fi) mid-stream: nothing is stuck, and no stale frame acts.
-- **A13.** Run `muster desk status --json --reset`, measure a quiet baseline, reset again, then measure while a vnet bulk transfer runs. Compare `motion_interarrival_ms.p99` (125 Hz motion), the one-way estimate (`rtt_us`/2 + `one_way_variation_ms.p99`) and `crossing_ms`. These are the decision input for S21 (§4.5).
+- **A13.** Run `muster desk status --json --reset`, measure a quiet baseline, reset again, then measure while a vnet bulk transfer runs. Compare `motion_interarrival_ms.p99` (125 Hz motion), the one-way estimate (`rtt_us`/2 + `one_way_variation_ms.p99`) and `crossing_ms`. These are the decision input for S21 (§4.5). Both Macs run ADR 0449 or later: an older peer's `rtt_us` reads 0.
 - **A14.** Clipboard across three Macs: text, RTF, PNG, and an 8 MiB item.
   - There is no echo.
   - Concealed (password manager) copies are not sent.

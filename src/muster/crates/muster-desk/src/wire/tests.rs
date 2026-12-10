@@ -452,6 +452,50 @@ fn unknown_role_stream_reset_without_penalty() {
     assert_eq!(errors.count(), 0);
 }
 
+/// `Heartbeat.echo_held_us` (field 5, ADR 0449) round-trips, a hold of 0
+/// included, and a heartbeat without it, as a peer older than ADR 0449
+/// sends, reads as no hold rather than a hold of 0.
+#[test]
+fn heartbeat_hold_round_trips() {
+    // Every stream starts with its `Hello`.
+    let read = |bytes: &[u8]| {
+        let mut reader = Reader::new();
+        reader
+            .push(&encode(&hello(StreamRole::Control), StreamRole::Control).unwrap())
+            .unwrap();
+        reader.push(bytes).unwrap();
+        let mut got = read_all(&mut reader).unwrap();
+        assert!(matches!(got.remove(0), Incoming::Hello(_)));
+        got
+    };
+    for held in [None, Some(0), Some(1_500), Some(u32::MAX)] {
+        let sent = frame(F::Heartbeat(proto::Heartbeat {
+            seq: 7,
+            echo: 3,
+            rtt_us: 900,
+            generation: 2,
+            echo_held_us: held,
+        }));
+        let bytes = encode(&sent, StreamRole::Control).unwrap();
+        assert_eq!(read(&bytes), [Incoming::Frame(sent.f.unwrap())]);
+    }
+
+    // Fields 1 to 4 only, as a peer older than ADR 0449 encodes them.
+    let mut old = Vec::new();
+    for (number, value) in [(1u64, 7u64), (2, 3), (3, 900), (4, 2)] {
+        put_varint(number << 3, &mut old);
+        put_varint(value, &mut old);
+    }
+    let mut payload = Vec::new();
+    field(2, &old, &mut payload);
+    let got = read(&frame_bytes(&payload, MAX_CONTROL_FRAME).unwrap());
+    let [Incoming::Frame(F::Heartbeat(heartbeat))] = got.as_slice() else {
+        panic!("{got:?}");
+    };
+    assert_eq!((heartbeat.seq, heartbeat.echo), (7, 3));
+    assert_eq!(heartbeat.echo_held_us, None);
+}
+
 /// The bounds of a received `DeskDoc` (§4.3) and the geometry half of
 /// Flowbar `invalidAndOverlappingGeometryIsRejected`: an empty, overlapping
 /// or non-finite layout and a tile whose desk and native sizes differ are

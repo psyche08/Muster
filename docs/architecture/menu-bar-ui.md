@@ -325,7 +325,7 @@ Other targets:
 4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type."
 5. "Add" sends `DeskIntent.AddMember{device_id, input, clipboard, displays}`.
 
-**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). Until Y's owner allows X, X's crossings into Y are refused with `NOT_GRANTED`. On Y the panel shows an attention row of kind `DESK_INVITE`:
+**What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). Until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). On Y the panel shows an attention row of kind `DESK_INVITE`:
 
 ```
 [⇄] Mac-A wants to share keyboard and mouse with this Mac      Mac-A

@@ -44,8 +44,8 @@ pub mod desk_testing {
     };
     pub use crate::desk::held::FILE as HELD_FILE;
     pub use crate::desk::service::{
-        CLOSE_CODE, CaptureSnapshot, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView,
-        UNBOUND_CODE, UNKNOWN_ROLE_CODE,
+        CLOSE_CODE, CaptureSnapshot, DeskHandle, DeskSnapshot, Diverted, PROTOCOL_CODE, PeerView,
+        SourceView, UNBOUND_CODE, UNKNOWN_ROLE_CODE,
     };
 }
 mod desktop_session;

@@ -27,11 +27,12 @@
 //! ([`Pending`]) until the `Admit`, which flushes them under the target's
 //! generation; a `Release` from the source engine sends `ReleaseAll` and
 //! `Leave`. Every exit this engine decides (a refusal, the `Enter` timeout
-//! of max(300 ms, 2 × RTT), a revoke, silence, a lost link, a stop) recalls
-//! the source engine from that Mac, and a refused or unanswered Mac, or one
-//! whose link was lost under the crossing, is a wall for a while: a push
-//! stops at its edge and never skips past it (§4.6 step 5). A late `Admit`
-//! is answered with `ReleaseAll` + `Leave`. Whether capture is armed
+//! of 2 × RTT within 300 ms to 1 s, a revoke, silence, a lost link, a
+//! stop) recalls the source engine from that Mac, and a refused or
+//! unanswered Mac, or one whose link was lost under the crossing, is a wall
+//! for a while: a push stops at its edge and never skips past it (§4.6
+//! step 5). A late `Admit` is answered with `ReleaseAll` + `Leave`.
+//! Whether capture is armed
 //! follows the sharing policy ([`Sharing`]): the owner's switch, the run,
 //! this Mac's availability and displays, its escapes (the chord stops the
 //! run; the third interruption within 60 s turns sharing off, R87). The
@@ -111,12 +112,17 @@ const TICK: Duration = Duration::from_millis(50);
 /// otherwise (§4.6).
 const HEARTBEAT_BUSY: Duration = Duration::from_millis(250);
 const HEARTBEAT_IDLE: Duration = Duration::from_secs(1);
-/// The source returns Home after this much silence while it sends.
+/// The source returns Home after this much silence while it sends or
+/// points. An `Enter` waits for its own timeout instead; one that times out
+/// on a link silent this long counts as a lost link (ADR 0449).
 const SOURCE_SILENCE: Duration = Duration::from_secs(1);
 /// Either side closes a link after this much silence.
 const LINK_SILENCE: Duration = Duration::from_secs(3);
-/// The shortest `Enter` timeout; twice the link's RTT when longer.
+/// The `Enter` timeout is twice the link's RTT, at least this...
 const ENTER_TIMEOUT: Duration = Duration::from_millis(300);
+/// ... and at most this, so an unanswered `Enter` on a slow path still ends
+/// before the source's silence rules would (ADR 0449).
+const ENTER_TIMEOUT_MAX: Duration = Duration::from_secs(1);
 /// `Enter` per peer per second (§4.7).
 const ENTERS_PER_SECOND: usize = 20;
 /// Retired inbound nonces kept per peer, to close their streams at once.
@@ -167,8 +173,17 @@ struct Link {
     heartbeat_sent: Instant,
     heartbeat_seq: u64,
     sent: VecDeque<(u64, Instant)>,
+    /// The peer's last heartbeat `seq`, echoed in this Mac's next one, and
+    /// when it arrived: the echo carries how long it was held here.
     peer_seq: u64,
+    peer_seq_at: Option<Instant>,
+    /// The last round trip with the peer's hold left out (ADR 0449).
     rtt: Option<Duration>,
+    /// The last round trip from a peer older than ADR 0449, which does not
+    /// say how long it held the echo: up to a heartbeat interval too long.
+    /// It only sets the `Enter` timeout, which before ADR 0449 it did
+    /// alone; it is never shown.
+    legacy_rtt: Option<Duration>,
     errors: ProtocolErrors,
     status_sent: Option<proto::Status>,
 }
@@ -545,9 +560,16 @@ impl Engine {
                     None => break,
                 },
                 Some(message) = next_message(&mut messages) => {
-                    let Some(daemon) = self.daemon.upgrade() else { break };
-                    self.adapter_message(&daemon, message);
-                    self.sharing_step(&daemon);
+                    // `select!` takes no cfg on a branch. Off macOS no engine
+                    // thread runs, and the message type has no value.
+                    #[cfg(target_os = "macos")]
+                    {
+                        let Some(daemon) = self.daemon.upgrade() else { break };
+                        self.adapter_message(&daemon, message);
+                        self.sharing_step(&daemon);
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    match message {}
                 }
                 _ = tick.tick() => {
                     let Some(daemon) = self.daemon.upgrade() else { break };
@@ -697,11 +719,15 @@ impl Engine {
                 input_in: None,
                 input_out: None,
                 heard: now,
-                heartbeat_sent: now,
+                // The first heartbeat leaves at the next tick, so the RTT is
+                // known a round trip and a peer interval after link-up.
+                heartbeat_sent: now.checked_sub(HEARTBEAT_IDLE).unwrap_or(now),
                 heartbeat_seq: 0,
                 sent: VecDeque::new(),
                 peer_seq: 0,
+                peer_seq_at: None,
                 rtt: None,
+                legacy_rtt: None,
                 errors: ProtocolErrors::default(),
                 status_sent: None,
             },
@@ -1135,13 +1161,21 @@ impl Engine {
             return;
         };
         link.peer_seq = heartbeat.seq;
+        link.peer_seq_at = Some(now);
         if heartbeat.echo != 0 {
             if let Some(at) = link.sent.iter().position(|(seq, _)| *seq == heartbeat.echo) {
-                let rtt = now.saturating_duration_since(link.sent[at].1);
-                link.rtt = Some(rtt);
+                let elapsed = now.saturating_duration_since(link.sent[at].1);
                 link.sent.drain(..=at);
-                let rtt_us = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
-                self.diagnostics.rtt(peer, dir.direction(), rtt_us);
+                match rtt_sample(elapsed, heartbeat.echo_held_us) {
+                    Some(rtt) => {
+                        link.rtt = Some(rtt);
+                        let rtt_us = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
+                        self.diagnostics.rtt(peer, dir.direction(), rtt_us);
+                    }
+                    None if heartbeat.echo_held_us.is_none() => link.legacy_rtt = Some(elapsed),
+                    // A hold longer than the round trip: no sample.
+                    None => {}
+                }
             }
         }
         if dir == Dir::In {
@@ -1885,7 +1919,7 @@ impl Engine {
     }
 
     /// Sends the `Enter` of a crossing into `target` over `link` and waits
-    /// for the answer until max(300 ms, 2 × RTT) (§4.6).
+    /// for the answer until its timeout ([`enter_timeout`], §4.6).
     #[allow(clippy::too_many_arguments)]
     fn begin_enter(
         &mut self,
@@ -1907,17 +1941,13 @@ impl Engine {
             at,
             pointer_only,
         };
-        let rtt = self
-            .links
-            .get(&link)
-            .and_then(|l| l.rtt)
-            .unwrap_or_default();
+        let rtt = self.links.get(&link).and_then(|l| l.rtt.or(l.legacy_rtt));
         self.push(link, F::Enter(wire::enter_to_wire(&enter)));
         self.source = Source::Entering {
             target,
             link,
             request,
-            deadline: Instant::now() + ENTER_TIMEOUT.max(rtt * 2),
+            deadline: Instant::now() + enter_timeout(rtt),
             started_ns,
             enter_ns: self.now_ns(),
             reply,
@@ -2732,28 +2762,26 @@ impl Engine {
         self.clip_tick(daemon, conditions.locked(), now);
 
         // The source: the `Enter` timeout (treated as a `Refuse`, §4.6),
-        // silence, Pause. A captured crossing that timed out or went silent
-        // recalls the source engine (bridge 4.10); a Mac that never
-        // answered is a wall for a while, and one whose link went silent
-        // is a wall until it links again and sends its `Status` first
-        // (§4.6 step 5), as if the link had closed: its link and its last
-        // `Status`, which may still show it free, stay until the link times
-        // out. A pause disarms the capture.
+        // silence, Pause ([`source_exit`]). A captured crossing that timed
+        // out or went silent recalls the source engine (bridge 4.10); a Mac
+        // that never answered is a wall for a while, and one whose link
+        // went silent is a wall until it links again and sends its `Status`
+        // first (§4.6 step 5), as if the link had closed: its link and its
+        // last `Status`, which may still show it free, stay until the link
+        // times out. A pause disarms the capture.
         let home = match &self.source {
-            Source::Entering { deadline, .. } if *deadline <= now => Some((Reason::Silence, false)),
-            Source::Entering { link, .. } | Source::Sending { link, .. } => {
-                let silent = self
-                    .links
-                    .get(link)
-                    .is_none_or(|l| now.saturating_duration_since(l.heard) > SOURCE_SILENCE);
-                if silent {
-                    Some((Reason::Silence, true))
-                } else if !conditions.enabled {
-                    Some((Reason::Paused, false))
-                } else {
-                    None
-                }
-            }
+            Source::Entering { deadline, link, .. } => source_exit(
+                Some(*deadline),
+                self.links.get(link).map(|l| l.heard),
+                conditions.enabled,
+                now,
+            ),
+            Source::Sending { link, .. } => source_exit(
+                None,
+                self.links.get(link).map(|l| l.heard),
+                conditions.enabled,
+                now,
+            ),
             Source::Home => None,
         };
         if let Some((why, link_silent)) = home {
@@ -2928,17 +2956,27 @@ impl Engine {
             }
             link.heartbeat_seq += 1;
             link.heartbeat_sent = now;
-            link.sent.push_back((link.heartbeat_seq, now));
+            // The clock at the push itself, for the round trip and the hold
+            // alike: the tick's own work before this is not the path's.
+            let pushed = Instant::now();
+            link.sent.push_back((link.heartbeat_seq, pushed));
             while link.sent.len() > 16 {
                 link.sent.pop_front();
             }
+            // How long the peer's last `seq` waited here, so the peer can
+            // leave it out of its round trip (ADR 0449).
+            let echo_held_us = match link.peer_seq_at {
+                Some(at) if link.peer_seq != 0 => {
+                    Some(micros(pushed.saturating_duration_since(at)))
+                }
+                _ => None,
+            };
             let heartbeat = proto::Heartbeat {
                 seq: link.heartbeat_seq,
                 echo: link.peer_seq,
-                rtt_us: link
-                    .rtt
-                    .map_or(0, |rtt| u32::try_from(rtt.as_micros()).unwrap_or(u32::MAX)),
+                rtt_us: link.rtt.map_or(0, micros),
                 generation: busy.map_or(0, |(_, generation)| generation),
+                echo_held_us,
             };
             if link.control.push(F::Heartbeat(heartbeat)) == Pushed::Full {
                 close.push((*id, "its control queue is full"));
@@ -3289,11 +3327,6 @@ impl Engine {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn adapter_message(&mut self, _: &Arc<Daemon>, message: adapter::Message) {
-        match message {}
-    }
-
     /// This Mac's displays changed: a new inventory to every link at once
     /// (§4.6 step 4) and a re-arrange. A change in the usable display set,
     /// any display added, removed, moved or resized in this Mac's own
@@ -3431,7 +3464,7 @@ impl Engine {
                     } else {
                         v1::DeskPath::Unknown
                     } as i32,
-                    rtt_us: rtt.map_or(0, |rtt| u32::try_from(rtt.as_micros()).unwrap_or(u32::MAX)),
+                    rtt_us: rtt.map_or(0, micros),
                 }
             })
             .collect();
@@ -3562,6 +3595,7 @@ impl Engine {
                 view: self.pushed.clone(),
                 recalls: self.recalls.iter().copied().collect(),
                 dropped: self.capture_dropped,
+                resume_walls: self.holds.resume_walls(Instant::now()),
             },
         }
     }
@@ -3781,6 +3815,58 @@ async fn next_message(messages: &mut Option<Messages>) -> Option<adapter::Messag
     }
 }
 
+/// A duration in whole microseconds, saturating at `u32::MAX`.
+fn micros(duration: Duration) -> u32 {
+    u32::try_from(duration.as_micros()).unwrap_or(u32::MAX)
+}
+
+/// One round trip from a heartbeat echo (ADR 0449): `elapsed` from sending
+/// the echoed `seq` to hearing its echo, less the `held_us` the peer says
+/// the `seq` waited there. None when the peer did not say, as a peer older
+/// than ADR 0449 does not, or when its hold is longer than the round trip.
+fn rtt_sample(elapsed: Duration, held_us: Option<u32>) -> Option<Duration> {
+    elapsed.checked_sub(Duration::from_micros(u64::from(held_us?)))
+}
+
+/// How long an `Enter` waits for its answer: twice the link's RTT, within
+/// [`ENTER_TIMEOUT`] and [`ENTER_TIMEOUT_MAX`] (§4.6, ADR 0449).
+fn enter_timeout(rtt: Option<Duration>) -> Duration {
+    rtt.unwrap_or_default()
+        .saturating_mul(2)
+        .clamp(ENTER_TIMEOUT, ENTER_TIMEOUT_MAX)
+}
+
+/// Why the source returns Home at `now`, if it does, and whether its link
+/// counts as lost (§4.6, ADR 0449). `deadline` is the pending `Enter`'s;
+/// None while Sending or Pointing. `heard` is the last time anything came on
+/// the link, None once the link is gone.
+///
+/// - Sending or Pointing, the source goes Home after [`SOURCE_SILENCE`]:
+///   the link is lost.
+/// - An `Enter` waits for its deadline alone. Before its `Admit` the target
+///   heartbeats only every second, so the gap since it was last heard
+///   passes a second for a moment each second, and the silence rule would
+///   end an `Enter` pending then as a lost link. At the deadline the
+///   `Enter` times out; the link counts as lost only if it has been silent
+///   for [`SOURCE_SILENCE`] by then. A link that closes ends it at once
+///   (`close_link`).
+/// - Otherwise a pause on this Mac sends it Home.
+fn source_exit(
+    deadline: Option<Instant>,
+    heard: Option<Instant>,
+    enabled: bool,
+    now: Instant,
+) -> Option<(Reason, bool)> {
+    let silent = heard.is_none_or(|heard| now.saturating_duration_since(heard) > SOURCE_SILENCE);
+    match deadline {
+        Some(_) if heard.is_none() => Some((Reason::Silence, true)),
+        Some(deadline) if deadline <= now => Some((Reason::Silence, silent)),
+        None if silent => Some((Reason::Silence, true)),
+        _ if !enabled => Some((Reason::Paused, false)),
+        _ => None,
+    }
+}
+
 /// The reconnect backoff: 1, 2, 4, then 8 s (§4.6).
 fn backoff(attempts: u32) -> Duration {
     Duration::from_secs(1 << attempts.min(3))
@@ -3937,6 +4023,73 @@ mod tests {
     fn reconnect_backoff_doubles_to_eight_seconds() {
         let delays: Vec<u64> = (0..6).map(|n| backoff(n).as_secs()).collect();
         assert_eq!(delays, vec![1, 2, 4, 8, 8, 8]);
+    }
+
+    /// A round trip leaves out how long the peer held the echoed `seq`
+    /// (ADR 0449); a peer that does not say gives no sample, and neither
+    /// does a hold longer than the round trip.
+    #[test]
+    fn rtt_sample_leaves_out_the_peers_hold() {
+        let ms = Duration::from_millis;
+        assert_eq!(rtt_sample(ms(1_003), Some(1_000_000)), Some(ms(3)));
+        assert_eq!(
+            rtt_sample(ms(250), Some(249_400)),
+            Some(Duration::from_micros(600))
+        );
+        assert_eq!(rtt_sample(ms(18), Some(0)), Some(ms(18)));
+        assert_eq!(rtt_sample(ms(5), Some(5_000)), Some(Duration::ZERO));
+        assert_eq!(rtt_sample(ms(5), Some(5_001)), None);
+        assert_eq!(rtt_sample(ms(5), Some(u32::MAX)), None);
+        assert_eq!(rtt_sample(ms(1_003), None), None);
+    }
+
+    /// An `Enter` waits twice the RTT, at least 300 ms and at most 1 s;
+    /// with no RTT yet, 300 ms.
+    #[test]
+    fn enter_timeout_is_twice_the_rtt_within_bounds() {
+        let ms = Duration::from_millis;
+        assert_eq!(enter_timeout(None), ms(300));
+        assert_eq!(enter_timeout(Some(Duration::ZERO)), ms(300));
+        assert_eq!(enter_timeout(Some(ms(18))), ms(300));
+        assert_eq!(enter_timeout(Some(ms(150))), ms(300));
+        assert_eq!(enter_timeout(Some(ms(400))), ms(800));
+        assert_eq!(enter_timeout(Some(ms(500))), ms(1_000));
+        assert_eq!(enter_timeout(Some(Duration::from_secs(2))), ms(1_000));
+        assert_eq!(enter_timeout(Some(Duration::MAX)), ms(1_000));
+    }
+
+    /// An `Enter` is ended by its deadline alone, and classified by the
+    /// link's silence then; Sending or Pointing, silence ends the crossing;
+    /// a pause ends either (§4.6, ADR 0449).
+    #[test]
+    fn source_exit_entering_waits_for_its_deadline() {
+        let now = Instant::now() + Duration::from_secs(60);
+        let ago = |ms: u64| Some(now - Duration::from_millis(ms));
+        let later = Some(now + Duration::from_millis(100));
+        let due = Some(now);
+        let silence = Some((Reason::Silence, false));
+        let lost = Some((Reason::Silence, true));
+        let paused = Some((Reason::Paused, false));
+
+        // Entering: a gap of over a second before the deadline is no exit.
+        assert_eq!(source_exit(later, ago(1_050), true, now), None);
+        assert_eq!(source_exit(later, ago(2_900), true, now), None);
+        assert_eq!(source_exit(later, ago(10), false, now), paused);
+        assert_eq!(source_exit(later, ago(1_050), false, now), paused);
+        // At the deadline it times out, as a lost link once silent for 1 s.
+        assert_eq!(source_exit(due, ago(50), true, now), silence);
+        assert_eq!(source_exit(due, ago(1_000), true, now), silence);
+        assert_eq!(source_exit(due, ago(1_001), true, now), lost);
+        assert_eq!(source_exit(due, ago(50), false, now), silence);
+        // A link that is gone is lost at once.
+        assert_eq!(source_exit(later, None, true, now), lost);
+
+        // Sending or Pointing: silence for over 1 s, then a pause.
+        assert_eq!(source_exit(None, ago(1_000), true, now), None);
+        assert_eq!(source_exit(None, ago(1_001), true, now), lost);
+        assert_eq!(source_exit(None, ago(1_001), false, now), lost);
+        assert_eq!(source_exit(None, ago(10), false, now), paused);
+        assert_eq!(source_exit(None, None, true, now), lost);
     }
 
     /// An admission whose stream the target engine cannot open ends at

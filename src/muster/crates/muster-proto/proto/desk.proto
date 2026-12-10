@@ -39,7 +39,15 @@ message Hello {
   uint64 features = 7;            // LOCK = 1 (S10), CLIP = 2 (S11), MOTION_DATAGRAM = 4 (S21); §4.1
 }
 // generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
-message Heartbeat { uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4; }
+// echo: the peer's last seq; echo_held_us: microseconds from receiving that seq to
+// queueing this heartbeat, present whenever echo != 0 (ADR 0449). The receiver's
+// RTT is now - sent(echo) - echo_held_us; it takes no sample when the field is absent
+// (a peer older than ADR 0449). rtt_us is the sender's RTT, informational only:
+// receivers ignore it.
+message Heartbeat {
+  uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4;
+  optional uint32 echo_held_us = 5;
+}
 
 message Rect  { double x = 1; double y = 2; double w = 3; double h = 4; }
 message Point { double x = 1; double y = 2; }

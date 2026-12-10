@@ -42,8 +42,9 @@ use muster_proto::v1::{self, desk_request::Op, request::Req};
 use musterd::desk_testing::FakeHardware;
 use musterd::desk_testing::{
     CLIP_ABORTED_CODE, CLIP_REFUSED_CODE, Crossing, DeskHandle, DeskSnapshot, Diagnostics,
-    Direction, FLOWBAR_BUNDLE_ID, FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay, FakePasteboard,
-    Injected, ProcessLister, RunningProcess, SourceView, UNBOUND_CODE, UNKNOWN_ROLE_CODE,
+    Direction, Diverted, FLOWBAR_BUNDLE_ID, FLOWBAR_STOPPED_REASON, FakeAdapter, FakeDisplay,
+    FakePasteboard, Injected, ProcessLister, RunningProcess, SourceView, UNBOUND_CODE,
+    UNKNOWN_ROLE_CODE,
 };
 use musterd::{Daemon, DaemonConfig};
 
@@ -452,8 +453,36 @@ impl Raw {
             echo: 0,
             rtt_us: 0,
             generation,
+            echo_held_us: None,
         });
         self.write(heartbeat, StreamRole::Control).await;
+    }
+
+    /// A heartbeat under no admission that echoes `echo`, which waited
+    /// here `held_us` (ADR 0449); `None` as a peer older than ADR 0449
+    /// sends it.
+    async fn echo(&mut self, seq: u64, echo: u64, held_us: Option<u32>) {
+        let heartbeat = F::Heartbeat(proto::Heartbeat {
+            seq,
+            echo,
+            rtt_us: 0,
+            generation: 0,
+            echo_held_us: held_us,
+        });
+        self.write(heartbeat, StreamRole::Control).await;
+    }
+
+    /// The `seq` of the first heartbeat that arrives from now on, and when
+    /// it was read; the frames already here are read and dropped first.
+    async fn fresh_heartbeat(&mut self) -> (u64, Instant) {
+        while let Next::Frame(_) = self.next(Duration::from_millis(20)).await {}
+        let seq = self
+            .expect("a heartbeat", |f| match f {
+                F::Heartbeat(heartbeat) => Some(heartbeat.seq),
+                _ => None,
+            })
+            .await;
+        (seq, Instant::now())
     }
 
     /// Sends an `Enter` at `at` under the target's current stamps; the
@@ -616,6 +645,89 @@ async fn raw_fixture() -> (Vec<Mac>, DeskHandle, DeskHandle, DeskSnapshot) {
     })
     .await;
     (macs, a_desk, b_desk, snapshot)
+}
+
+/// Mac-A shares and holds an entry for Mac-B with input. Mac-B's desk runs,
+/// so it advertises `desk.v1`, but every desk stream to it comes to the
+/// test, which plays Mac-B's side of Mac-A's link: the `Hello` reply, one
+/// display and a free `Status` that grants input. Returns that link once
+/// Mac-A's layout places Mac-B, with the streams diverted after it (Mac-A's
+/// input stream), which stay open while they wait in the receiver. Nothing
+/// keeps the link alive after that: the test heartbeats.
+async fn raw_target() -> (
+    Vec<Mac>,
+    DeskHandle,
+    Raw,
+    tokio::sync::mpsc::UnboundedReceiver<Diverted>,
+) {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let b_desk = desk(b, "B").await;
+    let mut diverted = b_desk.divert();
+    share(a, true);
+    add(a, b.id(), true).await;
+    let a_desk = desk(a, "A").await;
+    let (peer, send, recv) = tokio::time::timeout(PATIENCE, diverted.recv())
+        .await
+        .expect("Mac-A's link")
+        .expect("the desk service runs");
+    assert_eq!(peer, a.id());
+    let mut raw = Raw {
+        send,
+        recv,
+        framer: Framer::new(wire::MAX_CONTROL_FRAME),
+    };
+    let nonce = raw
+        .expect("Mac-A's Hello", |f| match f {
+            F::Hello(hello) => Some(hello.link_nonce),
+            _ => None,
+        })
+        .await;
+    raw.hello(proto::Role::Control as i32, nonce).await;
+    let inventory = muster_desk::Inventory {
+        rev: 1,
+        panels: vec![muster_desk::doc::InventoryPanel {
+            uuid: "B-display".into(),
+            name: String::new(),
+            local: muster_desk::Rect::new(0.0, 0.0, 1000.0, 700.0),
+            built_in: false,
+        }],
+    };
+    raw.write(
+        F::Inventory(wire::inventory_to_wire(&inventory)),
+        StreamRole::Control,
+    )
+    .await;
+    let free = proto::Status {
+        availability: proto::Availability::Available as i32,
+        reasons: Vec::new(),
+        occupancy: proto::Occupancy::Free as i32,
+        rights_for_you: Some(proto::Rights {
+            input: true,
+            ..proto::Rights::default()
+        }),
+        accepts_placement: false,
+    };
+    raw.write(F::Status(free), StreamRole::Control).await;
+    let started = Instant::now();
+    let mut beat = Instant::now();
+    loop {
+        let snapshot = a_desk.snapshot().await;
+        if snapshot.panels.len() == 2 && snapshot.peer(&b.id()).is_some_and(|p| p.outbound) {
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "Mac-A never placed Mac-B: {snapshot:#?}"
+        );
+        if beat.elapsed() > Duration::from_millis(500) {
+            raw.heartbeat(1, 0).await;
+            beat = Instant::now();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(b_desk);
+    (macs, a_desk, raw, diverted)
 }
 
 /// An input stream that arrives before its control stream's `Hello` waits
@@ -816,6 +928,365 @@ async fn late_admit_after_enter_timeout_frees_seat() {
         s.visitor == Some((a.id(), next))
     })
     .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
+// Heartbeat round trip and the `Enter` timeout (ADR 0449)
+// ---------------------------------------------------------------------------
+
+/// What this Mac reads of its round trip with `peer`: the peer status, then
+/// the diagnostics of this Mac's link and of the peer's.
+fn rtts(status: &v1::DeskStatus, peer: DeviceId) -> [u32; 3] {
+    let shown = status
+        .peers
+        .iter()
+        .find(|p| p.device_id == peer.to_hex())
+        .map_or(0, |p| p.rtt_us);
+    [
+        shown,
+        link(status, peer, false).rtt_us,
+        link(status, peer, true).rtt_us,
+    ]
+}
+
+/// The last crossing this Mac recorded into `peer`.
+async fn last_crossing(mac: &Mac, peer: DeviceId) -> v1::DeskCrossing {
+    link(&status(mac).await, peer, false)
+        .last_crossings
+        .last()
+        .cloned()
+        .expect("a crossing was recorded")
+}
+
+/// The heartbeats' round trip leaves out how long each side held the
+/// other's `seq` before echoing it (ADR 0449): on loopback every link's
+/// RTT is known within 2.5 s and stays far below a heartbeat interval. The
+/// echo used to wait for the peer's next heartbeat, so one side of each
+/// link read up to a whole second.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn heartbeat_rtt_is_the_round_trip() {
+    let (macs, _a_desk, _b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let started = Instant::now();
+    loop {
+        let (on_a, on_b) = (
+            rtts(&status(a).await, b.id()),
+            rtts(&status(b).await, a.id()),
+        );
+        if on_a.iter().chain(&on_b).all(|rtt| *rtt > 0) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(2_500),
+            "not measured yet: Mac-A {on_a:?}, Mac-B {on_b:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let sampling = Instant::now();
+    while sampling.elapsed() < Duration::from_secs(3) {
+        let (on_a, on_b) = (
+            rtts(&status(a).await, b.id()),
+            rtts(&status(b).await, a.id()),
+        );
+        assert!(
+            on_a.iter()
+                .chain(&on_b)
+                .all(|rtt| *rtt > 0 && *rtt < 100_000),
+            "Mac-A {on_a:?}, Mac-B {on_b:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A link's first heartbeat leaves at the next tick rather than a second
+/// after link-up (ADR 0449), so the RTT is known a second sooner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_heartbeat_at_link_up() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 51).await;
+    let replied = Instant::now();
+    control
+        .expect("the first heartbeat", |f| {
+            matches!(f, F::Heartbeat(_)).then_some(())
+        })
+        .await;
+    assert!(
+        replied.elapsed() < Duration::from_millis(300),
+        "{:?}",
+        replied.elapsed()
+    );
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A peer older than ADR 0449 echoes without saying how long it held the
+/// `seq`: its round trip is not measured. One that says so is measured
+/// without its hold, however long it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn old_peer_heartbeat_gives_no_rtt() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 61).await;
+    for seq in 1..=2 {
+        let (echo, _) = control.fresh_heartbeat().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        control.echo(seq, echo, None).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(link(&status(a).await, b.id(), true).rtt_us, 0);
+
+    // Held for 300 ms and said so: the round trip is loopback's.
+    let (echo, read) = control.fresh_heartbeat().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let held = u32::try_from(read.elapsed().as_micros()).unwrap();
+    control.echo(3, echo, Some(held)).await;
+    let started = Instant::now();
+    let rtt = loop {
+        let rtt = link(&status(a).await, b.id(), true).rtt_us;
+        if rtt > 0 {
+            break rtt;
+        }
+        assert!(started.elapsed() < PATIENCE, "never measured");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(rtt < 100_000, "{rtt} us");
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A hold longer than the round trip it is part of gives no sample.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn implausible_hold_is_ignored() {
+    let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let mut control = Raw::link(b, a.id(), 71).await;
+    for seq in 1..=2 {
+        let (echo, _) = control.fresh_heartbeat().await;
+        control.echo(seq, echo, Some(10_000_000)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(link(&status(a).await, b.id(), true).rtt_us, 0);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Before its `Admit` a target heartbeats only once a second, so the gap
+/// since the source last heard it passes 1 s for a moment each second. An
+/// `Enter` pending then waits for its own deadline and times out; it no
+/// longer goes Home as a lost link at once (§4.6, ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unanswered_enter_times_out_not_link_lost() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let at = |t0: Instant, ms: u64| {
+        tokio::time::sleep_until(tokio::time::Instant::from_std(
+            t0 + Duration::from_millis(ms),
+        ))
+    };
+
+    // Mac-B's heartbeats 1.2 s apart, the `Enter` 950 ms after the first:
+    // Mac-A hears nothing for over a second while it waits.
+    raw.heartbeat(2, 0).await;
+    let t0 = Instant::now();
+    at(t0, 950).await;
+    let entered = Instant::now();
+    let enter = tokio::spawn({
+        let a_desk = a_desk.clone();
+        let target = b.id();
+        async move { a_desk.enter(target).await }
+    });
+    at(t0, 1_200).await;
+    raw.heartbeat(3, 0).await;
+    let answer = enter.await.unwrap();
+    let took = entered.elapsed();
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
+
+    // Then 20 `Enter`s while Mac-B heartbeats every 1.05 s, as a target
+    // whose tick falls just after the second does: each times out.
+    let Raw {
+        mut send,
+        recv: _recv,
+        ..
+    } = raw;
+    let beats = tokio::spawn(async move {
+        for seq in 4.. {
+            let heartbeat = F::Heartbeat(proto::Heartbeat {
+                seq,
+                ..proto::Heartbeat::default()
+            });
+            let bytes =
+                wire::encode(&proto::Frame { f: Some(heartbeat) }, StreamRole::Control).unwrap();
+            if send.write_all(&bytes).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(1_050)).await;
+        }
+    });
+    for _ in 0..20 {
+        let entered = Instant::now();
+        let answer = a_desk.enter(b.id()).await;
+        let took = entered.elapsed();
+        assert!(answer.is_err(), "{answer:?}");
+        assert!(took >= Duration::from_millis(300), "{took:?}");
+    }
+    let crossings = link(&status(a).await, b.id(), false).last_crossings;
+    assert_eq!(crossings.len(), 21);
+    for crossing in &crossings {
+        assert_eq!(
+            crossing.result,
+            v1::DeskCrossingResult::TimedOut as i32,
+            "{crossings:#?}"
+        );
+        assert!(crossing.took_us >= 300_000, "{crossings:#?}");
+    }
+    beats.abort();
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// An `Enter` on a path with a 2 s round trip waits 1 s, not 4 s: the
+/// timeout is capped (ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_path_enter_waits_at_most_a_second() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    // Mac-B echoes Mac-A's heartbeat 2 s later and says it held it for
+    // nothing: a 2 s round trip. It heartbeats meanwhile.
+    let (echo, read) = raw.fresh_heartbeat().await;
+    for seq in 2..=4 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        raw.heartbeat(seq, 0).await;
+    }
+    tokio::time::sleep_until(tokio::time::Instant::from_std(
+        read + Duration::from_secs(2),
+    ))
+    .await;
+    raw.echo(5, echo, Some(0)).await;
+    let started = Instant::now();
+    loop {
+        let [shown, out, _] = rtts(&status(a).await, b.id());
+        if out > 0 {
+            assert!(out >= 2_000_000, "{out} us");
+            assert_eq!(shown, out);
+            break;
+        }
+        assert!(started.elapsed() < PATIENCE, "never measured");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let Raw {
+        mut send,
+        recv: _recv,
+        ..
+    } = raw;
+    let beats = tokio::spawn(async move {
+        for seq in 6.. {
+            let heartbeat = F::Heartbeat(proto::Heartbeat {
+                seq,
+                ..proto::Heartbeat::default()
+            });
+            let bytes =
+                wire::encode(&proto::Frame { f: Some(heartbeat) }, StreamRole::Control).unwrap();
+            if send.write_all(&bytes).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+    });
+    let entered = Instant::now();
+    let answer = a_desk.enter(b.id()).await;
+    let took = entered.elapsed();
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(
+        took >= Duration::from_secs(1) && took < Duration::from_millis(1_500),
+        "{took:?}"
+    );
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
+    beats.abort();
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A peer older than ADR 0449 gives no round trip to show, but its echo
+/// still sets the `Enter` timeout, as before: a Mac that echoes after
+/// 300 ms and admits 400 ms after the `Enter` is admitted, not timed out
+/// at 300 ms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn old_peer_slow_admit_is_admitted() {
+    let (macs, a_desk, mut raw, _diverted) = raw_target().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let (echo, _) = raw.fresh_heartbeat().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    raw.echo(2, echo, None).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rtts(&status(a).await, b.id()), [0, 0, 0]);
+
+    let enter = tokio::spawn({
+        let a_desk = a_desk.clone();
+        let target = b.id();
+        async move { a_desk.enter(target).await }
+    });
+    let request = raw
+        .expect("Mac-A's Enter", |f| match f {
+            F::Enter(enter) => Some(enter.request),
+            _ => None,
+        })
+        .await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    raw.write(
+        F::Admit(proto::Admit {
+            request,
+            generation: 1,
+            pointer_only: false,
+        }),
+        StreamRole::Control,
+    )
+    .await;
+    assert_eq!(enter.await.unwrap(), Ok(1));
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// An `Enter` into a Mac that has been silent for over a second waits for
+/// its deadline, and then counts as a lost link: the Mac is a wall until it
+/// links again and sends its `Status`, not only for the refusal hold, which
+/// would end while its silent link and old `Status` are still there
+/// (ADR 0449).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn enter_into_a_silent_mac_is_a_lost_link() {
+    let (macs, a_desk, _b_desk, desk_view) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    armed(&a_desk).await;
+    a_desk.deafen(b.id()).await;
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let entered = Instant::now();
+    a_desk
+        .capture(captured(b.id(), motion(center(&desk_view, b.id()), 5.0)))
+        .await;
+    let recalled = until("Mac-A recalled from Mac-B", &a_desk, |s| {
+        s.capture
+            .recalls
+            .contains(&(b.id(), ReleaseTrigger::PeerLost))
+    })
+    .await;
+    let took = entered.elapsed();
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert_eq!(recalled.source, SourceView::Home);
+    assert!(
+        recalled.capture.resume_walls.contains(&b.id()),
+        "{recalled:#?}"
+    );
+    let crossing = last_crossing(a, b.id()).await;
+    assert_eq!(crossing.result, v1::DeskCrossingResult::TimedOut as i32);
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -1392,6 +1863,98 @@ async fn invite_never_grants() {
     for mac in &macs {
         mac.shutdown().await;
     }
+}
+
+/// What Mac-A sees after adding Mac-B, both sharing, until Mac-B's owner
+/// allows it (desk-and-displays §13 A2, ADR 0449): Mac-B available with no
+/// input right for Mac-A, so a wall; no crossing tried and the capture not
+/// armed while Mac-B is the only peer. A forced `Enter` is refused
+/// `NOT_MEMBER`. Once allowed it is admitted; once Mac-B's owner turns its
+/// input right off again, a forced `Enter` is refused `NOT_GRANTED`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_for_the_peer_to_allow() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    let (a_desk, b_desk) = (desk(a, "A").await, desk(b, "B").await);
+    add(a, b.id(), true).await;
+    let peer_on_a = |status: &v1::DeskStatus| {
+        status
+            .peers
+            .iter()
+            .find(|p| p.device_id == b.id().to_hex())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let started = Instant::now();
+    let waiting = loop {
+        let shown = status(a).await;
+        let peer = peer_on_a(&shown);
+        let invited = !status(b).await.invites.is_empty();
+        if invited && peer.linked_out && peer.availability == v1::DeskAvailability::Available as i32
+        {
+            break shown;
+        }
+        assert!(started.elapsed() < PATIENCE, "{shown:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let peer = peer_on_a(&waiting);
+    assert!(peer.rights_for_you.is_some_and(|r| !r.input), "{peer:#?}");
+    assert!(link(&waiting, b.id(), false).last_crossings.is_empty());
+    let snapshot = until("Mac-A's layout to place Mac-B", &a_desk, |s| {
+        s.panels.iter().any(|p| p.device == b.id())
+    })
+    .await;
+    assert!(snapshot.capture.armed.is_none(), "{snapshot:#?}");
+    assert!(snapshot.capture.view.is_none(), "{snapshot:#?}");
+    assert_eq!(snapshot.source, SourceView::Home);
+    let refused = a_desk.enter(b.id()).await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("NotMember")),
+        "{refused:?}"
+    );
+
+    // Mac-B's owner allows Mac-A: its `Status` grants input, and Mac-A
+    // gets in.
+    owner(b, Op::AcceptInvite(grant(a.id(), true)))
+        .await
+        .unwrap();
+    let started = Instant::now();
+    while !peer_on_a(&status(a).await)
+        .rights_for_you
+        .is_some_and(|r| r.input)
+    {
+        assert!(started.elapsed() < PATIENCE, "Mac-B never let Mac-A in");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    armed(&a_desk).await;
+    converge(
+        "Mac-A and Mac-B",
+        &[(&a_desk, a.id()), (&b_desk, b.id())],
+        |s| s.panels.len() == 2,
+    )
+    .await;
+    a_desk.enter(b.id()).await.expect("Mac-B admits Mac-A");
+    a_desk.leave().await;
+
+    // Mac-B's owner takes the input right back.
+    owner(b, Op::SetRights(grant(a.id(), false))).await.unwrap();
+    let started = Instant::now();
+    while peer_on_a(&status(a).await)
+        .rights_for_you
+        .is_some_and(|r| r.input)
+    {
+        assert!(started.elapsed() < PATIENCE, "Mac-B's right never went");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let refused = a_desk.enter(b.id()).await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("NotGranted")),
+        "{refused:?}"
+    );
+    a.shutdown().await;
+    b.shutdown().await;
 }
 
 /// A desk document, and the run register in it, counts only from a Mac

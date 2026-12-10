@@ -8,7 +8,7 @@
 //! Identity is always the authenticated connection's `peer`; no payload
 //! names a sender.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -165,7 +165,14 @@ pub(crate) struct DeskService {
     reach: Reach,
     cancel: CancellationToken,
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+    /// Where every `desk.v1` stream to this Mac goes instead of its engine,
+    /// once a test asked for them ([`DeskHandle::divert`]).
+    diverted: Mutex<Option<mpsc::UnboundedSender<Diverted>>>,
 }
+
+/// A `desk.v1` stream a test takes in place of this Mac's engine: its peer
+/// and its two halves, nothing read yet.
+pub type Diverted = (DeviceId, SendStream, RecvStream);
 
 impl DeskService {
     /// Starts the service with the adapter `spec` names. The macOS adapter
@@ -225,6 +232,7 @@ impl DeskService {
             reach,
             cancel,
             task: tokio::sync::Mutex::new(Some(task)),
+            diverted: Mutex::new(None),
         })
     }
 
@@ -257,6 +265,15 @@ impl DeskService {
         send: SendStream,
         mut recv: RecvStream,
     ) {
+        let diverted = self
+            .diverted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(diverted) = diverted {
+            let _ = diverted.send((peer, send, recv));
+            return;
+        }
         let mut reader = Reader::new();
         if version != VERSION {
             log::info!("desk: {} asked for version {version}", peer.short());
@@ -986,6 +1003,10 @@ pub struct CaptureSnapshot {
     /// Captured events dropped: for a target this Mac was recalled from,
     /// or other than motion while pointing (R92).
     pub dropped: u64,
+    /// The Macs a crossing lost its link to, walls until they link again
+    /// and send their `Status` (§4.6 step 5); a refused or unanswered Mac
+    /// is held for a while instead, and is not listed.
+    pub resume_walls: BTreeSet<DeviceId>,
 }
 
 /// One peer as the desk engine sees it.
@@ -1224,6 +1245,19 @@ impl DeskHandle {
         self.service
             .ask(|reply| Command::SetDisplays(displays, reply))
             .await;
+    }
+
+    /// Every `desk.v1` stream to this Mac from now on comes to the test,
+    /// unread, instead of to its engine, so the test plays this Mac's side
+    /// of a link another Mac opens. This Mac still advertises `desk.v1`.
+    pub fn divert(&self) -> mpsc::UnboundedReceiver<Diverted> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        *self
+            .service
+            .diverted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        rx
     }
 
     /// Holds back each `Admit` this Mac sends.
