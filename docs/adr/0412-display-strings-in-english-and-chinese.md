@@ -71,8 +71,14 @@ The daemon has no way to know the client's language: one daemon serves phones an
 - Tests compare against catalog text (`t!(…)`), never against a hardcoded language, and never change the process-wide locale.
 - A language change while the app runs leaves menus, `String(localized:)` text and existing toasts in the old language until relaunch or re-render.
 - Swift literals that are not in a localizable initializer and are not `String(localized:)` render verbatim. The checker sees Chinese ones; English ones are found only by review (the slice 1 pass converted about 100).
+- An InfoPlist String Catalog is keyed by Info.plist keys, not by text. An entry without an English value compiles to `"CFBundleDisplayName" = "CFBundleDisplayName"` in `en.lproj/InfoPlist.strings`, which overrides Info.plist. Slice 1 shipped `CFBundleDisplayName` that way, marked `shouldTranslate: false` with no value, so English-first Macs showed "About CFBundleDisplayName" and "Quit CFBundleDisplayName" in the app menu, and English iPhones would have shown it as the home-screen name. Both catalogs now give it the English value `Muster`, with Chinese left out so Info.plist applies there too. The checker requires an English value for every InfoPlist catalog entry, including untranslated ones.
 
 ## Verification
+
+### Info.plist display name
+
+- Before the fix, `xcrun xcstringstool compile` of the macOS catalog wrote `"CFBundleDisplayName" => "CFBundleDisplayName"` to `en.lproj/InfoPlist.strings`. After it, both the macOS and iOS catalogs compile to `"Muster"` in `en.lproj`, and `zh-Hans.lproj` has no such key. `scripts/check-i18n.py` reports the old iOS catalog and accepts the fixed one.
+- Not yet run: `xcodebuild` of MusterMac and MusteriOS, and a look at the app menu on an English-first Mac and at the home-screen name on an English iPhone.
 
 ### Slice 1
 

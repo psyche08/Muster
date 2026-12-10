@@ -415,8 +415,14 @@ def catalog_pattern(key: str) -> str:
     return SPECIFIER.sub("\x00", key).replace("%%", "%")
 
 
-def apple_catalog(path: Path = XCSTRINGS) -> dict[str, dict] | None:
-    """The catalog's entries, after checking each has both languages."""
+def apple_catalog(path: Path = XCSTRINGS, info_plist: bool = False) -> dict[str, dict] | None:
+    """The catalog's entries, after checking each has both languages.
+
+    In an InfoPlist catalog the keys are Info.plist keys, not text: an entry
+    without an English value compiles to `"<key>" = "<key>"` in
+    en.lproj/InfoPlist.strings, which overrides Info.plist (the app menu then
+    read "About CFBundleDisplayName"). So every entry there needs `en`, even
+    one marked shouldTranslate: false."""
     if not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -425,6 +431,9 @@ def apple_catalog(path: Path = XCSTRINGS) -> dict[str, dict] | None:
     strings = data.get("strings", {})
     for key, entry in strings.items():
         if entry.get("shouldTranslate") is False:
+            unit = entry.get("localizations", {}).get("en", {}).get("stringUnit")
+            if info_plist and not (unit and unit.get("value", "").strip()):
+                problem(rel(path), f"{key!r}: missing en (Xcode would show the key itself)")
             continue
         units = {}
         for language in ("en", "zh-Hans"):
@@ -812,7 +821,7 @@ def main() -> int:
     else:
         apple_checks(strings)
     for info in sorted((APPLE / "Apps").glob("*/InfoPlist.xcstrings")):
-        apple_catalog(info)
+        apple_catalog(info, info_plist=True)
     counts = []
     for shell in SHELLS:
         catalogs = shell_catalog(shell)
