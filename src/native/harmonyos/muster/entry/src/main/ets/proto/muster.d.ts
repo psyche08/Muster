@@ -29095,6 +29095,9 @@ export namespace muster {
 
             /** TraceSpan durationSeconds */
             durationSeconds?: (number|Long|null);
+
+            /** TraceSpan userMessage */
+            userMessage?: (boolean|null);
         }
 
         /** Represents a TraceSpan. */
@@ -29132,6 +29135,9 @@ export namespace muster {
 
             /** TraceSpan durationSeconds. */
             public durationSeconds: (number|Long);
+
+            /** TraceSpan userMessage. */
+            public userMessage: boolean;
 
             /**
              * Creates a new TraceSpan instance using the specified properties.

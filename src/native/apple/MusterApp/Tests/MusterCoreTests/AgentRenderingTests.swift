@@ -524,6 +524,7 @@ final class SessionChromeRenderingTests: XCTestCase {
                 $0.id = id; $0.kind = kind; $0.title = title; $0.detail = detail; $0.status = status
                 $0.startedUnix = start; $0.endedUnix = start + duration
                 $0.durationKnown = known; $0.durationSeconds = duration
+                $0.userMessage = kind == "turn" && title == "User message" // Rust flags the opening span
             }
         }
         return [

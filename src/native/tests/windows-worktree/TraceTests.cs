@@ -19,10 +19,10 @@ internal static class TraceTests
         var details = (TextBox)trace.Controls.Find("TraceDetails", true).Single();
         var chat = new ChatView { DeviceId = "fixture", Session = new() { Id = "synthetic" } };
         chat.Trace.Add(new TraceSpan { Id = "leading", Kind = "status", Title = "Turn status", Status = "unknown" });
-        chat.Trace.Add(new TraceSpan { Id = "first", Kind = "turn", Title = "User message", Detail = "Review", StartedUnix = 50 });
+        chat.Trace.Add(new TraceSpan { Id = "first", Kind = "turn", Title = "User message", UserMessage = true, Detail = "Review", StartedUnix = 50 });
         chat.Trace.Add(new TraceSpan { Id = "tool", Kind = "tool", Title = "Read", Detail = "fixture output",
             Status = "completed", StartedUnix = 51, EndedUnix = 55, DurationKnown = true, DurationSeconds = 4 });
-        chat.Trace.Add(new TraceSpan { Id = "second", Kind = "turn", Title = "User message", Detail = "Follow-up", StartedUnix = 60 });
+        chat.Trace.Add(new TraceSpan { Id = "second", Kind = "turn", Title = "User message", UserMessage = true, Detail = "Follow-up", StartedUnix = 60 });
         chat.Trace.Add(new TraceSpan { Id = "think", Kind = "reasoning", Title = "Reviewing", Status = "running", StartedUnix = 60 });
         trace.Display(chat);
         Check(tree.Nodes.Count == 3 && tree.Nodes[0].Text == L.T("trace_before_first_turn"), "Trace turn grouping");

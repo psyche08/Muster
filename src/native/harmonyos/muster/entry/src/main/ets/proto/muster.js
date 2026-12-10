@@ -74864,6 +74864,7 @@ export const muster = $root.muster = (() => {
              * @property {number|Long|null} [endedUnix] TraceSpan endedUnix
              * @property {boolean|null} [durationKnown] TraceSpan durationKnown
              * @property {number|Long|null} [durationSeconds] TraceSpan durationSeconds
+             * @property {boolean|null} [userMessage] TraceSpan userMessage
              */
 
             /**
@@ -74954,6 +74955,14 @@ export const muster = $root.muster = (() => {
             TraceSpan.prototype.durationSeconds = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
 
             /**
+             * TraceSpan userMessage.
+             * @member {boolean} userMessage
+             * @memberof muster.app.TraceSpan
+             * @instance
+             */
+            TraceSpan.prototype.userMessage = false;
+
+            /**
              * Creates a new TraceSpan instance using the specified properties.
              * @function create
              * @memberof muster.app.TraceSpan
@@ -74999,6 +75008,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.durationKnown);
                 if (message.durationSeconds != null && Object.hasOwnProperty.call(message, "durationSeconds"))
                     writer.uint32(/* id 9, wireType 0 =*/72).uint64(message.durationSeconds);
+                if (message.userMessage != null && Object.hasOwnProperty.call(message, "userMessage"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.userMessage);
                 return writer;
             };
 
@@ -75070,6 +75081,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 9: {
                             message.durationSeconds = reader.uint64();
+                            break;
+                        }
+                    case 10: {
+                            message.userMessage = reader.bool();
                             break;
                         }
                     default:

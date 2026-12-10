@@ -43,7 +43,7 @@ internal sealed class TraceOverview : Control
             double start = byTime ? (double)((s.StartedUnix - first) / (last - first)) : (double)i / records.Length;
             double width = byTime ? (double)((s.DurationKnown ? s.DurationSeconds : 0) / (last - first)) : 1d / records.Length;
             return new Bar(s.Id, s.Kind switch { "reasoning" => 1, "tool" => 2, _ => 0 }, start, width,
-                s.Kind == "turn" && s.Title == "User message"); // i18n: protocol literal from muster-app-core trace.rs; TraceSpan has no id for it
+                s.UserMessage);
         }).ToArray();
     }
 

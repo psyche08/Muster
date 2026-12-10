@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies, action labels, the errors of musterd and `muster-agent`, and queue and interaction actions implemented; errors from the crates below `muster-agent` and the trace span pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies, action labels, the errors of musterd and `muster-agent`, queue and interaction actions and the trace's user-message span implemented; errors from the crates below `muster-agent` and the model-fallback notice pending
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -146,3 +146,10 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 - New tests: `queue::tests::queue_options_are_actions_a_shell_can_show_in_its_language` in `muster-agent`, `daemon_text::tests::interaction_actions_show_in_this_app_and_fill_in_for_older_daemons` in app-core; Apple's `testQueuedMessagesAtPhoneWidth` and Windows's `QueuedMessagesTests` now give labels that differ from the ids.
 - Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` and `cargo check --target x86_64-pc-windows-gnu` of `muster-agent`, `muster-platform` and `musterd` passed; `cargo test --no-fail-fast` of `muster-agent`, `muster-app-core`, `muster-ffi`, `muster-proto` and `muster-i18n` passed (1,346 tests); `swift build --target MusterUI` passed and `swift test --filter AgentRenderingTests` passed 13 tests, with the queue showing 立即发送 and a trash icon in the phone-width capture. Swift and HarmonyOS protos regenerated.
 - Not yet run: the Android, HarmonyOS and Windows builds and the Windows catalog tests.
+
+### Slice 3b: the trace's user-message span
+
+- `TraceSpan.user_message` (app.proto field 10) marks the span for the person's message that opens a turn. Its title is now catalog text (`trace::USER_MESSAGE`, 用户消息), and the Apple (`TraceKind.classify(kind:userMessage:)`) and Windows (`SessionTrace`, `TraceOverview`) trace views find a turn's start by the flag. app-core is linked into each shell, so no shell and core of different ages meet.
+- New test: `trace::tests::the_message_that_opens_a_turn_is_flagged_not_named` in app-core; the Apple and Windows trace fixtures set the flag.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed; `cargo test -p muster-app-core --lib trace` passed; `swift test --filter 'TraceModelTests|AgentRenderingTests'` passed 33 tests. Swift and HarmonyOS protos regenerated.
+- Not yet run: the Windows build and `windows-worktree` trace tests.

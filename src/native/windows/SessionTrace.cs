@@ -92,8 +92,7 @@ internal sealed class SessionTrace : UserControl
             string key = "before", label = L.T("trace_before_first_turn");
             foreach (var record in current?.Trace.AsEnumerable() ?? [])
             {
-                // TraceSpan has no id for a turn's opening message; Rust keeps this title a protocol literal for it.
-                if (record.Kind == "turn" && record.Title == "User message") // i18n: protocol literal from muster-app-core trace.rs
+                if (record.UserMessage) // the person's message opens a turn; the title is display text
                 {
                     group = null;
                     key = "turn/" + record.Id;

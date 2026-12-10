@@ -15,16 +15,14 @@ enum TraceKind: String, Equatable, CaseIterable {
     case reasoning
     case status
 
-    /// The title Rust gives the `turn` span it emits for the user's message.
-    static let userMessageTitle = "User message" // i18n: protocol (the title Rust gives the span)
-
     /// Classify a Rust-projected span. `turn` spans split into the user
-    /// message that opens a turn and the turn's completion record.
-    static func classify(kind: String, title: String) -> TraceKind {
+    /// message that opens a turn (`userMessage`) and the turn's completion
+    /// record; the title is display text and never decides this.
+    static func classify(kind: String, userMessage: Bool) -> TraceKind {
         switch kind {
         case "tool": return .tool
         case "reasoning": return .reasoning
-        case "turn": return title == userMessageTitle ? .user : .turn
+        case "turn": return userMessage ? .user : .turn
         case "status": return .status
         default: return .status
         }
@@ -152,7 +150,7 @@ struct TraceRecord: Identifiable, Equatable {
     }
 
     init(span: Muster_App_TraceSpan, turnIndex: Int = beforeFirstTurnIndex) {
-        let kind = TraceKind.classify(kind: span.kind, title: span.title)
+        let kind = TraceKind.classify(kind: span.kind, userMessage: span.userMessage)
         self.init(id: span.id,
                   kind: kind,
                   rawKind: span.kind,
