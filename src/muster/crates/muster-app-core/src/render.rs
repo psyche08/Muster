@@ -1953,8 +1953,8 @@ fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: C
 
 /// The provider as the user knows it: a Chat-mode conversation is the
 /// desktop app's (ChatGPT for codex), a cloud session the provider's cloud
-/// (Claude Cloud), an agent session the agent's (Claude Code, CatDesk); an
-/// unknown provider shows its own name.
+/// (Claude Cloud), an agent session the agent's (Claude Code, DeepSeek
+/// Harness); an unknown provider shows its own name.
 fn provider_label(session: &muster_proto::v1::AgentSession) -> String {
     if let Some(cli) = muster_core::apps::native_cli(&session.provider) {
         return cli.label.into();

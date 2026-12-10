@@ -72,7 +72,6 @@ async fn session_tree_and_git_preview_over_local_rpc() {
         codex_home: Some(codex),
         claude_home: None,
         claude_desktop: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         ..Default::default()

@@ -398,7 +398,7 @@ impl Bridge {
     /// Reads the chats that may be doing something. The store is read only
     /// when it changed since `previous`.
     fn snapshot(&self, previous: &Snapshot) -> Snapshot {
-        let stamp = crate::catdesk::stamp(&self.db).ok();
+        let stamp = crate::discovery::sqlite_stamp(&self.db).ok();
         if stamp.is_some() && stamp == previous.stamp {
             return previous.clone();
         }
@@ -2844,7 +2844,6 @@ mod tests {
             codex_home: None,
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: crate::orca_ide::Settings {
                 home: Some(orca.dir.path().to_owned()),
@@ -3070,7 +3069,6 @@ mod tests {
             codex_home: Some(codex.to_owned()),
             claude_home: None,
             claude_desktop: None,
-            catdesk_home: None,
             deepseek_home: None,
             orca: crate::orca_ide::Settings {
                 home: Some(orca.dir.path().to_owned()),

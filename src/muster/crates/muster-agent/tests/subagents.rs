@@ -65,7 +65,6 @@ fn config(codex: Option<&Path>, claude: Option<&Path>) -> AgentConfig {
         codex_home: codex.map(Path::to_owned),
         claude_home: claude.map(Path::to_owned),
         claude_desktop: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         poll: Duration::from_secs(3600),
@@ -504,7 +503,6 @@ async fn claude_inline_child_uses_its_own_turn_and_the_verified_parent_worker() 
                 },
                 process_state,
             )],
-            None,
         );
     };
     let start = parse_ts("2026-09-29T00:00:00Z") * 1_000_000;
@@ -592,7 +590,7 @@ async fn claude_inline_child_uses_its_own_turn_and_the_verified_parent_worker() 
                 .is_empty()
         );
     }
-    service.observe_runtime(vec![], vec![], None);
+    service.observe_runtime(vec![], vec![]);
     assert!(
         service
             .session(PARENT)
@@ -654,7 +652,6 @@ async fn claude_desktop_subsessions_resolve_scoped_ids_and_clear_descendant_acti
                     )
                 })
                 .collect(),
-            None,
         );
     };
     observe(true);

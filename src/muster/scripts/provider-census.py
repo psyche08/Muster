@@ -17,11 +17,11 @@ import re
 import sys
 
 CATEGORIES = {
-    "app-literal": re.compile(r'"(codex|claude|catdesk|deepseek|chatgpt)"'),
+    "app-literal": re.compile(r'"(codex|claude|deepseek|chatgpt)"'),
     "provider-enum": re.compile(
-        r"\bProvider::(Codex|Claude|Catdesk|Deepseek)\b|\bChatApp::\w+\b"
-        r"|\b(CODEX|CLAUDE|CATDESK|DEEPSEEK)_APP\b"
-        r"|\bapps::(CODEX|CLAUDE|CATDESK|DEEPSEEK)\b"
+        r"\bProvider::(Codex|Claude|Deepseek)\b|\bChatApp::\w+\b"
+        r"|\b(CODEX|CLAUDE|DEEPSEEK)_APP\b"
+        r"|\bapps::(CODEX|CLAUDE|DEEPSEEK)\b"
     ),
     "cli-domain": re.compile(
         r'"(orca|cli|codex-cli|claude-cli|agents:orca)"|"orca:|is_native_cli|native_cli\w*\('
@@ -34,7 +34,7 @@ CATEGORIES = {
         r"\b(cli::is_cli|cloud::is_cloud|cloud::parse|side_chat::is_child"
         r"|desktop_chat::app_of)\("
     ),
-    "bundle-id": re.compile(r'"com\.(openai|anthropic|catpaw|deepseek)\.[\w.]+"'),
+    "bundle-id": re.compile(r'"com\.(openai|anthropic|deepseek)\.[\w.]+"'),
 }
 
 

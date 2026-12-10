@@ -353,7 +353,6 @@ async fn start_fixture(
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: Some(dir.path().join("codex")),
         claude_home: None,
-        catdesk_home: None,
         deepseek_home: None,
         orca: Default::default(),
         claude_desktop: None,

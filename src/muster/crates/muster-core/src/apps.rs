@@ -56,16 +56,6 @@ pub const CLAUDE: DesktopApp = DesktopApp {
     team_id: "Q6L2SF6YDW",
 };
 
-/// CatDesk; it has no separate Chat mode.
-pub const CATDESK: DesktopApp = DesktopApp {
-    provider: "catdesk",
-    agent_label: "CatDesk",
-    source_label: "Catdesk",
-    chat: None,
-    bundle_id: "com.catpaw.cowork",
-    team_id: "BHWTW6L8X6",
-};
-
 /// DeepSeek Harness; it has no separate Chat mode.
 pub const DEEPSEEK: DesktopApp = DesktopApp {
     provider: "deepseek",
@@ -88,7 +78,7 @@ pub const ORCA_IDE: DesktopApp = DesktopApp {
 };
 
 /// Every app, in the order lists show them.
-pub static APPS: [&DesktopApp; 5] = [&CODEX, &CLAUDE, &CATDESK, &DEEPSEEK, &ORCA_IDE];
+pub static APPS: [&DesktopApp; 4] = [&CODEX, &CLAUDE, &DEEPSEEK, &ORCA_IDE];
 
 /// The app whose agent provider is `provider`.
 pub fn app(provider: &str) -> Option<&'static DesktopApp> {
@@ -271,7 +261,6 @@ mod tests {
         assert_eq!(chat_app("ChatGPT").unwrap().provider, "codex");
         assert_eq!(chat_app("codex").unwrap().provider, "codex");
         assert_eq!(chat_app("Claude").unwrap().provider, "claude");
-        assert!(chat_app("catdesk").is_none(), "CatDesk has no Chat mode");
         assert!(
             chat_app("deepseek").is_none(),
             "DeepSeek Harness has no Chat mode"
@@ -281,7 +270,6 @@ mod tests {
             [
                 "codex",
                 "claude",
-                "catdesk",
                 "deepseek",
                 "orca-ide",
                 "codex-cli",
@@ -314,7 +302,6 @@ mod tests {
         for (name, label) in [
             ("codex", "Codex"),
             ("claude", "Claude"),
-            ("catdesk", "Catdesk"),
             ("deepseek", "DeepSeek"),
             ("orca-ide", "Orca"),
             ("codex-cli", "Codex CLI"),
@@ -336,10 +323,6 @@ mod tests {
         assert_eq!(
             app("codex").unwrap().requirement(),
             "identifier \"com.openai.codex\" and anchor apple generic and certificate leaf[subject.OU] = \"2DC432GLL2\""
-        );
-        assert_eq!(
-            app("catdesk").unwrap().requirement(),
-            "identifier \"com.catpaw.cowork\" and anchor apple generic and certificate leaf[subject.OU] = \"BHWTW6L8X6\""
         );
         // The installed DeepSeek Harness 0.2.1-rc.5's signature (codesign -dv).
         assert_eq!(

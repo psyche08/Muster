@@ -3,7 +3,9 @@
 - Date: 2026-12-10
 - Status: Accepted; source tests verified, installed-device acceptance pending.
   Decision 4 and the command-line words are amended by
-  [ADR 0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md)
+  [ADR 0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md); the
+  command-socket case of "no process" is superseded by
+  [ADR 0447](0447-remove-catdesk-support.md)
 - Related: [ADR 0212](0212-forced-mask-tiles-and-session-launch.md) (launch
   origin), [ADR 0340](0340-orca-app-provider.md) section 15 (Orca terminal
   agents), [ADR 0414](0414-align-accessibility-failures-with-orca-computer-use.md)

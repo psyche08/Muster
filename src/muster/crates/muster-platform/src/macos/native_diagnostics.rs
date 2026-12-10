@@ -95,13 +95,8 @@ pub(super) fn control_label(value: &str) -> String {
         | "與 Codex 協作"
         | "随心输入"
         | "輸入任何任務"
-        | "想做什麼都可以" => value.to_owned(),
-        // CatDesk's own control names (zh-CN / en).
-        "聊天输入框"
-        | "Chat input"
+        | "想做什麼都可以"
         | "发送"
-        | "请输入内容后再发送"
-        | "Enter a message before sending"
         | "停止"
         | "发送中..."
         | "Sending..." => value.to_owned(),
@@ -126,7 +121,8 @@ mod tests {
         }
         assert_eq!(control_label("Send"), "Send");
         assert_eq!(control_label("Stop generating"), "Stop generating");
-        assert_eq!(control_label("聊天输入框"), "聊天输入框");
+        assert_eq!(control_label("停止"), "停止");
+        assert!(control_label("聊天输入框").starts_with("<redacted:"));
         assert_eq!(control_label("Work with Codex"), "Work with Codex");
         assert!(control_label("Work with Codex on a private task").starts_with("<redacted:"));
     }

@@ -295,8 +295,7 @@ pub(crate) fn client_label(s: &AgentSession) -> &str {
         ("orca-ide", "orca-codex") => "Orca codex", // i18n: product name
         ("orca-ide", "orca-claude") => "Orca claude", // i18n: product name
         ("orca-ide", "orca-dsh") => "Orca dsh",     // i18n: product name
-        ("catdesk", _) => "CatDesk",
-        ("orca", _) => "", // Legacy CLI group without a concrete client.
+        ("orca", _) => "",                          // Legacy CLI group without a concrete client.
         (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
 }
@@ -654,6 +653,9 @@ mod projection_tests {
             ("orca-ide", "orca-claude", "Orca claude"),
             ("orca-ide", "orca-dsh", "Orca dsh"),
             ("orca-ide", "", "Orca"),
+            // A row from an older host naming a provider removed in ADR
+            // 0447 shows its own name.
+            ("catdesk", "", "catdesk"),
         ] {
             s.provider = provider.into();
             s.launch = launch.into();
