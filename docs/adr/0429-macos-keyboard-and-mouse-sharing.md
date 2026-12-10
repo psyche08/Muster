@@ -66,6 +66,18 @@ it a Mac running this build sends its keyboard and mouse to another Mac.
   advertises `desk.v1` (`DeviceInfo.services`). Tests and embedded daemons
   never start it. Tests drive the same wiring with the fake adapter on an
   engine thread of the same kind (`Spec::FakeThread`).
+- **The clipboard (integration with ADR 0431).** `desk::start_service`
+  takes the adapter `Spec` and an optional clip launcher.
+  `Daemon::start_desk_adapter` passes `Spec::Mac` with the bundle's
+  pasteboard helper (`clip::panel::PanelLauncher`), so the shipped macOS
+  daemon declares `CLIP` and shares the clipboard under ADR 0431's two
+  gates. A Pause (`SetEnabled{false}`, also from "Pause Sharing and
+  Quit"; menu-bar-ui §4.2 and §4.12) ends the helper and aborts every
+  transfer both ways, as the chord and a stopped run do. Clip streams
+  bind to the same per-peer links as this Mac's capture and a visitor's
+  input. Tests keep their own starts: `start_desk` (no launcher, so no
+  `CLIP`), `start_desk_with_pasteboard` (`FakePasteboard`) and
+  `start_desk_on_engine_thread` (no launcher).
 - **Jobs and hand-offs (R32, R37).** The target engine and the shim handle
   live on the engine thread; the desk engine reaches them through jobs
   (`Runner`, `mac::call` with a timeout). Inbound input is buffered per
@@ -811,6 +823,41 @@ musterd and muster-cli for the first, musterd and muster-cli after).
   `scripts/check-i18n.py` and `src/muster/scripts/check-layers.py`: pass.
 - Not run: anything off macOS, a real tap, and whole-crate tests of
   `muster-platform` and `musterd`.
+
+### Integration with clipboard sharing (2026-12-10, macOS build Mac)
+
+S9 was merged onto main, which already had S11 (ADR 0431). Then the
+macOS daemon's `Spec::Mac` start was given the `PanelLauncher` (Decision
+§1). The checks below ran after `cargo clean -p muster-core -p
+muster-proto -p muster-desk -p muster-platform -p musterd -p muster-cli`,
+in the build lock:
+
+- `cargo check -p muster-desk -p muster-platform -p musterd -p muster-cli`,
+  with and without `--tests`: pass, no warnings.
+- `cargo clippy --no-deps` on the same crates with `--tests`: no finding in
+  a changed file. Only the known findings in unchanged files remain.
+- `cargo test -p musterd --test desk_service`: 64 pass. These are S9's
+  tests with S11's four clipboard tests appended, including
+  `clipboard_stops_on_pause_and_chord` and
+  `clipboard_three_nodes_8mib_no_echo_input_unaffected`.
+- `cargo test -p musterd desk::`: 46 unit tests pass.
+- `cargo test -p muster-platform desk_input`: 32 pass.
+  `cargo test -p muster-platform pasteboard`: 6 unit and 2 integration
+  tests pass.
+- `cargo test -p muster-cli desk`: 4 pass. `cargo test -p muster-desk`:
+  186 pass.
+- Both `gen-protos.sh` scripts were run: the Swift one with the pinned
+  `protoc-gen-swift` 1.38.1, the HarmonyOS one with protobufjs-cli 1.3.3.
+  The auto-merged `muster.pb.swift`, `muster.js` and `muster.d.ts` equal
+  the fresh output.
+- `rustfmt --edition 2024 --check` on the changed files,
+  `scripts/check-public-content.py`, `scripts/check-i18n.py`,
+  `src/muster/scripts/check-layers.py` and `scripts/check-adr.sh
+  origin/main`: pass.
+- Not run: anything off macOS (no `x86_64-unknown-linux-gnu` target on
+  this Mac), and a test that starts the bundle's helper through the desk
+  service. `PanelLauncher` is still covered only through its client and
+  helper tests (ADR 0431).
 
 ### Coordinator checks still to run
 

@@ -6,13 +6,15 @@
 //! the local owner's `DeskRequest` operations, and the `desk.v1` service
 //! over PeerLink (ADR 0428): [`service`] runs the streams, [`engine`] the
 //! desk, [`policy`] the gate and the admission facts, [`diagnostics`] the
-//! per-link measurements, [`capture`] the pure half of this Mac's own
-//! capture (which Macs its pointer may enter, holds, the events waiting
-//! for an `Admit`). [`adapter`] holds the input adapter (ADR 0429):
-//! on a macOS desktop the daemon runs the service with the macOS input
-//! adapter ([`mac`]), fed by the session signals ([`session`]) and keeping
-//! the crash record ([`held`]); tests run it with the [`fake`] adapter. It
-//! also reports the input permissions, shows the first-admission notice
+//! per-link measurements, [`clip`] clipboard sharing over the same links
+//! (ADR 0431), [`capture`] the pure half of this Mac's own capture (which
+//! Macs its pointer may enter, holds, the events waiting for an `Admit`).
+//! [`adapter`] holds the input adapter (ADR 0429): on a macOS desktop the
+//! daemon runs the service with the macOS input adapter ([`mac`]), fed by
+//! the session signals ([`session`]) and keeping the crash record
+//! ([`held`]), and with the bundle's pasteboard helper
+//! (`clip::panel::PanelLauncher`); tests run it with the [`fake`] adapter
+//! and, for the clipboard, a board in memory. It also reports the input permissions, shows the first-admission notice
 //! ([`notice`]), holds unattended updates while this Mac shares
 //! ([`Desk::sharing_with`]) and keeps sharing off while Flowbar's Universal
 //! Control is connected ([`flowbar`]).

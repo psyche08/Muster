@@ -1322,7 +1322,9 @@ impl Daemon {
     /// On a macOS desktop that listens and was asked to (the daemon
     /// binary): the will-sleep hook that releases injected input before the
     /// sleep is acknowledged, and the `desk.v1` service with the macOS input
-    /// adapter (ADR 0429).
+    /// adapter (ADR 0429) and the bundle's pasteboard helper, so this Mac
+    /// declares CLIP and shares its clipboard under the desk gates (ADR
+    /// 0431).
     #[cfg(target_os = "macos")]
     async fn start_desk_adapter(self: &Arc<Self>) {
         if !(self.config.desk && self.config.listen && self.kind() == DeviceKind::Desktop) {
@@ -1339,7 +1341,8 @@ impl Daemon {
         // Only this daemon looks at the real processes for Flowbar's
         // Universal Control helper.
         self.desk.set_processes(desk::flowbar::libproc());
-        desk::start_service(self, desk::adapter::Spec::Mac, None).await;
+        let pasteboard: Arc<dyn desk::clip::Launcher> = Arc::new(desk::clip::panel::PanelLauncher);
+        desk::start_service(self, desk::adapter::Spec::Mac, Some(pasteboard)).await;
     }
 
     /// Stops the `desk.v1` service; this Mac stops advertising it.
