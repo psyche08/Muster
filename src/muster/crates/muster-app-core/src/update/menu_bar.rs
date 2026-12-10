@@ -14,6 +14,7 @@
 //! re-stamp their epoch and prune their sessions by the filter. The feed is
 //! kept only while the shell reports the status item shown.
 
+use crate::daemon_text::Shown;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -317,7 +318,7 @@ pub(super) fn msg_catalog(
             // closed, the daemon is gone, whether or not a DeviceInfo call
             // has run since.
             if ctx.backend.local().is_closed() {
-                state.menu.service_error = Some(error.to_string());
+                state.menu.service_error = Some(error.shown());
             }
             // Otherwise the rows keep their last report while the watch
             // reconnects.
@@ -332,7 +333,7 @@ pub(super) fn msg_catalog(
 
 /// Whether this Mac's daemon answered the last DeviceInfo call.
 pub(super) fn observe_info(state: &mut State, result: &Result<v1::DeviceInfo, Error>) {
-    state.menu.service_error = result.as_ref().err().map(|e| e.to_string());
+    state.menu.service_error = result.as_ref().err().map(|e| e.shown());
 }
 
 /// The daemon spoke on its device watch or answered the feed's watch on

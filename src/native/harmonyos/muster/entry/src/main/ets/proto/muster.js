@@ -405,6 +405,7 @@ export const muster = $root.muster = (() => {
              * @interface IError
              * @property {muster.v1.Error.Code|null} [code] Error code
              * @property {string|null} [message] Error message
+             * @property {muster.v1.IDisplayText|null} [text] Error text
              */
 
             /**
@@ -439,6 +440,14 @@ export const muster = $root.muster = (() => {
             Error.prototype.message = "";
 
             /**
+             * Error text.
+             * @member {muster.v1.IDisplayText|null|undefined} text
+             * @memberof muster.v1.Error
+             * @instance
+             */
+            Error.prototype.text = null;
+
+            /**
              * Creates a new Error instance using the specified properties.
              * @function create
              * @memberof muster.v1.Error
@@ -470,6 +479,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 0 =*/8).int32(message.code);
                 if (message.message != null && Object.hasOwnProperty.call(message, "message"))
                     writer.uint32(/* id 2, wireType 2 =*/18).string(message.message);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    $root.muster.v1.DisplayText.encode(message.text, writer.uint32(/* id 20, wireType 2 =*/162).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -513,6 +524,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.message = reader.string();
+                            break;
+                        }
+                    case 20: {
+                            message.text = $root.muster.v1.DisplayText.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:

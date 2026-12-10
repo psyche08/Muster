@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies and action labels implemented, daemon errors, queue and interaction actions and the trace span pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies, action labels and musterd's own errors implemented; errors from `muster-agent` and the crates below it, queue and interaction actions and the trace span pending
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -49,6 +49,7 @@ The daemon has no way to know the client's language: one daemon serves phones an
 - `muster-app-core` decides on the English, then renders. `daemon_text::view` replaces each plain field in the finished ViewModel with the name rendered in the app's language. Operation results are rendered where toasts and cards quote them. A name or argument this build cannot render leaves the English in place, so a peer's text never panics the client.
 - A daemon state that clients compared as text keeps its old value in the plain field: blackout's off state still sends `已关闭`, which released apps match. New clients recognise it by name (`display_text::names`).
 - What the client can derive from an identifier needs no schema change. The headings of Claude desktop's cards render from the tool name (`claude_cards::title`), and Multica issue statuses from their key (`multica_daemon.status_<key>`).
+- An error carries its message by name too. musterd's `Error` variants hold a `Text`; their `Display` is the English as before, kind prefix included (`invalid: …`), which logs, released clients and code that compares error text keep using. `fail()` and `settle` also send the name: `v1.Error.text` beside `message`, and `OpResult.text` for a rejected or unknown result. The name is the message alone, since the kind travels as `code`. `muster_rpc::Error::Remote` and app-core's `Error` carry it through, and where app-core puts an error in front of a person (toasts and the error fields of its ViewModels) it uses `daemon_text::Shown::shown`, which renders the name and otherwise falls back to the English. Messages musterd writes are `display!(daemon_errors::…)`; an error that passes on another crate's message stays English until that crate's errors carry names, and a message that only joins placeholders (`"{name}: {error}"`) or prints command-line usage is not named.
 - Labels that the daemon matches in another app's UI, such as Claude desktop's button labels and history controls, are protocol literals in both languages. The checker skips them by an `// i18n: protocol` marker.
 
 ## Alternatives
@@ -62,9 +63,10 @@ The daemon has no way to know the client's language: one daemon serves phones an
 
 ## Consequences
 
-- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names. Daemon errors (slice 3b) and the model-fallback notice are still English.
+- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names and musterd's own errors. Errors raised in `muster-agent` and the crates below it, which musterd passes on, and the model-fallback notice are still English.
 - Adding `DisplayText` fields moved a number of generated Swift messages, `Envelope` among them, to heap storage. SwiftProtobuf chooses this by message size. The Swift API is unchanged.
 - The same fields grew Rust's `AgentMessage` to more than 840 bytes, so `muster_agent::Event::Message` became the enum's large variant and `clippy::large_enum_variant` fired at `event.rs`, a file slice 3a did not touch. `Event::Message` and `Event::State` now hold a `Box<AgentMessage>` and a `Box<AgentSession>`. Boxing only the message would leave `State` (about 608 bytes) more than 200 bytes above the next variant, `Interaction` (about 152).
+- `Text` keeps its name in a `Box`, so an error that holds one stays small enough for `clippy::result_large_err`.
 - New display text needs a catalog entry in both languages. The checker and `build.rs` fail the build or CI otherwise. Translations are reviewed in the catalog files rather than at call sites.
 - Tests compare against catalog text (`t!(…)`), never against a hardcoded language, and never change the process-wide locale.
 - A language change while the app runs leaves menus, `String(localized:)` text and existing toasts in the old language until relaunch or re-render.
@@ -110,3 +112,13 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 - New tests: `claude_cards::tests::the_words_muster_writes_in_a_card_body_are_catalog_text` and `daemon_text::tests::card_bodies_and_action_labels_show_in_this_app`; two card tests now expect the English statuses.
 - Once builds to `/Volumes/BuildCache` were allowed: `cargo test` of `muster-i18n`, `muster-agent`, `muster-app-core` and `muster-proto` passed, including the new tests; `cargo clippy -p muster-agent -p muster-app-core -p musterd --tests` warned only in files this part does not touch; `swift build --target MusterCore` built the regenerated Swift protos.
 - Not yet run: the Android, HarmonyOS and Windows builds, the app builds, and a look at a task proposal card and an action option in both languages.
+
+### Slice 3b: musterd's errors
+
+- musterd's error variants hold `Text`; 528 constructions now name their message, in 449 `daemon_errors` entries with Chinese translations (the 2 left are a name joined to a message). Literals were found and replaced by script, then `format!` messages were given named placeholders by hand where the original used positional or debug (`{:?}`) arguments; the English each entry renders is the string the code produced before. Three command-line usage strings carry an `// i18n: command-line usage` marker.
+- `scripts/check-i18n.py` now fails on an `Error::<kind>(…)` in musterd built from an English literal or `format!` sentence. Its pending item names `muster-agent` and the crates below it.
+- A tool that appended `.into()` at compiler-reported spans followed a `format!` span into the Rust toolchain's `alloc/src/macros.rs` (rust-src, which is not compiled into `std`) and edited it there; the file was restored byte for byte and the tool now only follows macro expansions back to their call site in the workspace.
+- New tests: `named_error_tests::a_refusal_carries_its_message_by_name` and `an_unsent_request_names_its_reason` in musterd, `daemon_text::tests::a_named_refusal_shows_in_this_app` in app-core.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed; `cargo test --no-fail-fast` of `musterd`, `muster-ffi`, `muster-app-core`, `muster-i18n`, `muster-agent`, `muster-rpc` and `muster-proto` passed (1,771 tests, 52 binaries; one earlier run timed out in `desk_service::capture_busy_and_remote_controlled_are_walls_paused_is_offline` under load, which passed alone and in this run); `cargo clippy` of the same crates warned only on lines this part does not touch; `swift build --target MusterCore` built the regenerated Swift protos.
+- Swift protos regenerated with `protoc-gen-swift` 1.38.1 and HarmonyOS protos with `protobufjs-cli` 1.3.3 (additions only).
+- Not yet run: the Android, HarmonyOS and Windows builds, the app builds, and a look at a refusal toast in both languages.

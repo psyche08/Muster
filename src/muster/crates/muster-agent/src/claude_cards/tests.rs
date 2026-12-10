@@ -216,7 +216,7 @@ fn the_words_muster_writes_in_a_card_body_are_catalog_text() {
     let body = p
         .result_text("d", &json!({"content":"ok"}), &Value::Null)
         .unwrap();
-    assert!(names(body.named.as_ref(), k::PROPOSAL_WITHDRAWN));
+    assert!(names(body.named.as_deref(), k::PROPOSAL_WITHDRAWN));
     // Claude's own words stay as they are.
     p.call("r", DISMISS, &json!({"reason":"Not needed"}));
     let body = p

@@ -59,6 +59,7 @@ impl Handler for RetryServer {
                         Resp::Error(v1::Error {
                             code: v1::error::Code::Unavailable as i32,
                             message: "synthetic disconnect".into(),
+                            text: None,
                         })
                     } else {
                         events.cancelled().cancelled().await;
@@ -236,6 +237,7 @@ impl Handler for CatalogServer {
                         Resp::Error(v1::Error {
                             code: v1::error::Code::Unavailable as i32,
                             message: "starting".into(),
+                            text: None,
                         })
                     } else {
                         Resp::AgentSessions(v1::AgentSessionPage {
@@ -653,6 +655,7 @@ impl Handler for HistoryServer {
                         return Resp::Error(v1::Error {
                             code: v1::error::Code::Unauthorized as i32,
                             message: "Session belongs to Multica".into(),
+                            text: None,
                         });
                     }
                     let race_watch = self.race.load(Ordering::SeqCst) && index == 0;

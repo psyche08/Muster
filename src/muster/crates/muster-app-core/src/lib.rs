@@ -36,32 +36,59 @@ use tokio::sync::mpsc;
 
 use crate::backend::Backend;
 use crate::state::State;
+use muster_agent::display_text::Text;
 
+/// The English (`Display`) is what code compares and logs; a person sees
+/// [`daemon_text::Shown::shown`], which renders a message the daemon named
+/// in this app's language (ADR 0412 slice 3b).
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid: {0}")]
-    Invalid(String),
+    Invalid(Text),
     #[error("unavailable: {0}")]
-    Unavailable(String),
+    Unavailable(Text),
     #[error("unauthorized: {0}")]
-    Unauthorized(String),
+    Unauthorized(Text),
     #[error("{0}")]
-    Rpc(String),
+    Rpc(Text),
     /// A desktop app is held by another operation on that Mac.
     #[error("{0}")]
-    Busy(String),
+    Busy(Text),
+}
+
+impl Error {
+    /// The message, without the kind this error adds in English.
+    pub fn message(&self) -> &Text {
+        match self {
+            Error::Invalid(m)
+            | Error::Unavailable(m)
+            | Error::Unauthorized(m)
+            | Error::Rpc(m)
+            | Error::Busy(m) => m,
+        }
+    }
 }
 
 impl From<muster_rpc::Error> for Error {
     fn from(error: muster_rpc::Error) -> Self {
         match error {
-            muster_rpc::Error::Remote { code, message } => match code {
-                muster_proto::v1::error::Code::Unauthorized => Error::Unauthorized(message),
-                muster_proto::v1::error::Code::Invalid => Error::Invalid(message),
-                muster_proto::v1::error::Code::Busy => Error::Busy(message),
-                _ => Error::Rpc(message),
-            },
-            other => Error::Unavailable(other.to_string()),
+            muster_rpc::Error::Remote {
+                code,
+                message,
+                text,
+            } => {
+                let message = Text {
+                    english: message,
+                    named: text,
+                };
+                match code {
+                    muster_proto::v1::error::Code::Unauthorized => Error::Unauthorized(message),
+                    muster_proto::v1::error::Code::Invalid => Error::Invalid(message),
+                    muster_proto::v1::error::Code::Busy => Error::Busy(message),
+                    _ => Error::Rpc(message),
+                }
+            }
+            other => Error::Unavailable(other.to_string().into()),
         }
     }
 }
@@ -138,7 +165,7 @@ impl AppCore {
             .enable_all()
             .thread_name("muster-core")
             .build()
-            .map_err(|e| Error::Unavailable(format!("runtime: {e}")))?;
+            .map_err(|e| Error::Unavailable(format!("runtime: {e}").into()))?;
         let backend = runtime.block_on(Backend::connect(&config, shell.clone()))?;
         let backend = Arc::new(backend);
         let (tx, rx) = mpsc::unbounded_channel();
@@ -183,8 +210,8 @@ impl AppCore {
     }
 
     pub fn intent_bytes(&self, bytes: &[u8]) -> Result<(), Error> {
-        let intent =
-            app::Intent::decode(bytes).map_err(|e| Error::Invalid(format!("intent: {e}")))?;
+        let intent = app::Intent::decode(bytes)
+            .map_err(|e| Error::Invalid(format!("intent: {e}").into()))?;
         self.intent(intent);
         Ok(())
     }
@@ -195,7 +222,7 @@ impl AppCore {
 
     pub fn effect_result_bytes(&self, id: u64, bytes: &[u8]) -> Result<(), Error> {
         let result = app::EffectResult::decode(bytes)
-            .map_err(|e| Error::Invalid(format!("effect result: {e}")))?;
+            .map_err(|e| Error::Invalid(format!("effect result: {e}").into()))?;
         self.effect_result(id, result);
         Ok(())
     }

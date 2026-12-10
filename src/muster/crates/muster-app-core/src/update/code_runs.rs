@@ -1,5 +1,6 @@
 //! User-selected code execution and result delivery stay bound to their origin.
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 use muster_terminal::commands;
 use std::collections::{HashMap, HashSet};
@@ -139,7 +140,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::CodeAction) {
                     let client = backend.client_for(&device, &self_id).await?;
                     match unary(&client, Req::TerminalRun(request)).await? {
                         Resp::OpResult(r) if matches!(r.status, 0 | 1) => Ok(r.result_id),
-                        Resp::OpResult(r) => Err(Error::Unavailable(r.message)),
+                        Resp::OpResult(r) => Err(Error::Unavailable(r.message.into())),
                         _ => Err(unexpected()),
                     }
                 }
@@ -298,7 +299,7 @@ pub(super) fn poll(state: &mut State, ctx: &Ctx, explicit: bool) {
                 }
             })
             .await
-            .unwrap_or_else(|_| Err(Error::Unavailable(t!(code_runs::STATUS_TIMED_OUT))));
+            .unwrap_or_else(|_| Err(Error::Unavailable(t!(code_runs::STATUS_TIMED_OUT).into())));
             let result = match result {
                 Ok(Some(records)) => Ok(records),
                 Ok(None) => return Msg::CodeHistoryUnsupported(scope),
@@ -328,7 +329,7 @@ pub(super) fn received(
             if !state.code.errors.contains_key(&scope) || state.code.status_errors.contains(&scope)
             {
                 state.code.status_errors.insert(scope.clone());
-                state.code.errors.insert(scope, e.to_string());
+                state.code.errors.insert(scope, e.shown());
             }
         }
         Ok(records) => {

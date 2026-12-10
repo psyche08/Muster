@@ -43,7 +43,11 @@ impl Confirmation {
     }
 
     pub(super) fn confirm(&self, peer: DeviceId, id: u64) -> Result<(), Error> {
-        let stale = || Error::Invalid("desktop confirmation expired".into());
+        let stale = || {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::DESKTOP_CONFIRMATION_EXPIRED
+            ))
+        };
         let mut p = self.0.lock().unwrap();
         if !p.as_ref().is_some_and(|v| v.id == id && v.peer == peer) {
             return Err(stale());

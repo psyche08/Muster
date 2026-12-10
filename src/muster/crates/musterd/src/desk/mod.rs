@@ -482,8 +482,9 @@ fn permission_request(which: u32) -> Result<PermissionRequest, Error> {
         2 => PermissionRequest::ListenEvent,
         3 => PermissionRequest::PostEvent,
         _ => {
-            return Err(Error::Invalid(format!(
-                "no input permission numbered {which}"
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NO_INPUT_PERMISSION_NUMBERED,
+                which = which
             )));
         }
     })
@@ -499,14 +500,16 @@ pub(crate) async fn request_permission(
     let service = running(daemon)?;
     let after = tokio::task::spawn_blocking(move || service.reach().request(which))
         .await
-        .map_err(|error| Error::Unavailable(error.to_string()))??;
+        .map_err(|error| Error::Unavailable(error.to_string().into()))??;
     log::info!("desk: {which:?} requested");
     let _ = daemon.changed.send(());
     Ok(after)
 }
 
 fn stopped() -> Error {
-    Error::Unavailable("the desk service is not running on this Mac".into())
+    Error::Unavailable(muster_agent::display!(
+        daemon_errors::DESK_SERVICE_NOT_RUNNING_MAC
+    ))
 }
 
 /// A tile of an Apply, in desk coordinates.
@@ -514,7 +517,7 @@ fn tile(tile: &v1::DeskTile) -> Result<muster_desk::Tile, Error> {
     let frame = tile
         .frame
         .as_ref()
-        .ok_or_else(|| Error::Invalid("a tile has no frame".into()))?;
+        .ok_or_else(|| Error::Invalid(muster_agent::display!(daemon_errors::TILE_HAS_NO_FRAME)))?;
     Ok(muster_desk::Tile {
         device: device(&tile.device_id)?,
         uuid: tile.uuid.clone(),
@@ -529,15 +532,19 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
     let edit = daemon.desk.edit();
     let kv = DeskStore::new(daemon.store());
     let edited = match op {
-        Op::Watch(_) => return Err(Error::Invalid("watch is not a write".into())),
+        Op::Watch(_) => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::WATCH_NOT_WRITE
+            )));
+        }
         Op::Release(_)
         | Op::Resume(_)
         | Op::ApplyLayout(_)
         | Op::ResetDiagnostics(_)
         | Op::RequestPermission(_) => {
-            return Err(Error::Invalid(
-                "the desk engine answers this request".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::DESK_ENGINE_ANSWERS_REQUEST
+            )));
         }
         Op::SetEnabled(on) => write(daemon, |desk| {
             // Turning sharing on clears a stop that came by itself (§5.9).
@@ -580,7 +587,9 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             let peer = device(&grant.device_id)?;
             let pairing = candidate(daemon, peer)?;
             if !kv.invites(now_ms())?.contains_key(&peer) {
-                return Err(Error::NotFound("no pending invite from this device".into()));
+                return Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::NO_PENDING_INVITE_FROM_DEVICE
+                )));
             }
             // Only the inviting Mac: the other Macs it shares with stay out
             // until this Mac's owner adds them one by one.
@@ -595,10 +604,9 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
         Op::SetRights(grant) => {
             let peer = device(&grant.device_id)?;
             write(daemon, |desk| {
-                let entry = desk
-                    .grants
-                    .get_mut(&peer)
-                    .ok_or_else(|| Error::NotFound("this device has not added it".into()))?;
+                let entry = desk.grants.get_mut(&peer).ok_or_else(|| {
+                    Error::NotFound(muster_agent::display!(daemon_errors::DEVICE_HAS_NOT_ADDED))
+                })?;
                 // The pairing stays the one the entry was added under.
                 let next = rights(&grant, entry.pairing);
                 let edited = *entry != next;
@@ -628,7 +636,7 @@ fn upsert(desk: &mut DeskPolicy, peer: DeviceId, next: DeskGrant) -> bool {
 }
 
 fn device(hex: &str) -> Result<DeviceId, Error> {
-    DeviceId::from_hex(hex).map_err(|e| Error::Invalid(e.to_string()))
+    DeviceId::from_hex(hex).map_err(|e| Error::Invalid(e.to_string().into()))
 }
 
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {
@@ -648,14 +656,17 @@ fn candidate(daemon: &Daemon, peer: DeviceId) -> Result<DesktopPairing, Error> {
     let state = roster.state();
     let member = state
         .active(&peer)
-        .ok_or_else(|| Error::NotFound("not an active member".into()))?;
+        .ok_or_else(|| Error::NotFound(muster_agent::display!(daemon_errors::NOT_ACTIVE_MEMBER)))?;
     if member.record.kind != DeviceKind::Desktop {
-        return Err(Error::Invalid(
-            "only a paired desktop can share keyboard and mouse".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::ONLY_PAIRED_DESKTOP_CAN_SHARE_KEYBOARD
+        )));
     }
-    DesktopPairing::current(state, daemon.device_id(), peer)
-        .ok_or_else(|| Error::Invalid("this device cannot add itself".into()))
+    DesktopPairing::current(state, daemon.device_id(), peer).ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::DEVICE_CANNOT_ADD_ITSELF
+        ))
+    })
 }
 
 /// Applies `edit` to the desk policy and, when it changed something,

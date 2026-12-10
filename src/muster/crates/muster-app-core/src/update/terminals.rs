@@ -3,6 +3,7 @@
 //! session, which this phone keeps open while the terminal is shown.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::{k, t};
 
 pub(super) fn open_terminals(state: &mut State, ctx: &Ctx) {
@@ -62,8 +63,12 @@ pub(super) fn open_terminals(state: &mut State, ctx: &Ctx) {
                 }
             })
             .await
-            .unwrap_or_else(|_| Err(Error::Unavailable(t!(terminals::CONNECTION_TIMED_OUT))))
-            .map_err(|error| Error::Unavailable(format!("{name}: {error}")));
+            .unwrap_or_else(|_| {
+                Err(Error::Unavailable(
+                    t!(terminals::CONNECTION_TIMED_OUT).into(),
+                ))
+            })
+            .map_err(|error| Error::Unavailable(format!("{name}: {error}").into()));
             Msg::Terminals {
                 epoch,
                 device,
@@ -222,7 +227,7 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
             let client = backend.client_for(&device, &self_id).await?;
             let signer = backend
                 .signer()
-                .ok_or_else(|| Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE)))?;
+                .ok_or_else(|| Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE).into()))?;
             let network: [u8; 32] = hex::decode(network.ok_or_else(unexpected)?)
                 .map_err(|_| unexpected())?
                 .try_into()
@@ -235,13 +240,13 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
             // network, Mac, phone, session and operation before signing.
             let sign = |bytes: &[u8]| -> Result<Vec<u8>, Error> {
                 let c = muster_core::locked_use::Challenge::decode(bytes)
-                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                    .map_err(|e| Error::Invalid(e.to_string().into()))?;
                 let message = c
                     .signing_message_for(&network, target, requester, &op_id, &digest)
-                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                    .map_err(|e| Error::Invalid(e.to_string().into()))?;
                 signer
                     .sign(&message)
-                    .map_err(|e| Error::Unauthorized(e.to_string()))
+                    .map_err(|e| Error::Unauthorized(e.to_string().into()))
             };
             let Resp::LockedUseChallenge(first) = unary(
                 &client,
@@ -255,7 +260,7 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
             };
             nonce = Some(
                 muster_core::locked_use::Challenge::decode(&first.challenge)
-                    .map_err(|e| Error::Invalid(e.to_string()))?
+                    .map_err(|e| Error::Invalid(e.to_string().into()))?
                     .nonce()
                     .to_vec(),
             );
@@ -269,7 +274,7 @@ pub(super) fn msg_terminal_locked(state: &mut State, ctx: &Ctx, device: String, 
             };
             match opened {
                 Resp::OpResult(r) if r.status == v1::op_result::Status::Applied as i32 => {}
-                Resp::OpResult(r) => return Err(Error::Unavailable(r.message)),
+                Resp::OpResult(r) => return Err(Error::Unavailable(r.message.into())),
                 _ => return Err(unexpected()),
             }
             let _ = tx.send(loop_message(Msg::TerminalLeaseOpened {
@@ -607,8 +612,8 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
             let verifier = Arc::new(Tofu { expected });
             let mut ssh = tokio::time::timeout_at(deadline, ssh::connect(stream, &config, signer, verifier))
                 .await
-                .map_err(|_| Error::Unavailable(t!(terminals::SSH_TIMED_OUT)))?
-                .map_err(|e| Error::Unavailable(e.to_string()))?;
+                .map_err(|_| Error::Unavailable(t!(terminals::SSH_TIMED_OUT).into()))?
+                .map_err(|e| Error::Unavailable(e.to_string().into()))?;
             if first_time && let Some(daemon) = backend.daemon() {
                 let _ = daemon.store().kv_set(&store_key, ssh.host_fingerprint.as_bytes());
             }
@@ -621,8 +626,8 @@ pub(super) fn open_ssh(state: &mut State, ctx: &Ctx, o: app::OpenSsh) {
                 tokio::select! {
                     _ = token.cancelled() => { ssh.close().await; return Ok(()); }
                     cmd = input_rx.recv() => match cmd {
-                        Some(SshCommand::Write(bytes)) => ssh.write(&bytes).await.map_err(|e| Error::Unavailable(e.to_string()))?,
-                        Some(SshCommand::Resize(c, r)) => ssh.resize(c, r).await.map_err(|e| Error::Unavailable(e.to_string()))?,
+                        Some(SshCommand::Write(bytes)) => ssh.write(&bytes).await.map_err(|e| Error::Unavailable(e.to_string().into()))?,
+                        Some(SshCommand::Resize(c, r)) => ssh.resize(c, r).await.map_err(|e| Error::Unavailable(e.to_string().into()))?,
                         Some(SshCommand::Close) | None => { ssh.close().await; return Ok(()); }
                     },
                     ev = ssh.next() => match ev {
@@ -822,7 +827,7 @@ async fn create_terminal_request(
 ) -> Result<v1::TerminalSession, Error> {
     let client = tokio::select! {
         biased;
-        _ = token.cancelled() => return Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED))),
+        _ = token.cancelled() => return Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED).into())),
         client = backend.client_for(device, self_id) => client?,
     };
     let mut nonce = None;
@@ -838,7 +843,7 @@ async fn create_terminal_request(
                 .iter()
                 .any(|s| s == "terminal.create.locked.v1")
             {
-                return Err(Error::Unavailable(t!(terminals::UPDATE_FOR_GHOSTTY)));
+                return Err(Error::Unavailable(t!(terminals::UPDATE_FOR_GHOSTTY).into()));
             }
         }
         let response = match client.call(Req::TerminalCreate(request.clone())).await {
@@ -847,7 +852,7 @@ async fn create_terminal_request(
                 ..
             }) => {
                 if !phone {
-                    return Err(Error::Unavailable(t!(terminals::GHOSTTY_FROM_PHONE)));
+                    return Err(Error::Unavailable(t!(terminals::GHOSTTY_FROM_PHONE).into()));
                 }
                 let operation =
                     muster_proto::locked_use::operation(&Req::TerminalCreate(request.clone()))
@@ -863,7 +868,7 @@ async fn create_terminal_request(
                     return Err(unexpected());
                 };
                 let challenge = muster_core::locked_use::Challenge::decode(&first.challenge)
-                    .map_err(|e| Error::Invalid(e.to_string()))?;
+                    .map_err(|e| Error::Invalid(e.to_string().into()))?;
                 nonce = Some(challenge.nonce().to_vec());
                 let network: [u8; 32] = hex::decode(network.ok_or_else(unexpected)?)
                     .map_err(|_| unexpected())?
@@ -880,13 +885,13 @@ async fn create_terminal_request(
                         &request.op_id,
                         &muster_proto::locked_use::digest(&operation),
                     )
-                    .map_err(|e| Error::Invalid(e.to_string()))?;
-                let signer = backend
-                    .signer()
-                    .ok_or_else(|| Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE)))?;
+                    .map_err(|e| Error::Invalid(e.to_string().into()))?;
+                let signer = backend.signer().ok_or_else(|| {
+                    Error::Unavailable(t!(terminals::SIGNING_KEY_UNAVAILABLE).into())
+                })?;
                 let signature = signer
                     .sign(&message)
-                    .map_err(|e| Error::Unauthorized(e.to_string()))?;
+                    .map_err(|e| Error::Unauthorized(e.to_string().into()))?;
                 unary(
                     &client,
                     Req::LockedUseExecute(v1::LockedUseExecuteRequest {
@@ -903,13 +908,13 @@ async fn create_terminal_request(
                 session.device_id = device.into();
                 Ok(session)
             }
-            Resp::OpResult(result) => Err(Error::Unavailable(result.message)),
+            Resp::OpResult(result) => Err(Error::Unavailable(result.message.into())),
             _ => Err(unexpected()),
         }
     };
     let result = tokio::select! {
         biased;
-        _ = token.cancelled() => Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED_INSPECT))),
+        _ = token.cancelled() => Err(Error::Unavailable(t!(terminals::CREATION_CANCELLED_INSPECT).into())),
         result = work => result,
     };
     if let Some(nonce) = nonce {
@@ -1156,7 +1161,7 @@ pub(super) fn session_terminal_action(
             .await?;
             match response {
                 Resp::OpResult(r) if matches!(r.status, 0 | 1) => Ok(r.result_id),
-                Resp::OpResult(r) => Err(Error::Unavailable(r.message)),
+                Resp::OpResult(r) => Err(Error::Unavailable(r.message.into())),
                 _ => Err(unexpected()),
             }
         }
@@ -1186,7 +1191,7 @@ pub(super) fn session_terminal_ready(
     }
     state.session_terminal.busy = false;
     match result {
-        Err(error) => state.session_terminal.error = error.to_string(),
+        Err(error) => state.session_terminal.error = error.shown(),
         Ok(session) if session.is_empty() => {
             state.terminal = None;
             state.session_terminal.active = false;

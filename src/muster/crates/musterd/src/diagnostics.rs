@@ -28,7 +28,9 @@ pub fn upload(
             .state()
             .active(&peer)
             .map(|m| m.record.name.clone())
-            .ok_or_else(|| Error::Unauthorized("not an active member".into()))?,
+            .ok_or_else(|| {
+                Error::Unauthorized(muster_agent::display!(daemon_errors::NOT_ACTIVE_MEMBER))
+            })?,
     };
     let path = save(Path::new(DIR), &sender, &r.kind, &r.data, SystemTime::now())?;
     log::info!(
@@ -49,15 +51,23 @@ pub fn save(
     now: SystemTime,
 ) -> Result<PathBuf, Error> {
     if !muster_proto::DIAGNOSTICS_KINDS.contains(&kind) {
-        return Err(Error::Invalid(format!("unknown diagnostics kind {kind:?}")));
-    }
-    if data.is_empty() || data.len() > muster_proto::MAX_DIAGNOSTICS {
-        return Err(Error::Invalid(format!(
-            "diagnostics must be 1 to {} bytes",
-            muster_proto::MAX_DIAGNOSTICS
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::UNKNOWN_DIAGNOSTICS_KIND,
+            kind = format!("{:?}", kind)
         )));
     }
-    let io = |error: std::io::Error| Error::Unavailable(format!("saving diagnostics: {error}"));
+    if data.is_empty() || data.len() > muster_proto::MAX_DIAGNOSTICS {
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::DIAGNOSTICS_SIZE,
+            max = muster_proto::MAX_DIAGNOSTICS
+        )));
+    }
+    let io = |error: std::io::Error| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::SAVING_DIAGNOSTICS_FAILED,
+            error = error
+        ))
+    };
     std::fs::create_dir_all(dir).map_err(io)?;
     let stem = format!("{}-{}-{kind}", file_name(sender), utc_stamp(now));
     let mut path = dir.join(format!("{stem}.jsonl"));

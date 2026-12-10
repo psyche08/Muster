@@ -7,6 +7,7 @@
 //! `operations` (presence and Locked Use), `agents`, `desktop_chats`,
 //! `files`, `terminals`, and `shell` (effect results and lifecycle).
 
+use crate::daemon_text::Shown;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -612,7 +613,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetDesktopStreamSettings(settings) => {
             if state.screen == Screen::Remote && state.desktop_session.is_none() {
                 if let Err(e) = state.desktop_preferences.save(settings) {
-                    state.toast(e.to_string(), true);
+                    state.toast(e.shown(), true);
                 }
             }
         }
@@ -871,9 +872,9 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             reply,
         } => {
             if epoch != state.chat_call_epoch || !state.foreground || reply.is_closed() {
-                let _ = reply.send(Err(Error::Unavailable(t!(
-                    operations::CHAT_LOADING_CANCELLED
-                ))));
+                let _ = reply.send(Err(Error::Unavailable(
+                    t!(operations::CHAT_LOADING_CANCELLED).into(),
+                )));
             } else {
                 let id = state.op_id();
                 match &mut request {
@@ -905,7 +906,9 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
                 let _ = reply.send(if current {
                     result
                 } else {
-                    Err(Error::Unavailable(t!(operations::CHAT_LOADING_CANCELLED)))
+                    Err(Error::Unavailable(
+                        t!(operations::CHAT_LOADING_CANCELLED).into(),
+                    ))
                 });
             }
         }
@@ -1062,7 +1065,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
                 state.multica_service = service;
                 multica::discover(state, ctx);
             }
-            Err(error) => state.toast(error.to_string(), true),
+            Err(error) => state.toast(error.shown(), true),
         },
         Msg::AgentUnavailable {
             epoch,
@@ -1112,7 +1115,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             state.agents.creating = false;
             match result {
                 Ok(session) => agents::show_chat(state, ctx, device, session),
-                Err(error) => state.toast(error.to_string(), true),
+                Err(error) => state.toast(error.shown(), true),
             }
         }
         Msg::NativeCreated {

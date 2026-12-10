@@ -117,7 +117,9 @@ mod tests {
         assert_eq!(winners.iter().flatten().count(), 1);
         assert!(first.is_cancelled());
         drop(initial);
-        assert!(slot.reserve(DeviceId([4; 32]), &CancellationToken::new(), None).is_err());
+        assert!(
+            slot.reserve(DeviceId([4; 32]), &CancellationToken::new(), None)
+                .is_err()
+        );
     }
-
 }

@@ -1194,7 +1194,7 @@ async fn network_change_reconnects_every_watch_and_keeps_rows() {
         &mut state,
         &ctx,
         "mac-c",
-        CatalogUpdate::Page(Err(Error::Unauthorized(String::new()))),
+        CatalogUpdate::Page(Err(Error::Unauthorized(String::new().into()))),
     );
     let before = epochs(&state);
     let tokens: Vec<_> = state

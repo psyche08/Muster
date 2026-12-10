@@ -34,6 +34,7 @@ pub(crate) fn debug(daemon: &Daemon, arg: &str) -> Result<String, Error> {
         "on" => daemon.store().kv_set(KEY, b"on")?,
         "off" => daemon.store().kv_set(KEY, b"off")?,
         _ => {
+            // i18n: command-line usage
             return Err(Error::Invalid("usage: idle-compact [on|off|status]".into()));
         }
     }
@@ -57,7 +58,9 @@ pub(crate) fn debug(daemon: &Daemon, arg: &str) -> Result<String, Error> {
 pub(crate) async fn compact(daemon: &Arc<Daemon>, id: &str) -> Result<(), Error> {
     let agent = daemon
         .agent()
-        .ok_or_else(|| Error::Unavailable("agent control is off".into()))?
+        .ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::AGENT_CONTROL_OFF))
+        })?
         .clone();
     let _app = crate::agent_bridge::hold_session(daemon, &agent, id, "compact").await?;
     let operation = async {
@@ -169,10 +172,12 @@ async fn locked(
     Some(match reply {
         Ok(Resp::OpResult(r)) if r.status == Status::Applied as i32 => Ok(()),
         Ok(Resp::OpResult(r)) if r.status == Status::Unknown as i32 => {
-            Err(Error::UnknownOutcome(r.message))
+            Err(Error::UnknownOutcome(r.message.into()))
         }
-        Ok(Resp::OpResult(r)) => Err(Error::Conflict(r.message)),
-        Ok(_) => Err(Error::Unavailable("unexpected Locked Use reply".into())),
+        Ok(Resp::OpResult(r)) => Err(Error::Conflict(r.message.into())),
+        Ok(_) => Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::UNEXPECTED_LOCKED_USE_REPLY
+        ))),
         Err(error) => Err(error),
     })
 }

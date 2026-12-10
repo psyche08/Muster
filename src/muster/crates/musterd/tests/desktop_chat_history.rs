@@ -53,7 +53,7 @@ async fn desktop_chat_history_recovers_after_observation_over_local_rpc() {
         ));
         for turns in [0, 2] {
             assert!(matches!(client.call(query(id, turns, "")).await,
-                Err(muster_rpc::Error::Remote {code: v1::error::Code::Unavailable, message})
+                Err(muster_rpc::Error::Remote {code: v1::error::Code::Unavailable, message, ..})
                     if message.contains("desktop Chats list")));
         }
     }

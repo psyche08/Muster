@@ -49,6 +49,9 @@ message Error {
   }
   Code code = 1;
   string message = 2;
+  // `message` without its kind prefix, as catalog text, when the daemon
+  // named it (ADR 0412 slice 3b). The kind is `code`.
+  DisplayText text = 20;
 }
 
 // Display text a daemon sends for the client to show in the client's own

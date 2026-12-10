@@ -157,6 +157,7 @@ impl v1::Envelope {
             v1::response::Resp::Error(v1::Error {
                 code: code as i32,
                 message: message.into(),
+                text: None,
             }),
         )
     }

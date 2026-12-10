@@ -231,7 +231,7 @@ fn send() -> Req {
 async fn a_locked_mac_demands_locked_use_as_for_a_native_app() {
     let (_dir, daemon, client) = daemon(Arc::new(Locked)).await;
     match client.call(send()).await {
-        Err(muster_rpc::Error::Remote { code, message }) => {
+        Err(muster_rpc::Error::Remote { code, message, .. }) => {
             assert_eq!(code, Code::Unauthorized, "{message}");
             assert!(message.contains("refused by local policy"), "{message}");
         }
@@ -239,7 +239,7 @@ async fn a_locked_mac_demands_locked_use_as_for_a_native_app() {
     }
     daemon.policy().write().unwrap().allow_locked_control = true;
     match client.call(send()).await {
-        Err(muster_rpc::Error::Remote { code, message }) => {
+        Err(muster_rpc::Error::Remote { code, message, .. }) => {
             assert_eq!(code, Code::LockedUseRequired, "{message}")
         }
         other => panic!("a locked Mac must refuse an unsigned send: {other:?}"),

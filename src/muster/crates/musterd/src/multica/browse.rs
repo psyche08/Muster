@@ -26,10 +26,11 @@ impl Manager {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
         let mut child = command.spawn().map_err(io)?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::Unavailable("Multica output unavailable".into()))?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_OUTPUT_UNAVAILABLE
+            ))
+        })?;
         let mut bytes = Vec::new();
         let result = tokio::time::timeout(Duration::from_secs(25), async {
             stdout
@@ -38,22 +39,26 @@ impl Manager {
                 .await
                 .map_err(io)?;
             if bytes.len() as u64 > MAX_OUTPUT {
-                return Err(Error::Unavailable(
-                    "Multica response exceeded the size limit".into(),
-                ));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MULTICA_RESPONSE_EXCEEDED_SIZE_LIMIT
+                )));
             }
             if !child.wait().await.map_err(io)?.success() {
-                return Err(Error::Unavailable(
-                    "Multica query failed; check the container login and network, then refresh"
-                        .into(),
-                ));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MULTICA_QUERY_FAILED
+                )));
             }
-            serde_json::from_slice(&bytes)
-                .map_err(|_| Error::Unavailable("Multica returned an unsupported response".into()))
+            serde_json::from_slice(&bytes).map_err(|_| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::MULTICA_RETURNED_UNSUPPORTED_RESPONSE
+                ))
+            })
         })
         .await;
         result.map_err(|_| {
-            Error::Unavailable("Multica query timed out; refresh to try again".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_QUERY_TIMED_OUT_REFRESH_TRY
+            ))
         })?
     }
 
@@ -66,23 +71,24 @@ impl Manager {
         allowed: Option<&std::collections::BTreeSet<String>>,
     ) -> Result<v1::MulticaPage, Error> {
         if !cfg!(target_os = "macos") {
-            return Err(Error::Unavailable(
-                "Multica requires a local Mac container".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_REQUIRES_LOCAL_MAC_CONTAINER
+            )));
         }
         validate_request(&r)?;
-        let _permit = self
-            .browse_gate
-            .try_acquire()
-            .map_err(|_| Error::Busy("Multica is loading; refresh shortly".into()))?;
+        let _permit = self.browse_gate.try_acquire().map_err(|_| {
+            Error::Busy(muster_agent::display!(
+                daemon_errors::MULTICA_LOADING_REFRESH_SHORTLY
+            ))
+        })?;
         let (c, row) = self.observed(self.load()?).await?;
         if !row
             .as_ref()
             .is_some_and(|row| row["status"]["state"] == "running")
         {
-            return Err(Error::Unavailable(
-                "Start the Multica container in Settings".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::START_MULTICA_CONTAINER_SETTINGS
+            )));
         }
         let workspace_json = self.query(&c, "", &["workspace", "list"]).await?;
         let workspaces: Vec<_> = array(&workspace_json)?
@@ -94,7 +100,9 @@ impl Manager {
             })
             .collect();
         if workspaces.len() > 1000 {
-            return Err(Error::Unavailable("Too many Multica workspaces".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::TOO_MANY_MULTICA_WORKSPACES
+            )));
         }
         let workspace = if r.workspace_id.is_empty() {
             workspaces.first().map(|w| w.id.clone()).unwrap_or_default()
@@ -137,9 +145,9 @@ impl Manager {
             ..Default::default()
         })?;
         if !page.workspaces.iter().any(|w| w.id == workspace) {
-            return Err(Error::Invalid(
-                "Select an available Multica workspace".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::SELECT_AVAILABLE_MULTICA_WORKSPACE
+            )));
         }
         if !r.issue_id.is_empty() {
             let data = self
@@ -147,7 +155,9 @@ impl Manager {
                 .await?;
             check_workspace(&data, &workspace)?;
             if field(&data, "id") != r.issue_id {
-                return Err(Error::Invalid("Multica returned a different issue".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::MULTICA_RETURNED_DIFFERENT_ISSUE
+                )));
             }
             page.issue = Some(issue(&data));
             let run_args = ["issue", "runs", &r.issue_id];
@@ -159,11 +169,15 @@ impl Manager {
             page.runs = runs_projection(&runs, &workspace, &r.issue_id)?;
             let rows = array(&comments)?;
             if rows.len() > 2000 {
-                return Err(Error::Unavailable("Too many Multica comments".into()));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::TOO_MANY_MULTICA_COMMENTS
+                )));
             }
             for row in rows {
                 if field(row, "issue_id") != r.issue_id {
-                    return Err(Error::Invalid("Comment belongs to another issue".into()));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::COMMENT_BELONGS_ANOTHER_ISSUE
+                    )));
                 }
             }
             page.comments = rows
@@ -184,7 +198,9 @@ impl Manager {
                 .await?;
             check_workspace(&data, &workspace)?;
             if field(&data, "id") != r.agent_id {
-                return Err(Error::Invalid("Multica returned a different agent".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::MULTICA_RETURNED_DIFFERENT_AGENT
+                )));
             }
             page.agent = Some(agent(&data, allowed.is_none()));
             return Ok(page);
@@ -199,23 +215,25 @@ impl Manager {
         )?;
         let rows = array(&issues["issues"])?;
         if rows.len() > PAGE_SIZE as usize {
-            return Err(Error::Unavailable(
-                "Multica returned too many issues".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_RETURNED_TOO_MANY_ISSUES
+            )));
         }
         for row in rows {
             check_workspace(row, &workspace)?;
         }
         page.issues = rows.iter().map(issue).collect();
-        page.has_more = issues["has_more"]
-            .as_bool()
-            .ok_or_else(|| Error::Unavailable("Multica pagination state is missing".into()))?;
+        page.has_more = issues["has_more"].as_bool().ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_PAGINATION_STATE_MISSING
+            ))
+        })?;
         let agent_rows = array(&agents)?;
         let runtime_rows = array(&runtimes)?;
         if agent_rows.len() > 2000 || runtime_rows.len() > 2000 {
-            return Err(Error::Unavailable(
-                "Multica roster exceeded the limit".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MULTICA_ROSTER_EXCEEDED_LIMIT
+            )));
         }
         for row in agent_rows.iter().chain(runtime_rows) {
             check_workspace(row, &workspace)?;
@@ -243,27 +261,33 @@ pub(super) fn validate_request(r: &v1::MulticaBrowseRequest) -> Result<(), Error
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
-            return Err(Error::Invalid("Invalid Multica identifier".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::INVALID_MULTICA_IDENTIFIER
+            )));
         }
     }
     if r.offset > 100_000 || (!r.issue_id.is_empty() && !r.agent_id.is_empty()) {
-        return Err(Error::Invalid("Invalid Multica query".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_MULTICA_QUERY
+        )));
     }
     Ok(())
 }
 fn array(value: &Value) -> Result<&Vec<Value>, Error> {
-    value
-        .as_array()
-        .ok_or_else(|| Error::Unavailable("Unsupported Multica list response".into()))
+    value.as_array().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::UNSUPPORTED_MULTICA_LIST_RESPONSE
+        ))
+    })
 }
 pub(super) fn field(v: &Value, key: &str) -> String {
     v[key].as_str().unwrap_or_default().to_owned()
 }
 pub(super) fn check_workspace(v: &Value, workspace: &str) -> Result<(), Error> {
     if v["workspace_id"].as_str() != Some(workspace) {
-        return Err(Error::Invalid(
-            "Multica result belongs to a different workspace".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::MULTICA_RESULT_BELONGS_DIFFERENT_WORKSPACE
+        )));
     }
     Ok(())
 }
@@ -340,13 +364,17 @@ pub(super) fn runs_projection(
 ) -> Result<Vec<v1::MulticaRun>, Error> {
     let rows = array(data)?;
     if rows.len() > 2000 {
-        return Err(Error::Unavailable("Too many Multica runs".into()));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TOO_MANY_MULTICA_RUNS
+        )));
     }
     let mut projected = Vec::new();
     for row in rows {
         check_workspace(row, workspace)?;
         if field(row, "issue_id") != issue {
-            return Err(Error::Invalid("Run belongs to another issue".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::RUN_BELONGS_ANOTHER_ISSUE
+            )));
         }
         let status = field(row, "status");
         projected.push(v1::MulticaRun {

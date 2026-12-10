@@ -122,7 +122,7 @@ pub(crate) async fn live(daemon: &Daemon) -> bool {
 pub(crate) async fn refuse_if_live(daemon: &Daemon) -> Result<(), Error> {
     if live(daemon).await {
         log::warn!("desk: Flowbar's Universal Control is connected; sharing not armed");
-        return Err(Error::Conflict(t!(desk::DISCONNECT_FLOWBAR)));
+        return Err(Error::Conflict(t!(desk::DISCONNECT_FLOWBAR).into()));
     }
     Ok(())
 }

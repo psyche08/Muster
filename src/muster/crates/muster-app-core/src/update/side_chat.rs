@@ -1,5 +1,6 @@
 //! Open the host's returned child in the same timeline as a native sub-session.
 use super::*;
+use crate::daemon_text::Shown;
 use muster_agent::side_chat::{MAX_QUESTION, available, ended, is_child};
 use muster_i18n::t;
 use v1::agent_side_question_request::Action;
@@ -73,7 +74,7 @@ pub(super) fn action(
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.side_chat.v1") {
-                return Err(Error::Unavailable(t!(side_chat::HOST_NEEDS_UPDATE)));
+                return Err(Error::Unavailable(t!(side_chat::HOST_NEEDS_UPDATE).into()));
             }
             match unary(&client, Req::AgentSideQuestion(request)).await? {
                 Resp::AgentSideAnswer(reply) => reply
@@ -90,12 +91,12 @@ pub(super) fn action(
                     })
                     .map(|s| *s)
                     .ok_or_else(unexpected),
-                Resp::OpResult(op) => Err(Error::Unavailable(op.message)),
+                Resp::OpResult(op) => Err(Error::Unavailable(op.message.into())),
                 _ => Err(unexpected()),
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable(t!(side_chat::STATUS_UNKNOWN))));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(side_chat::STATUS_UNKNOWN).into())));
         Msg::SideAnswer {
             token,
             device,
@@ -152,6 +153,6 @@ pub(super) fn answer(
                 chat.session = s;
             }
         }
-        Err(e) => state.toast(e.to_string(), true),
+        Err(e) => state.toast(e.shown(), true),
     }
 }

@@ -1,0 +1,2249 @@
+# Errors and refusals musterd sends (ADR 0412 slice 3b). The daemon sends
+# the name beside its English; the client shows the name in its own
+# language. An entry is the message only: the kind ("invalid", "not
+# found") travels as the error's code.
+
+[not_sent]
+en = "{message}; this request reached no provider submission and was not sent"
+zh-Hans = "{message}；此请求未到达任何提交，未发送"
+note = "A send whose outcome would otherwise be unknown, but which never reached the provider."
+
+[not_active_member]
+en = "not an active member"
+zh-Hans = "不是活跃成员"
+note = "Sent as not found / unauthorized."
+
+[agent_control_off]
+en = "agent control is off"
+zh-Hans = "智能体控制已关闭"
+note = "Sent as unavailable."
+
+[agent_service_off_device]
+en = "the agent service is off on this device"
+zh-Hans = "此设备上的智能体服务已关闭"
+note = "Sent as unavailable."
+
+[agent_service_unavailable]
+en = "Agent service unavailable"
+zh-Hans = "智能体服务不可用"
+note = "Sent as unavailable."
+
+[agent_session_not_found]
+en = "agent session not found"
+zh-Hans = "找不到智能体会话"
+note = "Sent as invalid."
+
+[not_agent_session_request]
+en = "not an agent session request"
+zh-Hans = "不是智能体会话请求"
+note = "Sent as invalid."
+
+[all_active_members_must_connected_support]
+en = "All active members must be connected and support the Multica scope encoding"
+zh-Hans = "所有活跃成员都必须在线，并支持 Multica 权限范围编码"
+note = "Sent as unavailable."
+
+[api_key_not_valid]
+en = "the API key is not valid"
+zh-Hans = "API 密钥无效"
+note = "Sent as invalid."
+
+[apple_container_requires_macos]
+en = "Apple container requires macOS"
+zh-Hans = "Apple 容器需要 macOS"
+note = "Sent as unavailable."
+
+[assign_current_paired_viewing_device]
+en = "Assign a current paired viewing device"
+zh-Hans = "请指定一台当前已配对的查看设备"
+note = "Sent as invalid."
+
+[browser_request_too_large]
+en = "browser request too large"
+zh-Hans = "浏览器请求过大"
+note = "Sent as invalid."
+
+[cannot_verify_active_multica_account]
+en = "Cannot verify the active Multica account"
+zh-Hans = "无法验证当前的 Multica 账户"
+note = "Sent as unavailable."
+
+[not_chat_control_request]
+en = "not a chat control request"
+zh-Hans = "不是对话控制请求"
+note = "Sent as invalid."
+
+[check_multica_container_login]
+en = "Check the Multica container login"
+zh-Hans = "请检查 Multica 容器的登录状态"
+note = "Sent as unavailable."
+
+[choose_existing_directory_host_mac]
+en = "Choose an existing directory on the host Mac"
+zh-Hans = "请选择主机 Mac 上已存在的目录"
+note = "Sent as invalid."
+
+[choose_model_effort]
+en = "choose a model or an effort"
+zh-Hans = "请选择模型或推理强度"
+note = "Sent as invalid."
+
+[cidr_bad_address]
+en = "cidr: bad address"
+zh-Hans = "cidr：地址无效"
+note = "Sent as invalid."
+
+[cidr_bad_prefix]
+en = "cidr: bad prefix"
+zh-Hans = "cidr：前缀无效"
+note = "Sent as invalid."
+
+[cidr_must_look_like_192_168]
+en = "cidr must look like 192.168.13.0/24"
+zh-Hans = "cidr 必须形如 192.168.13.0/24"
+note = "Sent as invalid."
+
+[cli_session_refresh_session_list]
+en = "CLI session; refresh the session list"
+zh-Hans = "这是 CLI 会话；请刷新会话列表"
+note = "Sent as not found."
+
+[cli_version_unreadable]
+en = "CLI version is unreadable"
+zh-Hans = "无法读取 CLI 版本"
+note = "Sent as unavailable."
+
+[codex_preparation_worker_stopped]
+en = "Codex preparation worker stopped"
+zh-Hans = "Codex 准备进程已停止"
+note = "Sent as unavailable."
+
+[comment_belongs_another_issue]
+en = "Comment belongs to another issue"
+zh-Hans = "该评论属于另一个任务"
+note = "Sent as invalid."
+
+[container_bridge_address_unavailable]
+en = "Container bridge address is unavailable"
+zh-Hans = "容器桥接地址不可用"
+note = "Sent as unavailable."
+
+[container_gateway_must_private]
+en = "Container gateway must be private"
+zh-Hans = "容器网关必须是私有地址"
+note = "Sent as invalid."
+
+[could_not_decode_apple_container_inventory]
+en = "Could not decode Apple container inventory"
+zh-Hans = "无法解析 Apple 容器清单"
+note = "Sent as unavailable."
+
+[creation_request_required]
+en = "a creation request is required"
+zh-Hans = "需要创建请求"
+note = "Sent as invalid."
+
+[daemon_stopping]
+en = "the daemon is stopping"
+zh-Hans = "守护进程正在停止"
+note = "Sent as unavailable."
+
+[deepseek_harness_not_set_up_muster]
+en = "DeepSeek Harness is not set up for Muster"
+zh-Hans = "DeepSeek Harness 尚未为 Muster 设置"
+note = "Sent as unavailable."
+
+[desk_already_running]
+en = "the desk is already running"
+zh-Hans = "desk 已在运行"
+note = "Sent as conflict."
+
+[desk_operation_required]
+en = "desk operation is required"
+zh-Hans = "需要 desk 操作"
+note = "Sent as invalid."
+
+[desk_service_not_running_mac]
+en = "the desk service is not running on this Mac"
+zh-Hans = "这台 Mac 上的 desk 服务未在运行"
+note = "Sent as unavailable."
+
+[desktop_action_unavailable_platform]
+en = "this desktop action is unavailable on this platform"
+zh-Hans = "此平台不支持该桌面操作"
+note = "Sent as unavailable."
+
+[desktop_confirmation_expired]
+en = "desktop confirmation expired"
+zh-Hans = "桌面确认已过期"
+note = "Sent as invalid."
+
+[device_not_active_member]
+en = "Device is not an active member"
+zh-Hans = "该设备不是活跃成员"
+note = "Sent as not found."
+
+[device_cannot_add_itself]
+en = "this device cannot add itself"
+zh-Hans = "此设备不能添加自己"
+note = "Sent as invalid."
+
+[device_cannot_remove_itself]
+en = "a device cannot remove itself"
+zh-Hans = "设备不能移除自己"
+note = "Sent as invalid."
+
+[device_does_not_control_display_brightness]
+en = "this device does not control display brightness"
+zh-Hans = "此设备不控制显示器亮度"
+note = "Sent as unavailable."
+
+[device_has_not_added]
+en = "this device has not added it"
+zh-Hans = "此设备尚未添加它"
+note = "Sent as not found."
+
+[device_has_no_desktop_accessibility_control]
+en = "this device has no desktop Accessibility control"
+zh-Hans = "此设备没有桌面辅助功能控制权限"
+note = "Sent as unavailable."
+
+[directory_must_exist]
+en = "the directory must exist"
+zh-Hans = "目录必须已存在"
+note = "Sent as invalid."
+
+[dispatch_action_required]
+en = "a dispatch action is required"
+zh-Hans = "需要派发操作"
+note = "Sent as invalid."
+
+[display_blackout_unavailable]
+en = "display blackout unavailable"
+zh-Hans = "强制遮罩不可用"
+note = "Sent as unavailable."
+
+[dsh_app_processing_task_session]
+en = "DSH App is processing a task session"
+zh-Hans = "DSH App 正在处理一个任务会话"
+note = "Sent as busy."
+
+[dsh_app_service_unavailable]
+en = "DSH App service is unavailable"
+zh-Hans = "DSH App 服务不可用"
+note = "Sent as unavailable."
+
+[empty_terminal_id]
+en = "Empty terminal ID"
+zh-Hans = "终端 ID 为空"
+note = "Sent as invalid."
+
+[enter_valid_https_url]
+en = "Enter a valid HTTPS URL"
+zh-Hans = "请输入有效的 HTTPS 地址"
+note = "Sent as invalid."
+
+[every_root_must_directory]
+en = "every root must be a directory"
+zh-Hans = "每个根路径都必须是目录"
+note = "Sent as invalid."
+
+[home_directory_unavailable]
+en = "home directory unavailable"
+zh-Hans = "主目录不可用"
+note = "Sent as unavailable."
+
+[input_adapter_not_running]
+en = "the input adapter is not running"
+zh-Hans = "输入适配器未在运行"
+note = "Sent as unavailable."
+
+[inspection_cancelled_target_relocking]
+en = "inspection cancelled; target is relocking"
+zh-Hans = "检查已取消；目标正在重新锁屏"
+note = "Sent as unavailable."
+
+[inspection_preparation_timed_out]
+en = "inspection preparation timed out"
+zh-Hans = "检查准备超时"
+note = "Sent as timeout."
+
+[inspection_timed_out_target_relocking]
+en = "inspection timed out; target is relocking"
+zh-Hans = "检查超时；目标正在重新锁屏"
+note = "Sent as timeout."
+
+[installation_directory_missing]
+en = "installation directory missing"
+zh-Hans = "缺少安装目录"
+note = "Sent as unavailable."
+
+[interaction_no_longer_pending]
+en = "interaction is no longer pending"
+zh-Hans = "该交互已不再待处理"
+note = "Sent as not found."
+
+[invalid_container_gateway]
+en = "Invalid container gateway"
+zh-Hans = "容器网关无效"
+note = "Sent as invalid."
+
+[invalid_desktop_device]
+en = "invalid desktop device"
+zh-Hans = "桌面设备无效"
+note = "Sent as invalid."
+
+[invalid_inspection_operation_id]
+en = "invalid inspection operation id"
+zh-Hans = "检查操作 ID 无效"
+note = "Sent as invalid."
+
+[invalid_multica_first_turn]
+en = "Invalid Multica first turn"
+zh-Hans = "Multica 首轮无效"
+note = "Sent as invalid."
+
+[invalid_multica_identifier]
+en = "Invalid Multica identifier"
+zh-Hans = "Multica 标识符无效"
+note = "Sent as invalid."
+
+[invalid_multica_query]
+en = "Invalid Multica query"
+zh-Hans = "Multica 查询无效"
+note = "Sent as invalid."
+
+[invalid_receipt]
+en = "Invalid receipt"
+zh-Hans = "回执无效"
+note = "Sent as unavailable."
+
+[invalid_video_settings]
+en = "invalid video settings"
+zh-Hans = "视频设置无效"
+note = "Sent as invalid."
+
+[invite_has_expired]
+en = "the invite has expired"
+zh-Hans = "邀请已过期"
+note = "Sent as invalid."
+
+[join_without_multica_permissions_then_grant]
+en = "Join without Multica permissions, then grant them after all members pass compatibility checks"
+zh-Hans = "请先在不带 Multica 权限的情况下加入，待所有成员通过兼容性检查后再授予"
+note = "Sent as invalid."
+
+[keep_installed_container_name]
+en = "Keep the installed container name"
+zh-Hans = "请保留已安装的容器名称"
+note = "Sent as invalid."
+
+[kind_must_desktop_phone_server]
+en = "kind must be desktop, phone or server"
+zh-Hans = "类型必须是 desktop、phone 或 server"
+note = "Sent as invalid."
+
+[local_desktop_session_already_open]
+en = "a local desktop session is already open"
+zh-Hans = "本地桌面会话已经打开"
+note = "Sent as busy."
+
+[local_port_not_port]
+en = "local port is not a port"
+zh-Hans = "本地端口不是有效端口"
+note = "Sent as invalid."
+
+[local_vnet_could_not_start_requested]
+en = "Local vnet could not start for the requested address"
+zh-Hans = "本地 vnet 无法以所请求的地址启动"
+note = "Sent as unavailable."
+
+[not_locked_agent_operation]
+en = "not a locked agent operation"
+zh-Hans = "不是锁屏状态下的智能体操作"
+note = "Sent as invalid."
+
+[locked_use_ended]
+en = "Locked Use ended"
+zh-Hans = "Locked Use 已结束"
+note = "Sent as conflict."
+
+[locked_use_owns_console]
+en = "a Locked Use transaction owns the console"
+zh-Hans = "控制台正被一个 Locked Use 事务占用"
+note = "Sent as conflict."
+
+[locked_use_transaction_owns_console]
+en = "A Locked Use transaction owns the console"
+zh-Hans = "控制台正被一个 Locked Use 事务占用"
+note = "Sent as conflict."
+
+[lost_dsh_app_operation_result]
+en = "Lost the DSH App operation result"
+zh-Hans = "丢失了 DSH App 的操作结果"
+note = "Sent as unknown outcome."
+
+[mac_locked_again_terminal_session_ended]
+en = "The Mac locked again: the terminal session ended"
+zh-Hans = "Mac 再次锁定：终端会话已结束"
+note = "Sent as unavailable."
+
+[managed_terminal_unavailable]
+en = "Managed terminal unavailable"
+zh-Hans = "托管终端不可用"
+note = "Sent as unavailable."
+
+[missing_desktop_action]
+en = "missing desktop action"
+zh-Hans = "缺少桌面操作"
+note = "Sent as invalid."
+
+[missing_presence_enrollment]
+en = "missing Presence enrollment"
+zh-Hans = "缺少 Presence 登记"
+note = "Sent as invalid."
+
+[not_model_options_request]
+en = "not a model options request"
+zh-Hans = "不是模型选项请求"
+note = "Sent as invalid."
+
+[monitors_operation_required]
+en = "monitors operation is required"
+zh-Hans = "需要显示器操作"
+note = "Sent as invalid."
+
+[multica_account_changed]
+en = "Multica account changed"
+zh-Hans = "Multica 账户已变更"
+note = "Sent as conflict."
+
+[multica_configuration_unreadable]
+en = "Multica configuration is unreadable"
+zh-Hans = "无法读取 Multica 配置"
+note = "Sent as invalid."
+
+[multica_container_missing_use_install]
+en = "Multica container is missing; use Install"
+zh-Hans = "Multica 容器不存在；请使用“安装”"
+note = "Sent as unavailable."
+
+[multica_creation_cancelled_while_queued]
+en = "Multica creation cancelled while queued"
+zh-Hans = "Multica 创建在排队时被取消"
+note = "Sent as conflict."
+
+[multica_loading_refresh_shortly]
+en = "Multica is loading; refresh shortly"
+zh-Hans = "Multica 正在加载；请稍后刷新"
+note = "Sent as busy."
+
+[multica_output_unavailable]
+en = "Multica output unavailable"
+zh-Hans = "Multica 输出不可用"
+note = "Sent as unavailable."
+
+[multica_pagination_state_missing]
+en = "Multica pagination state is missing"
+zh-Hans = "缺少 Multica 分页状态"
+note = "Sent as unavailable."
+
+[multica_processing_another_operation]
+en = "Multica is processing another operation"
+zh-Hans = "Multica 正在处理另一项操作"
+note = "Sent as busy."
+
+[multica_query_timed_out_refresh_try]
+en = "Multica query timed out; refresh to try again"
+zh-Hans = "Multica 查询超时；请刷新重试"
+note = "Sent as unavailable."
+
+[multica_request_cancelled_before_authorization]
+en = "Multica request cancelled before authorization"
+zh-Hans = "Multica 请求在授权前已取消"
+note = "Sent as conflict."
+
+[multica_request_too_large]
+en = "Multica request too large"
+zh-Hans = "Multica 请求过大"
+note = "Sent as invalid."
+
+[multica_result_unconfirmed_inspect_current_detai]
+en = "Multica result is unconfirmed; inspect current details and execution history before taking another action"
+zh-Hans = "Multica 结果未经确认；请先查看当前详情和执行记录，再进行其他操作"
+note = "Sent as unknown outcome."
+
+[multica_returned_different_agent]
+en = "Multica returned a different agent"
+zh-Hans = "Multica 返回了另一个智能体"
+note = "Sent as invalid."
+
+[multica_returned_different_issue]
+en = "Multica returned a different issue"
+zh-Hans = "Multica 返回了另一个任务"
+note = "Sent as invalid."
+
+[multica_returned_unsupported_response]
+en = "Multica returned an unsupported response"
+zh-Hans = "Multica 返回了不受支持的响应"
+note = "Sent as unavailable."
+
+[multica_setup_already_running]
+en = "Multica setup is already running"
+zh-Hans = "Multica 设置已在进行"
+note = "Sent as busy."
+
+[multica_working_directory_not_workspace_run]
+en = "Multica working directory is not <workspace>/<run>/workdir"
+zh-Hans = "Multica 工作目录不是 <workspace>/<run>/workdir"
+note = "Sent as invalid."
+
+[multica_workspace_unavailable]
+en = "Multica workspace unavailable"
+zh-Hans = "Multica 工作区不可用"
+note = "Sent as unauthorized."
+
+[muster_app_bundle_unavailable]
+en = "Muster app bundle unavailable"
+zh-Hans = "Muster 应用包不可用"
+note = "Sent as unavailable."
+
+[native_app_not_allowlisted]
+en = "Native app is not allowlisted"
+zh-Hans = "原生应用不在允许列表中"
+note = "Sent as unauthorized."
+
+[native_application_returned_no_session_id]
+en = "Native application returned no session ID; inspect its windows before creating again"
+zh-Hans = "原生应用没有返回会话 ID；请先检查它的窗口，再重新创建"
+note = "Sent as unknown outcome."
+
+[native_directory_unavailable]
+en = "Native directory is unavailable"
+zh-Hans = "原生目录不可用"
+note = "Sent as invalid."
+
+[native_directory_not_utf_8]
+en = "Native directory is not UTF-8"
+zh-Hans = "原生目录不是 UTF-8 编码"
+note = "Sent as invalid."
+
+[native_operation_cancelled]
+en = "native operation cancelled"
+zh-Hans = "原生操作已取消"
+note = "Sent as unavailable."
+
+[native_submission_has_no_unique_receipt]
+en = "Native submission has no unique receipt yet; reconcile from transcripts, never replay"
+zh-Hans = "原生提交还没有唯一回执；请根据对话记录核对，切勿重放"
+note = "Sent as unknown outcome."
+
+[network_name_required]
+en = "network name is required"
+zh-Hans = "需要网络名称"
+note = "Sent as invalid."
+
+[new_issue_cannot_carry_revision]
+en = "New issue cannot carry a revision"
+zh-Hans = "新任务不能带有修订版本"
+note = "Sent as invalid."
+
+[no_active_enrollment_target]
+en = "no active enrollment target"
+zh-Hans = "没有活跃的登记目标"
+note = "Sent as invalid."
+
+[no_agent_configuration_changes]
+en = "No agent configuration changes"
+zh-Hans = "智能体配置没有变化"
+note = "Sent as invalid."
+
+[no_local_grant_multica_first_turn]
+en = "No local grant for this Multica first turn"
+zh-Hans = "此 Multica 首轮没有本地授权"
+note = "Sent as unauthorized."
+
+[no_native_terminal_configured_device]
+en = "No native terminal is configured on this device"
+zh-Hans = "此设备上未配置原生终端"
+note = "Sent as unavailable."
+
+[no_operation]
+en = "no operation"
+zh-Hans = "没有操作"
+note = "Sent as invalid."
+
+[no_pending_invite_from_device]
+en = "no pending invite from this device"
+zh-Hans = "没有来自此设备的待处理邀请"
+note = "Sent as not found."
+
+[no_unique_authenticated_member_workspace]
+en = "No unique authenticated member in this workspace"
+zh-Hans = "此工作区中没有唯一的已认证成员"
+note = "Sent as unauthorized."
+
+[node_shutting_down]
+en = "Node is shutting down"
+zh-Hans = "节点正在关闭"
+note = "Sent as unavailable."
+
+[only_admin_can_invite]
+en = "only an admin can invite"
+zh-Hans = "只有管理员可以邀请"
+note = "Sent as unauthorized."
+
+[only_create_send_carry_text]
+en = "only create and send carry text"
+zh-Hans = "只有创建和发送可以携带文本"
+note = "Sent as invalid."
+
+[open_dsh_app_desktop_plugin]
+en = "Open DSH App with its desktop plugin"
+zh-Hans = "请通过桌面插件打开 DSH App"
+note = "Sent as unavailable."
+
+[operation_id_too_long]
+en = "operation id is too long"
+zh-Hans = "操作 ID 过长"
+note = "Sent as invalid."
+
+[policy_required]
+en = "policy is required"
+zh-Hans = "需要策略"
+note = "Sent as invalid."
+
+[port_not_port]
+en = "port is not a port"
+zh-Hans = "端口无效"
+note = "Sent as invalid."
+
+[presence_already_part_member_original_pairing]
+en = "Presence is already part of this member's original pairing; manage its scopes instead"
+zh-Hans = "Presence 已是该成员原始配对的一部分；请改为管理其权限范围"
+note = "Sent as invalid."
+
+[presence_approved_delivery_timed_out_repeat]
+en = "Presence approved; delivery timed out. Repeat enrollment to deliver the same binding"
+zh-Hans = "Presence 已批准，但投递超时。请重新登记以投递同一绑定"
+note = "Sent as unavailable."
+
+[presence_candidate_response_timed_out]
+en = "Presence candidate response timed out"
+zh-Hans = "Presence 候选响应超时"
+note = "Sent as unavailable."
+
+[presence_enrollment_proof_too_large]
+en = "Presence enrollment proof too large"
+zh-Hans = "Presence 登记证明过大"
+note = "Sent as invalid."
+
+[presence_enrollment_target_connection_timed_out]
+en = "Presence enrollment target connection timed out"
+zh-Hans = "连接 Presence 登记目标超时"
+note = "Sent as unavailable."
+
+[private_file_needs_name]
+en = "A private file needs a name"
+zh-Hans = "私有文件需要名称"
+note = "Sent as invalid."
+
+[problem_reports_off_device]
+en = "problem reports are off on this device"
+zh-Hans = "此设备已关闭问题报告"
+note = "Sent as unavailable."
+
+[project_path_must_utf_8]
+en = "Project path must be UTF-8"
+zh-Hans = "项目路径必须是 UTF-8 编码"
+note = "Sent as invalid."
+
+[provider_has_no_supported_native_app]
+en = "provider has no supported native app"
+zh-Hans = "该提供方没有受支持的原生应用"
+note = "Sent as invalid."
+
+[provider_offers_no_model_effort_choices]
+en = "This provider offers no model or effort choices"
+zh-Hans = "此提供方没有提供模型或推理强度选项"
+note = "Sent as unavailable."
+
+[push_token_too_long]
+en = "push token too long"
+zh-Hans = "推送令牌过长"
+note = "Sent as invalid."
+
+[receipt_session_unavailable]
+en = "Receipt session unavailable"
+zh-Hans = "回执会话不可用"
+note = "Sent as not found."
+
+[relay_required]
+en = "relay is required"
+zh-Hans = "需要 Relay"
+note = "Sent as invalid."
+
+[remote_member_required]
+en = "remote member required"
+zh-Hans = "需要远程成员"
+note = "Sent as unauthorized."
+
+[requires_macos]
+en = "Requires macOS"
+zh-Hans = "需要 macOS"
+note = "Sent as unavailable."
+
+[revoke_cannot_grant_locked_control]
+en = "revoke cannot grant locked.control"
+zh-Hans = "撤销不能授予 locked.control"
+note = "Sent as invalid."
+
+[role_must_producer_reviewer]
+en = "role must be producer or reviewer"
+zh-Hans = "角色必须是 producer 或 reviewer"
+note = "Sent as invalid."
+
+[run_belongs_another_issue]
+en = "Run belongs to another issue"
+zh-Hans = "该执行属于另一个任务"
+note = "Sent as invalid."
+
+[run_requires_operation_id]
+en = "run requires operation id"
+zh-Hans = "执行需要操作 ID"
+note = "Sent as invalid."
+
+[scheduler_action_required]
+en = "a scheduler action is required"
+zh-Hans = "需要调度操作"
+note = "Sent as invalid."
+
+[scheduling_requires_verified_app_task_binding]
+en = "@ scheduling requires a verified App task binding; submit a plain comment instead"
+zh-Hans = "@ 调度需要已验证的 App 任务绑定；请改为提交普通评论"
+note = "Sent as unavailable."
+
+[select_exact_multica_identifier]
+en = "Select an exact Multica identifier"
+zh-Hans = "请选择一个确切的 Multica 标识符"
+note = "Sent as invalid."
+
+[select_multica_operation]
+en = "Select a Multica operation"
+zh-Hans = "请选择一项 Multica 操作"
+note = "Sent as invalid."
+
+[select_valid_multica_workspaces]
+en = "Select valid Multica workspaces"
+zh-Hans = "请选择有效的 Multica 工作区"
+note = "Sent as invalid."
+
+[send_receipt_access_denied]
+en = "Send receipt access denied"
+zh-Hans = "发送回执的访问被拒绝"
+note = "Sent as unauthorized."
+
+[send_request_required]
+en = "a send request is required"
+zh-Hans = "需要发送请求"
+note = "Sent as invalid."
+
+[session_ownership_access_changed]
+en = "Session ownership or access changed"
+zh-Hans = "会话归属或访问权限已变更"
+note = "Sent as unauthorized."
+
+[side_chat]
+en = "Side chat"
+zh-Hans = "旁聊"
+note = "Sent as not found."
+
+[side_chat_needs_operation_id]
+en = "Side chat needs an operation ID"
+zh-Hans = "旁聊需要操作 ID"
+note = "Sent as invalid."
+
+[speech_text_service_took_too_long]
+en = "the speech-to-text service took too long"
+zh-Hans = "语音转文字服务响应过慢"
+note = "Sent as unavailable."
+
+[ssh_device_key_not_authorized_tcp]
+en = "SSH device key is not authorized for TCP 22"
+zh-Hans = "SSH 设备密钥未获授权访问 TCP 22"
+note = "Sent as unauthorized."
+
+[starting_rerunning_requires_verified_app_task]
+en = "Starting or rerunning requires a verified App task binding; no CLI runtime is substituted"
+zh-Hans = "启动或重新执行需要已验证的 App 任务绑定；不会改用 CLI 运行时"
+note = "Sent as unavailable."
+
+[task_destination_unreadable]
+en = "Task destination is unreadable"
+zh-Hans = "无法读取任务目标"
+note = "Sent as invalid."
+
+[task_identity_missing]
+en = "Task identity is missing"
+zh-Hans = "缺少任务标识"
+note = "Sent as unavailable."
+
+[task_original_cli_unavailable]
+en = "This task's original CLI is unavailable"
+zh-Hans = "此任务原来的 CLI 不可用"
+note = "Sent as unavailable."
+
+[task_session_available_only_through_multica]
+en = "Task session is available only through Multica"
+zh-Hans = "任务会话只能通过 Multica 使用"
+note = "Sent as unauthorized."
+
+[task_session_unavailable_agents]
+en = "Task session is unavailable in Agents"
+zh-Hans = "任务会话在 Agents 中不可用"
+note = "Sent as unauthorized."
+
+[terminal_application_launch_timed_out]
+en = "Terminal application launch timed out"
+zh-Hans = "终端应用启动超时"
+note = "Sent as unavailable."
+
+[not_terminal_session]
+en = "not this terminal session"
+zh-Hans = "不是此终端会话"
+note = "Sent as conflict."
+
+[terminal_session_has_ended]
+en = "the terminal session has ended"
+zh-Hans = "终端会话已结束"
+note = "Sent as conflict."
+
+[tile_has_no_frame]
+en = "a tile has no frame"
+zh-Hans = "有一个图块没有位置框"
+note = "Sent as invalid."
+
+[tmux_requires_unix]
+en = "tmux requires Unix"
+zh-Hans = "tmux 需要 Unix"
+note = "Sent as unavailable."
+
+[tmux_requires_unix_host]
+en = "tmux requires a Unix host"
+zh-Hans = "tmux 需要 Unix 主机"
+note = "Sent as unavailable."
+
+[too_many_multica_comments]
+en = "Too many Multica comments"
+zh-Hans = "Multica 评论过多"
+note = "Sent as unavailable."
+
+[too_many_multica_runs]
+en = "Too many Multica runs"
+zh-Hans = "Multica 执行过多"
+note = "Sent as unavailable."
+
+[too_many_multica_workspaces]
+en = "Too many Multica workspaces"
+zh-Hans = "Multica 工作区过多"
+note = "Sent as unavailable."
+
+[turn_off_keep_alive_stop_container]
+en = "Turn off keep-alive and stop the container before moving its data directory"
+zh-Hans = "请先关闭保活并停止容器，再移动其数据目录"
+note = "Sent as conflict."
+
+[unexpected_locked_use_reply]
+en = "unexpected Locked Use reply"
+zh-Hans = "意外的 Locked Use 回复"
+note = "Sent as unavailable."
+
+[unknown_multica_action]
+en = "Unknown Multica action"
+zh-Hans = "未知的 Multica 操作"
+note = "Sent as invalid."
+
+[unknown_multica_service_action]
+en = "Unknown Multica service action"
+zh-Hans = "未知的 Multica 服务操作"
+note = "Sent as invalid."
+
+[unknown_provider_app]
+en = "unknown provider app"
+zh-Hans = "未知的提供方应用"
+note = "Sent as invalid."
+
+[unknown_runtime_route]
+en = "Unknown runtime route"
+zh-Hans = "未知的运行时通道"
+note = "Sent as invalid."
+
+[unknown_scheduler_operation_kind]
+en = "unknown scheduler operation kind"
+zh-Hans = "未知的调度操作类型"
+note = "Sent as invalid."
+
+[unknown_vision_action]
+en = "unknown vision action"
+zh-Hans = "未知的视觉操作"
+note = "Sent as invalid."
+
+[unknown_voice_input_action]
+en = "unknown voice input action"
+zh-Hans = "未知的语音输入操作"
+note = "Sent as invalid."
+
+[unsupported_desktop_stream_settings]
+en = "unsupported desktop stream settings"
+zh-Hans = "不支持的桌面串流设置"
+note = "Sent as invalid."
+
+[unsupported_multica_issue_operation]
+en = "Unsupported Multica issue operation"
+zh-Hans = "不支持的 Multica 任务操作"
+note = "Sent as invalid."
+
+[unsupported_multica_list_response]
+en = "Unsupported Multica list response"
+zh-Hans = "不支持的 Multica 列表响应"
+note = "Sent as unavailable."
+
+[unsupported_native_cli_provider]
+en = "Unsupported native CLI provider"
+zh-Hans = "不支持的原生 CLI 提供方"
+note = "Sent as invalid."
+
+[unsupported_native_provider]
+en = "unsupported native provider"
+zh-Hans = "不支持的原生提供方"
+note = "Sent as invalid."
+
+[use_simple_multica_container_name]
+en = "Use a simple Multica container name"
+zh-Hans = "请使用简单的 Multica 容器名称"
+note = "Sent as invalid."
+
+[use_structured_question_card]
+en = "Use the structured question card"
+zh-Hans = "请使用结构化问题卡片"
+note = "Sent as invalid."
+
+[virtual_adapter_startup_stopped]
+en = "Virtual adapter startup stopped"
+zh-Hans = "虚拟网卡启动已停止"
+note = "Sent as unavailable."
+
+[watch_not_write]
+en = "watch is not a write"
+zh-Hans = "watch 不是写入操作"
+note = "Sent as invalid."
+
+[accessibility_not_granted]
+en = "{daemon}: Accessibility is not granted to musterd. On that Mac enable /Applications/Muster.app/Contents/MacOS/musterd in System Settings > Privacy & Security > Accessibility."
+zh-Hans = "{daemon}：musterd 未获得辅助功能权限。请在那台 Mac 的“系统设置 > 隐私与安全性 > 辅助功能”中启用 /Applications/Muster.app/Contents/MacOS/musterd。"
+note = "Sent as unavailable."
+
+[accessibility_not_granted_retry]
+en = "{daemon}: Accessibility is not granted to musterd. On that Mac enable /Applications/Muster.app/Contents/MacOS/musterd in System Settings > Privacy & Security > Accessibility, then open this session in its desktop app and retry."
+zh-Hans = "{daemon}：musterd 未获得辅助功能权限。请在那台 Mac 的“系统设置 > 隐私与安全性 > 辅助功能”中启用 /Applications/Muster.app/Contents/MacOS/musterd，然后在其桌面应用中打开此会话并重试。"
+note = "Sent as unavailable."
+
+[agent_not_granted]
+en = "agent {provider}: not granted"
+zh-Hans = "智能体 {provider}：未授权"
+note = "Sent as unauthorized."
+
+[agent_session_missing]
+en = "agent session {session}"
+zh-Hans = "智能体会话 {session}"
+note = "Sent as not found."
+
+[app_does_not_offer]
+en = "{app} does not offer {what}"
+zh-Hans = "{app} 不提供 {what}"
+note = "Sent as unavailable."
+
+[apple_container_failed]
+en = "Apple container {operation} failed ({status}); inspect its local logs"
+zh-Hans = "Apple 容器 {operation} 失败（{status}）；请检查其本地日志"
+note = "Sent as unavailable."
+
+[ax_preparation_failed]
+en = "AX preparation worker failed: {e}"
+zh-Hans = "AX 准备进程失败：{e}"
+note = "Sent as unavailable."
+
+[cannot_create_from_muster]
+en = "{app} sessions cannot be created from Muster"
+zh-Hans = "无法从 Muster 创建 {app} 会话"
+note = "Sent as unavailable."
+
+[cli_does_not_offer]
+en = "This CLI does not offer {what}"
+zh-Hans = "此 CLI 不提供 {what}"
+note = "Sent as unavailable."
+
+[created_only_on_direct_request]
+en = "{app} sessions are created only on a direct request to an unlocked Mac"
+zh-Hans = "{app} 会话只能通过向已解锁 Mac 发出的直接请求来创建"
+note = "Sent as unavailable."
+
+[data_image_attach_failed]
+en = "Could not attach the Multica data image {image}"
+zh-Hans = "无法附加 Multica 数据映像 {image}"
+note = "Sent as unavailable."
+
+[data_image_mount_failed]
+en = "Could not mount the Multica data image at {root}; it may be mounted elsewhere"
+zh-Hans = "无法在 {root} 挂载 Multica 数据映像；它可能已挂载到别处"
+note = "Sent as unavailable."
+
+[data_image_not_mounted]
+en = "{root} holds files but its data image is not mounted; move them before Multica starts"
+zh-Hans = "{root} 中有文件，但其数据映像未挂载；请在 Multica 启动前移走这些文件"
+note = "Sent as conflict."
+
+[device_id_invalid]
+en = "device id: {e}"
+zh-Hans = "设备 ID：{e}"
+note = "Sent as invalid."
+
+[diagnostics_size]
+en = "diagnostics must be 1 to {max} bytes"
+zh-Hans = "诊断数据必须为 1 到 {max} 字节"
+note = "Sent as invalid."
+
+[dispatch_failed]
+en = "dispatch operation failed: {e}"
+zh-Hans = "派发操作失败：{e}"
+note = "Sent as unavailable."
+
+[display_already_disconnected]
+en = "display {uuid} is disconnected already"
+zh-Hans = "显示器 {uuid} 已经断开"
+note = "Sent as conflict."
+
+[display_change_failed]
+en = "the {verb} of display {uuid}: {error}"
+zh-Hans = "显示器 {uuid} 的 {verb}：{error}"
+note = "Sent as unavailable."
+
+[display_change_unknown]
+en = "the {verb} of display {uuid} may or may not have happened: {error}"
+zh-Hans = "显示器 {uuid} 的 {verb} 可能已发生，也可能没有：{error}"
+note = "Sent as unknown outcome."
+
+[display_not_found]
+en = "display {uuid} cannot be found"
+zh-Hans = "找不到显示器 {uuid}"
+note = "Sent as not found."
+
+[display_not_listed_disconnected]
+en = "display {uuid} is not listed as disconnected"
+zh-Hans = "显示器 {uuid} 未列为已断开"
+note = "Sent as not found."
+
+[display_reconnecting]
+en = "display {uuid} is being disconnected or reconnected"
+zh-Hans = "显示器 {uuid} 正在断开或重新连接"
+note = "Sent as busy."
+
+[displays_not_known]
+en = "the displays of {device} are not known yet"
+zh-Hans = "尚不知道 {device} 的显示器"
+note = "Sent as unavailable."
+
+[event_stream_missed]
+en = "agent event stream missed {skipped} events; reconnect and reload messages"
+zh-Hans = "智能体事件流漏掉了 {skipped} 个事件；请重新连接并重新加载消息"
+note = "Sent as unavailable."
+
+[forward_port_invalid]
+en = "forward port: {error}"
+zh-Hans = "转发端口：{error}"
+note = "Sent as unavailable."
+
+[host_state_inside_data]
+en = "Multica host state {name} would be inside the container's data directory; choose a data directory outside Muster's own"
+zh-Hans = "Multica 主机状态 {name} 会位于容器的数据目录内；请选择 Muster 自身目录之外的数据目录"
+note = "Sent as unavailable."
+
+[host_state_not_private]
+en = "Multica host state {name} is not a private directory"
+zh-Hans = "Multica 主机状态 {name} 不是私有目录"
+note = "Sent as unavailable."
+
+[input_adapter_no_answer]
+en = "the input adapter did not answer: {error}"
+zh-Hans = "输入适配器没有响应：{error}"
+note = "Sent as unavailable."
+
+[installation_command_failed]
+en = "Installation command failed ({status}); see installation log"
+zh-Hans = "安装命令失败（{status}）；请查看安装日志"
+note = "Sent as unavailable."
+
+[invite_invalid]
+en = "invite: {e}"
+zh-Hans = "邀请：{e}"
+note = "Sent as invalid."
+
+[layout_refused]
+en = "layout refused: {error}"
+zh-Hans = "布局被拒绝：{error}"
+note = "Sent as invalid."
+
+[linux_join_fixed]
+en = "this device can only join as {kind}: Linux devices are controlled only"
+zh-Hans = "此设备只能以 {kind} 身份加入：Linux 设备只能被控制"
+note = "Sent as invalid."
+
+[locked_desktop_chats]
+en = "{daemon} is locked; unlock it to use its desktop chats"
+zh-Hans = "{daemon} 已锁定；请解锁后再使用其桌面对话"
+note = "Sent as unavailable."
+
+[locked_use_owner_start_failed]
+en = "Cannot start Locked Use owner: {e}"
+zh-Hans = "无法启动 Locked Use 所有者：{e}"
+note = "Sent as unavailable."
+
+[locked_use_stopped]
+en = "Locked Use stopped: {reason}"
+zh-Hans = "Locked Use 已停止：{reason}"
+note = "Sent as unavailable."
+
+[monitors_helper_stopped]
+en = "the monitors helper stopped before the {verb} of display {uuid}"
+zh-Hans = "显示器 {uuid} 的 {verb} 完成前，显示器辅助程序已停止"
+note = "Sent as unavailable."
+
+[native_app_unavailable]
+en = "{app} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created."
+zh-Hans = "{app} 未在这台 Mac 上运行、其版本不受 Muster 支持，或已关闭通过 Muster 的控制。未创建任何内容。"
+note = "Sent as unavailable."
+
+[native_creation_maybe_reached]
+en = "Native creation may have reached the application; inspect its windows before creating again: {error}"
+zh-Hans = "原生创建可能已到达应用；请先检查它的窗口，再重新创建：{error}"
+note = "Sent as unknown outcome."
+
+[native_worker_failed]
+en = "native operation worker failed: {error}"
+zh-Hans = "原生操作进程失败：{error}"
+note = "Sent as unavailable."
+
+[never_read_through_accessibility]
+en = "{app} is never read through Accessibility (ADR 0340); nothing was read"
+zh-Hans = "{app} 从不通过辅助功能读取（ADR 0340）；未读取任何内容"
+note = "Sent as invalid."
+
+[no_cloud_sessions]
+en = "{provider} has no cloud sessions"
+zh-Hans = "{provider} 没有云端会话"
+note = "Sent as unavailable."
+
+[no_display_on_mac]
+en = "no display {uuid} on this Mac"
+zh-Hans = "这台 Mac 上没有显示器 {uuid}"
+note = "Sent as not found."
+
+[no_input_permission_numbered]
+en = "no input permission numbered {which}"
+zh-Hans = "没有编号为 {which} 的输入权限"
+note = "Sent as invalid."
+
+[no_pending_join]
+en = "no pending join from {device}"
+zh-Hans = "没有来自 {device} 的待处理加入请求"
+note = "Sent as not found."
+
+[not_a_selector]
+en = "{scope} is not a selector for this service"
+zh-Hans = "{scope} 不是此服务的选择器"
+note = "Sent as invalid."
+
+[not_active_member_device]
+en = "{device} is not an active member"
+zh-Hans = "{device} 不是活跃成员"
+note = "Sent as not found."
+
+[not_plain_directory]
+en = "{path} is not a plain directory; it may have been replaced from inside the Multica container. Restore it as a directory before starting Multica"
+zh-Hans = "{path} 不是普通目录；它可能已被 Multica 容器内部替换。请先将其恢复为目录，再启动 Multica"
+note = "Sent as unavailable."
+
+[orca_first_message_pending]
+en = "Orca created the chat {session}; its first message is not in the chat yet. Read the chat, never create again"
+zh-Hans = "Orca 已创建对话 {session}；其第一条消息尚未出现在对话中。请查看该对话，切勿再次创建"
+note = "Sent as unknown outcome."
+
+[orca_first_message_undelivered]
+en = "Orca created the chat {session} but did not deliver its first message; open the chat and send it there, never create again"
+zh-Hans = "Orca 已创建对话 {session}，但没有送达其第一条消息；请打开该对话并在那里发送，切勿再次创建"
+note = "Sent as unknown outcome."
+
+[permission_not_requested]
+en = "the permission was not requested: {error}"
+zh-Hans = "未请求该权限：{error}"
+note = "Sent as unavailable."
+
+[port_rule_bad_port]
+en = "port rule {rule}: bad port"
+zh-Hans = "端口规则 {rule}：端口无效"
+note = "Sent as invalid."
+
+[port_rule_proto]
+en = "port rule {rule}: proto must be tcp, udp or any"
+zh-Hans = "端口规则 {rule}：proto 必须是 tcp、udp 或 any"
+note = "Sent as invalid."
+
+[port_rule_tcp22_udp]
+en = "port rule {rule}: use tcp/22 or udp/*"
+zh-Hans = "端口规则 {rule}：请使用 tcp/22 或 udp/*"
+note = "Sent as invalid."
+
+[presence_delivery_failed]
+en = "Presence approved; delivery failed: {error}"
+zh-Hans = "Presence 已批准，但投递失败：{error}"
+note = "Sent as unavailable."
+
+[presence_key_missing]
+en = "{permission}: needs a presence proof and the device has no presence key"
+zh-Hans = "{permission}：需要 Presence 证明，但该设备没有 Presence 密钥"
+note = "Sent as unauthorized."
+
+[presence_proof_invalid]
+en = "{permission}: presence proof invalid"
+zh-Hans = "{permission}：Presence 证明无效"
+note = "Sent as unauthorized."
+
+[presence_proof_required]
+en = "{permission}: presence proof required"
+zh-Hans = "{permission}：需要 Presence 证明"
+note = "Sent as unauthorized."
+
+[provider_must_be_one_of]
+en = "provider must be one of {providers}"
+zh-Hans = "提供方必须是以下之一：{providers}"
+note = "Sent as invalid."
+
+[provider_must_have_chat_mode]
+en = "provider must be one with a Chat mode ({providers})"
+zh-Hans = "提供方必须具有 Chat 模式（{providers}）"
+note = "Sent as invalid."
+
+[provider_queue_timed_out]
+en = "{lock} provider queue timed out; operation was not started"
+zh-Hans = "{lock} 提供方队列超时；操作未开始"
+note = "Sent as timeout."
+
+[refusing]
+en = "{e}; refusing"
+zh-Hans = "{e}；已拒绝"
+note = "Sent as unavailable."
+
+[resume_not_written]
+en = "resume not written: {error}"
+zh-Hans = "未写入恢复信息：{error}"
+note = "Sent as invalid."
+
+[role_admin_or_member]
+en = "role {role}: admin or member"
+zh-Hans = "角色 {role}：须为 admin 或 member"
+note = "Sent as invalid."
+
+[saving_diagnostics_failed]
+en = "saving diagnostics: {error}"
+zh-Hans = "保存诊断数据：{error}"
+note = "Sent as unavailable."
+
+[scope_invalid]
+en = "scope {scope}: {e}"
+zh-Hans = "权限范围 {scope}：{e}"
+note = "Sent as invalid."
+
+[session_missing]
+en = "session {session}"
+zh-Hans = "会话 {session}"
+note = "Sent as not found."
+
+[stored_desktop_grant_invalid]
+en = "invalid stored desktop grant: {e}"
+zh-Hans = "已存储的桌面授权无效：{e}"
+note = "Sent as invalid."
+
+[stored_value_invalid]
+en = "stored {key}: {e}"
+zh-Hans = "已存储的 {key}：{e}"
+note = "Sent as invalid."
+
+[takes_prompts_only]
+en = "{app} takes prompts only"
+zh-Hans = "{app} 只接受提示词"
+note = "Sent as unavailable."
+
+[terminal_api_unavailable]
+en = "{source} opened but its terminal API is unavailable; complete its local setup first"
+zh-Hans = "{source} 已打开，但其终端 API 不可用；请先完成其本地设置"
+note = "Sent as unavailable."
+
+[terminal_open_failed]
+en = "Could not open {source}"
+zh-Hans = "无法打开 {source}"
+note = "Sent as unavailable."
+
+[terminal_source_not_configured]
+en = "Terminal source {source} is not configured on this device"
+zh-Hans = "此设备上未配置终端来源 {source}"
+note = "Sent as invalid."
+
+[too_many_sessions]
+en = "at most {max} sessions"
+zh-Hans = "最多 {max} 个会话"
+note = "Sent as invalid."
+
+[trusted_dispatch_refused]
+en = "Trusted Multica dispatch: {why}"
+zh-Hans = "受信任的 Multica 派发：{why}"
+note = "Sent as unauthorized."
+
+[unknown_diagnostics_kind]
+en = "unknown diagnostics kind {kind}"
+zh-Hans = "未知的诊断类型 {kind}"
+note = "Sent as invalid."
+
+[web_window_failed]
+en = "web window: {error}"
+zh-Hans = "网页窗口：{error}"
+note = "Sent as invalid / unavailable."
+
+[windows_takes_prompts_only]
+en = "{app} desktop sessions on this Windows PC take prompts only; Muster does not offer {what} here"
+zh-Hans = "这台 Windows 电脑上的 {app} 桌面会话只接受提示词；Muster 在此不提供 {what}"
+note = "Sent as unavailable."
+
+[brightness_control_stopped]
+en = "display brightness control has stopped"
+zh-Hans = "显示器亮度控制已停止"
+note = "Sent as unavailable."
+
+[brightness_unchangeable]
+en = "nothing can change this display's brightness"
+zh-Hans = "无法调整此显示器的亮度"
+note = "Sent as conflict."
+
+[console_busy]
+en = "the console is busy"
+zh-Hans = "控制台正忙"
+note = "Sent as conflict."
+
+[console_owner_stopped]
+en = "console owner stopped"
+zh-Hans = "控制台所有者已停止"
+note = "Sent as unavailable."
+
+[keep_one_display]
+en = "no other display would stay active; keep at least one connected"
+zh-Hans = "没有其他显示器会保持活动；请至少保留一台连接"
+note = "Sent as conflict."
+
+[level_is_fraction]
+en = "a level is a fraction from 0 to 1"
+zh-Hans = "亮度值必须是 0 到 1 之间的小数"
+note = "Sent as invalid."
+
+[lock_screen_probe_timed_out]
+en = "lock-screen probe timed out"
+zh-Hans = "锁屏探测超时"
+note = "Sent as unavailable."
+
+[locked_use_needs_bounded_operation]
+en = "Locked Use requires a bounded operation and op_id"
+zh-Hans = "Locked Use 需要有界的操作和 op_id"
+note = "Sent as invalid."
+
+[locked_use_session_ended]
+en = "the Locked Use session has ended"
+zh-Hans = "Locked Use 会话已结束"
+note = "Sent as conflict."
+
+[locked_use_unsupported]
+en = "Locked Use is unsupported on this platform"
+zh-Hans = "此平台不支持 Locked Use"
+note = "Sent as unavailable."
+
+[mac_protection_unfinished]
+en = "Mac protection has not finished; update was not started. Recover the local console before installing"
+zh-Hans = "Mac 保护尚未完成；未开始更新。请先恢复本地控制台，再安装"
+note = "Sent as conflict."
+
+[no_display_configuration_call]
+en = "this Mac's macOS offers no display configuration call"
+zh-Hans = "这台 Mac 的 macOS 未提供显示器配置调用"
+note = "Sent as unavailable."
+
+[no_locked_use_challenge]
+en = "no outstanding Locked Use challenge"
+zh-Hans = "没有待处理的 Locked Use 质询"
+note = "Sent as conflict."
+
+[no_locked_use_session]
+en = "no Locked Use session"
+zh-Hans = "没有 Locked Use 会话"
+note = "Sent as conflict."
+
+[nonce_must_be_32_bytes]
+en = "nonce must be 32 bytes"
+zh-Hans = "nonce 必须为 32 字节"
+note = "Sent as invalid."
+
+[operation_cancelled_before_admission]
+en = "Operation cancelled before admission"
+zh-Hans = "操作在受理前已取消"
+note = "Sent as conflict."
+
+[queued_operation_needs_bounds]
+en = "queued operation needs a bounded op_id and payload"
+zh-Hans = "排队的操作需要有界的 op_id 和负载"
+note = "Sent as invalid."
+
+[update_cancelled_before_drain]
+en = "Update cancelled before console drain"
+zh-Hans = "更新在控制台清空前已取消"
+note = "Sent as conflict."
+
+[accessibility_not_granted_musterd_nothing]
+en = "Accessibility is not granted to musterd; nothing was reserved"
+zh-Hans = "musterd 未获得辅助功能权限；未预留任何内容"
+note = "Sent as unavailable."
+
+[accessibility_not_granted_musterd_target_mac]
+en = "Accessibility is not granted to musterd on the target Mac"
+zh-Hans = "目标 Mac 上的 musterd 未获得辅助功能权限"
+note = "Sent as unavailable."
+
+[account_cannot_edit_agent_configuration]
+en = "This account cannot edit the agent configuration"
+zh-Hans = "此账户不能编辑智能体配置"
+note = "Sent as unauthorized."
+
+[agent_cannot_assigned]
+en = "This agent cannot be assigned"
+zh-Hans = "不能指派这个智能体"
+note = "Sent as unauthorized."
+
+[agents_access_withdrawn_while_watching]
+en = "agents: access withdrawn while watching"
+zh-Hans = "agents：观察期间访问权限已被撤回"
+note = "Sent as unauthorized."
+
+[all_active_members_must_support_desktop]
+en = "All active members must support desktop permissions"
+zh-Hans = "所有活跃成员都必须支持桌面权限"
+note = "Sent as unavailable."
+
+[all_paired_devices_must_online_support]
+en = "All paired devices must be online and support network access modes"
+zh-Hans = "所有已配对设备都必须在线，并支持网络访问模式"
+note = "Sent as unavailable."
+
+[another_multica_first_turn_awaiting_authorizatio]
+en = "Another Multica first turn is awaiting authorization"
+zh-Hans = "另一个 Multica 首轮正在等待授权"
+note = "Sent as conflict."
+
+[another_provider_owns_locked_use_console]
+en = "another provider owns the Locked Use console"
+zh-Hans = "另一个提供方占用着 Locked Use 控制台"
+note = "Sent as conflict."
+
+[another_requester_owns_locked_use_console]
+en = "Another requester owns the Locked Use console; operation not started. End Locked Use on its owning device, then enable it from this device"
+zh-Hans = "另一个请求方占用着 Locked Use 控制台；操作未开始。请在占用它的设备上结束 Locked Use，再从此设备启用"
+note = "Sent as conflict."
+
+[ax_selection_needs_unlocked_console]
+en = "AX selection needs an unlocked console"
+zh-Hans = "AX 选择需要已解锁的控制台"
+note = "Sent as unavailable."
+
+[blackout_requires_paired_phone]
+en = "blackout requires a paired phone"
+zh-Hans = "强制遮罩需要已配对的手机"
+note = "Sent as unauthorized."
+
+[browser_op_id_required_max_128]
+en = "browser op_id is required (max 128 bytes)"
+zh-Hans = "需要浏览器 op_id（最多 128 字节）"
+note = "Sent as invalid."
+
+[choose_dedicated_absolute_data_directory_without]
+en = "Choose a dedicated absolute data directory without .., colons or commas"
+zh-Hans = "请选择一个专用的绝对路径数据目录，不能包含 ..、冒号或逗号"
+note = "Sent as invalid."
+
+[choose_empty_data_directory_new_installation]
+en = "Choose an empty data directory for a new installation"
+zh-Hans = "新安装请选择一个空的数据目录"
+note = "Sent as invalid."
+
+[cidr_prefix_must_between_8_30]
+en = "cidr prefix must be between /8 and /30"
+zh-Hans = "cidr 前缀必须在 /8 到 /30 之间"
+note = "Sent as invalid."
+
+[cli_creation_requires_operation_id]
+en = "CLI creation requires an operation id"
+zh-Hans = "创建 CLI 需要操作 ID"
+note = "Sent as invalid."
+
+[cli_currently_accepts_text_only_nothing]
+en = "The CLI currently accepts text only; nothing was sent"
+zh-Hans = "CLI 目前只接受文本；未发送任何内容"
+note = "Sent as invalid."
+
+[cli_does_not_offer_desktop_inspection]
+en = "The CLI does not offer desktop inspection"
+zh-Hans = "该 CLI 不提供桌面检查"
+note = "Sent as unavailable."
+
+[cli_operations_require_operation_id]
+en = "CLI operations require an operation id"
+zh-Hans = "CLI 操作需要操作 ID"
+note = "Sent as invalid."
+
+[cloud_sessions_take_text_only_nothing]
+en = "cloud sessions take text only; nothing was sent"
+zh-Hans = "云端会话只接受文本；未发送任何内容"
+note = "Sent as invalid."
+
+[complete_offline_data_migration_remove_old]
+en = "Complete the offline data migration and remove the old path before saving; no compatibility link is created"
+zh-Hans = "保存前请完成离线数据迁移并删除旧路径；不会创建兼容链接"
+note = "Sent as conflict."
+
+[concurrent_task_limit_must_between_1]
+en = "Concurrent task limit must be between 1 and 100"
+zh-Hans = "并发任务上限必须在 1 到 100 之间"
+note = "Sent as invalid."
+
+[controlled_only_linux_device_cannot_create]
+en = "a controlled-only (Linux) device cannot create a network; join one"
+zh-Hans = "仅受控（Linux）设备不能创建网络；请加入一个网络"
+note = "Sent as invalid."
+
+[controlled_only_linux_device_cannot_use]
+en = "a controlled-only (Linux) device cannot use other devices"
+zh-Hans = "仅受控（Linux）设备不能使用其他设备"
+note = "Sent as unauthorized."
+
+[conversation_does_not_belong_provider]
+en = "conversation does not belong to this provider"
+zh-Hans = "该对话不属于此提供方"
+note = "Sent as invalid."
+
+[not_current_chatgpt_chat_local_catalog]
+en = "This is not a current ChatGPT chat in the local catalog; refresh the list"
+zh-Hans = "这不是本地目录中当前的 ChatGPT 对话；请刷新列表"
+note = "Sent as unavailable."
+
+[desk_engine_answers_request]
+en = "the desk engine answers this request"
+zh-Hans = "此请求由 desk 引擎响应"
+note = "Sent as invalid."
+
+[desktop_application_inventory_unavailable]
+en = "Desktop application inventory is unavailable"
+zh-Hans = "桌面应用清单不可用"
+note = "Sent as unavailable."
+
+[desktop_chat_control_unavailable_platform]
+en = "desktop chat control is unavailable on this platform"
+zh-Hans = "此平台不支持桌面对话控制"
+note = "Sent as unavailable."
+
+[desktop_chat_history_changed_reconnect_reload]
+en = "desktop chat history changed; reconnect and reload messages"
+zh-Hans = "桌面对话记录已变更；请重新连接并重新加载消息"
+note = "Sent as unavailable."
+
+[desktop_chats_take_text_only_nothing]
+en = "desktop chats take text only; nothing was sent"
+zh-Hans = "桌面对话只接受文本；未发送任何内容"
+note = "Sent as invalid."
+
+[desktop_presence_candidate_changed_enroll_curren]
+en = "desktop Presence candidate changed; enroll the current key"
+zh-Hans = "桌面 Presence 候选已变更；请登记当前密钥"
+note = "Sent as conflict."
+
+[device_already_network]
+en = "this device is already in a network"
+zh-Hans = "此设备已在一个网络中"
+note = "Sent as conflict."
+
+[device_lease_cannot_name_provider_queue]
+en = "device lease cannot name a provider queue"
+zh-Hans = "设备租约不能指定提供方队列"
+note = "Sent as invalid."
+
+[device_names_cannot_contain_control_characters]
+en = "Device names cannot contain control characters"
+zh-Hans = "设备名称不能包含控制字符"
+note = "Sent as invalid."
+
+[dispatched_send_needs_op_id_session]
+en = "a dispatched send needs an op_id and a session"
+zh-Hans = "派发的发送需要 op_id 和会话"
+note = "Sent as invalid."
+
+[dispatched_send_needs_text_at_most]
+en = "a dispatched send needs text of at most 1 MiB"
+zh-Hans = "派发的发送需要不超过 1 MiB 的文本"
+note = "Sent as invalid."
+
+[dispatched_send_text_only_nothing_sent]
+en = "a dispatched send is text only; nothing was sent"
+zh-Hans = "派发的发送只能是文本；未发送任何内容"
+note = "Sent as invalid."
+
+[display_level_written_only_when_slider]
+en = "this display's level is written only when the slider is released"
+zh-Hans = "此显示器的亮度只在松开滑块时写入"
+note = "Sent as invalid."
+
+[displays_not_changed_while_cover_up]
+en = "displays are not changed while a cover is up"
+zh-Hans = "遮罩开启时不会更改显示器"
+note = "Sent as conflict."
+
+[dsh_app_responded_but_task_binding]
+en = "DSH App responded but the task binding was not confirmed"
+zh-Hans = "DSH App 已响应，但任务绑定未得到确认"
+note = "Sent as unknown outcome."
+
+[enrollment_desktop_server_presence]
+en = "this enrollment is for desktop/server Presence"
+zh-Hans = "此登记用于桌面/服务器 Presence"
+note = "Sent as invalid."
+
+[enter_device_name_1_128_characters]
+en = "Enter a device name of 1 to 128 characters"
+zh-Hans = "请输入 1 到 128 个字符的设备名称"
+note = "Sent as invalid."
+
+[enter_trusted_https_multica_installer_url]
+en = "Enter the trusted HTTPS Multica installer URL"
+zh-Hans = "请输入受信任的 Multica 安装程序 HTTPS 地址"
+note = "Sent as invalid."
+
+[forward_port_window_not_both]
+en = "a forward is to a port or to a window, not both"
+zh-Hans = "转发的目标要么是端口，要么是窗口，不能两者兼有"
+note = "Sent as invalid."
+
+[ghostty_creation_requires_authorized_unlock_befo]
+en = "Ghostty creation requires an authorized unlock before creating its renderer"
+zh-Hans = "创建 Ghostty 前需要经过授权的解锁，才能创建其渲染器"
+note = "Sent as unavailable."
+
+[host_multica_cli_installation_failed]
+en = "Host Multica CLI installation failed"
+zh-Hans = "主机 Multica CLI 安装失败"
+note = "Sent as unavailable."
+
+[host_multica_cli_missing_use_install]
+en = "Host Multica CLI is missing; use Install to provision it"
+zh-Hans = "主机 Multica CLI 不存在；请使用“安装”来配置"
+note = "Sent as unavailable."
+
+[inspection_cannot_authorize_provider_queue]
+en = "inspection cannot authorize a provider queue"
+zh-Hans = "检查不能授权提供方队列"
+note = "Sent as invalid."
+
+[inspection_requires_remote_target_bounded_sessio]
+en = "inspection requires a remote target and bounded session"
+zh-Hans = "检查需要远程目标和有界的会话"
+note = "Sent as invalid."
+
+[install_adopt_multica_before_choosing_runtime]
+en = "Install or adopt Multica before choosing a runtime route"
+zh-Hans = "请先安装或接管 Multica，再选择运行时通道"
+note = "Sent as invalid."
+
+[install_apple_container_first_https_github]
+en = "Install Apple container first: https://github.com/apple/container/releases"
+zh-Hans = "请先安装 Apple container：https://github.com/apple/container/releases"
+note = "Sent as unavailable."
+
+[installation_command_timed_out_check_status]
+en = "Installation command timed out; check status before retrying"
+zh-Hans = "安装命令超时；重试前请先检查状态"
+note = "Sent as unavailable."
+
+[interaction_no_longer_pending_session]
+en = "interaction is no longer pending in this session"
+zh-Hans = "此会话中的该交互已不再待处理"
+note = "Sent as not found."
+
+[jumperwhoami_requires_local_browser_cli]
+en = "jumperWhoami requires the local browser CLI"
+zh-Hans = "jumperWhoami 需要本地浏览器 CLI"
+note = "Sent as invalid."
+
+[keyboard_mouse_sharing_off_mac]
+en = "keyboard and mouse sharing is off on this Mac"
+zh-Hans = "这台 Mac 已关闭键盘和鼠标共享"
+note = "Sent as unavailable."
+
+[keyboard_requires_device_specific_desktop_mouse]
+en = "keyboard requires device-specific desktop mouse access"
+zh-Hans = "键盘需要针对该设备的桌面鼠标访问权限"
+note = "Sent as invalid."
+
+[layout_changed_since_arrangement_drawn]
+en = "the layout changed since this arrangement was drawn"
+zh-Hans = "绘制此排列后布局已发生变化"
+note = "Sent as conflict."
+
+[locked_terminal_creation_requires_ghostty_operat]
+en = "Locked terminal creation requires Ghostty and an operation ID"
+zh-Hans = "创建锁屏终端需要 Ghostty 和操作 ID"
+note = "Sent as invalid."
+
+[locked_use_approvals_require_explicit_session]
+en = "Locked Use approvals require an explicit session"
+zh-Hans = "Locked Use 批准需要明确的会话"
+note = "Sent as invalid."
+
+[locked_use_authorizes_one_operation_only]
+en = "this Locked Use authorizes one operation only"
+zh-Hans = "此 Locked Use 只授权一项操作"
+note = "Sent as conflict."
+
+[locked_use_display_watchdog_stopped_before]
+en = "Locked Use display watchdog stopped before completion"
+zh-Hans = "Locked Use 显示监控在完成前停止了"
+note = "Sent as unavailable."
+
+[locked_use_ended_before_execution]
+en = "Locked Use ended before execution"
+zh-Hans = "Locked Use 在执行前已结束"
+note = "Sent as unavailable."
+
+[locked_use_only_controls_native_desktop]
+en = "Locked Use only controls a native desktop app"
+zh-Hans = "Locked Use 只控制原生桌面应用"
+note = "Sent as invalid."
+
+[locked_use_queue_full_closing_operation]
+en = "Locked Use queue is full or closing; operation not started"
+zh-Hans = "Locked Use 队列已满或正在关闭；操作未开始"
+note = "Sent as conflict."
+
+[mac_does_not_allow_locked_use]
+en = "this Mac does not allow Locked Use; nothing was reserved"
+zh-Hans = "这台 Mac 不允许 Locked Use；未预留任何内容"
+note = "Sent as unauthorized."
+
+[mac_does_not_offer_agent_control]
+en = "this Mac does not offer agent control of this app; nothing was reserved"
+zh-Hans = "这台 Mac 不提供对此应用的智能体控制；未预留任何内容"
+note = "Sent as unauthorized."
+
+[mac_no_longer_unlocked_nothing_created]
+en = "The Mac is no longer unlocked; nothing was created"
+zh-Hans = "Mac 已不再处于解锁状态；未创建任何内容"
+note = "Sent as unavailable."
+
+[mac_terminals_need_no_locked_use]
+en = "this Mac's terminals need no Locked Use session"
+zh-Hans = "这台 Mac 的终端不需要 Locked Use 会话"
+note = "Sent as invalid."
+
+[manage_incoming_desktop_access_settings]
+en = "Manage incoming desktop access in Settings"
+zh-Hans = "请在设置中管理传入的桌面访问"
+note = "Sent as invalid."
+
+[membership_changed_during_compatibility_checks]
+en = "Membership changed during compatibility checks"
+zh-Hans = "兼容性检查期间成员发生了变化"
+note = "Sent as conflict."
+
+[membership_changed_during_compatibility_checks_r]
+en = "Membership changed during compatibility checks; retry"
+zh-Hans = "兼容性检查期间成员发生了变化；请重试"
+note = "Sent as conflict."
+
+[monitors_helper_not_running]
+en = "the monitors helper is not running"
+zh-Hans = "显示器辅助程序未在运行"
+note = "Sent as unavailable."
+
+[more_than_one_new_session_shows]
+en = "more than one new session shows this creation's prompt; not binding any"
+zh-Hans = "有多个新会话显示此次创建的提示词；不绑定任何会话"
+note = "Sent as conflict."
+
+[multica_container_operation_timed_out_check]
+en = "Multica container operation timed out; check status before retrying"
+zh-Hans = "Multica 容器操作超时；重试前请先检查状态"
+note = "Sent as unavailable."
+
+[multica_control_also_requires_multica_view]
+en = "multica.control also requires multica.view"
+zh-Hans = "multica.control 还需要 multica.view"
+note = "Sent as invalid."
+
+[multica_creation_grants_cannot_adopt_sessions]
+en = "Multica creation grants cannot adopt sessions"
+zh-Hans = "Multica 创建授权不能接管会话"
+note = "Sent as unauthorized."
+
+[multica_details_changed_refresh_before_submittin]
+en = "Multica details changed; refresh before submitting"
+zh-Hans = "Multica 详情已变更；请刷新后再提交"
+note = "Sent as conflict."
+
+[multica_dispatch_locked_console_changed]
+en = "Multica dispatch or locked console changed"
+zh-Hans = "Multica 派发或锁屏控制台已变更"
+note = "Sent as conflict."
+
+[multica_first_turn_differs_from_owner]
+en = "Multica first turn differs from the owner's grant"
+zh-Hans = "Multica 首轮与所有者的授权不一致"
+note = "Sent as unauthorized."
+
+[multica_first_turn_exceeds_text_budget]
+en = "Multica first turn exceeds the text budget"
+zh-Hans = "Multica 首轮超出文本预算"
+note = "Sent as invalid."
+
+[multica_host_operations_require_macos]
+en = "Multica host operations require macOS"
+zh-Hans = "Multica 主机操作需要 macOS"
+note = "Sent as unavailable."
+
+[multica_input_empty_too_long_contains]
+en = "Multica input is empty, too long or contains a null byte"
+zh-Hans = "Multica 输入为空、过长或包含空字节"
+note = "Sent as invalid."
+
+[multica_requires_local_mac_container]
+en = "Multica requires a local Mac container"
+zh-Hans = "Multica 需要本地 Mac 容器"
+note = "Sent as unavailable."
+
+[multica_response_exceeded_size_limit]
+en = "Multica response exceeded the size limit"
+zh-Hans = "Multica 响应超出大小限制"
+note = "Sent as unavailable."
+
+[multica_result_belongs_different_workspace]
+en = "Multica result belongs to a different workspace"
+zh-Hans = "Multica 结果属于另一个工作区"
+note = "Sent as invalid."
+
+[multica_returned_different_resource]
+en = "Multica returned a different resource"
+zh-Hans = "Multica 返回了另一个资源"
+note = "Sent as invalid."
+
+[multica_returned_too_many_issues]
+en = "Multica returned too many issues"
+zh-Hans = "Multica 返回的任务过多"
+note = "Sent as unavailable."
+
+[multica_roster_exceeded_limit]
+en = "Multica roster exceeded the limit"
+zh-Hans = "Multica 成员名单超出上限"
+note = "Sent as unavailable."
+
+[multica_run_already_has_grant]
+en = "This Multica run already has a grant"
+zh-Hans = "此 Multica 执行已有授权"
+note = "Sent as conflict."
+
+[multica_sharing_changed_during_request_refresh]
+en = "Multica sharing changed during the request; refresh"
+zh-Hans = "请求期间 Multica 共享设置已变更；请刷新"
+note = "Sent as unauthorized."
+
+[multica_sharing_managed_host]
+en = "Multica sharing is managed on its host"
+zh-Hans = "Multica 共享在其主机上管理"
+note = "Sent as unauthorized."
+
+[multica_urls_must_use_https_without]
+en = "Multica URLs must use HTTPS without embedded credentials"
+zh-Hans = "Multica 地址必须使用 HTTPS，且不能内嵌凭据"
+note = "Sent as invalid."
+
+[multica_workspace_access_denied]
+en = "Multica workspace access denied"
+zh-Hans = "Multica 工作区访问被拒绝"
+note = "Sent as unauthorized."
+
+[native_app_not_device_allowlist]
+en = "native app is not in this device's allowlist"
+zh-Hans = "原生应用不在此设备的允许列表中"
+note = "Sent as unauthorized."
+
+[native_creation_model_effort_must_names]
+en = "Native creation model and effort must be names of at most 128 bytes, without control characters or surrounding spaces"
+zh-Hans = "原生创建的模型和推理强度必须是不超过 128 字节的名称，不含控制字符，首尾不能有空格"
+note = "Sent as invalid."
+
+[native_creation_requires_accessibility]
+en = "Native creation requires Accessibility"
+zh-Hans = "原生创建需要辅助功能权限"
+note = "Sent as unavailable."
+
+[native_creation_requires_operation_provider_abso]
+en = "Native creation requires operation, provider, absolute directory and prompt"
+zh-Hans = "原生创建需要操作、提供方、绝对路径目录和提示词"
+note = "Sent as invalid."
+
+[native_desktop_creation_requires_macos]
+en = "Native desktop creation requires macOS"
+zh-Hans = "原生桌面创建需要 macOS"
+note = "Sent as unavailable."
+
+[native_directory_must_directory]
+en = "Native directory must be a directory"
+zh-Hans = "原生目录必须是目录"
+note = "Sent as invalid."
+
+[native_directory_must_existing_directory]
+en = "Native directory must be an existing directory"
+zh-Hans = "原生目录必须是已存在的目录"
+note = "Sent as invalid."
+
+[native_terminal_creation_requires_operation_id]
+en = "Native terminal creation requires an operation ID"
+zh-Hans = "创建原生终端需要操作 ID"
+note = "Sent as invalid."
+
+[no_failed_virtual_adapter_startup_current]
+en = "No failed virtual adapter startup for the current local address"
+zh-Hans = "当前本地地址没有启动失败的虚拟网卡"
+note = "Sent as unavailable."
+
+[no_recoverable_original_dsh_app_session]
+en = "No recoverable original DSH App session for this task"
+zh-Hans = "此任务没有可恢复的原始 DSH App 会话"
+note = "Sent as unavailable."
+
+[no_relay_configured_start_musterd_relay]
+en = "no relay configured; start musterd with --relay"
+zh-Hans = "未配置 Relay；请使用 --relay 启动 musterd"
+note = "Sent as invalid."
+
+[nothing_report_no_logs_no_sessions]
+en = "nothing to report: no logs and no sessions"
+zh-Hans = "没有可报告的内容：没有日志，也没有会话"
+note = "Sent as invalid."
+
+[only_device_own_user_may_do]
+en = "only the device's own user may do this"
+zh-Hans = "只有设备自己的用户可以执行此操作"
+note = "Sent as unauthorized."
+
+[only_native_agent_operations_support_locked]
+en = "only native Agent operations support Locked Use"
+zh-Hans = "只有原生智能体操作支持 Locked Use"
+note = "Sent as invalid."
+
+[only_network_admin_can_choose_access]
+en = "only a network admin can choose its access mode"
+zh-Hans = "只有网络管理员可以选择访问模式"
+note = "Sent as unauthorized."
+
+[only_network_administrator_can_rename_devices]
+en = "Only a network administrator can rename devices"
+zh-Hans = "只有网络管理员可以重命名设备"
+note = "Sent as unauthorized."
+
+[only_paired_desktop_can_share_keyboard]
+en = "only a paired desktop can share keyboard and mouse"
+zh-Hans = "只有已配对的桌面设备可以共享键盘和鼠标"
+note = "Sent as invalid."
+
+[only_set_options_names_model_effort]
+en = "only set_options names a model or effort"
+zh-Hans = "只有 set_options 可以指定模型或推理强度"
+note = "Sent as invalid."
+
+[open_updated_desktop_muster_app_register]
+en = "open the updated desktop Muster app to register its Presence key first"
+zh-Hans = "请先打开更新后的桌面版 Muster 应用以注册其 Presence 密钥"
+note = "Sent as invalid."
+
+[original_dsh_app_profile_store_has]
+en = "Original DSH App profile/store has changed"
+zh-Hans = "原始 DSH App 配置文件/存储已变更"
+note = "Sent as conflict."
+
+[original_unlocked_dsh_app_unavailable]
+en = "Original unlocked DSH App is unavailable"
+zh-Hans = "原来已解锁的 DSH App 不可用"
+note = "Sent as unavailable."
+
+[package_needs_text_at_most_1]
+en = "a package needs text of at most 1 MiB"
+zh-Hans = "包需要不超过 1 MiB 的文本"
+note = "Sent as invalid."
+
+[permission_issuance_requires_network_compatibili]
+en = "Permission issuance requires a network compatibility check"
+zh-Hans = "颁发权限需要网络兼容性检查"
+note = "Sent as unavailable."
+
+[plugin_not_hosted_running_dsh_desktop]
+en = "The plugin is not hosted by the running DSH desktop App"
+zh-Hans = "该插件不是由正在运行的 DSH 桌面 App 托管的"
+note = "Sent as unavailable."
+
+[presence_enrollment_belongs_another_network]
+en = "Presence enrollment belongs to another network"
+zh-Hans = "Presence 登记属于另一个网络"
+note = "Sent as unauthorized."
+
+[presence_enrollment_names_another_device]
+en = "Presence enrollment names another device"
+zh-Hans = "Presence 登记指向另一台设备"
+note = "Sent as unauthorized."
+
+[presence_enrollment_requires_administrator]
+en = "Presence enrollment requires an administrator"
+zh-Hans = "Presence 登记需要管理员"
+note = "Sent as unauthorized."
+
+[previous_locked_use_still_relocking_operation]
+en = "Previous Locked Use is still relocking; operation not started. If this persists, log out and log back in on the Mac to recover the protected console"
+zh-Hans = "上一次 Locked Use 仍在重新锁屏；操作未开始。如果一直如此，请在那台 Mac 上注销并重新登录，以恢复受保护的控制台"
+note = "Sent as conflict."
+
+[probe_requires_known_locked_console]
+en = "probe requires a known locked console"
+zh-Hans = "探测需要已知的锁屏控制台"
+note = "Sent as conflict."
+
+[provider_queue_does_not_match_operation]
+en = "provider queue does not match operation"
+zh-Hans = "提供方队列与操作不匹配"
+note = "Sent as invalid."
+
+[question_answers_require_session]
+en = "Question answers require a session"
+zh-Hans = "回答问题需要会话"
+note = "Sent as invalid."
+
+[receipt_does_not_match_original_send]
+en = "Receipt does not match the original send"
+zh-Hans = "回执与原始发送不匹配"
+note = "Sent as conflict."
+
+[receipt_requires_original_operation_session]
+en = "Receipt requires the original operation and session"
+zh-Hans = "回执需要原始操作和会话"
+note = "Sent as invalid."
+
+[refresh_multica_details_before_editing]
+en = "Refresh Multica details before editing"
+zh-Hans = "编辑前请刷新 Multica 详情"
+note = "Sent as invalid."
+
+[report_expired_prepare_again]
+en = "that report expired; prepare it again"
+zh-Hans = "该报告已过期；请重新准备"
+note = "Sent as not found."
+
+[reservation_belongs_another_grant]
+en = "the reservation belongs to another grant"
+zh-Hans = "该预留属于另一项授权"
+note = "Sent as invalid."
+
+[run_apply_update_ps1_from_extracted]
+en = "Run Apply-Update.ps1 from the extracted Windows package to register the browser host"
+zh-Hans = "请从解压后的 Windows 安装包中运行 Apply-Update.ps1 以注册浏览器宿主"
+note = "Sent as unavailable."
+
+[scheduler_desktop_control_requires_macos]
+en = "scheduler desktop control requires macOS"
+zh-Hans = "调度器的桌面控制需要 macOS"
+note = "Sent as unavailable."
+
+[select_at_least_one_workspace_before]
+en = "Select at least one workspace before sharing"
+zh-Hans = "共享前请至少选择一个工作区"
+note = "Sent as invalid."
+
+[select_available_multica_workspace]
+en = "Select an available Multica workspace"
+zh-Hans = "请选择一个可用的 Multica 工作区"
+note = "Sent as invalid."
+
+[select_queued_running_task_from_issue]
+en = "Select a queued or running task from this issue"
+zh-Hans = "请从此任务中选择一个排队中或运行中的执行"
+note = "Sent as invalid."
+
+[selected_multica_workspace_no_longer_available]
+en = "A selected Multica workspace is no longer available"
+zh-Hans = "所选的 Multica 工作区已不可用"
+note = "Sent as invalid."
+
+[selected_runtime_inside_directory_multica_contai]
+en = "The selected runtime is inside a directory the Multica container can write"
+zh-Hans = "所选运行时位于 Multica 容器可写入的目录中"
+note = "Sent as invalid."
+
+[session_cannot_change_model_effort]
+en = "This session cannot change model or effort"
+zh-Hans = "此会话不能更改模型或推理强度"
+note = "Sent as unavailable."
+
+[session_does_not_support_command_execution]
+en = "This session does not support command execution"
+zh-Hans = "此会话不支持执行命令"
+note = "Sent as invalid."
+
+[session_prefix_must_identify_exactly_one]
+en = "session prefix must identify exactly one session"
+zh-Hans = "会话前缀必须恰好对应一个会话"
+note = "Sent as invalid."
+
+[session_not_visible_native_app]
+en = "this session is not visible in its native app"
+zh-Hans = "此会话在其原生应用中不可见"
+note = "Sent as unavailable."
+
+[side_question_requires_native_cli_provider]
+en = "Side question requires a native CLI provider"
+zh-Hans = "旁问需要原生 CLI 提供方"
+note = "Sent as unauthorized."
+
+[start_multica_container_first]
+en = "Start the Multica container first"
+zh-Hans = "请先启动 Multica 容器"
+note = "Sent as unavailable."
+
+[start_multica_container_settings]
+en = "Start the Multica container in Settings"
+zh-Hans = "请在设置中启动 Multica 容器"
+note = "Sent as unavailable."
+
+[target_did_not_issue_inspection_challenge]
+en = "target did not issue an inspection challenge"
+zh-Hans = "目标没有发出检查质询"
+note = "Sent as unavailable."
+
+[task_has_reserved_session_use_reopen]
+en = "This task has a reserved session; use Reopen original session"
+zh-Hans = "此任务有预留的会话；请使用“重新打开原会话”"
+note = "Sent as conflict."
+
+[task_requires_original_desktop_application]
+en = "This task requires its original desktop application"
+zh-Hans = "此任务需要其原来的桌面应用"
+note = "Sent as unavailable."
+
+[task_earlier_runtime_record_cannot_verified]
+en = "This task's earlier runtime record cannot be verified; start the task again"
+zh-Hans = "无法验证此任务之前的运行时记录；请重新开始该任务"
+note = "Sent as unavailable."
+
+[terminal_action_requires_operation_id]
+en = "terminal action requires operation id"
+zh-Hans = "终端操作需要操作 ID"
+note = "Sent as invalid."
+
+[terminal_creation_cannot_authorize_provider_queu]
+en = "terminal creation cannot authorize a provider queue"
+zh-Hans = "创建终端不能授权提供方队列"
+note = "Sent as invalid."
+
+[terminal_session_names_one_terminal]
+en = "a terminal session names one terminal"
+zh-Hans = "一个终端会话只对应一个终端"
+note = "Sent as invalid."
+
+[turn_voice_input_settings_first]
+en = "turn voice input on in Settings first"
+zh-Hans = "请先在设置中打开语音输入"
+note = "Sent as unavailable."
+
+[unlock_host_mac_manage_dsh_task]
+en = "Unlock the host Mac to manage DSH task sessions"
+zh-Hans = "请解锁主机 Mac 以管理 DSH 任务会话"
+note = "Sent as unauthorized."
+
+[unlock_mac_before_turning_forced_mask]
+en = "Unlock this Mac before turning on the forced mask"
+zh-Hans = "开启强制遮罩前请先解锁这台 Mac"
+note = "Sent as conflict."
+
+[unlocked_dsh_desktop_app_no_longer]
+en = "The unlocked DSH desktop App is no longer available"
+zh-Hans = "已解锁的 DSH 桌面 App 已不可用"
+note = "Sent as unavailable."
+
+[update_joining_device_before_granting_desktop]
+en = "Update the joining device before granting desktop access"
+zh-Hans = "授予桌面访问前请先更新要加入的设备"
+note = "Sent as unavailable."
+
+[update_stopped_container_bind_mounts_new]
+en = "Update the stopped container's bind mounts to the new data root before saving"
+zh-Hans = "保存前请将已停止容器的绑定挂载更新到新的数据根目录"
+note = "Sent as conflict."
+
+[update_target_desktop_presence_support]
+en = "update the target's desktop Presence support"
+zh-Hans = "请更新目标设备的桌面 Presence 支持"
+note = "Sent as unavailable."
+
+[use_enrolled_remote_device_locked_use]
+en = "use an enrolled remote device for Locked Use"
+zh-Hans = "Locked Use 请使用已登记的远程设备"
+note = "Sent as unauthorized."
+
+[voice_input_not_available_device]
+en = "voice input is not available on this device"
+zh-Hans = "此设备不支持语音输入"
+note = "Sent as unavailable."
+
+[install_desktop_app_with_browser]
+en = "Install the current Muster desktop app containing Agent Halo Browser first"
+zh-Hans = "请先安装包含 Agent Halo Browser 的最新版 Muster 桌面应用"
+note = "Sent as unavailable."
+
+[locked_browser_needs_policy]
+en = "browser while locked requires locked.control and local locked-control policy"
+zh-Hans = "锁屏状态下使用浏览器需要 locked.control 和本地的锁屏控制策略"
+note = "Sent as unauthorized."
+
+[members_online_and_upgraded]
+en = "All members must be online and upgraded before granting these permissions"
+zh-Hans = "授予这些权限前，所有成员都必须在线并完成升级"
+note = "Sent as unavailable."
+
+[multica_query_failed]
+en = "Multica query failed; check the container login and network, then refresh"
+zh-Hans = "Multica 查询失败；请检查容器登录状态和网络，然后刷新"
+note = "Sent as unavailable."
+
+[op_id_already_recorded]
+en = "this op_id is already on the operation ledger; use a new op_id. Nothing was reserved"
+zh-Hans = "此 op_id 已在操作记录中；请使用新的 op_id。未预留任何内容"
+note = "Sent as conflict."
+
+[virtual_adapter_not_started]
+en = "The virtual adapter did not start. Check Windows authorization and retry."
+zh-Hans = "虚拟网卡未启动。请检查 Windows 授权后重试。"
+note = "Sent as unavailable."

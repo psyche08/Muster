@@ -72,14 +72,19 @@ impl<'a> DeskStore<'a> {
 
     fn read<T: for<'de> Deserialize<'de> + Default>(&self, key: &str) -> Result<T, Error> {
         match self.store.kv_get(key)? {
-            Some(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| Error::Invalid(format!("stored {key}: {e}"))),
+            Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::STORED_VALUE_INVALID,
+                    key = key,
+                    e = e
+                ))
+            }),
             None => Ok(T::default()),
         }
     }
 
     fn write<T: Serialize>(&self, _edit: &Edit<'_>, key: &str, value: &T) -> Result<(), Error> {
-        let bytes = serde_json::to_vec(value).map_err(|e| Error::Invalid(e.to_string()))?;
+        let bytes = serde_json::to_vec(value).map_err(|e| Error::Invalid(e.to_string().into()))?;
         Ok(self.store.kv_set(key, &bytes)?)
     }
 

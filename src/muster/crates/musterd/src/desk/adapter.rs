@@ -694,8 +694,12 @@ impl Reach {
     /// an engine thread it runs as a job, within [`REQUEST_TIMEOUT`]; the
     /// caller is off the async runtime.
     pub(crate) fn request(&self, which: PermissionRequest) -> Result<InputPermissions, Error> {
-        let refused =
-            |error| Error::Unavailable(format!("the permission was not requested: {error:?}"));
+        let refused = |error| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::PERMISSION_NOT_REQUESTED,
+                error = format!("{:?}", error)
+            ))
+        };
         match &self.route {
             Route::Local(local) => lock(local).shim.request(which).map_err(refused),
             #[cfg(target_os = "macos")]
@@ -704,9 +708,11 @@ impl Reach {
                 permissions,
                 ..
             } => {
-                let runner = lock(runner)
-                    .clone()
-                    .ok_or_else(|| Error::Unavailable("the input adapter is not running".into()))?;
+                let runner = lock(runner).clone().ok_or_else(|| {
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::INPUT_ADAPTER_NOT_RUNNING
+                    ))
+                })?;
                 let slot = permissions.clone();
                 let after = mac::call(
                     &*runner,
@@ -720,7 +726,10 @@ impl Reach {
                     REQUEST_TIMEOUT,
                 )
                 .map_err(|error| {
-                    Error::Unavailable(format!("the input adapter did not answer: {error:?}"))
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::INPUT_ADAPTER_NO_ANSWER,
+                        error = format!("{:?}", error)
+                    ))
                 })?;
                 after.map_err(refused)
             }

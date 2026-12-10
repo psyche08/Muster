@@ -1,6 +1,7 @@
 //! Agent sessions: the list, a chat, its watch, sending and answering.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 pub(super) fn capture_composer(
@@ -402,9 +403,13 @@ pub(super) fn spawn_catalog_watch<F>(
                 if let Err(muster_rpc::Error::Remote {
                     code: v1::error::Code::Unauthorized,
                     message,
+                    text,
                 }) = active.take().expect("started catalog watch").finish().await
                 {
-                    return Err(Error::Unauthorized(message));
+                    return Err(Error::Unauthorized(muster_agent::display_text::Text {
+                        english: message,
+                        named: text,
+                    }));
                 }
                 // Older daemons may not stream catalogs. A bounded snapshot
                 // remains a compatibility fallback before reconnecting.
@@ -1194,7 +1199,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         Ok(token) => s.release_unconfirmed = token,
         Err(error) => {
             diagnostic.rejection("stale_or_busy_release");
-            state.toast(error.to_string(), true);
+            state.toast(error.shown(), true);
             return;
         }
     }
@@ -1231,7 +1236,7 @@ pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentS
         release_unconfirmed: s.release_unconfirmed,
     };
     if let Err(error) = super::send_recovery::prepare(state, ctx, &device, &request, &tag) {
-        state.toast(error.to_string(), true);
+        state.toast(error.shown(), true);
         return;
     }
     let chat = state.chat.as_mut().expect("checked");
@@ -1268,7 +1273,7 @@ pub(super) fn intent_agent_respond(state: &mut State, ctx: &Ctx, r: app::AgentRe
     chat.response_interaction = r.interaction.clone();
     if interaction.kind == "question" {
         if let Err(error) = muster_agent::questions::validate(interaction, &r.answers) {
-            chat.response_error = error.to_string();
+            chat.response_error = error.shown();
             return;
         }
     } else if !interaction.options.contains(&r.option) || !r.answers.is_empty() {
@@ -1403,7 +1408,7 @@ pub(super) fn intent_agent_load_earlier(state: &mut State, ctx: &Ctx, load: app:
                     }
                 }
                 if page.reset {
-                    return Err(Error::Unavailable(t!(agents::HISTORY_CHANGED)));
+                    return Err(Error::Unavailable(t!(agents::HISTORY_CHANGED).into()));
                 }
                 cache.put_while(key, &page, || !token.is_cancelled());
                 let next = page.messages.first().map(|m| m.id.clone());
@@ -1501,7 +1506,7 @@ pub(super) fn intent_agent_load_work(state: &mut State, ctx: &Ctx, block: &str) 
             else {
                 return Err(unexpected());
             };
-            let changed = || Error::Unavailable(t!(agents::TURN_CHANGED));
+            let changed = || Error::Unavailable(t!(agents::TURN_CHANGED).into());
             if page.reset
                 || !page.outline
                 || page.messages.is_empty()

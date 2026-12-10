@@ -172,6 +172,7 @@ impl Handler for Server {
                         return Resp::Error(v1::Error {
                             code: code as i32,
                             message: "RPC result after provider answer".into(),
+                            text: None,
                         });
                     }
                     Resp::OpResult(v1::OpResult {

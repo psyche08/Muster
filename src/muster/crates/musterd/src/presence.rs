@@ -60,19 +60,21 @@ impl Daemon {
         proof: &v1::PresenceEnrollment,
     ) -> Result<(), Error> {
         if proof.encoded_len() > 1024 * 1024 || proof.roster_entries.len() > 4096 {
-            return Err(Error::Invalid("Presence enrollment proof too large".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::PRESENCE_ENROLLMENT_PROOF_TOO_LARGE
+            )));
         }
         let binding = Binding::decode(&proof.binding)?;
         if binding.device != expected {
-            return Err(Error::Unauthorized(
-                "Presence enrollment names another device".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::PRESENCE_ENROLLMENT_NAMES_ANOTHER_DEVICE
+            )));
         }
         if expected == self.device_id() && self.presence_candidate()?.as_ref() != Some(&binding.key)
         {
-            return Err(Error::Conflict(
-                "desktop Presence candidate changed; enroll the current key".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DESKTOP_PRESENCE_CANDIDATE_CHANGED_ENROLL_CURREN
+            )));
         }
         let entries = proof
             .roster_entries
@@ -85,9 +87,9 @@ impl Daemon {
                 return Ok(());
             }
             if roster.network_id() != Some(binding.network) {
-                return Err(Error::Unauthorized(
-                    "Presence enrollment belongs to another network".into(),
-                ));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::PRESENCE_ENROLLMENT_BELONGS_ANOTHER_NETWORK
+                )));
             }
             let mut checked = roster.clone();
             for entry in &entries {
@@ -113,8 +115,12 @@ impl Daemon {
                 .open(device, crate::SERVICE, crate::SERVICE_VERSION),
         )
         .await
-        .map_err(|_| Error::Unavailable("Presence enrollment target connection timed out".into()))?
-        .map_err(|error| Error::Unavailable(error.to_string()))?;
+        .map_err(|_| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::PRESENCE_ENROLLMENT_TARGET_CONNECTION_TIMED_OUT
+            ))
+        })?
+        .map_err(|error| Error::Unavailable(error.to_string().into()))?;
         Ok(Client::new(tokio::io::join(recv, send)))
     }
     pub(crate) async fn enroll_presence(
@@ -135,12 +141,16 @@ impl Daemon {
                 client.call(Req::DevicePresence(Default::default())),
             )
             .await
-            .map_err(|_| Error::Unavailable("Presence candidate response timed out".into()))?
-            .map_err(|error| Error::Unavailable(error.to_string()))?;
+            .map_err(|_| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::PRESENCE_CANDIDATE_RESPONSE_TIMED_OUT
+                ))
+            })?
+            .map_err(|error| Error::Unavailable(error.to_string().into()))?;
             let Resp::PresenceInfo(info) = result else {
-                return Err(Error::Unavailable(
-                    "update the target's desktop Presence support".into(),
-                ));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::UPDATE_TARGET_DESKTOP_PRESENCE_SUPPORT
+                )));
             };
             info.public_key
         } else {
@@ -150,9 +160,9 @@ impl Daemon {
             None
         } else {
             Some(PublicKey::from_raw(&candidate).map_err(|_| {
-                Error::Invalid(
-                    "open the updated desktop Muster app to register its Presence key first".into(),
-                )
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::OPEN_UPDATED_DESKTOP_MUSTER_APP_REGISTER
+                ))
             })?)
         };
         let _serial = self.network_config.lock().await;
@@ -164,26 +174,31 @@ impl Daemon {
             .state()
             .is_admin(&self.device_id())
         {
-            return Err(Error::Unauthorized(
-                "Presence enrollment requires an administrator".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::PRESENCE_ENROLLMENT_REQUIRES_ADMINISTRATOR
+            )));
         }
         if request.revoke && request.grant_locked_control {
-            return Err(Error::Invalid("revoke cannot grant locked.control".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::REVOKE_CANNOT_GRANT_LOCKED_CONTROL
+            )));
         }
         let (entries, binding, existing) = {
             let roster = self.roster().read().unwrap();
-            let member = roster
-                .state()
-                .active(&device)
-                .ok_or_else(|| Error::Invalid("no active enrollment target".into()))?;
+            let member = roster.state().active(&device).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::NO_ACTIVE_ENROLLMENT_TARGET
+                ))
+            })?;
             if member.record.kind == muster_core::DeviceKind::Phone {
-                return Err(Error::Invalid(
-                    "this enrollment is for desktop/server Presence".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::ENROLLMENT_DESKTOP_SERVER_PRESENCE
+                )));
             }
             if member.record.presence_key.is_some() && roster.presence_binding(&device).is_none() {
-                return Err(Error::Invalid("Presence is already part of this member's original pairing; manage its scopes instead".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::PRESENCE_ALREADY_PART_MEMBER_ORIGINAL_PAIRING
+                )));
             }
             let existing = !request.revoke
                 && roster
@@ -248,9 +263,26 @@ impl Daemon {
             };
             self.import_presence(device, &proof)?;
             if let Some(client) = &remote {
-                tokio::time::timeout(Duration::from_secs(5), client.call(Req::DeviceInstallPresence(v1::DeviceInstallPresenceRequest { enrollment: Some(proof.clone()) })))
-                    .await.map_err(|_| Error::Unavailable("Presence approved; delivery timed out. Repeat enrollment to deliver the same binding".into()))?
-                    .map_err(|error| Error::Unavailable(format!("Presence approved; delivery failed: {error}")))?;
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    client.call(Req::DeviceInstallPresence(
+                        v1::DeviceInstallPresenceRequest {
+                            enrollment: Some(proof.clone()),
+                        },
+                    )),
+                )
+                .await
+                .map_err(|_| {
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::PRESENCE_APPROVED_DELIVERY_TIMED_OUT_REPEAT
+                    ))
+                })?
+                .map_err(|error| {
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::PRESENCE_DELIVERY_FAILED,
+                        error = error
+                    ))
+                })?;
             }
             log::info!(
                 "Presence enrollment approved: device={} reused={existing}",

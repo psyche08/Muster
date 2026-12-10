@@ -347,7 +347,9 @@ impl Monitors {
 }
 
 fn stopped() -> Error {
-    Error::Unavailable("display brightness control has stopped".into())
+    Error::Unavailable(muster_agent::display!(
+        daemon_errors::BRIGHTNESS_CONTROL_STOPPED
+    ))
 }
 
 /// A cover that holds the helper stopped; dropping it releases the cover.
@@ -868,8 +870,9 @@ impl Actor {
             })),
             Op::Forget(uuid) => {
                 if self.configuring_display(&uuid) {
-                    return Err(Error::Busy(format!(
-                        "display {uuid} is being disconnected or reconnected"
+                    return Err(Error::Busy(muster_agent::display!(
+                        daemon_errors::DISPLAY_RECONNECTING,
+                        uuid = uuid
                     )));
                 }
                 let mut list = self.disconnected.clone();
@@ -905,13 +908,15 @@ impl Actor {
             .set_level(&uuid, request.level, phase, now)
             .map_err(|refused| match refused {
                 Refused::UnknownDisplay => unknown(&uuid),
-                Refused::InvalidLevel => Error::Invalid("a level is a fraction from 0 to 1".into()),
-                Refused::NoControl => {
-                    Error::Conflict("nothing can change this display's brightness".into())
+                Refused::InvalidLevel => {
+                    Error::Invalid(muster_agent::display!(daemon_errors::LEVEL_IS_FRACTION))
                 }
-                Refused::PreviewNeedsContinuous => Error::Invalid(
-                    "this display's level is written only when the slider is released".into(),
-                ),
+                Refused::NoControl => Error::Conflict(muster_agent::display!(
+                    daemon_errors::BRIGHTNESS_UNCHANGEABLE
+                )),
+                Refused::PreviewNeedsContinuous => Error::Invalid(muster_agent::display!(
+                    daemon_errors::DISPLAY_LEVEL_WRITTEN_ONLY_WHEN_SLIDER
+                )),
             })?;
         if request.commit {
             // Latest wins by arrival: the person's level replaces a dim still
@@ -1174,10 +1179,10 @@ impl Actor {
         // with the helper; the ones waiting are not sent.
         self.configuring.store(false, Ordering::Release);
         for (request, reply) in self.configs.drain(..) {
-            let _ = reply.send(Err(Error::Unavailable(format!(
-                "the monitors helper stopped before the {} of display {}",
-                request.verb(),
-                request.uuid
+            let _ = reply.send(Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MONITORS_HELPER_STOPPED,
+                verb = request.verb(),
+                uuid = request.uuid
             ))));
         }
         self.sync_configuring(now);
@@ -1895,13 +1900,13 @@ impl Actor {
     /// running helper. DDC pauses from here (§7.3).
     fn queue_config(&mut self, request: ConfigRequest, reply: Reply, now: Mono) {
         let refused = if self.quiet.frozen().is_some() {
-            Some(Error::Conflict(
-                "displays are not changed while a cover is up".into(),
-            ))
+            Some(Error::Conflict(muster_agent::display!(
+                daemon_errors::DISPLAYS_NOT_CHANGED_WHILE_COVER_UP
+            )))
         } else if !matches!(self.helper, HelperState::Running { .. }) {
-            Some(Error::Unavailable(
-                "the monitors helper is not running".into(),
-            ))
+            Some(Error::Unavailable(muster_agent::display!(
+                daemon_errors::MONITORS_HELPER_NOT_RUNNING
+            )))
         } else {
             None
         };
@@ -2011,8 +2016,9 @@ impl Actor {
             });
         }
         if disconnect::hidden(&self.disconnected, uuid) {
-            return Err(Error::Conflict(format!(
-                "display {uuid} is disconnected already"
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DISPLAY_ALREADY_DISCONNECTED,
+                uuid = uuid
             )));
         }
         let Some(display) = self.inventory.get(uuid).cloned() else {
@@ -2358,19 +2364,27 @@ enum Wait {
 }
 
 fn unknown(uuid: &str) -> Error {
-    Error::NotFound(format!("no display {uuid} on this Mac"))
+    Error::NotFound(muster_agent::display!(
+        daemon_errors::NO_DISPLAY_ON_MAC,
+        uuid = uuid
+    ))
 }
 
 fn not_disconnected(uuid: &str) -> Error {
-    Error::NotFound(format!("display {uuid} is not listed as disconnected"))
+    Error::NotFound(muster_agent::display!(
+        daemon_errors::DISPLAY_NOT_LISTED_DISCONNECTED,
+        uuid = uuid
+    ))
 }
 
 fn last_display() -> Error {
-    Error::Conflict("no other display would stay active; keep at least one connected".into())
+    Error::Conflict(muster_agent::display!(daemon_errors::KEEP_ONE_DISPLAY))
 }
 
 fn no_configuration() -> Error {
-    Error::Unavailable("this Mac's macOS offers no display configuration call".into())
+    Error::Unavailable(muster_agent::display!(
+        daemon_errors::NO_DISPLAY_CONFIGURATION_CALL
+    ))
 }
 
 /// The answer to a disconnect or reconnect that did not complete.
@@ -2378,19 +2392,26 @@ fn configuration_error(request: &ConfigRequest, error: ConfigureError) -> Error 
     let uuid = &request.uuid;
     match error {
         ConfigureError::Refused(Refusal::LastDisplay) => last_display(),
-        ConfigureError::Refused(Refusal::UnknownDisplay) => {
-            Error::NotFound(format!("display {uuid} cannot be found"))
-        }
+        ConfigureError::Refused(Refusal::UnknownDisplay) => Error::NotFound(
+            muster_agent::display!(daemon_errors::DISPLAY_NOT_FOUND, uuid = uuid),
+        ),
         ConfigureError::Refused(Refusal::NoControl) => no_configuration(),
         ConfigureError::Failed {
             step: ConfigurationStep::Complete,
             ..
         }
-        | ConfigureError::Unanswered(_) => Error::UnknownOutcome(format!(
-            "the {} of display {uuid} may or may not have happened: {error}",
-            request.verb()
+        | ConfigureError::Unanswered(_) => Error::UnknownOutcome(muster_agent::display!(
+            daemon_errors::DISPLAY_CHANGE_UNKNOWN,
+            verb = request.verb(),
+            uuid = uuid,
+            error = error
         )),
-        error => Error::Unavailable(format!("the {} of display {uuid}: {error}", request.verb())),
+        error => Error::Unavailable(muster_agent::display!(
+            daemon_errors::DISPLAY_CHANGE_FAILED,
+            verb = request.verb(),
+            uuid = uuid,
+            error = error
+        )),
     }
 }
 

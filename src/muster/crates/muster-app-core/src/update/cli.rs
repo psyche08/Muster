@@ -35,7 +35,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
             if !input.catboss_model.is_empty()
                 && !info.services.iter().any(|s| s == muster_proto::CLI_CATBOSS)
             {
-                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_CATBOSS)));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_CATBOSS).into()));
             }
             if !input.model.is_empty()
                 && !info
@@ -43,12 +43,14 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                     .iter()
                     .any(|s| s == muster_proto::CLI_CREATE_MODEL)
             {
-                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_MODEL_CHOICE)));
+                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_MODEL_CHOICE).into()));
             }
             let capability = format!("agent.{}.v1", cli.provider);
             let specific = info.services.contains(&capability);
             if !specific && !info.services.iter().any(|s| s == "agent.orca.v1") {
-                return Err(Error::Unavailable(t!(cli::UPDATE_FOR_SESSION_MANAGER)));
+                return Err(Error::Unavailable(
+                    t!(cli::UPDATE_FOR_SESSION_MANAGER).into(),
+                ));
             }
             let Resp::OpResult(op) = unary(
                 &client,
@@ -73,9 +75,9 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                 v1::op_result::Status::Applied | v1::op_result::Status::Duplicate
             ) {
                 return Err(Error::Unavailable(if op.message.is_empty() {
-                    t!(cli::CREATION_NOT_CONFIRMED)
+                    t!(cli::CREATION_NOT_CONFIRMED).into()
                 } else {
-                    op.message
+                    op.message.into()
                 }));
             }
             let Resp::AgentSessions(page) = unary(
@@ -94,7 +96,7 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::OrcaCreate) {
                 .sessions
                 .into_iter()
                 .find(|s| s.id == op.result_id)
-                .ok_or_else(|| Error::Unavailable(t!(cli::CREATED_REFRESH_TO_OPEN)))?;
+                .ok_or_else(|| Error::Unavailable(t!(cli::CREATED_REFRESH_TO_OPEN).into()))?;
             session.device_id = device.clone();
             Ok(session)
         }

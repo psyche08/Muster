@@ -254,7 +254,7 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
             .find(|choice| choice.kind == proto_kind(kind) as i32 && !choice.available)
             .map(|choice| Text {
                 english: choice.detail.clone(),
-                named: choice.detail_text.clone(),
+                named: choice.detail_text.clone().map(Box::new),
             })
             .unwrap_or_default(),
     };

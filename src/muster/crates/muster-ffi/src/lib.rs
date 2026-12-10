@@ -432,16 +432,15 @@ fn desktop_service(
         match (a, code) {
             (ServiceAction::Inspect, code) if code >= 0 => Ok(code as u32),
             (_, 0) => Ok(0),
-            (_, 1) => Err(muster_app_core::Error::Unavailable(t!(
-                ffi::ALLOW_BACKGROUND_SERVICE
-            ))),
-            (_, 3) => Err(muster_app_core::Error::Unavailable(t!(
-                ffi::ADMIN_PASSWORD_CANCELLED
-            ))),
-            (_, code) => Err(muster_app_core::Error::Unavailable(t!(
-                ffi::PREPARATION_FAILED,
-                code = code
-            ))),
+            (_, 1) => Err(muster_app_core::Error::Unavailable(
+                t!(ffi::ALLOW_BACKGROUND_SERVICE).into(),
+            )),
+            (_, 3) => Err(muster_app_core::Error::Unavailable(
+                t!(ffi::ADMIN_PASSWORD_CANCELLED).into(),
+            )),
+            (_, code) => Err(muster_app_core::Error::Unavailable(
+                t!(ffi::PREPARATION_FAILED, code = code).into(),
+            )),
         }
     }
 }

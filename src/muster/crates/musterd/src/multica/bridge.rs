@@ -52,16 +52,20 @@ fn read_pin(
     roots: &[PathBuf],
     desktop: impl FnOnce() -> Option<bool>,
 ) -> Result<Destination, Error> {
-    let unavailable = || Error::Unavailable("This task's original CLI is unavailable".into());
+    let unavailable = || {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::TASK_ORIGINAL_CLI_UNAVAILABLE
+        ))
+    };
     if saved == "desktop" {
         return match desktop() {
             Some(true) => Ok(Destination::Desktop),
-            Some(false) => Err(Error::Unavailable(
-                "This task requires its original desktop application".into(),
-            )),
-            None => Err(Error::Unavailable(
-                "Desktop application inventory is unavailable".into(),
-            )),
+            Some(false) => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::TASK_REQUIRES_ORIGINAL_DESKTOP_APPLICATION
+            ))),
+            None => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::DESKTOP_APPLICATION_INVENTORY_UNAVAILABLE
+            ))),
         };
     }
     if let Some(p) = saved.strip_prefix("cli:") {
@@ -75,8 +79,11 @@ fn read_pin(
         && let Ok(pin) = serde_json::from_str::<GatewayPin>(saved)
         && pin.route == "catboss"
     {
-        catboss::model_id(&pin.model)
-            .map_err(|_| Error::Invalid("Task destination is unreadable".into()))?;
+        catboss::model_id(&pin.model).map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::TASK_DESTINATION_UNREADABLE
+            ))
+        })?;
         if !routes::pinnable(&pin.program, roots) {
             return Err(unavailable());
         }
@@ -85,7 +92,9 @@ fn read_pin(
             model: pin.model,
         });
     }
-    Err(Error::Invalid("Task destination is unreadable".into()))
+    Err(Error::Invalid(muster_agent::display!(
+        daemon_errors::TASK_DESTINATION_UNREADABLE
+    )))
 }
 
 /// A record written where daemons before the host-only pin store kept it,
@@ -112,9 +121,9 @@ fn legacy_pin(
     if known().iter().any(|known| same(known)) {
         Ok(destination)
     } else {
-        Err(Error::Unavailable(
-            "This task's earlier runtime record cannot be verified; start the task again".into(),
-        ))
+        Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TASK_EARLIER_RUNTIME_RECORD_CANNOT_VERIFIED
+        )))
     }
 }
 
@@ -218,7 +227,11 @@ fn pin(
 /// FIFO or an oversized file is refused, never followed or waited on.
 fn read_record(path: &Path) -> Result<Option<String>, Error> {
     use std::io::Read;
-    let unreadable = || Error::Invalid("Task destination is unreadable".into());
+    let unreadable = || {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::TASK_DESTINATION_UNREADABLE
+        ))
+    };
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -350,7 +363,9 @@ fn session_key(provider: &str, cwd: &Path, task_id: Option<&str>) -> Result<Stri
     let task = task_id
         .map(str::trim)
         .filter(|task| !task.is_empty())
-        .ok_or_else(|| Error::Unavailable("Task identity is missing".into()))?;
+        .ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::TASK_IDENTITY_MISSING))
+        })?;
     use sha2::{Digest, Sha256};
     Ok(hex::encode(Sha256::digest(format!(
         "{}\0{}\0{}",
@@ -376,11 +391,15 @@ fn bridge_roots(c: &Config) -> (PathBuf, PathBuf) {
 /// ordinary host; shipped builds compile `cfg!(test)` to false and keep the
 /// strict rule.
 fn gateway_address(gateway: &str) -> Result<Ipv4Addr, Error> {
-    let address: Ipv4Addr = gateway
-        .parse()
-        .map_err(|_| Error::Invalid("Invalid container gateway".into()))?;
+    let address: Ipv4Addr = gateway.parse().map_err(|_| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_CONTAINER_GATEWAY
+        ))
+    })?;
     if !address.is_private() && !(cfg!(test) && address.is_loopback()) {
-        return Err(Error::Invalid("Container gateway must be private".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CONTAINER_GATEWAY_MUST_PRIVATE
+        )));
     }
     Ok(address)
 }
@@ -440,10 +459,11 @@ fn write_bridge_files(c: &Config, gateway: &str, port: u16, token: &str) -> Resu
 pub(super) fn revoke_stale(config: &Path, c: &Config) -> Result<(), Error> {
     let legacy = Path::new(&c.data_dir).join(".runtime-credentials");
     if std::fs::symlink_metadata(&legacy).is_ok_and(|m| m.is_dir()) {
-        muster_acp::TaskCredential::revoke_stale(&legacy).map_err(Error::Unavailable)?;
+        muster_acp::TaskCredential::revoke_stale(&legacy)
+            .map_err(|e| Error::Unavailable(e.into()))?;
     }
     let store = host_state::credentials(config, &routes::mounted_roots(c))?;
-    muster_acp::TaskCredential::revoke_stale(&store).map_err(Error::Unavailable)
+    muster_acp::TaskCredential::revoke_stale(&store).map_err(|e| Error::Unavailable(e.into()))
 }
 
 /// Remove the retired kiro-cli compatibility alias, and only when it is ours.
@@ -482,8 +502,11 @@ async fn refresh_wrappers(
                 }
             }
             Destination::Cli(program) | Destination::Gateway { program, .. } => {
-                String::from_utf8(run(program, &["--version"], 5).await?)
-                    .map_err(|_| Error::Unavailable("CLI version is unreadable".into()))?
+                String::from_utf8(run(program, &["--version"], 5).await?).map_err(|_| {
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::CLI_VERSION_UNREADABLE
+                    ))
+                })?
             }
             Destination::Unavailable => unreachable!(),
         };
@@ -523,9 +546,9 @@ pub(super) async fn ensure(
     if !host_state::host_cli(&manager.path, &routes::mounted_roots(c))?.is_file()
         && !provision_local_host_cli(manager, c).await?
     {
-        return Err(Error::Unavailable(
-            "Host Multica CLI is missing; use Install to provision it".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::HOST_MULTICA_CLI_MISSING_USE_INSTALL
+        )));
     }
     let mut bridge = manager.bridge.lock().await;
     let rebound = listen(&mut bridge, c, &manager.path, socket, gateway).await?;
@@ -850,7 +873,9 @@ pub(super) async fn ensure(
     _: &str,
     _: &str,
 ) -> Result<(), Error> {
-    Err(Error::Unavailable("Apple container requires macOS".into()))
+    Err(Error::Unavailable(muster_agent::display!(
+        daemon_errors::APPLE_CONTAINER_REQUIRES_MACOS
+    )))
 }
 
 #[cfg(test)]

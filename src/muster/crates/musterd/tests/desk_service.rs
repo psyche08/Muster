@@ -2359,6 +2359,7 @@ async fn lease(mac: &Mac, unattended: bool) -> Result<(), String> {
             Err(muster_rpc::Error::Remote {
                 code: v1::error::Code::Busy,
                 message,
+                ..
             }) => Err(message),
             other => panic!("unexpected lease answer {other:?}"),
         },

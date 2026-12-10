@@ -191,10 +191,10 @@ pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetDeviceLockedUse) {
                 return Err(unexpected());
             };
             let challenge = muster_core::locked_use::Challenge::decode(&first.challenge)
-                .map_err(|e| Error::Invalid(e.to_string()))?;
+                .map_err(|e| Error::Invalid(e.to_string().into()))?;
             let message = challenge
                 .signing_message_for(&network, target, requester, &op_id, &digest)
-                .map_err(|e| Error::Invalid(e.to_string()))?;
+                .map_err(|e| Error::Invalid(e.to_string().into()))?;
             if !phone {
                 return Ok(Some(Msg::PresenceNeeded {
                     response_origin: None,
@@ -212,7 +212,7 @@ pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetDeviceLockedUse) {
                 .signer()
                 .ok_or_else(|| Error::Unavailable("device signing key unavailable".into()))?
                 .sign(&message)
-                .map_err(|e| Error::Unauthorized(e.to_string()))?;
+                .map_err(|e| Error::Unauthorized(e.to_string().into()))?;
             match unary(
                 &client,
                 Req::LockedUseExecute(v1::LockedUseExecuteRequest {
@@ -223,7 +223,7 @@ pub(super) fn set(state: &mut State, ctx: &Ctx, r: app::SetDeviceLockedUse) {
             .await?
             {
                 Resp::OpResult(r) if r.status == v1::op_result::Status::Applied as i32 => Ok(None),
-                Resp::OpResult(r) => Err(Error::Unavailable(r.message)),
+                Resp::OpResult(r) => Err(Error::Unavailable(r.message.into())),
                 _ => Err(unexpected()),
             }
         }

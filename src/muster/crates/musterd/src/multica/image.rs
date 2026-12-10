@@ -71,16 +71,16 @@ pub(super) async fn prepare(manager: &Manager, c: &Config) -> Result<(), Error> 
             .filter_map(Result::ok)
             .any(|entry| entry.file_name() != PLACEHOLDER);
         if occupied {
-            return Err(Error::Conflict(format!(
-                "{} holds files but its data image is not mounted; move them before Multica starts",
-                root.display()
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DATA_IMAGE_NOT_MOUNTED,
+                root = root.display()
             )));
         }
     }
     let attach_failed = || {
-        Error::Unavailable(format!(
-            "Could not attach the Multica data image {}",
-            image.display()
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::DATA_IMAGE_ATTACH_FAILED,
+            image = image.display()
         ))
     };
     let attached = run(
@@ -111,9 +111,9 @@ pub(super) async fn prepare(manager: &Manager, c: &Config) -> Result<(), Error> 
         if created {
             let _ = std::fs::remove_dir(root);
         }
-        return Err(Error::Unavailable(format!(
-            "Could not mount the Multica data image at {}; it may be mounted elsewhere",
-            root.display()
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::DATA_IMAGE_MOUNT_FAILED,
+            root = root.display()
         )));
     }
     Ok(())

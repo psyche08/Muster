@@ -11,7 +11,11 @@ const ROLE: &str = "workbench";
 const PRINCIPAL: &str = r#"s=$(multica auth status 2>&1) || exit 1
 printf '%s\n' "$s" | sed -n '/^Server:/p; /^User:/p'"#;
 fn principal(raw: &[u8]) -> Result<(String, String), Error> {
-    let bad = || Error::Unavailable("Cannot verify the active Multica account".into());
+    let bad = || {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::CANNOT_VERIFY_ACTIVE_MULTICA_ACCOUNT
+        ))
+    };
     let input = std::str::from_utf8(raw).map_err(|_| bad())?;
     let mut lines = input.lines();
     let endpoint = lines
@@ -48,7 +52,11 @@ fn service_id(
     workspace: &str,
     rows: &serde_json::Value,
 ) -> Result<String, Error> {
-    let bad = || Error::Unauthorized("No unique authenticated member in this workspace".into());
+    let bad = || {
+        Error::Unauthorized(muster_agent::display!(
+            daemon_errors::NO_UNIQUE_AUTHENTICATED_MEMBER_WORKSPACE
+        ))
+    };
     let mut matching = rows.as_array().ok_or_else(bad)?.iter().filter(|r| {
         r["workspace_id"] == workspace && r["email"].as_str() == Some(login.1.as_str())
     });
@@ -73,7 +81,11 @@ impl Manager {
         let bytes = self
             .command(&["exec", &c.container_name, "sh", "-c", PRINCIPAL], 10)
             .await
-            .map_err(|_| Error::Unavailable("Check the Multica container login".into()))?;
+            .map_err(|_| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::CHECK_MULTICA_CONTAINER_LOGIN
+                ))
+            })?;
         principal(&bytes)
     }
 
@@ -87,9 +99,9 @@ impl Manager {
         use v1::multica_issue_action::Kind;
         let unlocked = || {
             if daemon.platform().locked() {
-                Err(Error::Unauthorized(
-                    "Unlock the host Mac to manage DSH task sessions".into(),
-                ))
+                Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::UNLOCK_HOST_MAC_MANAGE_DSH_TASK
+                )))
             } else {
                 Ok(())
             }
@@ -99,7 +111,11 @@ impl Manager {
             .app_session_gate
             .clone()
             .try_lock_owned()
-            .map_err(|_| Error::Busy("DSH App is processing a task session".into()))?;
+            .map_err(|_| {
+                Error::Busy(muster_agent::display!(
+                    daemon_errors::DSH_APP_PROCESSING_TASK_SESSION
+                ))
+            })?;
         let create = a.kind == Kind::CreateDshSession as i32;
         let account = self.account(c).await?;
         let members = self
@@ -113,7 +129,9 @@ impl Manager {
         self.resource(c, &r.workspace_id, "issue", &a.id, &a.revision)
             .await?;
         if self.account(c).await? != account {
-            return Err(Error::Conflict("Multica account changed".into()));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::MULTICA_ACCOUNT_CHANGED
+            )));
         }
         let device = daemon.device_id().to_string();
         let task = Task {
@@ -122,18 +140,22 @@ impl Manager {
             workspace: r.workspace_id.clone(),
             task: a.id.clone(),
         };
-        let agent = daemon
-            .agent()
-            .ok_or_else(|| Error::Unavailable("DSH App service is unavailable".into()))?;
+        let agent = daemon.agent().ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::DSH_APP_SERVICE_UNAVAILABLE
+            ))
+        })?;
         let store = agent.deepseek_task_store()?;
-        let link = agent
-            .deepseek_link()
-            .ok_or_else(|| Error::Unavailable("Open DSH App with its desktop plugin".into()))?;
+        let link = agent.deepseek_link().ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::OPEN_DSH_APP_DESKTOP_PLUGIN
+            ))
+        })?;
         let host = link.task_host()?;
         if !crate::agent_bridge::deepseek_desktop(daemon.platform().as_ref(), &host) {
-            return Err(Error::Unavailable(
-                "The plugin is not hosted by the running DSH desktop App".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::PLUGIN_NOT_HOSTED_RUNNING_DSH_DESKTOP
+            )));
         }
         let registry = daemon.store.clone();
         let create_cwd = create.then(|| a.value.clone());
@@ -152,9 +174,9 @@ impl Manager {
                     if platform.locked()
                         || !crate::agent_bridge::deepseek_desktop(platform.as_ref(), &host)
                     {
-                        return Err(Error::Unavailable(
-                            "Original unlocked DSH App is unavailable".into(),
-                        ));
+                        return Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::ORIGINAL_UNLOCKED_DSH_APP_UNAVAILABLE
+                        )));
                     }
                     link.task_session(
                         &host,
@@ -169,7 +191,11 @@ impl Manager {
             )
         })
         .await
-        .map_err(|_| Error::UnknownOutcome("Lost the DSH App operation result".into()))?
+        .map_err(|_| {
+            Error::UnknownOutcome(muster_agent::display!(
+                daemon_errors::LOST_DSH_APP_OPERATION_RESULT
+            ))
+        })?
     }
 }
 
@@ -186,9 +212,9 @@ fn open_slot(
     let existing = registry.multica_task_slot(&task, SLOT, ROLE)?;
     let record = match (create_cwd, existing) {
         (Some(_), Some(_)) => {
-            return Err(Error::Conflict(
-                "This task has a reserved session; use Reopen original session".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::TASK_HAS_RESERVED_SESSION_USE_REOPEN
+            )));
         }
         (Some(value), None) => {
             let cwd = Path::new(value)
@@ -197,7 +223,9 @@ fn open_slot(
                 .filter(|p| p.is_dir())
                 .and_then(|p| p.to_str().map(str::to_owned))
                 .ok_or_else(|| {
-                    Error::Invalid("Choose an existing directory on the host Mac".into())
+                    Error::Invalid(muster_agent::display!(
+                        daemon_errors::CHOOSE_EXISTING_DIRECTORY_HOST_MAC
+                    ))
                 })?;
             let native = NativeSession {
                 device: device.clone(),
@@ -227,9 +255,9 @@ fn open_slot(
             record
         }
         _ => {
-            return Err(Error::Unavailable(
-                "No recoverable original DSH App session for this task".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::NO_RECOVERABLE_ORIGINAL_DSH_APP_SESSION
+            )));
         }
     };
     let native = &record.reservation.native;
@@ -238,9 +266,9 @@ fn open_slot(
         || record.reservation.generation != 1
         || record.reservation.profile != "desktop"
     {
-        return Err(Error::Conflict(
-            "Original DSH App profile/store has changed".into(),
-        ));
+        return Err(Error::Conflict(muster_agent::display!(
+            daemon_errors::ORIGINAL_DSH_APP_PROFILE_STORE_HAS
+        )));
     }
     let reference = record.reference.clone();
     let recovery = !create && record.phase != Phase::Bound;
@@ -273,9 +301,9 @@ fn open_slot(
                 },
             )
             .map_err(|_| {
-                Error::UnknownOutcome(
-                    "DSH App responded but the task binding was not confirmed".into(),
-                )
+                Error::UnknownOutcome(muster_agent::display!(
+                    daemon_errors::DSH_APP_RESPONDED_BUT_TASK_BINDING
+                ))
             })?;
     }
     Ok(reference)

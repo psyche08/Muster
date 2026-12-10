@@ -221,7 +221,7 @@ impl Presentation {
                 let result = output(&result["content"]);
                 if result.is_empty() {
                     let body = crate::display!(claude_cards::NO_START_TARGETS);
-                    named = body.named;
+                    named = body.display_text();
                     body.english
                 } else {
                     result.chars().take(16384).collect()
@@ -249,14 +249,14 @@ impl Presentation {
                     &[("detail", detail)],
                     &[("title", title), ("status", status)],
                 );
-                named = body.named;
+                named = body.display_text();
                 body.english
             }
             DISMISS => match text(&args["reason"], 1200) {
                 Some(reason) => reason,
                 None => {
                     let body = crate::display!(claude_cards::PROPOSAL_WITHDRAWN);
-                    named = body.named;
+                    named = body.display_text();
                     body.english
                 }
             },
@@ -311,7 +311,7 @@ impl Presentation {
         body.truncate(end);
         Some(Text {
             english: body,
-            named,
+            named: named.map(Box::new),
         })
     }
 }

@@ -157,6 +157,9 @@ export namespace muster {
 
             /** Error message */
             message?: (string|null);
+
+            /** Error text */
+            text?: (muster.v1.IDisplayText|null);
         }
 
         /** Represents an Error. */
@@ -173,6 +176,9 @@ export namespace muster {
 
             /** Error message. */
             public message: string;
+
+            /** Error text. */
+            public text?: (muster.v1.IDisplayText|null);
 
             /**
              * Creates a new Error instance using the specified properties.

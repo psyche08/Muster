@@ -1,6 +1,7 @@
 //! Desktop Chat mode: picking a Mac, the catalog, opening a chat, options.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 /// The Chat tab: `provider`'s conversations through a Mac the core picks.
@@ -82,19 +83,21 @@ pub(super) async fn chat_catalog_of(
             return Err(unexpected());
         };
         if !info.services.iter().any(|s| s == "agent.chat") {
-            return Err(Error::Invalid(t!(desktop_chats::NO_DESKTOP_CHATS)));
+            return Err(Error::Invalid(t!(desktop_chats::NO_DESKTOP_CHATS).into()));
         }
         if provider == "codex" && !info.services.iter().any(|s| s == "agent.chat.catalog.v1") {
-            return Err(Error::Invalid(t!(desktop_chats::UPDATE_FOR_TYPED_CATALOG)));
+            return Err(Error::Invalid(
+                t!(desktop_chats::UPDATE_FOR_TYPED_CATALOG).into(),
+            ));
         }
         if !info
             .services
             .iter()
             .any(|s| s == "agent.chat.locked.v1" || s == "agent.chat.interactive.v1")
         {
-            return Err(Error::Unavailable(t!(
-                desktop_chats::UPDATE_FOR_CHAT_CONTROL
-            )));
+            return Err(Error::Unavailable(
+                t!(desktop_chats::UPDATE_FOR_CHAT_CONTROL).into(),
+            ));
         }
         match unary(
             &client,
@@ -110,7 +113,7 @@ pub(super) async fn chat_catalog_of(
         }
     })
     .await
-    .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::DID_NOT_ANSWER))))
+    .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::DID_NOT_ANSWER).into())))
 }
 
 /// Keeps the picked Mac while it can show the chats, else asks every
@@ -168,7 +171,7 @@ pub(super) async fn pick_chat_host(
             )
         })
         .collect();
-    let i = chat_hosts::choose(app, &answers).map_err(Error::Unavailable)?;
+    let i = chat_hosts::choose(app, &answers).map_err(|e| Error::Unavailable(e.into()))?;
     let (host, answer) = answers.into_iter().nth(i).expect("chosen index");
     Ok(PickedHost {
         left: left.filter(|(name, _)| *name != host.name),
@@ -233,7 +236,7 @@ fn load_desktop_chats_preferring(state: &mut State, ctx: &Ctx, preferred: Option
                 ),
             )
             .await
-            .map_err(|_| Error::Unavailable(t!(desktop_chats::HISTORY_TIMED_OUT)))??;
+            .map_err(|_| Error::Unavailable(t!(desktop_chats::HISTORY_TIMED_OUT).into()))??;
             let Resp::AgentChats(catalog) = response else {
                 return Err(unexpected());
             };
@@ -365,7 +368,7 @@ pub(super) fn desktop_chat_open(
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::OPEN_TIMED_OUT))));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::OPEN_TIMED_OUT).into())));
         Msg::DesktopChatOpened {
             view: view_epoch,
             device,
@@ -416,10 +419,9 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == service) {
-                return Err(Error::Invalid(t!(
-                    desktop_chats::UPDATE_FOR_OPTIONS,
-                    name = name
-                )));
+                return Err(Error::Invalid(
+                    t!(desktop_chats::UPDATE_FOR_OPTIONS, name = name).into(),
+                ));
             }
             let req = match set {
                 None => Req::AgentChatOptions(v1::AgentChatOptionsRequest {
@@ -439,7 +441,11 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::MAC_DID_NOT_ANSWER))));
+        .unwrap_or_else(|_| {
+            Err(Error::Unavailable(
+                t!(desktop_chats::MAC_DID_NOT_ANSWER).into(),
+            ))
+        });
         Msg::ChatOptions {
             device,
             session,
@@ -523,9 +529,9 @@ pub(super) fn complete(state: &mut State, ctx: &Ctx) {
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.completion.v1") {
-                return Err(Error::Unavailable(t!(
-                    desktop_chats::UPDATE_FOR_SUGGESTIONS
-                )));
+                return Err(Error::Unavailable(
+                    t!(desktop_chats::UPDATE_FOR_SUGGESTIONS).into(),
+                ));
             }
             let request = Req::AgentComplete(v1::AgentCompleteRequest {
                 session: session.clone(),
@@ -537,7 +543,11 @@ pub(super) fn complete(state: &mut State, ctx: &Ctx) {
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable(t!(desktop_chats::MAC_DID_NOT_ANSWER))));
+        .unwrap_or_else(|_| {
+            Err(Error::Unavailable(
+                t!(desktop_chats::MAC_DID_NOT_ANSWER).into(),
+            ))
+        });
         Msg::Completion {
             device,
             session,
@@ -564,7 +574,7 @@ pub(super) fn msg_completion(
             chat.completion = Some((turn, text));
         }
         Ok(_) => chat.completion_error = t!(desktop_chats::NO_SUGGESTION),
-        Err(error) => chat.completion_error = error.to_string(),
+        Err(error) => chat.completion_error = error.shown(),
     }
 }
 
@@ -593,7 +603,7 @@ pub(super) fn msg_chat_options(
             // A model can change the effort menu. Do not leave stale checkmarks
             // visible after a partial/unknown write or a failed refresh.
             chat.options = None;
-            chat.options_error = error.to_string();
+            chat.options_error = error.shown();
         }
     }
 }
@@ -648,9 +658,9 @@ pub(super) fn msg_desktop_chats(
         Err(error) => {
             view.device_id.clear();
             view.device_name.clear();
-            view.error = error.to_string();
+            view.error = error.shown();
             if state.desktop_chat_retry.take().is_some() {
-                state.toast(error.to_string(), true);
+                state.toast(error.shown(), true);
             }
         }
     }

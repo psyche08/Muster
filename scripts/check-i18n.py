@@ -15,8 +15,11 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
     hardcoded user-visible literal: a string with Chinese characters, or an
     English sentence handed to a toast, an error or a ViewModel field;
   - the daemon crates (DAEMON_SCOPES), whose text crosses RPC as a catalog
-    name (muster_agent::display_text), carry no hardcoded Chinese literal.
-    Their English error text is still pending (PENDING).
+    name (muster_agent::display_text), carry no hardcoded Chinese literal;
+  - the crates whose errors carry catalog text (ERROR_SCOPES) build no
+    error from an English literal or `format!` sentence: the message is
+    `muster_agent::display!(daemon_errors::…)`. Other crates' English error
+    text is still pending (PENDING).
 
 Apple (src/native/apple/MusterApp, Localizable.xcstrings):
   - every entry has an `en` and a `zh-Hans` string unit marked translated,
@@ -98,6 +101,10 @@ DAEMON_SCOPES = [
     CRATES / "muster-agent/src",
     CRATES / "musterd/src",
 ]
+# Sources whose errors (`Error::Invalid(…)` and the like) carry catalog text.
+ERROR_SCOPES = [
+    CRATES / "musterd/src",
+]
 # Swift sources whose literals the Apple checks read.
 SWIFT_SCOPES = [
     APPLE / "Sources/MusterUI",
@@ -108,12 +115,13 @@ NATIVE = ROOT / "src/native"
 PENDING = [
     (
         "Rust daemon errors",
-        "muster-agent / musterd English error and refusal text sent over RPC carries keys (ADR 0412 slice 3b)",
+        "muster-agent and the crates below it: English error text sent over RPC carries keys (ADR 0412 slice 3b)",
     ),
 ]
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
 MARKER = re.compile(r"//\s*i18n:")
+PLACEHOLDER_ANY = re.compile(r"\{[^{}]*\}")
 PLACEHOLDER = re.compile(r"(?<!\{)\{([a-z_][a-z0-9_]*)\}(?!\})")
 
 problems: list[str] = []
@@ -256,6 +264,36 @@ def rust_hardcoded() -> None:
                 if NOT_DISPLAY.search(before.replace("\n", " ")):
                     continue
                 problem(f"{rel(path)}:{number}", f"hardcoded English literal {body[:40]!r} (use t!, or mark `// i18n: <why>`)")
+
+
+ERROR_LITERAL = re.compile(
+    r"\bError::(?:Invalid|NotFound|Unavailable|Conflict|UnknownOutcome|Busy|Timeout|Unauthorized)\(\s*"
+    r"(?:String::from\(|format!\(\s*)?\"((?:[^\"\\\\]|\\\\.)*)\""
+)
+
+
+def rust_error_literals() -> None:
+    """An error built from English in ERROR_SCOPES. A message that only
+    joins placeholders (`"{name}: {error}"`) carries no words to translate."""
+    for scope in ERROR_SCOPES:
+        for path in sorted(scope.rglob("*.rs")):
+            if path.name == "tests.rs" or path.name.endswith("_tests.rs") or "tests" in path.relative_to(scope).parts[:-1]:
+                continue
+            raw = path.read_text()
+            text = strip_test_code(raw)
+            lines = raw.splitlines()
+            for m in ERROR_LITERAL.finditer(text):
+                number = text.count("\n", 0, m.start()) + 1
+                here = lines[number - 1] if number - 1 < len(lines) else ""
+                above = lines[number - 2] if number >= 2 else ""
+                if MARKER.search(here) or MARKER.search(above):
+                    continue
+                if not re.search(r"[A-Za-z]", PLACEHOLDER_ANY.sub("", m.group(1))):
+                    continue
+                problem(
+                    f"{rel(path)}:{number}",
+                    f"English error {m.group(1)[:40]!r} (use muster_agent::display!(daemon_errors::…), or mark `// i18n: <why>`)",
+                )
 
 
 def rust_unused(entries: dict[str, dict]) -> None:
@@ -767,6 +805,7 @@ def main() -> int:
     entries = rust_catalog()
     rust_unused(entries)
     rust_hardcoded()
+    rust_error_literals()
     strings = apple_catalog()
     if strings is None:
         problem(rel(XCSTRINGS.parent), "Localizable.xcstrings is missing")

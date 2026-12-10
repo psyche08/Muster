@@ -11,6 +11,54 @@ fn put(plain: &mut String, text: Option<&v1::DisplayText>) {
     }
 }
 
+/// What a person sees for an error: a message the daemon named, in this
+/// app's language, otherwise the error's English as before.
+pub(crate) trait Shown {
+    fn shown(&self) -> String;
+}
+
+impl Shown for crate::Error {
+    fn shown(&self) -> String {
+        rendered(self.message().named.as_deref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
+impl Shown for muster_rpc::Error {
+    fn shown(&self) -> String {
+        match self {
+            muster_rpc::Error::Remote {
+                text: Some(text), ..
+            } => rendered(Some(text)).unwrap_or_else(|| self.to_string()),
+            _ => self.to_string(),
+        }
+    }
+}
+
+impl Shown for String {
+    fn shown(&self) -> String {
+        self.clone()
+    }
+}
+
+/// The embedded daemon's error (phones run musterd in the app).
+impl Shown for musterd::Error {
+    fn shown(&self) -> String {
+        rendered(self.named().as_ref()).unwrap_or_else(|| self.to_string())
+    }
+}
+
+/// Errors that carry no catalog text yet, shown as before.
+macro_rules! shown_as_english {
+    ($($error:ty),+) => {
+        $(impl Shown for $error {
+            fn shown(&self) -> String {
+                self.to_string()
+            }
+        })+
+    };
+}
+shown_as_english!(muster_agent::Error, muster_core::Error, std::io::Error);
+
 /// An operation's result, as toasts and cards quote it.
 pub(crate) fn op_result(result: &mut v1::OpResult) {
     put(&mut result.message, result.text.as_ref());
@@ -152,6 +200,33 @@ mod tests {
         };
         op_result(&mut result);
         assert_eq!(result.message, message);
+    }
+
+    /// A refusal the daemon named shows in this app's language; the English
+    /// stays what code compares, and an older daemon's refusal shows as before.
+    #[test]
+    fn a_named_refusal_shows_in_this_app() {
+        let error: crate::Error = muster_rpc::Error::Remote {
+            code: v1::error::Code::Invalid,
+            message: "invalid: Empty terminal ID".into(),
+            text: display!(daemon_errors::EMPTY_TERMINAL_ID)
+                .display_text()
+                .map(Box::new),
+        }
+        .into();
+        assert!(matches!(&error, crate::Error::Invalid(_)));
+        assert!(error.to_string().ends_with("invalid: Empty terminal ID"));
+        assert_eq!(
+            error.shown(),
+            muster_i18n::t!(daemon_errors::EMPTY_TERMINAL_ID)
+        );
+        let older: crate::Error = muster_rpc::Error::Remote {
+            code: v1::error::Code::Invalid,
+            message: "invalid: Empty terminal ID".into(),
+            text: None,
+        }
+        .into();
+        assert_eq!(older.shown(), older.to_string());
     }
 
     #[test]

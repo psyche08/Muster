@@ -3111,9 +3111,9 @@ impl Engine {
     /// every Mac whose sharing is on (§5.9).
     fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
         if !daemon.policy().read().unwrap().desk.enabled {
-            return Err(Error::Unavailable(
-                "keyboard and mouse sharing is off on this Mac".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::KEYBOARD_MOUSE_SHARING_OFF_MAC
+            )));
         }
         let before = *self.replica.run().run();
         match self.replica.resume(mint_epoch(rand::random())) {
@@ -3129,10 +3129,13 @@ impl Engine {
                 );
                 Ok(())
             }
-            Err(RunError::AlreadyActive) => {
-                Err(Error::Conflict("the desk is already running".into()))
-            }
-            Err(error) => Err(Error::Invalid(format!("resume not written: {error:?}"))),
+            Err(RunError::AlreadyActive) => Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::DESK_ALREADY_RUNNING
+            ))),
+            Err(error) => Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::RESUME_NOT_WRITTEN,
+                error = format!("{:?}", error)
+            ))),
         }
     }
 
@@ -3146,9 +3149,9 @@ impl Engine {
     ) -> Result<(), Error> {
         if let Some(base) = base {
             if !force && base != self.replica.layout_stamp() {
-                return Err(Error::Conflict(
-                    "the layout changed since this arrangement was drawn".into(),
-                ));
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::LAYOUT_CHANGED_SINCE_ARRANGEMENT_DRAWN
+                )));
             }
         }
         match self.replica.apply_layout(tiles) {
@@ -3157,11 +3160,14 @@ impl Engine {
                 self.broadcast_doc(None);
                 Ok(())
             }
-            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(format!(
-                "the displays of {} are not known yet",
-                device.short()
+            Err(DocError::NotSynced(device)) => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::DISPLAYS_NOT_KNOWN,
+                device = device.short()
             ))),
-            Err(error) => Err(Error::Invalid(format!("layout refused: {error}"))),
+            Err(error) => Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::LAYOUT_REFUSED,
+                error = error
+            ))),
         }
     }
 
