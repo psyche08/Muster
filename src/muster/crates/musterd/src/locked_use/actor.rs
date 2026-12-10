@@ -74,6 +74,9 @@ pub(super) async fn run(
             .is_some_and(|t| t.io.clone().try_write_owned().is_err())
     };
     let mut guard: Option<Box<dyn ConsoleGuard>> = None;
+    // The monitors helper stays stopped from before the watchdog starts until
+    // this transaction ends (desk-and-displays §7.4, ADR 0432).
+    let mut monitors_hold = None;
     let mut pending: Option<Reply> = None;
     let mut cancel = CancellationToken::new();
     let mut unlock_started = false;
@@ -364,6 +367,12 @@ pub(super) async fn run(
                 Ok(_) => {
                     cancel = token;
                     pending = Some(reply);
+                    if monitors_hold.is_none() {
+                        if let Some(monitors) = daemon.monitors() {
+                            monitors_hold =
+                                Some(monitors.raise(crate::monitors::Cover::LockedUse).await);
+                        }
+                    }
                     match os.guard(
                         *challenge.nonce(),
                         MAX_TTL.saturating_sub(started.elapsed()),
@@ -860,7 +869,7 @@ pub(super) fn start_action(
                 &peer,
                 &muster_core::Permission::LockedControl,
                 &checked_daemon.policy().read().unwrap(),
-                &muster_core::TargetState { locked: true },
+                &crate::desk::target(&checked_daemon, true),
             )
             .is_allow()
             && crate::handler::locked_operation_permission(&checked_daemon, &checked_request)
@@ -870,7 +879,7 @@ pub(super) fn start_action(
                         &peer,
                         &permission,
                         &checked_daemon.policy().read().unwrap(),
-                        &muster_core::TargetState { locked: true },
+                        &crate::desk::target(&checked_daemon, true),
                     ) == muster_core::Decision::Allow
                 })
     });

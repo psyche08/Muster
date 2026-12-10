@@ -253,7 +253,8 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         agent.orca.home = muster_agent::orca_ide::store::home();
     }
     // Composer suggestions (ADR 0413): one temporary Codex or Claude fork
-    // per completed turn of a watched desktop session.
+    // per completed turn of a watched desktop session. The daemon reads
+    // Claude Desktop's own suggestion first when it safely can (ADR 0442).
     if let Some(agent) = config.agent.as_mut() {
         agent.predictor = Some(std::sync::Arc::new(
             muster_agent::prediction::Providers::default(),

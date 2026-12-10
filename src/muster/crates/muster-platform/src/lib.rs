@@ -7,9 +7,21 @@
 //! wait for the P0 device checks in docs/P0-validation.md.
 
 pub mod locked_use;
+// The monitors helper's protocol (ADR 0432): OS-free, so it is checked on
+// every host; the helper and its client are macOS-only.
+pub mod monitors_wire;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod native_chat;
+// The desk pasteboard helper's protocol and request loop (ADR 0431): OS-free,
+// so it is checked on every host; the helper's pasteboard and its client are
+// macOS-only.
+pub mod pasteboard_wire;
 pub mod probe;
+// The OS-free part of the session signals (ADR 0427). Only macOS has an
+// adapter so far; elsewhere its crate-private parts serve only its tests,
+// which run on every host.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod session_signals;
 pub mod signer;
 #[cfg(windows)]
 mod windows;

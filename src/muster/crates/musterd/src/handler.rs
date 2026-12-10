@@ -102,6 +102,10 @@ fn access_for(req: &Req) -> Access {
         | Req::PolicySet(_)
         | Req::NetworkRefresh(_)
         | Req::DesktopUpdateLease(_)
+        // Desk grants are this Mac's owner's alone (ADR 0426).
+        | Req::Desk(_)
+        // This Mac's display brightness, for now (ADR 0432).
+        | Req::Monitors(_)
         // A forward makes this machine reach into a member's loopback, so it
         // is the local owner's to ask for; the member decides its own side.
         | Req::ForwardOpen(_) => Access::LocalOnly,
@@ -647,7 +651,7 @@ fn authorize_request(
                 &peer,
                 &Permission::LockedControl,
                 &policy,
-                &TargetState { locked: true },
+                &crate::desk::target(daemon, true),
             )
             .is_allow()
             {
@@ -689,7 +693,7 @@ fn authorize_request(
                         control: true,
                     },
                     &daemon.policy().read().unwrap(),
-                    &TargetState { locked: false },
+                    &crate::desk::target(daemon, false),
                 ) == Decision::Allow
             };
             // Do not reveal whether a session exists to members without Agent access.
@@ -835,9 +839,7 @@ fn admit(
     request: &Req,
     permission: &Permission,
 ) -> Result<(), Error> {
-    let target = TargetState {
-        locked: daemon.platform().locked(),
-    };
+    let target = crate::desk::target(daemon, daemon.platform().locked());
     let roster = daemon.roster().read().unwrap();
     let state = roster.state();
     let policy = daemon.policy().read().unwrap();
@@ -905,9 +907,7 @@ impl<'a> AgentVisibility<'a> {
                 Principal::Remote(peer) => Some(peer),
                 _ => None,
             },
-            target: TargetState {
-                locked: daemon.platform().locked(),
-            },
+            target: crate::desk::target(daemon, daemon.platform().locked()),
         }
     }
 
@@ -1525,7 +1525,7 @@ async fn dispatch(
                         .await?;
                     last_status = Some(status);
                 }
-                let policy = daemon.policy_view();
+                let policy = daemon.policy_view_for(ctx.principal);
                 if last_policy.as_ref() != Some(&policy) {
                     events.send(v1::event::Ev::Policy(policy.clone())).await?;
                     last_policy = Some(policy);
@@ -1638,7 +1638,7 @@ async fn dispatch(
             Resp::Ack(v1::Ack {})
         }
         Req::DeviceSetCover(r) => {
-            daemon.set_cover(r.on);
+            daemon.set_privacy_cover(r.on).await;
             Resp::DeviceInfo(daemon.device_info())
         }
         Req::AuthorizeLoginKey(r) => {
@@ -1657,6 +1657,14 @@ async fn dispatch(
                 }
                 "ax-question" => agent_of(daemon)?.question_diagnostic(&r.arg)?,
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
+                // The DDC requests this musterd sent lately (ADR 0432).
+                "monitors-ddc-log" => {
+                    let monitors = daemon.monitors().ok_or_else(|| {
+                        Error::Unavailable("this device does not control display brightness".into())
+                    })?;
+                    let log = monitors.ddc_log().await;
+                    log.iter().map(|entry| format!("{entry}\n")).collect()
+                }
                 "ax-chat-options" => {
                     let _write =
                         daemon
@@ -1933,7 +1941,34 @@ async fn dispatch(
             daemon.set_network_access_mode(r.mode.parse()?).await?;
             Resp::NetworkStatus(daemon.network_status())
         }
-        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view()),
+        Req::PolicyGet(_) => Resp::Policy(daemon.policy_view_for(ctx.principal)),
+        Req::Desk(r) => match r.op {
+            Some(v1::desk_request::Op::Watch(true)) => {
+                crate::desk::watch(daemon, &events).await?;
+                Resp::Ack(v1::Ack {})
+            }
+            Some(v1::desk_request::Op::Watch(false)) => {
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
+            }
+            Some(op) => {
+                crate::desk::request(daemon, op).await?;
+                Resp::Desk(crate::desk::full_status(daemon, true).await?)
+            }
+            None => return Err(Error::Invalid("desk operation is required".into())),
+        },
+        Req::Monitors(r) => {
+            let monitors = daemon.monitors().ok_or_else(|| {
+                Error::Unavailable("this device does not control display brightness".into())
+            })?;
+            match r.op {
+                Some(v1::monitors_request::Op::Watch(true)) => {
+                    monitors.watch(&events).await?;
+                    Resp::Ack(v1::Ack {})
+                }
+                Some(op) => Resp::Monitors(monitors.request(op).await?),
+                None => return Err(Error::Invalid("monitors operation is required".into())),
+            }
+        }
         Req::PolicySet(r) => {
             let Some(policy) = r.policy else {
                 return Err(Error::Invalid("policy is required".into()));
@@ -1942,7 +1977,7 @@ async fn dispatch(
             // A window that cannot be opened is reported to whoever asked for
             // it, but the policy it was asked for stands.
             daemon.sync_web_window().await?;
-            Resp::Policy(daemon.policy_view())
+            Resp::Policy(daemon.policy_view_for(ctx.principal))
         }
 
         // ---------------------------------------------------------- terminal

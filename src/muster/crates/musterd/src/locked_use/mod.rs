@@ -146,6 +146,16 @@ impl Owner {
         }
     }
 
+    /// Whether a Locked Use window is open, from its challenge to its end.
+    /// Never blocks: while another holder is changing the window it reads as
+    /// open, so a caller that treats it as a cover fails closed (ADR 0426).
+    pub(crate) fn active(&self) -> bool {
+        match self.current.try_lock() {
+            Ok(current) => current.is_some(),
+            Err(_) => true,
+        }
+    }
+
     /// Display projection only. This nonce is not authority: cancellation
     /// always checks the authenticated transport peer against the live owner.
     pub fn manual_status(&self) -> (String, Vec<u8>, bool) {

@@ -36,6 +36,7 @@ mod inline_image;
 pub mod jsonl;
 pub mod launch;
 pub mod local_input;
+pub mod local_path;
 pub mod model;
 mod muster_archive;
 pub mod native_approval;

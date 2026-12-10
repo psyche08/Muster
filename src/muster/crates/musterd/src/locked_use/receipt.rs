@@ -132,7 +132,7 @@ impl ReceiptWait {
                 &self.peer,
                 &permission,
                 &daemon.policy().read().unwrap(),
-                &muster_core::TargetState { locked: false },
+                &crate::desk::target(&daemon, false),
             ) != muster_core::Decision::Allow
             {
                 return Err(Error::Unauthorized(match self.awaited {

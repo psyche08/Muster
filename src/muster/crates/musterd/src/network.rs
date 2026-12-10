@@ -334,6 +334,11 @@ impl Daemon {
         if cfg!(target_os = "macos") {
             services.push("locked.device.v1".to_string());
         }
+        // Only while the desk service runs with an adapter that takes
+        // visitors: a test adapter in this slice (ADR 0428).
+        if self.desk.advertises() {
+            services.push(muster_proto::DESK.to_string());
+        }
         if self.agent().is_some() {
             services.push("agent".to_string());
             #[cfg(any(unix, windows))]
@@ -879,7 +884,19 @@ impl Daemon {
             web_window: policy.web_window.as_ref().map(|window| v1::WebWindow {
                 origin: window.origin.clone(),
             }),
+            desk: Some(Box::new(crate::desk::view(&policy.desk))),
         }
+    }
+
+    /// The policy as `principal` may read it. This Mac's desk grants are its
+    /// owner's alone (ADR 0426): every other member, a network admin
+    /// included, reads them as absent, as it cannot ask for `DeskStatus`.
+    pub fn policy_view_for(&self, principal: muster_rpc::Principal) -> v1::Policy {
+        let mut view = self.policy_view();
+        if principal != muster_rpc::Principal::Local {
+            view.desk = None;
+        }
+        view
     }
 
     pub fn set_policy(&self, view: &v1::Policy) -> Result<(), Error> {
@@ -955,6 +972,10 @@ impl Daemon {
                 .transpose()?,
             offer_multica: current.offer_multica,
             multica_workspaces: current.multica_workspaces.clone(),
+            // Desk grants are written only through DeskRequest (ADR 0426): a
+            // whole-policy save, whatever its copy says, keeps the stored ones
+            // and leaves the desk lease generation alone.
+            desk: current.desk.clone(),
         };
         self.store().set_policy(&policy)?;
         if desktop_changed {

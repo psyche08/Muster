@@ -42,6 +42,11 @@ muster-rpc = { path = "../muster-rpc" }
 muster-terminal = { path = "../muster-terminal" }
 muster-agent = { path = "../muster-agent" }
 muster-platform = { path = "../muster-platform" }
+# Display brightness rules (ADR 0432).
+muster-monitors = { path = "../muster-monitors" }
+# Universal Control: the desk.v1 codec, admission, layout replica and the
+# target engine the desk service drives (ADR 0428).
+muster-desk = { path = "../muster-desk" }
 muster-paths = { path = "../muster-paths" }
 muster-logs = { path = "../muster-logs", default-features = false }
 anyhow.workspace = true
@@ -86,7 +91,11 @@ windows-sys = { version = "0.61", features = ["Win32_System_Pipes", "Win32_Syste
 # Tests start daemons without a TPM (ADR 0404).
 muster-platform = { path = "../muster-platform", features = ["linux-soft-key"] }
 futures-util.workspace = true
+# The monitors actor's tests run on tokio's paused clock (ADR 0432).
+tokio = { workspace = true, features = ["test-util"] }
 muster-relay = { path = "../muster-relay" }
+# The desk diagnostics test runs on muster-desk's simulated clock (ADR 0428).
+muster-desk = { path = "../muster-desk", features = ["sim"] }
 tempfile = "3"
 rcgen.workspace = true
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }

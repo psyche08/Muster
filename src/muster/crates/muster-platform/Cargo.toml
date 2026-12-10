@@ -32,9 +32,17 @@ muster-proto = { path = "../muster-proto" }
 muster-agent = { path = "../muster-agent" }
 muster-store = { path = "../muster-store" }
 muster-core = { path = "../muster-core" }
+# The display monitors service's types (ADR 0432): the helper and its client
+# turn what macOS reports into them; muster-monitors never depends back.
+muster-monitors = { path = "../muster-monitors" }
+# The desk engine the macOS input adapter serves (ADR 0424), and the desk
+# clipboard model that the OS-free pasteboard helper protocol uses on every
+# host (ADR 0431), so muster-desk is not a macOS-only dependency.
+muster-desk = { path = "../muster-desk" }
 anyhow.workspace = true
 tokio.workspace = true
 async-trait = "0.1"
+serde.workspace = true
 serde_json.workspace = true
 url = "2"
 log.workspace = true

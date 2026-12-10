@@ -10,6 +10,7 @@ mod blackout;
 pub mod browser;
 pub mod build_info;
 pub mod cloud_http;
+mod composer_suggestion;
 #[cfg(target_os = "macos")]
 pub mod ghostty;
 pub mod handler;
@@ -28,6 +29,20 @@ pub mod vision;
 pub mod voice;
 pub mod web;
 
+pub(crate) mod desk;
+/// The `desk.v1` service's test surface (ADR 0428): the fake input adapter
+/// and a handle that drives this Mac's side of the desk until the macOS
+/// adapter is wired.
+#[doc(hidden)]
+pub mod desk_testing {
+    pub use crate::desk::clip::{CLIP_ABORTED_CODE, CLIP_REFUSED_CODE, ClipView};
+    pub use crate::desk::diagnostics::{Crossing, Diagnostics, Direction};
+    pub use crate::desk::fake::{FakeAdapter, FakeDisplay, FakePasteboard, Injected};
+    pub use crate::desk::service::{
+        CLOSE_CODE, DeskHandle, DeskSnapshot, PROTOCOL_CODE, PeerView, SourceView, UNBOUND_CODE,
+        UNKNOWN_ROLE_CODE,
+    };
+}
 mod desktop_session;
 #[cfg(windows)]
 pub use desktop_session::console_worker::run_console_worker;
@@ -35,6 +50,12 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+// Display brightness through the monitors helper (ADR 0432). It runs on
+// macOS only. Every other target compiles its OS-free actor, phones
+// included, and never starts it; ADR 0432 records why the phone builds do
+// not cfg it out yet (desk-and-displays §2.3).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod monitors;
 #[cfg(target_os = "macos")]
 mod plugin_install;
 
@@ -262,6 +283,8 @@ pub struct Daemon {
     #[cfg(target_os = "macos")]
     desktop_idle: desktop_session::host::IdleHost,
     desktop_permissions: desktop_session::permissions::Permissions,
+    /// Keyboard-and-mouse sharing: the desk lease generation (ADR 0426).
+    desk: desk::Desk,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_occupancy: Arc<desktop_session::occupancy::Occupancy>,
     #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -269,6 +292,15 @@ pub struct Daemon {
     #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     desktop_confirmation: desktop_session::confirmation::Confirmation,
     blackout: Option<blackout::Blackout>,
+    /// This Mac's display brightness (ADR 0432): a Desktop that listens.
+    monitors: Option<monitors::Monitors>,
+    /// Holds the monitors helper stopped while the privacy cover is up. The
+    /// async lock also takes cover requests one at a time.
+    privacy_monitors: tokio::sync::Mutex<Option<monitors::CoverHold>>,
+    /// Sleep, wake, lock and session signals on their own run-loop thread
+    /// (ADR 0427), logged and fed to the monitors actor.
+    #[cfg(target_os = "macos")]
+    session_signals: Option<muster_platform::macos::session_signals::SessionSignals>,
     multica: multica::Manager,
     /// Display-only root-helper installation observation: 0 unavailable, 1 checking, 2 verified, 3 pending.
     plugin_setup: std::sync::atomic::AtomicU8,
@@ -485,7 +517,16 @@ impl Daemon {
         )
         .await?;
         let (changed, _) = broadcast::channel(64);
+        // Claude Desktop's own suggestion is read before the fork (ADR 0442);
+        // the reader needs the daemon, which exists only after the service.
+        let mut desktop_first = None;
         let agent = config.agent.clone().map(|mut agent| {
+            if let Some(fallback) = agent.predictor.take() {
+                let first = Arc::new(composer_suggestion::DesktopFirst::new(fallback));
+                agent.predictor =
+                    Some(first.clone() as Arc<dyn muster_agent::prediction::Predictor>);
+                desktop_first = Some(first);
+            }
             agent.side_chat_db = Some(config.dir.join("side-chats.sqlite"));
             agent.history_cache = Some(config.dir.join("history-index"));
             agent.muster_archive = Some(config.dir.join("session-archive.json"));
@@ -540,18 +581,30 @@ impl Daemon {
         let scheduler = scheduler::Scheduler::load(&store);
         let dispatch = dispatch::Dispatch::load(&store);
         #[cfg(target_os = "macos")]
+        let monitors = (config.listen && kind == DeviceKind::Desktop)
+            .then(|| monitors::Monitors::start(store.clone()));
+        #[cfg(not(target_os = "macos"))]
+        let monitors: Option<monitors::Monitors> = None;
+        #[cfg(target_os = "macos")]
         let blackout = if config.listen && kind == DeviceKind::Desktop {
-            Some(blackout::Blackout::start(&store)?)
+            Some(blackout::Blackout::start(&store, monitors.clone())?)
         } else {
             None
         };
         #[cfg(not(target_os = "macos"))]
         let blackout = None;
+        #[cfg(target_os = "macos")]
+        let session_signals = if config.listen && kind == DeviceKind::Desktop {
+            start_session_signals(monitors.clone())
+        } else {
+            None
+        };
         let daemon = Arc::new(Self {
             desktop_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             #[cfg(target_os = "macos")]
             desktop_idle: Default::default(),
             desktop_permissions: Default::default(),
+            desk: Default::default(),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_occupancy: Default::default(),
             #[cfg(any(target_vendor = "apple", target_env = "ohos"))]
@@ -559,6 +612,10 @@ impl Daemon {
             #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
             desktop_confirmation: Default::default(),
             blackout,
+            monitors,
+            privacy_monitors: tokio::sync::Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            session_signals,
             #[cfg(windows)]
             _identity_owner,
             locked_use,
@@ -605,6 +662,11 @@ impl Daemon {
             desktop_tasks: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
         });
+        if let Some(first) = &desktop_first {
+            first.attach(Arc::new(composer_suggestion::DaemonRead(Arc::downgrade(
+                &daemon,
+            ))));
+        }
         if daemon.config.listen && cfg!(target_os = "macos") {
             // No bridge listener exists yet, so launchers from a previous bridge
             // process cannot belong to an active turn.
@@ -1131,6 +1193,33 @@ impl Daemon {
         self.covered.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// This Mac's display brightness, on a Desktop that listens (ADR 0432).
+    pub(crate) fn monitors(&self) -> Option<&monitors::Monitors> {
+        self.monitors.as_ref()
+    }
+
+    /// Raises or lowers the privacy cover, then stops the monitors helper
+    /// while it is up and lets it restart after it comes down (§7.4,
+    /// ADR 0432).
+    ///
+    /// The cover is recorded first, in arrival order, so it gates access at
+    /// once. The app draws it as a window and writes no gamma table, so it
+    /// need not wait for the helper to exit. Requests then take the monitors
+    /// hold one at a time, each matching it to the cover as it is by then,
+    /// so the last request decides both.
+    pub(crate) async fn set_privacy_cover(&self, on: bool) {
+        self.set_cover(on);
+        let Some(monitors) = &self.monitors else {
+            return;
+        };
+        let mut hold = self.privacy_monitors.lock().await;
+        if !self.covered() {
+            hold.take();
+        } else if hold.is_none() {
+            *hold = Some(monitors.raise(monitors::Cover::Privacy).await);
+        }
+    }
+
     pub fn set_cover(&self, on: bool) {
         self.covered.store(on, std::sync::atomic::Ordering::Relaxed);
         log::info!("privacy cover {}", if on { "up" } else { "down" });
@@ -1167,6 +1256,36 @@ impl Daemon {
     pub fn vnet(&self) -> Option<Arc<Vnet>> {
         self.vnet.lock().unwrap().clone()
     }
+    /// Starts the `desk.v1` service with the fake input adapter (ADR 0428),
+    /// after a running one has stopped. Tests only: no shipped build starts
+    /// it until the macOS adapter is wired, and only a ready adapter
+    /// advertises `desk.v1`.
+    #[doc(hidden)]
+    pub async fn start_desk(
+        self: &Arc<Self>,
+        adapter: desk_testing::FakeAdapter,
+    ) -> desk_testing::DeskHandle {
+        desk::start_service(self, adapter, None).await
+    }
+
+    /// [`Daemon::start_desk`] with clipboard sharing over `pasteboard`, a
+    /// board in memory behind a stand-in for the pasteboard helper (ADR
+    /// 0431). Without one this Mac never declares CLIP. Tests only.
+    #[doc(hidden)]
+    pub async fn start_desk_with_pasteboard(
+        self: &Arc<Self>,
+        adapter: desk_testing::FakeAdapter,
+        pasteboard: desk_testing::FakePasteboard,
+    ) -> desk_testing::DeskHandle {
+        desk::start_service(self, adapter, Some(pasteboard.launcher())).await
+    }
+
+    /// Stops the `desk.v1` service; this Mac stops advertising it.
+    #[doc(hidden)]
+    pub async fn stop_desk(&self) {
+        desk::stop_service(self).await;
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<()> {
         self.changed.subscribe()
     }
@@ -1200,6 +1319,7 @@ impl Daemon {
     pub async fn shutdown(&self) {
         self.closing
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        desk::stop_service(self).await;
         let startup = self.vnet_startup.lock().unwrap().take();
         if let Some(startup) = startup {
             startup.task.abort();
@@ -1227,6 +1347,14 @@ impl Daemon {
         if let Some(blackout) = &self.blackout {
             blackout.stop().await;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(signals) = &self.session_signals {
+            signals.stop();
+        }
+        self.privacy_monitors.lock().await.take();
+        if let Some(monitors) = &self.monitors {
+            monitors.shutdown().await;
+        }
         self.locked_use.shutdown();
         // Drop the listening endpoint before a replacement daemon binds the same name.
         let tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
@@ -1243,6 +1371,44 @@ impl Daemon {
         self.node().shutdown().await;
         #[cfg(unix)]
         let _ = std::fs::remove_file(self.config.socket_path());
+    }
+}
+
+/// Starts the session signals thread, which logs each signal (ADR 0427)
+/// and feeds the monitors actor's quiet rules (ADR 0432). Without it musterd
+/// runs on.
+#[cfg(target_os = "macos")]
+fn start_session_signals(
+    monitors: Option<monitors::Monitors>,
+) -> Option<muster_platform::macos::session_signals::SessionSignals> {
+    use muster_platform::macos::session_signals::SessionSignals;
+    let sink = monitors.clone();
+    let started = SessionSignals::start(move |signal| {
+        log::info!("session signal: {}", signal.name());
+        if let Some(monitors) = &sink {
+            monitors.session(signal);
+        }
+    });
+    match started {
+        Ok(signals) => {
+            if let Some(now) = signals.current() {
+                if let Some(monitors) = &monitors {
+                    monitors.observed(now);
+                }
+                log::info!(
+                    "session signals: watching; on console {}, login done {}, locked {}, screens asleep {}",
+                    now.on_console,
+                    now.login_done,
+                    now.screen_locked,
+                    now.screens_asleep
+                );
+            }
+            Some(signals)
+        }
+        Err(error) => {
+            log::warn!("session signals unavailable: {error}");
+            None
+        }
     }
 }
 
@@ -1273,6 +1439,16 @@ impl ServiceHandler for RemoteService {
                     web::serve(&daemon, peer, send, recv).await;
                 }
                 return;
+            }
+            // Keyboard-and-mouse sharing (ADR 0428), while its service runs.
+            // Without one the stream is dropped below, as an old peer does.
+            if hello.service == muster_proto::DESK {
+                if let Some(daemon) = daemon.upgrade() {
+                    if let Some(desk) = daemon.desk.service() {
+                        desk.accept(&daemon, peer, hello.version, send, recv).await;
+                        return;
+                    }
+                }
             }
             if hello.service != SERVICE || hello.version != SERVICE_VERSION {
                 log::info!(

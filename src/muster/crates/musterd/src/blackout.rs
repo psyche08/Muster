@@ -15,19 +15,25 @@ pub(crate) struct Blackout {
 }
 
 impl Blackout {
+    /// `monitors`, when this Mac controls display brightness, stops its
+    /// helper before the panel covers the screens (ADR 0432).
     #[cfg(target_os = "macos")]
-    pub fn start(store: &Store) -> Result<Self, Error> {
-        Self::with_panel(store, muster_platform::macos::bundle::panel)
+    pub fn start(
+        store: &Store,
+        monitors: Option<crate::monitors::Monitors>,
+    ) -> Result<Self, Error> {
+        Self::with_panel(store, muster_platform::macos::bundle::panel, monitors)
     }
 
     #[cfg(target_os = "macos")]
     fn with_panel(
         store: &Store,
         path: impl Fn() -> Result<std::path::PathBuf, String> + Send + 'static,
+        monitors: Option<crate::monitors::Monitors>,
     ) -> Result<Self, Error> {
         let (desired, rx) = watch::channel(store.kv_get(KEY)?.as_deref() == Some(b"on"));
         let observed = Arc::new(Mutex::new(String::new()));
-        let task = tokio::spawn(supervise(rx, observed.clone(), path));
+        let task = tokio::spawn(supervise(rx, observed.clone(), path, monitors));
         Ok(Self {
             desired: Mutex::new(desired),
             observed,
@@ -48,6 +54,21 @@ impl Blackout {
         store.kv_set(KEY, if on { b"on" } else { b"off" })?;
         desired.send_replace(on);
         Ok(())
+    }
+
+    /// Whether the owner asked for the blackout, whatever the panel reports.
+    pub fn enabled(&self) -> bool {
+        *self.desired.lock().unwrap().borrow()
+    }
+
+    /// A blackout the owner turned `on` or off, with no panel to supervise.
+    #[cfg(test)]
+    pub(crate) fn fixed(on: bool) -> Self {
+        Self {
+            desired: Mutex::new(watch::channel(on).0),
+            observed: Default::default(),
+            task: Mutex::new(None),
+        }
     }
 
     pub fn view(&self) -> DisplayBlackout {
@@ -79,11 +100,21 @@ async fn supervise(
     mut desired: watch::Receiver<bool>,
     observed: Arc<Mutex<String>>,
     path: impl Fn() -> Result<std::path::PathBuf, String>,
+    monitors: Option<crate::monitors::Monitors>,
 ) {
     use std::time::Duration;
+    // Held from before the panel starts until the owner turns the blackout
+    // off, across the panel's retries: the monitors helper stays stopped
+    // (desk-and-displays §7.4).
+    let mut hold = None;
     loop {
         if desired.has_changed().is_err() || desired.wait_for(|on| *on).await.is_err() {
             return;
+        }
+        if hold.is_none() {
+            if let Some(monitors) = &monitors {
+                hold = Some(monitors.raise(crate::monitors::Cover::Blackout).await);
+            }
         }
         let result = run_panel(&mut desired, &observed, path()).await;
         match result {
@@ -96,6 +127,9 @@ async fn supervise(
                 }
                 observed.lock().unwrap().clear();
             }
+        }
+        if !*desired.borrow() {
+            hold = None;
         }
     }
 }
@@ -168,7 +202,7 @@ mod tests {
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
         let start = || {
             let path = helper.clone();
-            Blackout::with_panel(&store, move || Ok(path.clone())).unwrap()
+            Blackout::with_panel(&store, move || Ok(path.clone()), None).unwrap()
         };
         let first = start();
         assert!(first.set(&store, true, true).is_err());

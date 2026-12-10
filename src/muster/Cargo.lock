@@ -2344,6 +2344,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-desk"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "muster-proto",
+ "proptest",
+]
+
+[[package]]
 name = "muster-ffi"
 version = "0.1.0"
 dependencies = [
@@ -2440,6 +2449,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "muster-monitors"
+version = "0.1.0"
+dependencies = [
+ "muster-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "muster-net"
 version = "0.1.0"
 dependencies = [
@@ -2488,12 +2506,15 @@ dependencies = [
  "log",
  "muster-agent",
  "muster-core",
+ "muster-desk",
  "muster-linux-tpm",
+ "muster-monitors",
  "muster-paths",
  "muster-proto",
  "muster-store",
  "muster-windows-tpm",
  "rand 0.8.8",
+ "serde",
  "serde_json",
  "tokio",
  "url",
@@ -2650,8 +2671,10 @@ dependencies = [
  "muster-agent",
  "muster-browser",
  "muster-core",
+ "muster-desk",
  "muster-local",
  "muster-logs",
+ "muster-monitors",
  "muster-net",
  "muster-paths",
  "muster-platform",

@@ -191,6 +191,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         multica_page: Some(state.multica_page.clone()),
         vision: Some(state.vision.clone()),
         file_guard: crate::update::file_guard::view(state),
+        menu_bar: crate::update::menu_bar::view(state),
         report: crate::update::report::view(state),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices
@@ -2146,6 +2147,23 @@ fn local_mac(state: &State) -> Option<muster_proto::v1::DeviceState> {
     Some(info.state.clone().unwrap_or_default())
 }
 
+/// The page opens by itself only while Accessibility is missing, or once
+/// its grant lands in this session and the restart that makes it take is
+/// offered, and it stays closed once the owner closed it. With
+/// Accessibility granted, Screen Recording and the Locked Use plugin wait
+/// in Settings, which opens the same page (ADR 0227).
+fn setup_page_open(state: &State, device: &muster_proto::v1::DeviceState) -> bool {
+    !state.desktop_setup_dismissed
+        && (device.accessibility == "missing" || state.desktop_accessibility_granted)
+}
+
+/// Whether the main window shows this Mac's setup page by itself. The menu
+/// bar's service card sends the person there, so it follows the same rule
+/// (ADR 0435).
+pub(crate) fn desktop_setup_visible(state: &State) -> bool {
+    local_mac(state).is_some_and(|device| setup_page_open(state, &device))
+}
+
 fn desktop_setup(state: &State) -> app::DesktopSetupView {
     let Some(device) = local_mac(state) else {
         return app::DesktopSetupView::default();
@@ -2167,13 +2185,7 @@ fn desktop_setup(state: &State) -> app::DesktopSetupView {
         restart_required: state.desktop_restart_required || !screen_recording_ready,
         can_restart: state.can_restart_desktop(),
         error: state.desktop_setup_error.clone(),
-        // The page opens by itself only while Accessibility is missing, or
-        // once its grant lands in this session and the restart that makes
-        // it take is offered. With Accessibility granted, Screen Recording
-        // and the Locked Use plugin wait in Settings, which opens the same
-        // page (ADR 0227).
-        visible: !state.desktop_setup_dismissed
-            && (device.accessibility == "missing" || state.desktop_accessibility_granted),
+        visible: setup_page_open(state, &device),
         accessibility_ready,
         screen_recording_ready,
         plugin_ready,

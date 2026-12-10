@@ -45,7 +45,7 @@ pub fn grant(
     state: &State,
     peer: &DeviceId,
     policy: &LocalPolicy,
-    locked: bool,
+    target: TargetState,
 ) -> Result<Grant, String> {
     let decide = |control: bool, locked: bool| {
         authorize(
@@ -53,17 +53,17 @@ pub fn grant(
             peer,
             &Permission::Browser { control },
             policy,
-            &TargetState { locked },
+            &TargetState { locked, ..target },
         )
     };
-    if decide(true, locked) == Decision::Allow {
+    if decide(true, target.locked) == Decision::Allow {
         return Ok(Grant::Act);
     }
-    match decide(false, locked) {
+    match decide(false, target.locked) {
         Decision::Allow => Ok(Grant::Read),
         // Said plainly, because the same member may be let in again the
         // moment the screen is unlocked.
-        _ if locked && decide(false, false) == Decision::Allow => {
+        _ if target.locked && decide(false, false) == Decision::Allow => {
             Err("the screen is locked, and this machine does not offer control while locked".into())
         }
         Decision::Deny(reason) => Err(format!("the browser is not lent to you: {reason}")),
@@ -74,10 +74,10 @@ pub fn grant(
 fn gate_for(daemon: &Arc<Daemon>, peer: DeviceId) -> Gate {
     let daemon = daemon.clone();
     Arc::new(move || {
-        let locked = daemon.platform().locked();
+        let target = crate::desk::target(&daemon, daemon.platform().locked());
         let roster = daemon.roster().read().unwrap();
         let policy = daemon.policy().read().unwrap();
-        grant(roster.state(), &peer, &policy, locked)
+        grant(roster.state(), &peer, &policy, target)
     })
 }
 
@@ -224,6 +224,13 @@ mod tests {
     use muster_core::roster::{Author, DeviceKind, DeviceRecord, Roster};
     use muster_core::{HwSigner, Scope, SoftSigner};
 
+    fn screen(locked: bool) -> TargetState {
+        TargetState {
+            locked,
+            ..TargetState::default()
+        }
+    }
+
     /// A network whose admin added one phone holding `scopes`.
     fn member(scopes: &[&str]) -> (Roster, DeviceId) {
         let admin = SoftSigner::generate();
@@ -261,28 +268,28 @@ mod tests {
         let policy = LocalPolicy::default();
         let (roster, viewer) = member(&["browser.view"]);
         assert_eq!(
-            grant(roster.state(), &viewer, &policy, false),
+            grant(roster.state(), &viewer, &policy, screen(false)),
             Ok(Grant::Read)
         );
         let (roster, controller) = member(&["browser.control"]);
         assert_eq!(
-            grant(roster.state(), &controller, &policy, false),
+            grant(roster.state(), &controller, &policy, screen(false)),
             Ok(Grant::Act)
         );
         let (roster, other) = member(&["net:tcp/8810", "agents", "agents:codex"]);
-        assert!(grant(roster.state(), &other, &policy, false).is_err());
+        assert!(grant(roster.state(), &other, &policy, screen(false)).is_err());
     }
 
     #[test]
     fn a_locked_screen_closes_the_window_unless_control_while_locked_is_offered() {
         let mut policy = LocalPolicy::default();
         let (roster, controller) = member(&["browser.view", "browser.control"]);
-        let refused = grant(roster.state(), &controller, &policy, true).unwrap_err();
+        let refused = grant(roster.state(), &controller, &policy, screen(true)).unwrap_err();
         assert!(refused.contains("screen is locked"), "{refused}");
 
         policy.allow_locked_control = true;
         assert_eq!(
-            grant(roster.state(), &controller, &policy, true),
+            grant(roster.state(), &controller, &policy, screen(true)),
             Ok(Grant::Act)
         );
     }
@@ -294,7 +301,7 @@ mod tests {
             ..Default::default()
         };
         let (roster, controller) = member(&["browser.control"]);
-        assert!(grant(roster.state(), &controller, &policy, false).is_err());
+        assert!(grant(roster.state(), &controller, &policy, screen(false)).is_err());
     }
 
     #[test]

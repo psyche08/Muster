@@ -21,7 +21,8 @@ pub fn list(path: &str, home: Option<&Path>) -> Result<v1::DirectoryList, String
     if !requested.is_absolute() {
         return Err("choose an absolute folder".into());
     }
-    let folder = std::fs::canonicalize(&requested).map_err(|_| "folder unavailable".to_owned())?;
+    let folder =
+        crate::local_path::canonicalize(&requested).map_err(|_| "folder unavailable".to_owned())?;
     if !folder.is_dir() {
         return Err("not a folder".into());
     }
@@ -96,7 +97,7 @@ pub fn codex_projects(projects: &serde_json::Value) -> Vec<v1::DirectoryPlace> {
                 kind: "project".into(),
                 provider: "codex".into(),
                 name: name.into(),
-                path: root.into(),
+                path: crate::local_path::plain_text(root),
             })
         })
         .collect();
@@ -181,7 +182,7 @@ mod tests {
         assert!(listed.entries[0].repository && !listed.entries[1].repository);
         assert_eq!(
             listed.entries[1].path,
-            std::fs::canonicalize(&root)
+            crate::local_path::canonicalize(&root)
                 .unwrap()
                 .join("beta")
                 .to_str()
@@ -190,12 +191,20 @@ mod tests {
         assert!(!listed.truncated);
         assert_eq!(
             listed.path,
-            std::fs::canonicalize(&root).unwrap().to_str().unwrap()
+            crate::local_path::canonicalize(&root)
+                .unwrap()
+                .to_str()
+                .unwrap()
         );
+        assert!(!listed.path.starts_with(r"\\?\"), "{}", listed.path);
         assert!(!listed.parent.is_empty());
 
         // "" is the home folder; a relative or missing path is refused.
-        let home = list("", Some(&std::fs::canonicalize(root.join("beta")).unwrap())).unwrap();
+        let home = list(
+            "",
+            Some(&crate::local_path::canonicalize(root.join("beta")).unwrap()),
+        )
+        .unwrap();
         assert!(home.path.ends_with("beta") && home.home == home.path);
         assert!(list("relative/path", None).is_err());
         assert!(list(root.join("missing").to_str().unwrap(), None).is_err());

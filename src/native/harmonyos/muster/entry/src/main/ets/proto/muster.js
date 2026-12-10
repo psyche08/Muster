@@ -995,6 +995,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IDirectoryListRequest|null} [directoryList] Request directoryList
              * @property {muster.v1.IReportPrepareRequest|null} [reportPrepare] Request reportPrepare
              * @property {muster.v1.IReportSubmitRequest|null} [reportSubmit] Request reportSubmit
+             * @property {muster.v1.IDeskRequest|null} [desk] Request desk
+             * @property {muster.v1.IMonitorsRequest|null} [monitors] Request monitors
              */
 
             /**
@@ -1668,17 +1670,33 @@ export const muster = $root.muster = (() => {
              */
             Request.prototype.reportSubmit = null;
 
+            /**
+             * Request desk.
+             * @member {muster.v1.IDeskRequest|null|undefined} desk
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.desk = null;
+
+            /**
+             * Request monitors.
+             * @member {muster.v1.IMonitorsRequest|null|undefined} monitors
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -1874,6 +1892,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ReportPrepareRequest.encode(message.reportPrepare, writer.uint32(/* id 344, wireType 2 =*/2754).fork(), q + 1).ldelim();
                 if (message.reportSubmit != null && Object.hasOwnProperty.call(message, "reportSubmit"))
                     $root.muster.v1.ReportSubmitRequest.encode(message.reportSubmit, writer.uint32(/* id 345, wireType 2 =*/2762).fork(), q + 1).ldelim();
+                if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
+                    $root.muster.v1.DeskRequest.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsRequest.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2237,6 +2259,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 345: {
                             message.reportSubmit = $root.muster.v1.ReportSubmitRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 346: {
+                            message.desk = $root.muster.v1.DeskRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -4089,6 +4119,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IReportFiled|null} [reportFiled] Response reportFiled
              * @property {muster.v1.IAgentSchedulerStatus|null} [agentScheduler] Response agentScheduler
              * @property {muster.v1.IAgentDispatchStatus|null} [agentDispatch] Response agentDispatch
+             * @property {muster.v1.IDeskStatus|null} [desk] Response desk
+             * @property {muster.v1.IMonitorsStatus|null} [monitors] Response monitors
              */
 
             /**
@@ -4410,17 +4442,33 @@ export const muster = $root.muster = (() => {
              */
             Response.prototype.agentDispatch = null;
 
+            /**
+             * Response desk.
+             * @member {muster.v1.IDeskStatus|null|undefined} desk
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.desk = null;
+
+            /**
+             * Response monitors.
+             * @member {muster.v1.IMonitorsStatus|null|undefined} monitors
+             * @memberof muster.v1.Response
+             * @instance
+             */
+            Response.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Response resp.
-             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|undefined} resp
+             * @member {"error"|"ack"|"opResult"|"deviceInfo"|"debugText"|"lockedUseChallenge"|"networkStatus"|"inviteText"|"pendingJoins"|"policy"|"terminalSessions"|"terminalSession"|"terminalLines"|"terminalRuns"|"agentSessions"|"agentMessages"|"agentSession"|"fileList"|"fileContent"|"gitLog"|"browserStatus"|"agentChats"|"agentChatOptions"|"diagnosticsSaved"|"agentSideAnswer"|"agentCompletion"|"presenceInfo"|"multica"|"multicaPage"|"multicaService"|"vision"|"voiceInput"|"transcript"|"directoryList"|"reportPrepared"|"reportFiled"|"agentScheduler"|"agentDispatch"|"desk"|"monitors"|undefined} resp
              * @memberof muster.v1.Response
              * @instance
              */
             Object.defineProperty(Response.prototype, "resp", {
-                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "vision", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch"]),
+                get: $util.oneOfGetter($oneOfFields = ["error", "ack", "opResult", "deviceInfo", "debugText", "lockedUseChallenge", "networkStatus", "inviteText", "pendingJoins", "policy", "terminalSessions", "terminalSession", "terminalLines", "terminalRuns", "agentSessions", "agentMessages", "agentSession", "fileList", "fileContent", "gitLog", "browserStatus", "agentChats", "agentChatOptions", "diagnosticsSaved", "agentSideAnswer", "agentCompletion", "presenceInfo", "multica", "multicaPage", "multicaService", "vision", "voiceInput", "transcript", "directoryList", "reportPrepared", "reportFiled", "agentScheduler", "agentDispatch", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -4528,6 +4576,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.ReportPrepared.encode(message.reportPrepared, writer.uint32(/* id 343, wireType 2 =*/2746).fork(), q + 1).ldelim();
                 if (message.reportFiled != null && Object.hasOwnProperty.call(message, "reportFiled"))
                     $root.muster.v1.ReportFiled.encode(message.reportFiled, writer.uint32(/* id 344, wireType 2 =*/2754).fork(), q + 1).ldelim();
+                if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
+                    $root.muster.v1.DeskStatus.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsStatus.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -4717,6 +4769,14 @@ export const muster = $root.muster = (() => {
                             message.agentDispatch = $root.muster.v1.AgentDispatchStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 346: {
+                            message.desk = $root.muster.v1.DeskStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -4767,6 +4827,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IAck|null} [desktopUpdateReady] Event desktopUpdateReady
              * @property {muster.v1.IForwardOpened|null} [forwardOpened] Event forwardOpened
              * @property {muster.v1.IRpcTiming|null} [rpcTiming] Event rpcTiming
+             * @property {muster.v1.IDeskStatus|null} [desk] Event desk
+             * @property {muster.v1.IMonitorsStatus|null} [monitors] Event monitors
              */
 
             /**
@@ -4888,17 +4950,33 @@ export const muster = $root.muster = (() => {
              */
             Event.prototype.rpcTiming = null;
 
+            /**
+             * Event desk.
+             * @member {muster.v1.IDeskStatus|null|undefined} desk
+             * @memberof muster.v1.Event
+             * @instance
+             */
+            Event.prototype.desk = null;
+
+            /**
+             * Event monitors.
+             * @member {muster.v1.IMonitorsStatus|null|undefined} monitors
+             * @memberof muster.v1.Event
+             * @instance
+             */
+            Event.prototype.monitors = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Event ev.
-             * @member {"deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|undefined} ev
+             * @member {"deviceState"|"networkStatus"|"policy"|"joinProgress"|"terminalSessions"|"terminalFrame"|"agentEvent"|"desktopSession"|"desktopVideo"|"desktopFrame"|"desktopUpdateReady"|"forwardOpened"|"rpcTiming"|"desk"|"monitors"|undefined} ev
              * @memberof muster.v1.Event
              * @instance
              */
             Object.defineProperty(Event.prototype, "ev", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceState", "networkStatus", "policy", "joinProgress", "terminalSessions", "terminalFrame", "agentEvent", "desktopSession", "desktopVideo", "desktopFrame", "desktopUpdateReady", "forwardOpened", "rpcTiming"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceState", "networkStatus", "policy", "joinProgress", "terminalSessions", "terminalFrame", "agentEvent", "desktopSession", "desktopVideo", "desktopFrame", "desktopUpdateReady", "forwardOpened", "rpcTiming", "desk", "monitors"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -4956,6 +5034,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 154, wireType 2 =*/1234).bytes(message.desktopFrame);
                 if (message.desktopVideo != null && Object.hasOwnProperty.call(message, "desktopVideo"))
                     writer.uint32(/* id 155, wireType 2 =*/1242).bytes(message.desktopVideo);
+                if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
+                    $root.muster.v1.DeskStatus.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
+                    $root.muster.v1.MonitorsStatus.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -5043,6 +5125,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 69: {
                             message.rpcTiming = $root.muster.v1.RpcTiming.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 346: {
+                            message.desk = $root.muster.v1.DeskStatus.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 347: {
+                            message.monitors = $root.muster.v1.MonitorsStatus.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -15212,6 +15302,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IWebWindow|null} [webWindow] Policy webWindow
              * @property {boolean|null} [offerNetwork] Policy offerNetwork
              * @property {muster.v1.IServiceGrants|null} [serviceGrants] Policy serviceGrants
+             * @property {muster.v1.IDeskPolicy|null} [desk] Policy desk
              */
 
             /**
@@ -15303,6 +15394,14 @@ export const muster = $root.muster = (() => {
              */
             Policy.prototype.serviceGrants = null;
 
+            /**
+             * Policy desk.
+             * @member {muster.v1.IDeskPolicy|null|undefined} desk
+             * @memberof muster.v1.Policy
+             * @instance
+             */
+            Policy.prototype.desk = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
@@ -15360,6 +15459,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 8, wireType 0 =*/64).bool(message.offerNetwork);
                 if (message.serviceGrants != null && Object.hasOwnProperty.call(message, "serviceGrants"))
                     $root.muster.v1.ServiceGrants.encode(message.serviceGrants, writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                if (message.desk != null && Object.hasOwnProperty.call(message, "desk"))
+                    $root.muster.v1.DeskPolicy.encode(message.desk, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -15435,6 +15536,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 9: {
                             message.serviceGrants = $root.muster.v1.ServiceGrants.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 10: {
+                            message.desk = $root.muster.v1.DeskPolicy.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -16249,6 +16354,5644 @@ export const muster = $root.muster = (() => {
             };
 
             return PolicySetRequest;
+        })();
+
+        v1.DeskPolicy = (function() {
+
+            /**
+             * Properties of a DeskPolicy.
+             * @memberof muster.v1
+             * @interface IDeskPolicy
+             * @property {boolean|null} [enabled] DeskPolicy enabled
+             * @property {boolean|null} [followDeskLocks] DeskPolicy followDeskLocks
+             * @property {boolean|null} [allowRelay] DeskPolicy allowRelay
+             * @property {boolean|null} [sendClipboard] DeskPolicy sendClipboard
+             * @property {Array.<muster.v1.IDeskGrant>|null} [grants] DeskPolicy grants
+             * @property {string|null} [stoppedReason] DeskPolicy stoppedReason
+             */
+
+            /**
+             * Constructs a new DeskPolicy.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskPolicy.
+             * @implements IDeskPolicy
+             * @constructor
+             * @param {muster.v1.IDeskPolicy=} [properties] Properties to set
+             */
+            function DeskPolicy(properties) {
+                this.grants = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskPolicy enabled.
+             * @member {boolean} enabled
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.enabled = false;
+
+            /**
+             * DeskPolicy followDeskLocks.
+             * @member {boolean} followDeskLocks
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.followDeskLocks = false;
+
+            /**
+             * DeskPolicy allowRelay.
+             * @member {boolean} allowRelay
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.allowRelay = false;
+
+            /**
+             * DeskPolicy sendClipboard.
+             * @member {boolean} sendClipboard
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.sendClipboard = false;
+
+            /**
+             * DeskPolicy grants.
+             * @member {Array.<muster.v1.IDeskGrant>} grants
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.grants = $util.emptyArray;
+
+            /**
+             * DeskPolicy stoppedReason.
+             * @member {string} stoppedReason
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.stoppedReason = "";
+
+            /**
+             * Creates a new DeskPolicy instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskPolicy
+             * @static
+             * @param {muster.v1.IDeskPolicy=} [properties] Properties to set
+             * @returns {muster.v1.DeskPolicy} DeskPolicy instance
+             */
+            DeskPolicy.create = function create(properties) {
+                return new DeskPolicy(properties);
+            };
+
+            /**
+             * Encodes the specified DeskPolicy message. Does not implicitly {@link muster.v1.DeskPolicy.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskPolicy
+             * @static
+             * @param {muster.v1.IDeskPolicy} message DeskPolicy message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskPolicy.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.enabled);
+                if (message.followDeskLocks != null && Object.hasOwnProperty.call(message, "followDeskLocks"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.followDeskLocks);
+                if (message.allowRelay != null && Object.hasOwnProperty.call(message, "allowRelay"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.allowRelay);
+                if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.sendClipboard);
+                if (message.grants != null && message.grants.length)
+                    for (let i = 0; i < message.grants.length; ++i)
+                        $root.muster.v1.DeskGrant.encode(message.grants[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
+                if (message.stoppedReason != null && Object.hasOwnProperty.call(message, "stoppedReason"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.stoppedReason);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskPolicy message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskPolicy
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskPolicy} DeskPolicy
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskPolicy.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskPolicy();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.followDeskLocks = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.allowRelay = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.sendClipboard = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            if (!(message.grants && message.grants.length))
+                                message.grants = [];
+                            message.grants.push($root.muster.v1.DeskGrant.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 6: {
+                            message.stoppedReason = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskPolicy
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskPolicy
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskPolicy.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskPolicy";
+            };
+
+            return DeskPolicy;
+        })();
+
+        v1.DeskGrant = (function() {
+
+            /**
+             * Properties of a DeskGrant.
+             * @memberof muster.v1
+             * @interface IDeskGrant
+             * @property {string|null} [deviceId] DeskGrant deviceId
+             * @property {boolean|null} [input] DeskGrant input
+             * @property {boolean|null} [clipboard] DeskGrant clipboard
+             * @property {boolean|null} [displays] DeskGrant displays
+             */
+
+            /**
+             * Constructs a new DeskGrant.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskGrant.
+             * @implements IDeskGrant
+             * @constructor
+             * @param {muster.v1.IDeskGrant=} [properties] Properties to set
+             */
+            function DeskGrant(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskGrant deviceId.
+             * @member {string} deviceId
+             * @memberof muster.v1.DeskGrant
+             * @instance
+             */
+            DeskGrant.prototype.deviceId = "";
+
+            /**
+             * DeskGrant input.
+             * @member {boolean} input
+             * @memberof muster.v1.DeskGrant
+             * @instance
+             */
+            DeskGrant.prototype.input = false;
+
+            /**
+             * DeskGrant clipboard.
+             * @member {boolean} clipboard
+             * @memberof muster.v1.DeskGrant
+             * @instance
+             */
+            DeskGrant.prototype.clipboard = false;
+
+            /**
+             * DeskGrant displays.
+             * @member {boolean} displays
+             * @memberof muster.v1.DeskGrant
+             * @instance
+             */
+            DeskGrant.prototype.displays = false;
+
+            /**
+             * Creates a new DeskGrant instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskGrant
+             * @static
+             * @param {muster.v1.IDeskGrant=} [properties] Properties to set
+             * @returns {muster.v1.DeskGrant} DeskGrant instance
+             */
+            DeskGrant.create = function create(properties) {
+                return new DeskGrant(properties);
+            };
+
+            /**
+             * Encodes the specified DeskGrant message. Does not implicitly {@link muster.v1.DeskGrant.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskGrant
+             * @static
+             * @param {muster.v1.IDeskGrant} message DeskGrant message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskGrant.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.input != null && Object.hasOwnProperty.call(message, "input"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.input);
+                if (message.clipboard != null && Object.hasOwnProperty.call(message, "clipboard"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.clipboard);
+                if (message.displays != null && Object.hasOwnProperty.call(message, "displays"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.displays);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskGrant message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskGrant
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskGrant} DeskGrant
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskGrant.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskGrant();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.input = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.clipboard = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.displays = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskGrant
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskGrant
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskGrant.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskGrant";
+            };
+
+            return DeskGrant;
+        })();
+
+        v1.DeskInvite = (function() {
+
+            /**
+             * Properties of a DeskInvite.
+             * @memberof muster.v1
+             * @interface IDeskInvite
+             * @property {string|null} [deviceId] DeskInvite deviceId
+             * @property {number|Long|null} [receivedUnixMs] DeskInvite receivedUnixMs
+             * @property {number|Long|null} [expiresUnixMs] DeskInvite expiresUnixMs
+             */
+
+            /**
+             * Constructs a new DeskInvite.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskInvite.
+             * @implements IDeskInvite
+             * @constructor
+             * @param {muster.v1.IDeskInvite=} [properties] Properties to set
+             */
+            function DeskInvite(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskInvite deviceId.
+             * @member {string} deviceId
+             * @memberof muster.v1.DeskInvite
+             * @instance
+             */
+            DeskInvite.prototype.deviceId = "";
+
+            /**
+             * DeskInvite receivedUnixMs.
+             * @member {number|Long} receivedUnixMs
+             * @memberof muster.v1.DeskInvite
+             * @instance
+             */
+            DeskInvite.prototype.receivedUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * DeskInvite expiresUnixMs.
+             * @member {number|Long} expiresUnixMs
+             * @memberof muster.v1.DeskInvite
+             * @instance
+             */
+            DeskInvite.prototype.expiresUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new DeskInvite instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskInvite
+             * @static
+             * @param {muster.v1.IDeskInvite=} [properties] Properties to set
+             * @returns {muster.v1.DeskInvite} DeskInvite instance
+             */
+            DeskInvite.create = function create(properties) {
+                return new DeskInvite(properties);
+            };
+
+            /**
+             * Encodes the specified DeskInvite message. Does not implicitly {@link muster.v1.DeskInvite.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskInvite
+             * @static
+             * @param {muster.v1.IDeskInvite} message DeskInvite message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskInvite.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.receivedUnixMs != null && Object.hasOwnProperty.call(message, "receivedUnixMs"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.receivedUnixMs);
+                if (message.expiresUnixMs != null && Object.hasOwnProperty.call(message, "expiresUnixMs"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint64(message.expiresUnixMs);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskInvite message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskInvite
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskInvite} DeskInvite
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskInvite.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskInvite();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.receivedUnixMs = reader.uint64();
+                            break;
+                        }
+                    case 3: {
+                            message.expiresUnixMs = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskInvite
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskInvite
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskInvite.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskInvite";
+            };
+
+            return DeskInvite;
+        })();
+
+        v1.DeskRequest = (function() {
+
+            /**
+             * Properties of a DeskRequest.
+             * @memberof muster.v1
+             * @interface IDeskRequest
+             * @property {boolean|null} [watch] DeskRequest watch
+             * @property {boolean|null} [setEnabled] DeskRequest setEnabled
+             * @property {muster.v1.IDeskGrant|null} [addMember] DeskRequest addMember
+             * @property {muster.v1.IDeskGrant|null} [setRights] DeskRequest setRights
+             * @property {string|null} [removeMember] DeskRequest removeMember
+             * @property {muster.v1.IDeskGrant|null} [acceptInvite] DeskRequest acceptInvite
+             * @property {string|null} [declineInvite] DeskRequest declineInvite
+             * @property {boolean|null} [release] DeskRequest release
+             * @property {boolean|null} [resume] DeskRequest resume
+             * @property {muster.v1.IDeskOptions|null} [setOptions] DeskRequest setOptions
+             * @property {muster.v1.IDeskLayoutApply|null} [applyLayout] DeskRequest applyLayout
+             * @property {boolean|null} [resetDiagnostics] DeskRequest resetDiagnostics
+             */
+
+            /**
+             * Constructs a new DeskRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskRequest.
+             * @implements IDeskRequest
+             * @constructor
+             * @param {muster.v1.IDeskRequest=} [properties] Properties to set
+             */
+            function DeskRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskRequest watch.
+             * @member {boolean|null|undefined} watch
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.watch = null;
+
+            /**
+             * DeskRequest setEnabled.
+             * @member {boolean|null|undefined} setEnabled
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.setEnabled = null;
+
+            /**
+             * DeskRequest addMember.
+             * @member {muster.v1.IDeskGrant|null|undefined} addMember
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.addMember = null;
+
+            /**
+             * DeskRequest setRights.
+             * @member {muster.v1.IDeskGrant|null|undefined} setRights
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.setRights = null;
+
+            /**
+             * DeskRequest removeMember.
+             * @member {string|null|undefined} removeMember
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.removeMember = null;
+
+            /**
+             * DeskRequest acceptInvite.
+             * @member {muster.v1.IDeskGrant|null|undefined} acceptInvite
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.acceptInvite = null;
+
+            /**
+             * DeskRequest declineInvite.
+             * @member {string|null|undefined} declineInvite
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.declineInvite = null;
+
+            /**
+             * DeskRequest release.
+             * @member {boolean|null|undefined} release
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.release = null;
+
+            /**
+             * DeskRequest resume.
+             * @member {boolean|null|undefined} resume
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.resume = null;
+
+            /**
+             * DeskRequest setOptions.
+             * @member {muster.v1.IDeskOptions|null|undefined} setOptions
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.setOptions = null;
+
+            /**
+             * DeskRequest applyLayout.
+             * @member {muster.v1.IDeskLayoutApply|null|undefined} applyLayout
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.applyLayout = null;
+
+            /**
+             * DeskRequest resetDiagnostics.
+             * @member {boolean|null|undefined} resetDiagnostics
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.resetDiagnostics = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            /**
+             * DeskRequest op.
+             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"resetDiagnostics"|undefined} op
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            Object.defineProperty(DeskRequest.prototype, "op", {
+                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "resetDiagnostics"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new DeskRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskRequest
+             * @static
+             * @param {muster.v1.IDeskRequest=} [properties] Properties to set
+             * @returns {muster.v1.DeskRequest} DeskRequest instance
+             */
+            DeskRequest.create = function create(properties) {
+                return new DeskRequest(properties);
+            };
+
+            /**
+             * Encodes the specified DeskRequest message. Does not implicitly {@link muster.v1.DeskRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskRequest
+             * @static
+             * @param {muster.v1.IDeskRequest} message DeskRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.watch != null && Object.hasOwnProperty.call(message, "watch"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.watch);
+                if (message.setEnabled != null && Object.hasOwnProperty.call(message, "setEnabled"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.setEnabled);
+                if (message.addMember != null && Object.hasOwnProperty.call(message, "addMember"))
+                    $root.muster.v1.DeskGrant.encode(message.addMember, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.setRights != null && Object.hasOwnProperty.call(message, "setRights"))
+                    $root.muster.v1.DeskGrant.encode(message.setRights, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.removeMember != null && Object.hasOwnProperty.call(message, "removeMember"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.removeMember);
+                if (message.acceptInvite != null && Object.hasOwnProperty.call(message, "acceptInvite"))
+                    $root.muster.v1.DeskGrant.encode(message.acceptInvite, writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.declineInvite != null && Object.hasOwnProperty.call(message, "declineInvite"))
+                    writer.uint32(/* id 7, wireType 2 =*/58).string(message.declineInvite);
+                if (message.release != null && Object.hasOwnProperty.call(message, "release"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.release);
+                if (message.resume != null && Object.hasOwnProperty.call(message, "resume"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.resume);
+                if (message.setOptions != null && Object.hasOwnProperty.call(message, "setOptions"))
+                    $root.muster.v1.DeskOptions.encode(message.setOptions, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.applyLayout != null && Object.hasOwnProperty.call(message, "applyLayout"))
+                    $root.muster.v1.DeskLayoutApply.encode(message.applyLayout, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
+                if (message.resetDiagnostics != null && Object.hasOwnProperty.call(message, "resetDiagnostics"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).bool(message.resetDiagnostics);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskRequest} DeskRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.watch = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.setEnabled = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.addMember = $root.muster.v1.DeskGrant.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 4: {
+                            message.setRights = $root.muster.v1.DeskGrant.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.removeMember = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.acceptInvite = $root.muster.v1.DeskGrant.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 7: {
+                            message.declineInvite = reader.string();
+                            break;
+                        }
+                    case 8: {
+                            message.release = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.resume = reader.bool();
+                            break;
+                        }
+                    case 10: {
+                            message.setOptions = $root.muster.v1.DeskOptions.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 11: {
+                            message.applyLayout = $root.muster.v1.DeskLayoutApply.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 15: {
+                            message.resetDiagnostics = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskRequest";
+            };
+
+            return DeskRequest;
+        })();
+
+        v1.DeskOptions = (function() {
+
+            /**
+             * Properties of a DeskOptions.
+             * @memberof muster.v1
+             * @interface IDeskOptions
+             * @property {boolean|null} [followDeskLocks] DeskOptions followDeskLocks
+             * @property {boolean|null} [allowRelay] DeskOptions allowRelay
+             * @property {boolean|null} [sendClipboard] DeskOptions sendClipboard
+             */
+
+            /**
+             * Constructs a new DeskOptions.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskOptions.
+             * @implements IDeskOptions
+             * @constructor
+             * @param {muster.v1.IDeskOptions=} [properties] Properties to set
+             */
+            function DeskOptions(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskOptions followDeskLocks.
+             * @member {boolean|null|undefined} followDeskLocks
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype.followDeskLocks = null;
+
+            /**
+             * DeskOptions allowRelay.
+             * @member {boolean|null|undefined} allowRelay
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype.allowRelay = null;
+
+            /**
+             * DeskOptions sendClipboard.
+             * @member {boolean|null|undefined} sendClipboard
+             * @memberof muster.v1.DeskOptions
+             * @instance
+             */
+            DeskOptions.prototype.sendClipboard = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_followDeskLocks", {
+                get: $util.oneOfGetter($oneOfFields = ["followDeskLocks"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_allowRelay", {
+                get: $util.oneOfGetter($oneOfFields = ["allowRelay"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            // Virtual OneOf for proto3 optional field
+            Object.defineProperty(DeskOptions.prototype, "_sendClipboard", {
+                get: $util.oneOfGetter($oneOfFields = ["sendClipboard"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new DeskOptions instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskOptions
+             * @static
+             * @param {muster.v1.IDeskOptions=} [properties] Properties to set
+             * @returns {muster.v1.DeskOptions} DeskOptions instance
+             */
+            DeskOptions.create = function create(properties) {
+                return new DeskOptions(properties);
+            };
+
+            /**
+             * Encodes the specified DeskOptions message. Does not implicitly {@link muster.v1.DeskOptions.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskOptions
+             * @static
+             * @param {muster.v1.IDeskOptions} message DeskOptions message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskOptions.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.followDeskLocks != null && Object.hasOwnProperty.call(message, "followDeskLocks"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.followDeskLocks);
+                if (message.allowRelay != null && Object.hasOwnProperty.call(message, "allowRelay"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.allowRelay);
+                if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.sendClipboard);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskOptions message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskOptions
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskOptions} DeskOptions
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskOptions.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskOptions();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.followDeskLocks = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.allowRelay = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.sendClipboard = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskOptions
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskOptions
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskOptions.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskOptions";
+            };
+
+            return DeskOptions;
+        })();
+
+        v1.DeskLayoutApply = (function() {
+
+            /**
+             * Properties of a DeskLayoutApply.
+             * @memberof muster.v1
+             * @interface IDeskLayoutApply
+             * @property {Array.<muster.v1.IDeskTile>|null} [tiles] DeskLayoutApply tiles
+             * @property {muster.v1.IDeskStamp|null} [base] DeskLayoutApply base
+             * @property {boolean|null} [force] DeskLayoutApply force
+             */
+
+            /**
+             * Constructs a new DeskLayoutApply.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskLayoutApply.
+             * @implements IDeskLayoutApply
+             * @constructor
+             * @param {muster.v1.IDeskLayoutApply=} [properties] Properties to set
+             */
+            function DeskLayoutApply(properties) {
+                this.tiles = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskLayoutApply tiles.
+             * @member {Array.<muster.v1.IDeskTile>} tiles
+             * @memberof muster.v1.DeskLayoutApply
+             * @instance
+             */
+            DeskLayoutApply.prototype.tiles = $util.emptyArray;
+
+            /**
+             * DeskLayoutApply base.
+             * @member {muster.v1.IDeskStamp|null|undefined} base
+             * @memberof muster.v1.DeskLayoutApply
+             * @instance
+             */
+            DeskLayoutApply.prototype.base = null;
+
+            /**
+             * DeskLayoutApply force.
+             * @member {boolean} force
+             * @memberof muster.v1.DeskLayoutApply
+             * @instance
+             */
+            DeskLayoutApply.prototype.force = false;
+
+            /**
+             * Creates a new DeskLayoutApply instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskLayoutApply
+             * @static
+             * @param {muster.v1.IDeskLayoutApply=} [properties] Properties to set
+             * @returns {muster.v1.DeskLayoutApply} DeskLayoutApply instance
+             */
+            DeskLayoutApply.create = function create(properties) {
+                return new DeskLayoutApply(properties);
+            };
+
+            /**
+             * Encodes the specified DeskLayoutApply message. Does not implicitly {@link muster.v1.DeskLayoutApply.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskLayoutApply
+             * @static
+             * @param {muster.v1.IDeskLayoutApply} message DeskLayoutApply message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskLayoutApply.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.tiles != null && message.tiles.length)
+                    for (let i = 0; i < message.tiles.length; ++i)
+                        $root.muster.v1.DeskTile.encode(message.tiles[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.base != null && Object.hasOwnProperty.call(message, "base"))
+                    $root.muster.v1.DeskStamp.encode(message.base, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.force != null && Object.hasOwnProperty.call(message, "force"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.force);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskLayoutApply message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskLayoutApply
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskLayoutApply} DeskLayoutApply
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskLayoutApply.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskLayoutApply();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.tiles && message.tiles.length))
+                                message.tiles = [];
+                            message.tiles.push($root.muster.v1.DeskTile.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.base = $root.muster.v1.DeskStamp.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.force = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskLayoutApply
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskLayoutApply
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskLayoutApply.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskLayoutApply";
+            };
+
+            return DeskLayoutApply;
+        })();
+
+        v1.DeskRect = (function() {
+
+            /**
+             * Properties of a DeskRect.
+             * @memberof muster.v1
+             * @interface IDeskRect
+             * @property {number|null} [x] DeskRect x
+             * @property {number|null} [y] DeskRect y
+             * @property {number|null} [width] DeskRect width
+             * @property {number|null} [height] DeskRect height
+             */
+
+            /**
+             * Constructs a new DeskRect.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskRect.
+             * @implements IDeskRect
+             * @constructor
+             * @param {muster.v1.IDeskRect=} [properties] Properties to set
+             */
+            function DeskRect(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskRect x.
+             * @member {number} x
+             * @memberof muster.v1.DeskRect
+             * @instance
+             */
+            DeskRect.prototype.x = 0;
+
+            /**
+             * DeskRect y.
+             * @member {number} y
+             * @memberof muster.v1.DeskRect
+             * @instance
+             */
+            DeskRect.prototype.y = 0;
+
+            /**
+             * DeskRect width.
+             * @member {number} width
+             * @memberof muster.v1.DeskRect
+             * @instance
+             */
+            DeskRect.prototype.width = 0;
+
+            /**
+             * DeskRect height.
+             * @member {number} height
+             * @memberof muster.v1.DeskRect
+             * @instance
+             */
+            DeskRect.prototype.height = 0;
+
+            /**
+             * Creates a new DeskRect instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskRect
+             * @static
+             * @param {muster.v1.IDeskRect=} [properties] Properties to set
+             * @returns {muster.v1.DeskRect} DeskRect instance
+             */
+            DeskRect.create = function create(properties) {
+                return new DeskRect(properties);
+            };
+
+            /**
+             * Encodes the specified DeskRect message. Does not implicitly {@link muster.v1.DeskRect.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskRect
+             * @static
+             * @param {muster.v1.IDeskRect} message DeskRect message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskRect.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.x != null && Object.hasOwnProperty.call(message, "x"))
+                    writer.uint32(/* id 1, wireType 1 =*/9).double(message.x);
+                if (message.y != null && Object.hasOwnProperty.call(message, "y"))
+                    writer.uint32(/* id 2, wireType 1 =*/17).double(message.y);
+                if (message.width != null && Object.hasOwnProperty.call(message, "width"))
+                    writer.uint32(/* id 3, wireType 1 =*/25).double(message.width);
+                if (message.height != null && Object.hasOwnProperty.call(message, "height"))
+                    writer.uint32(/* id 4, wireType 1 =*/33).double(message.height);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskRect message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskRect
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskRect} DeskRect
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskRect.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskRect();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.x = reader.double();
+                            break;
+                        }
+                    case 2: {
+                            message.y = reader.double();
+                            break;
+                        }
+                    case 3: {
+                            message.width = reader.double();
+                            break;
+                        }
+                    case 4: {
+                            message.height = reader.double();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskRect
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskRect
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskRect.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskRect";
+            };
+
+            return DeskRect;
+        })();
+
+        v1.DeskTile = (function() {
+
+            /**
+             * Properties of a DeskTile.
+             * @memberof muster.v1
+             * @interface IDeskTile
+             * @property {string|null} [deviceId] DeskTile deviceId
+             * @property {string|null} [uuid] DeskTile uuid
+             * @property {muster.v1.IDeskRect|null} [frame] DeskTile frame
+             * @property {muster.v1.IDeskRect|null} [local] DeskTile local
+             */
+
+            /**
+             * Constructs a new DeskTile.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskTile.
+             * @implements IDeskTile
+             * @constructor
+             * @param {muster.v1.IDeskTile=} [properties] Properties to set
+             */
+            function DeskTile(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskTile deviceId.
+             * @member {string} deviceId
+             * @memberof muster.v1.DeskTile
+             * @instance
+             */
+            DeskTile.prototype.deviceId = "";
+
+            /**
+             * DeskTile uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.DeskTile
+             * @instance
+             */
+            DeskTile.prototype.uuid = "";
+
+            /**
+             * DeskTile frame.
+             * @member {muster.v1.IDeskRect|null|undefined} frame
+             * @memberof muster.v1.DeskTile
+             * @instance
+             */
+            DeskTile.prototype.frame = null;
+
+            /**
+             * DeskTile local.
+             * @member {muster.v1.IDeskRect|null|undefined} local
+             * @memberof muster.v1.DeskTile
+             * @instance
+             */
+            DeskTile.prototype.local = null;
+
+            /**
+             * Creates a new DeskTile instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskTile
+             * @static
+             * @param {muster.v1.IDeskTile=} [properties] Properties to set
+             * @returns {muster.v1.DeskTile} DeskTile instance
+             */
+            DeskTile.create = function create(properties) {
+                return new DeskTile(properties);
+            };
+
+            /**
+             * Encodes the specified DeskTile message. Does not implicitly {@link muster.v1.DeskTile.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskTile
+             * @static
+             * @param {muster.v1.IDeskTile} message DeskTile message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskTile.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.uuid);
+                if (message.frame != null && Object.hasOwnProperty.call(message, "frame"))
+                    $root.muster.v1.DeskRect.encode(message.frame, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.local != null && Object.hasOwnProperty.call(message, "local"))
+                    $root.muster.v1.DeskRect.encode(message.local, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskTile message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskTile
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskTile} DeskTile
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskTile.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskTile();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.frame = $root.muster.v1.DeskRect.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 4: {
+                            message.local = $root.muster.v1.DeskRect.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskTile
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskTile
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskTile.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskTile";
+            };
+
+            return DeskTile;
+        })();
+
+        v1.DeskStamp = (function() {
+
+            /**
+             * Properties of a DeskStamp.
+             * @memberof muster.v1
+             * @interface IDeskStamp
+             * @property {number|Long|null} [lamport] DeskStamp lamport
+             * @property {string|null} [author] DeskStamp author
+             */
+
+            /**
+             * Constructs a new DeskStamp.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskStamp.
+             * @implements IDeskStamp
+             * @constructor
+             * @param {muster.v1.IDeskStamp=} [properties] Properties to set
+             */
+            function DeskStamp(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskStamp lamport.
+             * @member {number|Long} lamport
+             * @memberof muster.v1.DeskStamp
+             * @instance
+             */
+            DeskStamp.prototype.lamport = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * DeskStamp author.
+             * @member {string} author
+             * @memberof muster.v1.DeskStamp
+             * @instance
+             */
+            DeskStamp.prototype.author = "";
+
+            /**
+             * Creates a new DeskStamp instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskStamp
+             * @static
+             * @param {muster.v1.IDeskStamp=} [properties] Properties to set
+             * @returns {muster.v1.DeskStamp} DeskStamp instance
+             */
+            DeskStamp.create = function create(properties) {
+                return new DeskStamp(properties);
+            };
+
+            /**
+             * Encodes the specified DeskStamp message. Does not implicitly {@link muster.v1.DeskStamp.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskStamp
+             * @static
+             * @param {muster.v1.IDeskStamp} message DeskStamp message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskStamp.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.lamport != null && Object.hasOwnProperty.call(message, "lamport"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.lamport);
+                if (message.author != null && Object.hasOwnProperty.call(message, "author"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.author);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskStamp message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskStamp
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskStamp} DeskStamp
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskStamp.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskStamp();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.lamport = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.author = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskStamp
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskStamp
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskStamp.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskStamp";
+            };
+
+            return DeskStamp;
+        })();
+
+        /**
+         * DeskMode enum.
+         * @name muster.v1.DeskMode
+         * @enum {number}
+         * @property {number} DESK_MODE_OFF=0 DESK_MODE_OFF value
+         * @property {number} DESK_MODE_READY=1 DESK_MODE_READY value
+         * @property {number} DESK_MODE_SENDING=2 DESK_MODE_SENDING value
+         * @property {number} DESK_MODE_POINTING=3 DESK_MODE_POINTING value
+         * @property {number} DESK_MODE_RECEIVING=4 DESK_MODE_RECEIVING value
+         * @property {number} DESK_MODE_RECEIVING_POINTER=5 DESK_MODE_RECEIVING_POINTER value
+         * @property {number} DESK_MODE_PAUSED=6 DESK_MODE_PAUSED value
+         * @property {number} DESK_MODE_INTERRUPTED=7 DESK_MODE_INTERRUPTED value
+         * @property {number} DESK_MODE_NEEDS_PERMISSION=8 DESK_MODE_NEEDS_PERMISSION value
+         * @property {number} DESK_MODE_UNAVAILABLE=9 DESK_MODE_UNAVAILABLE value
+         * @property {number} DESK_MODE_STOPPED=10 DESK_MODE_STOPPED value
+         */
+        v1.DeskMode = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_MODE_OFF"] = 0;
+            values[valuesById[1] = "DESK_MODE_READY"] = 1;
+            values[valuesById[2] = "DESK_MODE_SENDING"] = 2;
+            values[valuesById[3] = "DESK_MODE_POINTING"] = 3;
+            values[valuesById[4] = "DESK_MODE_RECEIVING"] = 4;
+            values[valuesById[5] = "DESK_MODE_RECEIVING_POINTER"] = 5;
+            values[valuesById[6] = "DESK_MODE_PAUSED"] = 6;
+            values[valuesById[7] = "DESK_MODE_INTERRUPTED"] = 7;
+            values[valuesById[8] = "DESK_MODE_NEEDS_PERMISSION"] = 8;
+            values[valuesById[9] = "DESK_MODE_UNAVAILABLE"] = 9;
+            values[valuesById[10] = "DESK_MODE_STOPPED"] = 10;
+            return values;
+        })();
+
+        /**
+         * DeskReason enum.
+         * @name muster.v1.DeskReason
+         * @enum {number}
+         * @property {number} DESK_REASON_NONE=0 DESK_REASON_NONE value
+         * @property {number} DESK_REASON_LOCKED=1 DESK_REASON_LOCKED value
+         * @property {number} DESK_REASON_ASLEEP=2 DESK_REASON_ASLEEP value
+         * @property {number} DESK_REASON_SCREENS_ASLEEP=3 DESK_REASON_SCREENS_ASLEEP value
+         * @property {number} DESK_REASON_NOT_ON_CONSOLE=4 DESK_REASON_NOT_ON_CONSOLE value
+         * @property {number} DESK_REASON_NO_DISPLAYS=5 DESK_REASON_NO_DISPLAYS value
+         * @property {number} DESK_REASON_COVERED=6 DESK_REASON_COVERED value
+         * @property {number} DESK_REASON_LOCKED_USE=7 DESK_REASON_LOCKED_USE value
+         * @property {number} DESK_REASON_BLACKOUT=8 DESK_REASON_BLACKOUT value
+         * @property {number} DESK_REASON_REMOTE_CONTROLLED=9 DESK_REASON_REMOTE_CONTROLLED value
+         * @property {number} DESK_REASON_ADAPTER_DOWN=10 DESK_REASON_ADAPTER_DOWN value
+         * @property {number} DESK_REASON_PREPARING=11 DESK_REASON_PREPARING value
+         * @property {number} DESK_REASON_PAUSED=12 DESK_REASON_PAUSED value
+         * @property {number} DESK_REASON_STOPPED=13 DESK_REASON_STOPPED value
+         * @property {number} DESK_REASON_NOT_GRANTED=14 DESK_REASON_NOT_GRANTED value
+         * @property {number} DESK_REASON_RELAY_PATH=15 DESK_REASON_RELAY_PATH value
+         * @property {number} DESK_REASON_NOT_MEMBER=16 DESK_REASON_NOT_MEMBER value
+         * @property {number} DESK_REASON_BUSY=17 DESK_REASON_BUSY value
+         * @property {number} DESK_REASON_STALE_GEOMETRY=18 DESK_REASON_STALE_GEOMETRY value
+         * @property {number} DESK_REASON_STALE_EPOCH=19 DESK_REASON_STALE_EPOCH value
+         * @property {number} DESK_REASON_RATE_LIMITED=20 DESK_REASON_RATE_LIMITED value
+         * @property {number} DESK_REASON_LOCAL_INPUT=21 DESK_REASON_LOCAL_INPUT value
+         * @property {number} DESK_REASON_SILENCE=22 DESK_REASON_SILENCE value
+         * @property {number} DESK_REASON_OVERLOADED=23 DESK_REASON_OVERLOADED value
+         * @property {number} DESK_REASON_GRANT_REVOKED=24 DESK_REASON_GRANT_REVOKED value
+         * @property {number} DESK_REASON_RELEASED=25 DESK_REASON_RELEASED value
+         * @property {number} DESK_REASON_DISPLAY_CHANGED=26 DESK_REASON_DISPLAY_CHANGED value
+         * @property {number} DESK_REASON_CHORD=27 DESK_REASON_CHORD value
+         * @property {number} DESK_REASON_SECURE_INPUT=28 DESK_REASON_SECURE_INPUT value
+         * @property {number} DESK_REASON_INTERRUPTED=29 DESK_REASON_INTERRUPTED value
+         * @property {number} DESK_REASON_INCOMPATIBLE=30 DESK_REASON_INCOMPATIBLE value
+         */
+        v1.DeskReason = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_REASON_NONE"] = 0;
+            values[valuesById[1] = "DESK_REASON_LOCKED"] = 1;
+            values[valuesById[2] = "DESK_REASON_ASLEEP"] = 2;
+            values[valuesById[3] = "DESK_REASON_SCREENS_ASLEEP"] = 3;
+            values[valuesById[4] = "DESK_REASON_NOT_ON_CONSOLE"] = 4;
+            values[valuesById[5] = "DESK_REASON_NO_DISPLAYS"] = 5;
+            values[valuesById[6] = "DESK_REASON_COVERED"] = 6;
+            values[valuesById[7] = "DESK_REASON_LOCKED_USE"] = 7;
+            values[valuesById[8] = "DESK_REASON_BLACKOUT"] = 8;
+            values[valuesById[9] = "DESK_REASON_REMOTE_CONTROLLED"] = 9;
+            values[valuesById[10] = "DESK_REASON_ADAPTER_DOWN"] = 10;
+            values[valuesById[11] = "DESK_REASON_PREPARING"] = 11;
+            values[valuesById[12] = "DESK_REASON_PAUSED"] = 12;
+            values[valuesById[13] = "DESK_REASON_STOPPED"] = 13;
+            values[valuesById[14] = "DESK_REASON_NOT_GRANTED"] = 14;
+            values[valuesById[15] = "DESK_REASON_RELAY_PATH"] = 15;
+            values[valuesById[16] = "DESK_REASON_NOT_MEMBER"] = 16;
+            values[valuesById[17] = "DESK_REASON_BUSY"] = 17;
+            values[valuesById[18] = "DESK_REASON_STALE_GEOMETRY"] = 18;
+            values[valuesById[19] = "DESK_REASON_STALE_EPOCH"] = 19;
+            values[valuesById[20] = "DESK_REASON_RATE_LIMITED"] = 20;
+            values[valuesById[21] = "DESK_REASON_LOCAL_INPUT"] = 21;
+            values[valuesById[22] = "DESK_REASON_SILENCE"] = 22;
+            values[valuesById[23] = "DESK_REASON_OVERLOADED"] = 23;
+            values[valuesById[24] = "DESK_REASON_GRANT_REVOKED"] = 24;
+            values[valuesById[25] = "DESK_REASON_RELEASED"] = 25;
+            values[valuesById[26] = "DESK_REASON_DISPLAY_CHANGED"] = 26;
+            values[valuesById[27] = "DESK_REASON_CHORD"] = 27;
+            values[valuesById[28] = "DESK_REASON_SECURE_INPUT"] = 28;
+            values[valuesById[29] = "DESK_REASON_INTERRUPTED"] = 29;
+            values[valuesById[30] = "DESK_REASON_INCOMPATIBLE"] = 30;
+            return values;
+        })();
+
+        /**
+         * DeskAvailability enum.
+         * @name muster.v1.DeskAvailability
+         * @enum {number}
+         * @property {number} DESK_AVAILABILITY_UNKNOWN=0 DESK_AVAILABILITY_UNKNOWN value
+         * @property {number} DESK_AVAILABILITY_AVAILABLE=1 DESK_AVAILABILITY_AVAILABLE value
+         * @property {number} DESK_AVAILABILITY_POINTER_ONLY=2 DESK_AVAILABILITY_POINTER_ONLY value
+         * @property {number} DESK_AVAILABILITY_UNAVAILABLE=3 DESK_AVAILABILITY_UNAVAILABLE value
+         */
+        v1.DeskAvailability = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_AVAILABILITY_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_AVAILABILITY_AVAILABLE"] = 1;
+            values[valuesById[2] = "DESK_AVAILABILITY_POINTER_ONLY"] = 2;
+            values[valuesById[3] = "DESK_AVAILABILITY_UNAVAILABLE"] = 3;
+            return values;
+        })();
+
+        /**
+         * DeskOccupancy enum.
+         * @name muster.v1.DeskOccupancy
+         * @enum {number}
+         * @property {number} DESK_OCCUPANCY_FREE=0 DESK_OCCUPANCY_FREE value
+         * @property {number} DESK_OCCUPANCY_LOCAL_ACTIVE=1 DESK_OCCUPANCY_LOCAL_ACTIVE value
+         * @property {number} DESK_OCCUPANCY_REMOTE=2 DESK_OCCUPANCY_REMOTE value
+         */
+        v1.DeskOccupancy = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_OCCUPANCY_FREE"] = 0;
+            values[valuesById[1] = "DESK_OCCUPANCY_LOCAL_ACTIVE"] = 1;
+            values[valuesById[2] = "DESK_OCCUPANCY_REMOTE"] = 2;
+            return values;
+        })();
+
+        /**
+         * DeskPath enum.
+         * @name muster.v1.DeskPath
+         * @enum {number}
+         * @property {number} DESK_PATH_UNKNOWN=0 DESK_PATH_UNKNOWN value
+         * @property {number} DESK_PATH_DIRECT=1 DESK_PATH_DIRECT value
+         * @property {number} DESK_PATH_RELAY=2 DESK_PATH_RELAY value
+         */
+        v1.DeskPath = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_PATH_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_PATH_DIRECT"] = 1;
+            values[valuesById[2] = "DESK_PATH_RELAY"] = 2;
+            return values;
+        })();
+
+        v1.DeskRights = (function() {
+
+            /**
+             * Properties of a DeskRights.
+             * @memberof muster.v1
+             * @interface IDeskRights
+             * @property {boolean|null} [input] DeskRights input
+             * @property {boolean|null} [clipboard] DeskRights clipboard
+             * @property {boolean|null} [displays] DeskRights displays
+             * @property {boolean|null} [relay] DeskRights relay
+             */
+
+            /**
+             * Constructs a new DeskRights.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskRights.
+             * @implements IDeskRights
+             * @constructor
+             * @param {muster.v1.IDeskRights=} [properties] Properties to set
+             */
+            function DeskRights(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskRights input.
+             * @member {boolean} input
+             * @memberof muster.v1.DeskRights
+             * @instance
+             */
+            DeskRights.prototype.input = false;
+
+            /**
+             * DeskRights clipboard.
+             * @member {boolean} clipboard
+             * @memberof muster.v1.DeskRights
+             * @instance
+             */
+            DeskRights.prototype.clipboard = false;
+
+            /**
+             * DeskRights displays.
+             * @member {boolean} displays
+             * @memberof muster.v1.DeskRights
+             * @instance
+             */
+            DeskRights.prototype.displays = false;
+
+            /**
+             * DeskRights relay.
+             * @member {boolean} relay
+             * @memberof muster.v1.DeskRights
+             * @instance
+             */
+            DeskRights.prototype.relay = false;
+
+            /**
+             * Creates a new DeskRights instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskRights
+             * @static
+             * @param {muster.v1.IDeskRights=} [properties] Properties to set
+             * @returns {muster.v1.DeskRights} DeskRights instance
+             */
+            DeskRights.create = function create(properties) {
+                return new DeskRights(properties);
+            };
+
+            /**
+             * Encodes the specified DeskRights message. Does not implicitly {@link muster.v1.DeskRights.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskRights
+             * @static
+             * @param {muster.v1.IDeskRights} message DeskRights message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskRights.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.input != null && Object.hasOwnProperty.call(message, "input"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.input);
+                if (message.clipboard != null && Object.hasOwnProperty.call(message, "clipboard"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.clipboard);
+                if (message.displays != null && Object.hasOwnProperty.call(message, "displays"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.displays);
+                if (message.relay != null && Object.hasOwnProperty.call(message, "relay"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.relay);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskRights message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskRights
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskRights} DeskRights
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskRights.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskRights();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.input = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.clipboard = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.displays = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.relay = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskRights
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskRights
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskRights.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskRights";
+            };
+
+            return DeskRights;
+        })();
+
+        v1.DeskPeerStatus = (function() {
+
+            /**
+             * Properties of a DeskPeerStatus.
+             * @memberof muster.v1
+             * @interface IDeskPeerStatus
+             * @property {string|null} [deviceId] DeskPeerStatus deviceId
+             * @property {boolean|null} [entry] DeskPeerStatus entry
+             * @property {boolean|null} [linkedOut] DeskPeerStatus linkedOut
+             * @property {boolean|null} [linkedIn] DeskPeerStatus linkedIn
+             * @property {boolean|null} [incompatible] DeskPeerStatus incompatible
+             * @property {muster.v1.DeskAvailability|null} [availability] DeskPeerStatus availability
+             * @property {Array.<muster.v1.DeskReason>|null} [reasons] DeskPeerStatus reasons
+             * @property {muster.v1.DeskOccupancy|null} [occupancy] DeskPeerStatus occupancy
+             * @property {muster.v1.IDeskRights|null} [rightsForYou] DeskPeerStatus rightsForYou
+             * @property {boolean|null} [acceptsPlacement] DeskPeerStatus acceptsPlacement
+             * @property {muster.v1.DeskPath|null} [path] DeskPeerStatus path
+             * @property {number|null} [rttUs] DeskPeerStatus rttUs
+             */
+
+            /**
+             * Constructs a new DeskPeerStatus.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskPeerStatus.
+             * @implements IDeskPeerStatus
+             * @constructor
+             * @param {muster.v1.IDeskPeerStatus=} [properties] Properties to set
+             */
+            function DeskPeerStatus(properties) {
+                this.reasons = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskPeerStatus deviceId.
+             * @member {string} deviceId
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.deviceId = "";
+
+            /**
+             * DeskPeerStatus entry.
+             * @member {boolean} entry
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.entry = false;
+
+            /**
+             * DeskPeerStatus linkedOut.
+             * @member {boolean} linkedOut
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.linkedOut = false;
+
+            /**
+             * DeskPeerStatus linkedIn.
+             * @member {boolean} linkedIn
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.linkedIn = false;
+
+            /**
+             * DeskPeerStatus incompatible.
+             * @member {boolean} incompatible
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.incompatible = false;
+
+            /**
+             * DeskPeerStatus availability.
+             * @member {muster.v1.DeskAvailability} availability
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.availability = 0;
+
+            /**
+             * DeskPeerStatus reasons.
+             * @member {Array.<muster.v1.DeskReason>} reasons
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.reasons = $util.emptyArray;
+
+            /**
+             * DeskPeerStatus occupancy.
+             * @member {muster.v1.DeskOccupancy} occupancy
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.occupancy = 0;
+
+            /**
+             * DeskPeerStatus rightsForYou.
+             * @member {muster.v1.IDeskRights|null|undefined} rightsForYou
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.rightsForYou = null;
+
+            /**
+             * DeskPeerStatus acceptsPlacement.
+             * @member {boolean} acceptsPlacement
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.acceptsPlacement = false;
+
+            /**
+             * DeskPeerStatus path.
+             * @member {muster.v1.DeskPath} path
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.path = 0;
+
+            /**
+             * DeskPeerStatus rttUs.
+             * @member {number} rttUs
+             * @memberof muster.v1.DeskPeerStatus
+             * @instance
+             */
+            DeskPeerStatus.prototype.rttUs = 0;
+
+            /**
+             * Creates a new DeskPeerStatus instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskPeerStatus
+             * @static
+             * @param {muster.v1.IDeskPeerStatus=} [properties] Properties to set
+             * @returns {muster.v1.DeskPeerStatus} DeskPeerStatus instance
+             */
+            DeskPeerStatus.create = function create(properties) {
+                return new DeskPeerStatus(properties);
+            };
+
+            /**
+             * Encodes the specified DeskPeerStatus message. Does not implicitly {@link muster.v1.DeskPeerStatus.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskPeerStatus
+             * @static
+             * @param {muster.v1.IDeskPeerStatus} message DeskPeerStatus message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskPeerStatus.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.entry != null && Object.hasOwnProperty.call(message, "entry"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.entry);
+                if (message.linkedOut != null && Object.hasOwnProperty.call(message, "linkedOut"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.linkedOut);
+                if (message.linkedIn != null && Object.hasOwnProperty.call(message, "linkedIn"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.linkedIn);
+                if (message.incompatible != null && Object.hasOwnProperty.call(message, "incompatible"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.incompatible);
+                if (message.availability != null && Object.hasOwnProperty.call(message, "availability"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).int32(message.availability);
+                if (message.reasons != null && message.reasons.length) {
+                    writer.uint32(/* id 7, wireType 2 =*/58).fork();
+                    for (let i = 0; i < message.reasons.length; ++i)
+                        writer.int32(message.reasons[i]);
+                    writer.ldelim();
+                }
+                if (message.occupancy != null && Object.hasOwnProperty.call(message, "occupancy"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).int32(message.occupancy);
+                if (message.rightsForYou != null && Object.hasOwnProperty.call(message, "rightsForYou"))
+                    $root.muster.v1.DeskRights.encode(message.rightsForYou, writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                if (message.acceptsPlacement != null && Object.hasOwnProperty.call(message, "acceptsPlacement"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.acceptsPlacement);
+                if (message.path != null && Object.hasOwnProperty.call(message, "path"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).int32(message.path);
+                if (message.rttUs != null && Object.hasOwnProperty.call(message, "rttUs"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).uint32(message.rttUs);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskPeerStatus message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskPeerStatus
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskPeerStatus} DeskPeerStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskPeerStatus.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskPeerStatus();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.entry = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.linkedOut = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.linkedIn = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.incompatible = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.availability = reader.int32();
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.reasons && message.reasons.length))
+                                message.reasons = [];
+                            if ((tag & 7) === 2) {
+                                let end2 = reader.uint32() + reader.pos;
+                                if (end2 > reader.len)
+                                    throw RangeError("index out of range");
+                                reader.len = end2;
+                                while (reader.pos < end2)
+                                    message.reasons.push(reader.int32());
+                                if (reader.pos !== end2)
+                                    throw RangeError("index out of range");
+                                reader.len = end;
+                            } else
+                                message.reasons.push(reader.int32());
+                            break;
+                        }
+                    case 8: {
+                            message.occupancy = reader.int32();
+                            break;
+                        }
+                    case 9: {
+                            message.rightsForYou = $root.muster.v1.DeskRights.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 10: {
+                            message.acceptsPlacement = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.path = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            message.rttUs = reader.uint32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskPeerStatus
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskPeerStatus
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskPeerStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskPeerStatus";
+            };
+
+            return DeskPeerStatus;
+        })();
+
+        v1.DeskDocSummary = (function() {
+
+            /**
+             * Properties of a DeskDocSummary.
+             * @memberof muster.v1
+             * @interface IDeskDocSummary
+             * @property {muster.v1.IDeskStamp|null} [layout] DeskDocSummary layout
+             * @property {Array.<muster.v1.IDeskTile>|null} [tiles] DeskDocSummary tiles
+             * @property {Array.<muster.v1.IDeskTile>|null} [applied] DeskDocSummary applied
+             * @property {muster.v1.IDeskRun|null} [run] DeskDocSummary run
+             * @property {Array.<string>|null} [offline] DeskDocSummary offline
+             */
+
+            /**
+             * Constructs a new DeskDocSummary.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskDocSummary.
+             * @implements IDeskDocSummary
+             * @constructor
+             * @param {muster.v1.IDeskDocSummary=} [properties] Properties to set
+             */
+            function DeskDocSummary(properties) {
+                this.tiles = [];
+                this.applied = [];
+                this.offline = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskDocSummary layout.
+             * @member {muster.v1.IDeskStamp|null|undefined} layout
+             * @memberof muster.v1.DeskDocSummary
+             * @instance
+             */
+            DeskDocSummary.prototype.layout = null;
+
+            /**
+             * DeskDocSummary tiles.
+             * @member {Array.<muster.v1.IDeskTile>} tiles
+             * @memberof muster.v1.DeskDocSummary
+             * @instance
+             */
+            DeskDocSummary.prototype.tiles = $util.emptyArray;
+
+            /**
+             * DeskDocSummary applied.
+             * @member {Array.<muster.v1.IDeskTile>} applied
+             * @memberof muster.v1.DeskDocSummary
+             * @instance
+             */
+            DeskDocSummary.prototype.applied = $util.emptyArray;
+
+            /**
+             * DeskDocSummary run.
+             * @member {muster.v1.IDeskRun|null|undefined} run
+             * @memberof muster.v1.DeskDocSummary
+             * @instance
+             */
+            DeskDocSummary.prototype.run = null;
+
+            /**
+             * DeskDocSummary offline.
+             * @member {Array.<string>} offline
+             * @memberof muster.v1.DeskDocSummary
+             * @instance
+             */
+            DeskDocSummary.prototype.offline = $util.emptyArray;
+
+            /**
+             * Creates a new DeskDocSummary instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskDocSummary
+             * @static
+             * @param {muster.v1.IDeskDocSummary=} [properties] Properties to set
+             * @returns {muster.v1.DeskDocSummary} DeskDocSummary instance
+             */
+            DeskDocSummary.create = function create(properties) {
+                return new DeskDocSummary(properties);
+            };
+
+            /**
+             * Encodes the specified DeskDocSummary message. Does not implicitly {@link muster.v1.DeskDocSummary.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskDocSummary
+             * @static
+             * @param {muster.v1.IDeskDocSummary} message DeskDocSummary message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskDocSummary.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.layout != null && Object.hasOwnProperty.call(message, "layout"))
+                    $root.muster.v1.DeskStamp.encode(message.layout, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.tiles != null && message.tiles.length)
+                    for (let i = 0; i < message.tiles.length; ++i)
+                        $root.muster.v1.DeskTile.encode(message.tiles[i], writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.applied != null && message.applied.length)
+                    for (let i = 0; i < message.applied.length; ++i)
+                        $root.muster.v1.DeskTile.encode(message.applied[i], writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.run != null && Object.hasOwnProperty.call(message, "run"))
+                    $root.muster.v1.DeskRun.encode(message.run, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.offline != null && message.offline.length)
+                    for (let i = 0; i < message.offline.length; ++i)
+                        writer.uint32(/* id 5, wireType 2 =*/42).string(message.offline[i]);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskDocSummary message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskDocSummary
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskDocSummary} DeskDocSummary
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskDocSummary.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskDocSummary();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.layout = $root.muster.v1.DeskStamp.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.tiles && message.tiles.length))
+                                message.tiles = [];
+                            message.tiles.push($root.muster.v1.DeskTile.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 3: {
+                            if (!(message.applied && message.applied.length))
+                                message.applied = [];
+                            message.applied.push($root.muster.v1.DeskTile.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 4: {
+                            message.run = $root.muster.v1.DeskRun.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            if (!(message.offline && message.offline.length))
+                                message.offline = [];
+                            message.offline.push(reader.string());
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskDocSummary
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskDocSummary
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskDocSummary.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskDocSummary";
+            };
+
+            return DeskDocSummary;
+        })();
+
+        v1.DeskRun = (function() {
+
+            /**
+             * Properties of a DeskRun.
+             * @memberof muster.v1
+             * @interface IDeskRun
+             * @property {muster.v1.IDeskStamp|null} [stamp] DeskRun stamp
+             * @property {boolean|null} [active] DeskRun active
+             * @property {string|null} [epoch] DeskRun epoch
+             * @property {muster.v1.DeskReason|null} [reason] DeskRun reason
+             * @property {string|null} [deliveredBy] DeskRun deliveredBy
+             */
+
+            /**
+             * Constructs a new DeskRun.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskRun.
+             * @implements IDeskRun
+             * @constructor
+             * @param {muster.v1.IDeskRun=} [properties] Properties to set
+             */
+            function DeskRun(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskRun stamp.
+             * @member {muster.v1.IDeskStamp|null|undefined} stamp
+             * @memberof muster.v1.DeskRun
+             * @instance
+             */
+            DeskRun.prototype.stamp = null;
+
+            /**
+             * DeskRun active.
+             * @member {boolean} active
+             * @memberof muster.v1.DeskRun
+             * @instance
+             */
+            DeskRun.prototype.active = false;
+
+            /**
+             * DeskRun epoch.
+             * @member {string} epoch
+             * @memberof muster.v1.DeskRun
+             * @instance
+             */
+            DeskRun.prototype.epoch = "";
+
+            /**
+             * DeskRun reason.
+             * @member {muster.v1.DeskReason} reason
+             * @memberof muster.v1.DeskRun
+             * @instance
+             */
+            DeskRun.prototype.reason = 0;
+
+            /**
+             * DeskRun deliveredBy.
+             * @member {string} deliveredBy
+             * @memberof muster.v1.DeskRun
+             * @instance
+             */
+            DeskRun.prototype.deliveredBy = "";
+
+            /**
+             * Creates a new DeskRun instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskRun
+             * @static
+             * @param {muster.v1.IDeskRun=} [properties] Properties to set
+             * @returns {muster.v1.DeskRun} DeskRun instance
+             */
+            DeskRun.create = function create(properties) {
+                return new DeskRun(properties);
+            };
+
+            /**
+             * Encodes the specified DeskRun message. Does not implicitly {@link muster.v1.DeskRun.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskRun
+             * @static
+             * @param {muster.v1.IDeskRun} message DeskRun message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskRun.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.stamp != null && Object.hasOwnProperty.call(message, "stamp"))
+                    $root.muster.v1.DeskStamp.encode(message.stamp, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.active != null && Object.hasOwnProperty.call(message, "active"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.active);
+                if (message.epoch != null && Object.hasOwnProperty.call(message, "epoch"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.epoch);
+                if (message.reason != null && Object.hasOwnProperty.call(message, "reason"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).int32(message.reason);
+                if (message.deliveredBy != null && Object.hasOwnProperty.call(message, "deliveredBy"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.deliveredBy);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskRun message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskRun
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskRun} DeskRun
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskRun.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskRun();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.stamp = $root.muster.v1.DeskStamp.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            message.active = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.epoch = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.reason = reader.int32();
+                            break;
+                        }
+                    case 5: {
+                            message.deliveredBy = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskRun
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskRun
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskRun.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskRun";
+            };
+
+            return DeskRun;
+        })();
+
+        v1.DeskDiagnostics = (function() {
+
+            /**
+             * Properties of a DeskDiagnostics.
+             * @memberof muster.v1
+             * @interface IDeskDiagnostics
+             * @property {Array.<muster.v1.IDeskLinkDiagnostics>|null} [links] DeskDiagnostics links
+             * @property {number|Long|null} [windowStartedUnixMs] DeskDiagnostics windowStartedUnixMs
+             */
+
+            /**
+             * Constructs a new DeskDiagnostics.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskDiagnostics.
+             * @implements IDeskDiagnostics
+             * @constructor
+             * @param {muster.v1.IDeskDiagnostics=} [properties] Properties to set
+             */
+            function DeskDiagnostics(properties) {
+                this.links = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskDiagnostics links.
+             * @member {Array.<muster.v1.IDeskLinkDiagnostics>} links
+             * @memberof muster.v1.DeskDiagnostics
+             * @instance
+             */
+            DeskDiagnostics.prototype.links = $util.emptyArray;
+
+            /**
+             * DeskDiagnostics windowStartedUnixMs.
+             * @member {number|Long} windowStartedUnixMs
+             * @memberof muster.v1.DeskDiagnostics
+             * @instance
+             */
+            DeskDiagnostics.prototype.windowStartedUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new DeskDiagnostics instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskDiagnostics
+             * @static
+             * @param {muster.v1.IDeskDiagnostics=} [properties] Properties to set
+             * @returns {muster.v1.DeskDiagnostics} DeskDiagnostics instance
+             */
+            DeskDiagnostics.create = function create(properties) {
+                return new DeskDiagnostics(properties);
+            };
+
+            /**
+             * Encodes the specified DeskDiagnostics message. Does not implicitly {@link muster.v1.DeskDiagnostics.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskDiagnostics
+             * @static
+             * @param {muster.v1.IDeskDiagnostics} message DeskDiagnostics message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskDiagnostics.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.links != null && message.links.length)
+                    for (let i = 0; i < message.links.length; ++i)
+                        $root.muster.v1.DeskLinkDiagnostics.encode(message.links[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.windowStartedUnixMs != null && Object.hasOwnProperty.call(message, "windowStartedUnixMs"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.windowStartedUnixMs);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskDiagnostics message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskDiagnostics
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskDiagnostics} DeskDiagnostics
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskDiagnostics.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskDiagnostics();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.links && message.links.length))
+                                message.links = [];
+                            message.links.push($root.muster.v1.DeskLinkDiagnostics.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.windowStartedUnixMs = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskDiagnostics
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskDiagnostics
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskDiagnostics.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskDiagnostics";
+            };
+
+            return DeskDiagnostics;
+        })();
+
+        v1.DeskLinkDiagnostics = (function() {
+
+            /**
+             * Properties of a DeskLinkDiagnostics.
+             * @memberof muster.v1
+             * @interface IDeskLinkDiagnostics
+             * @property {string|null} [peer] DeskLinkDiagnostics peer
+             * @property {number|null} [rttUs] DeskLinkDiagnostics rttUs
+             * @property {muster.v1.DeskPath|null} [path] DeskLinkDiagnostics path
+             * @property {muster.v1.IDeskPercentiles|null} [crossing] DeskLinkDiagnostics crossing
+             * @property {muster.v1.IDeskPercentiles|null} [enterAdmit] DeskLinkDiagnostics enterAdmit
+             * @property {muster.v1.IDeskPercentiles|null} [motionInterarrival] DeskLinkDiagnostics motionInterarrival
+             * @property {muster.v1.IDeskPercentiles|null} [oneWayVariation] DeskLinkDiagnostics oneWayVariation
+             * @property {Array.<muster.v1.IDeskCrossing>|null} [lastCrossings] DeskLinkDiagnostics lastCrossings
+             * @property {Array.<muster.v1.IDeskHistoryEvent>|null} [history] DeskLinkDiagnostics history
+             * @property {Array.<muster.v1.IDeskDropCount>|null} [drops] DeskLinkDiagnostics drops
+             * @property {boolean|null} [inbound] DeskLinkDiagnostics inbound
+             * @property {Array.<number|Long>|null} [motionHistogram] DeskLinkDiagnostics motionHistogram
+             */
+
+            /**
+             * Constructs a new DeskLinkDiagnostics.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskLinkDiagnostics.
+             * @implements IDeskLinkDiagnostics
+             * @constructor
+             * @param {muster.v1.IDeskLinkDiagnostics=} [properties] Properties to set
+             */
+            function DeskLinkDiagnostics(properties) {
+                this.lastCrossings = [];
+                this.history = [];
+                this.drops = [];
+                this.motionHistogram = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskLinkDiagnostics peer.
+             * @member {string} peer
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.peer = "";
+
+            /**
+             * DeskLinkDiagnostics rttUs.
+             * @member {number} rttUs
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.rttUs = 0;
+
+            /**
+             * DeskLinkDiagnostics path.
+             * @member {muster.v1.DeskPath} path
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.path = 0;
+
+            /**
+             * DeskLinkDiagnostics crossing.
+             * @member {muster.v1.IDeskPercentiles|null|undefined} crossing
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.crossing = null;
+
+            /**
+             * DeskLinkDiagnostics enterAdmit.
+             * @member {muster.v1.IDeskPercentiles|null|undefined} enterAdmit
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.enterAdmit = null;
+
+            /**
+             * DeskLinkDiagnostics motionInterarrival.
+             * @member {muster.v1.IDeskPercentiles|null|undefined} motionInterarrival
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.motionInterarrival = null;
+
+            /**
+             * DeskLinkDiagnostics oneWayVariation.
+             * @member {muster.v1.IDeskPercentiles|null|undefined} oneWayVariation
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.oneWayVariation = null;
+
+            /**
+             * DeskLinkDiagnostics lastCrossings.
+             * @member {Array.<muster.v1.IDeskCrossing>} lastCrossings
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.lastCrossings = $util.emptyArray;
+
+            /**
+             * DeskLinkDiagnostics history.
+             * @member {Array.<muster.v1.IDeskHistoryEvent>} history
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.history = $util.emptyArray;
+
+            /**
+             * DeskLinkDiagnostics drops.
+             * @member {Array.<muster.v1.IDeskDropCount>} drops
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.drops = $util.emptyArray;
+
+            /**
+             * DeskLinkDiagnostics inbound.
+             * @member {boolean} inbound
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.inbound = false;
+
+            /**
+             * DeskLinkDiagnostics motionHistogram.
+             * @member {Array.<number|Long>} motionHistogram
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @instance
+             */
+            DeskLinkDiagnostics.prototype.motionHistogram = $util.emptyArray;
+
+            /**
+             * Creates a new DeskLinkDiagnostics instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @static
+             * @param {muster.v1.IDeskLinkDiagnostics=} [properties] Properties to set
+             * @returns {muster.v1.DeskLinkDiagnostics} DeskLinkDiagnostics instance
+             */
+            DeskLinkDiagnostics.create = function create(properties) {
+                return new DeskLinkDiagnostics(properties);
+            };
+
+            /**
+             * Encodes the specified DeskLinkDiagnostics message. Does not implicitly {@link muster.v1.DeskLinkDiagnostics.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @static
+             * @param {muster.v1.IDeskLinkDiagnostics} message DeskLinkDiagnostics message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskLinkDiagnostics.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.peer != null && Object.hasOwnProperty.call(message, "peer"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.peer);
+                if (message.rttUs != null && Object.hasOwnProperty.call(message, "rttUs"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.rttUs);
+                if (message.path != null && Object.hasOwnProperty.call(message, "path"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.path);
+                if (message.crossing != null && Object.hasOwnProperty.call(message, "crossing"))
+                    $root.muster.v1.DeskPercentiles.encode(message.crossing, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.enterAdmit != null && Object.hasOwnProperty.call(message, "enterAdmit"))
+                    $root.muster.v1.DeskPercentiles.encode(message.enterAdmit, writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
+                if (message.motionInterarrival != null && Object.hasOwnProperty.call(message, "motionInterarrival"))
+                    $root.muster.v1.DeskPercentiles.encode(message.motionInterarrival, writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.oneWayVariation != null && Object.hasOwnProperty.call(message, "oneWayVariation"))
+                    $root.muster.v1.DeskPercentiles.encode(message.oneWayVariation, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.lastCrossings != null && message.lastCrossings.length)
+                    for (let i = 0; i < message.lastCrossings.length; ++i)
+                        $root.muster.v1.DeskCrossing.encode(message.lastCrossings[i], writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                if (message.history != null && message.history.length)
+                    for (let i = 0; i < message.history.length; ++i)
+                        $root.muster.v1.DeskHistoryEvent.encode(message.history[i], writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                if (message.drops != null && message.drops.length)
+                    for (let i = 0; i < message.drops.length; ++i)
+                        $root.muster.v1.DeskDropCount.encode(message.drops[i], writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.inbound != null && Object.hasOwnProperty.call(message, "inbound"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).bool(message.inbound);
+                if (message.motionHistogram != null && message.motionHistogram.length) {
+                    writer.uint32(/* id 12, wireType 2 =*/98).fork();
+                    for (let i = 0; i < message.motionHistogram.length; ++i)
+                        writer.uint64(message.motionHistogram[i]);
+                    writer.ldelim();
+                }
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskLinkDiagnostics message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskLinkDiagnostics} DeskLinkDiagnostics
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskLinkDiagnostics.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskLinkDiagnostics();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.peer = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.rttUs = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.path = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.crossing = $root.muster.v1.DeskPercentiles.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.enterAdmit = $root.muster.v1.DeskPercentiles.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 6: {
+                            message.motionInterarrival = $root.muster.v1.DeskPercentiles.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 7: {
+                            message.oneWayVariation = $root.muster.v1.DeskPercentiles.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 8: {
+                            if (!(message.lastCrossings && message.lastCrossings.length))
+                                message.lastCrossings = [];
+                            message.lastCrossings.push($root.muster.v1.DeskCrossing.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 9: {
+                            if (!(message.history && message.history.length))
+                                message.history = [];
+                            message.history.push($root.muster.v1.DeskHistoryEvent.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 10: {
+                            if (!(message.drops && message.drops.length))
+                                message.drops = [];
+                            message.drops.push($root.muster.v1.DeskDropCount.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 11: {
+                            message.inbound = reader.bool();
+                            break;
+                        }
+                    case 12: {
+                            if (!(message.motionHistogram && message.motionHistogram.length))
+                                message.motionHistogram = [];
+                            if ((tag & 7) === 2) {
+                                let end2 = reader.uint32() + reader.pos;
+                                if (end2 > reader.len)
+                                    throw RangeError("index out of range");
+                                reader.len = end2;
+                                while (reader.pos < end2)
+                                    message.motionHistogram.push(reader.uint64());
+                                if (reader.pos !== end2)
+                                    throw RangeError("index out of range");
+                                reader.len = end;
+                            } else
+                                message.motionHistogram.push(reader.uint64());
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskLinkDiagnostics
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskLinkDiagnostics
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskLinkDiagnostics.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskLinkDiagnostics";
+            };
+
+            return DeskLinkDiagnostics;
+        })();
+
+        v1.DeskPercentiles = (function() {
+
+            /**
+             * Properties of a DeskPercentiles.
+             * @memberof muster.v1
+             * @interface IDeskPercentiles
+             * @property {number|null} [p50Us] DeskPercentiles p50Us
+             * @property {number|null} [p99Us] DeskPercentiles p99Us
+             * @property {number|null} [maxUs] DeskPercentiles maxUs
+             * @property {number|Long|null} [samples] DeskPercentiles samples
+             */
+
+            /**
+             * Constructs a new DeskPercentiles.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskPercentiles.
+             * @implements IDeskPercentiles
+             * @constructor
+             * @param {muster.v1.IDeskPercentiles=} [properties] Properties to set
+             */
+            function DeskPercentiles(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskPercentiles p50Us.
+             * @member {number} p50Us
+             * @memberof muster.v1.DeskPercentiles
+             * @instance
+             */
+            DeskPercentiles.prototype.p50Us = 0;
+
+            /**
+             * DeskPercentiles p99Us.
+             * @member {number} p99Us
+             * @memberof muster.v1.DeskPercentiles
+             * @instance
+             */
+            DeskPercentiles.prototype.p99Us = 0;
+
+            /**
+             * DeskPercentiles maxUs.
+             * @member {number} maxUs
+             * @memberof muster.v1.DeskPercentiles
+             * @instance
+             */
+            DeskPercentiles.prototype.maxUs = 0;
+
+            /**
+             * DeskPercentiles samples.
+             * @member {number|Long} samples
+             * @memberof muster.v1.DeskPercentiles
+             * @instance
+             */
+            DeskPercentiles.prototype.samples = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new DeskPercentiles instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskPercentiles
+             * @static
+             * @param {muster.v1.IDeskPercentiles=} [properties] Properties to set
+             * @returns {muster.v1.DeskPercentiles} DeskPercentiles instance
+             */
+            DeskPercentiles.create = function create(properties) {
+                return new DeskPercentiles(properties);
+            };
+
+            /**
+             * Encodes the specified DeskPercentiles message. Does not implicitly {@link muster.v1.DeskPercentiles.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskPercentiles
+             * @static
+             * @param {muster.v1.IDeskPercentiles} message DeskPercentiles message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskPercentiles.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.p50Us != null && Object.hasOwnProperty.call(message, "p50Us"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint32(message.p50Us);
+                if (message.p99Us != null && Object.hasOwnProperty.call(message, "p99Us"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint32(message.p99Us);
+                if (message.maxUs != null && Object.hasOwnProperty.call(message, "maxUs"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).uint32(message.maxUs);
+                if (message.samples != null && Object.hasOwnProperty.call(message, "samples"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint64(message.samples);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskPercentiles message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskPercentiles
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskPercentiles} DeskPercentiles
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskPercentiles.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskPercentiles();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.p50Us = reader.uint32();
+                            break;
+                        }
+                    case 2: {
+                            message.p99Us = reader.uint32();
+                            break;
+                        }
+                    case 3: {
+                            message.maxUs = reader.uint32();
+                            break;
+                        }
+                    case 4: {
+                            message.samples = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskPercentiles
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskPercentiles
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskPercentiles.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskPercentiles";
+            };
+
+            return DeskPercentiles;
+        })();
+
+        /**
+         * DeskCrossingResult enum.
+         * @name muster.v1.DeskCrossingResult
+         * @enum {number}
+         * @property {number} DESK_CROSSING_RESULT_UNKNOWN=0 DESK_CROSSING_RESULT_UNKNOWN value
+         * @property {number} DESK_CROSSING_RESULT_ADMITTED=1 DESK_CROSSING_RESULT_ADMITTED value
+         * @property {number} DESK_CROSSING_RESULT_REFUSED=2 DESK_CROSSING_RESULT_REFUSED value
+         * @property {number} DESK_CROSSING_RESULT_TIMED_OUT=3 DESK_CROSSING_RESULT_TIMED_OUT value
+         * @property {number} DESK_CROSSING_RESULT_LATE_ADMIT=4 DESK_CROSSING_RESULT_LATE_ADMIT value
+         * @property {number} DESK_CROSSING_RESULT_ABANDONED=5 DESK_CROSSING_RESULT_ABANDONED value
+         */
+        v1.DeskCrossingResult = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_CROSSING_RESULT_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_CROSSING_RESULT_ADMITTED"] = 1;
+            values[valuesById[2] = "DESK_CROSSING_RESULT_REFUSED"] = 2;
+            values[valuesById[3] = "DESK_CROSSING_RESULT_TIMED_OUT"] = 3;
+            values[valuesById[4] = "DESK_CROSSING_RESULT_LATE_ADMIT"] = 4;
+            values[valuesById[5] = "DESK_CROSSING_RESULT_ABANDONED"] = 5;
+            return values;
+        })();
+
+        v1.DeskCrossing = (function() {
+
+            /**
+             * Properties of a DeskCrossing.
+             * @memberof muster.v1
+             * @interface IDeskCrossing
+             * @property {number|Long|null} [atUnixMs] DeskCrossing atUnixMs
+             * @property {muster.v1.DeskCrossingResult|null} [result] DeskCrossing result
+             * @property {muster.v1.DeskReason|null} [reason] DeskCrossing reason
+             * @property {number|null} [tookUs] DeskCrossing tookUs
+             * @property {number|Long|null} [generation] DeskCrossing generation
+             */
+
+            /**
+             * Constructs a new DeskCrossing.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskCrossing.
+             * @implements IDeskCrossing
+             * @constructor
+             * @param {muster.v1.IDeskCrossing=} [properties] Properties to set
+             */
+            function DeskCrossing(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskCrossing atUnixMs.
+             * @member {number|Long} atUnixMs
+             * @memberof muster.v1.DeskCrossing
+             * @instance
+             */
+            DeskCrossing.prototype.atUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * DeskCrossing result.
+             * @member {muster.v1.DeskCrossingResult} result
+             * @memberof muster.v1.DeskCrossing
+             * @instance
+             */
+            DeskCrossing.prototype.result = 0;
+
+            /**
+             * DeskCrossing reason.
+             * @member {muster.v1.DeskReason} reason
+             * @memberof muster.v1.DeskCrossing
+             * @instance
+             */
+            DeskCrossing.prototype.reason = 0;
+
+            /**
+             * DeskCrossing tookUs.
+             * @member {number} tookUs
+             * @memberof muster.v1.DeskCrossing
+             * @instance
+             */
+            DeskCrossing.prototype.tookUs = 0;
+
+            /**
+             * DeskCrossing generation.
+             * @member {number|Long} generation
+             * @memberof muster.v1.DeskCrossing
+             * @instance
+             */
+            DeskCrossing.prototype.generation = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new DeskCrossing instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskCrossing
+             * @static
+             * @param {muster.v1.IDeskCrossing=} [properties] Properties to set
+             * @returns {muster.v1.DeskCrossing} DeskCrossing instance
+             */
+            DeskCrossing.create = function create(properties) {
+                return new DeskCrossing(properties);
+            };
+
+            /**
+             * Encodes the specified DeskCrossing message. Does not implicitly {@link muster.v1.DeskCrossing.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskCrossing
+             * @static
+             * @param {muster.v1.IDeskCrossing} message DeskCrossing message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskCrossing.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.atUnixMs != null && Object.hasOwnProperty.call(message, "atUnixMs"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.atUnixMs);
+                if (message.result != null && Object.hasOwnProperty.call(message, "result"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.result);
+                if (message.reason != null && Object.hasOwnProperty.call(message, "reason"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.reason);
+                if (message.tookUs != null && Object.hasOwnProperty.call(message, "tookUs"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).uint32(message.tookUs);
+                if (message.generation != null && Object.hasOwnProperty.call(message, "generation"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.generation);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskCrossing message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskCrossing
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskCrossing} DeskCrossing
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskCrossing.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskCrossing();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.atUnixMs = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.result = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.reason = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.tookUs = reader.uint32();
+                            break;
+                        }
+                    case 5: {
+                            message.generation = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskCrossing
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskCrossing
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskCrossing.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskCrossing";
+            };
+
+            return DeskCrossing;
+        })();
+
+        /**
+         * DeskHistoryKind enum.
+         * @name muster.v1.DeskHistoryKind
+         * @enum {number}
+         * @property {number} DESK_HISTORY_KIND_UNKNOWN=0 DESK_HISTORY_KIND_UNKNOWN value
+         * @property {number} DESK_HISTORY_KIND_PAUSE=1 DESK_HISTORY_KIND_PAUSE value
+         * @property {number} DESK_HISTORY_KIND_INTERRUPTION=2 DESK_HISTORY_KIND_INTERRUPTION value
+         * @property {number} DESK_HISTORY_KIND_LOCK=3 DESK_HISTORY_KIND_LOCK value
+         * @property {number} DESK_HISTORY_KIND_REVOKE=4 DESK_HISTORY_KIND_REVOKE value
+         * @property {number} DESK_HISTORY_KIND_STOP=5 DESK_HISTORY_KIND_STOP value
+         * @property {number} DESK_HISTORY_KIND_RESUME=6 DESK_HISTORY_KIND_RESUME value
+         */
+        v1.DeskHistoryKind = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_HISTORY_KIND_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_HISTORY_KIND_PAUSE"] = 1;
+            values[valuesById[2] = "DESK_HISTORY_KIND_INTERRUPTION"] = 2;
+            values[valuesById[3] = "DESK_HISTORY_KIND_LOCK"] = 3;
+            values[valuesById[4] = "DESK_HISTORY_KIND_REVOKE"] = 4;
+            values[valuesById[5] = "DESK_HISTORY_KIND_STOP"] = 5;
+            values[valuesById[6] = "DESK_HISTORY_KIND_RESUME"] = 6;
+            return values;
+        })();
+
+        v1.DeskHistoryEvent = (function() {
+
+            /**
+             * Properties of a DeskHistoryEvent.
+             * @memberof muster.v1
+             * @interface IDeskHistoryEvent
+             * @property {number|Long|null} [atUnixMs] DeskHistoryEvent atUnixMs
+             * @property {muster.v1.DeskHistoryKind|null} [kind] DeskHistoryEvent kind
+             * @property {muster.v1.DeskReason|null} [reason] DeskHistoryEvent reason
+             */
+
+            /**
+             * Constructs a new DeskHistoryEvent.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskHistoryEvent.
+             * @implements IDeskHistoryEvent
+             * @constructor
+             * @param {muster.v1.IDeskHistoryEvent=} [properties] Properties to set
+             */
+            function DeskHistoryEvent(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskHistoryEvent atUnixMs.
+             * @member {number|Long} atUnixMs
+             * @memberof muster.v1.DeskHistoryEvent
+             * @instance
+             */
+            DeskHistoryEvent.prototype.atUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * DeskHistoryEvent kind.
+             * @member {muster.v1.DeskHistoryKind} kind
+             * @memberof muster.v1.DeskHistoryEvent
+             * @instance
+             */
+            DeskHistoryEvent.prototype.kind = 0;
+
+            /**
+             * DeskHistoryEvent reason.
+             * @member {muster.v1.DeskReason} reason
+             * @memberof muster.v1.DeskHistoryEvent
+             * @instance
+             */
+            DeskHistoryEvent.prototype.reason = 0;
+
+            /**
+             * Creates a new DeskHistoryEvent instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskHistoryEvent
+             * @static
+             * @param {muster.v1.IDeskHistoryEvent=} [properties] Properties to set
+             * @returns {muster.v1.DeskHistoryEvent} DeskHistoryEvent instance
+             */
+            DeskHistoryEvent.create = function create(properties) {
+                return new DeskHistoryEvent(properties);
+            };
+
+            /**
+             * Encodes the specified DeskHistoryEvent message. Does not implicitly {@link muster.v1.DeskHistoryEvent.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskHistoryEvent
+             * @static
+             * @param {muster.v1.IDeskHistoryEvent} message DeskHistoryEvent message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskHistoryEvent.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.atUnixMs != null && Object.hasOwnProperty.call(message, "atUnixMs"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint64(message.atUnixMs);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.kind);
+                if (message.reason != null && Object.hasOwnProperty.call(message, "reason"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.reason);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskHistoryEvent message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskHistoryEvent
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskHistoryEvent} DeskHistoryEvent
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskHistoryEvent.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskHistoryEvent();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.atUnixMs = reader.uint64();
+                            break;
+                        }
+                    case 2: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.reason = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskHistoryEvent
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskHistoryEvent
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskHistoryEvent.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskHistoryEvent";
+            };
+
+            return DeskHistoryEvent;
+        })();
+
+        /**
+         * DeskDropBucket enum.
+         * @name muster.v1.DeskDropBucket
+         * @enum {number}
+         * @property {number} DESK_DROP_BUCKET_UNKNOWN=0 DESK_DROP_BUCKET_UNKNOWN value
+         * @property {number} DESK_DROP_BUCKET_CONTROL_FULL=1 DESK_DROP_BUCKET_CONTROL_FULL value
+         * @property {number} DESK_DROP_BUCKET_CONTROL_BLOCKED=2 DESK_DROP_BUCKET_CONTROL_BLOCKED value
+         * @property {number} DESK_DROP_BUCKET_INPUT_OVERLOADED=3 DESK_DROP_BUCKET_INPUT_OVERLOADED value
+         * @property {number} DESK_DROP_BUCKET_INPUT_REFUSED=4 DESK_DROP_BUCKET_INPUT_REFUSED value
+         * @property {number} DESK_DROP_BUCKET_ENTER_RATE_LIMITED=5 DESK_DROP_BUCKET_ENTER_RATE_LIMITED value
+         * @property {number} DESK_DROP_BUCKET_INVITE=6 DESK_DROP_BUCKET_INVITE value
+         * @property {number} DESK_DROP_BUCKET_PROTOCOL_ERROR=7 DESK_DROP_BUCKET_PROTOCOL_ERROR value
+         * @property {number} DESK_DROP_BUCKET_UNKNOWN_FRAME=8 DESK_DROP_BUCKET_UNKNOWN_FRAME value
+         * @property {number} DESK_DROP_BUCKET_DOC_WITHOUT_ENTRY=9 DESK_DROP_BUCKET_DOC_WITHOUT_ENTRY value
+         */
+        v1.DeskDropBucket = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_DROP_BUCKET_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_DROP_BUCKET_CONTROL_FULL"] = 1;
+            values[valuesById[2] = "DESK_DROP_BUCKET_CONTROL_BLOCKED"] = 2;
+            values[valuesById[3] = "DESK_DROP_BUCKET_INPUT_OVERLOADED"] = 3;
+            values[valuesById[4] = "DESK_DROP_BUCKET_INPUT_REFUSED"] = 4;
+            values[valuesById[5] = "DESK_DROP_BUCKET_ENTER_RATE_LIMITED"] = 5;
+            values[valuesById[6] = "DESK_DROP_BUCKET_INVITE"] = 6;
+            values[valuesById[7] = "DESK_DROP_BUCKET_PROTOCOL_ERROR"] = 7;
+            values[valuesById[8] = "DESK_DROP_BUCKET_UNKNOWN_FRAME"] = 8;
+            values[valuesById[9] = "DESK_DROP_BUCKET_DOC_WITHOUT_ENTRY"] = 9;
+            return values;
+        })();
+
+        v1.DeskDropCount = (function() {
+
+            /**
+             * Properties of a DeskDropCount.
+             * @memberof muster.v1
+             * @interface IDeskDropCount
+             * @property {muster.v1.DeskDropBucket|null} [bucket] DeskDropCount bucket
+             * @property {number|Long|null} [count] DeskDropCount count
+             */
+
+            /**
+             * Constructs a new DeskDropCount.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskDropCount.
+             * @implements IDeskDropCount
+             * @constructor
+             * @param {muster.v1.IDeskDropCount=} [properties] Properties to set
+             */
+            function DeskDropCount(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskDropCount bucket.
+             * @member {muster.v1.DeskDropBucket} bucket
+             * @memberof muster.v1.DeskDropCount
+             * @instance
+             */
+            DeskDropCount.prototype.bucket = 0;
+
+            /**
+             * DeskDropCount count.
+             * @member {number|Long} count
+             * @memberof muster.v1.DeskDropCount
+             * @instance
+             */
+            DeskDropCount.prototype.count = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * Creates a new DeskDropCount instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskDropCount
+             * @static
+             * @param {muster.v1.IDeskDropCount=} [properties] Properties to set
+             * @returns {muster.v1.DeskDropCount} DeskDropCount instance
+             */
+            DeskDropCount.create = function create(properties) {
+                return new DeskDropCount(properties);
+            };
+
+            /**
+             * Encodes the specified DeskDropCount message. Does not implicitly {@link muster.v1.DeskDropCount.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskDropCount
+             * @static
+             * @param {muster.v1.IDeskDropCount} message DeskDropCount message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskDropCount.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.bucket != null && Object.hasOwnProperty.call(message, "bucket"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.bucket);
+                if (message.count != null && Object.hasOwnProperty.call(message, "count"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).uint64(message.count);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskDropCount message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskDropCount
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskDropCount} DeskDropCount
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskDropCount.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskDropCount();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.bucket = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.count = reader.uint64();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskDropCount
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskDropCount
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskDropCount.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskDropCount";
+            };
+
+            return DeskDropCount;
+        })();
+
+        v1.DeskStatus = (function() {
+
+            /**
+             * Properties of a DeskStatus.
+             * @memberof muster.v1
+             * @interface IDeskStatus
+             * @property {muster.v1.IDeskPolicy|null} [policy] DeskStatus policy
+             * @property {muster.v1.DeskMode|null} [mode] DeskStatus mode
+             * @property {Array.<muster.v1.DeskReason>|null} [reasons] DeskStatus reasons
+             * @property {Array.<muster.v1.IDeskPeerStatus>|null} [peers] DeskStatus peers
+             * @property {Array.<muster.v1.IDeskInvite>|null} [invites] DeskStatus invites
+             * @property {muster.v1.IDeskDocSummary|null} [doc] DeskStatus doc
+             * @property {muster.v1.IDeskDiagnostics|null} [diagnostics] DeskStatus diagnostics
+             * @property {Object.<string,number>|null} [colorSlots] DeskStatus colorSlots
+             */
+
+            /**
+             * Constructs a new DeskStatus.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskStatus.
+             * @implements IDeskStatus
+             * @constructor
+             * @param {muster.v1.IDeskStatus=} [properties] Properties to set
+             */
+            function DeskStatus(properties) {
+                this.reasons = [];
+                this.peers = [];
+                this.invites = [];
+                this.colorSlots = {};
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskStatus policy.
+             * @member {muster.v1.IDeskPolicy|null|undefined} policy
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.policy = null;
+
+            /**
+             * DeskStatus mode.
+             * @member {muster.v1.DeskMode} mode
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.mode = 0;
+
+            /**
+             * DeskStatus reasons.
+             * @member {Array.<muster.v1.DeskReason>} reasons
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.reasons = $util.emptyArray;
+
+            /**
+             * DeskStatus peers.
+             * @member {Array.<muster.v1.IDeskPeerStatus>} peers
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.peers = $util.emptyArray;
+
+            /**
+             * DeskStatus invites.
+             * @member {Array.<muster.v1.IDeskInvite>} invites
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.invites = $util.emptyArray;
+
+            /**
+             * DeskStatus doc.
+             * @member {muster.v1.IDeskDocSummary|null|undefined} doc
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.doc = null;
+
+            /**
+             * DeskStatus diagnostics.
+             * @member {muster.v1.IDeskDiagnostics|null|undefined} diagnostics
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.diagnostics = null;
+
+            /**
+             * DeskStatus colorSlots.
+             * @member {Object.<string,number>} colorSlots
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.colorSlots = $util.emptyObject;
+
+            /**
+             * Creates a new DeskStatus instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskStatus
+             * @static
+             * @param {muster.v1.IDeskStatus=} [properties] Properties to set
+             * @returns {muster.v1.DeskStatus} DeskStatus instance
+             */
+            DeskStatus.create = function create(properties) {
+                return new DeskStatus(properties);
+            };
+
+            /**
+             * Encodes the specified DeskStatus message. Does not implicitly {@link muster.v1.DeskStatus.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskStatus
+             * @static
+             * @param {muster.v1.IDeskStatus} message DeskStatus message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskStatus.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.policy != null && Object.hasOwnProperty.call(message, "policy"))
+                    $root.muster.v1.DeskPolicy.encode(message.policy, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.mode != null && Object.hasOwnProperty.call(message, "mode"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.mode);
+                if (message.reasons != null && message.reasons.length) {
+                    writer.uint32(/* id 3, wireType 2 =*/26).fork();
+                    for (let i = 0; i < message.reasons.length; ++i)
+                        writer.int32(message.reasons[i]);
+                    writer.ldelim();
+                }
+                if (message.peers != null && message.peers.length)
+                    for (let i = 0; i < message.peers.length; ++i)
+                        $root.muster.v1.DeskPeerStatus.encode(message.peers[i], writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.invites != null && message.invites.length)
+                    for (let i = 0; i < message.invites.length; ++i)
+                        $root.muster.v1.DeskInvite.encode(message.invites[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
+                if (message.doc != null && Object.hasOwnProperty.call(message, "doc"))
+                    $root.muster.v1.DeskDocSummary.encode(message.doc, writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.diagnostics != null && Object.hasOwnProperty.call(message, "diagnostics"))
+                    $root.muster.v1.DeskDiagnostics.encode(message.diagnostics, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                if (message.colorSlots != null && Object.hasOwnProperty.call(message, "colorSlots"))
+                    for (let keys = Object.keys(message.colorSlots), i = 0; i < keys.length; ++i)
+                        writer.uint32(/* id 9, wireType 2 =*/74).fork().uint32(/* id 1, wireType 2 =*/10).string(keys[i]).uint32(/* id 2, wireType 0 =*/16).uint32(message.colorSlots[keys[i]]).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskStatus message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskStatus
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskStatus} DeskStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskStatus.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message, key, value;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskStatus();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.policy = $root.muster.v1.DeskPolicy.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 2: {
+                            message.mode = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            if (!(message.reasons && message.reasons.length))
+                                message.reasons = [];
+                            if ((tag & 7) === 2) {
+                                let end2 = reader.uint32() + reader.pos;
+                                if (end2 > reader.len)
+                                    throw RangeError("index out of range");
+                                reader.len = end2;
+                                while (reader.pos < end2)
+                                    message.reasons.push(reader.int32());
+                                if (reader.pos !== end2)
+                                    throw RangeError("index out of range");
+                                reader.len = end;
+                            } else
+                                message.reasons.push(reader.int32());
+                            break;
+                        }
+                    case 4: {
+                            if (!(message.peers && message.peers.length))
+                                message.peers = [];
+                            message.peers.push($root.muster.v1.DeskPeerStatus.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 5: {
+                            if (!(message.invites && message.invites.length))
+                                message.invites = [];
+                            message.invites.push($root.muster.v1.DeskInvite.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 6: {
+                            message.doc = $root.muster.v1.DeskDocSummary.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 8: {
+                            message.diagnostics = $root.muster.v1.DeskDiagnostics.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 9: {
+                            if (message.colorSlots === $util.emptyObject)
+                                message.colorSlots = {};
+                            let end2 = reader.uint32() + reader.pos;
+                            if (end2 > reader.len)
+                                throw RangeError("index out of range");
+                            reader.len = end2;
+                            key = "";
+                            value = 0;
+                            while (reader.pos < end2) {
+                                let tag2 = reader.uint32();
+                                switch (tag2 >>> 3) {
+                                case 1:
+                                    key = reader.string();
+                                    break;
+                                case 2:
+                                    value = reader.uint32();
+                                    break;
+                                default:
+                                    reader.skipType(tag2 & 7, long);
+                                    break;
+                                }
+                            }
+                            if (reader.pos !== end2)
+                                throw RangeError("index out of range");
+                            reader.len = end;
+                            if (key === "__proto__")
+                                $util.makeProp(message.colorSlots, key);
+                            message.colorSlots[key] = value;
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskStatus
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskStatus
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskStatus";
+            };
+
+            return DeskStatus;
+        })();
+
+        v1.MonitorsRequest = (function() {
+
+            /**
+             * Properties of a MonitorsRequest.
+             * @memberof muster.v1
+             * @interface IMonitorsRequest
+             * @property {boolean|null} [watch] MonitorsRequest watch
+             * @property {boolean|null} [list] MonitorsRequest list
+             * @property {muster.v1.IMonitorSetLevel|null} [setLevel] MonitorsRequest setLevel
+             * @property {string|null} [disconnect] MonitorsRequest disconnect
+             * @property {string|null} [connect] MonitorsRequest connect
+             * @property {string|null} [forget] MonitorsRequest forget
+             * @property {string|null} [refresh] MonitorsRequest refresh
+             * @property {muster.v1.IMonitorDdc|null} [setDdc] MonitorsRequest setDdc
+             * @property {boolean|null} [setAskBeforeDim] MonitorsRequest setAskBeforeDim
+             */
+
+            /**
+             * Constructs a new MonitorsRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorsRequest.
+             * @implements IMonitorsRequest
+             * @constructor
+             * @param {muster.v1.IMonitorsRequest=} [properties] Properties to set
+             */
+            function MonitorsRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorsRequest watch.
+             * @member {boolean|null|undefined} watch
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.watch = null;
+
+            /**
+             * MonitorsRequest list.
+             * @member {boolean|null|undefined} list
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.list = null;
+
+            /**
+             * MonitorsRequest setLevel.
+             * @member {muster.v1.IMonitorSetLevel|null|undefined} setLevel
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setLevel = null;
+
+            /**
+             * MonitorsRequest disconnect.
+             * @member {string|null|undefined} disconnect
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.disconnect = null;
+
+            /**
+             * MonitorsRequest connect.
+             * @member {string|null|undefined} connect
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.connect = null;
+
+            /**
+             * MonitorsRequest forget.
+             * @member {string|null|undefined} forget
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.forget = null;
+
+            /**
+             * MonitorsRequest refresh.
+             * @member {string|null|undefined} refresh
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.refresh = null;
+
+            /**
+             * MonitorsRequest setDdc.
+             * @member {muster.v1.IMonitorDdc|null|undefined} setDdc
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setDdc = null;
+
+            /**
+             * MonitorsRequest setAskBeforeDim.
+             * @member {boolean|null|undefined} setAskBeforeDim
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            MonitorsRequest.prototype.setAskBeforeDim = null;
+
+            // OneOf field names bound to virtual getters and setters
+            let $oneOfFields;
+
+            /**
+             * MonitorsRequest op.
+             * @member {"watch"|"list"|"setLevel"|"disconnect"|"connect"|"forget"|"refresh"|"setDdc"|"setAskBeforeDim"|undefined} op
+             * @memberof muster.v1.MonitorsRequest
+             * @instance
+             */
+            Object.defineProperty(MonitorsRequest.prototype, "op", {
+                get: $util.oneOfGetter($oneOfFields = ["watch", "list", "setLevel", "disconnect", "connect", "forget", "refresh", "setDdc", "setAskBeforeDim"]),
+                set: $util.oneOfSetter($oneOfFields)
+            });
+
+            /**
+             * Creates a new MonitorsRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {muster.v1.IMonitorsRequest=} [properties] Properties to set
+             * @returns {muster.v1.MonitorsRequest} MonitorsRequest instance
+             */
+            MonitorsRequest.create = function create(properties) {
+                return new MonitorsRequest(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorsRequest message. Does not implicitly {@link muster.v1.MonitorsRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {muster.v1.IMonitorsRequest} message MonitorsRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorsRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.watch != null && Object.hasOwnProperty.call(message, "watch"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.watch);
+                if (message.list != null && Object.hasOwnProperty.call(message, "list"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.list);
+                if (message.setLevel != null && Object.hasOwnProperty.call(message, "setLevel"))
+                    $root.muster.v1.MonitorSetLevel.encode(message.setLevel, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.disconnect != null && Object.hasOwnProperty.call(message, "disconnect"))
+                    writer.uint32(/* id 8, wireType 2 =*/66).string(message.disconnect);
+                if (message.connect != null && Object.hasOwnProperty.call(message, "connect"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.connect);
+                if (message.forget != null && Object.hasOwnProperty.call(message, "forget"))
+                    writer.uint32(/* id 10, wireType 2 =*/82).string(message.forget);
+                if (message.refresh != null && Object.hasOwnProperty.call(message, "refresh"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.refresh);
+                if (message.setDdc != null && Object.hasOwnProperty.call(message, "setDdc"))
+                    $root.muster.v1.MonitorDdc.encode(message.setDdc, writer.uint32(/* id 12, wireType 2 =*/98).fork(), q + 1).ldelim();
+                if (message.setAskBeforeDim != null && Object.hasOwnProperty.call(message, "setAskBeforeDim"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.setAskBeforeDim);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorsRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorsRequest} MonitorsRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorsRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorsRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.watch = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.list = reader.bool();
+                            break;
+                        }
+                    case 3: {
+                            message.setLevel = $root.muster.v1.MonitorSetLevel.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 8: {
+                            message.disconnect = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.connect = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.forget = reader.string();
+                            break;
+                        }
+                    case 11: {
+                            message.refresh = reader.string();
+                            break;
+                        }
+                    case 12: {
+                            message.setDdc = $root.muster.v1.MonitorDdc.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 13: {
+                            message.setAskBeforeDim = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorsRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorsRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorsRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorsRequest";
+            };
+
+            return MonitorsRequest;
+        })();
+
+        v1.MonitorSetLevel = (function() {
+
+            /**
+             * Properties of a MonitorSetLevel.
+             * @memberof muster.v1
+             * @interface IMonitorSetLevel
+             * @property {string|null} [uuid] MonitorSetLevel uuid
+             * @property {number|null} [level] MonitorSetLevel level
+             * @property {boolean|null} [commit] MonitorSetLevel commit
+             */
+
+            /**
+             * Constructs a new MonitorSetLevel.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorSetLevel.
+             * @implements IMonitorSetLevel
+             * @constructor
+             * @param {muster.v1.IMonitorSetLevel=} [properties] Properties to set
+             */
+            function MonitorSetLevel(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorSetLevel uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.uuid = "";
+
+            /**
+             * MonitorSetLevel level.
+             * @member {number} level
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.level = 0;
+
+            /**
+             * MonitorSetLevel commit.
+             * @member {boolean} commit
+             * @memberof muster.v1.MonitorSetLevel
+             * @instance
+             */
+            MonitorSetLevel.prototype.commit = false;
+
+            /**
+             * Creates a new MonitorSetLevel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {muster.v1.IMonitorSetLevel=} [properties] Properties to set
+             * @returns {muster.v1.MonitorSetLevel} MonitorSetLevel instance
+             */
+            MonitorSetLevel.create = function create(properties) {
+                return new MonitorSetLevel(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorSetLevel message. Does not implicitly {@link muster.v1.MonitorSetLevel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {muster.v1.IMonitorSetLevel} message MonitorSetLevel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorSetLevel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.level != null && Object.hasOwnProperty.call(message, "level"))
+                    writer.uint32(/* id 2, wireType 5 =*/21).float(message.level);
+                if (message.commit != null && Object.hasOwnProperty.call(message, "commit"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.commit);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorSetLevel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorSetLevel} MonitorSetLevel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorSetLevel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorSetLevel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.level = reader.float();
+                            break;
+                        }
+                    case 3: {
+                            message.commit = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorSetLevel
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorSetLevel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorSetLevel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorSetLevel";
+            };
+
+            return MonitorSetLevel;
+        })();
+
+        v1.MonitorDdc = (function() {
+
+            /**
+             * Properties of a MonitorDdc.
+             * @memberof muster.v1
+             * @interface IMonitorDdc
+             * @property {string|null} [uuid] MonitorDdc uuid
+             * @property {boolean|null} [enabled] MonitorDdc enabled
+             */
+
+            /**
+             * Constructs a new MonitorDdc.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorDdc.
+             * @implements IMonitorDdc
+             * @constructor
+             * @param {muster.v1.IMonitorDdc=} [properties] Properties to set
+             */
+            function MonitorDdc(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorDdc uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorDdc
+             * @instance
+             */
+            MonitorDdc.prototype.uuid = "";
+
+            /**
+             * MonitorDdc enabled.
+             * @member {boolean} enabled
+             * @memberof muster.v1.MonitorDdc
+             * @instance
+             */
+            MonitorDdc.prototype.enabled = false;
+
+            /**
+             * Creates a new MonitorDdc instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {muster.v1.IMonitorDdc=} [properties] Properties to set
+             * @returns {muster.v1.MonitorDdc} MonitorDdc instance
+             */
+            MonitorDdc.create = function create(properties) {
+                return new MonitorDdc(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorDdc message. Does not implicitly {@link muster.v1.MonitorDdc.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {muster.v1.IMonitorDdc} message MonitorDdc message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorDdc.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.enabled);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorDdc message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorDdc} MonitorDdc
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorDdc.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorDdc();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorDdc
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorDdc
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorDdc.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorDdc";
+            };
+
+            return MonitorDdc;
+        })();
+
+        /**
+         * MonitorMethod enum.
+         * @name muster.v1.MonitorMethod
+         * @enum {number}
+         * @property {number} MONITOR_METHOD_NONE=0 MONITOR_METHOD_NONE value
+         * @property {number} MONITOR_METHOD_DISPLAY_SERVICES=1 MONITOR_METHOD_DISPLAY_SERVICES value
+         * @property {number} MONITOR_METHOD_DDC=2 MONITOR_METHOD_DDC value
+         * @property {number} MONITOR_METHOD_SOFTWARE=3 MONITOR_METHOD_SOFTWARE value
+         */
+        v1.MonitorMethod = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_METHOD_NONE"] = 0;
+            values[valuesById[1] = "MONITOR_METHOD_DISPLAY_SERVICES"] = 1;
+            values[valuesById[2] = "MONITOR_METHOD_DDC"] = 2;
+            values[valuesById[3] = "MONITOR_METHOD_SOFTWARE"] = 3;
+            return values;
+        })();
+
+        /**
+         * MonitorWrite enum.
+         * @name muster.v1.MonitorWrite
+         * @enum {number}
+         * @property {number} MONITOR_WRITE_IDLE=0 MONITOR_WRITE_IDLE value
+         * @property {number} MONITOR_WRITE_PENDING=1 MONITOR_WRITE_PENDING value
+         * @property {number} MONITOR_WRITE_DEFERRED=2 MONITOR_WRITE_DEFERRED value
+         * @property {number} MONITOR_WRITE_FAILED=3 MONITOR_WRITE_FAILED value
+         * @property {number} MONITOR_WRITE_STALE=4 MONITOR_WRITE_STALE value
+         */
+        v1.MonitorWrite = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_WRITE_IDLE"] = 0;
+            values[valuesById[1] = "MONITOR_WRITE_PENDING"] = 1;
+            values[valuesById[2] = "MONITOR_WRITE_DEFERRED"] = 2;
+            values[valuesById[3] = "MONITOR_WRITE_FAILED"] = 3;
+            values[valuesById[4] = "MONITOR_WRITE_STALE"] = 4;
+            return values;
+        })();
+
+        /**
+         * MonitorDisconnect enum.
+         * @name muster.v1.MonitorDisconnect
+         * @enum {number}
+         * @property {number} MONITOR_DISCONNECT_UNAVAILABLE=0 MONITOR_DISCONNECT_UNAVAILABLE value
+         * @property {number} MONITOR_DISCONNECT_ALLOWED=1 MONITOR_DISCONNECT_ALLOWED value
+         * @property {number} MONITOR_DISCONNECT_LAST_DISPLAY=2 MONITOR_DISCONNECT_LAST_DISPLAY value
+         */
+        v1.MonitorDisconnect = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_DISCONNECT_UNAVAILABLE"] = 0;
+            values[valuesById[1] = "MONITOR_DISCONNECT_ALLOWED"] = 1;
+            values[valuesById[2] = "MONITOR_DISCONNECT_LAST_DISPLAY"] = 2;
+            return values;
+        })();
+
+        /**
+         * MonitorBlock enum.
+         * @name muster.v1.MonitorBlock
+         * @enum {number}
+         * @property {number} MONITOR_BLOCK_NONE=0 MONITOR_BLOCK_NONE value
+         * @property {number} MONITOR_BLOCK_LOCKED=1 MONITOR_BLOCK_LOCKED value
+         * @property {number} MONITOR_BLOCK_COVERED=2 MONITOR_BLOCK_COVERED value
+         * @property {number} MONITOR_BLOCK_ASLEEP=3 MONITOR_BLOCK_ASLEEP value
+         * @property {number} MONITOR_BLOCK_NO_CONTROL=4 MONITOR_BLOCK_NO_CONTROL value
+         */
+        v1.MonitorBlock = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MONITOR_BLOCK_NONE"] = 0;
+            values[valuesById[1] = "MONITOR_BLOCK_LOCKED"] = 1;
+            values[valuesById[2] = "MONITOR_BLOCK_COVERED"] = 2;
+            values[valuesById[3] = "MONITOR_BLOCK_ASLEEP"] = 3;
+            values[valuesById[4] = "MONITOR_BLOCK_NO_CONTROL"] = 4;
+            return values;
+        })();
+
+        v1.MonitorPanel = (function() {
+
+            /**
+             * Properties of a MonitorPanel.
+             * @memberof muster.v1
+             * @interface IMonitorPanel
+             * @property {string|null} [uuid] MonitorPanel uuid
+             * @property {string|null} [name] MonitorPanel name
+             * @property {boolean|null} [builtIn] MonitorPanel builtIn
+             * @property {boolean|null} [main] MonitorPanel main
+             * @property {muster.v1.MonitorMethod|null} [method] MonitorPanel method
+             * @property {boolean|null} [hasLevel] MonitorPanel hasLevel
+             * @property {number|null} [level] MonitorPanel level
+             * @property {boolean|null} [hasTarget] MonitorPanel hasTarget
+             * @property {number|null} [target] MonitorPanel target
+             * @property {muster.v1.MonitorWrite|null} [write] MonitorPanel write
+             * @property {muster.v1.MonitorBlock|null} [block] MonitorPanel block
+             * @property {boolean|null} [dimmed] MonitorPanel dimmed
+             * @property {boolean|null} [ddcAvailable] MonitorPanel ddcAvailable
+             * @property {boolean|null} [ddcEnabled] MonitorPanel ddcEnabled
+             * @property {number|null} [pointsW] MonitorPanel pointsW
+             * @property {number|null} [pointsH] MonitorPanel pointsH
+             * @property {number|null} [pixelsW] MonitorPanel pixelsW
+             * @property {number|null} [pixelsH] MonitorPanel pixelsH
+             * @property {number|null} [refreshHz] MonitorPanel refreshHz
+             * @property {number|null} [widthMm] MonitorPanel widthMm
+             * @property {number|null} [heightMm] MonitorPanel heightMm
+             * @property {number|Long|null} [readUnixMs] MonitorPanel readUnixMs
+             * @property {muster.v1.MonitorDisconnect|null} [disconnect] MonitorPanel disconnect
+             */
+
+            /**
+             * Constructs a new MonitorPanel.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorPanel.
+             * @implements IMonitorPanel
+             * @constructor
+             * @param {muster.v1.IMonitorPanel=} [properties] Properties to set
+             */
+            function MonitorPanel(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorPanel uuid.
+             * @member {string} uuid
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.uuid = "";
+
+            /**
+             * MonitorPanel name.
+             * @member {string} name
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.name = "";
+
+            /**
+             * MonitorPanel builtIn.
+             * @member {boolean} builtIn
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.builtIn = false;
+
+            /**
+             * MonitorPanel main.
+             * @member {boolean} main
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.main = false;
+
+            /**
+             * MonitorPanel method.
+             * @member {muster.v1.MonitorMethod} method
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.method = 0;
+
+            /**
+             * MonitorPanel hasLevel.
+             * @member {boolean} hasLevel
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.hasLevel = false;
+
+            /**
+             * MonitorPanel level.
+             * @member {number} level
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.level = 0;
+
+            /**
+             * MonitorPanel hasTarget.
+             * @member {boolean} hasTarget
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.hasTarget = false;
+
+            /**
+             * MonitorPanel target.
+             * @member {number} target
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.target = 0;
+
+            /**
+             * MonitorPanel write.
+             * @member {muster.v1.MonitorWrite} write
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.write = 0;
+
+            /**
+             * MonitorPanel block.
+             * @member {muster.v1.MonitorBlock} block
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.block = 0;
+
+            /**
+             * MonitorPanel dimmed.
+             * @member {boolean} dimmed
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.dimmed = false;
+
+            /**
+             * MonitorPanel ddcAvailable.
+             * @member {boolean} ddcAvailable
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.ddcAvailable = false;
+
+            /**
+             * MonitorPanel ddcEnabled.
+             * @member {boolean} ddcEnabled
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.ddcEnabled = false;
+
+            /**
+             * MonitorPanel pointsW.
+             * @member {number} pointsW
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pointsW = 0;
+
+            /**
+             * MonitorPanel pointsH.
+             * @member {number} pointsH
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pointsH = 0;
+
+            /**
+             * MonitorPanel pixelsW.
+             * @member {number} pixelsW
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pixelsW = 0;
+
+            /**
+             * MonitorPanel pixelsH.
+             * @member {number} pixelsH
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.pixelsH = 0;
+
+            /**
+             * MonitorPanel refreshHz.
+             * @member {number} refreshHz
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.refreshHz = 0;
+
+            /**
+             * MonitorPanel widthMm.
+             * @member {number} widthMm
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.widthMm = 0;
+
+            /**
+             * MonitorPanel heightMm.
+             * @member {number} heightMm
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.heightMm = 0;
+
+            /**
+             * MonitorPanel readUnixMs.
+             * @member {number|Long} readUnixMs
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.readUnixMs = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * MonitorPanel disconnect.
+             * @member {muster.v1.MonitorDisconnect} disconnect
+             * @memberof muster.v1.MonitorPanel
+             * @instance
+             */
+            MonitorPanel.prototype.disconnect = 0;
+
+            /**
+             * Creates a new MonitorPanel instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {muster.v1.IMonitorPanel=} [properties] Properties to set
+             * @returns {muster.v1.MonitorPanel} MonitorPanel instance
+             */
+            MonitorPanel.create = function create(properties) {
+                return new MonitorPanel(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorPanel message. Does not implicitly {@link muster.v1.MonitorPanel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {muster.v1.IMonitorPanel} message MonitorPanel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorPanel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.uuid != null && Object.hasOwnProperty.call(message, "uuid"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.uuid);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.builtIn != null && Object.hasOwnProperty.call(message, "builtIn"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.builtIn);
+                if (message.main != null && Object.hasOwnProperty.call(message, "main"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.main);
+                if (message.method != null && Object.hasOwnProperty.call(message, "method"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).int32(message.method);
+                if (message.hasLevel != null && Object.hasOwnProperty.call(message, "hasLevel"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.hasLevel);
+                if (message.level != null && Object.hasOwnProperty.call(message, "level"))
+                    writer.uint32(/* id 7, wireType 5 =*/61).float(message.level);
+                if (message.hasTarget != null && Object.hasOwnProperty.call(message, "hasTarget"))
+                    writer.uint32(/* id 8, wireType 0 =*/64).bool(message.hasTarget);
+                if (message.target != null && Object.hasOwnProperty.call(message, "target"))
+                    writer.uint32(/* id 9, wireType 5 =*/77).float(message.target);
+                if (message.write != null && Object.hasOwnProperty.call(message, "write"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).int32(message.write);
+                if (message.block != null && Object.hasOwnProperty.call(message, "block"))
+                    writer.uint32(/* id 11, wireType 0 =*/88).int32(message.block);
+                if (message.dimmed != null && Object.hasOwnProperty.call(message, "dimmed"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).bool(message.dimmed);
+                if (message.ddcAvailable != null && Object.hasOwnProperty.call(message, "ddcAvailable"))
+                    writer.uint32(/* id 13, wireType 0 =*/104).bool(message.ddcAvailable);
+                if (message.ddcEnabled != null && Object.hasOwnProperty.call(message, "ddcEnabled"))
+                    writer.uint32(/* id 14, wireType 0 =*/112).bool(message.ddcEnabled);
+                if (message.pointsW != null && Object.hasOwnProperty.call(message, "pointsW"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).uint32(message.pointsW);
+                if (message.pointsH != null && Object.hasOwnProperty.call(message, "pointsH"))
+                    writer.uint32(/* id 16, wireType 0 =*/128).uint32(message.pointsH);
+                if (message.pixelsW != null && Object.hasOwnProperty.call(message, "pixelsW"))
+                    writer.uint32(/* id 17, wireType 0 =*/136).uint32(message.pixelsW);
+                if (message.pixelsH != null && Object.hasOwnProperty.call(message, "pixelsH"))
+                    writer.uint32(/* id 18, wireType 0 =*/144).uint32(message.pixelsH);
+                if (message.refreshHz != null && Object.hasOwnProperty.call(message, "refreshHz"))
+                    writer.uint32(/* id 19, wireType 5 =*/157).float(message.refreshHz);
+                if (message.widthMm != null && Object.hasOwnProperty.call(message, "widthMm"))
+                    writer.uint32(/* id 20, wireType 0 =*/160).uint32(message.widthMm);
+                if (message.heightMm != null && Object.hasOwnProperty.call(message, "heightMm"))
+                    writer.uint32(/* id 21, wireType 0 =*/168).uint32(message.heightMm);
+                if (message.readUnixMs != null && Object.hasOwnProperty.call(message, "readUnixMs"))
+                    writer.uint32(/* id 22, wireType 0 =*/176).uint64(message.readUnixMs);
+                if (message.disconnect != null && Object.hasOwnProperty.call(message, "disconnect"))
+                    writer.uint32(/* id 23, wireType 0 =*/184).int32(message.disconnect);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorPanel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorPanel} MonitorPanel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorPanel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorPanel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.uuid = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.builtIn = reader.bool();
+                            break;
+                        }
+                    case 4: {
+                            message.main = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.method = reader.int32();
+                            break;
+                        }
+                    case 6: {
+                            message.hasLevel = reader.bool();
+                            break;
+                        }
+                    case 7: {
+                            message.level = reader.float();
+                            break;
+                        }
+                    case 8: {
+                            message.hasTarget = reader.bool();
+                            break;
+                        }
+                    case 9: {
+                            message.target = reader.float();
+                            break;
+                        }
+                    case 10: {
+                            message.write = reader.int32();
+                            break;
+                        }
+                    case 11: {
+                            message.block = reader.int32();
+                            break;
+                        }
+                    case 12: {
+                            message.dimmed = reader.bool();
+                            break;
+                        }
+                    case 13: {
+                            message.ddcAvailable = reader.bool();
+                            break;
+                        }
+                    case 14: {
+                            message.ddcEnabled = reader.bool();
+                            break;
+                        }
+                    case 15: {
+                            message.pointsW = reader.uint32();
+                            break;
+                        }
+                    case 16: {
+                            message.pointsH = reader.uint32();
+                            break;
+                        }
+                    case 17: {
+                            message.pixelsW = reader.uint32();
+                            break;
+                        }
+                    case 18: {
+                            message.pixelsH = reader.uint32();
+                            break;
+                        }
+                    case 19: {
+                            message.refreshHz = reader.float();
+                            break;
+                        }
+                    case 20: {
+                            message.widthMm = reader.uint32();
+                            break;
+                        }
+                    case 21: {
+                            message.heightMm = reader.uint32();
+                            break;
+                        }
+                    case 22: {
+                            message.readUnixMs = reader.uint64();
+                            break;
+                        }
+                    case 23: {
+                            message.disconnect = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorPanel
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorPanel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorPanel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorPanel";
+            };
+
+            return MonitorPanel;
+        })();
+
+        v1.MonitorsStatus = (function() {
+
+            /**
+             * Properties of a MonitorsStatus.
+             * @memberof muster.v1
+             * @interface IMonitorsStatus
+             * @property {Array.<muster.v1.IMonitorPanel>|null} [panels] MonitorsStatus panels
+             * @property {Array.<muster.v1.IMonitorPanel>|null} [disconnected] MonitorsStatus disconnected
+             * @property {boolean|null} [askBeforeDim] MonitorsStatus askBeforeDim
+             * @property {number|Long|null} [rev] MonitorsStatus rev
+             * @property {boolean|null} [flowbarBrightnessSync] MonitorsStatus flowbarBrightnessSync
+             */
+
+            /**
+             * Constructs a new MonitorsStatus.
+             * @memberof muster.v1
+             * @classdesc Represents a MonitorsStatus.
+             * @implements IMonitorsStatus
+             * @constructor
+             * @param {muster.v1.IMonitorsStatus=} [properties] Properties to set
+             */
+            function MonitorsStatus(properties) {
+                this.panels = [];
+                this.disconnected = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MonitorsStatus panels.
+             * @member {Array.<muster.v1.IMonitorPanel>} panels
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.panels = $util.emptyArray;
+
+            /**
+             * MonitorsStatus disconnected.
+             * @member {Array.<muster.v1.IMonitorPanel>} disconnected
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.disconnected = $util.emptyArray;
+
+            /**
+             * MonitorsStatus askBeforeDim.
+             * @member {boolean} askBeforeDim
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.askBeforeDim = false;
+
+            /**
+             * MonitorsStatus rev.
+             * @member {number|Long} rev
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.rev = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * MonitorsStatus flowbarBrightnessSync.
+             * @member {boolean} flowbarBrightnessSync
+             * @memberof muster.v1.MonitorsStatus
+             * @instance
+             */
+            MonitorsStatus.prototype.flowbarBrightnessSync = false;
+
+            /**
+             * Creates a new MonitorsStatus instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {muster.v1.IMonitorsStatus=} [properties] Properties to set
+             * @returns {muster.v1.MonitorsStatus} MonitorsStatus instance
+             */
+            MonitorsStatus.create = function create(properties) {
+                return new MonitorsStatus(properties);
+            };
+
+            /**
+             * Encodes the specified MonitorsStatus message. Does not implicitly {@link muster.v1.MonitorsStatus.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {muster.v1.IMonitorsStatus} message MonitorsStatus message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MonitorsStatus.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.panels != null && message.panels.length)
+                    for (let i = 0; i < message.panels.length; ++i)
+                        $root.muster.v1.MonitorPanel.encode(message.panels[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.disconnected != null && message.disconnected.length)
+                    for (let i = 0; i < message.disconnected.length; ++i)
+                        $root.muster.v1.MonitorPanel.encode(message.disconnected[i], writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.askBeforeDim != null && Object.hasOwnProperty.call(message, "askBeforeDim"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.askBeforeDim);
+                if (message.rev != null && Object.hasOwnProperty.call(message, "rev"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).uint64(message.rev);
+                if (message.flowbarBrightnessSync != null && Object.hasOwnProperty.call(message, "flowbarBrightnessSync"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.flowbarBrightnessSync);
+                return writer;
+            };
+
+            /**
+             * Decodes a MonitorsStatus message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.MonitorsStatus} MonitorsStatus
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MonitorsStatus.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.MonitorsStatus();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.panels && message.panels.length))
+                                message.panels = [];
+                            message.panels.push($root.muster.v1.MonitorPanel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            if (!(message.disconnected && message.disconnected.length))
+                                message.disconnected = [];
+                            message.disconnected.push($root.muster.v1.MonitorPanel.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 3: {
+                            message.askBeforeDim = reader.bool();
+                            break;
+                        }
+                    case 5: {
+                            message.rev = reader.uint64();
+                            break;
+                        }
+                    case 6: {
+                            message.flowbarBrightnessSync = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MonitorsStatus
+             * @function getTypeUrl
+             * @memberof muster.v1.MonitorsStatus
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MonitorsStatus.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.MonitorsStatus";
+            };
+
+            return MonitorsStatus;
         })();
 
         v1.ForwardOpenRequest = (function() {
@@ -39364,6 +45107,8 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IFileGuardAction|null} [fileGuard] Intent fileGuard
              * @property {string|null} [setLocale] Intent setLocale
              * @property {muster.app.IAppUpdateAction|null} [appUpdateAction] Intent appUpdateAction
+             * @property {muster.app.IMenuPanel|null} [menuPanel] Intent menuPanel
+             * @property {muster.app.IMenuAction|null} [menuAction] Intent menuAction
              */
 
             /**
@@ -40085,17 +45830,33 @@ export const muster = $root.muster = (() => {
              */
             Intent.prototype.appUpdateAction = null;
 
+            /**
+             * Intent menuPanel.
+             * @member {muster.app.IMenuPanel|null|undefined} menuPanel
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.menuPanel = null;
+
+            /**
+             * Intent menuAction.
+             * @member {muster.app.IMenuAction|null|undefined} menuAction
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.menuAction = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -40301,6 +46062,10 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.ReportAction.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
                 if (message.setLocale != null && Object.hasOwnProperty.call(message, "setLocale"))
                     writer.uint32(/* id 360, wireType 2 =*/2882).string(message.setLocale);
+                if (message.menuPanel != null && Object.hasOwnProperty.call(message, "menuPanel"))
+                    $root.muster.app.MenuPanel.encode(message.menuPanel, writer.uint32(/* id 372, wireType 2 =*/2978).fork(), q + 1).ldelim();
+                if (message.menuAction != null && Object.hasOwnProperty.call(message, "menuAction"))
+                    $root.muster.app.MenuAction.encode(message.menuAction, writer.uint32(/* id 373, wireType 2 =*/2986).fork(), q + 1).ldelim();
                 if (message.appUpdateAction != null && Object.hasOwnProperty.call(message, "appUpdateAction"))
                     $root.muster.app.AppUpdateAction.encode(message.appUpdateAction, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
                 return writer;
@@ -40690,6 +46455,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 417: {
                             message.appUpdateAction = $root.muster.app.AppUpdateAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 372: {
+                            message.menuPanel = $root.muster.app.MenuPanel.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 373: {
+                            message.menuAction = $root.muster.app.MenuAction.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -59776,6 +65549,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IFileGuardView|null} [fileGuard] ViewModel fileGuard
              * @property {muster.app.IReportView|null} [report] ViewModel report
              * @property {muster.app.IAppUpdatePrompt|null} [appUpdate] ViewModel appUpdate
+             * @property {muster.app.IMenuBarView|null} [menuBar] ViewModel menuBar
              */
 
             /**
@@ -60176,6 +65950,14 @@ export const muster = $root.muster = (() => {
             ViewModel.prototype.appUpdate = null;
 
             /**
+             * ViewModel menuBar.
+             * @member {muster.app.IMenuBarView|null|undefined} menuBar
+             * @memberof muster.app.ViewModel
+             * @instance
+             */
+            ViewModel.prototype.menuBar = null;
+
+            /**
              * Creates a new ViewModel instance using the specified properties.
              * @function create
              * @memberof muster.app.ViewModel
@@ -60304,6 +66086,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.DevicePickerView.encode(message.devicePicker, writer.uint32(/* id 341, wireType 2 =*/2730).fork(), q + 1).ldelim();
                 if (message.report != null && Object.hasOwnProperty.call(message, "report"))
                     $root.muster.app.ReportView.encode(message.report, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
+                if (message.menuBar != null && Object.hasOwnProperty.call(message, "menuBar"))
+                    $root.muster.app.MenuBarView.encode(message.menuBar, writer.uint32(/* id 372, wireType 2 =*/2978).fork(), q + 1).ldelim();
                 if (message.appUpdate != null && Object.hasOwnProperty.call(message, "appUpdate"))
                     $root.muster.app.AppUpdatePrompt.encode(message.appUpdate, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
                 return writer;
@@ -60552,6 +66336,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 417: {
                             message.appUpdate = $root.muster.app.AppUpdatePrompt.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 372: {
+                            message.menuBar = $root.muster.app.MenuBarView.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -69299,6 +75087,2791 @@ export const muster = $root.muster = (() => {
             };
 
             return PendingAgentSend;
+        })();
+
+        /**
+         * Tone enum.
+         * @name muster.app.Tone
+         * @enum {number}
+         * @property {number} TONE_PLAIN=0 TONE_PLAIN value
+         * @property {number} TONE_ATTENTION=1 TONE_ATTENTION value
+         * @property {number} TONE_FAILED=2 TONE_FAILED value
+         * @property {number} TONE_PROGRESS=3 TONE_PROGRESS value
+         * @property {number} TONE_SUCCESS=4 TONE_SUCCESS value
+         */
+        app.Tone = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "TONE_PLAIN"] = 0;
+            values[valuesById[1] = "TONE_ATTENTION"] = 1;
+            values[valuesById[2] = "TONE_FAILED"] = 2;
+            values[valuesById[3] = "TONE_PROGRESS"] = 3;
+            values[valuesById[4] = "TONE_SUCCESS"] = 4;
+            return values;
+        })();
+
+        /**
+         * ActionRole enum.
+         * @name muster.app.ActionRole
+         * @enum {number}
+         * @property {number} ACTION_ROLE_SECONDARY=0 ACTION_ROLE_SECONDARY value
+         * @property {number} ACTION_ROLE_PRIMARY=1 ACTION_ROLE_PRIMARY value
+         * @property {number} ACTION_ROLE_DESTRUCTIVE=2 ACTION_ROLE_DESTRUCTIVE value
+         */
+        app.ActionRole = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "ACTION_ROLE_SECONDARY"] = 0;
+            values[valuesById[1] = "ACTION_ROLE_PRIMARY"] = 1;
+            values[valuesById[2] = "ACTION_ROLE_DESTRUCTIVE"] = 2;
+            return values;
+        })();
+
+        app.Confirm = (function() {
+
+            /**
+             * Properties of a Confirm.
+             * @memberof muster.app
+             * @interface IConfirm
+             * @property {string|null} [title] Confirm title
+             * @property {string|null} [message] Confirm message
+             * @property {string|null} [confirmLabel] Confirm confirmLabel
+             * @property {string|null} [cancelLabel] Confirm cancelLabel
+             * @property {boolean|null} [offerDontAsk] Confirm offerDontAsk
+             */
+
+            /**
+             * Constructs a new Confirm.
+             * @memberof muster.app
+             * @classdesc Represents a Confirm.
+             * @implements IConfirm
+             * @constructor
+             * @param {muster.app.IConfirm=} [properties] Properties to set
+             */
+            function Confirm(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * Confirm title.
+             * @member {string} title
+             * @memberof muster.app.Confirm
+             * @instance
+             */
+            Confirm.prototype.title = "";
+
+            /**
+             * Confirm message.
+             * @member {string} message
+             * @memberof muster.app.Confirm
+             * @instance
+             */
+            Confirm.prototype.message = "";
+
+            /**
+             * Confirm confirmLabel.
+             * @member {string} confirmLabel
+             * @memberof muster.app.Confirm
+             * @instance
+             */
+            Confirm.prototype.confirmLabel = "";
+
+            /**
+             * Confirm cancelLabel.
+             * @member {string} cancelLabel
+             * @memberof muster.app.Confirm
+             * @instance
+             */
+            Confirm.prototype.cancelLabel = "";
+
+            /**
+             * Confirm offerDontAsk.
+             * @member {boolean} offerDontAsk
+             * @memberof muster.app.Confirm
+             * @instance
+             */
+            Confirm.prototype.offerDontAsk = false;
+
+            /**
+             * Creates a new Confirm instance using the specified properties.
+             * @function create
+             * @memberof muster.app.Confirm
+             * @static
+             * @param {muster.app.IConfirm=} [properties] Properties to set
+             * @returns {muster.app.Confirm} Confirm instance
+             */
+            Confirm.create = function create(properties) {
+                return new Confirm(properties);
+            };
+
+            /**
+             * Encodes the specified Confirm message. Does not implicitly {@link muster.app.Confirm.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.Confirm
+             * @static
+             * @param {muster.app.IConfirm} message Confirm message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            Confirm.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.title);
+                if (message.message != null && Object.hasOwnProperty.call(message, "message"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.message);
+                if (message.confirmLabel != null && Object.hasOwnProperty.call(message, "confirmLabel"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.confirmLabel);
+                if (message.cancelLabel != null && Object.hasOwnProperty.call(message, "cancelLabel"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.cancelLabel);
+                if (message.offerDontAsk != null && Object.hasOwnProperty.call(message, "offerDontAsk"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.offerDontAsk);
+                return writer;
+            };
+
+            /**
+             * Decodes a Confirm message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.Confirm
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.Confirm} Confirm
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            Confirm.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.Confirm();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.message = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.confirmLabel = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.cancelLabel = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.offerDontAsk = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for Confirm
+             * @function getTypeUrl
+             * @memberof muster.app.Confirm
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            Confirm.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.Confirm";
+            };
+
+            return Confirm;
+        })();
+
+        /**
+         * Presentation enum.
+         * @name muster.app.Presentation
+         * @enum {number}
+         * @property {number} PRESENTATION_NONE=0 PRESENTATION_NONE value
+         * @property {number} PRESENTATION_RAISE_MAIN_WINDOW=1 PRESENTATION_RAISE_MAIN_WINDOW value
+         * @property {number} PRESENTATION_EXPAND_FORM=2 PRESENTATION_EXPAND_FORM value
+         */
+        app.Presentation = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "PRESENTATION_NONE"] = 0;
+            values[valuesById[1] = "PRESENTATION_RAISE_MAIN_WINDOW"] = 1;
+            values[valuesById[2] = "PRESENTATION_EXPAND_FORM"] = 2;
+            return values;
+        })();
+
+        app.PanelAction = (function() {
+
+            /**
+             * Properties of a PanelAction.
+             * @memberof muster.app
+             * @interface IPanelAction
+             * @property {string|null} [id] PanelAction id
+             * @property {string|null} [label] PanelAction label
+             * @property {muster.app.ActionRole|null} [role] PanelAction role
+             * @property {muster.app.IConfirm|null} [confirm] PanelAction confirm
+             * @property {boolean|null} [enabled] PanelAction enabled
+             * @property {string|null} [disabledReason] PanelAction disabledReason
+             * @property {muster.app.Presentation|null} [presentation] PanelAction presentation
+             */
+
+            /**
+             * Constructs a new PanelAction.
+             * @memberof muster.app
+             * @classdesc Represents a PanelAction.
+             * @implements IPanelAction
+             * @constructor
+             * @param {muster.app.IPanelAction=} [properties] Properties to set
+             */
+            function PanelAction(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * PanelAction id.
+             * @member {string} id
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.id = "";
+
+            /**
+             * PanelAction label.
+             * @member {string} label
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.label = "";
+
+            /**
+             * PanelAction role.
+             * @member {muster.app.ActionRole} role
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.role = 0;
+
+            /**
+             * PanelAction confirm.
+             * @member {muster.app.IConfirm|null|undefined} confirm
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.confirm = null;
+
+            /**
+             * PanelAction enabled.
+             * @member {boolean} enabled
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.enabled = false;
+
+            /**
+             * PanelAction disabledReason.
+             * @member {string} disabledReason
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.disabledReason = "";
+
+            /**
+             * PanelAction presentation.
+             * @member {muster.app.Presentation} presentation
+             * @memberof muster.app.PanelAction
+             * @instance
+             */
+            PanelAction.prototype.presentation = 0;
+
+            /**
+             * Creates a new PanelAction instance using the specified properties.
+             * @function create
+             * @memberof muster.app.PanelAction
+             * @static
+             * @param {muster.app.IPanelAction=} [properties] Properties to set
+             * @returns {muster.app.PanelAction} PanelAction instance
+             */
+            PanelAction.create = function create(properties) {
+                return new PanelAction(properties);
+            };
+
+            /**
+             * Encodes the specified PanelAction message. Does not implicitly {@link muster.app.PanelAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.PanelAction
+             * @static
+             * @param {muster.app.IPanelAction} message PanelAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            PanelAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.id != null && Object.hasOwnProperty.call(message, "id"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.id);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                if (message.role != null && Object.hasOwnProperty.call(message, "role"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.role);
+                if (message.confirm != null && Object.hasOwnProperty.call(message, "confirm"))
+                    $root.muster.app.Confirm.encode(message.confirm, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                if (message.enabled != null && Object.hasOwnProperty.call(message, "enabled"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.enabled);
+                if (message.disabledReason != null && Object.hasOwnProperty.call(message, "disabledReason"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.disabledReason);
+                if (message.presentation != null && Object.hasOwnProperty.call(message, "presentation"))
+                    writer.uint32(/* id 7, wireType 0 =*/56).int32(message.presentation);
+                return writer;
+            };
+
+            /**
+             * Decodes a PanelAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.PanelAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.PanelAction} PanelAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            PanelAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.PanelAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.id = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.role = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.confirm = $root.muster.app.Confirm.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 5: {
+                            message.enabled = reader.bool();
+                            break;
+                        }
+                    case 6: {
+                            message.disabledReason = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            message.presentation = reader.int32();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for PanelAction
+             * @function getTypeUrl
+             * @memberof muster.app.PanelAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            PanelAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.PanelAction";
+            };
+
+            return PanelAction;
+        })();
+
+        /**
+         * Presence enum.
+         * @name muster.app.Presence
+         * @enum {number}
+         * @property {number} PRESENCE_UNKNOWN=0 PRESENCE_UNKNOWN value
+         * @property {number} PRESENCE_ONLINE=1 PRESENCE_ONLINE value
+         * @property {number} PRESENCE_RECONNECTING=2 PRESENCE_RECONNECTING value
+         * @property {number} PRESENCE_OFFLINE=3 PRESENCE_OFFLINE value
+         */
+        app.Presence = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "PRESENCE_UNKNOWN"] = 0;
+            values[valuesById[1] = "PRESENCE_ONLINE"] = 1;
+            values[valuesById[2] = "PRESENCE_RECONNECTING"] = 2;
+            values[valuesById[3] = "PRESENCE_OFFLINE"] = 3;
+            return values;
+        })();
+
+        app.More = (function() {
+
+            /**
+             * Properties of a More.
+             * @memberof muster.app
+             * @interface IMore
+             * @property {number|null} [count] More count
+             * @property {string|null} [label] More label
+             */
+
+            /**
+             * Constructs a new More.
+             * @memberof muster.app
+             * @classdesc Represents a More.
+             * @implements IMore
+             * @constructor
+             * @param {muster.app.IMore=} [properties] Properties to set
+             */
+            function More(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * More count.
+             * @member {number} count
+             * @memberof muster.app.More
+             * @instance
+             */
+            More.prototype.count = 0;
+
+            /**
+             * More label.
+             * @member {string} label
+             * @memberof muster.app.More
+             * @instance
+             */
+            More.prototype.label = "";
+
+            /**
+             * Creates a new More instance using the specified properties.
+             * @function create
+             * @memberof muster.app.More
+             * @static
+             * @param {muster.app.IMore=} [properties] Properties to set
+             * @returns {muster.app.More} More instance
+             */
+            More.create = function create(properties) {
+                return new More(properties);
+            };
+
+            /**
+             * Encodes the specified More message. Does not implicitly {@link muster.app.More.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.More
+             * @static
+             * @param {muster.app.IMore} message More message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            More.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.count != null && Object.hasOwnProperty.call(message, "count"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).uint32(message.count);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                return writer;
+            };
+
+            /**
+             * Decodes a More message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.More
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.More} More
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            More.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.More();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.count = reader.uint32();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for More
+             * @function getTypeUrl
+             * @memberof muster.app.More
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            More.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.More";
+            };
+
+            return More;
+        })();
+
+        /**
+         * MenuFocus enum.
+         * @name muster.app.MenuFocus
+         * @enum {number}
+         * @property {number} MENU_FOCUS_NONE=0 MENU_FOCUS_NONE value
+         * @property {number} MENU_FOCUS_RESTORE=1 MENU_FOCUS_RESTORE value
+         * @property {number} MENU_FOCUS_FIRST_ATTENTION=2 MENU_FOCUS_FIRST_ATTENTION value
+         */
+        app.MenuFocus = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MENU_FOCUS_NONE"] = 0;
+            values[valuesById[1] = "MENU_FOCUS_RESTORE"] = 1;
+            values[valuesById[2] = "MENU_FOCUS_FIRST_ATTENTION"] = 2;
+            return values;
+        })();
+
+        /**
+         * MenuBarMode enum.
+         * @name muster.app.MenuBarMode
+         * @enum {number}
+         * @property {number} MENU_BAR_MODE_IDLE=0 MENU_BAR_MODE_IDLE value
+         * @property {number} MENU_BAR_MODE_SENDING=1 MENU_BAR_MODE_SENDING value
+         * @property {number} MENU_BAR_MODE_RECEIVING=2 MENU_BAR_MODE_RECEIVING value
+         */
+        app.MenuBarMode = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MENU_BAR_MODE_IDLE"] = 0;
+            values[valuesById[1] = "MENU_BAR_MODE_SENDING"] = 1;
+            values[valuesById[2] = "MENU_BAR_MODE_RECEIVING"] = 2;
+            return values;
+        })();
+
+        /**
+         * MenuBarBadge enum.
+         * @name muster.app.MenuBarBadge
+         * @enum {number}
+         * @property {number} MENU_BAR_BADGE_NONE=0 MENU_BAR_BADGE_NONE value
+         * @property {number} MENU_BAR_BADGE_WORKING=1 MENU_BAR_BADGE_WORKING value
+         * @property {number} MENU_BAR_BADGE_NEEDS_YOU=2 MENU_BAR_BADGE_NEEDS_YOU value
+         * @property {number} MENU_BAR_BADGE_PROBLEM=3 MENU_BAR_BADGE_PROBLEM value
+         */
+        app.MenuBarBadge = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MENU_BAR_BADGE_NONE"] = 0;
+            values[valuesById[1] = "MENU_BAR_BADGE_WORKING"] = 1;
+            values[valuesById[2] = "MENU_BAR_BADGE_NEEDS_YOU"] = 2;
+            values[valuesById[3] = "MENU_BAR_BADGE_PROBLEM"] = 3;
+            return values;
+        })();
+
+        /**
+         * ServiceState enum.
+         * @name muster.app.ServiceState
+         * @enum {number}
+         * @property {number} SERVICE_READY=0 SERVICE_READY value
+         * @property {number} SERVICE_STARTING=1 SERVICE_STARTING value
+         * @property {number} SERVICE_NEEDS_SETUP=2 SERVICE_NEEDS_SETUP value
+         * @property {number} SERVICE_UNREACHABLE=3 SERVICE_UNREACHABLE value
+         */
+        app.ServiceState = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "SERVICE_READY"] = 0;
+            values[valuesById[1] = "SERVICE_STARTING"] = 1;
+            values[valuesById[2] = "SERVICE_NEEDS_SETUP"] = 2;
+            values[valuesById[3] = "SERVICE_UNREACHABLE"] = 3;
+            return values;
+        })();
+
+        app.MenuBarView = (function() {
+
+            /**
+             * Properties of a MenuBarView.
+             * @memberof muster.app
+             * @interface IMenuBarView
+             * @property {boolean|null} [supported] MenuBarView supported
+             * @property {muster.app.ServiceState|null} [service] MenuBarView service
+             * @property {muster.app.MenuBarMode|null} [mode] MenuBarView mode
+             * @property {muster.app.MenuBarBadge|null} [badge] MenuBarView badge
+             * @property {string|null} [iconLabel] MenuBarView iconLabel
+             * @property {string|null} [summary] MenuBarView summary
+             * @property {Array.<muster.app.IMenuAttentionRow>|null} [attention] MenuBarView attention
+             * @property {muster.app.IMore|null} [attentionMore] MenuBarView attentionMore
+             * @property {Array.<muster.app.IMenuSessionRow>|null} [sessions] MenuBarView sessions
+             * @property {muster.app.IMore|null} [sessionsMore] MenuBarView sessionsMore
+             * @property {Array.<muster.app.IMenuHostNotice>|null} [offlineHosts] MenuBarView offlineHosts
+             * @property {string|null} [sessionsEmpty] MenuBarView sessionsEmpty
+             * @property {Array.<muster.app.IMenuDeviceRow>|null} [devices] MenuBarView devices
+             * @property {muster.app.IMore|null} [devicesMore] MenuBarView devicesMore
+             * @property {boolean|null} [quitKeepsSharing] MenuBarView quitKeepsSharing
+             * @property {string|null} [quitCaption] MenuBarView quitCaption
+             * @property {string|null} [pauseAndQuitLabel] MenuBarView pauseAndQuitLabel
+             * @property {muster.app.MenuFocus|null} [focus] MenuBarView focus
+             * @property {number|Long|null} [focusId] MenuBarView focusId
+             * @property {string|null} [announce] MenuBarView announce
+             * @property {number|Long|null} [announceId] MenuBarView announceId
+             * @property {boolean|null} [panelOpen] MenuBarView panelOpen
+             */
+
+            /**
+             * Constructs a new MenuBarView.
+             * @memberof muster.app
+             * @classdesc Represents a MenuBarView.
+             * @implements IMenuBarView
+             * @constructor
+             * @param {muster.app.IMenuBarView=} [properties] Properties to set
+             */
+            function MenuBarView(properties) {
+                this.attention = [];
+                this.sessions = [];
+                this.offlineHosts = [];
+                this.devices = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuBarView supported.
+             * @member {boolean} supported
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.supported = false;
+
+            /**
+             * MenuBarView service.
+             * @member {muster.app.ServiceState} service
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.service = 0;
+
+            /**
+             * MenuBarView mode.
+             * @member {muster.app.MenuBarMode} mode
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.mode = 0;
+
+            /**
+             * MenuBarView badge.
+             * @member {muster.app.MenuBarBadge} badge
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.badge = 0;
+
+            /**
+             * MenuBarView iconLabel.
+             * @member {string} iconLabel
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.iconLabel = "";
+
+            /**
+             * MenuBarView summary.
+             * @member {string} summary
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.summary = "";
+
+            /**
+             * MenuBarView attention.
+             * @member {Array.<muster.app.IMenuAttentionRow>} attention
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.attention = $util.emptyArray;
+
+            /**
+             * MenuBarView attentionMore.
+             * @member {muster.app.IMore|null|undefined} attentionMore
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.attentionMore = null;
+
+            /**
+             * MenuBarView sessions.
+             * @member {Array.<muster.app.IMenuSessionRow>} sessions
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.sessions = $util.emptyArray;
+
+            /**
+             * MenuBarView sessionsMore.
+             * @member {muster.app.IMore|null|undefined} sessionsMore
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.sessionsMore = null;
+
+            /**
+             * MenuBarView offlineHosts.
+             * @member {Array.<muster.app.IMenuHostNotice>} offlineHosts
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.offlineHosts = $util.emptyArray;
+
+            /**
+             * MenuBarView sessionsEmpty.
+             * @member {string} sessionsEmpty
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.sessionsEmpty = "";
+
+            /**
+             * MenuBarView devices.
+             * @member {Array.<muster.app.IMenuDeviceRow>} devices
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.devices = $util.emptyArray;
+
+            /**
+             * MenuBarView devicesMore.
+             * @member {muster.app.IMore|null|undefined} devicesMore
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.devicesMore = null;
+
+            /**
+             * MenuBarView quitKeepsSharing.
+             * @member {boolean} quitKeepsSharing
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.quitKeepsSharing = false;
+
+            /**
+             * MenuBarView quitCaption.
+             * @member {string} quitCaption
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.quitCaption = "";
+
+            /**
+             * MenuBarView pauseAndQuitLabel.
+             * @member {string} pauseAndQuitLabel
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.pauseAndQuitLabel = "";
+
+            /**
+             * MenuBarView focus.
+             * @member {muster.app.MenuFocus} focus
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.focus = 0;
+
+            /**
+             * MenuBarView focusId.
+             * @member {number|Long} focusId
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.focusId = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * MenuBarView announce.
+             * @member {string} announce
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.announce = "";
+
+            /**
+             * MenuBarView announceId.
+             * @member {number|Long} announceId
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.announceId = $util.Long ? $util.Long.fromBits(0,0,true) : 0;
+
+            /**
+             * MenuBarView panelOpen.
+             * @member {boolean} panelOpen
+             * @memberof muster.app.MenuBarView
+             * @instance
+             */
+            MenuBarView.prototype.panelOpen = false;
+
+            /**
+             * Creates a new MenuBarView instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuBarView
+             * @static
+             * @param {muster.app.IMenuBarView=} [properties] Properties to set
+             * @returns {muster.app.MenuBarView} MenuBarView instance
+             */
+            MenuBarView.create = function create(properties) {
+                return new MenuBarView(properties);
+            };
+
+            /**
+             * Encodes the specified MenuBarView message. Does not implicitly {@link muster.app.MenuBarView.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuBarView
+             * @static
+             * @param {muster.app.IMenuBarView} message MenuBarView message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuBarView.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.supported != null && Object.hasOwnProperty.call(message, "supported"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.supported);
+                if (message.service != null && Object.hasOwnProperty.call(message, "service"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.service);
+                if (message.mode != null && Object.hasOwnProperty.call(message, "mode"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.mode);
+                if (message.badge != null && Object.hasOwnProperty.call(message, "badge"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).int32(message.badge);
+                if (message.iconLabel != null && Object.hasOwnProperty.call(message, "iconLabel"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.iconLabel);
+                if (message.summary != null && Object.hasOwnProperty.call(message, "summary"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.summary);
+                if (message.attention != null && message.attention.length)
+                    for (let i = 0; i < message.attention.length; ++i)
+                        $root.muster.app.MenuAttentionRow.encode(message.attention[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.attentionMore != null && Object.hasOwnProperty.call(message, "attentionMore"))
+                    $root.muster.app.More.encode(message.attentionMore, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                if (message.sessions != null && message.sessions.length)
+                    for (let i = 0; i < message.sessions.length; ++i)
+                        $root.muster.app.MenuSessionRow.encode(message.sessions[i], writer.uint32(/* id 9, wireType 2 =*/74).fork(), q + 1).ldelim();
+                if (message.sessionsMore != null && Object.hasOwnProperty.call(message, "sessionsMore"))
+                    $root.muster.app.More.encode(message.sessionsMore, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
+                if (message.offlineHosts != null && message.offlineHosts.length)
+                    for (let i = 0; i < message.offlineHosts.length; ++i)
+                        $root.muster.app.MenuHostNotice.encode(message.offlineHosts[i], writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
+                if (message.sessionsEmpty != null && Object.hasOwnProperty.call(message, "sessionsEmpty"))
+                    writer.uint32(/* id 12, wireType 2 =*/98).string(message.sessionsEmpty);
+                if (message.devices != null && message.devices.length)
+                    for (let i = 0; i < message.devices.length; ++i)
+                        $root.muster.app.MenuDeviceRow.encode(message.devices[i], writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
+                if (message.devicesMore != null && Object.hasOwnProperty.call(message, "devicesMore"))
+                    $root.muster.app.More.encode(message.devicesMore, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.quitKeepsSharing != null && Object.hasOwnProperty.call(message, "quitKeepsSharing"))
+                    writer.uint32(/* id 15, wireType 0 =*/120).bool(message.quitKeepsSharing);
+                if (message.quitCaption != null && Object.hasOwnProperty.call(message, "quitCaption"))
+                    writer.uint32(/* id 16, wireType 2 =*/130).string(message.quitCaption);
+                if (message.pauseAndQuitLabel != null && Object.hasOwnProperty.call(message, "pauseAndQuitLabel"))
+                    writer.uint32(/* id 17, wireType 2 =*/138).string(message.pauseAndQuitLabel);
+                if (message.focus != null && Object.hasOwnProperty.call(message, "focus"))
+                    writer.uint32(/* id 18, wireType 0 =*/144).int32(message.focus);
+                if (message.focusId != null && Object.hasOwnProperty.call(message, "focusId"))
+                    writer.uint32(/* id 19, wireType 0 =*/152).uint64(message.focusId);
+                if (message.announce != null && Object.hasOwnProperty.call(message, "announce"))
+                    writer.uint32(/* id 20, wireType 2 =*/162).string(message.announce);
+                if (message.announceId != null && Object.hasOwnProperty.call(message, "announceId"))
+                    writer.uint32(/* id 21, wireType 0 =*/168).uint64(message.announceId);
+                if (message.panelOpen != null && Object.hasOwnProperty.call(message, "panelOpen"))
+                    writer.uint32(/* id 22, wireType 0 =*/176).bool(message.panelOpen);
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuBarView message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuBarView
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuBarView} MenuBarView
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuBarView.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuBarView();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.supported = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.service = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.mode = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.badge = reader.int32();
+                            break;
+                        }
+                    case 5: {
+                            message.iconLabel = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.summary = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.attention && message.attention.length))
+                                message.attention = [];
+                            message.attention.push($root.muster.app.MenuAttentionRow.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 8: {
+                            message.attentionMore = $root.muster.app.More.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 9: {
+                            if (!(message.sessions && message.sessions.length))
+                                message.sessions = [];
+                            message.sessions.push($root.muster.app.MenuSessionRow.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 10: {
+                            message.sessionsMore = $root.muster.app.More.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 11: {
+                            if (!(message.offlineHosts && message.offlineHosts.length))
+                                message.offlineHosts = [];
+                            message.offlineHosts.push($root.muster.app.MenuHostNotice.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 12: {
+                            message.sessionsEmpty = reader.string();
+                            break;
+                        }
+                    case 13: {
+                            if (!(message.devices && message.devices.length))
+                                message.devices = [];
+                            message.devices.push($root.muster.app.MenuDeviceRow.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 14: {
+                            message.devicesMore = $root.muster.app.More.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 15: {
+                            message.quitKeepsSharing = reader.bool();
+                            break;
+                        }
+                    case 16: {
+                            message.quitCaption = reader.string();
+                            break;
+                        }
+                    case 17: {
+                            message.pauseAndQuitLabel = reader.string();
+                            break;
+                        }
+                    case 18: {
+                            message.focus = reader.int32();
+                            break;
+                        }
+                    case 19: {
+                            message.focusId = reader.uint64();
+                            break;
+                        }
+                    case 20: {
+                            message.announce = reader.string();
+                            break;
+                        }
+                    case 21: {
+                            message.announceId = reader.uint64();
+                            break;
+                        }
+                    case 22: {
+                            message.panelOpen = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuBarView
+             * @function getTypeUrl
+             * @memberof muster.app.MenuBarView
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuBarView.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuBarView";
+            };
+
+            return MenuBarView;
+        })();
+
+        /**
+         * AttentionKind enum.
+         * @name muster.app.AttentionKind
+         * @enum {number}
+         * @property {number} ATTENTION_UNSPECIFIED=0 ATTENTION_UNSPECIFIED value
+         * @property {number} ATTENTION_DESK_INVITE=1 ATTENTION_DESK_INVITE value
+         * @property {number} ATTENTION_PERMISSION=2 ATTENTION_PERMISSION value
+         * @property {number} ATTENTION_DESK_INTERRUPTED=3 ATTENTION_DESK_INTERRUPTED value
+         * @property {number} ATTENTION_DESK_ENDED=4 ATTENTION_DESK_ENDED value
+         * @property {number} ATTENTION_DIM_RESULT=5 ATTENTION_DIM_RESULT value
+         * @property {number} ATTENTION_DISPLAY_FAILED=6 ATTENTION_DISPLAY_FAILED value
+         * @property {number} ATTENTION_RECONNECT_FAILED=7 ATTENTION_RECONNECT_FAILED value
+         * @property {number} ATTENTION_SERVICE=8 ATTENTION_SERVICE value
+         * @property {number} ATTENTION_RELAY_BLOCKED=9 ATTENTION_RELAY_BLOCKED value
+         * @property {number} ATTENTION_NEEDS_UPDATE=10 ATTENTION_NEEDS_UPDATE value
+         */
+        app.AttentionKind = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "ATTENTION_UNSPECIFIED"] = 0;
+            values[valuesById[1] = "ATTENTION_DESK_INVITE"] = 1;
+            values[valuesById[2] = "ATTENTION_PERMISSION"] = 2;
+            values[valuesById[3] = "ATTENTION_DESK_INTERRUPTED"] = 3;
+            values[valuesById[4] = "ATTENTION_DESK_ENDED"] = 4;
+            values[valuesById[5] = "ATTENTION_DIM_RESULT"] = 5;
+            values[valuesById[6] = "ATTENTION_DISPLAY_FAILED"] = 6;
+            values[valuesById[7] = "ATTENTION_RECONNECT_FAILED"] = 7;
+            values[valuesById[8] = "ATTENTION_SERVICE"] = 8;
+            values[valuesById[9] = "ATTENTION_RELAY_BLOCKED"] = 9;
+            values[valuesById[10] = "ATTENTION_NEEDS_UPDATE"] = 10;
+            return values;
+        })();
+
+        app.MenuAttentionRow = (function() {
+
+            /**
+             * Properties of a MenuAttentionRow.
+             * @memberof muster.app
+             * @interface IMenuAttentionRow
+             * @property {string|null} [key] MenuAttentionRow key
+             * @property {muster.app.AttentionKind|null} [kind] MenuAttentionRow kind
+             * @property {muster.app.Tone|null} [tone] MenuAttentionRow tone
+             * @property {string|null} [title] MenuAttentionRow title
+             * @property {string|null} [detail] MenuAttentionRow detail
+             * @property {string|null} [scopeLabel] MenuAttentionRow scopeLabel
+             * @property {Array.<muster.app.IPanelAction>|null} [actions] MenuAttentionRow actions
+             * @property {muster.app.IAllowForm|null} [allow] MenuAttentionRow allow
+             */
+
+            /**
+             * Constructs a new MenuAttentionRow.
+             * @memberof muster.app
+             * @classdesc Represents a MenuAttentionRow.
+             * @implements IMenuAttentionRow
+             * @constructor
+             * @param {muster.app.IMenuAttentionRow=} [properties] Properties to set
+             */
+            function MenuAttentionRow(properties) {
+                this.actions = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuAttentionRow key.
+             * @member {string} key
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.key = "";
+
+            /**
+             * MenuAttentionRow kind.
+             * @member {muster.app.AttentionKind} kind
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.kind = 0;
+
+            /**
+             * MenuAttentionRow tone.
+             * @member {muster.app.Tone} tone
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.tone = 0;
+
+            /**
+             * MenuAttentionRow title.
+             * @member {string} title
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.title = "";
+
+            /**
+             * MenuAttentionRow detail.
+             * @member {string} detail
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.detail = "";
+
+            /**
+             * MenuAttentionRow scopeLabel.
+             * @member {string} scopeLabel
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.scopeLabel = "";
+
+            /**
+             * MenuAttentionRow actions.
+             * @member {Array.<muster.app.IPanelAction>} actions
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.actions = $util.emptyArray;
+
+            /**
+             * MenuAttentionRow allow.
+             * @member {muster.app.IAllowForm|null|undefined} allow
+             * @memberof muster.app.MenuAttentionRow
+             * @instance
+             */
+            MenuAttentionRow.prototype.allow = null;
+
+            /**
+             * Creates a new MenuAttentionRow instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuAttentionRow
+             * @static
+             * @param {muster.app.IMenuAttentionRow=} [properties] Properties to set
+             * @returns {muster.app.MenuAttentionRow} MenuAttentionRow instance
+             */
+            MenuAttentionRow.create = function create(properties) {
+                return new MenuAttentionRow(properties);
+            };
+
+            /**
+             * Encodes the specified MenuAttentionRow message. Does not implicitly {@link muster.app.MenuAttentionRow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuAttentionRow
+             * @static
+             * @param {muster.app.IMenuAttentionRow} message MenuAttentionRow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuAttentionRow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.kind);
+                if (message.tone != null && Object.hasOwnProperty.call(message, "tone"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.tone);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.title);
+                if (message.detail != null && Object.hasOwnProperty.call(message, "detail"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.detail);
+                if (message.scopeLabel != null && Object.hasOwnProperty.call(message, "scopeLabel"))
+                    writer.uint32(/* id 6, wireType 2 =*/50).string(message.scopeLabel);
+                if (message.actions != null && message.actions.length)
+                    for (let i = 0; i < message.actions.length; ++i)
+                        $root.muster.app.PanelAction.encode(message.actions[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                if (message.allow != null && Object.hasOwnProperty.call(message, "allow"))
+                    $root.muster.app.AllowForm.encode(message.allow, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuAttentionRow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuAttentionRow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuAttentionRow} MenuAttentionRow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuAttentionRow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuAttentionRow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.tone = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.detail = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.scopeLabel = reader.string();
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.actions && message.actions.length))
+                                message.actions = [];
+                            message.actions.push($root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 8: {
+                            message.allow = $root.muster.app.AllowForm.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuAttentionRow
+             * @function getTypeUrl
+             * @memberof muster.app.MenuAttentionRow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuAttentionRow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuAttentionRow";
+            };
+
+            return MenuAttentionRow;
+        })();
+
+        /**
+         * DeskRightCode enum.
+         * @name muster.app.DeskRightCode
+         * @enum {number}
+         * @property {number} DESK_RIGHT_UNSPECIFIED=0 DESK_RIGHT_UNSPECIFIED value
+         * @property {number} DESK_RIGHT_INPUT=1 DESK_RIGHT_INPUT value
+         * @property {number} DESK_RIGHT_CLIPBOARD=2 DESK_RIGHT_CLIPBOARD value
+         * @property {number} DESK_RIGHT_DISPLAYS=3 DESK_RIGHT_DISPLAYS value
+         */
+        app.DeskRightCode = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_RIGHT_UNSPECIFIED"] = 0;
+            values[valuesById[1] = "DESK_RIGHT_INPUT"] = 1;
+            values[valuesById[2] = "DESK_RIGHT_CLIPBOARD"] = 2;
+            values[valuesById[3] = "DESK_RIGHT_DISPLAYS"] = 3;
+            return values;
+        })();
+
+        app.RightOption = (function() {
+
+            /**
+             * Properties of a RightOption.
+             * @memberof muster.app
+             * @interface IRightOption
+             * @property {muster.app.DeskRightCode|null} [right] RightOption right
+             * @property {string|null} [label] RightOption label
+             * @property {string|null} [explanation] RightOption explanation
+             * @property {boolean|null} [on] RightOption on
+             */
+
+            /**
+             * Constructs a new RightOption.
+             * @memberof muster.app
+             * @classdesc Represents a RightOption.
+             * @implements IRightOption
+             * @constructor
+             * @param {muster.app.IRightOption=} [properties] Properties to set
+             */
+            function RightOption(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * RightOption right.
+             * @member {muster.app.DeskRightCode} right
+             * @memberof muster.app.RightOption
+             * @instance
+             */
+            RightOption.prototype.right = 0;
+
+            /**
+             * RightOption label.
+             * @member {string} label
+             * @memberof muster.app.RightOption
+             * @instance
+             */
+            RightOption.prototype.label = "";
+
+            /**
+             * RightOption explanation.
+             * @member {string} explanation
+             * @memberof muster.app.RightOption
+             * @instance
+             */
+            RightOption.prototype.explanation = "";
+
+            /**
+             * RightOption on.
+             * @member {boolean} on
+             * @memberof muster.app.RightOption
+             * @instance
+             */
+            RightOption.prototype.on = false;
+
+            /**
+             * Creates a new RightOption instance using the specified properties.
+             * @function create
+             * @memberof muster.app.RightOption
+             * @static
+             * @param {muster.app.IRightOption=} [properties] Properties to set
+             * @returns {muster.app.RightOption} RightOption instance
+             */
+            RightOption.create = function create(properties) {
+                return new RightOption(properties);
+            };
+
+            /**
+             * Encodes the specified RightOption message. Does not implicitly {@link muster.app.RightOption.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.RightOption
+             * @static
+             * @param {muster.app.IRightOption} message RightOption message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            RightOption.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.right != null && Object.hasOwnProperty.call(message, "right"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.right);
+                if (message.label != null && Object.hasOwnProperty.call(message, "label"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.label);
+                if (message.explanation != null && Object.hasOwnProperty.call(message, "explanation"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.explanation);
+                if (message.on != null && Object.hasOwnProperty.call(message, "on"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.on);
+                return writer;
+            };
+
+            /**
+             * Decodes a RightOption message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.RightOption
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.RightOption} RightOption
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            RightOption.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.RightOption();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.right = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.label = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.explanation = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.on = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for RightOption
+             * @function getTypeUrl
+             * @memberof muster.app.RightOption
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            RightOption.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.RightOption";
+            };
+
+            return RightOption;
+        })();
+
+        app.AllowForm = (function() {
+
+            /**
+             * Properties of an AllowForm.
+             * @memberof muster.app
+             * @interface IAllowForm
+             * @property {Array.<muster.app.IRightOption>|null} [rights] AllowForm rights
+             * @property {string|null} [note] AllowForm note
+             * @property {muster.app.IPanelAction|null} [allow] AllowForm allow
+             * @property {muster.app.IPanelAction|null} [cancel] AllowForm cancel
+             */
+
+            /**
+             * Constructs a new AllowForm.
+             * @memberof muster.app
+             * @classdesc Represents an AllowForm.
+             * @implements IAllowForm
+             * @constructor
+             * @param {muster.app.IAllowForm=} [properties] Properties to set
+             */
+            function AllowForm(properties) {
+                this.rights = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AllowForm rights.
+             * @member {Array.<muster.app.IRightOption>} rights
+             * @memberof muster.app.AllowForm
+             * @instance
+             */
+            AllowForm.prototype.rights = $util.emptyArray;
+
+            /**
+             * AllowForm note.
+             * @member {string} note
+             * @memberof muster.app.AllowForm
+             * @instance
+             */
+            AllowForm.prototype.note = "";
+
+            /**
+             * AllowForm allow.
+             * @member {muster.app.IPanelAction|null|undefined} allow
+             * @memberof muster.app.AllowForm
+             * @instance
+             */
+            AllowForm.prototype.allow = null;
+
+            /**
+             * AllowForm cancel.
+             * @member {muster.app.IPanelAction|null|undefined} cancel
+             * @memberof muster.app.AllowForm
+             * @instance
+             */
+            AllowForm.prototype.cancel = null;
+
+            /**
+             * Creates a new AllowForm instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AllowForm
+             * @static
+             * @param {muster.app.IAllowForm=} [properties] Properties to set
+             * @returns {muster.app.AllowForm} AllowForm instance
+             */
+            AllowForm.create = function create(properties) {
+                return new AllowForm(properties);
+            };
+
+            /**
+             * Encodes the specified AllowForm message. Does not implicitly {@link muster.app.AllowForm.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AllowForm
+             * @static
+             * @param {muster.app.IAllowForm} message AllowForm message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AllowForm.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.rights != null && message.rights.length)
+                    for (let i = 0; i < message.rights.length; ++i)
+                        $root.muster.app.RightOption.encode(message.rights[i], writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
+                if (message.note != null && Object.hasOwnProperty.call(message, "note"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.note);
+                if (message.allow != null && Object.hasOwnProperty.call(message, "allow"))
+                    $root.muster.app.PanelAction.encode(message.allow, writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.cancel != null && Object.hasOwnProperty.call(message, "cancel"))
+                    $root.muster.app.PanelAction.encode(message.cancel, writer.uint32(/* id 4, wireType 2 =*/34).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes an AllowForm message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AllowForm
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AllowForm} AllowForm
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AllowForm.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AllowForm();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            if (!(message.rights && message.rights.length))
+                                message.rights = [];
+                            message.rights.push($root.muster.app.RightOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 2: {
+                            message.note = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.allow = $root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 4: {
+                            message.cancel = $root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AllowForm
+             * @function getTypeUrl
+             * @memberof muster.app.AllowForm
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AllowForm.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AllowForm";
+            };
+
+            return AllowForm;
+        })();
+
+        /**
+         * MenuSessionKind enum.
+         * @name muster.app.MenuSessionKind
+         * @enum {number}
+         * @property {number} MENU_SESSION_UNSPECIFIED=0 MENU_SESSION_UNSPECIFIED value
+         * @property {number} MENU_SESSION_NEEDS_APPROVAL=1 MENU_SESSION_NEEDS_APPROVAL value
+         * @property {number} MENU_SESSION_SUBAGENT_NEEDS_YOU=2 MENU_SESSION_SUBAGENT_NEEDS_YOU value
+         * @property {number} MENU_SESSION_FAILED_UNSEEN=3 MENU_SESSION_FAILED_UNSEEN value
+         * @property {number} MENU_SESSION_WORKING=4 MENU_SESSION_WORKING value
+         */
+        app.MenuSessionKind = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "MENU_SESSION_UNSPECIFIED"] = 0;
+            values[valuesById[1] = "MENU_SESSION_NEEDS_APPROVAL"] = 1;
+            values[valuesById[2] = "MENU_SESSION_SUBAGENT_NEEDS_YOU"] = 2;
+            values[valuesById[3] = "MENU_SESSION_FAILED_UNSEEN"] = 3;
+            values[valuesById[4] = "MENU_SESSION_WORKING"] = 4;
+            return values;
+        })();
+
+        app.MenuSessionRow = (function() {
+
+            /**
+             * Properties of a MenuSessionRow.
+             * @memberof muster.app
+             * @interface IMenuSessionRow
+             * @property {string|null} [key] MenuSessionRow key
+             * @property {muster.app.MenuSessionKind|null} [kind] MenuSessionRow kind
+             * @property {string|null} [title] MenuSessionRow title
+             * @property {string|null} [originLabel] MenuSessionRow originLabel
+             * @property {string|null} [hint] MenuSessionRow hint
+             * @property {muster.app.IChatTurnProgress|null} [progress] MenuSessionRow progress
+             * @property {Array.<muster.app.IPanelAction>|null} [actions] MenuSessionRow actions
+             */
+
+            /**
+             * Constructs a new MenuSessionRow.
+             * @memberof muster.app
+             * @classdesc Represents a MenuSessionRow.
+             * @implements IMenuSessionRow
+             * @constructor
+             * @param {muster.app.IMenuSessionRow=} [properties] Properties to set
+             */
+            function MenuSessionRow(properties) {
+                this.actions = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuSessionRow key.
+             * @member {string} key
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.key = "";
+
+            /**
+             * MenuSessionRow kind.
+             * @member {muster.app.MenuSessionKind} kind
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.kind = 0;
+
+            /**
+             * MenuSessionRow title.
+             * @member {string} title
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.title = "";
+
+            /**
+             * MenuSessionRow originLabel.
+             * @member {string} originLabel
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.originLabel = "";
+
+            /**
+             * MenuSessionRow hint.
+             * @member {string} hint
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.hint = "";
+
+            /**
+             * MenuSessionRow progress.
+             * @member {muster.app.IChatTurnProgress|null|undefined} progress
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.progress = null;
+
+            /**
+             * MenuSessionRow actions.
+             * @member {Array.<muster.app.IPanelAction>} actions
+             * @memberof muster.app.MenuSessionRow
+             * @instance
+             */
+            MenuSessionRow.prototype.actions = $util.emptyArray;
+
+            /**
+             * Creates a new MenuSessionRow instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuSessionRow
+             * @static
+             * @param {muster.app.IMenuSessionRow=} [properties] Properties to set
+             * @returns {muster.app.MenuSessionRow} MenuSessionRow instance
+             */
+            MenuSessionRow.create = function create(properties) {
+                return new MenuSessionRow(properties);
+            };
+
+            /**
+             * Encodes the specified MenuSessionRow message. Does not implicitly {@link muster.app.MenuSessionRow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuSessionRow
+             * @static
+             * @param {muster.app.IMenuSessionRow} message MenuSessionRow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuSessionRow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.key != null && Object.hasOwnProperty.call(message, "key"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.key);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.kind);
+                if (message.title != null && Object.hasOwnProperty.call(message, "title"))
+                    writer.uint32(/* id 3, wireType 2 =*/26).string(message.title);
+                if (message.originLabel != null && Object.hasOwnProperty.call(message, "originLabel"))
+                    writer.uint32(/* id 4, wireType 2 =*/34).string(message.originLabel);
+                if (message.hint != null && Object.hasOwnProperty.call(message, "hint"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.hint);
+                if (message.progress != null && Object.hasOwnProperty.call(message, "progress"))
+                    $root.muster.app.ChatTurnProgress.encode(message.progress, writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.actions != null && message.actions.length)
+                    for (let i = 0; i < message.actions.length; ++i)
+                        $root.muster.app.PanelAction.encode(message.actions[i], writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuSessionRow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuSessionRow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuSessionRow} MenuSessionRow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuSessionRow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuSessionRow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.key = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.title = reader.string();
+                            break;
+                        }
+                    case 4: {
+                            message.originLabel = reader.string();
+                            break;
+                        }
+                    case 5: {
+                            message.hint = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.progress = $root.muster.app.ChatTurnProgress.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 7: {
+                            if (!(message.actions && message.actions.length))
+                                message.actions = [];
+                            message.actions.push($root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuSessionRow
+             * @function getTypeUrl
+             * @memberof muster.app.MenuSessionRow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuSessionRow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuSessionRow";
+            };
+
+            return MenuSessionRow;
+        })();
+
+        app.MenuHostNotice = (function() {
+
+            /**
+             * Properties of a MenuHostNotice.
+             * @memberof muster.app
+             * @interface IMenuHostNotice
+             * @property {string|null} [deviceId] MenuHostNotice deviceId
+             * @property {string|null} [text] MenuHostNotice text
+             */
+
+            /**
+             * Constructs a new MenuHostNotice.
+             * @memberof muster.app
+             * @classdesc Represents a MenuHostNotice.
+             * @implements IMenuHostNotice
+             * @constructor
+             * @param {muster.app.IMenuHostNotice=} [properties] Properties to set
+             */
+            function MenuHostNotice(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuHostNotice deviceId.
+             * @member {string} deviceId
+             * @memberof muster.app.MenuHostNotice
+             * @instance
+             */
+            MenuHostNotice.prototype.deviceId = "";
+
+            /**
+             * MenuHostNotice text.
+             * @member {string} text
+             * @memberof muster.app.MenuHostNotice
+             * @instance
+             */
+            MenuHostNotice.prototype.text = "";
+
+            /**
+             * Creates a new MenuHostNotice instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuHostNotice
+             * @static
+             * @param {muster.app.IMenuHostNotice=} [properties] Properties to set
+             * @returns {muster.app.MenuHostNotice} MenuHostNotice instance
+             */
+            MenuHostNotice.create = function create(properties) {
+                return new MenuHostNotice(properties);
+            };
+
+            /**
+             * Encodes the specified MenuHostNotice message. Does not implicitly {@link muster.app.MenuHostNotice.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuHostNotice
+             * @static
+             * @param {muster.app.IMenuHostNotice} message MenuHostNotice message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuHostNotice.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.text != null && Object.hasOwnProperty.call(message, "text"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.text);
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuHostNotice message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuHostNotice
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuHostNotice} MenuHostNotice
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuHostNotice.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuHostNotice();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.text = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuHostNotice
+             * @function getTypeUrl
+             * @memberof muster.app.MenuHostNotice
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuHostNotice.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuHostNotice";
+            };
+
+            return MenuHostNotice;
+        })();
+
+        /**
+         * DeviceKindCode enum.
+         * @name muster.app.DeviceKindCode
+         * @enum {number}
+         * @property {number} DEVICE_KIND_OTHER=0 DEVICE_KIND_OTHER value
+         * @property {number} DEVICE_KIND_MAC=1 DEVICE_KIND_MAC value
+         * @property {number} DEVICE_KIND_WINDOWS=2 DEVICE_KIND_WINDOWS value
+         * @property {number} DEVICE_KIND_LINUX=3 DEVICE_KIND_LINUX value
+         * @property {number} DEVICE_KIND_PHONE=4 DEVICE_KIND_PHONE value
+         * @property {number} DEVICE_KIND_TABLET=5 DEVICE_KIND_TABLET value
+         */
+        app.DeviceKindCode = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DEVICE_KIND_OTHER"] = 0;
+            values[valuesById[1] = "DEVICE_KIND_MAC"] = 1;
+            values[valuesById[2] = "DEVICE_KIND_WINDOWS"] = 2;
+            values[valuesById[3] = "DEVICE_KIND_LINUX"] = 3;
+            values[valuesById[4] = "DEVICE_KIND_PHONE"] = 4;
+            values[valuesById[5] = "DEVICE_KIND_TABLET"] = 5;
+            return values;
+        })();
+
+        app.MenuDeviceRow = (function() {
+
+            /**
+             * Properties of a MenuDeviceRow.
+             * @memberof muster.app
+             * @interface IMenuDeviceRow
+             * @property {string|null} [deviceId] MenuDeviceRow deviceId
+             * @property {string|null} [name] MenuDeviceRow name
+             * @property {muster.app.DeviceKindCode|null} [kind] MenuDeviceRow kind
+             * @property {muster.app.Presence|null} [presence] MenuDeviceRow presence
+             * @property {string|null} [presenceText] MenuDeviceRow presenceText
+             * @property {boolean|null} [thisDevice] MenuDeviceRow thisDevice
+             */
+
+            /**
+             * Constructs a new MenuDeviceRow.
+             * @memberof muster.app
+             * @classdesc Represents a MenuDeviceRow.
+             * @implements IMenuDeviceRow
+             * @constructor
+             * @param {muster.app.IMenuDeviceRow=} [properties] Properties to set
+             */
+            function MenuDeviceRow(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuDeviceRow deviceId.
+             * @member {string} deviceId
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.deviceId = "";
+
+            /**
+             * MenuDeviceRow name.
+             * @member {string} name
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.name = "";
+
+            /**
+             * MenuDeviceRow kind.
+             * @member {muster.app.DeviceKindCode} kind
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.kind = 0;
+
+            /**
+             * MenuDeviceRow presence.
+             * @member {muster.app.Presence} presence
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.presence = 0;
+
+            /**
+             * MenuDeviceRow presenceText.
+             * @member {string} presenceText
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.presenceText = "";
+
+            /**
+             * MenuDeviceRow thisDevice.
+             * @member {boolean} thisDevice
+             * @memberof muster.app.MenuDeviceRow
+             * @instance
+             */
+            MenuDeviceRow.prototype.thisDevice = false;
+
+            /**
+             * Creates a new MenuDeviceRow instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuDeviceRow
+             * @static
+             * @param {muster.app.IMenuDeviceRow=} [properties] Properties to set
+             * @returns {muster.app.MenuDeviceRow} MenuDeviceRow instance
+             */
+            MenuDeviceRow.create = function create(properties) {
+                return new MenuDeviceRow(properties);
+            };
+
+            /**
+             * Encodes the specified MenuDeviceRow message. Does not implicitly {@link muster.app.MenuDeviceRow.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuDeviceRow
+             * @static
+             * @param {muster.app.IMenuDeviceRow} message MenuDeviceRow message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuDeviceRow.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
+                if (message.name != null && Object.hasOwnProperty.call(message, "name"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.name);
+                if (message.kind != null && Object.hasOwnProperty.call(message, "kind"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.kind);
+                if (message.presence != null && Object.hasOwnProperty.call(message, "presence"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).int32(message.presence);
+                if (message.presenceText != null && Object.hasOwnProperty.call(message, "presenceText"))
+                    writer.uint32(/* id 5, wireType 2 =*/42).string(message.presenceText);
+                if (message.thisDevice != null && Object.hasOwnProperty.call(message, "thisDevice"))
+                    writer.uint32(/* id 6, wireType 0 =*/48).bool(message.thisDevice);
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuDeviceRow message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuDeviceRow
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuDeviceRow} MenuDeviceRow
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuDeviceRow.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuDeviceRow();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.deviceId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.name = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            message.kind = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.presence = reader.int32();
+                            break;
+                        }
+                    case 5: {
+                            message.presenceText = reader.string();
+                            break;
+                        }
+                    case 6: {
+                            message.thisDevice = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuDeviceRow
+             * @function getTypeUrl
+             * @memberof muster.app.MenuDeviceRow
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuDeviceRow.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuDeviceRow";
+            };
+
+            return MenuDeviceRow;
+        })();
+
+        app.MenuPanel = (function() {
+
+            /**
+             * Properties of a MenuPanel.
+             * @memberof muster.app
+             * @interface IMenuPanel
+             * @property {boolean|null} [open] MenuPanel open
+             * @property {boolean|null} [statusItemShown] MenuPanel statusItemShown
+             */
+
+            /**
+             * Constructs a new MenuPanel.
+             * @memberof muster.app
+             * @classdesc Represents a MenuPanel.
+             * @implements IMenuPanel
+             * @constructor
+             * @param {muster.app.IMenuPanel=} [properties] Properties to set
+             */
+            function MenuPanel(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuPanel open.
+             * @member {boolean} open
+             * @memberof muster.app.MenuPanel
+             * @instance
+             */
+            MenuPanel.prototype.open = false;
+
+            /**
+             * MenuPanel statusItemShown.
+             * @member {boolean} statusItemShown
+             * @memberof muster.app.MenuPanel
+             * @instance
+             */
+            MenuPanel.prototype.statusItemShown = false;
+
+            /**
+             * Creates a new MenuPanel instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuPanel
+             * @static
+             * @param {muster.app.IMenuPanel=} [properties] Properties to set
+             * @returns {muster.app.MenuPanel} MenuPanel instance
+             */
+            MenuPanel.create = function create(properties) {
+                return new MenuPanel(properties);
+            };
+
+            /**
+             * Encodes the specified MenuPanel message. Does not implicitly {@link muster.app.MenuPanel.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuPanel
+             * @static
+             * @param {muster.app.IMenuPanel} message MenuPanel message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuPanel.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.open != null && Object.hasOwnProperty.call(message, "open"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).bool(message.open);
+                if (message.statusItemShown != null && Object.hasOwnProperty.call(message, "statusItemShown"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.statusItemShown);
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuPanel message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuPanel
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuPanel} MenuPanel
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuPanel.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuPanel();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.open = reader.bool();
+                            break;
+                        }
+                    case 2: {
+                            message.statusItemShown = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuPanel
+             * @function getTypeUrl
+             * @memberof muster.app.MenuPanel
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuPanel.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuPanel";
+            };
+
+            return MenuPanel;
+        })();
+
+        app.MenuAction = (function() {
+
+            /**
+             * Properties of a MenuAction.
+             * @memberof muster.app
+             * @interface IMenuAction
+             * @property {string|null} [rowKey] MenuAction rowKey
+             * @property {string|null} [actionId] MenuAction actionId
+             * @property {Array.<muster.app.IRightOption>|null} [rights] MenuAction rights
+             * @property {boolean|null} [dontAsk] MenuAction dontAsk
+             */
+
+            /**
+             * Constructs a new MenuAction.
+             * @memberof muster.app
+             * @classdesc Represents a MenuAction.
+             * @implements IMenuAction
+             * @constructor
+             * @param {muster.app.IMenuAction=} [properties] Properties to set
+             */
+            function MenuAction(properties) {
+                this.rights = [];
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * MenuAction rowKey.
+             * @member {string} rowKey
+             * @memberof muster.app.MenuAction
+             * @instance
+             */
+            MenuAction.prototype.rowKey = "";
+
+            /**
+             * MenuAction actionId.
+             * @member {string} actionId
+             * @memberof muster.app.MenuAction
+             * @instance
+             */
+            MenuAction.prototype.actionId = "";
+
+            /**
+             * MenuAction rights.
+             * @member {Array.<muster.app.IRightOption>} rights
+             * @memberof muster.app.MenuAction
+             * @instance
+             */
+            MenuAction.prototype.rights = $util.emptyArray;
+
+            /**
+             * MenuAction dontAsk.
+             * @member {boolean} dontAsk
+             * @memberof muster.app.MenuAction
+             * @instance
+             */
+            MenuAction.prototype.dontAsk = false;
+
+            /**
+             * Creates a new MenuAction instance using the specified properties.
+             * @function create
+             * @memberof muster.app.MenuAction
+             * @static
+             * @param {muster.app.IMenuAction=} [properties] Properties to set
+             * @returns {muster.app.MenuAction} MenuAction instance
+             */
+            MenuAction.create = function create(properties) {
+                return new MenuAction(properties);
+            };
+
+            /**
+             * Encodes the specified MenuAction message. Does not implicitly {@link muster.app.MenuAction.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.MenuAction
+             * @static
+             * @param {muster.app.IMenuAction} message MenuAction message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            MenuAction.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.rowKey != null && Object.hasOwnProperty.call(message, "rowKey"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.rowKey);
+                if (message.actionId != null && Object.hasOwnProperty.call(message, "actionId"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.actionId);
+                if (message.rights != null && message.rights.length)
+                    for (let i = 0; i < message.rights.length; ++i)
+                        $root.muster.app.RightOption.encode(message.rights[i], writer.uint32(/* id 3, wireType 2 =*/26).fork(), q + 1).ldelim();
+                if (message.dontAsk != null && Object.hasOwnProperty.call(message, "dontAsk"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.dontAsk);
+                return writer;
+            };
+
+            /**
+             * Decodes a MenuAction message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.MenuAction
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.MenuAction} MenuAction
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            MenuAction.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.MenuAction();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.rowKey = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.actionId = reader.string();
+                            break;
+                        }
+                    case 3: {
+                            if (!(message.rights && message.rights.length))
+                                message.rights = [];
+                            message.rights.push($root.muster.app.RightOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 4: {
+                            message.dontAsk = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for MenuAction
+             * @function getTypeUrl
+             * @memberof muster.app.MenuAction
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            MenuAction.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.MenuAction";
+            };
+
+            return MenuAction;
         })();
 
         return app;
