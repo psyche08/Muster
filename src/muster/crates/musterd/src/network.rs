@@ -320,6 +320,10 @@ impl Daemon {
                 Some(true) => "granted".into(),
                 Some(false) => "missing".into(),
             },
+            // As the desk input adapter read them for musterd itself
+            // (ADR 0429; input-spec R102).
+            input_monitoring: crate::desk::device_permission(self, |p| p.input_monitoring),
+            post_event: crate::desk::device_permission(self, |p| p.post_event),
             vip,
             vnet_up: self.vnet().is_some(),
             can_retry_vnet: self.can_retry_vnet(),
@@ -335,7 +339,8 @@ impl Daemon {
             services.push("locked.device.v1".to_string());
         }
         // Only while the desk service runs with an adapter that takes
-        // visitors: a test adapter in this slice (ADR 0428).
+        // visitors: the macOS input adapter, or a test adapter (ADR 0428,
+        // ADR 0429).
         if self.desk.advertises() {
             services.push(muster_proto::DESK.to_string());
         }

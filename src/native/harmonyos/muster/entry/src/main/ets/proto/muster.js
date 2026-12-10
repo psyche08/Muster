@@ -997,6 +997,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IReportSubmitRequest|null} [reportSubmit] Request reportSubmit
              * @property {muster.v1.IDeskRequest|null} [desk] Request desk
              * @property {muster.v1.IMonitorsRequest|null} [monitors] Request monitors
+             * @property {muster.v1.IDeviceRequestInputMonitoringRequest|null} [deviceRequestInputMonitoring] Request deviceRequestInputMonitoring
              */
 
             /**
@@ -1686,17 +1687,25 @@ export const muster = $root.muster = (() => {
              */
             Request.prototype.monitors = null;
 
+            /**
+             * Request deviceRequestInputMonitoring.
+             * @member {muster.v1.IDeviceRequestInputMonitoringRequest|null|undefined} deviceRequestInputMonitoring
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.deviceRequestInputMonitoring = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -1896,6 +1905,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DeskRequest.encode(message.desk, writer.uint32(/* id 346, wireType 2 =*/2770).fork(), q + 1).ldelim();
                 if (message.monitors != null && Object.hasOwnProperty.call(message, "monitors"))
                     $root.muster.v1.MonitorsRequest.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
+                if (message.deviceRequestInputMonitoring != null && Object.hasOwnProperty.call(message, "deviceRequestInputMonitoring"))
+                    $root.muster.v1.DeviceRequestInputMonitoringRequest.encode(message.deviceRequestInputMonitoring, writer.uint32(/* id 348, wireType 2 =*/2786).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2267,6 +2278,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 347: {
                             message.monitors = $root.muster.v1.MonitorsRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 348: {
+                            message.deviceRequestInputMonitoring = $root.muster.v1.DeviceRequestInputMonitoringRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -8575,6 +8590,125 @@ export const muster = $root.muster = (() => {
             return DeviceRequestScreenRecordingRequest;
         })();
 
+        v1.DeviceRequestInputMonitoringRequest = (function() {
+
+            /**
+             * Properties of a DeviceRequestInputMonitoringRequest.
+             * @memberof muster.v1
+             * @interface IDeviceRequestInputMonitoringRequest
+             */
+
+            /**
+             * Constructs a new DeviceRequestInputMonitoringRequest.
+             * @memberof muster.v1
+             * @classdesc Represents a DeviceRequestInputMonitoringRequest.
+             * @implements IDeviceRequestInputMonitoringRequest
+             * @constructor
+             * @param {muster.v1.IDeviceRequestInputMonitoringRequest=} [properties] Properties to set
+             */
+            function DeviceRequestInputMonitoringRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * Creates a new DeviceRequestInputMonitoringRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeviceRequestInputMonitoringRequest
+             * @static
+             * @param {muster.v1.IDeviceRequestInputMonitoringRequest=} [properties] Properties to set
+             * @returns {muster.v1.DeviceRequestInputMonitoringRequest} DeviceRequestInputMonitoringRequest instance
+             */
+            DeviceRequestInputMonitoringRequest.create = function create(properties) {
+                return new DeviceRequestInputMonitoringRequest(properties);
+            };
+
+            /**
+             * Encodes the specified DeviceRequestInputMonitoringRequest message. Does not implicitly {@link muster.v1.DeviceRequestInputMonitoringRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeviceRequestInputMonitoringRequest
+             * @static
+             * @param {muster.v1.IDeviceRequestInputMonitoringRequest} message DeviceRequestInputMonitoringRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeviceRequestInputMonitoringRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                return writer;
+            };
+
+            /**
+             * Decodes a DeviceRequestInputMonitoringRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeviceRequestInputMonitoringRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeviceRequestInputMonitoringRequest} DeviceRequestInputMonitoringRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeviceRequestInputMonitoringRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeviceRequestInputMonitoringRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeviceRequestInputMonitoringRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.DeviceRequestInputMonitoringRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeviceRequestInputMonitoringRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeviceRequestInputMonitoringRequest";
+            };
+
+            return DeviceRequestInputMonitoringRequest;
+        })();
+
         v1.DeviceDebugRequest = (function() {
 
             /**
@@ -9019,6 +9153,8 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [desktopHostAvailable] DeviceState desktopHostAvailable
              * @property {boolean|null} [desktopViewerAvailable] DeviceState desktopViewerAvailable
              * @property {muster.v1.IDisplayBlackout|null} [blackout] DeviceState blackout
+             * @property {string|null} [inputMonitoring] DeviceState inputMonitoring
+             * @property {string|null} [postEvent] DeviceState postEvent
              */
 
             /**
@@ -9205,6 +9341,22 @@ export const muster = $root.muster = (() => {
             DeviceState.prototype.blackout = null;
 
             /**
+             * DeviceState inputMonitoring.
+             * @member {string} inputMonitoring
+             * @memberof muster.v1.DeviceState
+             * @instance
+             */
+            DeviceState.prototype.inputMonitoring = "";
+
+            /**
+             * DeviceState postEvent.
+             * @member {string} postEvent
+             * @memberof muster.v1.DeviceState
+             * @instance
+             */
+            DeviceState.prototype.postEvent = "";
+
+            /**
              * Creates a new DeviceState instance using the specified properties.
              * @function create
              * @memberof muster.v1.DeviceState
@@ -9274,6 +9426,10 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 20, wireType 0 =*/160).bool(message.desktopHostAvailable);
                 if (message.desktopViewerAvailable != null && Object.hasOwnProperty.call(message, "desktopViewerAvailable"))
                     writer.uint32(/* id 21, wireType 0 =*/168).bool(message.desktopViewerAvailable);
+                if (message.inputMonitoring != null && Object.hasOwnProperty.call(message, "inputMonitoring"))
+                    writer.uint32(/* id 22, wireType 2 =*/178).string(message.inputMonitoring);
+                if (message.postEvent != null && Object.hasOwnProperty.call(message, "postEvent"))
+                    writer.uint32(/* id 23, wireType 2 =*/186).string(message.postEvent);
                 return writer;
             };
 
@@ -9393,6 +9549,14 @@ export const muster = $root.muster = (() => {
                         }
                     case 18: {
                             message.blackout = $root.muster.v1.DisplayBlackout.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 22: {
+                            message.inputMonitoring = reader.string();
+                            break;
+                        }
+                    case 23: {
+                            message.postEvent = reader.string();
                             break;
                         }
                     default:
@@ -16929,6 +17093,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [resume] DeskRequest resume
              * @property {muster.v1.IDeskOptions|null} [setOptions] DeskRequest setOptions
              * @property {muster.v1.IDeskLayoutApply|null} [applyLayout] DeskRequest applyLayout
+             * @property {number|null} [requestPermission] DeskRequest requestPermission
              * @property {boolean|null} [resetDiagnostics] DeskRequest resetDiagnostics
              */
 
@@ -17036,6 +17201,14 @@ export const muster = $root.muster = (() => {
             DeskRequest.prototype.applyLayout = null;
 
             /**
+             * DeskRequest requestPermission.
+             * @member {number|null|undefined} requestPermission
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.requestPermission = null;
+
+            /**
              * DeskRequest resetDiagnostics.
              * @member {boolean|null|undefined} resetDiagnostics
              * @memberof muster.v1.DeskRequest
@@ -17048,12 +17221,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * DeskRequest op.
-             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"resetDiagnostics"|undefined} op
+             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|undefined} op
              * @memberof muster.v1.DeskRequest
              * @instance
              */
             Object.defineProperty(DeskRequest.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "resetDiagnostics"]),
+                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "requestPermission", "resetDiagnostics"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17107,6 +17280,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.DeskOptions.encode(message.setOptions, writer.uint32(/* id 10, wireType 2 =*/82).fork(), q + 1).ldelim();
                 if (message.applyLayout != null && Object.hasOwnProperty.call(message, "applyLayout"))
                     $root.muster.v1.DeskLayoutApply.encode(message.applyLayout, writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
+                if (message.requestPermission != null && Object.hasOwnProperty.call(message, "requestPermission"))
+                    writer.uint32(/* id 14, wireType 0 =*/112).uint32(message.requestPermission);
                 if (message.resetDiagnostics != null && Object.hasOwnProperty.call(message, "resetDiagnostics"))
                     writer.uint32(/* id 15, wireType 0 =*/120).bool(message.resetDiagnostics);
                 return writer;
@@ -17188,6 +17363,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 11: {
                             message.applyLayout = $root.muster.v1.DeskLayoutApply.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 14: {
+                            message.requestPermission = reader.uint32();
                             break;
                         }
                     case 15: {
@@ -20391,6 +20570,7 @@ export const muster = $root.muster = (() => {
              * @property {Array.<muster.v1.IDeskPeerStatus>|null} [peers] DeskStatus peers
              * @property {Array.<muster.v1.IDeskInvite>|null} [invites] DeskStatus invites
              * @property {muster.v1.IDeskDocSummary|null} [doc] DeskStatus doc
+             * @property {muster.v1.IDeskPermissions|null} [permissions] DeskStatus permissions
              * @property {muster.v1.IDeskDiagnostics|null} [diagnostics] DeskStatus diagnostics
              * @property {Object.<string,number>|null} [colorSlots] DeskStatus colorSlots
              */
@@ -20463,6 +20643,14 @@ export const muster = $root.muster = (() => {
             DeskStatus.prototype.doc = null;
 
             /**
+             * DeskStatus permissions.
+             * @member {muster.v1.IDeskPermissions|null|undefined} permissions
+             * @memberof muster.v1.DeskStatus
+             * @instance
+             */
+            DeskStatus.prototype.permissions = null;
+
+            /**
              * DeskStatus diagnostics.
              * @member {muster.v1.IDeskDiagnostics|null|undefined} diagnostics
              * @memberof muster.v1.DeskStatus
@@ -20524,6 +20712,8 @@ export const muster = $root.muster = (() => {
                         $root.muster.v1.DeskInvite.encode(message.invites[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
                 if (message.doc != null && Object.hasOwnProperty.call(message, "doc"))
                     $root.muster.v1.DeskDocSummary.encode(message.doc, writer.uint32(/* id 6, wireType 2 =*/50).fork(), q + 1).ldelim();
+                if (message.permissions != null && Object.hasOwnProperty.call(message, "permissions"))
+                    $root.muster.v1.DeskPermissions.encode(message.permissions, writer.uint32(/* id 7, wireType 2 =*/58).fork(), q + 1).ldelim();
                 if (message.diagnostics != null && Object.hasOwnProperty.call(message, "diagnostics"))
                     $root.muster.v1.DeskDiagnostics.encode(message.diagnostics, writer.uint32(/* id 8, wireType 2 =*/66).fork(), q + 1).ldelim();
                 if (message.colorSlots != null && Object.hasOwnProperty.call(message, "colorSlots"))
@@ -20607,6 +20797,10 @@ export const muster = $root.muster = (() => {
                             message.doc = $root.muster.v1.DeskDocSummary.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 7: {
+                            message.permissions = $root.muster.v1.DeskPermissions.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
                     case 8: {
                             message.diagnostics = $root.muster.v1.DeskDiagnostics.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
@@ -20671,6 +20865,218 @@ export const muster = $root.muster = (() => {
             };
 
             return DeskStatus;
+        })();
+
+        /**
+         * DeskAccess enum.
+         * @name muster.v1.DeskAccess
+         * @enum {number}
+         * @property {number} DESK_ACCESS_UNKNOWN=0 DESK_ACCESS_UNKNOWN value
+         * @property {number} DESK_ACCESS_GRANTED=1 DESK_ACCESS_GRANTED value
+         * @property {number} DESK_ACCESS_DENIED=2 DESK_ACCESS_DENIED value
+         * @property {number} DESK_ACCESS_NOT_DETERMINED=3 DESK_ACCESS_NOT_DETERMINED value
+         */
+        v1.DeskAccess = (function() {
+            const valuesById = {}, values = Object.create(valuesById);
+            values[valuesById[0] = "DESK_ACCESS_UNKNOWN"] = 0;
+            values[valuesById[1] = "DESK_ACCESS_GRANTED"] = 1;
+            values[valuesById[2] = "DESK_ACCESS_DENIED"] = 2;
+            values[valuesById[3] = "DESK_ACCESS_NOT_DETERMINED"] = 3;
+            return values;
+        })();
+
+        v1.DeskPermissions = (function() {
+
+            /**
+             * Properties of a DeskPermissions.
+             * @memberof muster.v1
+             * @interface IDeskPermissions
+             * @property {muster.v1.DeskAccess|null} [accessibility] DeskPermissions accessibility
+             * @property {muster.v1.DeskAccess|null} [inputMonitoring] DeskPermissions inputMonitoring
+             * @property {muster.v1.DeskAccess|null} [listenEvent] DeskPermissions listenEvent
+             * @property {muster.v1.DeskAccess|null} [postEvent] DeskPermissions postEvent
+             * @property {boolean|null} [restartRequired] DeskPermissions restartRequired
+             */
+
+            /**
+             * Constructs a new DeskPermissions.
+             * @memberof muster.v1
+             * @classdesc Represents a DeskPermissions.
+             * @implements IDeskPermissions
+             * @constructor
+             * @param {muster.v1.IDeskPermissions=} [properties] Properties to set
+             */
+            function DeskPermissions(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * DeskPermissions accessibility.
+             * @member {muster.v1.DeskAccess} accessibility
+             * @memberof muster.v1.DeskPermissions
+             * @instance
+             */
+            DeskPermissions.prototype.accessibility = 0;
+
+            /**
+             * DeskPermissions inputMonitoring.
+             * @member {muster.v1.DeskAccess} inputMonitoring
+             * @memberof muster.v1.DeskPermissions
+             * @instance
+             */
+            DeskPermissions.prototype.inputMonitoring = 0;
+
+            /**
+             * DeskPermissions listenEvent.
+             * @member {muster.v1.DeskAccess} listenEvent
+             * @memberof muster.v1.DeskPermissions
+             * @instance
+             */
+            DeskPermissions.prototype.listenEvent = 0;
+
+            /**
+             * DeskPermissions postEvent.
+             * @member {muster.v1.DeskAccess} postEvent
+             * @memberof muster.v1.DeskPermissions
+             * @instance
+             */
+            DeskPermissions.prototype.postEvent = 0;
+
+            /**
+             * DeskPermissions restartRequired.
+             * @member {boolean} restartRequired
+             * @memberof muster.v1.DeskPermissions
+             * @instance
+             */
+            DeskPermissions.prototype.restartRequired = false;
+
+            /**
+             * Creates a new DeskPermissions instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.DeskPermissions
+             * @static
+             * @param {muster.v1.IDeskPermissions=} [properties] Properties to set
+             * @returns {muster.v1.DeskPermissions} DeskPermissions instance
+             */
+            DeskPermissions.create = function create(properties) {
+                return new DeskPermissions(properties);
+            };
+
+            /**
+             * Encodes the specified DeskPermissions message. Does not implicitly {@link muster.v1.DeskPermissions.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.DeskPermissions
+             * @static
+             * @param {muster.v1.IDeskPermissions} message DeskPermissions message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            DeskPermissions.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.accessibility != null && Object.hasOwnProperty.call(message, "accessibility"))
+                    writer.uint32(/* id 1, wireType 0 =*/8).int32(message.accessibility);
+                if (message.inputMonitoring != null && Object.hasOwnProperty.call(message, "inputMonitoring"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).int32(message.inputMonitoring);
+                if (message.listenEvent != null && Object.hasOwnProperty.call(message, "listenEvent"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).int32(message.listenEvent);
+                if (message.postEvent != null && Object.hasOwnProperty.call(message, "postEvent"))
+                    writer.uint32(/* id 4, wireType 0 =*/32).int32(message.postEvent);
+                if (message.restartRequired != null && Object.hasOwnProperty.call(message, "restartRequired"))
+                    writer.uint32(/* id 5, wireType 0 =*/40).bool(message.restartRequired);
+                return writer;
+            };
+
+            /**
+             * Decodes a DeskPermissions message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.DeskPermissions
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.DeskPermissions} DeskPermissions
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            DeskPermissions.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.DeskPermissions();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.accessibility = reader.int32();
+                            break;
+                        }
+                    case 2: {
+                            message.inputMonitoring = reader.int32();
+                            break;
+                        }
+                    case 3: {
+                            message.listenEvent = reader.int32();
+                            break;
+                        }
+                    case 4: {
+                            message.postEvent = reader.int32();
+                            break;
+                        }
+                    case 5: {
+                            message.restartRequired = reader.bool();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for DeskPermissions
+             * @function getTypeUrl
+             * @memberof muster.v1.DeskPermissions
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            DeskPermissions.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.DeskPermissions";
+            };
+
+            return DeskPermissions;
         })();
 
         v1.MonitorsRequest = (function() {

@@ -366,7 +366,7 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
     - `Request.device_request_input_monitoring = 348`;
     - `DeskRequest.request_permission` and `restart_required` (R104, R105).
   - **Crash and exit:** the `desk.held` crash record (R144), and `muster_input_destroy` on an orderly exit.
-  - **Notices:** the first-admission notice on the driven Mac through the notice helper (menu-bar-ui §4.11).
+  - **No first-admission notice.** The driven Mac shows no banner (owner decision, 2026-12-10; ADR 0429 §3). The release hint is in the source Mac's panel while it sends and in Settings (menu-bar-ui §4.11).
   - **Updates while sharing.** `Daemon::update_deferral` returns a desk reason ("keyboard and mouse are being shared with <Mac>") while this Mac's source is Sending or Pointing, or its target has a desk occupant whose input was seen in the last 5 min or that holds anything (desk-and-displays §5.5). The ADR records that it extends ADR 0417's deferral set (AGENTS.md: a continuation, so 0417 is not rewritten).
   - **Flowbar guard (D2; desk-and-displays §14 item 16).** musterd refuses to arm, and stops the desk, while Flowbar's Universal Control is live: a running `FlowbarInput` process inside a bundle whose identifier is `local.flowbar.Flowbar` (Flowbar's only tap and injector; it runs only while Flowbar's desk session is connected). It re-checks at every arm and resume. The refusal reads "Disconnect Universal Control in Flowbar", never "quit Flowbar". It does not match the main app's bundle id.
 - **Files:**

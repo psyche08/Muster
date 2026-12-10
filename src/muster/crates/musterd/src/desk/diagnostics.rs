@@ -226,17 +226,19 @@ impl Diagnostics {
     }
 
     /// An input batch from `peer` arrived at `now_ns` under `generation`;
-    /// `t_source_us` is its first event's source time, and `motion` whether
-    /// it carries motion.
+    /// `t_source_ns` is its first event's source time in the source's
+    /// engine nanoseconds (R13), kept here in microseconds like every other
+    /// sample, and `motion` whether it carries motion.
     pub fn batch(
         &mut self,
         peer: DeviceId,
         now_ns: u64,
         generation: u64,
-        t_source_us: u64,
+        t_source_ns: u64,
         motion: bool,
     ) {
         let arrival_us = now_ns / 1_000;
+        let t_source_us = t_source_ns / 1_000;
         let link = self.link(peer, Direction::Inbound);
         let offset = i64::try_from(arrival_us)
             .unwrap_or(i64::MAX)
@@ -364,13 +366,13 @@ mod tests {
         let mut d = Diagnostics::new(0, 1_000);
         let ms = 1_000_000;
         d.batch(MAC_B, 10 * ms, 1, 0, true);
-        d.batch(MAC_B, 18 * ms, 1, 8_000, true);
+        d.batch(MAC_B, 18 * ms, 1, 8 * ms, true);
         // A pause of a second in the source's movement.
-        d.batch(MAC_B, 1_020 * ms, 1, 1_010_000, true);
+        d.batch(MAC_B, 1_020 * ms, 1, 1_010 * ms, true);
         // Another admission.
-        d.batch(MAC_B, 1_030 * ms, 2, 1_018_000, true);
+        d.batch(MAC_B, 1_030 * ms, 2, 1_018 * ms, true);
         // A key: one-way only.
-        d.batch(MAC_B, 1_040 * ms, 2, 1_028_000, false);
+        d.batch(MAC_B, 1_040 * ms, 2, 1_028 * ms, false);
         let report = d.report(|_| v1::DeskPath::Direct);
         let link = &report.links[0];
         let motion = link.motion_interarrival.unwrap();
