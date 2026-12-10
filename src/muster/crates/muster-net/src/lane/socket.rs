@@ -145,8 +145,9 @@ mod tests {
         unsafe { libc::if_nametoindex(name.as_ptr()) }
     }
 
-    /// Decides one endpoint or two (ADR 0452): a socket bound to lo0 must
-    /// reach both ::1 and 127.0.0.1 (as a v4-mapped send).
+    /// A socket bound to lo0 reaches both ::1 and 127.0.0.1 (as a v4-mapped
+    /// send) on its own interface. Both are on lo0, so this does not show
+    /// that the binding pins v4-mapped sends: the next test does.
     #[test]
     fn a_dual_stack_socket_bound_to_lo0_reaches_both_families() {
         let socket = bound(lo0()).unwrap();
@@ -168,14 +169,26 @@ mod tests {
         }
     }
 
-    /// A send pinned to an interface that cannot carry it fails, and the
-    /// probe reports the error instead of dropping it.
+    /// Decides one endpoint or two (ADR 0452): a v4-mapped send from a
+    /// socket bound to lo0, to an address only another interface routes,
+    /// fails, so the binding pins IPv4 too; and the probe reports the error
+    /// instead of dropping it. Skipped on a host with no route to the
+    /// address at all, where the failure would show nothing.
     #[test]
     fn a_send_pinned_to_the_wrong_interface_is_reported() {
-        let socket = bound(lo0()).unwrap();
-        let error = probe(&socket, "192.0.2.1:9".parse().unwrap());
-        assert!(error.is_some(), "a TEST-NET address is not on lo0");
         assert!(bound(0).is_err());
         assert!(bound(u32::MAX).is_err());
+        let target: SocketAddr = "192.0.2.1:9".parse().unwrap();
+        let unbound = UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
+        if let Err(error) = unbound.send_to(&[0], for_socket(&unbound, target)) {
+            eprintln!("skipped: no route to {target} from an unbound socket ({error})");
+            return;
+        }
+        let socket = bound(lo0()).unwrap();
+        let error = probe(&socket, target);
+        assert!(
+            error.is_some(),
+            "a v4-mapped send left lo0 for an address it cannot reach"
+        );
     }
 }

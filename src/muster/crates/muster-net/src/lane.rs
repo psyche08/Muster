@@ -15,7 +15,9 @@
 //!   it one; a member's reply is on the same stream. A pair without lane
 //!   interfaces exchanges nothing.
 //! - Both ends dial on [`schedule`]; the connection the lower device id
-//!   initiated survives a simultaneous dial, as on PeerLink.
+//!   initiated survives a simultaneous dial, as on PeerLink. Of two
+//!   connections one end dialed, that end keeps one and closes the other,
+//!   and the end that accepted them follows its choice.
 //! - [`LaneEvent`]s report each lane up and down, with its interface.
 
 pub mod offer;
@@ -65,6 +67,10 @@ const REFUSED_FOR: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(50);
 /// Two connections for one lane within this window are a simultaneous dial.
 const SETTLE: Duration = Duration::from_secs(2);
+/// How long a second connection the peer dialed waits for the peer to close
+/// one of its two: longer than the idle timeout, so the one it dropped has
+/// ended by then even if its close was lost.
+const PEER_CHOICE: Duration = Duration::from_secs(6);
 const OFFER_TIMEOUT: Duration = Duration::from_secs(3);
 /// After an offer exchange failed for another reason, wait this long.
 const OFFER_RETRY: Duration = Duration::from_secs(1);
@@ -892,14 +898,15 @@ impl Lanes {
     fn reconcile(&self, node: &Arc<Node>, touched: &HashSet<String>, now: Instant) {
         let me = node.device_id();
         // What needs locks of the node's own: read before this one.
-        let (source, wanted, read_due) = {
+        let (source, wanted, lane_peers, read_due) = {
             let state = self.state.lock().unwrap();
             let wanted: Vec<DeviceId> = state.wants.peers.keys().copied().collect();
+            let lane_peers: HashSet<DeviceId> = state.lanes.keys().map(|(peer, _)| *peer).collect();
             let read_due = !touched.is_empty()
                 || state
                     .read_at
                     .is_none_or(|at| now.saturating_duration_since(at) >= POLL);
-            (state.source.clone(), wanted, read_due)
+            (state.source.clone(), wanted, lane_peers, read_due)
         };
         let snapshot = match (&source, read_due) {
             (Some(source), true) => Some(source.snapshot()),
@@ -913,6 +920,12 @@ impl Lanes {
             .iter()
             .copied()
             .filter(|peer| node.trust().is_member(peer))
+            .collect();
+        // Peers with a lane that left the roster: their lanes close as
+        // "not a member", as `retain_members` closes them.
+        let outsiders: HashSet<DeviceId> = lane_peers
+            .into_iter()
+            .filter(|peer| !node.trust().is_member(peer))
             .collect();
 
         let mut events = Vec::new();
@@ -936,7 +949,12 @@ impl Lanes {
                 .collect();
             for key in unwanted {
                 if let Some(lane) = state.lanes.remove(&key) {
-                    lane.connection.close(CLOSE_UNWANTED.into(), b"not wanted");
+                    if outsiders.contains(&key.0) {
+                        lane.connection
+                            .close(CLOSE_NOT_MEMBER.into(), b"not a member");
+                    } else {
+                        lane.connection.close(CLOSE_UNWANTED.into(), b"not wanted");
+                    }
                     events.push(LaneEvent::Down {
                         lane: lane.info,
                         cause: DownCause::Closed,
@@ -1265,8 +1283,9 @@ impl Lanes {
         self.adopt(node, peer, index, connection);
     }
 
-    /// Registers a lane, settling a simultaneous dial as PeerLink does: the
-    /// connection the lower device id initiated survives.
+    /// Registers a lane, settling a second connection for it by [`settle`]:
+    /// in a simultaneous dial the connection the lower device id initiated
+    /// survives, as on PeerLink; of two one end dialed, that end's choice.
     fn adopt(&self, node: &Arc<Node>, peer: DeviceId, index: u32, connection: Connection) {
         let mut events = Vec::new();
         let info = {
@@ -1286,32 +1305,34 @@ impl Lanes {
                 connection.close(CLOSE_LANE_DOWN.into(), b"lane down");
                 return;
             }
-            let preferred = if node.device_id() < peer {
-                quinn::Side::Client
-            } else {
-                quinn::Side::Server
-            };
             let existing = state
                 .lanes
                 .get(&(peer, index))
                 .filter(|l| l.connection.close_reason().is_none())
-                .map(|l| {
-                    (
-                        l.connection.stable_id(),
-                        l.connection.side(),
-                        l.adopted.elapsed() >= SETTLE,
-                    )
-                });
-            if let Some((id, side, settled)) = existing {
-                if id == connection.stable_id() {
+                .map(|l| (l.connection.clone(), l.adopted.elapsed() >= SETTLE));
+            if let Some((registered, settled)) = existing {
+                if registered.stable_id() == connection.stable_id() {
                     return;
                 }
-                // Within the settle window the connection the lower device
-                // id initiated is kept, as on PeerLink.
-                if !settled && (side == preferred || connection.side() != preferred) {
-                    drop(state);
-                    connection.close(CLOSE_REPLACED.into(), b"duplicate");
-                    return;
+                let side = (registered.side(), connection.side());
+                match settle(node.device_id(), peer, side, settled) {
+                    Duplicate::Replace => {}
+                    Duplicate::CloseNew => {
+                        drop(state);
+                        connection.close(CLOSE_REPLACED.into(), b"duplicate");
+                        return;
+                    }
+                    Duplicate::AwaitPeer => {
+                        drop(state);
+                        tokio::spawn(await_peer_choice(
+                            Arc::downgrade(node),
+                            peer,
+                            index,
+                            registered,
+                            connection,
+                        ));
+                        return;
+                    }
                 }
             }
             if let Some(previous) = state.lanes.remove(&(peer, index)) {
@@ -1392,6 +1413,86 @@ impl Lanes {
             cause,
         }]);
         self.wake.notify_one();
+    }
+}
+
+/// What `adopt` does with a second live connection for one lane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Duplicate {
+    /// Keep the registered connection and close the newcomer.
+    CloseNew,
+    /// The newcomer replaces the registered connection.
+    Replace,
+    /// The peer dialed both: keep the registered one until the peer closes
+    /// one of them, then use the other.
+    AwaitPeer,
+}
+
+/// Settles a second connection for one lane. `sides` are this end's sides
+/// of the registered connection and of the newcomer; `settled`: the
+/// registered one is older than [`SETTLE`].
+///
+/// - Past the settle window the newcomer replaces it: a peer dials only a
+///   member it has no lane to, so it lost the old one.
+/// - Both ends dialed (the sides differ): the connection the lower device
+///   id initiated survives, as on PeerLink, whichever end sees which first.
+/// - This end dialed both (two targets of one attempt, or two attempts in
+///   flight): it keeps the first. The peer cannot tell which one this end
+///   kept from the order its handshakes finished in, so it does not guess:
+///   it follows the close of the other ([`Duplicate::AwaitPeer`]).
+fn settle(
+    me: DeviceId,
+    peer: DeviceId,
+    sides: (quinn::Side, quinn::Side),
+    settled: bool,
+) -> Duplicate {
+    let (registered, newcomer) = sides;
+    if settled {
+        return Duplicate::Replace;
+    }
+    if registered == newcomer {
+        return match registered {
+            quinn::Side::Client => Duplicate::CloseNew,
+            quinn::Side::Server => Duplicate::AwaitPeer,
+        };
+    }
+    let preferred = if me < peer {
+        quinn::Side::Client
+    } else {
+        quinn::Side::Server
+    };
+    if registered == preferred {
+        Duplicate::CloseNew
+    } else {
+        Duplicate::Replace
+    }
+}
+
+/// A second connection the peer dialed while its first one is registered
+/// here. The peer keeps one and closes the other (a dial drops the targets
+/// that lost its race; `adopt` closes a later attempt's duplicate), so the
+/// newcomer is adopted once the registered one ends, and dropped if it ends
+/// first. Should the peer keep both past [`PEER_CHOICE`], the newcomer is
+/// closed.
+async fn await_peer_choice(
+    node: Weak<Node>,
+    peer: DeviceId,
+    index: u32,
+    registered: Connection,
+    newcomer: Connection,
+) {
+    tokio::select! {
+        _ = registered.closed() => {}
+        _ = newcomer.closed() => return,
+        () = tokio::time::sleep(PEER_CHOICE) => {
+            newcomer.close(CLOSE_REPLACED.into(), b"duplicate");
+            return;
+        }
+    }
+    if newcomer.close_reason().is_none()
+        && let Some(node) = node.upgrade()
+    {
+        node.lanes().adopt(&node, peer, index, newcomer);
     }
 }
 
@@ -1615,7 +1716,8 @@ pub(crate) async fn serve(
 }
 
 /// One attempt: the targets race, staggered; the first handshake wins and
-/// the others are abandoned.
+/// the others are abandoned. Dropping them closes any that completed (code
+/// 0 `replaced`), which is how the peer learns which one this end kept.
 async fn dial(node: Weak<Node>, attempt: Attempt, config: quinn::ClientConfig) {
     let mut racing = FuturesUnordered::new();
     for (delay, target) in attempt.targets {

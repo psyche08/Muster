@@ -550,3 +550,89 @@ fn a_reply_or_its_absence_says_whether_the_peer_has_lanes() {
         assert_eq!(judge(lost, false), (Outcome::Failed, None));
     }
 }
+
+/// Both ends keep the same one of two connections for a lane, whichever
+/// they see first: in a simultaneous dial the one the lower id initiated;
+/// of two one end dialed, that end's choice, which the other end awaits.
+#[test]
+fn a_second_connection_settles_the_same_way_at_both_ends() {
+    use quinn::Side::{Client, Server};
+    let (lower, higher) = (id(1), id(2));
+    // "low" is the connection the lower id initiated, "high" the other.
+    // Each end's sides: (registered, newcomer), in both arrival orders.
+    for (me, peer, low, high) in [
+        (lower, higher, Client, Server),
+        (higher, lower, Server, Client),
+    ] {
+        assert_eq!(
+            settle(me, peer, (low, high), false),
+            Duplicate::CloseNew,
+            "{me:?} keeps the lower id's connection it registered first"
+        );
+        assert_eq!(
+            settle(me, peer, (high, low), false),
+            Duplicate::Replace,
+            "{me:?} moves to the lower id's connection when it comes second"
+        );
+    }
+    for (me, peer) in [(lower, higher), (higher, lower)] {
+        // This end dialed both: it keeps the first.
+        assert_eq!(
+            settle(me, peer, (Client, Client), false),
+            Duplicate::CloseNew
+        );
+        // The peer dialed both: its choice, not the arrival order here.
+        assert_eq!(
+            settle(me, peer, (Server, Server), false),
+            Duplicate::AwaitPeer
+        );
+        // Past the settle window a new connection replaces the old one.
+        for sides in [
+            (Client, Server),
+            (Server, Client),
+            (Client, Client),
+            (Server, Server),
+        ] {
+            assert_eq!(settle(me, peer, sides, true), Duplicate::Replace);
+        }
+    }
+}
+
+#[test]
+fn a_new_run_token_is_owed_to_every_wanted_member() {
+    let (b, c) = (id(2), id(3));
+    let lanes = lanes_with(State {
+        run_token: 7,
+        wants: wanting(&[b, c], LaneBinding::Auto),
+        ..Default::default()
+    });
+    lanes.renew_token();
+    let state = lanes.state.lock().unwrap();
+    assert_ne!(state.run_token, 7);
+    assert_eq!(state.token_push, HashSet::from([b, c]));
+    for peer in [b, c] {
+        assert_eq!(state.offer_for(&peer).run_token, state.run_token);
+    }
+}
+
+/// `enforce_membership` forgets a removed member's offer at once (its
+/// lanes close there too), even when no lane is wanted to drive reconcile.
+#[test]
+fn a_removed_members_offer_is_forgotten_at_once() {
+    let b = id(2);
+    let known = Peer {
+        offer: Some(offer(
+            LaneBinding::Auto,
+            vec![offered(LaneKind::Thunderbolt, "bridge0", true)],
+        )),
+        ..Default::default()
+    };
+    let lanes = lanes_with(State {
+        peers: HashMap::from([(b, known)]),
+        ..Default::default()
+    });
+    // A roster B is not in.
+    let roster = muster_core::roster::Roster::new();
+    lanes.retain_members(&Trust::new(Arc::new(std::sync::RwLock::new(roster))));
+    assert!(lanes.state.lock().unwrap().peers.is_empty());
+}

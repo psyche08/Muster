@@ -541,4 +541,52 @@ mod tests {
             assert!(capacity < 1280);
         }
     }
+
+    /// The lane verifier admits members only (ADR 0452): an open invite
+    /// admits no stranger to a lane port, and a lane dial is pinned to a
+    /// member that must still be one. PeerLink's verifier admits both.
+    #[test]
+    fn the_lane_verifier_admits_members_only() {
+        use muster_core::HwSigner;
+        use muster_core::roster::{Author, DeviceKind, DeviceRecord};
+
+        let signer = SoftSigner::generate();
+        let mut roster = Roster::new();
+        let genesis = Author {
+            roster: &roster,
+            signer: &signer,
+        }
+        .genesis(
+            "lanes",
+            (std::net::Ipv4Addr::new(192, 168, 16, 0), 24),
+            DeviceRecord::new(signer.public_key(), "Mac-A", DeviceKind::Desktop),
+        )
+        .unwrap();
+        roster.insert(genesis).unwrap();
+        let member = TlsIdentity::new(Arc::new(signer)).unwrap();
+        let stranger = TlsIdentity::new(Arc::new(SoftSigner::generate())).unwrap();
+        let trust = Trust::new(Arc::new(RwLock::new(roster)));
+        trust.accept_unknown_clients.store(true, Ordering::Relaxed);
+        let admits = |pin: Option<DeviceId>, server_side: bool, lane: bool, peer: &TlsIdentity| {
+            let verifier = Verifier {
+                trust: trust.clone(),
+                pin,
+                server_side,
+                lane,
+                provider: provider(),
+            };
+            verifier.check(&peer.certified.cert[0], &[]).is_ok()
+        };
+
+        // A lane port with an invite open: the member in, the stranger out.
+        assert!(admits(None, true, true, &member));
+        assert!(!admits(None, true, true, &stranger));
+        // PeerLink with the invite open takes the stranger (to pairing).
+        assert!(admits(None, true, false, &stranger));
+        // A lane dial pinned to a peer that is not (or no longer) a member.
+        assert!(admits(Some(member.device_id), false, true, &member));
+        assert!(!admits(Some(stranger.device_id), false, true, &stranger));
+        // A pinned PeerLink dial (the joiner's, to its admin) needs none.
+        assert!(admits(Some(stranger.device_id), false, false, &stranger));
+    }
 }

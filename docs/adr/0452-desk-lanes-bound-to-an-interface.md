@@ -84,16 +84,27 @@ local interface (`muster_net::lane`).
   DATAGRAM frames, no relay MTU cap (the relay never carries a lane).
 - **Registry.** Lanes live in their own registry keyed by (member, local
   interface), never in `Node::connections`; `register_link`, presence and
-  PeerLink's dedupe are unchanged. A simultaneous dial settles as on
-  PeerLink: within a 2 s window the connection the lower device id
-  initiated survives (close code 0 `replaced`).
+  PeerLink's dedupe are unchanged. A second connection for a lane within a
+  2 s window settles the same way at both ends:
+  - a simultaneous dial (each end dialed one) as on PeerLink: the
+    connection the lower device id initiated survives (close code 0
+    `replaced`);
+  - two connections one end dialed (two targets of one attempt, or two
+    attempts in flight) by that end's choice: it keeps the first that
+    completes and closes the others with code 0, and the end that accepted
+    them keeps its registered one until the dialer closes one of the two,
+    then uses the other. Keeping whichever handshake finished first there
+    could keep a different one at each end, and each would close the
+    other's.
 - **Streams.** A lane uses the usual service Hello and one-byte ACK. It
   never carries PeerLink's own services (`pair`, `roster`,
   `roster-scopes`, `heartbeat`, `forward`, `remote-desktop`, `lane`).
   Anything else is taken only when the application's
   `ServiceHandler::accepts_lane` says so; musterd will take `desk.v1` only.
-- **Membership.** `enforce_membership` closes a removed member's lanes
-  (close code 1); shutdown closes all lanes and endpoints.
+- **Membership.** A removed member's lanes close with code 1 `not a
+  member`: at the lane driver's next tick, and at once in
+  `enforce_membership`, which also forgets the member's offer. Shutdown
+  closes all lanes and endpoints.
 - **Events.** `Node::subscribe_lanes` reports `Up` and `Down` (cause:
   this Mac's interface, the peer, lost, closed here, replaced) with the
   interface, kind and remote address, plus offer and interface changes.
@@ -123,9 +134,15 @@ tested on every host; only macOS reads the facts (`macos::netif`).
   `vmenet`, `gif`, `stf`, `pktap`, the functional types loopback, AWDL,
   cellular, coprocessor, companion link and management, and system bridges
   (`bridge100` and up) without a Thunderbolt member.
-- **Bridge members are never lane interfaces**: they have no address and
-  their link is their bridge's. A lane interface is one that is not a
-  bridge member; it carries a lane only while it has an address.
+- **Members of a bridge that is a lane interface are never lane
+  interfaces themselves**: their link is their bridge's. A Thunderbolt
+  port in the Thunderbolt Bridge holds no address; one that does is still
+  the bridge's. A member of a bridge that is left out (an excluded or
+  system bridge, such as the `bridge100` that bridged virtual machine
+  networking builds over en0, which keeps its own addresses) is an
+  interface of its own. A lane interface is one that is not such a member
+  (`netif::lane_candidates`); it carries a lane only while it has an
+  address.
 - **Link up:** `IFF_UP`, `IFF_RUNNING`, and `SIOCGIFMEDIA` `IFM_ACTIVE` on
   the interface when it reports media (`bridge0` does), otherwise on any
   Thunderbolt member (else any member).
@@ -159,7 +176,12 @@ never sees interface kinds or addresses.
   that sent it one, and again whenever what it would send changes. A pair
   without lane interfaces exchanges nothing.
 - `run_token` is random, drawn at every musterd start and on every
-  `--interface` write; a new token is pushed to every desk candidate.
+  `--interface` write. On an `--interface` write (`renew_lane_token`) the
+  new token is pushed to every desk candidate, whatever the rule above
+  says. After a restart nothing is pushed: a peer that holds a learned mark
+  for this Mac sends an offer because it holds one, and this Mac's reply
+  carries the new token and `learned = false`; a peer without a mark has
+  nothing to forget.
 - **Unsupported.** An older Muster answers `ACK_OK` for a service it does
   not know and drops the stream. An `ACK_OK` followed by end of stream or a
   reset with no reply, while PeerLink is up, reads as unsupported for 10
@@ -197,9 +219,11 @@ never sees interface kinds or addresses.
 - **`auto` prefers Thunderbolt.** An auto Mac opens endpoints on its
   Thunderbolt interfaces, and on its other lane interfaces only while some
   desk candidate's offer carries an explicit binding.
-  - The pair learns Thunderbolt when a desk control link completes its
-    Hello over a Thunderbolt-kind lane with that peer. A bare lane
-    handshake never learns.
+  - While the pair has not learned and a Thunderbolt-kind lane with that
+    peer is up, the desk moves its links onto the lane at the next Home
+    (at once if this Mac is Home and has no visitor from that peer). The
+    pair learns Thunderbolt when a desk control link completes its Hello
+    over that lane. A bare lane handshake never learns.
   - Learned marks live in memory for the musterd run: no store key, no
     counter. They are forgotten on any `--interface` write on either Mac
     and on a musterd restart on either Mac: a Mac drops its mark for P when
@@ -207,11 +231,11 @@ never sees interface kinds or addresses.
     recorded when it learned.
   - Once learned, the pair is strict: without the lane the peer is
     unavailable with `INTERFACE_DOWN` naming the interface, and nothing
-    moves to another path. The desk moves onto a newly learned lane only at
-    Home.
-  - Not learned (no cable, or after a restart with the cable out): PeerLink
-    as today; status says, for example, "thunderbolt not connected; using
-    direct".
+    moves to another path.
+  - Not learned and no Thunderbolt lane up (no cable, or after a restart
+    with the cable out): PeerLink as today; status says, for example,
+    "thunderbolt not connected; using direct". When a Thunderbolt lane
+    comes up, the move at the next Home above follows.
 - The `INTERFACE_DOWN` hint suggests `--interface auto` (forget) or
   `--interface peerlink`.
 
@@ -272,7 +296,10 @@ Field numbers are the next free ones, append only:
   contained (its own sockets, registry and service) and touches no PeerLink
   path, MagicSock, the vnet or the relay.
 - A pair without Thunderbolt and without an explicit binding opens no lane
-  socket, reads no interface and sends no offer. A wanted peer without lane
+  socket and sends no offer. While the desk wants a lane to a peer (under
+  `auto` every desk candidate, since Thunderbolt must be discovered), the
+  Mac reads its interfaces once a second and watches kernel network
+  events; with no wanted peer it reads nothing. A wanted peer without lane
   interfaces is answered once if it asks.
 - New UDP listeners exist only while the desk wants a lane on an admitted
   interface with an address. They admit members only, speak their own ALPN
@@ -292,25 +319,38 @@ Field numbers are the next free ones, append only:
 ## Verification
 
 Phase A was checked by reading only. Build, clippy and the tests below
-are pending the next build round; device acceptance is pending too.
+are pending the main session's build round; device acceptance is pending
+too.
 
 - Read against the code: every `Verifier` literal sets `lane`; no
   `ServiceHandler` implementor needs a change (the new methods have
   defaults); the `lane` service is admitted after the
   `vnet_only`/service-host arm, so a vnet-only node or a phone refuses it;
   `enforce_membership` and `shutdown` close lanes after their own locks
-  drop; the platform crate does not depend on muster-net (the adapter is
-  in musterd).
+  drop, and the lane driver reads the roster before it takes the
+  registry's lock; the platform crate does not depend on muster-net (the
+  adapter is in musterd).
 - Ioctl request numbers were derived from the SDK headers; const
   assertions tie each to the size of the structure it encodes, so a wrong
   layout fails the build.
+- Review round (read again, not compiled): `macos::netif`'s Thunderbolt
+  class test no longer starts a statement with an `unsafe` block (it
+  parsed as a statement followed by a double borrow); a member of a
+  bridge that classification leaves out is no longer a member; the member
+  filter musterd applies is `netif::lane_candidates`; a second connection
+  one end dialed is that end's choice at both ends; lanes to a removed
+  member close with code 1 from the driver too; `rustfmt --edition 2024
+  --check` passes on every touched file.
 - Tests written, not run:
-  - `muster_platform::netif`: the classification table on fixtures (Thunderbolt
-    ports, bridges with and without Thunderbolt members, Wi-Fi, wired,
-    exclusions, `bridge100`), bridge members never lane interfaces, bridge
-    link from media or members, embedded scope, the kernel-event decoder
-    (link, address, several messages, truncated and foreign messages) and
-    the debounce (a burst, a storm at the cap).
+  - `muster_platform::netif`: the classification table on fixtures
+    (Thunderbolt ports, bridges with and without Thunderbolt members,
+    Wi-Fi, wired, exclusions, `bridge100`); `lane_candidates` drops bridge
+    members, even one with an address, and keeps an interface without
+    one; en0 stays a Wi-Fi lane interface while a virtual machine's
+    `bridge100` holds it as a member; bridge link from media or members,
+    embedded scope, the kernel-event decoder (link, address, several
+    messages, truncated and foreign messages) and the debounce (a burst, a
+    storm at the cap).
   - `macos::netif` (macOS): `BRDGGIFS` record parsing, this Mac's table,
     the watcher starting and stopping.
   - `lane::offer`, `lane::schedule` and the registry (`lane/tests.rs`):
@@ -318,17 +358,32 @@ are pending the next build round; device acceptance is pending too.
     the higher id's delay, fe80 first with the local scope then IPv4;
     bindings, endpoints per binding, offers per recipient, interface
     changes kicking dials (a member's flap is its bridge's), status reasons,
-    and the unsupported verdict on `ACK_OK` then EOF or reset.
+    the unsupported verdict on `ACK_OK` then EOF or reset; `settle` for a
+    second connection (a simultaneous dial keeps the lower id's at both
+    ends in either arrival order, this end's two keep the first, the
+    peer's two await its choice, past the window a newcomer replaces); a
+    new run token owed to every wanted member and carried by their
+    offers; `retain_members` forgetting a removed member's offer.
+  - `tls.rs`: the lane verifier with an invite open refuses a non-member
+    client and a dial pinned to a non-member, where PeerLink's admits both.
   - `lane::socket` (macOS): a socket bound to `lo0` reaches `::1` and
-    v4-mapped `127.0.0.1` (decides one endpoint or two); a send the bound
-    interface cannot carry is reported.
+    v4-mapped `127.0.0.1`; a v4-mapped send from it to an address another
+    interface routes fails and is reported (this one decides one endpoint
+    or two; it is skipped on a host with no route to the address).
   - `tests/lanes.rs` (loopback, fake source): a lane forms beside PeerLink
     and neither replaces the other; it refuses PeerLink's services and what
-    the handler does not take; one lane is left after both ends dial; a
-    forced Down closes the lane within 100 ms and the peer hears of it; the
-    lane is back within 500 ms of Up; a removed member loses its lane;
-    non-members (also with an invite open) and PeerLink's ALPN are refused
-    on a lane port; a vnet-only peer reads unsupported.
+    the handler does not take; one lane is left each way past the settle
+    window; a forced Down closes the lane within 100 ms and the peer hears
+    of it; a member's dial to the down interface's port gets no handshake;
+    the lane is back within 500 ms of Up on the same port; a removed
+    member's lane closes and the peer reads code 1; non-members (also with
+    an invite open) and PeerLink's ALPN are refused in the TLS handshake,
+    not closed after it; of two connections one member dialed, the
+    accepting end keeps the first until the dialer closes it, then takes
+    the second; a vnet-only peer reads unsupported.
+  - Not covered by a test: two real nodes dialing each other at the same
+    moment (the higher id's 1 s delay makes it rare on loopback); `settle`
+    covers the rule, not the timing.
 - Pending a device (A12a and the macOS-only tests): the ioctl and IOKit
   facts on real hardware, whether `IPV6_BOUND_IF` pins v4-mapped sends,
   whether the binding filters inbound traffic on a wildcard bind, the errno

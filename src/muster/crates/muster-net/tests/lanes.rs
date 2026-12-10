@@ -2,9 +2,11 @@
 //! through a test relay, each with a fake interface source whose one
 //! "Thunderbolt" interface holds 127.0.0.1 (loopback is allowed, as for
 //! every test node). A lane forms beside PeerLink and carries only what the
-//! handler takes on a lane; it follows its interface down and up, closes
-//! with membership, refuses non-members and PeerLink's ALPN, and reads
-//! unsupported against a peer that does not serve lane offers.
+//! handler takes on a lane; it follows its interface down and up on the
+//! same port, closes with membership, refuses non-members and PeerLink's
+//! ALPN in the handshake, follows the dialer's choice between two of its
+//! connections, and reads unsupported against a peer that does not serve
+//! lane offers.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::Ordering;
@@ -14,8 +16,8 @@ use std::time::{Duration, Instant};
 use muster_core::roster::{Author, DeviceKind, DeviceRecord, Roster};
 use muster_core::{DeviceId, HwSigner, LocalPolicy, SoftSigner};
 use muster_net::lane::{
-    DownCause, InterfaceChange, InterfaceSource, LaneBinding, LaneEvent, LaneInfo, LaneKind,
-    LaneState, LaneWants, LocalInterface, PeerWant,
+    CLOSE_NOT_MEMBER, DownCause, InterfaceChange, InterfaceSource, LaneBinding, LaneEvent,
+    LaneInfo, LaneKind, LaneState, LaneWants, LocalInterface, PeerWant,
 };
 use muster_net::magicsock::MagicOptions;
 use muster_net::node::{Node, NodeConfig, RelayConfig, ServiceHandler};
@@ -310,7 +312,9 @@ async fn a_lane_forms_beside_peerlink_and_carries_only_the_desk() {
     }
     assert!(a.lane(&b_id).is_some(), "a refusal leaves the lane up");
 
-    // Both ends dialed; past the settle window one lane is left each way.
+    // Both ends want the lane and may dial (the higher id a second later,
+    // and only while it has none); past the settle window one lane is left
+    // each way. A simultaneous dial's settlement is `settle`'s unit test.
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(a.lanes_up().len(), 1, "{:?}", a.lanes_up());
     assert_eq!(b.lanes_up().len(), 1, "{:?}", b.lanes_up());
@@ -338,6 +342,7 @@ async fn a_lane_follows_its_interface_down_and_back_up() {
     tokio::time::sleep(Duration::from_millis(2500)).await;
     let mut a_events = a.subscribe_lanes();
     let mut b_events = b.subscribe_lanes();
+    let port = a.lane_interfaces()[0].port.expect("A's lane port");
 
     // The link goes down: this end closes its lanes at once, the peer hears
     // it from the lane's close rather than its idle timeout.
@@ -352,17 +357,38 @@ async fn a_lane_follows_its_interface_down_and_back_up() {
         b.lane_status(&a_id).state == LaneState::PeerDown
     })
     .await;
-    // Nothing lands on a down interface.
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // Nothing lands on a down interface: its endpoint takes no handshake,
+    // so a member's dial to the port gets no answer at all.
+    assert_eq!(a.lane_interfaces()[0].port, Some(port), "kept while down");
+    let member = TlsIdentity::new(net.signers[1].clone()).unwrap();
+    let knows_a = Trust::new(Arc::new(RwLock::new(net.roster.clone())));
+    let config = lane_client_config(&member, knows_a, a_id).unwrap();
+    let endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+    let landed = tokio::time::timeout(
+        Duration::from_millis(600),
+        endpoint
+            .connect_with(
+                config,
+                SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+                SERVER_NAME,
+            )
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        !matches!(landed, Ok(Ok(_))),
+        "a handshake completed on a down interface"
+    );
     assert!(a.lane(&b_id).is_none() && b.lane(&a_id).is_none());
     assert!(a.connection_to(&b_id).is_some(), "PeerLink is not the lane");
 
-    // The link comes back: a lane within half a second.
+    // The link comes back: a lane within half a second, on the same port.
     a_source.set_up(true);
     wait_for("the lane back", Duration::from_millis(500), || {
         a.lane(&b_id).is_some() && b.lane(&a_id).is_some()
     })
     .await;
+    assert_eq!(a.lane_interfaces()[0].port, Some(port), "the port survives");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -370,6 +396,9 @@ async fn a_removed_member_loses_its_lane() {
     logs();
     let (net, a, b, _) = formed().await;
     let (a_id, b_id) = (net.id(0), net.id(1));
+    // Past the settle window, so B's lane is the one A closes.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let (b_lane, _) = b.lane(&a_id).expect("B's lane");
     let remove = {
         let roster = a.roster().read().unwrap();
         Author {
@@ -384,22 +413,53 @@ async fn a_removed_member_loses_its_lane() {
         a.lanes_up().is_empty() && b.lane(&a_id).is_none()
     })
     .await;
+    // B hears why: not a member (not "unwanted", not an idle timeout).
+    match b_lane.close_reason() {
+        Some(quinn::ConnectionError::ApplicationClosed(close)) => assert_eq!(
+            close.error_code.into_inner(),
+            u64::from(CLOSE_NOT_MEMBER),
+            "{close:?}"
+        ),
+        other => panic!("B's lane ended otherwise: {other:?}"),
+    }
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(a.lanes_up().is_empty(), "a non-member's lane came back");
 }
 
-/// What a connection attempt to a lane port came to: refused during the
-/// handshake, or closed by the server right after the client finished.
-async fn refused(endpoint: &quinn::Endpoint, config: quinn::ClientConfig, to: SocketAddr) -> bool {
+/// How a connection attempt to a lane port was refused.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    /// By TLS: the handshake failed, or the server's verifier closed the
+    /// connection with a crypto error right after the client finished (a
+    /// client certificate is checked after the client's last flight).
+    Tls,
+    /// After the handshake, by the lane registry, with this code.
+    Application(u64),
+}
+
+async fn refused(
+    endpoint: &quinn::Endpoint,
+    config: quinn::ClientConfig,
+    to: SocketAddr,
+) -> Refused {
     let attempt = endpoint.connect_with(config, to, SERVER_NAME).unwrap();
-    match tokio::time::timeout(Duration::from_secs(3), attempt)
+    let ended = match tokio::time::timeout(Duration::from_secs(3), attempt)
         .await
         .expect("an answer, not silence")
     {
-        Err(_) => true,
+        Err(error) => error,
         Ok(connection) => tokio::time::timeout(Duration::from_secs(3), connection.closed())
             .await
-            .is_ok(),
+            .expect("refused, not kept"),
+    };
+    match ended {
+        quinn::ConnectionError::ConnectionClosed(_) | quinn::ConnectionError::TransportError(_) => {
+            Refused::Tls
+        }
+        quinn::ConnectionError::ApplicationClosed(close) => {
+            Refused::Application(close.error_code.into_inner())
+        }
+        other => panic!("the attempt ended otherwise: {other}"),
     }
 }
 
@@ -421,27 +481,31 @@ async fn non_members_and_peerlinks_alpn_are_refused() {
     let endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
     let knows_a = || Trust::new(Arc::new(RwLock::new(net.roster.clone())));
 
-    // An outsider that knows A, but is not in A's roster: refused, even
-    // while an invite is open (that admits a joiner to pairing only).
+    // An outsider that knows A, but is not in A's roster: refused by the
+    // lane verifier, even while an invite is open (that admits a joiner to
+    // pairing only). The registry would close it too, with code 3; this
+    // must not get that far.
     let outsider = TlsIdentity::new(Arc::new(SoftSigner::generate())).unwrap();
     for open_invite in [false, true] {
         a.trust()
             .accept_unknown_clients
             .store(open_invite, Ordering::Relaxed);
         let config = lane_client_config(&outsider, knows_a(), a_id).unwrap();
-        assert!(
+        assert_eq!(
             refused(&endpoint, config, lane_port).await,
-            "a non-member got a lane (invite open: {open_invite})"
+            Refused::Tls,
+            "a non-member passed the lane handshake (invite open: {open_invite})"
         );
     }
     a.trust()
         .accept_unknown_clients
         .store(false, Ordering::Relaxed);
 
-    // A member speaking PeerLink's ALPN to a lane port: refused.
+    // A member speaking PeerLink's ALPN to a lane port: refused in the
+    // handshake.
     let member = TlsIdentity::new(net.signers[1].clone()).unwrap();
     let config = client_config(&member, knows_a(), Some(a_id)).unwrap();
-    assert!(refused(&endpoint, config, lane_port).await);
+    assert_eq!(refused(&endpoint, config, lane_port).await, Refused::Tls);
     assert!(a.lanes_up().is_empty());
 
     // The same member with the lane ALPN: taken (the refusals above are
@@ -463,6 +527,63 @@ async fn non_members_and_peerlinks_alpn_are_refused() {
     )
     .await;
     connection.close(0u32.into(), b"done");
+}
+
+/// Two connections the same member dialed (two targets of one attempt, or
+/// two attempts in flight): the dialer keeps one and closes the other, and
+/// the accepting end follows that choice instead of keeping the first one
+/// it saw, so both ends hold the same connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_accepting_end_follows_the_dialers_choice() {
+    logs();
+    let net = Network::new(2).await;
+    let a = net.start(0).await;
+    let (a_id, b_id) = (net.id(0), net.id(1));
+    a.set_interface_source(FakeSource::new());
+    a.set_lane_wants(wanting(b_id));
+    wait_for("A's lane endpoint", Duration::from_secs(5), || {
+        a.lane_interfaces().iter().any(|i| i.port.is_some())
+    })
+    .await;
+    let lane_port = SocketAddr::from((Ipv4Addr::LOCALHOST, a.lane_interfaces()[0].port.unwrap()));
+    // B dials from two sockets, so A can tell the connections apart.
+    let member = TlsIdentity::new(net.signers[1].clone()).unwrap();
+    let knows_a = Trust::new(Arc::new(RwLock::new(net.roster.clone())));
+    let dial = |endpoint: &quinn::Endpoint| {
+        let config = lane_client_config(&member, knows_a.clone(), a_id).unwrap();
+        endpoint
+            .connect_with(config, lane_port, SERVER_NAME)
+            .unwrap()
+    };
+    let first_socket = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+    let second_socket = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+    let first = dial(&first_socket).await.unwrap();
+    wait_for("A to take the first", Duration::from_secs(2), || {
+        a.lane(&b_id).is_some()
+    })
+    .await;
+    let second = dial(&second_socket).await.unwrap();
+
+    // A does not guess: the first stays its lane, the second stays open.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let remote = || a.lane(&b_id).map(|(_, info)| info.remote);
+    assert_eq!(remote(), Some(first_socket.local_addr().unwrap()));
+    assert!(
+        second.close_reason().is_none(),
+        "A closed the connection B may keep"
+    );
+
+    // B keeps the second and drops the first, as a dial drops the targets
+    // that lost its race: A moves to the second.
+    first.close(0u32.into(), b"replaced");
+    let second_addr = second_socket.local_addr().unwrap();
+    wait_for("A to follow B's choice", Duration::from_secs(1), || {
+        remote() == Some(second_addr)
+    })
+    .await;
+    assert!(second.close_reason().is_none());
+    assert_eq!(a.lanes_up().len(), 1);
+    second.close(0u32.into(), b"done");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

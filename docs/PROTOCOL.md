@@ -124,7 +124,8 @@ Constants: prefix `muster1:`, version 1, `PROOF_DOMAIN = "MUSTER-INVITE-PROOF-V1
 - ALPN `muster-lane/1`, SNI `muster`, TLS 1.3, the same device certificate. The verifier is §5.1's with two differences: it never accepts unknown clients (an open invitation does not reach a lane), and a pin narrows membership instead of replacing it. Migration is off.
 - Transport parameters: 1-second keepalive, 3-second idle timeout, 100 ms initial RTT, no DATAGRAM frames.
 - Streams use §8's Hello and ACK. A lane refuses `pair`, `roster`, `roster-scopes`, `heartbeat`, `forward`, `remote-desktop` and `lane`; other services only when the application takes them on a lane (the desk).
-- Close codes: 0 `replaced` / `duplicate` (a simultaneous dial), 1 `not a member`, 2 lane down (the closing end's interface, or its shutdown), 3 not wanted.
+- A second connection for a lane within 2 s: in a simultaneous dial the one the lower DeviceId initiated survives; of two that one end dialed, that end keeps one and closes the other, and the accepting end keeps its registered one until then and takes the survivor.
+- Close codes: 0 `replaced` / `duplicate` (a second connection for a lane), 1 `not a member`, 2 lane down (the closing end's interface, or its shutdown), 3 not wanted.
 
 ### 5.2 Outer Public Relay: Domain Identity
 

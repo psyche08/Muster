@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use muster_net::lane::{InterfaceChange, InterfaceSource, LaneKind, LocalInterface};
 use muster_platform::macos::netif as mac;
-use muster_platform::netif::{Interface, Kind};
+use muster_platform::netif::{Interface, Kind, lane_candidates};
 use tokio::sync::mpsc;
 
 #[derive(Default)]
@@ -45,9 +45,8 @@ impl InterfaceSource for MacInterfaces {
     /// names an interface that is down). A bridge member never: its link
     /// is its bridge's.
     fn snapshot(&self) -> Vec<LocalInterface> {
-        mac::read()
+        lane_candidates(mac::read())
             .into_iter()
-            .filter(|interface| !interface.member)
             .map(local)
             .collect()
     }

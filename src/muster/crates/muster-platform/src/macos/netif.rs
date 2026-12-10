@@ -449,11 +449,14 @@ fn thunderbolt_port(entry: IoObject) -> bool {
         return true;
     }
     let mut class: [c_char; 128] = [0; 128];
-    unsafe { IOObjectGetClass(entry, class.as_mut_ptr()) == 0 }
-    &&unsafe { CStr::from_ptr(class.as_ptr()) }
-        .to_bytes()
-        .windows(13)
-        .any(|window| window == b"ThunderboltIP")
+    // Bound first: a leading `unsafe { .. }` block would end the statement
+    // there, and `&&` would start a new expression (a double borrow).
+    let named = unsafe { IOObjectGetClass(entry, class.as_mut_ptr()) } == 0;
+    named
+        && unsafe { CStr::from_ptr(class.as_ptr()) }
+            .to_bytes()
+            .windows(13)
+            .any(|window| window == b"ThunderboltIP")
 }
 
 /// What the watcher calls with the interfaces one debounced burst touched;

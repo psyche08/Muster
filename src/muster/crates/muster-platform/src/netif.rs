@@ -110,16 +110,21 @@ pub struct Interface {
     pub v6_link_local: Vec<Ipv6Addr>,
     /// A bridge's members: their link events are this bridge's.
     pub members: Vec<String>,
-    /// A member of a bridge. It carries the bridge's traffic but holds no
-    /// address of its own, so a lane never binds it.
+    /// A member of a bridge this list keeps. Its link is its bridge's, so a
+    /// lane never binds it, even should it hold an address. A member of a
+    /// bridge left out (a virtual machine's `bridge100` over the Mac's
+    /// Wi-Fi) is not marked: it is an interface of its own.
     pub member: bool,
 }
 
-impl Interface {
-    /// A lane may bind it: not a bridge member, and an address of its own.
-    pub fn lane_eligible(&self) -> bool {
-        !self.member && (!self.v4.is_empty() || !self.v6_link_local.is_empty())
-    }
+/// The interfaces a lane may bind: every classified interface but a bridge
+/// member. One without an address is kept, so status can name it; a lane
+/// binds it only once it has one.
+pub fn lane_candidates(interfaces: Vec<Interface>) -> Vec<Interface> {
+    interfaces
+        .into_iter()
+        .filter(|interface| !interface.member)
+        .collect()
 }
 
 /// `<prefix><decimal unit>`: the unit, when `name` has that shape.
@@ -149,16 +154,11 @@ fn excluded(raw: &Raw) -> bool {
 }
 
 /// Classifies every interface the system reported. Excluded interfaces are
-/// left out; bridge members are kept and marked, so their events can be
-/// attributed to their bridge.
+/// left out; members of the bridges kept are kept and marked, so their
+/// events can be attributed to their bridge.
 pub fn classify(raws: &[Raw]) -> Vec<Interface> {
     let by_name: HashMap<&str, &Raw> = raws.iter().map(|r| (r.name.as_str(), r)).collect();
-    let members: BTreeSet<&str> = raws
-        .iter()
-        .filter(|r| r.if_type == IFT_BRIDGE)
-        .flat_map(|r| r.members.iter().flatten())
-        .map(String::as_str)
-        .collect();
+    let mut members: BTreeSet<String> = BTreeSet::new();
     let mut out = Vec::new();
     for raw in raws {
         if excluded(raw) {
@@ -206,6 +206,9 @@ pub fn classify(raws: &[Raw]) -> Vec<Interface> {
             }
             None => true,
         };
+        if bridge {
+            members.extend(raw.members.iter().flatten().cloned());
+        }
         out.push(Interface {
             name: raw.name.clone(),
             index: raw.index,
@@ -214,8 +217,15 @@ pub fn classify(raws: &[Raw]) -> Vec<Interface> {
             v4: raw.v4.clone(),
             v6_link_local: raw.v6_link_local.clone(),
             members: raw.members.clone().unwrap_or_default(),
-            member: members.contains(raw.name.as_str()),
+            member: false,
         });
+    }
+    // Only a bridge kept above carries its members' traffic. A member of
+    // one left out (an excluded or system bridge, such as the one bridged
+    // virtual machine networking builds over en0) keeps its own addresses
+    // and link, so it stays an interface of its own.
+    for interface in &mut out {
+        interface.member = members.contains(&interface.name);
     }
     out
 }

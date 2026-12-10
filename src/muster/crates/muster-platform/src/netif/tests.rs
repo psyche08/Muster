@@ -80,26 +80,25 @@ fn find<'a>(interfaces: &'a [Interface], name: &str) -> Option<&'a Interface> {
 #[test]
 fn classification_table() {
     let interfaces = classify(&fixture());
-    // (name, kind, up, member, lane eligible)
+    // (name, kind, up, member)
     let table = [
-        ("en0", Kind::Wifi, true, false, true),
-        ("en1", Kind::Thunderbolt, true, true, false),
-        ("en2", Kind::Thunderbolt, false, true, false),
-        ("en3", Kind::Thunderbolt, false, true, false),
-        ("bridge0", Kind::Thunderbolt, true, false, true),
+        ("en0", Kind::Wifi, true, false),
+        ("en1", Kind::Thunderbolt, true, true),
+        ("en2", Kind::Thunderbolt, false, true),
+        ("en3", Kind::Thunderbolt, false, true),
+        ("bridge0", Kind::Thunderbolt, true, false),
         // A member of bridge1, so never a lane of its own.
-        ("en7", Kind::Ethernet, true, true, false),
-        ("en5", Kind::Thunderbolt, true, false, true),
-        ("bridge1", Kind::Other, true, false, true),
+        ("en7", Kind::Ethernet, true, true),
+        ("en5", Kind::Thunderbolt, true, false),
+        ("bridge1", Kind::Other, true, false),
         // Its members could not be read: bindable by name only, as Other.
-        ("bridge2", Kind::Other, false, false, true),
+        ("bridge2", Kind::Other, false, false),
     ];
-    for (name, kind, up, member, eligible) in table {
+    for (name, kind, up, member) in table {
         let interface = find(&interfaces, name).unwrap_or_else(|| panic!("{name} is listed"));
         assert_eq!(interface.kind, kind, "{name} kind");
         assert_eq!(interface.up, up, "{name} up");
         assert_eq!(interface.member, member, "{name} member");
-        assert_eq!(interface.lane_eligible(), eligible, "{name} eligible");
     }
     for name in ["lo0", "utun3", "awdl0", "llw0", "anpi0", "ap1", "bridge100"] {
         assert!(find(&interfaces, name).is_none(), "{name} is excluded");
@@ -110,16 +109,52 @@ fn classification_table() {
     );
 }
 
+/// What musterd hands muster-net: no bridge member, even one with an
+/// address of its own, and every other interface, even one without an
+/// address yet (status names it).
 #[test]
-fn a_bridge_member_is_never_a_lane_interface_even_with_an_address() {
+fn lane_candidates_drop_bridge_members_and_keep_interfaces_without_an_address() {
     let mut raws = fixture();
     raws.iter_mut()
         .find(|r| r.name == "en1")
         .unwrap()
         .v4
         .push(Ipv4Addr::new(192, 0, 2, 9));
+    raws.iter_mut()
+        .find(|r| r.name == "en0")
+        .unwrap()
+        .v4
+        .clear();
+    let names: Vec<String> = lane_candidates(classify(&raws))
+        .into_iter()
+        .map(|interface| interface.name)
+        .collect();
+    assert_eq!(names, vec!["en0", "bridge0", "en5", "bridge1", "bridge2"]);
+}
+
+/// Bridged virtual machine networking: macOS builds `bridge100` over the
+/// Mac's Wi-Fi and the VM's port, and en0 keeps its own addresses. The
+/// system bridge is left out, so en0 is not its member: Wi-Fi stays a lane
+/// interface while the VM runs.
+#[test]
+fn a_member_of_a_bridge_left_out_stays_a_lane_interface() {
+    let mut raws = fixture();
+    raws.retain(|r| r.name != "bridge100");
+    raws.push(bridge(
+        "bridge100",
+        30,
+        Some(&["en0", "vmenet0"]),
+        Some(true),
+    ));
     let interfaces = classify(&raws);
-    assert!(!find(&interfaces, "en1").unwrap().lane_eligible());
+    assert!(find(&interfaces, "bridge100").is_none());
+    let en0 = find(&interfaces, "en0").expect("en0 is listed");
+    assert_eq!((en0.kind, en0.up, en0.member), (Kind::Wifi, true, false));
+    assert!(
+        lane_candidates(interfaces)
+            .iter()
+            .any(|interface| interface.name == "en0")
+    );
 }
 
 #[test]
