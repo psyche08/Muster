@@ -89,9 +89,10 @@ Run on this Mac before the branch was handed to the coordinating session:
 
 ### Slice 3a
 
-Run on this Mac before the branch was handed to the coordinating session:
+Run on this Mac after merging `main` at 1158aca1, before the branch was handed to the coordinating session:
 
-- Passed: `cargo test` of `muster-i18n`, `muster-agent`, `musterd`, `muster-app-core` and `muster-ffi`, including the doctests; `cargo clippy --workspace --tests`, with no warning in a changed file; `scripts/check-i18n.py` (582 Rust, 859 Apple, 346 Android, 394 HarmonyOS and 518 Windows entries), which now also rejects Chinese literals in `muster-agent` and `musterd`; `scripts/check-layers.py`; `scripts/check-public-content.py`; `swift build --target MusterCore` with the regenerated Swift protos.
+- Passed: `cargo test` of `muster-i18n`, `muster-agent`, `musterd`, `muster-app-core` and `muster-ffi`, including the doctests; `cargo check --workspace --tests`; `cargo clippy --workspace --tests`, with no warning in a changed file; `scripts/check-i18n.py` (613 Rust, 859 Apple, 346 Android, 394 HarmonyOS and 540 Windows entries), which now also rejects Chinese literals in `muster-agent` and `musterd`; `scripts/check-layers.py`; `scripts/check-public-content.py`; `swift build --target MusterCore` with the regenerated Swift protos.
 - `cargo fmt --all --check` reports only the three diffs that `main` already has.
 - Swift protos regenerated with `protoc` 36.2 and `protoc-gen-swift` 1.38.1. HarmonyOS protos regenerated with `protobufjs-cli` 1.3.3, adding lines only. Android and Windows generate theirs at build time.
-- Not yet run: the HarmonyOS, Android and Windows builds against the new schema; app builds and installed-device acceptance of daemon text in both languages, including a released app against this daemon (English where it showed Chinese) and blackout's off state on a released app; the Linux container job; GitHub Actions (disabled on the repository).
+- Reported on `main` 1158aca1: Settings › Runtime routing on an English Mac showed Chinese values from `musterd/src/multica/routes.rs`, such as "自动（桌面 App 优先，其次 CLI）" and "当前：Codex 桌面 App". Those values are now named text. MulticaView's own bilingual-looking literals, such as "通道适配 / Runtime routing", are String Catalog keys with an English and a Chinese value, so each renders one language.
+- Not yet run: the HarmonyOS, Android and Windows builds against the new schema; app builds and installed-device acceptance of daemon text in both languages, including Runtime routing on an English Mac, a released app against this daemon (English where it showed Chinese), and blackout's off state on a released app; the Linux container job; GitHub Actions (disabled on the repository).
