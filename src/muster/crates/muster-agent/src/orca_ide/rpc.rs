@@ -58,6 +58,20 @@ pub const MAX_SERVER_PROTOCOL: i64 = 3;
 pub const MAX_PROMPT: usize = 256 * 1024;
 
 const STRUCTURED: &str = "agent-session.structured.v1";
+/// A host that keeps receipts of keyed terminal prompts (ADR 0446).
+pub const TERMINAL_PROMPT_DELIVERY: &str = "terminal.prompt-delivery.v1";
+/// A host that names the agent an Orca pane runs.
+pub const TERMINAL_AGENT_ID: &str = "terminal.agent-id.v1";
+/// A host that refuses a replay-only retry it has no receipt for, instead
+/// of running it as a first request. Without it a lookup is not asked.
+pub const REPLAY_ONLY_RETRY: &str = "orchestration.replay-only-retry.v1";
+/// The contract version that admits a request only as the replay of an
+/// existing receipt.
+const REPLAY_ONLY_CONTRACT: i64 = 2;
+/// The client Muster names itself as in a terminal prompt.
+pub const CLIENT_ID: &str = "muster";
+/// The longest wait for a turn Orca accepts on a prompt.
+const MAX_SUBMIT_WAIT_MS: u128 = 3_600_000;
 /// A host that advertises this takes a repeatable launch only as
 /// `agent.launchReplay`.
 pub const LAUNCH_REPLAY_REQUIRED: &str = "agent.launch.replay-required.v1";
@@ -229,10 +243,18 @@ pub enum Method {
     InstalledAgents,
     Launch,
     LaunchReplay,
+    TerminalResolvePane,
+    TerminalAgentId,
+    TerminalAgentStatus,
+    TerminalSend,
+    /// `terminal.send` admitted only as the replay of a receipt Orca
+    /// already holds: on a host that enforces that fence it cannot type
+    /// anything.
+    TerminalSendReplay,
 }
 
 impl Method {
-    pub const ALL: [Method; 23] = [
+    pub const ALL: [Method; 28] = [
         Method::StatusGet,
         Method::AgentList,
         Method::AgentShow,
@@ -256,6 +278,11 @@ impl Method {
         Method::InstalledAgents,
         Method::Launch,
         Method::LaunchReplay,
+        Method::TerminalResolvePane,
+        Method::TerminalAgentId,
+        Method::TerminalAgentStatus,
+        Method::TerminalSend,
+        Method::TerminalSendReplay,
     ];
 
     /// The method name on the wire.
@@ -284,6 +311,10 @@ impl Method {
             Method::InstalledAgents => "preflight.installedAgents",
             Method::Launch => "agent.launch",
             Method::LaunchReplay => "agent.launchReplay",
+            Method::TerminalResolvePane => "terminal.resolvePane",
+            Method::TerminalAgentId => "terminal.agentId",
+            Method::TerminalAgentStatus => "terminal.agentStatus",
+            Method::TerminalSend | Method::TerminalSendReplay => "terminal.send",
         }
     }
 
@@ -313,6 +344,10 @@ impl Method {
                 | Method::SendRecorded
                 | Method::WorktreeShow
                 | Method::InstalledAgents
+                | Method::TerminalResolvePane
+                | Method::TerminalAgentId
+                | Method::TerminalAgentStatus
+                | Method::TerminalSendReplay
         )
     }
 
@@ -324,7 +359,16 @@ impl Method {
             | Method::AgentShow
             | Method::AgentRead
             | Method::WorktreeShow
-            | Method::InstalledAgents => &[],
+            | Method::InstalledAgents
+            | Method::TerminalResolvePane
+            | Method::TerminalAgentStatus => &[],
+            Method::TerminalAgentId => &[TERMINAL_AGENT_ID],
+            // Without it a keyed prompt is typed as raw input, with no
+            // receipt and no replay (ADR 0446).
+            Method::TerminalSend => &[TERMINAL_PROMPT_DELIVERY],
+            // Without the fence a replay of a key Orca never saw would be
+            // run as a first send.
+            Method::TerminalSendReplay => &[TERMINAL_PROMPT_DELIVERY, REPLAY_ONLY_RETRY],
             // The launch must be a chat, must stay in the background, and
             // must be repeatable under its operation id; a host that does
             // not read those three fields would ignore them silently.
@@ -366,6 +410,9 @@ pub struct Answer {
 pub struct Request {
     method: Method,
     params: Value,
+    /// Fields of the request line beside `params`: a keyed terminal
+    /// prompt's `orchestrationRequestId` and contract version.
+    frame: Map<String, Value>,
 }
 
 fn session_params(session: &str) -> Result<Map<String, Value>, Error> {
@@ -395,6 +442,7 @@ impl Request {
         Self {
             method,
             params: Value::Object(params),
+            frame: Map::new(),
         }
     }
 
@@ -435,6 +483,7 @@ impl Request {
         Ok(Self {
             method,
             params: Value::Object(params),
+            frame: Map::new(),
         })
     }
 
@@ -442,6 +491,7 @@ impl Request {
         Self {
             method: Method::StatusGet,
             params: Value::Null,
+            frame: Map::new(),
         }
     }
 
@@ -781,8 +831,117 @@ impl Request {
                 Method::Launch
             },
             params: Value::Object(params),
+            frame: Map::new(),
         })
     }
+
+    /// The terminal that shows an Orca pane, by the pane's key: `agent.show`
+    /// names a terminal agent's panes by key, and `terminal.send` takes only
+    /// a terminal handle (ADR 0446).
+    pub fn terminal_resolve_pane(pane: &str, worktree: &str) -> Result<Self, Error> {
+        let mut params = Map::new();
+        params.insert("paneKey".into(), json!(bounded("Orca pane", pane, 512)?));
+        if !worktree.is_empty() {
+            params.insert(
+                "worktreeId".into(),
+                json!(bounded("worktree", worktree, 4096)?),
+            );
+        }
+        Ok(Self::read(Method::TerminalResolvePane, params))
+    }
+
+    /// The Orca session of the agent an Orca pane runs now.
+    pub fn terminal_agent_id(pane: &str, worktree: &str) -> Result<Self, Error> {
+        let mut params = Map::new();
+        params.insert("paneKey".into(), json!(bounded("Orca pane", pane, 512)?));
+        params.insert(
+            "worktreeId".into(),
+            json!(bounded("worktree", worktree, 4096)?),
+        );
+        Ok(Self::read(Method::TerminalAgentId, params))
+    }
+
+    /// Whether the terminal `handle` runs an agent now, and what it does.
+    pub fn terminal_agent_status(handle: &str) -> Result<Self, Error> {
+        if !valid_terminal_handle(handle) {
+            return Err(Error::Invalid("invalid Orca terminal handle".into()));
+        }
+        let mut params = Map::new();
+        params.insert("terminal".into(), json!(handle));
+        Ok(Self::read(Method::TerminalAgentStatus, params))
+    }
+
+    /// A prompt for the agent CLI in the Orca terminal `handle`, sent the
+    /// way Orca keeps a receipt of (ADR 0446): typed and submitted as the
+    /// person at the Mac would, keyed by `request` (a UUID), with Orca
+    /// watching up to `wait` for the agent to start a turn. Orca answers a
+    /// repeated `request` with its receipt and never types it twice;
+    /// `replay` asks for that receipt only, so a lost reply can be looked
+    /// up without any chance of a first send.
+    pub fn terminal_prompt(
+        handle: &str,
+        text: &str,
+        request: &str,
+        wait: Duration,
+        replay: bool,
+    ) -> Result<Self, Error> {
+        if !valid_terminal_handle(handle) {
+            return Err(Error::Invalid("invalid Orca terminal handle".into()));
+        }
+        if text.trim().is_empty() || text.len() > MAX_PROMPT {
+            return Err(Error::Invalid(
+                "a prompt for Orca is empty or longer than Orca accepts".into(),
+            ));
+        }
+        if !crate::viewer::is_uuid(request) {
+            return Err(Error::Invalid("invalid Orca request id".into()));
+        }
+        let mut params = Map::new();
+        params.insert("terminal".into(), json!(handle));
+        params.insert("text".into(), json!(text));
+        params.insert("enter".into(), json!(true));
+        params.insert("agentPrompt".into(), json!(true));
+        // Orca keeps a receipt only for a prompt from its own desktop
+        // client; the owner decided Muster sends as one (ADR 0446).
+        params.insert("client".into(), json!({"id": CLIENT_ID, "type": "desktop"}));
+        params.insert(
+            "waitSubmitMs".into(),
+            json!(wait.as_millis().min(MAX_SUBMIT_WAIT_MS) as u64),
+        );
+        let mut frame = Map::new();
+        frame.insert("orchestrationRequestId".into(), json!(request));
+        if replay {
+            frame.insert(
+                "orchestrationContractVersion".into(),
+                json!(REPLAY_ONLY_CONTRACT),
+            );
+        }
+        Ok(Self {
+            method: if replay {
+                Method::TerminalSendReplay
+            } else {
+                Method::TerminalSend
+            },
+            params: Value::Object(params),
+            frame,
+        })
+    }
+
+    /// The key of a keyed terminal prompt.
+    pub fn request_key(&self) -> Option<&str> {
+        self.frame.get("orchestrationRequestId")?.as_str()
+    }
+}
+
+/// Orca's terminal handles: `term_` and a short identifier.
+pub fn valid_terminal_handle(handle: &str) -> bool {
+    handle.len() <= 128
+        && handle.strip_prefix("term_").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -808,6 +967,9 @@ fn encode(id: &str, token: &Token, request: &Request) -> Result<Vec<u8>, Error> 
     if !request.params.is_null() {
         frame.insert("params".into(), request.params.clone());
     }
+    for (name, value) in &request.frame {
+        frame.insert(name.clone(), value.clone());
+    }
     let mut line = Value::Object(frame).to_string().into_bytes();
     line.push(b'\n');
     if line.len() > MAX_REQUEST {
@@ -825,6 +987,9 @@ pub struct Refusal {
     pub message: String,
     /// `details.reason`, when Orca gives one.
     pub reason: String,
+    /// `details.effectsApplied`, when Orca says it: `Some(false)` is
+    /// Orca's own word that the request changed nothing.
+    pub effects_applied: Option<bool>,
 }
 
 /// The codes Orca answers with before the handler of a request runs, so
@@ -873,6 +1038,7 @@ impl Refusal {
             reason: identifier(&details["reason"])
                 .unwrap_or_default()
                 .to_owned(),
+            effects_applied: details["effectsApplied"].as_bool(),
         }
     }
 
@@ -880,7 +1046,8 @@ impl Refusal {
     /// nothing. Every other refusal of a changing request leaves its
     /// outcome unknown.
     pub fn not_started(&self) -> bool {
-        NOT_STARTED.contains(&self.code.as_str())
+        self.effects_applied == Some(false)
+            || NOT_STARTED.contains(&self.code.as_str())
             || (self.code == "agent_session_operation_invalid"
                 && self.reason == "operationIdInvalid")
     }
@@ -1646,8 +1813,17 @@ mod tests {
 
     #[test]
     fn the_wire_names_are_distinct_and_only_reads_are_unchanging() {
-        let names: HashSet<&str> = Method::ALL.iter().map(|method| method.wire()).collect();
-        assert_eq!(names.len(), Method::ALL.len());
+        // A replay is the same request under the replay-only contract.
+        let names: HashSet<&str> = Method::ALL
+            .iter()
+            .filter(|method| **method != Method::TerminalSendReplay)
+            .map(|method| method.wire())
+            .collect();
+        assert_eq!(names.len(), Method::ALL.len() - 1);
+        assert_eq!(
+            Method::TerminalSendReplay.wire(),
+            Method::TerminalSend.wire()
+        );
         for method in Method::ALL {
             let read = matches!(
                 method,
@@ -1662,6 +1838,10 @@ mod tests {
                     | Method::Item
                     | Method::Options
                     | Method::SendRecorded
+                    | Method::TerminalResolvePane
+                    | Method::TerminalAgentId
+                    | Method::TerminalAgentStatus
+                    | Method::TerminalSendReplay
             );
             assert_eq!(method.changes(), !read, "{method:?}");
         }
@@ -1742,6 +1922,49 @@ mod tests {
         assert!(!format!("{runtime:?}").contains("synthetic-token"));
     }
 
+    /// A terminal prompt carries its key beside `params`, where Orca reads
+    /// it, and a replay asks for the replay-only contract (ADR 0446).
+    #[test]
+    fn a_terminal_prompt_is_keyed_on_the_request_line() {
+        const KEY: &str = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+        let wait = Duration::from_secs(8);
+        let first = Request::terminal_prompt("term_a1", "hello", KEY, wait, false).unwrap();
+        assert_eq!(first.method(), Method::TerminalSend);
+        assert!(first.method().changes());
+        assert_eq!(first.request_key(), Some(KEY));
+        let line: Value =
+            serde_json::from_slice(&encode("id-1", &token(), &first).unwrap()).unwrap();
+        assert_eq!(line["orchestrationRequestId"], KEY);
+        assert!(line.get("orchestrationContractVersion").is_none());
+        assert_eq!(
+            line["params"],
+            json!({"terminal": "term_a1", "text": "hello", "enter": true, "agentPrompt": true,
+                "client": {"id": CLIENT_ID, "type": "desktop"}, "waitSubmitMs": 8000})
+        );
+        let replay = Request::terminal_prompt("term_a1", "hello", KEY, wait, true).unwrap();
+        assert_eq!(replay.method(), Method::TerminalSendReplay);
+        assert!(!replay.method().changes());
+        let line: Value =
+            serde_json::from_slice(&encode("id-2", &token(), &replay).unwrap()).unwrap();
+        assert_eq!(line["method"], "terminal.send");
+        assert_eq!(line["orchestrationContractVersion"], REPLAY_ONLY_CONTRACT);
+        assert_eq!(line["params"]["text"], "hello");
+        for (handle, text, key) in [
+            ("pane-1", "hello", KEY),
+            ("term_", "hello", KEY),
+            ("term_a1", " ", KEY),
+            ("term_a1", "hello", "op-1"),
+        ] {
+            assert!(Request::terminal_prompt(handle, text, key, wait, false).is_err());
+        }
+        // Orca's own word that nothing took effect is "not started".
+        let refusal = Refusal::of(&json!({"code": "terminal_handle_stale", "message": "gone",
+            "data": {"effectsApplied": false}}));
+        assert!(refusal.not_started());
+        let refusal = Refusal::of(&json!({"code": "terminal_not_writable", "message": "x"}));
+        assert!(!refusal.not_started());
+    }
+
     #[test]
     fn replies_decode_into_results_refusals_and_keepalives() {
         assert_eq!(
@@ -1768,7 +1991,8 @@ mod tests {
                 result: Err(Refusal {
                     code: "method_not_found".into(),
                     message: "no".into(),
-                    reason: "old".into()
+                    reason: "old".into(),
+                    effects_applied: None,
                 })
             }
         );
