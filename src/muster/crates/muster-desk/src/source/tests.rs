@@ -6,7 +6,8 @@
 //! Arbitration tests ported from Flowbar (R139 item 22) and source engine
 //! tests in a state-machine harness with a recording shim per Mac (R139
 //! items 8, 9, 14, 16, 17, 19–21, 23, 26, 28–31, 35), and the seat of a
-//! stream the desk layer admitted (R139 items 37–46: R149–R151).
+//! stream the desk layer admitted (R139 items 37–46: R149–R151; items 47
+//! and 48 run in the simulator).
 
 use super::*;
 use crate::geometry::Panel;
@@ -1880,6 +1881,9 @@ fn dp(x: f64, y: f64) -> DeskPoint {
 #[test]
 fn seat_places_a_stream_and_ends_the_idle_own_stream() {
     let mut s = Streams::new(three());
+    // Mac-A's own stream on Mac-A holds a key in arbitration.
+    s.route(&A, &key(1, true, 0x00, 0), 0).unwrap();
+    assert!(!s.held(&A).is_empty());
     s.route(&B, &motion(1, 50.0, 1.0, 0), 0).unwrap();
     s.route(&C, &motion(1, 50.0, 1.0, 0), 100 * MS).unwrap();
     let owner = s.owner().copied();
@@ -1907,9 +1911,10 @@ fn seat_places_a_stream_and_ends_the_idle_own_stream() {
     assert!(s.held(&B).is_empty());
     assert_eq!(s.last_input(&B), None);
     // The seated stream is a new one: owned, a generation above the one it
-    // had, holding nothing, active now.
+    // had, holding nothing (the key it held on Mac-A is forgotten), active
+    // now.
     assert_eq!(s.session(&A).and_then(Session::owner), Some(&A));
-    assert_eq!(s.generation(&A), 1);
+    assert_eq!(s.generation(&A), 2);
     assert!(s.held(&A).is_empty());
     assert_eq!(s.last_input(&A), Some(2 * SEC));
     assert_eq!(s.focus(&A).mode, Mode::Sending);
@@ -1973,19 +1978,31 @@ fn seat_refused_while_own_stream_is_active_or_holding() {
     );
 }
 
-/// R139 item 40 (R149): a second seat of the same source on the same
-/// device moves it; a seat replaces the session the source had elsewhere.
+/// R139 item 40 (R149 items 2 and 3): a seat replaces the session the
+/// source had elsewhere; a second seat of the same source on the same
+/// device only moves it.
 #[test]
 fn reseat_moves_the_same_source() {
     let mut s = Streams::new(two());
-    s.route(&A, &motion(1, 50.0, 1.0, 0), 0).unwrap();
+    // Mac-A's own stream on Mac-A, holding a key.
+    s.route(&A, &key(1, true, 0x00, 0), 0).unwrap();
     assert_eq!(s.target(&A), Some(A));
+    assert!(!s.held(&A).is_empty());
     assert_eq!(s.seat(&A, &B, dp(120.0, 30.0), SEC), Some(vec![]));
     assert_eq!(s.target(&A), Some(B));
     assert_eq!(s.generation(&A), 2);
+    assert!(s.held(&A).is_empty());
+    // A key Mac-A holds on Mac-B, as a shared arbitration routes it.
+    s.route(&A, &key(2, true, 0x01, 2), SEC + MS).unwrap();
+    let held = s.held(&A);
+    assert!(!held.is_empty());
     assert_eq!(s.seat(&A, &B, dp(180.0, 70.0), 2 * SEC), Some(vec![]));
     assert_eq!(s.position(&A).map(|p| p.point), Some(dp(180.0, 70.0)));
     assert_eq!(s.targets(), targets(&[(A, B)]));
+    // Only moved: the stream, its generation and its held keys go on.
+    assert_eq!(s.generation(&A), 2);
+    assert_eq!(s.held(&A), held);
+    assert_eq!(s.session(&A).and_then(Session::owner), Some(&A));
     assert_eq!(s.last_input(&A), Some(2 * SEC));
 }
 
@@ -2078,9 +2095,10 @@ fn own_claim_ends_a_seated_stream_with_ended() {
     assert_eq!(mac_b.source.mode(), Mode::Native);
 }
 
-/// R139 item 43 (R150 item 3, R145): while Mac-A is seated on Mac-B,
-/// Mac-B's own stream on Mac-C cannot route back onto Mac-B, and a recall
-/// ends it instead of bringing it home.
+/// R139 item 43 (R150 items 2 and 3, R145): while Mac-A is seated on
+/// Mac-B, Mac-B's own stream on Mac-C cannot route back onto Mac-B, Mac-B's
+/// button down drives it there and leaves the seat, and a recall ends it
+/// instead of bringing it home.
 #[test]
 fn seated_device_blocks_own_return_and_recall_ends_own_stream() {
     let mut mac_b = Solo::new(three());
@@ -2116,13 +2134,16 @@ fn seated_device_blocks_own_return_and_recall_ends_own_stream() {
     assert_eq!(mac_b.streams.target(&B), Some(C));
     assert_eq!(mac_b.streams.seated(&B), Some(A));
     assert!(mac_b.streams.position(&B).unwrap().point.x >= 200.0);
-    // A claiming input of Mac-B's goes on to Mac-C: its stream is not
-    // taking anything back.
+    // A button down, a kind of input that may claim, goes on to Mac-C:
+    // Mac-B owns its stream there, so nothing claims and the seat stays
+    // (R150 item 2).
     let out = mac_b.hw(Hardware::Button {
         button: Button::Left,
         down: true,
     });
     assert!(ended_in(&out).is_empty());
+    assert_eq!(mac_b.streams.seated(&B), Some(A));
+    assert_eq!(mac_b.streams.target(&B), Some(C));
     mac_b.hw(Hardware::Button {
         button: Button::Left,
         down: false,
@@ -2175,8 +2196,8 @@ fn sync_after_seat_releases_own_stream_taken_back_and_receives() {
 }
 
 /// R139 item 45 (R150 item 5): arming and disarming touch only this Mac's
-/// own stream; a topology without the seated panel, `end` and `reset` end
-/// the seat.
+/// own stream; a seat follows its device across a topology change and ends
+/// with the device's last panel; `end` and `reset` end it.
 #[test]
 fn seat_survives_arm_and_disarm_and_ends_with_topology_and_reset() {
     let mut mac_b = Solo::new(two());
@@ -2213,6 +2234,54 @@ fn seat_survives_arm_and_disarm_and_ends_with_topology_and_reset() {
     s.set_topology(Topology::new(vec![panel(A, 0.0)]));
     assert_eq!(s.target(&A), None);
     assert_eq!(s.last_input(&A), None);
+    // Mac-B has two displays and loses only the seated one, where Mac-A's
+    // stream may no longer be: Mac-B's arbitration never saw it move. The
+    // seat moves to Mac-B's remaining display, clamped into it, and goes on
+    // with its generation, held set and activity.
+    let b1 = panel(B, 100.0);
+    let b2 = panel_at(B, 200.0, 0.0, 100.0);
+    let mut s = Streams::new(Topology::new(vec![panel(A, 0.0), b1.clone(), b2.clone()]));
+    s.seat(&A, &B, dp(150.0, 40.0), 5 * SEC).unwrap();
+    assert_eq!(s.position(&A).map(|p| p.panel), Some(1));
+    let generation = s.generation(&A);
+    let without_b1 = Topology::new(vec![panel(A, 0.0), b2.clone()]);
+    s.set_topology(without_b1.clone());
+    let (x, y) = b2.frame.clamp(150.0, 40.0);
+    assert_eq!(
+        s.position(&A),
+        Some(Position {
+            panel: 1,
+            point: dp(x, y)
+        })
+    );
+    assert_eq!(s.seated(&B), Some(A));
+    assert_eq!(s.generation(&A), generation);
+    assert!(s.held(&A).is_empty());
+    assert_eq!(s.last_input(&A), Some(5 * SEC));
+    assert_eq!(s.focus(&B).incoming, Some(A));
+    // Mac-B's own claim still ends it.
+    let back = s.route(&B, &motion(1, 150.0, 1.0, 0), 6 * SEC).unwrap();
+    assert_eq!(back.ended, vec![(A, B)]);
+    // It ends when Mac-B's last display goes.
+    s.set_topology(Topology::new(vec![panel(A, 0.0), b1.clone(), b2.clone()]));
+    s.end(&B);
+    s.seat(&A, &B, dp(150.0, 40.0), 10 * SEC).unwrap();
+    s.set_topology(without_b1.clone());
+    assert_eq!(s.seated(&B), Some(A));
+    s.set_topology(Topology::new(vec![panel(A, 0.0)]));
+    assert_eq!(s.target(&A), None);
+    assert_eq!(s.seated(&B), None);
+    assert_eq!(s.last_input(&A), None);
+    // Once Mac-A's own input is routed here (one arbitration for every
+    // Mac, as in the simulator) the stream is a routed one and ends with
+    // its panel.
+    let mut s = Streams::new(Topology::new(vec![panel(A, 0.0), b1, b2]));
+    s.seat(&A, &B, dp(150.0, 40.0), 0).unwrap();
+    let generation = s.generation(&A);
+    s.route(&A, &key(1, true, 0x00, generation), MS).unwrap();
+    assert_eq!(s.target(&A), Some(B));
+    s.set_topology(without_b1);
+    assert_eq!(s.target(&A), None);
     // `reset` forgets it.
     s.set_topology(two());
     s.seat(&A, &B, dp(150.0, 50.0), 0).unwrap();

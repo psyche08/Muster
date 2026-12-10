@@ -9,7 +9,7 @@
 // docs/third-party/flowbar-MIT.txt (docs/DESK_INPUT_SPEC.md R4).
 
 //! Desk tests over the simulator: the ported Flowbar desk tests (R139
-//! item 22) and R139 items 8 (the trigger sweep), 15, 32, 33, 36 and 47.
+//! item 22) and R139 items 8 (the trigger sweep), 15, 32, 33, 36, 47 and 48.
 //! Mac-A, Mac-B and Mac-C are synthetic.
 
 use super::*;
@@ -1301,4 +1301,49 @@ fn seat_matches_a_routed_entry() {
         assert_eq!(mode(desk, B), Mode::Native);
     }
     same(&routed, &seated);
+}
+
+/// R149 items 2 and 3, R96, R97 (R139 item 48): a seat of a stream that is
+/// already on the device only moves it. Mac-A's stream on Mac-B holds
+/// Shift there; seating it on Mac-B keeps its generation, so Mac-B releases
+/// nothing on Mac-A's next motion, and Mac-A's own Shift up releases Shift.
+#[test]
+fn reseat_keeps_held_keys_on_the_target() {
+    let mut desk = started(&[A, B]);
+    cross_right(&mut desk, A, 10.0);
+    assert_eq!(desk.streams.target(&A), Some(B));
+    desk.hardware(
+        A,
+        Hardware::Modifier {
+            vk: vk::SHIFT,
+            down: true,
+        },
+    );
+    assert!(mac(&desk, B).shim.key_down(vk::SHIFT));
+    let generation = desk.streams.generation(&A);
+    let held = desk.streams.held(&A);
+    assert!(!held.is_empty());
+    let released = mac(&desk, B).target.counters().releases;
+    desk.take_log();
+
+    let at = DeskPoint { x: 150.0, y: 30.0 };
+    assert_eq!(desk.seat(A, B, at), Some(vec![]));
+    assert_eq!(desk.streams.position(&A).map(|p| p.point), Some(at));
+    assert_eq!(desk.streams.generation(&A), generation);
+    assert_eq!(desk.streams.held(&A), held);
+    // Nothing released and nothing ended by the seat.
+    assert!(desk.take_log().is_empty());
+
+    desk.motion(A, 1.0, 0.0);
+    assert!(mac(&desk, B).shim.key_down(vk::SHIFT));
+    // No release for any trigger, `GenerationChanged` included.
+    assert_eq!(mac(&desk, B).target.counters().releases, released);
+    desk.hardware(
+        A,
+        Hardware::Modifier {
+            vk: vk::SHIFT,
+            down: false,
+        },
+    );
+    assert!(!mac(&desk, B).shim.key_down(vk::SHIFT));
 }

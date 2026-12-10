@@ -413,6 +413,12 @@ pub struct Streams {
     activity: BTreeMap<DeviceId, u64>,
     held: BTreeMap<DeviceId, HeldSet>,
     owner: Option<DeviceId>,
+    /// Sources whose stream [`Streams::seat`] placed, with the device it is
+    /// seated on, until their own input is routed here, they are recalled
+    /// or their stream ends. This arbitration does not see such a stream
+    /// move, so its point stays the seat's and the seat lasts as long as
+    /// its device keeps a panel, not as long as that panel (R150 item 5).
+    seats: BTreeMap<DeviceId, DeviceId>,
 }
 
 impl Streams {
@@ -428,27 +434,36 @@ impl Streams {
     }
 
     /// Replaces the desk layout. Streams keep their panel by id; a stream
-    /// whose panel is gone ends.
+    /// whose panel is gone ends, except a seated stream (R150 item 5): its
+    /// point is the seat's, not where its source has since moved it, so
+    /// while its device keeps a panel it is placed there as a seat places
+    /// it (R149 item 2) and goes on with its generation, held set and
+    /// activity; it ends only when no panel of its device remains.
     pub fn set_topology(&mut self, topology: Topology) {
         let old = std::mem::replace(&mut self.topology, topology);
         let sources: Vec<DeviceId> = self.sessions.keys().copied().collect();
         for source in sources {
-            let remapped = self.sessions[&source].position.map(|p| {
-                let id = old.panels.get(p.panel).map(|panel| panel.id.as_str());
-                id.and_then(|id| self.topology.index_of(id))
-                    .map(|panel| Position {
-                        panel,
-                        point: p.point,
-                    })
-            });
-            match remapped {
-                Some(Some(position)) => {
+            let Some(p) = self.sessions[&source].position else {
+                continue;
+            };
+            let was = old.panels.get(p.panel);
+            let position = match was.and_then(|panel| self.topology.index_of(&panel.id)) {
+                Some(panel) => Some(Position {
+                    panel,
+                    point: p.point,
+                }),
+                // R150 item 5: the seated panel is gone, not its device.
+                None => was
+                    .filter(|panel| self.seats.get(&source) == Some(&panel.device))
+                    .and_then(|panel| self.seat_position(&panel.device, p.point)),
+            };
+            match position {
+                Some(position) => {
                     if let Some(session) = self.sessions.get_mut(&source) {
                         session.position = Some(position);
                     }
                 }
-                Some(None) => self.end_session(&source),
-                None => {}
+                None => self.end_session(&source),
             }
         }
     }
@@ -459,6 +474,7 @@ impl Streams {
         self.activity.clear();
         self.held.clear();
         self.owner = None;
+        self.seats.clear();
     }
 
     pub fn session(&self, source: &DeviceId) -> Option<&Session> {
@@ -556,6 +572,7 @@ impl Streams {
         }
         self.held.insert(*source, HeldSet::EMPTY);
         self.activity.remove(source);
+        self.seats.remove(source);
     }
 
     /// Whether `other`'s stream, which is on `device`, keeps `device` from
@@ -595,10 +612,13 @@ impl Streams {
     /// (neither `source` nor `device`) is on `device`, or (d) `device`'s own
     /// stream is on `device` and still reserves it under the yield rule of
     /// [`Streams::route_with`]. Otherwise every other stream on `device`
-    /// ends as a route onto it would end it; `source`'s session is replaced
-    /// by one it owns, a generation above the one it had, on the panel of
-    /// `device` whose desk frame contains `at` (else the first panel of
-    /// `device`), clamped into that frame; `source` holds nothing and its
+    /// ends as a route onto it would end it, and `source`'s stream is
+    /// placed on the panel of `device` whose desk frame contains `at` (else
+    /// the first panel of `device`), clamped into that frame. If it was not
+    /// on `device`, its session is replaced by one it owns, a generation
+    /// above the one it had, holding nothing; if it already was (an earlier
+    /// seat, or a route), the seat only moves it and keeps its generation
+    /// and held set, so the target releases nothing (R96, R97). Its
     /// activity is `now_ns`. [`Streams::owner`] and every session that did
     /// not end are unchanged. Returns the ended (source, device) pairs in
     /// ascending source order, empty when nothing ended (a second seat of
@@ -615,12 +635,8 @@ impl Streams {
         if source == device {
             return None;
         }
-        // R149 (b).
-        let first = self
-            .topology
-            .panels
-            .iter()
-            .position(|p| p.device == *device)?;
+        // R149 (b), and the place of R149 item 2.
+        let position = self.seat_position(device, at)?;
         // `targets` is ordered by source, so the ended list is too (R149).
         let on_device: Vec<DeviceId> = self
             .targets()
@@ -635,35 +651,51 @@ impl Streams {
                 return None;
             }
         }
-        let index = self
-            .topology
-            .panels
-            .iter()
-            .position(|p| p.device == *device && p.frame.contains(at.x, at.y))
-            .unwrap_or(first);
-        // `Rect::clamp` also brings a coordinate that is not finite into
-        // the frame (R149 item 2, R11).
-        let (x, y) = self.topology.panels[index].frame.clamp(at.x, at.y);
-        let position = Position {
-            panel: index,
-            point: DeskPoint { x, y },
-        };
+        let moved = self.target(source) == Some(*device);
         // R149 item 1: as `route_with` ends the streams on its destination.
         let mut ended = Vec::with_capacity(on_device.len());
         for other in on_device {
             self.end_session(&other);
             ended.push((other, *device));
         }
-        // R149 item 2: a new stream, as at a claim, so an input stamped
-        // with an earlier generation never claims (R8 item 3).
         let session = self.sessions.entry(*source).or_default();
-        session.owner = Some(*source);
         session.position = Some(position);
-        session.generation += 1;
+        if !moved {
+            // R149 item 2: a new stream, as at a claim, so an input stamped
+            // with an earlier generation never claims (R8 item 3); R149
+            // item 3: it holds nothing. A stream already on `device` keeps
+            // its generation and held set: it only moves (R96, R97).
+            session.owner = Some(*source);
+            session.generation += 1;
+            self.held.insert(*source, HeldSet::EMPTY);
+        }
         // R149 item 3; `owner` stays as it was (item 4).
-        self.held.insert(*source, HeldSet::EMPTY);
         self.activity.insert(*source, now_ns);
+        // R150 item 5: the seat follows its device until `source`'s own
+        // input is routed here or its stream ends.
+        self.seats.insert(*source, *device);
         Some(ended)
+    }
+
+    /// Where a seat on `device` at desk point `at` is placed (R149 item 2):
+    /// the panel of `device` whose desk frame contains `at`, else the first
+    /// panel of `device` in topology order, with the point clamped into that
+    /// panel's desk frame. `None` when the topology has no panel of
+    /// `device` (R149 (b)).
+    fn seat_position(&self, device: &DeviceId, at: DeskPoint) -> Option<Position> {
+        let panels = &self.topology.panels;
+        let first = panels.iter().position(|p| p.device == *device)?;
+        let index = panels
+            .iter()
+            .position(|p| p.device == *device && p.frame.contains(at.x, at.y))
+            .unwrap_or(first);
+        // `Rect::clamp` also brings a coordinate that is not finite into
+        // the frame (R149 item 2, R11).
+        let (x, y) = panels[index].frame.clamp(at.x, at.y);
+        Some(Position {
+            panel: index,
+            point: DeskPoint { x, y },
+        })
     }
 
     /// Routes one input of `source` at `now_ns` (Flowbar `DeskStreams.route`).
@@ -758,6 +790,9 @@ impl Streams {
         self.sessions.insert(*source, engine);
         self.activity.insert(*source, now_ns);
         self.owner = Some(*source);
+        // This arbitration now tracks `source`'s stream itself: from here on
+        // it ends with its panel as any routed stream (R150 item 5).
+        self.seats.remove(source);
         Some(Route {
             position: routed.position,
             generation: routed.generation,
@@ -804,6 +839,8 @@ impl Streams {
         let session = self.sessions.get_mut(source)?;
         session.position = Some(position);
         self.held.insert(*source, HeldSet::EMPTY);
+        // Home, the stream is no longer where a seat put it (R150 item 5).
+        self.seats.remove(source);
         Some(old)
     }
 }
