@@ -5422,6 +5422,10 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
   /// that inventory reports it built in (ADR 0451)
   public var builtIn: Bool = false
 
+  /// The display's name from the newest inventory this Mac holds of that
+  /// Mac; "" when it has none (ADR 0436). Ignored in DeskLayoutApply.
+  public var name: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5970,11 +5974,53 @@ public nonisolated struct Muster_V1_DeskStatus: @unchecked Sendable {
     set {_uniqueStorage()._interfaces = newValue}
   }
 
+  /// Where this Mac's input is and whose input is here (ADR 0436): the Mac
+  /// this Mac's keyboard and mouse are on, and the Mac whose keyboard and
+  /// mouse are on this Mac; "" for none. Both can hold at once (R145).
+  public var sendingTo: String {
+    get {_storage._sendingTo}
+    set {_uniqueStorage()._sendingTo = newValue}
+  }
+
+  public var visitor: String {
+    get {_storage._visitor}
+    set {_uniqueStorage()._visitor = newValue}
+  }
+
+  /// absent once the next crossing is admitted
+  public var end: Muster_V1_DeskEnd {
+    get {_storage._end ?? Muster_V1_DeskEnd()}
+    set {_uniqueStorage()._end = newValue}
+  }
+  /// Returns true if `end` has been explicitly set.
+  public var hasEnd: Bool {_storage._end != nil}
+  /// Clears the value of `end`. Subsequent reads from it will return its default value.
+  public mutating func clearEnd() {_uniqueStorage()._end = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Why this Mac's input last came home from another Mac when this Mac did
+/// not cause it: not a Leave, a pause, a stop, Secure Input or its own
+/// share turned off (ADR 0436). Memory only.
+public nonisolated struct Muster_V1_DeskEnd: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  public var reason: Muster_V1_DeskReason = .none
+
+  public var atUnixMs: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// This Mac's keyboard-and-mouse permissions as the input adapter reads them
@@ -5997,6 +6043,10 @@ public nonisolated struct Muster_V1_DeskPermissions: Sendable {
   /// started): macOS caches grants per process, so musterd must restart
   /// (R104; the ADR 0227 full restart).
   public var restartRequired: Bool = false
+
+  /// The program System Settings lists for these grants: musterd's own
+  /// path (ADR 0436).
+  public var holderPath: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6321,6 +6371,10 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
   /// Flowbar runs with its brightness sync on, so it changes brightness too:
   /// musterd makes no automatic write while this holds.
   public var flowbarBrightnessSync: Bool = false
+
+  /// The helper has listed the displays in this run of musterd, so an
+  /// empty `panels` means no display it can see (ADR 0436).
+  public var listed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -17443,7 +17497,7 @@ nonisolated extension Muster_V1_DeskRect: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskTile"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0\u{3}built_in\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0\u{3}built_in\0\u{1}name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17456,6 +17510,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
       case 3: try { try decoder.decodeSingularMessageField(value: &self._frame) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._local) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.builtIn) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.name) }()
       default: break
       }
     }
@@ -17481,6 +17536,9 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     if self.builtIn != false {
       try visitor.visitSingularBoolField(value: self.builtIn, fieldNumber: 5)
     }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -17490,6 +17548,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs._frame != rhs._frame {return false}
     if lhs._local != rhs._local {return false}
     if lhs.builtIn != rhs.builtIn {return false}
+    if lhs.name != rhs.name {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -18318,7 +18377,7 @@ nonisolated extension Muster_V1_DeskDropCount: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}mode\0\u{1}reasons\0\u{1}peers\0\u{1}invites\0\u{1}doc\0\u{1}permissions\0\u{1}diagnostics\0\u{3}color_slots\0\u{1}interfaces\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}mode\0\u{1}reasons\0\u{1}peers\0\u{1}invites\0\u{1}doc\0\u{1}permissions\0\u{1}diagnostics\0\u{3}color_slots\0\u{1}interfaces\0\u{3}sending_to\0\u{1}visitor\0\u{1}end\0")
 
   fileprivate class _StorageClass {
     var _policy: Muster_V1_DeskPolicy? = nil
@@ -18331,6 +18390,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
     var _diagnostics: Muster_V1_DeskDiagnostics? = nil
     var _colorSlots: Dictionary<String,UInt32> = [:]
     var _interfaces: [Muster_V1_DeskInterface] = []
+    var _sendingTo: String = String()
+    var _visitor: String = String()
+    var _end: Muster_V1_DeskEnd? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -18351,6 +18413,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
       _diagnostics = source._diagnostics
       _colorSlots = source._colorSlots
       _interfaces = source._interfaces
+      _sendingTo = source._sendingTo
+      _visitor = source._visitor
+      _end = source._end
     }
   }
 
@@ -18379,6 +18444,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._diagnostics) }()
         case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &_storage._colorSlots) }()
         case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._interfaces) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._sendingTo) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._visitor) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._end) }()
         default: break
         }
       }
@@ -18421,6 +18489,15 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
       if !_storage._interfaces.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._interfaces, fieldNumber: 10)
       }
+      if !_storage._sendingTo.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._sendingTo, fieldNumber: 11)
+      }
+      if !_storage._visitor.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._visitor, fieldNumber: 12)
+      }
+      try { if let v = _storage._end {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -18440,6 +18517,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._diagnostics != rhs_storage._diagnostics {return false}
         if _storage._colorSlots != rhs_storage._colorSlots {return false}
         if _storage._interfaces != rhs_storage._interfaces {return false}
+        if _storage._sendingTo != rhs_storage._sendingTo {return false}
+        if _storage._visitor != rhs_storage._visitor {return false}
+        if _storage._end != rhs_storage._end {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -18449,9 +18529,49 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
   }
 }
 
+nonisolated extension Muster_V1_DeskEnd: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskEnd"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}reason\0\u{3}at_unix_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.reason) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.atUnixMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.reason != .none {
+      try visitor.visitSingularEnumField(value: self.reason, fieldNumber: 2)
+    }
+    if self.atUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.atUnixMs, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskEnd, rhs: Muster_V1_DeskEnd) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.atUnixMs != rhs.atUnixMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskPermissions"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}accessibility\0\u{3}input_monitoring\0\u{3}listen_event\0\u{3}post_event\0\u{3}restart_required\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}accessibility\0\u{3}input_monitoring\0\u{3}listen_event\0\u{3}post_event\0\u{3}restart_required\0\u{3}holder_path\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18464,6 +18584,7 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
       case 3: try { try decoder.decodeSingularEnumField(value: &self.listenEvent) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self.postEvent) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.restartRequired) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.holderPath) }()
       default: break
       }
     }
@@ -18485,6 +18606,9 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
     if self.restartRequired != false {
       try visitor.visitSingularBoolField(value: self.restartRequired, fieldNumber: 5)
     }
+    if !self.holderPath.isEmpty {
+      try visitor.visitSingularStringField(value: self.holderPath, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -18494,6 +18618,7 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
     if lhs.listenEvent != rhs.listenEvent {return false}
     if lhs.postEvent != rhs.postEvent {return false}
     if lhs.restartRequired != rhs.restartRequired {return false}
+    if lhs.holderPath != rhs.holderPath {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -18947,7 +19072,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0\u{1}listed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18960,6 +19085,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
       case 3: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.flowbarBrightnessSync) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.listed) }()
       default: break
       }
     }
@@ -18981,6 +19107,9 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
     if self.flowbarBrightnessSync != false {
       try visitor.visitSingularBoolField(value: self.flowbarBrightnessSync, fieldNumber: 6)
     }
+    if self.listed != false {
+      try visitor.visitSingularBoolField(value: self.listed, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -18990,6 +19119,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
     if lhs.askBeforeDim != rhs.askBeforeDim {return false}
     if lhs.rev != rhs.rev {return false}
     if lhs.flowbarBrightnessSync != rhs.flowbarBrightnessSync {return false}
+    if lhs.listed != rhs.listed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

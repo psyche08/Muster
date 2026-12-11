@@ -1292,6 +1292,7 @@ mod tests {
                 height,
             }),
             built_in,
+            name: String::new(),
         }
     }
 
@@ -1400,6 +1401,7 @@ mod tests {
                 }),
                 local: None,
                 built_in: false,
+                name: String::new(),
             }],
             base: Some(v1::DeskStamp {
                 lamport: 7,

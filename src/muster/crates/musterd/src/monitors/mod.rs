@@ -2412,6 +2412,7 @@ impl Actor {
             ask_before_dim: self.ask_before_dim,
             rev: 0,
             flowbar_brightness_sync: self.flowbar,
+            listed: self.listed_once,
         }
     }
 

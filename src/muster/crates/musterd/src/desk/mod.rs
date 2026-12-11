@@ -470,9 +470,9 @@ pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
     })
 }
 
-/// `DeskStatus` with the running engine's mode, reasons, peers and
-/// document, and its diagnostics when asked (one-shot answers only). With
-/// no desk service the mode is `OFF`.
+/// `DeskStatus` with the running engine's mode, reasons, peers,
+/// document and crossings (ADR 0436), and its diagnostics when asked
+/// (one-shot answers only). With no desk service the mode is `OFF`.
 pub(crate) async fn full_status(
     daemon: &Daemon,
     diagnostics: bool,
@@ -490,6 +490,9 @@ pub(crate) async fn full_status(
             status.permissions = engine.permissions;
             status.diagnostics = engine.diagnostics;
             status.interfaces = engine.interfaces;
+            status.sending_to = engine.sending_to;
+            status.visitor = engine.visitor;
+            status.end = engine.end;
         }
     }
     Ok(status)

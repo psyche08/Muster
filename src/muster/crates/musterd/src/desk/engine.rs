@@ -434,6 +434,9 @@ pub(crate) struct Engine {
     delayed: Vec<(Instant, u64, F)>,
     last_end: Option<EndCause>,
     last_revoke: Option<Reason>,
+    /// Why this Mac's input last came home when this Mac did not cause it
+    /// (`DeskStatus.end`, ADR 0436); cleared at the next admission.
+    sent_home: Option<v1::DeskEnd>,
     diagnostics: Diagnostics,
     /// The document changed since it was last persisted.
     dirty: bool,
@@ -588,6 +591,7 @@ impl Engine {
             relayed: BTreeSet::new(),
             delayed: Vec::new(),
             last_end: None,
+            sent_home: None,
             last_revoke: None,
             diagnostics: Diagnostics::new(0, super::now_ms()),
             dirty: true,
@@ -2424,6 +2428,14 @@ impl Engine {
                 if self.forced_cursor == Some(target) {
                     self.forced_cursor = None;
                 }
+                if !own_doing(why) {
+                    let now_ns = self.now_ns();
+                    self.sent_home = Some(v1::DeskEnd {
+                        device_id: target.to_hex(),
+                        reason: diagnostics::reason_code(why),
+                        at_unix_ms: self.diagnostics.unix_ms(now_ns),
+                    });
+                }
                 Some(Left {
                     target,
                     entering: false,
@@ -2594,6 +2606,7 @@ impl Engine {
             pointer_only,
             captured: pending.is_some(),
         };
+        self.sent_home = None;
         self.diagnostics.crossing(
             peer,
             now_ns,
@@ -2993,7 +3006,10 @@ impl Engine {
             "desk: this Mac no longer shares with {}: coming home",
             target.short()
         );
-        if let Some(left) = self.go_home(Reason::GrantRevoked, true) {
+        let left = self.go_home(Reason::GrantRevoked, true);
+        // This Mac's own share turned off: nothing for the app to report.
+        self.sent_home = None;
+        if let Some(left) = left {
             if left.captured {
                 self.capture_recall(left.target, ReleaseTrigger::TakenBack);
             }
@@ -4192,17 +4208,15 @@ impl Engine {
             })
             .collect();
         let doc = self.replica.doc();
-        // A display's native rectangle and built-in flag, from the newest
-        // inventory known for its Mac (ADR 0451).
+        // A display's native rectangle, built-in flag and name, from the
+        // newest inventory known for its Mac (ADR 0451, ADR 0436).
         let native = |device: &DeviceId, uuid: &str| {
             let inventory = if *device == self.me {
                 Some(&self.inventory)
             } else {
                 self.replica.cached_inventory(device)
             };
-            inventory
-                .and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
-                .map_or((None, false), |p| (Some(rect(&p.local)), p.built_in))
+            inventory.and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
         };
         let run = self.replica.run();
         // Secure Input is reported, never a condition of this Mac's seat
@@ -4223,25 +4237,30 @@ impl Engine {
                     .tiles
                     .iter()
                     .map(|t| {
-                        let (local, built_in) = native(&t.device, &t.uuid);
+                        let panel = native(&t.device, &t.uuid);
                         v1::DeskTile {
                             device_id: t.device.to_hex(),
                             uuid: t.uuid.clone(),
                             frame: Some(rect(&t.frame)),
-                            local,
-                            built_in,
+                            local: panel.map(|p| rect(&p.local)),
+                            built_in: panel.is_some_and(|p| p.built_in),
+                            name: panel.map(|p| p.name.clone()).unwrap_or_default(),
                         }
                     })
                     .collect(),
                 applied: doc
                     .applied
                     .iter()
-                    .map(|t| v1::DeskTile {
-                        device_id: t.device.to_hex(),
-                        uuid: t.uuid.clone(),
-                        frame: Some(rect(&t.frame)),
-                        local: Some(rect(&t.local)),
-                        built_in: native(&t.device, &t.uuid).1,
+                    .map(|t| {
+                        let panel = native(&t.device, &t.uuid);
+                        v1::DeskTile {
+                            device_id: t.device.to_hex(),
+                            uuid: t.uuid.clone(),
+                            frame: Some(rect(&t.frame)),
+                            local: Some(rect(&t.local)),
+                            built_in: panel.is_some_and(|p| p.built_in),
+                            name: panel.map(|p| p.name.clone()).unwrap_or_default(),
+                        }
                     })
                     .collect(),
                 run: Some(v1::DeskRun {
@@ -4281,6 +4300,12 @@ impl Engine {
                 .iter()
                 .map(desk_interface)
                 .collect(),
+            sending_to: match self.source {
+                Source::Sending { target, .. } => target.to_hex(),
+                Source::Home | Source::Entering { .. } => String::new(),
+            },
+            visitor: visitor.map(|v| v.source().to_hex()).unwrap_or_default(),
+            end: self.sent_home.clone(),
         }
     }
 
@@ -4755,7 +4780,30 @@ fn permissions(read: &InputPermissions, restart_required: bool) -> v1::DeskPermi
         listen_event: access(read.listen_event) as i32,
         post_event: access(read.post_event) as i32,
         restart_required,
+        holder_path: holder_path().to_owned(),
     }
+}
+
+/// musterd's own path: the program System Settings lists for the grants
+/// (ADR 0436). Read once.
+fn holder_path() -> &'static str {
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    })
+}
+
+/// A crossing that came home for `why` was this Mac's own doing, so
+/// `DeskStatus.end` does not report it (ADR 0436): a Leave or the
+/// capture's release, a pause, a stop or Secure Input. This Mac's own
+/// share turned off is cleared where it happens.
+fn own_doing(why: Reason) -> bool {
+    matches!(
+        why,
+        Reason::None | Reason::Paused | Reason::Stopped | Reason::SecureInput
+    )
 }
 
 fn availability(availability: Availability) -> v1::DeskAvailability {

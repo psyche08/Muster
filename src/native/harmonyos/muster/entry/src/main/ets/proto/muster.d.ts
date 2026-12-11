@@ -7216,6 +7216,9 @@ export namespace muster {
 
             /** DeskTile builtIn */
             builtIn?: (boolean|null);
+
+            /** DeskTile name */
+            name?: (string|null);
         }
 
         /** Represents a DeskTile. */
@@ -7241,6 +7244,9 @@ export namespace muster {
 
             /** DeskTile builtIn. */
             public builtIn: boolean;
+
+            /** DeskTile name. */
+            public name: string;
 
             /**
              * Creates a new DeskTile instance using the specified properties.
@@ -8467,6 +8473,15 @@ export namespace muster {
 
             /** DeskStatus interfaces */
             interfaces?: (muster.v1.IDeskInterface[]|null);
+
+            /** DeskStatus sendingTo */
+            sendingTo?: (string|null);
+
+            /** DeskStatus visitor */
+            visitor?: (string|null);
+
+            /** DeskStatus end */
+            end?: (muster.v1.IDeskEnd|null);
         }
 
         /** Represents a DeskStatus. */
@@ -8508,6 +8523,15 @@ export namespace muster {
             /** DeskStatus interfaces. */
             public interfaces: muster.v1.IDeskInterface[];
 
+            /** DeskStatus sendingTo. */
+            public sendingTo: string;
+
+            /** DeskStatus visitor. */
+            public visitor: string;
+
+            /** DeskStatus end. */
+            public end?: (muster.v1.IDeskEnd|null);
+
             /**
              * Creates a new DeskStatus instance using the specified properties.
              * @param [properties] Properties to set
@@ -8541,6 +8565,70 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of a DeskEnd. */
+        interface IDeskEnd {
+
+            /** DeskEnd deviceId */
+            deviceId?: (string|null);
+
+            /** DeskEnd reason */
+            reason?: (muster.v1.DeskReason|null);
+
+            /** DeskEnd atUnixMs */
+            atUnixMs?: (number|Long|null);
+        }
+
+        /** Represents a DeskEnd. */
+        class DeskEnd implements IDeskEnd {
+
+            /**
+             * Constructs a new DeskEnd.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IDeskEnd);
+
+            /** DeskEnd deviceId. */
+            public deviceId: string;
+
+            /** DeskEnd reason. */
+            public reason: muster.v1.DeskReason;
+
+            /** DeskEnd atUnixMs. */
+            public atUnixMs: (number|Long);
+
+            /**
+             * Creates a new DeskEnd instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns DeskEnd instance
+             */
+            public static create(properties?: muster.v1.IDeskEnd): muster.v1.DeskEnd;
+
+            /**
+             * Encodes the specified DeskEnd message. Does not implicitly {@link muster.v1.DeskEnd.verify|verify} messages.
+             * @param message DeskEnd message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IDeskEnd, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes a DeskEnd message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns DeskEnd
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.DeskEnd;
+
+            /**
+             * Gets the default type url for DeskEnd
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** DeskAccess enum. */
         enum DeskAccess {
             DESK_ACCESS_UNKNOWN = 0,
@@ -8566,6 +8654,9 @@ export namespace muster {
 
             /** DeskPermissions restartRequired */
             restartRequired?: (boolean|null);
+
+            /** DeskPermissions holderPath */
+            holderPath?: (string|null);
         }
 
         /** Represents a DeskPermissions. */
@@ -8591,6 +8682,9 @@ export namespace muster {
 
             /** DeskPermissions restartRequired. */
             public restartRequired: boolean;
+
+            /** DeskPermissions holderPath. */
+            public holderPath: string;
 
             /**
              * Creates a new DeskPermissions instance using the specified properties.
@@ -9084,6 +9178,9 @@ export namespace muster {
 
             /** MonitorsStatus flowbarBrightnessSync */
             flowbarBrightnessSync?: (boolean|null);
+
+            /** MonitorsStatus listed */
+            listed?: (boolean|null);
         }
 
         /** Represents a MonitorsStatus. */
@@ -9109,6 +9206,9 @@ export namespace muster {
 
             /** MonitorsStatus flowbarBrightnessSync. */
             public flowbarBrightnessSync: boolean;
+
+            /** MonitorsStatus listed. */
+            public listed: boolean;
 
             /**
              * Creates a new MonitorsStatus instance using the specified properties.

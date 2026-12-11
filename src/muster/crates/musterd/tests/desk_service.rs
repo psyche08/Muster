@@ -1568,6 +1568,7 @@ fn tile(device: DeviceId, uuid: &str, x: f64, width: f64, height: f64) -> v1::De
         }),
         local: None,
         built_in: false,
+        name: String::new(),
     }
 }
 
@@ -2491,6 +2492,135 @@ async fn take_back_revokes_with_released() {
 
     let again = a_desk.enter(b.id()).await.expect("admitted again");
     assert!(again > first);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The next `DeskStatus` on a watch that `check` accepts.
+async fn watched(
+    call: &mut muster_rpc::Call,
+    what: &str,
+    check: impl Fn(&v1::DeskStatus) -> bool,
+) -> v1::DeskStatus {
+    let started = Instant::now();
+    loop {
+        let left = PATIENCE.saturating_sub(started.elapsed());
+        match tokio::time::timeout(left, call.events.recv()).await {
+            Ok(Some(v1::event::Ev::Desk(status))) if check(&status) => return status,
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the watch ended waiting for {what}"),
+            Err(_) => panic!("timed out waiting for {what}"),
+        }
+    }
+}
+
+/// What the app's watch reads about crossings (ADR 0436): Mac-A's watch
+/// names the Mac its input is on, and Mac-B names its visitor. Take Back
+/// leaves Mac-A an `end` naming Mac-B and RELEASED; the next crossing
+/// clears it, and Mac-A turning its own share off records none. Tiles
+/// carry each display's name, Mac-B's as Mac-A holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn watch_names_target_visitor_and_end() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(a, true);
+    share(b, true);
+    add(a, b.id(), true).await;
+    add(b, a.id(), true).await;
+    let named = |uuid: &str, name: &str| {
+        FakeAdapter::ready(vec![FakeDisplay {
+            name: name.into(),
+            ..FakeDisplay::new(uuid, 1000.0, 700.0)
+        }])
+    };
+    let a_desk = a.start_desk(named("A-display", "Built-in Display")).await;
+    let b_desk = b.start_desk(named("B-display", "Studio Display")).await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+
+    let names = |status: &v1::DeskStatus| -> Vec<(String, String)> {
+        let mut names: Vec<_> = status
+            .doc
+            .iter()
+            .flat_map(|doc| &doc.tiles)
+            .map(|t| (t.uuid.clone(), t.name.clone()))
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = vec![
+        ("A-display".to_owned(), "Built-in Display".to_owned()),
+        ("B-display".to_owned(), "Studio Display".to_owned()),
+    ];
+    let started = Instant::now();
+    while names(&status(a).await) != expected {
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{:?}",
+            names(&status(a).await)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let client = muster_rpc::Client::new(muster_local::connect(&a.socket_path()).await.unwrap());
+    let mut watch = client
+        .start(Req::Desk(v1::DeskRequest {
+            op: Some(Op::Watch(true)),
+        }))
+        .await
+        .unwrap();
+    let first = watched(&mut watch, "the first status", |_| true).await;
+    assert_eq!(first.sending_to, "");
+    assert_eq!(first.visitor, "");
+    assert_eq!(first.end, None);
+
+    a_desk.enter(b.id()).await.expect("admitted");
+    let sending = watched(&mut watch, "Mac-A sending to Mac-B", |s| {
+        s.sending_to == b.id().to_hex()
+    })
+    .await;
+    assert_eq!(sending.mode, v1::DeskMode::Sending as i32);
+    assert_eq!(sending.end, None);
+    let started = Instant::now();
+    loop {
+        let on_b = status(b).await;
+        if on_b.visitor == a.id().to_hex() {
+            assert_eq!(on_b.sending_to, "");
+            break;
+        }
+        assert!(
+            started.elapsed() < PATIENCE,
+            "no visitor on Mac-B: {on_b:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    owner(b, Op::Release(true)).await.expect("taken back");
+    let home = watched(&mut watch, "Mac-A sent home", |s| s.end.is_some()).await;
+    assert_eq!(home.sending_to, "");
+    let end = home.end.unwrap();
+    assert_eq!(end.device_id, b.id().to_hex());
+    assert_eq!(end.reason, v1::DeskReason::Released as i32);
+    assert!(end.at_unix_ms > 0);
+
+    a_desk.enter(b.id()).await.expect("admitted again");
+    let again = watched(&mut watch, "Mac-A sending again", |s| {
+        s.sending_to == b.id().to_hex()
+    })
+    .await;
+    assert_eq!(again.end, None, "a new crossing clears the end");
+
+    // Mac-A's own share turned off brings it home, with nothing to report.
+    owner(a, Op::SetRights(grant(b.id(), false)))
+        .await
+        .expect("share off");
+    let unshared = watched(&mut watch, "Mac-A home after its share off", |s| {
+        s.sending_to.is_empty()
+    })
+    .await;
+    assert_eq!(unshared.end, None);
+    assert_eq!(status(a).await.end, None);
+
+    watch.cancel().await;
     a.shutdown().await;
     b.shutdown().await;
 }
@@ -3608,11 +3738,12 @@ async fn input_permissions_reported_and_requested() {
         listen_event: granted,
         post_event: granted,
         restart_required: false,
+        holder_path: std::env::current_exe().unwrap().display().to_string(),
     };
     let started = Instant::now();
     loop {
         let read = status(a).await.permissions;
-        if read == Some(all_granted) {
+        if read.as_ref() == Some(&all_granted) {
             break;
         }
         assert!(started.elapsed() < PATIENCE, "permissions {read:?}");

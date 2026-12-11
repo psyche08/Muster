@@ -1001,6 +1001,9 @@ message DeskTile {
   // holds of that Mac, absent if it holds none (ADR 0451).
   DeskRect local = 4;
   bool built_in = 5;     // that inventory reports it built in (ADR 0451)
+  // The display's name from the newest inventory this Mac holds of that
+  // Mac; "" when it has none (ADR 0436). Ignored in DeskLayoutApply.
+  string name = 6;
 }
 
 // A layout or run revision: a lamport count and the Mac that wrote it.
@@ -1266,6 +1269,21 @@ message DeskStatus {
   DeskDiagnostics diagnostics = 8;      // one-shot answers only, never on the watch stream
   map<string, uint32> color_slots = 9;  // device id -> identity colour slot
   repeated DeskInterface interfaces = 10; // this Mac's lane interfaces while the desk wants a lane (ADR 0452)
+  // Where this Mac's input is and whose input is here (ADR 0436): the Mac
+  // this Mac's keyboard and mouse are on, and the Mac whose keyboard and
+  // mouse are on this Mac; "" for none. Both can hold at once (R145).
+  string sending_to = 11;
+  string visitor = 12;
+  DeskEnd end = 13;                     // absent once the next crossing is admitted
+}
+
+// Why this Mac's input last came home from another Mac when this Mac did
+// not cause it: not a Leave, a pause, a stop, Secure Input or its own
+// share turned off (ADR 0436). Memory only.
+message DeskEnd {
+  string device_id = 1;
+  DeskReason reason = 2;
+  uint64 at_unix_ms = 3;
 }
 
 // A grant as macOS answers musterd's own preflight (input-spec R104 Access).
@@ -1288,6 +1306,9 @@ message DeskPermissions {
   // started): macOS caches grants per process, so musterd must restart
   // (R104; the ADR 0227 full restart).
   bool restart_required = 5;
+  // The program System Settings lists for these grants: musterd's own
+  // path (ADR 0436).
+  string holder_path = 6;
 }
 
 // --------------------------------------------------------------- monitors
@@ -1404,6 +1425,9 @@ message MonitorsStatus {
   // Flowbar runs with its brightness sync on, so it changes brightness too:
   // musterd makes no automatic write while this holds.
   bool flowbar_brightness_sync = 6;
+  // The helper has listed the displays in this run of musterd, so an
+  // empty `panels` means no display it can see (ADR 0436).
+  bool listed = 7;
 }
 
 // ---------------------------------------------------------------- forward
