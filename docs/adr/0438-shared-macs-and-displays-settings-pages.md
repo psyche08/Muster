@@ -1,9 +1,9 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; Settings navigation, the Shared Macs page and the
-  Displays page built and tested on macOS; the arrangement sheet, the
-  Access and Members pieces and device acceptance pending; macOS only
+- Status: Proposed; Settings navigation, the Shared Macs page, the
+  Displays page and the Access and Members pieces built and tested on
+  macOS; the arrangement sheet and device acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -200,16 +200,21 @@ draws no control for it until there is a Dim all to ask about.
 ### 6. Access to this device and Member permissions
 
 - **Member permissions** shows one "Shared Macs" tile while
-  `vm.desk.supported`: `members_tile` (empty while loading) and `manage`
-  ("Manage…"), which sends `menu_action` and opens Settings › Shared
-  Macs through Rust.
-- **Access to this device** shows the same line and Manage…, not a per-Mac
-  mirror: ADR 0436 projects no read-only access text, and Swift does not
-  compose one.
-- The Access page's `Policy` draft ignores `desk` when it resets on a new
-  policy and when it decides whether Save is enabled, matching app-core's
-  `Msg::Policy` rule (ADR 0436 §4). musterd carries `Policy.desk` over
-  from its own state, so a Save never undoes a share change.
+  `vm.desk.supported`, after the member list: `members_tile` ("Shared
+  Macs: 2"), which names the tile, or the bare "Shared Macs" while it is
+  empty during loading, and `manage` ("Manage…"), which sends
+  `menu_action` and opens Settings › Shared Macs through Rust. The tile is
+  `SharedMacsTile`, drawn like ADR 0212's `DeviceControlTile` but with a
+  button instead of a switch, so `DeviceControlTile` stays private.
+- **Access to this device** shows the same tile after what this device
+  offers its members, not a per-Mac mirror: ADR 0436 projects no
+  read-only access text, and Swift does not compose one.
+- The Access page's `Policy` draft (`AccessPolicyDraft`) ignores `desk`
+  when it decides whether Save is enabled; a new policy that differs only
+  in `desk` keeps every edit and takes the new `desk`, and any other
+  change resets the draft as before, matching app-core's `Msg::Policy`
+  rule (ADR 0436 §4). musterd carries `Policy.desk` over from its own
+  state, so a Save never undoes a share change.
 - The Accessibility row on Settings › This device reads "Enable musterd":
   musterd holds that grant. The Screen Recording row keeps "Enable Muster",
   since the bundle holds it
@@ -320,6 +325,18 @@ See §8. Results are recorded here as each slice lands.
   `testReconnectAndForgetSendTheDisconnectedRowsKey` and
   `testPageLaysOut`), `python3 scripts/check-i18n.py` and `python3
   scripts/check-public-content.py`.
+- S18-5, Access and Members: `swift test` with the debug
+  `libmuster_ffi.a` (the 8 of `AccessAndMembersSettingsTests`:
+  `testSharingChangeLeavesSaveDisabled`,
+  `testSharingChangeKeepsTheDraftsEditsAndTakesTheNewDesk`,
+  `testChangeOutsideSharingResetsTheDraft`,
+  `testSharingClearedClearsTheDraftsDesk`,
+  `testTileShowsOnlyWhileSharingIsProjected`,
+  `testTileTitleIsRustsCountOrTheBareTitleWhileLoading`,
+  `testManageSendsMenuActionOnTheDeskKey` and `testTileLaysOut`), and
+  the full `swift test`; `python3 scripts/check-i18n.py` and `python3
+  scripts/check-public-content.py`. The app-core half of the draft rule
+  is ADR 0436's (S16).
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not

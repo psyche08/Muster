@@ -742,6 +742,20 @@ struct SettingsView: View {
                 Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
             }
         }
+        sharedMacsTile
+    }
+
+    /// The one Shared Macs tile with Manage… (ADR 0438 §6); a macOS desktop
+    /// core only.
+    @ViewBuilder
+    private var sharedMacsTile: some View {
+        #if os(macOS)
+        if SharedMacsTile.shows(vm) {
+            Section {
+                SharedMacsTile(desk: vm.desk, actions: actions)
+            }
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -767,6 +781,7 @@ struct SettingsView: View {
                 advanced: vm.network.accessMode == "advanced"
             )
         }
+        sharedMacsTile
         Section("Application access") {
             #if os(macOS)
             if orcaInstalled && vm.hasApplicationAccess {
@@ -830,7 +845,8 @@ struct SettingsView: View {
             }
         }
         Section {
-            Button("Save policy") { core.setPolicy(policy) }.disabled(!vm.hasPolicy || (policy == vm.policy && !vm.applicationAccess.changed))
+            Button("Save policy") { core.setPolicy(policy) }
+                .disabled(!vm.hasPolicy || (!AccessPolicyDraft.edited(policy, saved: vm.policy) && !vm.applicationAccess.changed))
         }
     }
 
@@ -869,7 +885,7 @@ struct SettingsView: View {
                     }
                 }
                 if vm.self_p.state.accessibility != "granted" {
-                    Text("Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
+                    Text("Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -989,7 +1005,8 @@ struct SettingsView: View {
             }
         }
         #endif
-        .onChange(of: vm.policy) { _, new in policy = new }
+        // A sharing change keeps the Access draft's edits (ADR 0438 §6).
+        .onChange(of: vm.policy) { old, new in policy = AccessPolicyDraft.next(policy, old: old, new: new) }
         // Rust's page, once per id (ADR 0436 §9); also when Settings appears,
         // so it reopens on the page last shown.
         .onChange(of: vm.settingsSection, initial: true) { _, target in navigation.apply(target) }

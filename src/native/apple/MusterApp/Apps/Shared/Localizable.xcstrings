@@ -4538,18 +4538,18 @@
         }
       }
     },
-    "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too." : {
+    "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too."
+            "value" : "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remote 桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 Muster。Locked Use 也需要此权限。"
+            "value" : "Remote 桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 musterd。Locked Use 也需要此权限。"
           }
         }
       }
