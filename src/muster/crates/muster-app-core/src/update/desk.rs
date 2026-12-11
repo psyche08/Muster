@@ -10,6 +10,7 @@
 //! this Mac's entries, and an invite only asks.
 
 mod access;
+mod arrangement;
 mod permissions;
 #[cfg(test)]
 mod tests;
@@ -418,12 +419,18 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
             STOP_SHARING => write(state, ctx, Op::SetRights(grant(device, false)), 0),
             other => log::debug!("desk member: no action {other:?}"),
         }
+    } else if row_key == arrangement::LAYOUT {
+        match id {
+            ARRANGE => show_settings(state, ctx),
+            other => log::debug!("desk layout: no action {other:?}"),
+        }
     } else if let Some(tile) = row_key.strip_prefix(TILE) {
         let device = tile.split('/').next().unwrap_or_default();
         match id {
             STOP_SHARING if !device.is_empty() => {
                 write(state, ctx, Op::SetRights(grant(device, false)), 0)
             }
+            ARRANGE => show_settings(state, ctx),
             other => log::debug!("desk tile: no action {other:?}"),
         }
     } else if let Some(device) = row_key.strip_prefix(CANDIDATE) {
@@ -781,6 +788,7 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
         view.notice_tone = Tone::Failed as i32;
     }
     view.paused_for_quit = state.desk.paused_for_quit;
+    view.layout = arrangement::layout(state, status);
     Some(view)
 }
 

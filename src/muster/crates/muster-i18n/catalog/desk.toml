@@ -509,6 +509,65 @@ zh-Hans = "PeerLink"
 note = "Muster's own link between members."
 same = true
 
+# The mini map (ADR 0436 §10, ADR 0451).
+[arrange]
+en = "Arrange…"
+zh-Hans = "排列…"
+note = "Opens the arrangement sheet over Settings › Shared Macs."
+
+[arrange_needs_mac]
+en = "Add a Mac first"
+zh-Hans = "请先添加一台 Mac"
+note = "Why Arrange… is disabled: no Mac is shared."
+
+[display_built_in]
+en = "Built-in Display"
+zh-Hans = "内建显示器"
+note = "A built-in display the inventory does not name."
+
+[display_numbered]
+en = "Display {number}"
+zh-Hans = "显示器 {number}"
+note = "A display the inventory does not name; {number} counts its Mac's displays from 1."
+
+[place_right]
+en = "Right of {mac}"
+zh-Hans = "在 {mac} 右侧"
+note = "Puts the Mac whose tile this is beside {mac} (ADR 0451)."
+
+[place_left]
+en = "Left of {mac}"
+zh-Hans = "在 {mac} 左侧"
+
+[place_above]
+en = "Above {mac}"
+zh-Hans = "在 {mac} 上方"
+
+[place_below]
+en = "Below {mac}"
+zh-Hans = "在 {mac} 下方"
+
+[a11y_right_of]
+en = "{display} is right of {other}"
+zh-Hans = "{display} 在 {other} 右侧"
+note = "VoiceOver: {other} is another Mac's name, or a display of the same Mac."
+
+[a11y_left_of]
+en = "{display} is left of {other}"
+zh-Hans = "{display} 在 {other} 左侧"
+
+[a11y_above]
+en = "{display} is above {other}"
+zh-Hans = "{display} 在 {other} 上方"
+
+[a11y_below]
+en = "{display} is below {other}"
+zh-Hans = "{display} 在 {other} 下方"
+
+[a11y_alone]
+en = "{display} touches no other display"
+zh-Hans = "{display} 未与其他显示器相邻"
+
 # Quit and writes.
 [quit_caption]
 en = "Sharing with your other Macs continues"
