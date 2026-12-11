@@ -19,7 +19,8 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
   - the crates whose errors carry catalog text (ERROR_SCOPES) build no
     error from an English literal or `format!` sentence: the message is
     `display!(daemon_errors::…)` or `display!(agent_errors::…)`. Other
-    crates' English error text is still pending (PENDING).
+    crates' errors are non-interactive text and stay English (ADR 0412
+    decision 5).
 
 Every catalog (all of the above and below):
   - Chinese text keeps the computer terms in GLOSSARY in English (agent,
@@ -121,12 +122,7 @@ SWIFT_SCOPES = [
 ]
 NATIVE = ROOT / "src/native"
 # Work still on hardcoded strings: (name, what adopting means).
-PENDING = [
-    (
-        "Rust daemon errors",
-        "the crates below muster-agent (muster-platform, muster-terminal, muster-net): English error text sent over RPC carries keys (ADR 0412 slice 3b)",
-    ),
-]
+PENDING: list[tuple[str, str]] = []
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
 # Computer terms Chinese text keeps in English (ADR 0412): the English
