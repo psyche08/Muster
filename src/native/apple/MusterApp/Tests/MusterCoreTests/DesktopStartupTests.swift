@@ -129,5 +129,35 @@ final class DesktopStartupTests: XCTestCase {
         let prepares = await fixture.prepares
         XCTAssertEqual(prepares, 0)
     }
+
+    /// The delegate and the window's `.task` both ask; the check runs once,
+    /// and a later ask leaves the gate the first one reached (ADR 0437 §1).
+    @MainActor
+    func testStartOnceRunsTheStartOnceAndKeepsTheGate() async throws {
+        let (model, fixture, config, desktop) = launch(.start(needsAdmin: true, automatic: false))
+        var begun = 0
+        XCTAssertTrue(model.startOnce { begun += 1; model.start(config: config, desktop: desktop) })
+        try await settle(model) { model.gate != nil }
+        XCTAssertFalse(model.startOnce { begun += 1; model.start(config: config, desktop: desktop) })
+        XCTAssertEqual(begun, 1)
+        XCTAssertEqual(model.gate, .start(needsAdmin: true, managed: true), "a second ask keeps the gate")
+        let checks = await fixture.checks
+        XCTAssertEqual(checks, 1)
+        model.retry()
+        try await settle(model) { model.gate != nil }
+        let again = await fixture.checks
+        XCTAssertEqual(again, 2, "only the person's retry checks again")
+    }
+
+    /// A start that failed stays failed until the person retries; a window
+    /// opening later does not clear the error.
+    @MainActor
+    func testStartOnceKeepsAFailedStart() async throws {
+        let (model, _, config, desktop) = launch(.start(needsAdmin: false, automatic: true))
+        model.startOnce { model.start(config: config, desktop: desktop) }
+        try await settle(model) { model.startError != nil }
+        model.startOnce { model.start(config: config, desktop: desktop) }
+        XCTAssertEqual(model.startError, "fixture password cancelled")
+    }
 }
 #endif

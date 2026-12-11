@@ -66,6 +66,8 @@ public final class MusterModel: ObservableObject {
     private var preparation: (@Sendable () async throws -> Void)?
     private var desktop: DesktopLaunch?
     private var startupTask: Task<Void, Never>?
+    /// `startOnce` ran.
+    private var startRequested = false
 
     public init(keys: MusterKeys? = nil) {
         if let keys {
@@ -211,6 +213,20 @@ public final class MusterModel: ObservableObject {
         } catch {
             startError = "\(error)"
         }
+    }
+
+    /// Runs `begin` the first time it is asked and returns whether it ran.
+    /// The app delegate at launch and the window's `.task` both ask, and a
+    /// window opened later must not check again and clear a gate or an
+    /// error: after the first start, only the person's `retry()`,
+    /// `startService()` and `continueWithoutMigration()` start again
+    /// (ADR 0437 §1).
+    @discardableResult
+    public func startOnce(_ begin: () -> Void) -> Bool {
+        guard !startRequested else { return false }
+        startRequested = true
+        begin()
+        return true
     }
 
     /// Tries again with the same configuration (a desktop whose musterd was
@@ -539,6 +555,38 @@ final class PrivacyCover {
         guard status == noErr else { return }
         let id = EventHotKeyID(signature: OSType(0x4D555354), id: 1)  // "MUST"
         RegisterEventHotKey(UInt32(kVK_ANSI_L), UInt32(controlKey | optionKey | cmdKey), id, GetApplicationEventTarget(), 0, &hotKey)
+    }
+}
+#endif
+
+#if os(macOS)
+extension MusterModel {
+    /// Muster.app's start, once per process (ADR 0437 §1): file logging,
+    /// the root helper's registration, then the desktop start against this
+    /// Mac's musterd. The app delegate calls it at launch, so the core runs
+    /// whether or not a window opens; the window's `.task` calls it too and
+    /// finds it done.
+    public func startOnce() {
+        startOnce {
+            MusterRuntime.initFileLogging(level: 3)
+            DesktopHelper.registerIfInstalled()
+            let socket = MusterPaths.daemonSocket.path
+            // Only the installed app touches launchd; a development
+            // build waits for a daemon started by hand.
+            let managed = MacInstall.isInstalled
+            start(config: .desktop(dir: MusterPaths.stateDirectory, socket: MusterPaths.daemonSocket), desktop: DesktopLaunch(
+                managed: managed,
+                check: {
+                    try await Task.detached {
+                        try MusterRuntime.checkDesktop(socket: socket, managed: managed, automatic: managed, action: { DaemonAgent.perform($0) })
+                    }.value
+                },
+                prepare: {
+                    try await Task.detached {
+                        try MusterRuntime.prepareDesktop(socket: socket, managed: managed, action: { DaemonAgent.perform($0) })
+                    }.value
+                }))
+        }
     }
 }
 #endif

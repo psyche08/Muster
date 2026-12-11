@@ -70,7 +70,9 @@
   `start(config:desktop:)`. One `startRequested` flag guards it. The
   window's `.task` calls only `startOnce()`, which then does nothing. Only
   the person's own `retry()`, `startService()` and
-  `continueWithoutMigration()` run the check again.
+  `continueWithoutMigration()` run the check again. The flag sits in
+  `startOnce(_:)`, which takes the start as a closure, so tests drive it
+  with fixture launches.
 - `WindowGroup("Muster", id: "main")`. File › New Window is removed
   (`CommandGroup(replacing: .newItem)`, as MusterDev does), so one main
   window reports the scene phase to the core.
@@ -88,9 +90,9 @@
   it keeps today's `navigate(to: .settings)`, so Settings… reopens the
   last page. Either way it then calls `showMain()`.
 - `MusterSettingsCommands` (Settings… ⌘,) and every `PanelAction` whose
-  `presentation` is `RAISE_MAIN_WINDOW` use it. The action is sent first,
-  as `Intent.menu_action`, and the window raised after. Swift never reads
-  the action's id.
+  `presentation` is `RAISE_MAIN_WINDOW` use it: `perform(_:rowKey:)` sends
+  the action first, as `Intent.menu_action`, and `present(_:)` raises the
+  window after. Swift never reads the action's id.
 
 ### 3. Where the code lives
 
@@ -98,8 +100,8 @@
   builds stay clean and `swift test` covers it:
   - `StatusGlyphs`, `StatusItemState` and `StatusMenu` (pure), and
     `StatusItemController`;
-  - `WindowPresenter`, `WindowOpenerBridge` and `PanelActions` (send an
-    action, then present it);
+  - `WindowPresenter` (which also sends an action, then presents it) and
+    `WindowOpenerBridge`;
   - later: `PanelFrame`, `MenuPanelWindow`, `MenuPanelController`,
     `MenuPanelModel`, the panel views, `PreviewThrottle` and
     `PauseAndQuit`.
@@ -379,6 +381,14 @@ Results are recorded here as each slice lands.
   `python3 scripts/check-i18n.py` with bare `NSMenuItem(title:)` and
   `.toolTip =` literals flagged, and a rerun of the generator giving the
   same bytes.
+- S17-2: `swift test` (`DesktopStartupTests`: a second `startOnce` after a
+  gate or a failed start checks nothing and keeps the gate or the error,
+  and `retry()` still checks again; `WindowPresenterTests`: the main
+  window is raised shown or minimized and never a closed window, a panel,
+  a sheet or another scene's window, a window is opened only when none
+  exists, Settings before the core still shows the window, and only
+  `RAISE_MAIN_WINDOW` raises it), the regenerated Xcode project, and the
+  unsigned MusterMac build.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in
