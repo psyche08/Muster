@@ -240,17 +240,28 @@
     `empty_action` as buttons; `notice` in `notice_tone`;
   - the `permissions` rows: `title`, `state_text`, `needed_for`,
     `holder_name`, `holder_path` with its `copy_path` fix (the
-    `CopyText` effect), `instruction` and `fixes`. No Screen Recording row:
-    Settings › This device keeps it;
+    `CopyText` effect), `instruction` and `fixes`; a GRANTED row keeps
+    only its title and state. No Screen Recording row: Settings › This
+    device keeps it;
   - the 56 pt mini map from `layout`: tiles by `TileState` (ONLINE;
     PAUSED dashed; OFFLINE hatched), the identity colour of `color_slot`,
-    the pointer glyph on `pointer_here`, the `arrow`, each tile an
-    accessibility element named by `a11y_position`; its context menu is the
-    tile's `actions` (Arrange…, Stop Sharing with {mac}…), and a click
-    sends `layout.arrange`;
+    the pointer glyph on `pointer_here`, the `arrow`, inside a container
+    read as "Arrangement of shared Macs"; each tile an accessibility
+    element named by `a11y_position`, with "Pointer is here" as its value
+    on `pointer_here`; its context menu, also its accessibility actions, is
+    the tile's `actions` (Arrange…, Stop Sharing with {mac}…, confirmed
+    inline under the map), and a click sends `layout.arrange`;
   - `members[..panel_members]`: presence, name and `summary` in its tone,
-    with `menu_actions` ("Stop Sharing with {mac}…", confirmed inline) on
-    right-click; then `members_more`;
+    read as one element, with `menu_actions` ("Stop Sharing with {mac}…",
+    confirmed inline) on right-click and as accessibility actions, and a
+    share switch on `share`, labelled by `share_label`. Turning it off asks
+    with the row's own confirmed menu action (Stop Sharing) when it has
+    one, else sends `DeskIntent.set_share{on: false}`. Turning it on is a
+    grant, so it never sends on the first click: it expands an inline
+    confirmation with `share_label`, `switch_caption` and
+    `concealed_note`, and Cancel and Share (catalog literals), and only
+    Share sends `DeskIntent.set_share{on: true}`, never with `dont_ask`;
+  - then `members_more`, which sends `manage` (Settings › Shared Macs);
   - no clipboard control and no per-right line anywhere.
 - **Displays** (this Mac only, ADR 0436 §6): the group's rows with
   `title`, `state_text` and a slider that follows `apply` (CONTINUOUS rows
@@ -263,7 +274,10 @@
   `empty_text` and `loading`. The share switch never gates them.
 - **Attention rows** are generic: title, detail, scope label and actions.
   "Allow…" on a `DESK_INVITE` row is a Confirm with no checkboxes; the
-  `ATTENTION_CLIPBOARD_NOTICE` row's Dismiss is a plain action.
+  `ATTENTION_CLIPBOARD_NOTICE` row's Dismiss is a plain action. The
+  sharing rows arrive in `MenuBarView.attention` and show in Needs
+  attention only; the Shared Macs section does not repeat them.
+  `SharedMacsAttentionRow` draws one, with a glyph by `AttentionKind`.
 - **Footer.** Settings… (⌘,), Quit Muster (⌘Q) and `quit_caption` while
   `quit_keeps_sharing`. ⌥, tracked by a local `flagsChanged` monitor while
   the panel is open, turns Quit into `pause_and_quit_label`.
@@ -402,6 +416,22 @@ Results are recorded here as each slice lands.
   right-click menu before the core and with Rust's switch action, held,
   enabled or asking first), check-i18n with the new String Catalog keys, and the
   unsigned MusterMac build.
+- S17-5, the Shared Macs section (`SharedMacsSection`,
+  `SharedMacsMiniMap`, `SharedMacsAttentionRow`, `SharedMacsActions`):
+  `swift test` (`SharedMacsSectionTests`: the elements and the reading
+  order, the mini map's sentences included, while loading and sharing,
+  `panel_members` then More, the switch, Fix…, Take Back, Resume, Copy
+  Path, Manage… and Add a Mac… raising the window after sending, a
+  disabled action sending nothing, Stop Sharing and the share switch
+  asking inline, and turning a share on never sending on one click;
+  `SharedMacsMiniMapTests`: the desk fitted into 56 pt with its aspect,
+  tile styles, the arrow both ways and absent, the tile sentences and
+  pointer value, the click sending Arrange…, the tile's Stop Sharing with
+  the tile key, the invite's Allow asking first and never sending
+  `dont_ask`, Decline and the clipboard notice's Dismiss sending at once;
+  both suites laying out without sending), `python3
+  scripts/check-i18n.py` with the new String Catalog keys, and `python3
+  scripts/check-public-content.py`.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in
