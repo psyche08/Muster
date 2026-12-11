@@ -987,6 +987,22 @@
         }
       }
     },
+    "Arrangement of shared Macs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrangement of shared Macs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享的 Mac 的排列"
+          }
+        }
+      }
+    },
     "Assigned devices" : {
       "localizations" : {
         "en" : {
@@ -2359,6 +2375,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "断开对方并连接"
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已断开"
+          }
+        }
+      }
+    },
+    "Displays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Displays"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器"
           }
         }
       }
@@ -4196,6 +4244,22 @@
         }
       }
     },
+    "More actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
     "Multica" : {
       "shouldTranslate" : false
     },
@@ -4294,6 +4358,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Muster 无法启动"
+          }
+        }
+      }
+    },
+    "Muster is starting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster is starting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 正在启动"
           }
         }
       }
@@ -4410,6 +4490,22 @@
         }
       }
     },
+    "Muster's service needs setup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster's service needs setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 的服务需要设置"
+          }
+        }
+      }
+    },
     "Name" : {
       "localizations" : {
         "en" : {
@@ -4454,6 +4550,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "共享此桌面以及原生发送失败时查看应用窗口需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 屏幕录制中启用 Muster。"
+          }
+        }
+      }
+    },
+    "Needs attention" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs attention"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要你处理"
           }
         }
       }
@@ -4986,6 +5098,22 @@
         }
       }
     },
+    "Offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线"
+          }
+        }
+      }
+    },
     "Offline · %lld" : {
       "localizations" : {
         "en" : {
@@ -5034,6 +5162,22 @@
         }
       }
     },
+    "Online" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在线"
+          }
+        }
+      }
+    },
     "Online · %lld" : {
       "localizations" : {
         "en" : {
@@ -5062,6 +5206,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅显示前 500 个文件夹；输入路径可继续深入。"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
+    "Open Muster" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Muster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Muster"
           }
         }
       }
@@ -5466,6 +5642,22 @@
         }
       }
     },
+    "Pointer is here" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pointer is here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指针在这里"
+          }
+        }
+      }
+    },
     "Port" : {
       "localizations" : {
         "en" : {
@@ -5722,6 +5914,22 @@
         }
       }
     },
+    "Quit Muster" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Muster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Muster"
+          }
+        }
+      }
+    },
     "RECENT RUNS" : {
       "localizations" : {
         "en" : {
@@ -5770,6 +5978,22 @@
         }
       }
     },
+    "Reading displays…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading displays…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读取显示器…"
+          }
+        }
+      }
+    },
     "Reasoning" : {
       "localizations" : {
         "en" : {
@@ -5798,6 +6022,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近、项目和环境"
+          }
+        }
+      }
+    },
+    "Reconnecting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接"
           }
         }
       }
@@ -6912,6 +7152,22 @@
         }
       }
     },
+    "Shared Macs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared Macs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享的 Mac"
+          }
+        }
+      }
+    },
     "Shared web origin" : {
       "localizations" : {
         "en" : {
@@ -7103,6 +7359,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在启动"
+          }
+        }
+      }
+    },
+    "Starting Muster…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting Muster…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动 Muster…"
           }
         }
       }
@@ -7714,6 +7986,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "思考"
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac"
           }
         }
       }

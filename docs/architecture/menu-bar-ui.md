@@ -72,7 +72,7 @@ Also dropped from the native proposal: text over translucent glass, which failed
 | Right-click menu | Not supported. | `button.sendAction(on: [.leftMouseUp, .rightMouseUp])`, then branch on the event type. |
 | Hide the icon (D4) | `isInserted:` binding. | `statusItem.isVisible`. |
 | Dimmed glyph while the service is unavailable | Not available. | `button.appearsDisabled`. |
-| Cost | Fewer lines. | About 250 lines of AppKit glue in `MA:Apps/macOS/StatusItemController.swift` and `MenuPanelController.swift`. The testable parts (`StatusGlyphs`, `PanelFrame`) live in MusterUI (§8). Budgeted in slice S17. |
+| Cost | Fewer lines. | About 250 lines of AppKit glue in `MA:Sources/MusterUI/MenuBar/` under `#if os(macOS)`, beside the pure parts (`StatusGlyphs`, `PanelFrame`), so `swift test` covers them; `MA:Apps/macOS` keeps only `@main` and the delegate (ADR 0437 §3, §8). Budgeted in slice S17. |
 
 **Panel window.**
 - Style mask `[.nonactivatingPanel, .borderless, .fullSizeContentView]`.
@@ -89,7 +89,7 @@ Also dropped from the native proposal: text over translucent glass, which failed
 - `NSWorkspace.activeSpaceDidChangeNotification`;
 - opening the main window or Settings from the panel.
 
-A confirmation the panel shows is a sheet on the panel, not a separate alert window. Clicking inside that sheet does not close the panel. No popover is ever opened inside the panel (Flowbar opened them).
+A confirmation the panel shows is inline in its row, not a sheet or a separate alert window (ADR 0437 §7): a second window over the non-activating panel would take key focus or fall under the outside-click rule. No popover is ever opened inside the panel (Flowbar opened them).
 
 **Right-click menu** (a standard `NSMenu`, built from the same ViewModel):
 - Open Muster
@@ -99,7 +99,7 @@ A confirmation the panel shows is a sheet on the panel, not a separate alert win
 
 **Ownership and start-up.**
 - **The delegate owns the model.** A new `@NSApplicationDelegateAdaptor(MusterAppDelegate.self)` in `MA:Apps/macOS/MusterMacApp.swift`. `MusterAppDelegate` is a `@MainActor` `NSObject`, `NSApplicationDelegate` and `ObservableObject` with `let model = MusterModel()`. `MusterMacApp` drops its `@StateObject` (`MusterMacApp.swift:19`) and passes `appDelegate.model` to `MusterRootView(model:)` and `MusterSettingsCommands(model:)`, which already take `@ObservedObject var model`. Today the app has no delegate (`MusterMacApp.swift:12-19`).
-- **Core start.** It moves out of the window's `.task` (`MusterMacApp.swift:26-45`) into a `CoreStarter.start(model:)` that `applicationDidFinishLaunching` calls before it creates the status item. The window's `.task` may keep calling it, which is safe because `MusterModel.start` is idempotent (`MA:Sources/MusterUI/MusterModel.swift:109-110` guards `core == nil, startupTask == nil`).
+- **Core start.** It moves out of the window's `.task` (`MusterMacApp.swift:26-45`) into `MusterModel.startOnce()`, which `applicationDidFinishLaunching` calls before it creates the status item. One flag guards the whole body, so the window's `.task`, which only calls `startOnce()`, never runs it again: `MusterModel.start` alone is not idempotent, since after a gate a second call clears the gate and checks again (ADR 0437 §1).
 - **Pre-core states.** While `core == nil` no ViewModel exists, so Swift decides the item's state alone, from `MusterModel`:
   - **Starting** (`gate == nil`, `startError == nil`): the IDLE glyph with `appearsDisabled = true` and the tooltip "Muster is starting". A click shows a minimal panel: the header, "Starting Muster…", "Open Muster" and "Quit Muster".
   - **Needs setup** (`gate != nil`): the dimmed glyph with the PROBLEM badge and the tooltip "Muster's service needs setup".
@@ -150,11 +150,11 @@ RECEIVING has priority over SENDING. Both are true at once while this Mac sends 
 PROBLEM outranks NEEDS_YOU because a problem can mean that input sharing or the displays are in a state the person did not choose. The accessible label still names both ("1 problem, 2 sessions need you").
 
 **Template image.**
-- **Canvas.** 18 × 18 pt, drawn as vector PDFs. They are plain package resources in `MA:Sources/MusterUI/Resources/MenuBar/`, declared in `Package.swift` and loaded through `Bundle.module` with `isTemplate = true`; not an asset catalog, because command-line SwiftPM (`swift build`, `swift test`) does not compile `.xcassets`. The menu bar tints them, so no colour is ever used.
+- **Canvas.** 18 × 18 pt, drawn as vector PDFs. They are plain package resources in `MA:Sources/MusterUI/Resources/StatusGlyphs/` (`.process`), written by `MA:scripts/generate-status-glyphs.py` from `MusterMark`'s geometry, declared in `Package.swift` and loaded through `Bundle.module` with `isTemplate = true`; not an asset catalog, because command-line SwiftPM (`swift build`, `swift test`) does not compile `.xcassets`. The menu bar tints them, so no colour is ever used.
 - **Base glyph.** A template version of `MusterMark`, 14 pt tall, centred. `MusterMark` keeps its private brand colours elsewhere (`MusterMark.swift:28-30`), and the template drops them.
 - **Mode marker** (top-right quadrant): none for IDLE; a 5 pt right chevron for SENDING; a 6 pt pointer arrow for RECEIVING.
 - **Badge** (bottom-right, 6 pt, with a 1 pt transparent knock-out ring so it separates from the mark): WORKING is a hollow ring (1.5 pt stroke); NEEDS_YOU is a filled dot; PROBLEM is a filled triangle.
-- **Composition.** `StatusGlyphs` (`MA:Sources/MusterUI/MenuBar/StatusGlyphs.swift`, `#if os(macOS)`) holds the mode × badge table and composites the 3 base PDFs and 3 badge PDFs into 12 cached `NSImage`s with `isTemplate = true`. `StatusItemController` only installs them, so `StatusIconTests` runs under `swift test`.
+- **Composition.** `StatusGlyphs` (`MA:Sources/MusterUI/MenuBar/StatusGlyphs.swift`, `#if os(macOS)`) holds the mode × badge table and composites the mark, the 2 mode markers and the 3 badges, each marker and badge over its 1 pt knock-out, into 12 cached `NSImage`s with `isTemplate = true`. `StatusItemController` only installs them, so `StatusIconTests` runs under `swift test`.
 - **Service state.** `appearsDisabled` is set while `service != SERVICE_READY`. In NEEDS_SETUP and UNREACHABLE the badge is still PROBLEM, so a person sees a dimmed mark with a triangle. Before the core exists, the pre-core states of §2.1 apply.
 
 | | NONE | WORKING | NEEDS_YOU | PROBLEM |
@@ -1071,11 +1071,11 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 
 | Component | Build or reuse | Where | Notes |
 |---|---|---|---|
-| `StatusItemController` | build | `MA:Apps/macOS/StatusItemController.swift` | AppKit glue only: owns the `NSStatusItem`, installs the glyphs from `StatusGlyphs`, the right-click menu, the left-click toggle and the pre-core states (§2.1). It observes `model.vm.menuBar`. |
-| `StatusGlyphs` | build | `MA:Sources/MusterUI/MenuBar/StatusGlyphs.swift` (`#if os(macOS)`) | The mode × badge table and the compositor of the 12 template images, from the PDFs in `MA:Sources/MusterUI/Resources/MenuBar/` (`Bundle.module`). Tested by `StatusIconTests`. |
-| `MenuPanelController` | build | `MA:Apps/macOS/MenuPanelController.swift` | Owns the non-activating `NSPanel`: placement, close triggers, the global click monitor and `MenuPanel{open}` reporting. Hosts `MenuPanelView` in an `NSHostingView` with `sizingOptions = []` and applies the content's fitting height through `PanelFrame` (§2.1). |
+| `StatusItemController` | build | `MA:Sources/MusterUI/MenuBar/StatusItemController.swift` (`#if os(macOS)`; ADR 0437) | AppKit glue over the pure `StatusItemState` and `StatusMenu`: owns the `NSStatusItem`, installs the glyphs from `StatusGlyphs`, the right-click menu, the left-click toggle and the pre-core states (§2.1). It observes `model.vm.menuBar`. |
+| `StatusGlyphs` | build | `MA:Sources/MusterUI/MenuBar/StatusGlyphs.swift` (`#if os(macOS)`) | The mode × badge table and the compositor of the 12 template images, from the PDFs in `MA:Sources/MusterUI/Resources/StatusGlyphs/` (`Bundle.module`). Tested by `StatusIconTests`. |
+| `MenuPanelController` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelController.swift` (`#if os(macOS)`; ADR 0437) | Owns the non-activating `NSPanel`: placement, close triggers, the global click monitor and `MenuPanel{open}` reporting. Hosts `MenuPanelView` in an `NSHostingView` with `sizingOptions = []` and applies the content's fitting height through `PanelFrame` (§2.1). |
 | `PanelFrame` | build | `MA:Sources/MusterUI/MenuBar/PanelFrame.swift` (`#if os(macOS)`) | A pure function from (content size, status-item rect, visible frame, current frame) to the new frame: top edge fixed, sub-0.5 pt changes ignored, clamped (§3.5). Tested by `PanelFrameTests`. |
-| `WindowPresenter` + `WindowOpenerBridge` | build | `MA:Apps/macOS/` | Raises the main window: an existing one first, including a minimized one; `openWindow(id: "main")` only when none exists (§4.1). |
+| `WindowPresenter` + `WindowOpenerBridge` | build | `MA:Sources/MusterUI/MenuBar/` (`#if os(macOS)`; ADR 0437) | Raises the main window: an existing one first, including a minimized one; `openWindow(id: "main")` only when none exists (§4.1). |
 | `LaunchOptions` | build | `MA:Sources/MusterUI/LaunchOptions.swift` | Parses `--launched-at-login` (§5.5). `MusterMacApp.swift` only calls it. |
 | `MenuPanelView` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelView.swift` (`#if os(macOS)`) | Header, one `ScrollView`, footer. Renders `MenuBarView`, `DeskView` and `MonitorsView`. |
 | `PanelSection` | build | `MenuBar/` | Title, scope label, separator. Content comes from rows. |
@@ -1093,7 +1093,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 | `OutcomeStrip` | build (S13) | `MA:Sources/MusterUI/Monitors/OutcomeStrip.swift` | One line per `MacOutcome`, with glyph, tone and optional Retry. Posts the announcement once per result id. Not before S13. |
 | `PermissionRowView` | build | `MenuBar/` | Holder line, path with Copy, fixes. Reused in Settings pages. |
 | `DeviceControlTile` | **reuse** (make `internal`) | `MA:Sources/MusterUI/NetworkScreens.swift:1033` (private today) | The member tile "Shared Macs: {count}" with Manage… under Settings › Members (§5.1; `DeskView.members_tile`). |
-| `MusterMark` | **reuse** + new template PDF | `MusterMark.swift` (colours `:28-30` stay private) | The header uses the full-colour mark. The status item uses a new monochrome `MusterMarkTemplate` PDF (18 pt canvas) in `Resources/MenuBar/`, plus the mode and badge PDFs. |
+| `MusterMark` | **reuse** + new template PDF | `MusterMark.swift` (colours `:28-30` stay private) | The header uses the full-colour mark. The status item uses a monochrome template PDF of the mark (18 pt canvas) in `Resources/StatusGlyphs/`, plus the mode and badge PDFs. |
 | `StateBadge` | **do not reuse** | `AgentScreens.swift:435-451` | It maps state strings to system colours that fail contrast. Panel glyphs come from `MenuSessionKind` and `Tone`. |
 | `ToastStack` | **do not reuse** | `MusterRootView.swift:281-303` | Panel results are rows and strips (P5). |
 | `ProgressView` (indeterminate) | system | — | Only for SERVICE_STARTING and a pending write's 12 pt glyph. Never for a session that waits. |

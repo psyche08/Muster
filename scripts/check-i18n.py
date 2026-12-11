@@ -33,7 +33,9 @@ Apple (src/native/apple/MusterApp, Localizable.xcstrings):
   - every entry has an `en` and a `zh-Hans` string unit marked translated,
     with the same format specifiers, unless it says shouldTranslate: false;
   - every literal in a localizable SwiftUI initializer (Text("…"),
-    Button("…"), …) and every String(localized: "…") is a catalog key;
+    Button("…"), …), every String(localized: "…") and every literal given
+    to NSMenuItem(title:) or .toolTip = is a catalog key, and the AppKit
+    ones come through String(localized:), since AppKit looks nothing up;
   - no other Swift string literal outside tests contains Chinese characters.
 
 Android (values/ + values-zh-rCN/ strings.xml), HarmonyOS (base/ + zh_CN/
@@ -365,14 +367,20 @@ def rust_unused(entries: dict[str, dict]) -> None:
 # --- Apple ------------------------------------------------------------------
 
 SPECIFIER = re.compile(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?(?:lld|llu|ld|lu|lf|@|d|u|f|i|s|x|X|c)")
+# AppKit text the status item sets (ADR 0437): AppKit never looks a literal
+# up, so one must come through String(localized:).
+APPKIT_TEXT = r"\bNSMenuItem\(\s*title:\s*|\.toolTip\s*=\s*"
+APPKIT_LITERAL = re.compile(f"(?:{APPKIT_TEXT})$")
 # Initializers and modifiers whose string-literal argument SwiftUI looks up
 # in the catalog (a LocalizedStringKey). `String(localized:)` is the same
-# for code that builds a String.
+# for code that builds a String, and AppKit's text above must be one.
 LOCALIZABLE_CALL = re.compile(
     r"(?:\b(?:Text|Button|Label|Toggle|Section|Picker|TextField|SecureField|Menu|LabeledContent|Link|"
     r"ContentUnavailableView|GroupBox|DisclosureGroup|Stepper|NavigationLink|ControlGroup|"
     r"navigationTitle|help|alert|confirmationDialog|accessibilityLabel|accessibilityHint|"
-    r"accessibilityValue|badge|searchable)\(\s*|String\(\s*localized:\s*)$"
+    r"accessibilityValue|badge|searchable)\(\s*|String\(\s*localized:\s*|"
+    + APPKIT_TEXT
+    + r")$"
 )
 
 
@@ -530,6 +538,8 @@ def apple_checks(strings: dict[str, dict]) -> None:
             if LOCALIZABLE_CALL.search(line[:column]):
                 if key.strip("\x00 ") and key not in keys:
                     problem(f"{rel(path)}:{number}", f"{literal[:50]!r} is not in Localizable.xcstrings")
+                if key.strip("\x00 ") and APPKIT_LITERAL.search(line[:column]):
+                    problem(f"{rel(path)}:{number}", f"{literal[:40]!r} is shown untranslated by AppKit (wrap it in String(localized:))")
             elif HAN.search(key) and key not in keys:
                 problem(f"{rel(path)}:{number}", f"hardcoded Chinese literal {literal[:40]!r} (use String(localized:), or mark `// i18n: <why>`)")
 
