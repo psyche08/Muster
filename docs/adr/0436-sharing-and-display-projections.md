@@ -215,7 +215,7 @@ message DeskView {
   string stopped_by = 22;
   repeated DeskMemberRow members = 23; // every added Mac, in Rust's order
   uint32 panel_members = 24;           // how many of them the panel shows (at most 4)
-  More members_more = 25;              // the panel's remainder
+  More members_more = 25;              // the panel's remainder; its row sends `manage`
   repeated DeskCandidateRow candidates = 26;
   repeated PermissionRow permissions = 27;
   DeskLayoutView layout = 28;          // the mini map; absent with no tile
@@ -230,6 +230,7 @@ message DeskView {
   uint64 paused_for_quit = 37;         // a DeskIntent.pause_for_quit id, once it answered OK
   string members_tile = 38;            // Settings › Members: "Shared Macs: 2"
   PanelAction manage = 39;             // Manage…: Settings › Shared Macs
+  string release_line = 40;            // Settings › Release, the chord's sentence; "" while loading
 }
 
 // A value a picker offers.
@@ -575,7 +576,7 @@ Controls that carry a value are typed intents:
 | `DeskIntent.set_enabled(b)` | `DeskRequest.set_enabled(b)` |
 | `DeskIntent.set_share{device_id, on}` | `DeskRequest.set_rights(DeskGrant{device_id, share: on})` |
 | `DeskIntent.set_allow_relay(b)` | `DeskRequest.set_options(DeskOptions{allow_relay: b})` |
-| `DeskIntent.set_interface(v)` | `DeskRequest.set_options(DeskOptions{interface: v})` |
+| `DeskIntent.set_interface(v)` | `DeskRequest.set_options(DeskOptions{interface: v})`, only when `v` is not the selected value (§5) |
 | `DeskIntent.drag_tile`, `select_tile`, `move_tile` | nothing: the app-core draft only |
 | `DeskIntent.place(p)` | `DeskRequest.place(p)` |
 | `DeskIntent.pause_for_quit(id)` | `DeskRequest.set_enabled(false)`; on OK, `paused_for_quit = id` |
@@ -634,7 +635,7 @@ Action ids, protocol literals that shells never read:
 | `copy_path` | permission | `CopyText{holder_path}` | — | — |
 | `fix` | `desk` (`status_fix`) | the first fix of the first missing required permission | — | — |
 | `open_muster_settings` | relay, ended, failed rows | `OpenSettings` (Shared Macs or Displays) | — | RAISE_MAIN_WINDOW |
-| `manage` | `desk` | `OpenSettings{SHARED_MACS}` | — | RAISE_MAIN_WINDOW |
+| `manage` | `desk`: Manage… on the Members tile, and the panel's `members_more` row | `OpenSettings{SHARED_MACS}` | — | RAISE_MAIN_WINDOW |
 | `add_a_mac` | `desk` (`empty_action`) | `OpenSettings{SHARED_MACS}` | — | RAISE_MAIN_WINDOW |
 | `add_device` | `desk` (`empty_action`) | the existing pairing flow (`ShowInvite`) | — | RAISE_MAIN_WINDOW |
 | `arrange` | `desk.layout`, tile | opens the draft and `OpenSettings{SHARED_MACS}` | — | RAISE_MAIN_WINDOW |
@@ -660,6 +661,13 @@ on enums, `presentation`, `enabled` and presence:
 - `DeskView`: every field. The panel uses `members[..panel_members]` with
   `summary` and `menu_actions`; Settings uses all members with `share`,
   `share_label`, `inbound`, `outbound`, `path_label` and `actions`.
+- The panel's `members_more` row ("{count} more in Muster") sends
+  `DeskView.manage`, `menu_action{row_key: "desk", action_id: "manage"}`
+  with its RAISE_MAIN_WINDOW, which opens Settings › Shared Macs, where
+  every member is listed. It is the one exception to S15's rule that an
+  "N more" row sends `Intent.open_agents` (menu-bar-ui §4.1): `More`
+  carries no action, so the row borrows `manage`, which is present
+  whenever `members_more` is.
 - `DeskMemberRow`, `DeskCandidateRow`, `PermissionRow`,
   `DeskLayoutView`, `DeskTileView`, `DeskArrow`, `DeskDraftView`,
   `SnapGuide`, `DraftIssue`, `DeskChoice`, `DeskPlaceOption`: every field.
@@ -672,10 +680,14 @@ on enums, `presentation`, `enabled` and presence:
 - `Effect.copy_text`.
 
 Static titles are Swift literals in the String Catalog: the section and
-page title "Shared Macs" / "共享的 Mac" (U-d), "Displays", "Options",
-"Connect over", "Allow sharing over relay connections", "Release",
-"Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
-and "Arrangement". Everything else is Rust text.
+page title "Shared Macs" / "共享的 Mac" (U-d), "Displays", "Add a Mac",
+"Options", "Connect over", "Allow sharing over relay connections" and its
+footer "Slower, and the relay can see keystroke timing.", "Release",
+"Permissions", "Brightness", "Control", "Use DDC/CI for this display",
+"Disconnected" and "Arrangement". None of them carries a value. Everything
+else is Rust text: Swift composes no sentence around a Rust value, so the
+Release section's line is `release_line`, not a Swift format string
+around `release_chord`.
 
 ### 3. Daemon prerequisites (`muster.proto`, S16-1)
 
@@ -752,8 +764,20 @@ message MonitorsStatus {
 - Events: `Ev::Desk` gives `Msg::Desk(DeskStatus)`, `Ev::Monitors`
   `Msg::Monitors(MonitorsStatus)`. Write answers are
   `Msg::DeskAnswer{op, result}` and `Msg::MonitorsAnswer{op, uuid,
-  result}`. A desk answer replaces the stored status after `diagnostics`
-  is dropped; diagnostics are never projected.
+  result}`. Diagnostics are dropped from every status and never
+  projected.
+- **Which desk status wins.** `DeskStatus` has no revision, and musterd
+  answers a write from the request's task while the watch sends from its
+  own, so a write's answer can reach app-core after a newer watch event.
+  While the desk watch is open and has delivered a status, the watch is
+  the only source of status: an answer's status is dropped, and the
+  change the write made arrives through the watch, which every change
+  wakes. The answer still clears or sets `notice`, gives the
+  `paused_for_quit` echo and closes or keeps the arrangement draft.
+  Without a watch, or before its first status, the answer's status is
+  stored, as it is the newest there is. A monitors answer carries
+  `MonitorsStatus.rev` and is not applied when it is older than the
+  stored status.
 - `MenuPanel{open}` also sends `MonitorsRequest{list: true}`
   (DisplayServices only, never DDC).
 - `Msg::Policy` compares the policy with `desk` cleared before it drops
@@ -811,12 +835,16 @@ stays for a musterd that reports its permissions while OFF.
 
 `detail` also carries Secure Input ("Typing stays on this Mac while a
 password field is focused") whenever `SECURE_INPUT` is a reason.
-`release_chord` is "⌃⌥⇧X".
+`release_chord` is "⌃⌥⇧X". `release_line`, the line under Settings ›
+Release, reads "{chord} returns your keyboard and mouse to this Mac" in
+every mode once musterd has answered; `release_hint` stays the panel's,
+for SENDING and POINTING only.
 
 **Members** are every entry in `policy.grants`, ordered online first,
 then by name, then by id. The panel shows `panel_members` (at most 4)
-and `members_more` counts the rest. Each row's `share` is
-`DeskGrant.share`, read only through `desk::shares_with`.
+and `members_more` counts the rest; its row sends `manage` (§2.7). Each
+row's `share` is `DeskGrant.share`, read only through
+`desk::shares_with`.
 
 **Access lines.** The inbound line is that Mac using this Mac, from this
 Mac's own state; the outbound line is this Mac using that Mac, from its
@@ -888,7 +916,12 @@ invite only asks.
 Thunderbolt", value `auto`), Thunderbolt (`thunderbolt`), Wi-Fi (`wifi`),
 Ethernet (`ethernet`) and PeerLink (`peerlink`), the values `muster desk
 options --interface` accepts, plus the current value when it is a BSD
-name set from the CLI. `interface` is `DeskPolicy.interface`.
+name set from the CLI. `interface` is `DeskPolicy.interface`, with a
+stored "" read as `auto`. musterd treats every interface write, even of
+the same value, as a reset: this Mac and every peer forget the lanes they
+learned (ADR 0452). So app-core sends `set_interface(v)` only when `v`
+differs from the selected value, and sends nothing before musterd has
+said what is selected; a shell sends every selection.
 
 **Members tile.** Settings › Members shows `members_tile` ("Shared Macs:
 {count}") with `manage`, whenever `supported`. While `loading`, `manage`
@@ -1155,6 +1188,7 @@ promises display control.
 | `not_connected_over` | Not connected over {interface} | 未通过 {interface} 连接 |
 | `fix` | Fix… | 修复… |
 | `release_hint` | Press {chord} to return | 按 {chord} 返回 |
+| `release_line` | {chord} returns your keyboard and mouse to this Mac | 按 {chord} 即可让键盘和鼠标回到这台 Mac |
 | `take_back` | Take Back | 收回 |
 | `empty_off` | Turn on to move your pointer to your other Macs | 开启后即可把指针移到你的其他 Mac 上 |
 | `empty_no_macs` | Add a Mac to share this keyboard and mouse | 添加一台 Mac 来共享这套键盘和鼠标 |
@@ -1765,6 +1799,71 @@ See the slices in §13. Results are recorded here as each lands.
   src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
   origin/main` and `python3 scripts/check-public-content.py`. Nothing
   failed, so the end checks changed no code.
+- S16 final review fixes (`cf750031..074fc704`), with these decisions
+  where the contract was silent or its rule had a hazard:
+  - The panel's `members_more` row sends `DeskView.manage` (§2.6, §2.7,
+    §5): Settings › Shared Macs lists the Macs it counts, so it is the
+    one exception to S15's rule that an "N more" row opens the Agents
+    screen. `More` carries no action and gains none; `manage` is present
+    whenever the view is, so whenever `members_more` is. menu-bar-ui §3.1
+    and §4.1 say so.
+  - "Connect over" writes only a change (§2.5, §5). musterd treats every
+    interface write, even of the same value, as a reset of what this Mac
+    and its peers learned (ADR 0452), so `set_interface(v)` is dropped
+    when `v` is the selected value (a stored "" reads `auto`) and while
+    no status is known (the picker has no options then). A shell sends
+    every selection. A choice made while an earlier interface write is
+    still unanswered is compared with the stored value too: local writes
+    answer in milliseconds, and the view shows what musterd stored, so a
+    dropped re-choice is visible and can be made again.
+  - Settings › Release reads the new `DeskView.release_line = 40`
+    (`desk.release_line`, "{chord} returns your keyboard and mouse to
+    this Mac"), set in every mode once musterd has answered, so Swift
+    composes no sentence around `release_chord`; `release_hint` stays
+    the panel's, for SENDING and POINTING. "Add a Mac", "Permissions" and
+    the relay switch's footer "Slower, and the relay can see keystroke
+    timing." join §2.7's static literals: none carries a value. The field
+    is additive: both generators were rerun (`app.pb.swift`, HarmonyOS
+    `muster.js` and `muster.d.ts`), and a second run leaves no diff.
+  - While the desk watch is open and has delivered a status, it is the
+    only source of status (§4). `DeskStatus` has no revision and musterd
+    answers a write from the request's task while the watch sends from
+    its own, so an answer could arrive after a newer watch event: Pause
+    Sharing during a visit, an answer still RECEIVING, and the watch
+    already PAUSED left the icon on RECEIVING and Take Back in the
+    panel. `msg_answer` and an accepted Apply (`arrangement::applied`)
+    still clear or set `notice`, give the `paused_for_quit` echo and close
+    the draft, and store the answer's status only without a watch or
+    before its first status. Every change a write makes wakes the watch
+    (musterd's policy writes and the engine's published status both
+    notify it). A revision in `DeskStatus`, as monitors has, was not
+    added: it would be a `muster.proto` change for one reader.
+  - menu-bar-ui uses the frozen routes: Resume Sharing is
+    `menu_action{…, resume_desk}`, Disconnect is
+    `menu_action{monitors.<uuid>, disconnect}` after its Confirm, "Use
+    DDC/CI" is `MonitorsIntent.set_ddc`, Remote capture and Dim all are
+    marked as S10's and S13's (no intent here). Allow… is an inline
+    Confirm with no checkboxes in §3.1 and the §6.2 wireframe, the
+    section, empty-state rows and Settings page read "Shared Macs", and
+    §6.6 drops S10's lock-together switch and names its static literals
+    and `release_line`.
+
+  Checks: `cargo test -p muster-app-core -p muster-i18n -p muster-proto
+  -p muster-ffi` (app-core 450 unit tests, 1 ignored as before, and every
+  other test binary of the four crates passed), with the new
+  `update::desk::tests::members_more_row_sends_manage_to_shared_macs`,
+  `reselecting_the_interface_writes_nothing` and
+  `answers_never_overwrite_a_newer_watch_status`, and `release_line`
+  asserted in `status_lines_name_target_and_visitor`; clippy
+  (`--no-deps --all-targets`) on muster-app-core, muster-i18n,
+  muster-proto and muster-ffi with only the known
+  `desktop_startup.rs:511`; `rustfmt --check` on the touched Rust files;
+  both `gen-protos.sh` scripts, rerun with no diff; `cargo build -p
+  muster-ffi`, then `swift build` and `swift test` in
+  `src/native/apple/MusterApp` linked against it (161 tests); `python3
+  scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`,
+  `scripts/check-adr.sh origin/main` and `python3
+  scripts/check-public-content.py`. No Swift source changed.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS

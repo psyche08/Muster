@@ -80190,6 +80190,7 @@ export const muster = $root.muster = (() => {
              * @property {number|Long|null} [pausedForQuit] DeskView pausedForQuit
              * @property {string|null} [membersTile] DeskView membersTile
              * @property {muster.app.IPanelAction|null} [manage] DeskView manage
+             * @property {string|null} [releaseLine] DeskView releaseLine
              */
 
             /**
@@ -80524,6 +80525,14 @@ export const muster = $root.muster = (() => {
             DeskView.prototype.manage = null;
 
             /**
+             * DeskView releaseLine.
+             * @member {string} releaseLine
+             * @memberof muster.app.DeskView
+             * @instance
+             */
+            DeskView.prototype.releaseLine = "";
+
+            /**
              * Creates a new DeskView instance using the specified properties.
              * @function create
              * @memberof muster.app.DeskView
@@ -80633,6 +80642,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 38, wireType 2 =*/306).string(message.membersTile);
                 if (message.manage != null && Object.hasOwnProperty.call(message, "manage"))
                     $root.muster.app.PanelAction.encode(message.manage, writer.uint32(/* id 39, wireType 2 =*/314).fork(), q + 1).ldelim();
+                if (message.releaseLine != null && Object.hasOwnProperty.call(message, "releaseLine"))
+                    writer.uint32(/* id 40, wireType 2 =*/322).string(message.releaseLine);
                 return writer;
             };
 
@@ -80832,6 +80843,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 39: {
                             message.manage = $root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 40: {
+                            message.releaseLine = reader.string();
                             break;
                         }
                     default:

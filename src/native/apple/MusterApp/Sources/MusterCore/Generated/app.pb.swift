@@ -7269,7 +7269,7 @@ public nonisolated struct Muster_App_DeskView: @unchecked Sendable {
     set {_uniqueStorage()._panelMembers = newValue}
   }
 
-  /// the panel's remainder
+  /// the panel's remainder; its row sends `manage`
   public var membersMore: Muster_App_More {
     get {_storage._membersMore ?? Muster_App_More()}
     set {_uniqueStorage()._membersMore = newValue}
@@ -7373,6 +7373,12 @@ public nonisolated struct Muster_App_DeskView: @unchecked Sendable {
   public var hasManage: Bool {_storage._manage != nil}
   /// Clears the value of `manage`. Subsequent reads from it will return its default value.
   public mutating func clearManage() {_uniqueStorage()._manage = nil}
+
+  /// Settings › Release, the chord's sentence; "" while loading
+  public var releaseLine: String {
+    get {_storage._releaseLine}
+    set {_uniqueStorage()._releaseLine = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -18945,7 +18951,7 @@ nonisolated extension Muster_App_AccessLine: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0\u{3}release_line\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -18987,6 +18993,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
     var _pausedForQuit: UInt64 = 0
     var _membersTile: String = String()
     var _manage: Muster_App_PanelAction? = nil
+    var _releaseLine: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19036,6 +19043,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       _pausedForQuit = source._pausedForQuit
       _membersTile = source._membersTile
       _manage = source._manage
+      _releaseLine = source._releaseLine
     }
   }
 
@@ -19093,6 +19101,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         case 37: try { try decoder.decodeSingularUInt64Field(value: &_storage._pausedForQuit) }()
         case 38: try { try decoder.decodeSingularStringField(value: &_storage._membersTile) }()
         case 39: try { try decoder.decodeSingularMessageField(value: &_storage._manage) }()
+        case 40: try { try decoder.decodeSingularStringField(value: &_storage._releaseLine) }()
         default: break
         }
       }
@@ -19222,6 +19231,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       try { if let v = _storage._manage {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 39)
       } }()
+      if !_storage._releaseLine.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._releaseLine, fieldNumber: 40)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19270,6 +19282,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._pausedForQuit != rhs_storage._pausedForQuit {return false}
         if _storage._membersTile != rhs_storage._membersTile {return false}
         if _storage._manage != rhs_storage._manage {return false}
+        if _storage._releaseLine != rhs_storage._releaseLine {return false}
         return true
       }
       if !storagesAreEqual {return false}

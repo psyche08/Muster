@@ -438,6 +438,53 @@ fn answers_drop_diagnostics() {
     assert!(state.desk.status.as_ref().unwrap().diagnostics.is_none());
 }
 
+/// `DeskStatus` has no revision, and a write's answer can reach the core
+/// after a newer status from the watch: Mac-B is visiting when Pause
+/// Sharing is clicked, the answer still says RECEIVING, and the watch has
+/// already sent PAUSED. While the watch is open and has delivered a status,
+/// the answer's status is dropped; its notice, the Pause Sharing and Quit
+/// echo and the arrangement draft are still handled (ADR 0436 §4).
+#[tokio::test]
+async fn answers_never_overwrite_a_newer_watch_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    let mut visiting = ready(&[("mac-b", true)]);
+    visiting.mode = DeskMode::Receiving as i32;
+    visiting.visitor = "mac-b".into();
+    let mut paused = ready(&[("mac-b", true)]);
+    paused.policy.as_mut().unwrap().enabled = false;
+    paused.mode = DeskMode::Paused as i32;
+
+    // Open, but no status yet: the answer is the newest there is.
+    open_watch(&mut state, &ctx);
+    let epoch = state.desk.watching().unwrap();
+    msg_answer(&mut state, "set_enabled", 0, Ok(Box::new(visiting.clone())));
+    assert_eq!(desk(&state).mode(), DeskMode::Receiving);
+
+    // The watch speaks: a later, older answer changes nothing but the echo
+    // and the notice.
+    state.desk.notice = "an earlier refusal".into();
+    msg_status(&mut state, epoch, paused.clone());
+    msg_answer(&mut state, "set_enabled", 7, Ok(Box::new(visiting.clone())));
+    let view = desk(&state);
+    assert_eq!(view.mode(), DeskMode::Paused);
+    assert!(view.take_back.is_none());
+    assert!(view.visitor.is_empty());
+    assert_eq!(fixtures::menu(&state).mode(), MenuBarMode::Idle);
+    assert_eq!(view.paused_for_quit, 7);
+    assert!(view.notice.is_empty());
+
+    // An accepted Apply too.
+    applied(&mut state, 1, false, Ok(Box::new(visiting.clone())));
+    assert_eq!(desk(&state).mode(), DeskMode::Paused);
+
+    // Without a watch the answer is kept, as before.
+    state.desk.stop();
+    msg_answer(&mut state, "set_enabled", 0, Ok(Box::new(visiting)));
+    assert_eq!(desk(&state).mode(), DeskMode::Receiving);
+}
+
 /// A sharing change arrives with the policy; it must not drop an open
 /// Access page draft (ADR 0436 §4).
 #[tokio::test]
@@ -572,6 +619,9 @@ fn status_lines_name_target_and_visitor() {
     assert_eq!(view.tone(), Tone::Plain);
     assert!(view.release_hint.is_empty() && view.take_back.is_none());
     assert_eq!(view.release_chord, RELEASE_CHORD);
+    // Settings › Release says the chord in every mode.
+    let release_line = t!(desk::RELEASE_LINE, chord = RELEASE_CHORD);
+    assert_eq!(view.release_line, release_line);
 
     status.policy.as_mut().unwrap().grants[1].share = false;
     set_status(&mut state, status.clone());
@@ -589,6 +639,7 @@ fn status_lines_name_target_and_visitor() {
         t!(desk::RELEASE_HINT, chord = RELEASE_CHORD)
     );
     assert!(view.take_back.is_none());
+    assert_eq!(view.release_line, release_line);
     assert_eq!(fixtures::menu(&state).mode(), MenuBarMode::Sending);
 
     status.mode = DeskMode::Pointing as i32;
@@ -605,6 +656,7 @@ fn status_lines_name_target_and_visitor() {
     assert_eq!(view.status, t!(desk::STATUS_RECEIVING, mac = "Mac-C"));
     assert_eq!(view.visitor, "Mac-C");
     assert!(view.release_hint.is_empty());
+    assert_eq!(view.release_line, release_line);
     assert_eq!(view.take_back.as_ref().unwrap().id, TAKE_BACK);
 
     status.mode = DeskMode::ReceivingPointer as i32;
@@ -1219,6 +1271,52 @@ fn members_order_online_first_and_cap_the_panel() {
     assert_eq!(row(&view, "mac-d").presence(), Presence::Offline);
 }
 
+/// The panel's "N more" row under Shared Macs has a destination of its
+/// own: it sends `manage`, which opens Settings › Shared Macs, where every
+/// member is listed, never the Agents screen S15's "N more" rows open
+/// (ADR 0436 §2.7). `manage` is present whenever `members_more` is.
+#[tokio::test]
+async fn members_more_row_sends_manage_to_shared_macs() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    assert!(desk(&state).members_more.is_none(), "nothing while loading");
+    let network = state.network.as_mut().unwrap();
+    for (id, name) in [("mac-d", "Mac-D"), ("mac-e", "Mac-E"), ("mac-f", "Mac-F")] {
+        network
+            .members
+            .push(fixtures::member(id, name, "online", false));
+    }
+    let four = [
+        ("mac-b", true),
+        ("mac-c", true),
+        ("mac-d", true),
+        ("mac-e", true),
+    ];
+    set_status(&mut state, ready(&four));
+    assert!(desk(&state).members_more.is_none(), "four fit the panel");
+
+    let five = [&four[..], &[("mac-f", false)]].concat();
+    set_status(&mut state, ready(&five));
+    let view = desk(&state);
+    let more = view.members_more.as_ref().expect("the fifth Mac is more");
+    assert_eq!(more.count, 1);
+    assert_eq!(more.label, t!(menu::MORE_IN_MUSTER, count = 1));
+    let manage = view.manage.as_ref().expect("the row's destination");
+    assert_eq!(manage.id, MANAGE);
+    assert!(manage.enabled);
+    assert_eq!(manage.presentation(), Presentation::RaiseMainWindow);
+
+    state.screen = Screen::Agents;
+    fixtures::act(&mut state, &ctx, &view.key, &manage.id);
+    assert_eq!(state.screen, Screen::Settings);
+    let target = crate::render::view_model(&state)
+        .settings_section
+        .expect("Settings › Shared Macs was asked for");
+    assert_eq!(target.section(), SettingsSection::SharedMacs);
+    assert!(state.desk.sent.is_empty(), "navigation writes nothing");
+}
+
 /// Remove and Stop Sharing name keyboard, mouse and the clipboard only:
 /// no display text before S13.
 #[tokio::test]
@@ -1563,6 +1661,52 @@ async fn interface_options_and_set_interface() {
             ..Default::default()
         })]
     );
+}
+
+/// Every interface write, even of the same value, makes this Mac and its
+/// peers forget the lanes they learned (ADR 0452), so app-core writes
+/// "Connect over" only when the choice changes it (ADR 0436 §5).
+#[tokio::test]
+async fn reselecting_the_interface_writes_nothing() {
+    use app::desk_intent::Op as I;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    let interface = |value: &str| {
+        Op::SetOptions(v1::DeskOptions {
+            interface: Some(value.into()),
+            ..Default::default()
+        })
+    };
+
+    // Before musterd says what is selected, nothing is written.
+    intent_desk(&mut state, &ctx, I::SetInterface("thunderbolt".into()));
+    assert!(state.desk.sent.is_empty());
+
+    // A stored "" is Automatic.
+    let mut status = ready(&[("mac-b", true)]);
+    status.policy.as_mut().unwrap().interface = String::new();
+    set_status(&mut state, status.clone());
+    assert_eq!(desk(&state).interface, "auto");
+    intent_desk(&mut state, &ctx, I::SetInterface("auto".into()));
+    assert!(
+        state.desk.sent.is_empty(),
+        "Automatic again forgets nothing"
+    );
+    intent_desk(&mut state, &ctx, I::SetInterface("thunderbolt".into()));
+    assert_eq!(state.desk.sent, [interface("thunderbolt")]);
+
+    // Once musterd stores it, choosing it again writes nothing; a BSD name
+    // set from the CLI is compared as it is.
+    for value in ["thunderbolt", "en5"] {
+        state.desk.sent.clear();
+        status.policy.as_mut().unwrap().interface = value.into();
+        set_status(&mut state, status.clone());
+        intent_desk(&mut state, &ctx, I::SetInterface(value.into()));
+        assert!(state.desk.sent.is_empty(), "{value} again");
+        intent_desk(&mut state, &ctx, I::SetInterface("auto".into()));
+        assert_eq!(state.desk.sent, [interface("auto")]);
+    }
 }
 
 // ------------------------------------------------------------- permissions

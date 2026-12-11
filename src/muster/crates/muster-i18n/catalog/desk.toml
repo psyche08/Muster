@@ -131,6 +131,11 @@ zh-Hans = "修复…"
 en = "Press {chord} to return"
 zh-Hans = "按 {chord} 返回"
 
+[release_line]
+en = "{chord} returns your keyboard and mouse to this Mac"
+zh-Hans = "按 {chord} 即可让键盘和鼠标回到这台 Mac"
+note = "Settings › Shared Macs › Release, shown whatever the mode. {chord} is the release chord, such as ⌃⌥⇧X."
+
 [take_back]
 en = "Take Back"
 zh-Hans = "收回"

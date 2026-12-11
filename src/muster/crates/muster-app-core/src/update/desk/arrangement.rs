@@ -1184,7 +1184,8 @@ fn refused_as_stale(error: &muster_rpc::Error) -> bool {
 
 /// An Apply's answer. Accepted, the sheet closes; refused because the
 /// layout changed, the draft shows the conflict; refused otherwise, the
-/// notice says why and the draft stays.
+/// notice says why and the draft stays. An accepted answer's status is kept
+/// as `answer_status` allows: the open watch carries the new layout.
 pub(in crate::update) fn applied(
     state: &mut State,
     id: u64,
@@ -1202,7 +1203,7 @@ pub(in crate::update) fn applied(
             if mine {
                 state.desk.draft = None;
             }
-            set_status(state, *status);
+            answer_status(state, *status);
         }
         Err(error) => {
             log::debug!("desk apply_layout: {error}");

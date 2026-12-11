@@ -31280,6 +31280,9 @@ export namespace muster {
 
             /** DeskView manage */
             manage?: (muster.app.IPanelAction|null);
+
+            /** DeskView releaseLine */
+            releaseLine?: (string|null);
         }
 
         /** Represents a DeskView. */
@@ -31407,6 +31410,9 @@ export namespace muster {
 
             /** DeskView manage. */
             public manage?: (muster.app.IPanelAction|null);
+
+            /** DeskView releaseLine. */
+            public releaseLine: string;
 
             /**
              * Creates a new DeskView instance using the specified properties.

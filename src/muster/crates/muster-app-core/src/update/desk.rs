@@ -270,8 +270,8 @@ pub(super) fn backoff(failures: u32) -> Duration {
     Duration::from_secs(2u64 << failures.min(4)).min(REOPEN_CAP)
 }
 
-/// A write's answer: the status replaces the stored one, and a refusal
-/// shows until the next success, never only as a toast.
+/// A write's answer: a refusal shows until the next success, never only as
+/// a toast, and the status is kept as [`answer_status`] allows.
 pub(super) fn msg_answer(
     state: &mut State,
     op: &'static str,
@@ -284,12 +284,25 @@ pub(super) fn msg_answer(
             if quit != 0 {
                 state.desk.paused_for_quit = quit;
             }
-            set_status(state, *status);
+            answer_status(state, *status);
         }
         Err(error) => {
             log::debug!("desk {op}: {error}");
             state.desk.notice = t!(desk::WRITE_FAILED, error = error.shown());
         }
+    }
+}
+
+/// The status a write's answer carries. While the watch is open and has
+/// delivered a status, the watch is the only source: `DeskStatus` has no
+/// revision, and musterd answers a write from the request's task while the
+/// watch sends from its own, so the answer can arrive after a newer watch
+/// event and would bring an older state back (ADR 0436 §4). A change a
+/// write makes wakes the watch, which then carries it. Without a watch, or
+/// before its first status, the answer is the newest status there is.
+fn answer_status(state: &mut State, status: v1::DeskStatus) {
+    if state.desk.watching().is_none() || state.desk.status.is_none() {
+        set_status(state, status);
     }
 }
 
@@ -426,10 +439,12 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
             allow_relay: Some(allow),
             ..Default::default()
         }),
-        Some(I::SetInterface(value)) if !value.is_empty() => Op::SetOptions(v1::DeskOptions {
-            interface: Some(value),
-            ..Default::default()
-        }),
+        Some(I::SetInterface(value)) if changes_interface(state, &value) => {
+            Op::SetOptions(v1::DeskOptions {
+                interface: Some(value),
+                ..Default::default()
+            })
+        }
         // Placement never competes with a modified draft (ADR 0436 §10).
         Some(I::Place(place)) if arrangement::may_place(state) => Op::Place(place),
         Some(I::Place(_)) => {
@@ -453,9 +468,34 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
             arrangement::move_tile(state, to);
             return;
         }
-        Some(I::SetInterface(_)) | None => return,
+        Some(I::SetInterface(value)) => {
+            log::debug!("desk: interface {value:?} is already selected or not known yet");
+            return;
+        }
+        None => return,
     };
     write(state, ctx, op, 0);
+}
+
+/// Whether a "Connect over" choice changes the selected interface. musterd
+/// treats every interface write, even of the same value, as a reset that
+/// makes this Mac and its peers forget the lanes they learned (ADR 0452),
+/// so re-choosing the selected value writes nothing, and nothing is written
+/// before musterd has said what is selected (ADR 0436 §5).
+fn changes_interface(state: &State, value: &str) -> bool {
+    state
+        .desk
+        .status
+        .as_ref()
+        .is_some_and(|status| !value.is_empty() && value != selected_interface(status))
+}
+
+/// The selected "Connect over" value; a stored "" is `auto`.
+fn selected_interface(status: &v1::DeskStatus) -> &str {
+    match status.policy.as_ref().map_or("", |p| p.interface.as_str()) {
+        "" => "auto",
+        value => value,
+    }
 }
 
 /// A `PanelAction` on a `desk…` row key. `MenuAction.dont_ask` is never
@@ -844,6 +884,9 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     view.sending_to = name(state, &status.sending_to);
     view.visitor = name(state, &status.visitor);
     view.release_chord = RELEASE_CHORD.into();
+    // Settings › Release, whatever the mode; the panel's hint is only for
+    // while this Mac's input is on another Mac.
+    view.release_line = t!(desk::RELEASE_LINE, chord = RELEASE_CHORD);
     if sending {
         view.release_hint = t!(desk::RELEASE_HINT, chord = RELEASE_CHORD);
     }
@@ -854,6 +897,9 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
 
     let members = members(state, status);
     view.panel_members = members.len().min(PANEL_MEMBERS) as u32;
+    // The panel's "N more" row sends `manage`, which is always present: the
+    // rest are listed in Settings › Shared Macs, not on the Agents screen
+    // S15's "N more" rows open (ADR 0436 §2.7).
     view.members_more = super::menu_bar::more(members.len(), PANEL_MEMBERS);
     view.members_tile = t!(desk::MEMBERS_TILE, count = members.len());
     view.candidates = candidates(state, status);
@@ -863,11 +909,7 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     view.members = members;
     view.permissions = permissions;
     view.allow_relay = policy.allow_relay;
-    view.interface = if policy.interface.is_empty() {
-        "auto".into()
-    } else {
-        policy.interface.clone()
-    };
+    view.interface = selected_interface(status).into();
     view.interface_options = interface_options(&view.interface);
     if !state.desk.notice.is_empty() {
         view.notice = state.desk.notice.clone();

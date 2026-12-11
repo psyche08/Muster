@@ -1655,7 +1655,7 @@ message DeskView {
   string stopped_by = 22;
   repeated DeskMemberRow members = 23; // every added Mac, in Rust's order
   uint32 panel_members = 24;           // how many of them the panel shows (at most 4)
-  More members_more = 25;              // the panel's remainder
+  More members_more = 25;              // the panel's remainder; its row sends `manage`
   repeated DeskCandidateRow candidates = 26;
   repeated PermissionRow permissions = 27;
   DeskLayoutView layout = 28;          // the mini map; absent with no tile
@@ -1670,6 +1670,7 @@ message DeskView {
   uint64 paused_for_quit = 37;         // a DeskIntent.pause_for_quit id, once it answered OK
   string members_tile = 38;            // Settings › Members: "Shared Macs: 2"
   PanelAction manage = 39;             // Manage…: Settings › Shared Macs
+  string release_line = 40;            // Settings › Release, the chord's sentence; "" while loading
 }
 
 // A value a picker offers.
