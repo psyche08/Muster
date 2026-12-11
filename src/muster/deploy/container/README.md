@@ -4,10 +4,17 @@ See [ADR 0156](../../../../docs/adr/0156-container-process-resource-lifecycle.md
 This is an operator-applied infrastructure patch, not an automatic runtime
 upgrade. It was made for Apple container tag `1.6.1`, commit
 `aa8d76b44a834eee3ebf6a0bc577e376f65f6361` (Apache-2.0). It also applies to the
-`1.7.1` source archive (`Package.swift` at an offset), which has not been built
-or tested with it; see [ADR 0456](../../../../docs/adr/0456-multica-supervision-through-one-guest-shell.md).
+`1.7.1` source archive (`Package.swift` at an offset); `container-runtime-linux`
+1.7.1 builds with it and its `ProcessExitRegistryTests` pass; see
+[ADR 0456](../../../../docs/adr/0456-multica-supervision-through-one-guest-shell.md).
 An upgrade that installs an unpatched runtime brings back about 75 KB of
 retained host memory per exec.
+
+Apply the patch in the source's own repository. Inside another git work tree,
+such as a Homebrew prefix, `git apply` resolves the patch's paths from that
+tree's top, skips every one of them and still exits 0. Confirm that
+`git apply --check --reverse` passes and that the tests actually ran: a test
+filter that matches nothing also succeeds.
 
 The patch releases exited `LinuxProcess` objects, their RPC clients, completed
 monitor tasks and callbacks, and resumes then releases live wait continuations.

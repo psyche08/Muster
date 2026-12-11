@@ -135,10 +135,11 @@ longer than 32 bytes end it.
 The memory the helper already holds is returned only when its container
 stops. The virtual machines' footprints stay at what their guests have touched.
 
-Operator follow-ups outside this repository: build `container-runtime-linux`
-1.7.1 with the ADR 0156 patch, sign it with the operator's identity and install
-it the way the formula publishes the signed runtime, and keep a formula upgrade
-from replacing it with an unpatched bottle again.
+Outside this repository, the operator's package now publishes an Apple
+container release only with a runtime helper that carries the ADR 0156 patch,
+or one the operator has recorded as fixed upstream, and builds the patched
+helper itself when a release has none. Installing it replaces the helper the
+Multica container runs on, so it waits for the operator's maintenance window.
 
 ## Verification
 
@@ -187,8 +188,13 @@ from replacing it with an unpatched bottle again.
   keep-alive started it again five seconds later: the helper went from
   978.6 MB to 7.5 MB, the virtual machine from 799 MB to 449 MB, and the
   daemon, both mounts and the bridge wrappers came back.
-- Runtime patch: `git apply --check` of the ADR 0156 patch against the Apple
-  container 1.7.1 source archive succeeds; only `Package.swift` applies at an
-  offset. It was not built, signed or installed.
+- Runtime patch: the ADR 0156 patch applies to the Apple container 1.7.1
+  source archive (`Package.swift` at an offset). With Swift 6.4.2,
+  `container-runtime-linux` 1.7.1 builds with it in release on two Macs, and
+  its five `ProcessExitRegistryTests` pass on one of them. A first attempt
+  inside another git work tree had `git apply` skip every file and still
+  succeed, which the build now checks for. In a test of the operator's signer
+  with an ad-hoc identity, the build took the bottle helper's place with its
+  identifier and entitlements; it is not installed yet.
 - Not performed: a build of the Apple app with this daemon, installation on the
   operator's Mac, and a measurement of the helper there under the new daemon.
