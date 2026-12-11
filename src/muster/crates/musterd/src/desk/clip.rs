@@ -9,21 +9,21 @@
 //! **The helper.** `muster-panel --desk-pasteboard` holds the pasteboard on
 //! its own main thread, spawned by musterd as an ordinary child. It runs
 //! only while this Mac takes part in the desk (sharing on, the run active,
-//! no stop reason) and at least one of its grants has `clipboard`
-//! ([`clipboard::helper_wanted`]). When it stops being wanted (a pause,
+//! no stop reason) and shares with at least one Mac it added (ADR 0455,
+//! [`clipboard::helper_wanted`]). When it stops being wanted (a pause,
 //! "Pause Sharing and Quit", the chord, a received `run.active = false`,
-//! the interruption stop, the last clipboard right gone), every transfer
-//! is aborted both ways, partial assemblies are dropped, and the helper
-//! ends. A helper that exits by itself is started again with a backoff.
-//! The helper reads a changed board only while some peer's [`Route`]
-//! allows a copy now; otherwise (sending off, this Mac locked or covered,
-//! no peer available) it follows the change count alone, and a copy made
-//! meanwhile is never sent.
+//! the interruption stop, the last shared Mac gone), every transfer is
+//! aborted both ways, partial assemblies are dropped, and the helper ends.
+//! A helper that exits by itself is started again with a backoff. The
+//! helper reads a changed board only while some peer's [`Route`] allows a
+//! copy now; otherwise (this Mac locked or covered, no peer available) it
+//! follows the change count alone, and a copy made meanwhile is never
+//! sent.
 //!
 //! **Sending** (X to Y, on X's link to Y). A copy the helper reports goes
 //! to each peer whose [`Route`] allows it now (`SendGate`): this Mac takes
-//! part and is neither locked nor covered, its grant for the peer has
-//! `clipboard`, its `send_clipboard` is on, the peer declared
+//! part and is neither locked nor covered, it shares with the peer
+//! (`authorize(peer, Desk(Clipboard))`), the peer declared
 //! [`Features::CLIP`] in its `Hello` reply, and the peer's latest `Status`
 //! is `AVAILABLE`. Each transfer is its own stream: `Hello{CLIP}` with the
 //! link's nonce, the `ClipHeader` naming this Mac's run epoch, then the

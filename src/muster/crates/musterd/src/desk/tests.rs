@@ -74,12 +74,14 @@ async fn fixture() -> Fixture {
     }
 }
 
-fn entry(peer: DeviceId, input: bool, clipboard: bool, displays: bool) -> v1::DeskGrant {
+/// One entry as the owner's requests carry it and the view shows it: one
+/// right, the share (ADR 0455).
+fn entry(peer: DeviceId, share: bool) -> v1::DeskGrant {
     v1::DeskGrant {
         device_id: peer.to_hex(),
-        input,
-        clipboard,
-        displays,
+        input: share,
+        clipboard: share,
+        displays: share,
     }
 }
 
@@ -119,9 +121,9 @@ async fn desk_requests_write_grants_and_bump_generation() {
     assert_eq!(desk(daemon), DeskPolicy::default());
     let start = daemon.desk.generation();
 
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
     let stored = desk(daemon).grants[&f.mac_b];
-    assert!(stored.input && !stored.clipboard && stored.displays);
+    assert!(stored.share);
     let pairing = DesktopPairing::current(
         daemon.roster().read().unwrap().state(),
         daemon.device_id(),
@@ -132,37 +134,43 @@ async fn desk_requests_write_grants_and_bump_generation() {
     // Persisted with the rest of the policy.
     assert_eq!(daemon.store().policy().unwrap().desk, desk(daemon));
     // Adding the same entry again writes nothing, so no lease is revoked.
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
     assert_eq!(daemon.desk.generation(), start + 1);
-    // Adding it with other rights replaces the entry and keeps its colour.
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, true, false))).unwrap();
-    assert!(desk(daemon).grants[&f.mac_b].clipboard);
+    // Adding it unshared, as an older CLI's `--no-input` does, replaces the
+    // entry as sent, never widened, and keeps its colour.
+    apply(daemon, Op::AddMember(entry(f.mac_b, false))).unwrap();
+    assert!(!desk(daemon).grants[&f.mac_b].share);
     assert_eq!(daemon.desk.generation(), start + 2);
-    apply(daemon, Op::AddMember(entry(f.mac_c, true, false, false))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_c, true))).unwrap();
     let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
     assert_eq!((slots[&f.mac_b], slots[&f.mac_c]), (0, 1));
 
-    // A rights change keeps the pairing; an unchanged one writes nothing.
+    // A share change keeps the pairing; an unchanged one writes nothing.
     let before = daemon.desk.generation();
-    apply(daemon, Op::SetRights(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::SetRights(entry(f.mac_b, false))).unwrap();
     assert_eq!(daemon.desk.generation(), before);
-    apply(daemon, Op::SetRights(entry(f.mac_b, false, true, false))).unwrap();
+    apply(daemon, Op::SetRights(entry(f.mac_b, true))).unwrap();
     assert_eq!(daemon.desk.generation(), before + 1);
     let stored = desk(daemon).grants[&f.mac_b];
-    assert!(!stored.input && stored.clipboard);
+    assert!(stored.share);
     assert_eq!(Some(stored.pairing), pairing);
+    apply(daemon, Op::SetRights(entry(f.mac_b, false))).unwrap();
+    assert!(!desk(daemon).grants[&f.mac_b].share);
+    assert_eq!(daemon.desk.generation(), before + 2);
+    let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
+    assert_eq!(slots[&f.mac_b], 0);
 
     // Removing frees the colour for the next Mac only.
     apply(daemon, Op::RemoveMember(f.mac_b.to_hex())).unwrap();
     assert!(!desk(daemon).grants.contains_key(&f.mac_b));
-    assert_eq!(daemon.desk.generation(), before + 2);
+    assert_eq!(daemon.desk.generation(), before + 3);
     let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
     assert!(!slots.contains_key(&f.mac_b));
     assert_eq!(slots[&f.mac_c], 1);
     apply(daemon, Op::RemoveMember(f.mac_b.to_hex())).unwrap();
-    assert_eq!(daemon.desk.generation(), before + 2);
+    assert_eq!(daemon.desk.generation(), before + 3);
     assert!(matches!(
-        apply(daemon, Op::SetRights(entry(f.mac_b, true, false, false))),
+        apply(daemon, Op::SetRights(entry(f.mac_b, true))),
         Err(Error::NotFound(_))
     ));
 
@@ -174,50 +182,19 @@ async fn desk_requests_write_grants_and_bump_generation() {
         (stranger, "stranger"),
     ] {
         assert!(
-            apply(daemon, Op::AddMember(entry(peer, true, false, false))).is_err(),
+            apply(daemon, Op::AddMember(entry(peer, true))).is_err(),
             "{refused}"
         );
     }
     let malformed = v1::DeskGrant {
         device_id: "not-a-device".into(),
-        ..entry(f.mac_b, true, false, false)
+        ..entry(f.mac_b, true)
     };
     assert!(matches!(
         apply(daemon, Op::AddMember(malformed)),
         Err(Error::Invalid(_))
     ));
     assert_eq!(desk(daemon).grants.keys().collect::<Vec<_>>(), [&f.mac_c]);
-    daemon.shutdown().await;
-}
-
-/// `set_options.send_clipboard` is the sender's own switch (ADR 0431): it is
-/// written and persisted alone, an absent field keeps every other option,
-/// and it grants nobody anything.
-#[tokio::test]
-async fn send_clipboard_option_written_alone() {
-    let f = fixture().await;
-    let daemon = &f.daemon;
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))).unwrap();
-    let options = |send_clipboard| v1::DeskOptions {
-        follow_desk_locks: None,
-        allow_relay: None,
-        send_clipboard,
-        interface: None,
-    };
-    let start = daemon.desk.generation();
-    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
-    let stored = desk(daemon);
-    assert!(stored.send_clipboard);
-    assert!(!stored.follow_desk_locks && !stored.allow_relay);
-    assert!(!stored.grants[&f.mac_b].clipboard);
-    assert_eq!(daemon.store().policy().unwrap().desk, stored);
-    assert_eq!(daemon.desk.generation(), start + 1);
-    // The same value again, or no value, writes nothing.
-    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
-    apply(daemon, Op::SetOptions(options(None))).unwrap();
-    assert_eq!(daemon.desk.generation(), start + 1);
-    apply(daemon, Op::SetOptions(options(Some(false)))).unwrap();
-    assert!(!desk(daemon).send_clipboard);
     daemon.shutdown().await;
 }
 
@@ -286,10 +263,10 @@ async fn accept_invite_grants_the_inviting_mac_only() {
     assert_eq!(status(daemon).unwrap().invites.len(), 2);
 
     let start = daemon.desk.generation();
-    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))).unwrap();
     let grants = desk(daemon).grants;
     assert_eq!(grants.keys().collect::<Vec<_>>(), [&f.mac_b]);
-    assert!(grants[&f.mac_b].input && grants[&f.mac_b].clipboard);
+    assert!(grants[&f.mac_b].share);
     assert_eq!(daemon.desk.generation(), start + 1);
     let shown = status(daemon).unwrap();
     assert_eq!(
@@ -308,7 +285,7 @@ async fn accept_invite_grants_the_inviting_mac_only() {
 
     // No invite, nothing to accept.
     assert!(matches!(
-        apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, false, false))),
+        apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))),
         Err(Error::NotFound(_))
     ));
     apply(daemon, Op::DeclineInvite(f.mac_c.to_hex())).unwrap();
@@ -316,10 +293,10 @@ async fn accept_invite_grants_the_inviting_mac_only() {
     assert!(!desk(daemon).grants.contains_key(&f.mac_c));
     assert_eq!(daemon.desk.generation(), start + 1);
 
-    // A new invite from a member, accepted with the rights it already has,
-    // answers the invite and leaves the grant and its lease alone.
+    // A new invite from a member it already shares with answers the
+    // invite and leaves the grant and its lease alone.
     invite(daemon, f.mac_b, 3, now_ms());
-    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))).unwrap();
     assert!(status(daemon).unwrap().invites.is_empty());
     assert_eq!(daemon.desk.generation(), start + 1);
     daemon.shutdown().await;
@@ -348,10 +325,8 @@ async fn concurrent_desk_writes_keep_every_record() {
         invite(daemon, f.mac_b, round, now_ms());
         invite(daemon, f.mac_c, round, now_ms());
         std::thread::scope(|threads| {
-            let add =
-                threads.spawn(|| apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))));
-            let accept = threads
-                .spawn(|| apply(daemon, Op::AcceptInvite(entry(f.mac_c, true, false, false))));
+            let add = threads.spawn(|| apply(daemon, Op::AddMember(entry(f.mac_b, true))));
+            let accept = threads.spawn(|| apply(daemon, Op::AcceptInvite(entry(f.mac_c, true))));
             let read = threads.spawn(|| status(daemon));
             add.join().unwrap().unwrap();
             accept.join().unwrap().unwrap();
@@ -378,7 +353,7 @@ async fn set_policy_preserves_desk() {
     let daemon = &f.daemon;
     let local = client(daemon, Principal::Local);
     local
-        .call(request(Op::AddMember(entry(f.mac_b, true, false, true))))
+        .call(request(Op::AddMember(entry(f.mac_b, true))))
         .await
         .unwrap();
     let kept = desk(daemon);
@@ -398,7 +373,7 @@ async fn set_policy_preserves_desk() {
     let mut forged = saved.clone();
     forged.desk = Some(Box::new(v1::DeskPolicy {
         enabled: true,
-        grants: vec![entry(f.mac_c, true, true, true)],
+        grants: vec![entry(f.mac_c, true)],
         ..Default::default()
     }));
     for policy in [dropped, forged] {
@@ -430,7 +405,7 @@ async fn desk_watch_streams_changes_and_ends_with_ack() {
     let first = next(&mut watch).await;
     assert!(first.policy.unwrap().grants.is_empty());
     let Resp::Desk(answer) = local
-        .call(request(Op::AddMember(entry(f.mac_b, true, false, false))))
+        .call(request(Op::AddMember(entry(f.mac_b, true))))
         .await
         .unwrap()
     else {
@@ -438,10 +413,7 @@ async fn desk_watch_streams_changes_and_ends_with_ack() {
     };
     let pushed = next(&mut watch).await;
     assert_eq!(pushed, answer);
-    assert_eq!(
-        pushed.policy.unwrap().grants,
-        [entry(f.mac_b, true, false, false)]
-    );
+    assert_eq!(pushed.policy.unwrap().grants, [entry(f.mac_b, true)]);
     // Asked once, it answers once.
     let Resp::Desk(once) = local.call(request(Op::Watch(false))).await.unwrap() else {
         panic!("expected desk status");
@@ -485,10 +457,10 @@ async fn desk_requests_refused_from_a_member() {
     for op in [
         Op::Watch(true),
         Op::Watch(false),
-        Op::AddMember(entry(f.mac_b, true, true, true)),
-        Op::SetRights(entry(f.mac_b, true, true, true)),
+        Op::AddMember(entry(f.mac_b, true)),
+        Op::SetRights(entry(f.mac_b, true)),
         Op::RemoveMember(f.mac_c.to_hex()),
-        Op::AcceptInvite(entry(f.mac_b, true, true, true)),
+        Op::AcceptInvite(entry(f.mac_b, true)),
         Op::DeclineInvite(f.mac_b.to_hex()),
         // Every S8 op is the local owner's too (ADR 0428).
         Op::SetEnabled(false),
@@ -529,7 +501,7 @@ async fn desk_requests_refused_from_a_member() {
 async fn desk_policy_shown_to_the_local_owner_only() {
     let f = fixture().await;
     let daemon = &f.daemon;
-    apply(daemon, Op::AddMember(entry(f.mac_c, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_c, true))).unwrap();
     let shown = Some(Box::new(view(&desk(daemon), false)));
     assert_eq!(daemon.policy_view_for(Principal::Local).desk, shown);
     let remote = daemon.policy_view_for(Principal::Remote(f.mac_b));

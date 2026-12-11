@@ -43,8 +43,8 @@
 //!
 //! **The gate** (§6.3), both halves:
 //! - the sender exports to a peer only while [`SendGate::allows`]: this Mac
-//!   takes part and is neither locked nor covered, its grant for the peer
-//!   has `clipboard`, its `send_clipboard` is on, the peer declared
+//!   takes part and is neither locked nor covered, it shares with the peer
+//!   (`authorize(peer, Desk(Clipboard))`, ADR 0455), the peer declared
 //!   [`Features::CLIP`] and the peer's latest `Status` is `AVAILABLE`;
 //! - the receiver checks its [`Fence`] at the header, before any chunk is
 //!   buffered, and again at every chunk: `authorize(peer, Desk(Clipboard))`,
@@ -928,7 +928,7 @@ impl Receiver {
 /// The sender's half of the gate (§6.3) for one peer, as it stands now.
 #[derive(Clone, Copy, Debug)]
 pub struct SendGate<'a> {
-    /// `DeskPolicy.enabled`: "Share keyboard and mouse on this Mac".
+    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0455).
     pub enabled: bool,
     /// This Mac's run register's `active`.
     pub run_active: bool,
@@ -937,9 +937,8 @@ pub struct SendGate<'a> {
     pub locked: bool,
     /// The privacy cover, Locked Use or the blackout.
     pub covered: bool,
-    /// `DeskPolicy.send_clipboard`, the sender's own switch.
-    pub send_clipboard: bool,
-    /// This Mac's grant for the peer has `clipboard`.
+    /// `authorize(peer, Desk(Clipboard))` on this Mac: its entry for the
+    /// peer shares (ADR 0455).
     pub granted: bool,
     /// The peer's `Hello.features`.
     pub peer_features: Features,
@@ -955,7 +954,6 @@ impl SendGate<'_> {
             && !self.stopped
             && !self.locked
             && !self.covered
-            && self.send_clipboard
             && self.granted
             && self.peer_features.has(Features::CLIP)
             && self
@@ -966,16 +964,16 @@ impl SendGate<'_> {
 
 /// Whether this Mac runs its pasteboard helper (desk-and-displays §3): only
 /// while it takes part in the desk (on, running, with no stop reason) and
-/// at least one of its grants has `clipboard`. Each direction of a pair
-/// needs this Mac's grant for the other, as sender or as receiver, so
-/// without one no clip goes either way.
+/// it shares with at least one Mac it added (ADR 0455). Each direction of a
+/// pair needs this Mac's entry for the other to share, as sender or as
+/// receiver, so without one no clip goes either way.
 pub fn helper_wanted(
     enabled: bool,
     run_active: bool,
     stopped: bool,
-    any_clipboard_grant: bool,
+    any_shared_entry: bool,
 ) -> bool {
-    enabled && run_active && !stopped && any_clipboard_grant
+    enabled && run_active && !stopped && any_shared_entry
 }
 
 #[cfg(test)]

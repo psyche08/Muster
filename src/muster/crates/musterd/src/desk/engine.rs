@@ -4369,9 +4369,9 @@ impl Engine {
             .locked()
     }
 
-    /// The helper runs only while this Mac takes part and some grant has
-    /// `clipboard` (desk-and-displays §3); a pause, a stop or the last
-    /// clipboard right gone ends it and every transfer. It reads a copy
+    /// The helper runs only while this Mac takes part and shares with some
+    /// Mac it added (desk-and-displays §3, ADR 0455); a pause, a stop or
+    /// the last shared Mac gone ends it and every transfer. It reads a copy
     /// only while some peer could take it now (§6.3). Each transfer's gate
     /// is checked again (§6.3, §6.7).
     fn clip_tick(&mut self, daemon: &Arc<Daemon>, locked: bool, now: Instant) {
@@ -4383,7 +4383,7 @@ impl Engine {
                 desk.shares(daemon.desk.held()),
                 run_active,
                 desk.stopped_reason.is_some(),
-                desk.grants.values().any(|grant| grant.clipboard),
+                desk.shares_with_any(),
             )
         };
         self.clip.want(wanted, now);
@@ -4391,8 +4391,8 @@ impl Engine {
             return;
         }
         let routes = self.clip_routes(daemon, locked);
-        // With "Send this Mac's clipboard" off, this Mac locked or covered,
-        // or no peer available, no copy could be sent: none is read.
+        // With this Mac locked or covered, or no peer available, no copy
+        // could be sent: none is read.
         self.clip
             .set_reading(routes.values().any(|route| route.allowed));
         if !self.clip.busy() {
@@ -4409,18 +4409,17 @@ impl Engine {
     }
 
     /// The sender's half of the gate for each peer this Mac has a link to
-    /// (§6.3): this Mac takes part and is neither locked nor covered, its
-    /// grant for the peer has `clipboard`, its `send_clipboard` is on, and
-    /// the peer declared CLIP and last said it is `AVAILABLE`.
+    /// (§6.3): this Mac takes part and is neither locked nor covered, it
+    /// shares with the peer (ADR 0455), and the peer declared CLIP and last
+    /// said it is `AVAILABLE`.
     fn clip_routes(&self, daemon: &Arc<Daemon>, locked: bool) -> HashMap<DeviceId, Route> {
         let run_active = self.replica.run().active();
         let covered = super::covered(daemon);
-        let (enabled, stopped, send_clipboard) = {
+        let (enabled, stopped) = {
             let policy = daemon.policy().read().unwrap();
             (
                 policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.is_some(),
-                policy.desk.send_clipboard,
             )
         };
         let mut routes = HashMap::new();
@@ -4437,7 +4436,6 @@ impl Engine {
                 stopped,
                 locked,
                 covered,
-                send_clipboard,
                 granted: policy::clipboard(daemon, peer, locked, run_active),
                 peer_features: link.features,
                 peer: state.status.as_ref(),

@@ -50,22 +50,25 @@ pub enum Permission {
         proto: Proto,
         port: u16,
     },
-    /// Keyboard-and-mouse sharing between Macs (ADR 0426). No roster scope
-    /// grants it: only this Mac's own [`DeskPolicy`] entry for the subject,
-    /// bound to the pairing it was stored under.
+    /// Sharing with other Macs (ADR 0426, ADR 0455). No roster scope grants
+    /// it: only this Mac's own [`DeskPolicy`] entry for the subject, bound
+    /// to the pairing it was stored under.
     Desk(DeskRight),
 }
 
-/// What a desk member may do on this Mac (ADR 0426).
+/// What a desk member may do on this Mac (ADR 0426). One right per member,
+/// [`DeskGrant::share`], covers all four (ADR 0455); they differ only in
+/// when this Mac's state lets them through ([`DeskPolicy`]'s `allows`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeskRight {
     /// Keyboard and pointer, while this Mac is unlocked.
     Input,
     /// Placing the pointer on this Mac while it is locked, never typing.
-    /// Derived from [`DeskGrant::input`]; it has no switch of its own.
     PointerPlacement,
+    /// Copies sent to this Mac, and this Mac's copies sent to the member.
     Clipboard,
-    /// Brightness and dimming of this Mac's displays.
+    /// Brightness and dimming of this Mac's displays. Nothing asks for it
+    /// before display control between Macs (ADR 0433).
     Displays,
 }
 
@@ -330,28 +333,28 @@ pub struct LocalPolicy {
     /// the owner says which one, if any.
     #[serde(default)]
     pub web_window: Option<WebWindow>,
-    /// Keyboard-and-mouse sharing (ADR 0426). Written only through the
-    /// local owner's desk requests; a whole-policy save carries it over.
+    /// Sharing with other Macs (ADR 0426, ADR 0455). Written only through
+    /// the local owner's desk requests; a whole-policy save carries it over.
     #[serde(default)]
     pub desk: DeskPolicy,
 }
 
-/// This Mac's own say over keyboard-and-mouse sharing (ADR 0426). It never
-/// replicates: each Mac decides who may come in.
+/// This Mac's own say over sharing with other Macs (ADR 0426): keyboard and
+/// mouse, the clipboard and displays, under one switch for this Mac and one
+/// right for each Mac added (ADR 0455). It never replicates: each Mac
+/// decides who may come in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StoredDeskPolicy")]
 pub struct DeskPolicy {
-    /// The owner's choice for "Share keyboard and mouse on this Mac"
-    /// (ADR 0450). `None`, never chosen, is on: sharing is on by default,
-    /// and admits nobody until the owner adds a Mac. Read it through
+    /// The owner's choice for "Share with other Macs" (ADR 0450, ADR 0455).
+    /// `None`, never chosen, is on: sharing is on by default, and admits
+    /// nobody until the owner adds a Mac. Read it through
     /// [`DeskPolicy::enabled`]; write it through [`DeskPolicy::choose`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharing: Option<bool>,
     pub follow_desk_locks: bool,
     pub allow_relay: bool,
-    /// The sender's master switch for its own clipboard; never widens a grant.
-    pub send_clipboard: bool,
-    /// One entry per Mac allowed in, added one by one by this Mac's owner.
+    /// One entry per Mac added, one by one, by this Mac's owner.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub grants: BTreeMap<DeviceId, DeskGrant>,
     /// Why sharing stopped by itself (a sticky local stop the owner clears).
@@ -364,9 +367,20 @@ pub struct DeskPolicy {
     /// and is never stored. Read it through [`DeskPolicy::interface_choice`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
+    /// The clipboard now goes with keyboard and mouse to a Mac it did not
+    /// go to before (ADR 0455): set once when the rights stored before
+    /// ADR 0455 are read, kept until the owner dismisses the local app's
+    /// notice. A fresh policy never has it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub clipboard_notice: bool,
 }
 
-/// [`DeskPolicy`] as stored, with the switch builds before ADR 0450 wrote.
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// [`DeskPolicy`] as stored, with what builds before ADR 0450 and ADR 0455
+/// wrote.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredDeskPolicy {
@@ -376,10 +390,13 @@ struct StoredDeskPolicy {
     enabled: Option<bool>,
     follow_desk_locks: bool,
     allow_relay: bool,
-    send_clipboard: bool,
-    grants: BTreeMap<DeviceId, DeskGrant>,
+    /// "Send this Mac's clipboard" before ADR 0455 (ADR 0431). Every save
+    /// wrote it; it is read for the notice only and never written again.
+    send_clipboard: Option<bool>,
+    grants: BTreeMap<DeviceId, StoredDeskGrant>,
     stopped_reason: Option<String>,
     interface: Option<String>,
+    clipboard_notice: bool,
 }
 
 impl From<StoredDeskPolicy> for DeskPolicy {
@@ -388,6 +405,11 @@ impl From<StoredDeskPolicy> for DeskPolicy {
     /// off with no entry, or an on, reads as never chosen. A stop stored
     /// then was written only while sharing was on, so it reads as the stop
     /// of an owner's on and stays sticky.
+    ///
+    /// Reads the rights written before ADR 0455 as one: each entry shares
+    /// what its keyboard-and-mouse right said, which never widens keyboard
+    /// and mouse. Where that starts the clipboard going to or from a Mac
+    /// it did not go to or from before, the notice is set.
     fn from(stored: StoredDeskPolicy) -> Self {
         let sharing = match (stored.sharing, stored.enabled) {
             (Some(chosen), _) => Some(chosen),
@@ -396,17 +418,29 @@ impl From<StoredDeskPolicy> for DeskPolicy {
             (None, Some(false)) if !stored.grants.is_empty() => Some(false),
             (None, Some(_)) => None,
         };
+        let merged =
+            stored.send_clipboard.is_some() || stored.grants.values().any(StoredDeskGrant::split);
+        let sent = stored.send_clipboard.unwrap_or(false);
+        let clipboard_newly_shared = merged
+            && stored
+                .grants
+                .values()
+                .any(|grant| grant.input && !(sent && grant.clipboard));
         DeskPolicy {
             sharing,
             follow_desk_locks: stored.follow_desk_locks,
             allow_relay: stored.allow_relay,
-            send_clipboard: stored.send_clipboard,
-            grants: stored.grants,
+            grants: stored
+                .grants
+                .into_iter()
+                .map(|(peer, grant)| (peer, grant.into()))
+                .collect(),
             stopped_reason: stored.stopped_reason,
             // An `auto` written by hand reads as the default it is.
             interface: stored
                 .interface
                 .filter(|text| !text.is_empty() && text != AUTO_INTERFACE),
+            clipboard_notice: stored.clipboard_notice || clipboard_newly_shared,
         }
     }
 }
@@ -414,37 +448,66 @@ impl From<StoredDeskPolicy> for DeskPolicy {
 /// [`DeskPolicy::interface`]'s default (ADR 0452).
 pub const AUTO_INTERFACE: &str = "auto";
 
-/// What one member may do on this Mac.
+/// Whether this Mac shares with one Mac it added (ADR 0455): "Share with
+/// {mac}". On, the Mac may use this Mac's keyboard and mouse, the clipboard
+/// goes both ways, and this Mac moves onto it; off, none of that, both
+/// ways, while the entry, its colour and its place stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredDeskGrant", into = "StoredDeskGrant")]
 pub struct DeskGrant {
-    /// Keyboard and mouse; while this Mac is locked, pointer placement only.
-    pub input: bool,
-    pub clipboard: bool,
-    /// Brightness and dimming of this Mac's displays.
-    pub displays: bool,
+    pub share: bool,
     /// The pairing the entry was stored under. A member removed and added
     /// again, or a new network, voids the entry until the owner adds it
     /// again.
     pub pairing: DesktopPairing,
 }
 
-impl DeskGrant {
-    /// A new entry's rights (owner decision 12): keyboard and mouse on,
-    /// clipboard and displays off.
-    pub fn new_entry(pairing: DesktopPairing) -> Self {
-        Self {
-            input: true,
-            clipboard: false,
-            displays: false,
-            pairing,
+/// [`DeskGrant`] as stored: the three rights builds before ADR 0455 kept,
+/// each of which they require. Read, `input` is the share; written, all
+/// three are the share, so an older build still parses the policy.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct StoredDeskGrant {
+    input: bool,
+    #[serde(default)]
+    clipboard: bool,
+    #[serde(default)]
+    displays: bool,
+    pairing: DesktopPairing,
+}
+
+impl StoredDeskGrant {
+    /// The rights disagree: the form stored before ADR 0455.
+    fn split(&self) -> bool {
+        self.clipboard != self.input || self.displays != self.input
+    }
+}
+
+impl From<StoredDeskGrant> for DeskGrant {
+    fn from(stored: StoredDeskGrant) -> Self {
+        DeskGrant {
+            share: stored.input,
+            pairing: stored.pairing,
         }
     }
+}
 
-    fn holds(&self, right: DeskRight) -> bool {
-        match right {
-            DeskRight::Input | DeskRight::PointerPlacement => self.input,
-            DeskRight::Clipboard => self.clipboard,
-            DeskRight::Displays => self.displays,
+impl From<DeskGrant> for StoredDeskGrant {
+    fn from(grant: DeskGrant) -> Self {
+        StoredDeskGrant {
+            input: grant.share,
+            clipboard: grant.share,
+            displays: grant.share,
+            pairing: grant.pairing,
+        }
+    }
+}
+
+impl DeskGrant {
+    /// A new entry (ADR 0455): adding or allowing a Mac shares with it.
+    pub fn new_entry(pairing: DesktopPairing) -> Self {
+        Self {
+            share: true,
+            pairing,
         }
     }
 }
@@ -465,8 +528,8 @@ impl DeskPolicy {
         changed
     }
 
-    /// "Share keyboard and mouse on this Mac" as stored (ADR 0450): on
-    /// unless the owner turned it off or it stopped by itself.
+    /// "Share with other Macs" as stored (ADR 0450, ADR 0455): on unless
+    /// the owner turned it off or it stopped by itself.
     pub fn enabled(&self) -> bool {
         self.stopped_reason.is_none() && self.sharing != Some(false)
     }
@@ -477,6 +540,17 @@ impl DeskPolicy {
     /// (ADR 0450).
     pub fn shares(&self, held: bool) -> bool {
         self.enabled() && !(held && self.sharing.is_none())
+    }
+
+    /// Whether this Mac's owner added `peer` and shares with it ("Share
+    /// with {mac}" on, ADR 0455). This Mac's own switch is not read.
+    pub fn shared_with(&self, peer: &DeviceId) -> bool {
+        self.grants.get(peer).is_some_and(|grant| grant.share)
+    }
+
+    /// Whether this Mac's owner shares with at least one Mac it added.
+    pub fn shares_with_any(&self) -> bool {
+        self.grants.values().any(|grant| grant.share)
     }
 
     /// Records the owner's choice. Either choice clears a stop that came by
@@ -500,18 +574,22 @@ impl DeskPolicy {
     }
 
     /// The local half of a desk decision, for a subject whose entry and
-    /// pairing `authorize` has already checked. `allow_locked_control` plays
-    /// no part: it must never let keys into a locked Mac.
+    /// pairing `authorize` has already checked. Nothing passes unless the
+    /// entry shares, this Mac shares now and no cover is up (ADR 0455);
+    /// the arms then differ in the run and the lock. `allow_locked_control`
+    /// plays no part: it must never let keys into a locked Mac.
     fn allows(&self, right: DeskRight, grant: &DeskGrant, target: &TargetState) -> bool {
-        let sharing = self.shares(target.held) && target.run_active && !target.covered;
-        grant.holds(right)
-            && match right {
-                DeskRight::Input | DeskRight::Clipboard => sharing && !target.locked,
-                DeskRight::PointerPlacement => sharing && target.locked,
-                // Locked handling is per display operation; a restore has
-                // its own access path.
-                DeskRight::Displays => !target.covered,
-            }
+        if !(grant.share && self.shares(target.held) && !target.covered) {
+            return false;
+        }
+        match right {
+            DeskRight::Input | DeskRight::Clipboard => target.run_active && !target.locked,
+            DeskRight::PointerPlacement => target.run_active && target.locked,
+            // Display control rides the monitors RPC, not the desk run.
+            // Locked handling is per display operation, and a restore has
+            // its own access path (ADR 0433).
+            DeskRight::Displays => true,
+        }
     }
 }
 
@@ -654,11 +732,11 @@ pub struct TargetState {
     /// against. `None` refuses every desk right.
     pub host: Option<DeviceId>,
     /// This Mac's desk run register is active. False refuses keyboard,
-    /// pointer placement and clipboard.
+    /// pointer placement and clipboard; displays do not read it.
     pub run_active: bool,
     /// Flowbar's Universal Control runs on this Mac (ADR 0450). While the
-    /// owner never chose to share, true refuses keyboard, pointer placement
-    /// and clipboard, as sharing off does ([`DeskPolicy::shares`]).
+    /// owner never chose to share, true refuses every desk right, as
+    /// sharing off does ([`DeskPolicy::shares`]).
     pub held: bool,
 }
 
@@ -1400,11 +1478,9 @@ mod tests {
         policy
     }
 
-    fn rights(input: bool, clipboard: bool, displays: bool) -> DeskGrant {
+    fn shared(share: bool) -> DeskGrant {
         DeskGrant {
-            input,
-            clipboard,
-            displays,
+            share,
             // Replaced by `desk_policy` with the current pairing.
             pairing: DesktopPairing {
                 network: crate::roster::EntryHash([0; 32]),
@@ -1499,7 +1575,7 @@ mod tests {
     fn desk_grant_void_on_pairing_change() {
         let (mut roster, host_key, record) = desk_roster(&[]);
         let (host, peer) = (host_key.public_key().device_id(), record.device_id);
-        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        let policy = desk_policy(roster.state(), host, peer, shared(true));
         assert_eq!(
             allowed(roster.state(), &peer, &policy, &sharing(host)),
             [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
@@ -1530,12 +1606,15 @@ mod tests {
                 "{right}"
             );
         }
-        // Adding it again binds the new pairing.
-        let again = desk_policy(roster.state(), host, peer, rights(true, false, false));
+        // Adding it again binds the new pairing; an entry that does not
+        // share gives nothing under it either.
+        let again = desk_policy(roster.state(), host, peer, shared(true));
         assert_eq!(
             allowed(roster.state(), &peer, &again, &sharing(host)),
-            [DeskRight::Input]
+            [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
         );
+        let off = desk_policy(roster.state(), host, peer, shared(false));
+        assert!(allowed(roster.state(), &peer, &off, &sharing(host)).is_empty());
     }
 
     /// An invite or a pairing never arms input: without this Mac's own entry
@@ -1588,7 +1667,7 @@ mod tests {
             .unwrap()
             .record
             .device_id;
-        let policy = desk_policy(roster.state(), host, phone, rights(true, true, true));
+        let policy = desk_policy(roster.state(), host, phone, shared(true));
         for right in DESK {
             assert_eq!(
                 authorize(
@@ -1610,7 +1689,7 @@ mod tests {
     fn desk_exempt_from_allow_locked_control() {
         let (roster, host, record) = desk_roster(&["locked.control", "terminals"]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
-        let mut policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        let mut policy = desk_policy(roster.state(), host, peer, shared(true));
         policy.allow_locked_control = true;
         let locked = TargetState {
             locked: true,
@@ -1641,50 +1720,69 @@ mod tests {
             allowed(roster.state(), &peer, &policy, &locked),
             [DeskRight::PointerPlacement, DeskRight::Displays]
         );
+        policy.allow_locked_control = false;
+        assert_eq!(
+            allowed(roster.state(), &peer, &policy, &locked),
+            [DeskRight::PointerPlacement, DeskRight::Displays]
+        );
     }
 
+    /// One right per Mac (ADR 0455): an entry that shares gets what this
+    /// Mac's state lets through; one that does not gets nothing, in any
+    /// state.
     #[test]
-    fn desk_rights_independent() {
+    fn desk_one_share_right() {
         let (roster, host, record) = desk_roster(&[]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
         let locked = TargetState {
             locked: true,
             ..sharing(host)
         };
-        for (grant, unlocked_rights, locked_rights) in [
-            (rights(false, false, false), vec![], vec![]),
-            (
-                rights(true, false, false),
-                vec![DeskRight::Input],
-                vec![DeskRight::PointerPlacement],
-            ),
-            (
-                rights(false, true, false),
-                vec![DeskRight::Clipboard],
-                vec![],
-            ),
-            (
-                rights(false, false, true),
-                vec![DeskRight::Displays],
-                vec![DeskRight::Displays],
-            ),
+        let on = desk_policy(roster.state(), host, peer, shared(true));
+        assert_eq!(
+            allowed(roster.state(), &peer, &on, &sharing(host)),
+            [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
+        );
+        assert_eq!(
+            allowed(roster.state(), &peer, &on, &locked),
+            [DeskRight::PointerPlacement, DeskRight::Displays]
+        );
+        let mut off = desk_policy(roster.state(), host, peer, shared(false));
+        assert!(!off.desk.shared_with(&peer) && !off.desk.shares_with_any());
+        assert!(on.desk.shared_with(&peer) && on.desk.shares_with_any());
+        let mut chosen = off.clone();
+        chosen.desk.choose(true);
+        let mut stopped = off.clone();
+        assert!(stopped.desk.stop("interrupted"));
+        for target in [
+            sharing(host),
+            locked,
+            TargetState {
+                held: true,
+                ..sharing(host)
+            },
+            TargetState {
+                covered: true,
+                ..sharing(host)
+            },
+            TargetState {
+                run_active: false,
+                ..sharing(host)
+            },
         ] {
-            let policy = desk_policy(roster.state(), host, peer, grant);
-            assert_eq!(
-                allowed(roster.state(), &peer, &policy, &sharing(host)),
-                unlocked_rights,
-                "{grant:?}"
-            );
-            assert_eq!(
-                allowed(roster.state(), &peer, &policy, &locked),
-                locked_rights,
-                "{grant:?}"
-            );
+            for policy in [&off, &chosen, &stopped] {
+                assert!(
+                    allowed(roster.state(), &peer, policy, &target).is_empty(),
+                    "{target:?}"
+                );
+            }
         }
+        off.desk.grants.get_mut(&peer).unwrap().share = true;
+        assert_eq!(off, on);
     }
 
     #[test]
-    fn pointer_placement_only_when_locked_and_input_granted() {
+    fn pointer_placement_only_when_locked_and_shared() {
         let (roster, host, record) = desk_roster(&[]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
         let place = |policy: &LocalPolicy, target: TargetState| {
@@ -1697,29 +1795,29 @@ mod tests {
             )
             .is_allow()
         };
-        let input = desk_policy(roster.state(), host, peer, rights(true, false, false));
+        let on = desk_policy(roster.state(), host, peer, shared(true));
         let locked = TargetState {
             locked: true,
             ..sharing(host)
         };
-        assert!(place(&input, locked));
-        assert!(!place(&input, sharing(host)));
+        assert!(place(&on, locked));
+        assert!(!place(&on, sharing(host)));
         assert!(!place(
-            &input,
+            &on,
             TargetState {
                 covered: true,
                 ..locked
             }
         ));
-        let without_input = desk_policy(roster.state(), host, peer, rights(false, true, true));
-        assert!(!place(&without_input, locked));
+        let off = desk_policy(roster.state(), host, peer, shared(false));
+        assert!(!place(&off, locked));
     }
 
     #[test]
     fn desk_denied_without_host() {
         let (roster, host, record) = desk_roster(&[]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
-        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        let policy = desk_policy(roster.state(), host, peer, shared(true));
         for locked in [false, true] {
             let target = TargetState {
                 locked,
@@ -1745,15 +1843,16 @@ mod tests {
         assert_eq!(TargetState::default().host, None);
     }
 
-    /// Keyboard, pointer and clipboard need this Mac's switch and an active
-    /// run; displays need neither. A cover refuses all four. A stop that
-    /// came by itself is off whatever the owner chose, and Flowbar's hold
-    /// turns off only a default the owner never chose (ADR 0450).
+    /// Every arm needs this Mac's switch (ADR 0455): sharing off, a stop
+    /// that came by itself and Flowbar's hold of a default never chosen
+    /// refuse all four, and a cover too. Keyboard, pointer and clipboard
+    /// also need an active run; displays do not. Flowbar's hold turns off
+    /// only a default the owner never chose (ADR 0450).
     #[test]
-    fn desk_arms_need_run_active() {
+    fn desk_arms_follow_the_switch() {
         let (roster, host, record) = desk_roster(&[]);
         let (host, peer) = (host.public_key().device_id(), record.device_id);
-        let policy = desk_policy(roster.state(), host, peer, rights(true, true, true));
+        let policy = desk_policy(roster.state(), host, peer, shared(true));
         let mut off = policy.clone();
         off.desk.choose(false);
         let mut interrupted = policy.clone();
@@ -1776,18 +1875,24 @@ mod tests {
             allowed(roster.state(), &peer, &chosen, &held),
             [DeskRight::Input, DeskRight::Clipboard, DeskRight::Displays]
         );
+        for target in [stopped, locked(stopped)] {
+            assert_eq!(
+                allowed(roster.state(), &peer, &policy, &target),
+                [DeskRight::Displays],
+                "{target:?}"
+            );
+        }
         for (policy, target) in [
-            (&policy, stopped),
-            (&policy, locked(stopped)),
             (&off, sharing(host)),
             (&off, locked(sharing(host))),
+            (&off, stopped),
             (&interrupted, sharing(host)),
+            (&interrupted, stopped),
             (&policy, held),
             (&policy, locked(held)),
         ] {
-            assert_eq!(
-                allowed(roster.state(), &peer, policy, &target),
-                [DeskRight::Displays],
+            assert!(
+                allowed(roster.state(), &peer, policy, &target).is_empty(),
                 "{target:?}"
             );
         }
@@ -1799,9 +1904,12 @@ mod tests {
         assert!(allowed(roster.state(), &peer, &policy, &locked(covered)).is_empty());
     }
 
-    /// New entries start with keyboard and mouse only; a Mac starts sharing
-    /// by default with no entry (ADR 0450), with relay and lock-following
-    /// off; a policy stored before the desk existed reads as that.
+    /// New entries share (ADR 0455); a Mac starts sharing by default with
+    /// no entry (ADR 0450), with relay and lock-following off and no
+    /// notice; a policy stored before the desk existed reads as that. An
+    /// entry is stored with all three rights an older build requires, each
+    /// equal to the share, and neither the sender's old switch nor an
+    /// absent notice is written.
     #[test]
     fn desk_defaults_and_storage() {
         let pairing = DesktopPairing {
@@ -1810,11 +1918,22 @@ mod tests {
             viewer: crate::roster::EntryHash([3; 32]),
         };
         let entry = DeskGrant::new_entry(pairing);
-        assert!(entry.input && !entry.clipboard && !entry.displays);
+        assert!(entry.share);
         let desk = LocalPolicy::default().desk;
         assert!(desk.enabled() && desk.sharing.is_none());
         assert!(!desk.allow_relay && !desk.follow_desk_locks);
-        assert!(!desk.send_clipboard && desk.grants.is_empty());
+        assert!(desk.grants.is_empty() && !desk.clipboard_notice);
+        for share in [true, false] {
+            let stored = serde_json::to_value(DeskGrant { share, pairing }).unwrap();
+            for key in ["input", "clipboard", "displays"] {
+                assert_eq!(stored[key], serde_json::json!(share), "{stored}");
+            }
+            assert!(stored.get("share").is_none(), "{stored}");
+            assert_eq!(
+                serde_json::from_value::<DeskGrant>(stored).unwrap(),
+                DeskGrant { share, pairing }
+            );
+        }
         // ADR 0452: the interface is `auto` and stored as nothing.
         assert_eq!(desk.interface_choice(), "auto");
         assert!(desk.interface.is_none());
@@ -1836,6 +1955,14 @@ mod tests {
         let text = serde_json::to_string(&policy).unwrap();
         assert_eq!(serde_json::from_str::<LocalPolicy>(&text).unwrap(), policy);
         assert!(!text.contains("\"interface\""), "{text}");
+        assert!(!text.contains("send_clipboard"), "{text}");
+        assert!(!text.contains("clipboard_notice"), "{text}");
+        // The notice, once set, is stored until dismissed.
+        policy.desk.clipboard_notice = true;
+        let text = serde_json::to_string(&policy).unwrap();
+        assert!(text.contains("\"clipboard_notice\":true"), "{text}");
+        assert_eq!(serde_json::from_str::<LocalPolicy>(&text).unwrap(), policy);
+        policy.desk.clipboard_notice = false;
 
         // An explicit interface is stored and read back; `auto` again
         // stores nothing (ADR 0452).
@@ -1967,5 +2094,198 @@ mod tests {
         let back: LocalPolicy = serde_json::from_str(&text).unwrap();
         assert_eq!(back.desk.sharing, Some(false));
         assert!(back.allow_locked_control);
+    }
+
+    /// A desk as stored in `"desk"`, read back.
+    fn read_desk(desk: serde_json::Value) -> DeskPolicy {
+        let stored = serde_json::json!({
+            "open_ports": [],
+            "allow_locked_control": false,
+            "ax_allowlist": [],
+            "offer_agent": true,
+            "offer_terminal": true,
+            "desk": desk,
+        });
+        serde_json::from_value::<LocalPolicy>(stored).unwrap().desk
+    }
+
+    fn stored_pairing() -> DesktopPairing {
+        DesktopPairing {
+            network: crate::roster::EntryHash([1; 32]),
+            host: crate::roster::EntryHash([2; 32]),
+            viewer: crate::roster::EntryHash([3; 32]),
+        }
+    }
+
+    /// One stored entry, as builds before ADR 0455 wrote it.
+    fn old_grant(input: bool, clipboard: bool, displays: bool) -> serde_json::Value {
+        serde_json::json!({
+            "input": input,
+            "clipboard": clipboard,
+            "displays": displays,
+            "pairing": stored_pairing(),
+        })
+    }
+
+    /// Every form builds before ADR 0455 stored reads as one right, the
+    /// keyboard-and-mouse one, which never widens keyboard and mouse: all
+    /// eight combinations, an entry without the clipboard or displays key,
+    /// and the sender's old switch either way.
+    #[test]
+    fn desk_grant_reads_every_stored_form() {
+        let peer = DeviceId([9; 32]);
+        for input in [false, true] {
+            for clipboard in [false, true] {
+                for displays in [false, true] {
+                    for send_clipboard in [false, true] {
+                        let desk = read_desk(serde_json::json!({
+                            "sharing": true,
+                            "send_clipboard": send_clipboard,
+                            "grants": { peer.to_hex(): old_grant(input, clipboard, displays) },
+                        }));
+                        assert_eq!(
+                            desk.grants[&peer],
+                            DeskGrant {
+                                share: input,
+                                pairing: stored_pairing()
+                            }
+                        );
+                        assert_eq!(desk.shared_with(&peer), input);
+                        assert_eq!(desk.sharing, Some(true));
+                    }
+                }
+            }
+        }
+        let bare = read_desk(serde_json::json!({
+            "grants": { peer.to_hex(): { "input": true, "pairing": stored_pairing() } },
+        }));
+        assert!(bare.grants[&peer].share);
+        // Read and written once more, every key is there again and the
+        // sender's old switch is gone.
+        let old = read_desk(serde_json::json!({
+            "send_clipboard": true,
+            "grants": { peer.to_hex(): old_grant(true, false, false) },
+        }));
+        let text = serde_json::to_value(&old).unwrap();
+        assert!(text.get("send_clipboard").is_none(), "{text}");
+        assert_eq!(text["grants"][peer.to_hex()], old_grant(true, true, true));
+        assert_eq!(read_desk(text), old);
+    }
+
+    /// The notice that the clipboard now goes with keyboard and mouse (ADR
+    /// 0455): set when the rights stored before are read and some Mac that
+    /// shares now did not have the clipboard both ways then; never for a
+    /// fresh policy, a policy already in the new form, or a desk whose
+    /// shared Macs already had it; kept once set until cleared.
+    #[test]
+    fn desk_clipboard_notice_on_merge() {
+        let (x, y) = (DeviceId([9; 32]), DeviceId([8; 32]));
+        let notice = |desk: serde_json::Value| read_desk(desk).clipboard_notice;
+        // Fresh: no desk, or a desk with no right stored before.
+        assert!(!notice(serde_json::json!({})));
+        assert!(!LocalPolicy::default().desk.clipboard_notice);
+        // The defaults before ADR 0455 (D12): sending off, the clipboard
+        // right off.
+        assert!(notice(serde_json::json!({
+            "send_clipboard": false,
+            "grants": { x.to_hex(): old_grant(true, false, false) },
+        })));
+        // Sending was on, but this entry's clipboard right was off.
+        assert!(notice(serde_json::json!({
+            "send_clipboard": true,
+            "grants": { x.to_hex(): old_grant(true, false, false) },
+        })));
+        // The clipboard right was on, but sending was off.
+        assert!(notice(serde_json::json!({
+            "send_clipboard": false,
+            "grants": { x.to_hex(): old_grant(true, true, true) },
+        })));
+        // Before ADR 0431 there was no sender's switch: nothing was sent.
+        assert!(notice(serde_json::json!({
+            "grants": { x.to_hex(): old_grant(true, true, false) },
+        })));
+        // Already both ways for every Mac that shares: nothing new.
+        assert!(!notice(serde_json::json!({
+            "send_clipboard": true,
+            "grants": {
+                x.to_hex(): old_grant(true, true, false),
+                y.to_hex(): old_grant(false, false, false),
+            },
+        })));
+        // No Mac shares now: nothing goes anywhere.
+        assert!(!notice(serde_json::json!({
+            "send_clipboard": false,
+            "grants": { y.to_hex(): old_grant(false, true, true) },
+        })));
+        assert!(!notice(serde_json::json!({ "send_clipboard": false })));
+        // The new form never sets it, and keeps it once set.
+        let mut desk = DeskPolicy::default();
+        desk.grants
+            .insert(x, DeskGrant::new_entry(stored_pairing()));
+        let text = serde_json::to_value(&desk).unwrap();
+        assert!(!notice(text.clone()));
+        desk.clipboard_notice = true;
+        assert!(notice(serde_json::to_value(&desk).unwrap()));
+    }
+
+    /// What this build stores still parses in the builds before ADR 0455,
+    /// whose entries require every right (main at 3bd135c3, 1.7.0-beta1):
+    /// the entries survive a rollback with the clipboard right equal to the
+    /// share, and the sender's switch reads as their own default, off.
+    #[test]
+    fn desk_policy_parses_in_older_builds() {
+        #[derive(Deserialize)]
+        struct OlderGrant {
+            input: bool,
+            clipboard: bool,
+            displays: bool,
+            #[allow(dead_code)]
+            pairing: DesktopPairing,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct MainDesk {
+            #[allow(dead_code)]
+            sharing: Option<bool>,
+            send_clipboard: bool,
+            grants: BTreeMap<DeviceId, OlderGrant>,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Beta1Desk {
+            enabled: bool,
+            send_clipboard: bool,
+            grants: BTreeMap<DeviceId, OlderGrant>,
+        }
+        #[derive(Deserialize)]
+        struct Older<D> {
+            desk: D,
+        }
+        let (x, y) = (DeviceId([9; 32]), DeviceId([8; 32]));
+        let mut policy = LocalPolicy::default();
+        policy.desk.choose(true);
+        policy.desk.clipboard_notice = true;
+        policy
+            .desk
+            .grants
+            .insert(x, DeskGrant::new_entry(stored_pairing()));
+        policy.desk.grants.insert(
+            y,
+            DeskGrant {
+                share: false,
+                pairing: stored_pairing(),
+            },
+        );
+        let text = serde_json::to_string(&policy).unwrap();
+        let main: Older<MainDesk> = serde_json::from_str(&text).unwrap();
+        assert!(!main.desk.send_clipboard);
+        let beta1: Older<Beta1Desk> = serde_json::from_str(&text).unwrap();
+        assert!(!beta1.desk.send_clipboard && !beta1.desk.enabled);
+        for grants in [&main.desk.grants, &beta1.desk.grants] {
+            let x = &grants[&x];
+            assert!(x.input && x.clipboard && x.displays);
+            let y = &grants[&y];
+            assert!(!y.input && !y.clipboard && !y.displays);
+        }
     }
 }

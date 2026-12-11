@@ -98,9 +98,9 @@ pub(crate) fn grants(daemon: &Daemon, peer: &DeviceId, locked: bool, run_active:
 }
 
 /// `authorize(peer, Desk(Clipboard))` on a fresh `TargetState` (ADR 0431,
-/// desk-and-displays §6.3): this Mac's grant for the peer has `clipboard`,
-/// and this Mac is on, running, unlocked and uncovered. Each side asks it
-/// for its own half: the sender before each transfer, the receiver at the
+/// desk-and-displays §6.3): this Mac shares with the peer (ADR 0455), and
+/// this Mac is on, running, unlocked and uncovered. Each side asks it for
+/// its own half: the sender before each transfer, the receiver at the
 /// header and every chunk.
 pub(crate) fn clipboard(daemon: &Daemon, peer: &DeviceId, locked: bool, run_active: bool) -> bool {
     let target = target_state(daemon, locked, run_active);

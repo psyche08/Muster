@@ -666,8 +666,8 @@ fn header_epoch_and_run_active_fence() {
     assert_eq!(result, Some(value));
 
     // The sender's half: it exports only while it takes part, unlocked and
-    // uncovered, with its grant, its own switch, a peer that declared CLIP,
-    // and the peer's latest Status AVAILABLE.
+    // uncovered, sharing with the peer, to a peer that declared CLIP and
+    // whose latest Status is AVAILABLE.
     let available = peer(Availability::Available, Vec::new());
     let gate = SendGate {
         enabled: true,
@@ -675,7 +675,6 @@ fn header_epoch_and_run_active_fence() {
         stopped: false,
         locked: false,
         covered: false,
-        send_clipboard: true,
         granted: true,
         peer_features: Features::LOCK.with(Features::CLIP),
         peer: Some(&available),
@@ -700,10 +699,6 @@ fn header_epoch_and_run_active_fence() {
         },
         SendGate {
             covered: true,
-            ..gate
-        },
-        SendGate {
-            send_clipboard: false,
             ..gate
         },
         SendGate {
@@ -732,8 +727,8 @@ fn header_epoch_and_run_active_fence() {
         assert!(!gate.allows(), "case {n}");
     }
 
-    // The helper runs only while this Mac takes part and some grant has
-    // the clipboard.
+    // The helper runs only while this Mac takes part and shares with some
+    // Mac it added.
     assert!(helper_wanted(true, true, false, true));
     assert!(!helper_wanted(false, true, false, true));
     assert!(!helper_wanted(true, false, false, true));

@@ -354,15 +354,16 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
         enabled_by_default: desk.sharing.is_none(),
         follow_desk_locks: desk.follow_desk_locks,
         allow_relay: desk.allow_relay,
-        send_clipboard: desk.send_clipboard,
+        // Clipboard sending follows sharing (ADR 0455).
+        send_clipboard: desk.shares(held),
         grants: desk
             .grants
             .iter()
             .map(|(peer, grant)| v1::DeskGrant {
                 device_id: peer.to_hex(),
-                input: grant.input,
-                clipboard: grant.clipboard,
-                displays: grant.displays,
+                input: grant.share,
+                clipboard: grant.share,
+                displays: grant.share,
             })
             .collect(),
         stopped_reason,
@@ -695,11 +696,8 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                     edited |= desk.allow_relay != on;
                     desk.allow_relay = on;
                 }
-                // The sender's own switch: it never widens a grant (ADR 0431).
-                if let Some(on) = options.send_clipboard {
-                    edited |= desk.send_clipboard != on;
-                    desk.send_clipboard = on;
-                }
+                // `send_clipboard` is gone: the clipboard follows sharing
+                // (ADR 0455), so an older CLI's switch changes nothing.
                 if let Some(interface) = &interface {
                     edited |= desk.set_interface(interface);
                 }
@@ -797,11 +795,11 @@ fn parse_interface(text: &str) -> Result<String, Error> {
         })
 }
 
+/// The entry a request stores: its keyboard-and-mouse right is the share
+/// (ADR 0455), so an older CLI's `--no-input` is never widened.
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {
     DeskGrant {
-        input: grant.input,
-        clipboard: grant.clipboard,
-        displays: grant.displays,
+        share: grant.input,
         pairing,
     }
 }

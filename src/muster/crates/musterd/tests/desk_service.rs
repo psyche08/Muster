@@ -4872,15 +4872,6 @@ async fn clip_ready(
     snapshot
 }
 
-/// This Mac's owner turns "Send this Mac's clipboard" on or off.
-async fn send_clipboard(mac: &Mac, on: bool) {
-    let options = v1::DeskOptions {
-        send_clipboard: Some(on),
-        ..Default::default()
-    };
-    owner(mac, Op::SetOptions(options)).await.unwrap();
-}
-
 /// Text of exactly `MAX_DATA` bytes, the most a desk sends.
 fn large_text(tag: &str) -> String {
     let mut text = format!("中文🌏-{tag}-");
@@ -5236,67 +5227,6 @@ async fn clipboard_stops_on_pause_and_chord() {
     })
     .await;
     assert!(board_a.remote());
-    a.shutdown().await;
-    b.shutdown().await;
-}
-
-/// With "Send this Mac's clipboard" off, Mac-A's helper runs to receive
-/// Mac-B's clips but never reads Mac-A's own board, so the person's copies
-/// are not fetched for nothing; a copy made then is not sent once the
-/// switch is back on (§6.3).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn clipboard_not_read_while_sending_is_off() {
-    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
-    let (a, b) = (&macs[0], &macs[1]);
-    share_clipboard(a, &[b.id()]).await;
-    share_clipboard(b, &[a.id()]).await;
-    send_clipboard(a, false).await;
-    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
-    let a_desk = clip_desk(a, "A", &board_a).await;
-    let b_desk = clip_desk(b, "B", &board_b).await;
-    paired(&a_desk, a.id(), &b_desk, b.id()).await;
-    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
-    let a_view = until("Mac-A's helper, Mac-B available", &a_desk, |s| {
-        s.clip.helper
-            && s.peer(&b.id())
-                .is_some_and(|p| p.clip && p.status.as_ref().is_some_and(Vec::is_empty))
-    })
-    .await;
-    assert!(!a_view.clip.reading, "{a_view:#?}");
-    assert!(board_a.running() && !board_a.reading());
-
-    // Mac-A's copy is neither read nor sent.
-    board_a.copy_text("copied while sending is off");
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(board_a.reads(), 0);
-    assert_eq!(board_a.copied(), 0);
-    assert_eq!(b_desk.snapshot().await.clip.streams_in, 0);
-
-    // Mac-A still receives, and applying reads nothing either.
-    board_b.copy_text("from Mac-B");
-    wait("Mac-B's copy on Mac-A", || {
-        board_a.text().as_deref() == Some("from Mac-B")
-    })
-    .await;
-    board_a.copy_text("copied again while sending is off");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(board_a.reads(), 0);
-
-    // The switch back on: the copy made while it was off stays on Mac-A,
-    // and the next one is sent.
-    send_clipboard(a, true).await;
-    clip_ready("Mac-A sending again", &a_desk, &board_a, &[b.id()]).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(board_b.text().as_deref(), Some("from Mac-B"));
-    assert_eq!(board_a.copied(), 0);
-    board_a.copy_text("after the switch");
-    wait("Mac-A's copy on Mac-B", || {
-        board_b.text().as_deref() == Some("after the switch")
-    })
-    .await;
-    assert!(board_a.reads() > 0);
-    let a_view = a_desk.snapshot().await;
-    assert_eq!(a_view.clip.delivered.get(&b.id()), Some(&1), "{a_view:#?}");
     a.shutdown().await;
     b.shutdown().await;
 }
