@@ -85,6 +85,9 @@ pub(crate) struct Monitors {
     /// Displays dimmed in software because DDC/CI stopped answering, and
     /// since when this core saw it.
     fallback_since: BTreeMap<String, u64>,
+    /// musterd has sent a status since this core started. Never reset: a
+    /// watch that reopens keeps the times above.
+    heard: bool,
     /// Every request written, for the tests.
     #[cfg(test)]
     pub sent: Vec<Op>,
@@ -334,7 +337,19 @@ pub(super) fn msg_answer(
 fn set_status(state: &mut State, status: v1::MonitorsStatus) {
     let now = super::desk::now_ms();
     let open = state.menu.panel_open;
+    let dismissed = &state.menu.dismissed;
     let monitors = &mut state.monitors;
+    // When a condition began, as far as this core can tell. musterd outlives
+    // Muster.app, so a condition in the first status after a launch may be
+    // one an earlier launch saw and the person dismissed: it begins no later
+    // than that stored dismissal, which keeps it hidden (§7). Any later
+    // status starts a condition when it is first seen, so a failure after a
+    // dismissed fallback still shows.
+    let first = !std::mem::replace(&mut monitors.heard, true);
+    let began = |uuid: &str| {
+        let stored = first.then(|| dismissed.get(&format!("{FAILED}{uuid}")));
+        stored.flatten().map_or(now, |at| at.min(now))
+    };
     let failed_before: HashSet<&str> = monitors
         .status
         .iter()
@@ -356,13 +371,17 @@ fn set_status(state: &mut State, status: v1::MonitorsStatus) {
                     unseen.insert(uuid.clone(), at);
                 }
                 None if !open && !failed_before.contains(uuid.as_str()) => {
-                    unseen.insert(uuid.clone(), now);
+                    unseen.insert(uuid.clone(), began(uuid));
                 }
                 None => {}
             }
         }
         if software_fallback(panel) {
-            let at = monitors.fallback_since.get(uuid).copied().unwrap_or(now);
+            let at = monitors
+                .fallback_since
+                .get(uuid)
+                .copied()
+                .unwrap_or_else(|| began(uuid));
             fallback.insert(uuid.clone(), at);
         }
     }

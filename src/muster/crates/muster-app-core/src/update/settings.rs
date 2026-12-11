@@ -19,9 +19,7 @@ use muster_proto::app::SettingsSection;
 /// macOS and the list on iOS.
 pub(super) fn open(state: &mut State, ctx: &Ctx, open: app::OpenSettings) {
     let section = match open.section() {
-        SettingsSection::SharedMacs if super::desk::view(state).is_none() => {
-            SettingsSection::Unspecified
-        }
+        SettingsSection::SharedMacs if !super::desk::shown(state) => SettingsSection::Unspecified,
         SettingsSection::Displays if !super::monitors::shown(state) => SettingsSection::Unspecified,
         section => section,
     };

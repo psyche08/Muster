@@ -1421,11 +1421,35 @@ See the slices in §13. Results are recorded here as each lands.
     still shows; like the desk rows, a `monitors.` dismissal is dropped
     once its row ends. A failure seen on the open panel's row gets no
     row of its own.
+  - A dismissal outlives a relaunch (§7) although musterd sends no time
+    for a condition: musterd keeps running while Muster.app quits, so a
+    condition in the first status a launch hears may be one an earlier
+    launch saw. It begins no later than the dismissal stored for its row,
+    which keeps that row hidden while the condition lasts. Only the first
+    status of a launch does this; a later one, including one after the
+    watch reopens, starts a condition when it is first seen, so the rule
+    above holds within a launch.
   - RECONNECT_FAILED carries the error as its detail when the request
     failed outright, and ends once the display is no longer listed as
     disconnected (it came back, or was forgotten).
   - `members_tile` and `manage` follow §2.4: absent while the sharing
     view is loading. Shared Macs falls back to UNSPECIFIED when
     `DeskView` is absent, Displays when `MonitorsView` is.
+- S16-4b review fixes: a dismissed DISPLAY_FAILED row no longer comes
+  back after a relaunch (the decision above), with the new test
+  `update::monitors::tests::dismissed_display_rows_stay_dismissed_across_relaunch`,
+  which fails without the fix; and `OpenSettings` asks the new
+  `desk::shown` instead of building the whole `DeskView`. The review
+  proposed taking the stored dismissal for every condition first seen;
+  that would also hide a failure that follows a dismissed fallback
+  within one launch (it fails `software_fallback_text_and_attention_row`),
+  so only the first status of a launch does it. Checks: `cargo test -p
+  muster-app-core` (408 unit tests and every integration test pass),
+  clippy (`--no-deps --all-targets`) on muster-app-core with no new
+  warning (the one left, `desktop_startup.rs:511`, is on `main`),
+  `rustfmt --check` on the touched files, `python3
+  scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`,
+  `scripts/check-adr.sh origin/main` and `python3
+  scripts/check-public-content.py`.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).

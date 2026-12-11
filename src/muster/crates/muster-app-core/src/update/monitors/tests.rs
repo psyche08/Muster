@@ -1109,6 +1109,65 @@ async fn software_fallback_text_and_attention_row() {
     );
 }
 
+/// musterd outlives Muster.app: a dismissed DISPLAY_FAILED row stays hidden
+/// after a relaunch while its condition lasts, and shows again once the
+/// condition ended and came back.
+#[tokio::test]
+async fn dismissed_display_rows_stay_dismissed_across_relaunch() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let built_in_key = format!("monitors.failed.{BUILT_IN}");
+    let studio_key = format!("monitors.failed.{STUDIO}");
+    // The built-in panel's write failed while the panel was closed; the
+    // Studio Display stopped answering DDC/CI and is dimmed in software.
+    let mut ongoing = listed(vec![built_in(), studio()]);
+    ongoing.panels[0].write = MonitorWrite::Failed as i32;
+    ongoing.panels[1].method = MonitorMethod::Software as i32;
+
+    let mut state = fixtures::desktop();
+    state.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    set_status(&mut state, ongoing.clone());
+    assert_eq!(
+        keys(&rows_now(&state)),
+        [built_in_key.as_str(), studio_key.as_str()]
+    );
+    fixtures::act(&mut state, &ctx, &built_in_key, DISMISS);
+    fixtures::act(&mut state, &ctx, &studio_key, DISMISS);
+    assert!(rows_now(&state).is_empty());
+
+    // Another launch, later, hears the same conditions first.
+    std::thread::sleep(Duration::from_millis(2));
+    let mut relaunched = fixtures::desktop();
+    relaunched.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    set_status(&mut relaunched, ongoing);
+    assert!(rows_now(&relaunched).is_empty());
+    assert_eq!(fixtures::menu(&relaunched).badge(), MenuBarBadge::None);
+    change(&mut relaunched, STUDIO, |p| p.level = 0.4);
+    assert!(rows_now(&relaunched).is_empty());
+
+    // Both end, which drops the dismissals, and come back: the rows show.
+    change(&mut relaunched, BUILT_IN, |p| {
+        p.write = MonitorWrite::Idle as i32
+    });
+    change(&mut relaunched, STUDIO, |p| {
+        p.method = MonitorMethod::Ddc as i32
+    });
+    let stored = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    assert!(stored.get(&built_in_key).is_none());
+    assert!(stored.get(&studio_key).is_none());
+    change(&mut relaunched, BUILT_IN, |p| {
+        p.write = MonitorWrite::Failed as i32
+    });
+    change(&mut relaunched, STUDIO, |p| {
+        p.method = MonitorMethod::Software as i32
+    });
+    assert_eq!(
+        keys(&rows_now(&relaunched)),
+        [built_in_key.as_str(), studio_key.as_str()]
+    );
+    assert_eq!(fixtures::menu(&relaunched).badge(), MenuBarBadge::Problem);
+}
+
 /// Both rows are FAILED; RECONNECT_FAILED comes first, and the service card
 /// alone shows while musterd does not answer.
 #[test]
