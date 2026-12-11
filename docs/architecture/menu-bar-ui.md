@@ -365,7 +365,7 @@ Other targets:
 - **Granting needs a deliberate act.** It happens only in the Add or Allow confirmations and in the Settings switch. The panel never has a one-click grant.
 - **The clipboard follows sharing** (ADR 0455). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0436).
 - **One-time notice.** After an upgrade that started the clipboard going to or from a shared Mac, musterd sets `DeskPolicy.clipboard_notice`. The app shows one dismissible attention row, and dismissing it sends `DeskRequest.dismiss_clipboard_notice` (ADR 0455; the row is ADR 0436's).
-- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows desk grants **read-only**, one line per member ("Mac-B: shared" or "Mac-B: not shared"), with "Manage…" deep-linking to Settings › Shared Macs. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
+- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows one "Shared Macs" tile with Rust's count and "Manage…", which deep-links to Settings › Shared Macs, and inside it a **read-only** mirror: one line per member with its name and Rust's inbound access line (`DeskMemberRow.inbound`, "Mac-B can use this Mac" or "Not shared with Mac-B") in that line's tone (ADR 0438 §6). The draft ignores `desk` when it enables Save, and a desk-only change keeps its edits. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
 - **Relay.** A member refused because the path is relayed (`RELAY_PATH`, with `allow_relay` off by default) shows "Not connected directly — sharing over a relay is off" with "Allow Over Relay…". That action opens Settings at the receiver-owned "Allow sharing over relay connections" switch, which states its cost: latency, and the relay seeing keystroke timing (desk-and-displays §14 item 15).
 - **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Shared Macs › Options lands (S18), the choice is `muster desk options --interface`.
 
@@ -570,8 +570,8 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
   - **Today.** The selection is Swift `@State private var category` (`NetworkScreens.swift:566`). Titles are already localized through `Category.title` (`:577-587`).
   - **New.** `Intent.open_settings = 374` (`OpenSettings{section}`) navigates to `Screen.SETTINGS` and sets `ViewModel.settings_section = 373` (`SettingsTarget{section, id}`, one-shot). The Settings list selects `section` once per `id` and sends `OpenSettings` when the person picks a category. `SETTINGS_SECTION_UNSPECIFIED = 0` means "no page chosen": macOS renders it as General, as `category ?? .general` does today (`:633`, `:976`); iOS renders it as the category list, and its Back button sends `OpenSettings{UNSPECIFIED}`.
   - **Why.** The panel, attention rows ("Fix…", "Manage…", "Allow Over Relay…") and the right-click menu must deep-link to a page in the same window. The change is for deep-linking, not localization. The existing visibility rules move unchanged. The slice also builds the iOS app (plan block X+ios), because `NetworkScreens.swift` compiles there.
-- **Access to this device** (`NetworkScreens.swift:986-998`) shows desk grants read-only, with "Manage…" (§4.4).
-- **Settings › Members.** One "Shared Macs" tile beside the existing `DeviceControlTiles` (ADR 0212, `NetworkScreens.swift:1004-1031`), not one per member: it shows `DeskView.members_tile` ("Shared Macs: 2") and `DeskView.manage` ("Manage…", which opens Settings › Shared Macs). The private `DeviceControlTile` (`:1033`) becomes `internal` and is reused (§8).
+- **Access to this device** (`NetworkScreens.swift:986-998`) shows the same "Shared Macs" tile as Members, with "Manage…" and the read-only mirror of each member's inbound line (§4.4; ADR 0438 §6).
+- **Settings › Members.** One "Shared Macs" tile beside the existing `DeviceControlTiles` (ADR 0212, `NetworkScreens.swift:1004-1031`), not one per member: it shows `DeskView.members_tile` ("Shared Macs: 2") and `DeskView.manage` ("Manage…", which opens Settings › Shared Macs). It is `SharedMacsTile`, drawn like the private `DeviceControlTile` (`:1033`) but with a button instead of a switch (§8; ADR 0438 §6).
 
 ### 5.2 Settings › General additions
 
@@ -1092,7 +1092,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 | `MonitorRowView` | build | `MA:Sources/MusterUI/Monitors/MonitorRowView.swift` | Slider with `apply` semantics (§4.7), blocked text, pending/deferred/failed glyphs, "…" menu, and the Settings detail line. |
 | `OutcomeStrip` | build (S13) | `MA:Sources/MusterUI/Monitors/OutcomeStrip.swift` | One line per `MacOutcome`, with glyph, tone and optional Retry. Posts the announcement once per result id. Not before S13. |
 | `PermissionRowView` | build | `MenuBar/` | Holder line, path with Copy, fixes. Reused in Settings pages. |
-| `DeviceControlTile` | **reuse** (make `internal`) | `MA:Sources/MusterUI/NetworkScreens.swift:1033` (private today) | The member tile "Shared Macs: {count}" with Manage… under Settings › Members (§5.1; `DeskView.members_tile`). |
+| `DeviceControlTile` | **match** (stays private) | `MA:Sources/MusterUI/NetworkScreens.swift:1033` | `SharedMacsTile` draws the member tile "Shared Macs: {count}" with Manage… in the same style under Settings › Members and Access (§5.1; `DeskView.members_tile`). |
 | `MusterMark` | **reuse** + new template PDF | `MusterMark.swift` (colours `:28-30` stay private) | The header uses the full-colour mark. The status item uses a monochrome template PDF of the mark (18 pt canvas) in `Resources/StatusGlyphs/`, plus the mode and badge PDFs. |
 | `StateBadge` | **do not reuse** | `AgentScreens.swift:435-451` | It maps state strings to system colours that fail contrast. Panel glyphs come from `MenuSessionKind` and `Tone`. |
 | `ToastStack` | **do not reuse** | `MusterRootView.swift:281-303` | Panel results are rows and strips (P5). |
@@ -1271,7 +1271,7 @@ message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reser
 
 ### 9.6 What Swift computes (allowed)
 
-- **Rendering:** codes to SF Symbols and token colours; scaling Rust rects to a canvas; the raw drag position during a drag; the thumb during a drag; throttling PREVIEW sends to Rust's `preview_interval_ms`.
+- **Rendering:** codes to SF Symbols and token colours; scaling Rust rects to a canvas; the raw drag position during a drag; the thumb during a drag and after a release until Rust's row shows the level, refuses it or 2 s pass (ADR 0438 §4); throttling PREVIEW sends to Rust's `preview_interval_ms`.
 - **Panel window:** placement, close triggers and scroll-to-focus.
 - **App lifecycle:** delegate, core start, the three pre-core status item states (§2.1), window presenter, the login-launch flag.
 - **Panel frame:** `PanelFrame` from the content's fitting height.
@@ -1367,7 +1367,7 @@ Nothing else.
 | **0223** (supersedes 0222) | The Locked Use cover is a gamma table that ColorSync restores at release and macOS restores when its process dies (0223 decisions 4 and 6). Its context records that DDC resets the display link during lock, unlock and wake. The cover must win. | DEFERRED and blocked states make the quiet rules visible. Rows are blocked COVERED while a cover is up. Panel open never reads DDC. | — |
 | **0389** | Device order is Rust's. | `MenuDeviceRow` order is Rust's. | — |
 | **0342** | Codex typography tokens; listed surfaces out of scope (`0342:208-209`). | New surfaces use `ChatFont` roles only (§7.4). Out-of-scope surfaces are untouched. | — |
-| **0212** | `DeviceControlTiles` under each Mac in Settings › Members. | Adds one "Shared Macs" tile (`members_tile` and Manage…) with the same component (§5.1). | — |
+| **0212** | `DeviceControlTiles` under each Mac in Settings › Members. | Adds one "Shared Macs" tile (`members_tile` and Manage…) in the same style (§5.1). | — |
 | AGENTS.md | Shared Rust owns business logic; platforms stay thin. | §9.6 lists everything Swift computes. | — |
 
 ---

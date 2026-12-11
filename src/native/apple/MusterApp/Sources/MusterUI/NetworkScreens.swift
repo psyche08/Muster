@@ -563,63 +563,25 @@ struct SettingsView: View {
     @State private var orcaInstalled = false
     #endif
     @State private var newBundle = ""
-    @State private var category: Category?
+    /// The page shown; Rust holds it (ADR 0438 §1).
+    @State private var navigation = SettingsNavigation()
+    /// A button's Rust confirmation, shown as an alert (ADR 0438 §3).
+    @State private var confirmation: SettingsConfirmation?
 
-    private enum Category: String, CaseIterable {
-        case general = "General" // i18n: identity; shown through title
-        case members = "Member permissions" // i18n: identity; shown through title
-        case sharing = "Access to this device" // i18n: identity; shown through title
-        case network = "Network" // i18n: identity; shown through title
-        case device = "This device" // i18n: identity; shown through title
-        case integrations = "Integrations" // i18n: identity; shown through title
-        case fileProtection = "文件保护" // i18n: identity; shown through title
-
-        var title: String {
-            switch self {
-            case .general: String(localized: "General")
-            case .members: String(localized: "Member permissions")
-            case .sharing: String(localized: "Access to this device")
-            case .network: String(localized: "Network")
-            case .device: String(localized: "This device")
-            case .integrations: String(localized: "Integrations")
-            case .fileProtection: String(localized: "文件保护")
-            }
-        }
-
-        var icon: String {
-            switch self {
-            case .general: "gearshape.fill"
-            case .members: "person.2.fill"
-            case .sharing: "lock.shield.fill"
-            case .network: "network"
-            case .device: "desktopcomputer"
-            case .integrations: "square.grid.2x2.fill"
-            case .fileProtection: "lock.doc.fill"
-            }
-        }
-
-        var tint: Color {
-            switch self {
-            case .general: .gray
-            case .members: .blue
-            case .sharing: .green
-            case .network: .indigo
-            case .device: .orange
-            case .integrations: .purple
-            case .fileProtection: .red
-            }
-        }
+    /// What the Settings pages send.
+    private var actions: SettingsActions {
+        SettingsActions(send: { [core] in core.send($0) }, present: { confirmation = $0 })
     }
 
-    private var visibleCategories: [Category] {
-        Category.allCases.filter { group in
-            (group != .sharing || vm.localDeviceHasServices)
-                && (group != .integrations || ((vm.vision.supported || vm.multica.supported) && !vm.embedded))
-                && (group != .fileProtection || FileProtectionSettings.shows(vm))
-        }
+    private var visibleCategories: [SettingsCategory] { SettingsCategory.visible(vm) }
+
+    /// A choice in the sidebar, or Back on iOS: shown at once, and sent so
+    /// Rust holds the page.
+    private func choose(_ category: SettingsCategory?) {
+        actions.open(navigation.choose(category))
     }
 
-    private func categoryRow(_ group: Category) -> some View {
+    private func categoryRow(_ group: SettingsCategory) -> some View {
         Label {
             Text(group.title)
         } icon: {
@@ -630,7 +592,7 @@ struct SettingsView: View {
 
     private var categoryList: some View {
         #if os(macOS)
-        List(selection: Binding(get: { category ?? .general }, set: { category = $0 })) {
+        List(selection: Binding(get: { navigation.shown(in: visibleCategories) }, set: { choose($0) })) {
             ForEach(visibleCategories, id: \.self) { group in
                 categoryRow(group).tag(group)
             }
@@ -639,7 +601,7 @@ struct SettingsView: View {
         #else
         List {
             Section {
-                Button { category = .general } label: {
+                Button { choose(.general) } label: {
                     HStack {
                         SettingsAppCard(device: vm.self_p)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -648,7 +610,7 @@ struct SettingsView: View {
             }
             Section {
                 ForEach(visibleCategories, id: \.self) { group in
-                    Button { category = group } label: {
+                    Button { choose(group) } label: {
                         HStack {
                             categoryRow(group)
                             Spacer()
@@ -661,7 +623,7 @@ struct SettingsView: View {
         #endif
     }
 
-    private func settingsDetail(_ group: Category) -> some View {
+    private func settingsDetail(_ group: SettingsCategory) -> some View {
         Form {
             switch group {
             case .general: generalSettings
@@ -669,6 +631,8 @@ struct SettingsView: View {
             case .sharing: sharingSettings
             case .network: networkSettings
             case .device: deviceSettings
+            case .sharedMacs: sharedMacsSettings
+            case .displays: displaysSettings
             case .integrations: integrationsSettings
             case .fileProtection: FileProtectionSettings(core: core, view: vm.fileGuard)
             }
@@ -778,6 +742,21 @@ struct SettingsView: View {
                 Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
             }
         }
+        sharedMacsTile(showsAccess: false)
+    }
+
+    /// The one Shared Macs tile with Manage… (ADR 0438 §6), which on the
+    /// Access page also mirrors each Mac's access to this Mac; a macOS
+    /// desktop core only.
+    @ViewBuilder
+    private func sharedMacsTile(showsAccess: Bool) -> some View {
+        #if os(macOS)
+        if SharedMacsTile.shows(vm) {
+            Section {
+                SharedMacsTile(desk: vm.desk, actions: actions, showsAccess: showsAccess)
+            }
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -803,6 +782,7 @@ struct SettingsView: View {
                 advanced: vm.network.accessMode == "advanced"
             )
         }
+        sharedMacsTile(showsAccess: true)
         Section("Application access") {
             #if os(macOS)
             if orcaInstalled && vm.hasApplicationAccess {
@@ -866,7 +846,8 @@ struct SettingsView: View {
             }
         }
         Section {
-            Button("Save policy") { core.setPolicy(policy) }.disabled(!vm.hasPolicy || (policy == vm.policy && !vm.applicationAccess.changed))
+            Button("Save policy") { core.setPolicy(policy) }
+                .disabled(!vm.hasPolicy || (!AccessPolicyDraft.edited(policy, saved: vm.policy) && !vm.applicationAccess.changed))
         }
     }
 
@@ -905,7 +886,7 @@ struct SettingsView: View {
                     }
                 }
                 if vm.self_p.state.accessibility != "granted" {
-                    Text("Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
+                    Text("Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -957,6 +938,22 @@ struct SettingsView: View {
         }
     }
 
+    /// Settings › Shared Macs (ADR 0438 §2); a macOS desktop core only.
+    @ViewBuilder
+    private var sharedMacsSettings: some View {
+        #if os(macOS)
+        SharedMacsSettings(desk: vm.desk, actions: actions)
+        #endif
+    }
+
+    /// Settings › Displays (ADR 0438 §4); a macOS desktop core only.
+    @ViewBuilder
+    private var displaysSettings: some View {
+        #if os(macOS)
+        DisplaysSettings(monitors: vm.monitors, actions: actions)
+        #endif
+    }
+
     @ViewBuilder
     private var integrationsSettings: some View {
         if vm.multica.supported && !vm.embedded {
@@ -973,15 +970,19 @@ struct SettingsView: View {
             HStack(spacing: 0) {
                 categoryList.frame(minWidth: 190, idealWidth: 210, maxWidth: 240)
                 Divider()
-                settingsDetail(category ?? .general)
+                settingsDetail(navigation.shown(in: visibleCategories))
             }
+            // The arrangement sheet over Shared Macs while the draft is open.
+            // Arrange… on the page asks Rust for the draft and the page, so
+            // the sheet follows Rust's answer (ADR 0438 §5).
+            .arrangementSheet(vm.desk, on: navigation.shown(in: visibleCategories), send: { [core] in core.send($0) })
             #else
-            if let category {
+            if let category = navigation.pushed(in: visibleCategories) {
                 settingsDetail(category)
                     .navigationBarBackButtonHidden()
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
-                            Button { self.category = nil } label: { Label("Settings", systemImage: "chevron.left") }
+                            Button { choose(nil) } label: { Label("Settings", systemImage: "chevron.left") }
                         }
                     }
             } else {
@@ -989,7 +990,8 @@ struct SettingsView: View {
             }
             #endif
         }
-        .navigationTitle(category?.title ?? String(localized: "Settings"))
+        .navigationTitle(settingsTitle)
+        .settingsConfirmation($confirmation, actions: actions)
         .sheet(item: $deciding) { join in
             AccessEditorSheet(title: String(localized: "Approve \(join.name)"), access: vm.joinAccess) { scopes, _, _ in
                 core.decideJoin(device: join.deviceID, approve: true, scopes: scopes)
@@ -1008,7 +1010,15 @@ struct SettingsView: View {
             }
         }
         #endif
-        .onChange(of: vm.policy) { _, new in policy = new }
+        // A sharing change keeps the Access draft's edits (ADR 0438 §6).
+        .onChange(of: vm.policy) { old, new in policy = AccessPolicyDraft.next(policy, old: old, new: new) }
+        // Rust's page, once per id (ADR 0436 §9); also when Settings appears,
+        // so it reopens on the page last shown.
+        .onChange(of: vm.settingsSection, initial: true) { _, target in navigation.apply(target) }
+    }
+
+    private var settingsTitle: String {
+        navigation.pushed(in: visibleCategories)?.title ?? String(localized: "Settings")
     }
 }
 #endif

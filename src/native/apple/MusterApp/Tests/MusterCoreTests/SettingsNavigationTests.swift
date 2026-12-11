@@ -1,0 +1,112 @@
+// Settings pages as Rust state (ADR 0438 §1): the sidebar's categories and
+// the one-shot `settings_section`.
+#if canImport(SwiftUI)
+import MusterCore
+import XCTest
+@testable import MusterUI
+
+final class SettingsNavigationTests: XCTestCase {
+    private func target(_ section: Muster_App_SettingsSection, _ id: UInt64) -> Muster_App_SettingsTarget {
+        Muster_App_SettingsTarget.with { $0.section = section; $0.id = id }
+    }
+
+    func testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations() {
+        let order = SettingsCategory.allCases
+        XCTAssertEqual(order, [
+            .general, .members, .sharing, .network, .device,
+            .sharedMacs, .displays, .integrations, .fileProtection,
+        ])
+    }
+
+    func testEveryCategoryIsOneSectionAndBack() {
+        let sections = SettingsCategory.allCases.map(\.section)
+        XCTAssertEqual(Set(sections).count, sections.count)
+        for category in SettingsCategory.allCases {
+            XCTAssertEqual(SettingsCategory(section: category.section), category)
+        }
+        XCTAssertEqual(SettingsCategory.sharedMacs.section, .sharedMacs)
+        XCTAssertEqual(SettingsCategory.sharing.section, .access)
+        XCTAssertEqual(SettingsCategory.device.section, .thisDevice)
+        XCTAssertNil(SettingsCategory(section: .unspecified))
+        XCTAssertNil(SettingsCategory(section: .UNRECOGNIZED(42)))
+    }
+
+    func testNewPagesShowOnlyWhileTheirViewsAreSupported() {
+        var vm = ViewModel()
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.sharedMacs))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
+
+        vm.desk = Muster_App_DeskView.with { $0.supported = true }
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.sharedMacs))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.displays))
+
+        vm.monitors = Muster_App_MonitorsView.with { $0.supported = true }
+        let visible = SettingsCategory.visible(vm)
+        XCTAssertTrue(visible.contains(.displays))
+        // Sidebar order holds among the visible ones.
+        XCTAssertEqual(visible, SettingsCategory.allCases.filter(visible.contains))
+        XCTAssertLessThan(visible.firstIndex(of: .device)!, visible.firstIndex(of: .sharedMacs)!)
+        XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
+    }
+
+    func testTargetAppliesOncePerID() {
+        var navigation = SettingsNavigation()
+        XCTAssertNil(navigation.category)
+        XCTAssertTrue(navigation.apply(target(.sharedMacs, 1)))
+        XCTAssertEqual(navigation.category, .sharedMacs)
+
+        // The person moves on locally; the same target pushed again (any
+        // other ViewModel change) does not pull the page back.
+        _ = navigation.choose(.network)
+        XCTAssertFalse(navigation.apply(target(.sharedMacs, 1)))
+        XCTAssertEqual(navigation.category, .network)
+
+        // The same page asked again is a new request.
+        XCTAssertTrue(navigation.apply(target(.sharedMacs, 2)))
+        XCTAssertEqual(navigation.category, .sharedMacs)
+        XCTAssertEqual(navigation.appliedID, 2)
+    }
+
+    func testAbsentTargetChoosesNothing() {
+        var navigation = SettingsNavigation()
+        XCTAssertFalse(navigation.apply(Muster_App_SettingsTarget()))
+        XCTAssertNil(navigation.category)
+        XCTAssertEqual(navigation.shown(in: SettingsCategory.allCases), .general)
+        XCTAssertNil(navigation.pushed(in: SettingsCategory.allCases))
+    }
+
+    func testSidebarChoiceIsSentAndItsEchoKeepsThePage() {
+        var navigation = SettingsNavigation()
+        navigation.apply(target(.general, 4))
+        XCTAssertEqual(navigation.choose(.displays), .displays)
+        XCTAssertEqual(navigation.category, .displays)
+        // Rust echoes the choice with the next id.
+        XCTAssertFalse(navigation.apply(target(.displays, 5)))
+        XCTAssertEqual(navigation.category, .displays)
+        // iOS Back: no choice, sent as UNSPECIFIED.
+        XCTAssertEqual(navigation.choose(nil), .unspecified)
+        XCTAssertNil(navigation.category)
+    }
+
+    func testUnspecifiedOrHiddenShowsGeneralOnAMacAndTheListOnAPhone() {
+        var navigation = SettingsNavigation()
+        let withoutSharing = SettingsCategory.allCases.filter { $0 != .sharedMacs }
+        navigation.apply(target(.sharedMacs, 1))
+        XCTAssertEqual(navigation.shown(in: withoutSharing), .general)
+        XCTAssertNil(navigation.pushed(in: withoutSharing))
+        XCTAssertEqual(navigation.shown(in: SettingsCategory.allCases), .sharedMacs)
+
+        navigation.apply(target(.unspecified, 2))
+        XCTAssertNil(navigation.category)
+        XCTAssertEqual(navigation.shown(in: SettingsCategory.allCases), .general)
+    }
+
+    func testAViewThatAppearsReopensOnThePageRustHolds() {
+        // A new Settings view starts with nothing applied, so the current
+        // target selects its page.
+        var reopened = SettingsNavigation()
+        XCTAssertTrue(reopened.apply(target(.displays, 9)))
+        XCTAssertEqual(reopened.category, .displays)
+    }
+}
+#endif

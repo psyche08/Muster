@@ -84,6 +84,22 @@
         }
       }
     },
+    "%@ returns your keyboard and mouse to this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ returns your keyboard and mouse to this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 %@ 可让键盘和鼠标回到这台 Mac"
+          }
+        }
+      }
+    },
     "%@ wants to join" : {
       "localizations" : {
         "en" : {
@@ -201,6 +217,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@，%u 个会话，%@"
+          }
+        }
+      }
+    },
+    "%@, pointer is here" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, pointer is here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@，指针在这里"
           }
         }
       }
@@ -597,6 +629,22 @@
         }
       }
     },
+    "Add a Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 Mac"
+          }
+        }
+      }
+    },
     "Add attachment" : {
       "localizations" : {
         "en" : {
@@ -840,6 +888,22 @@
         }
       }
     },
+    "Allow sharing over relay connections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow sharing over relay connections"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许经由中继连接共享"
+          }
+        }
+      }
+    },
     "Anthropic Messages" : {
       "shouldTranslate" : false
     },
@@ -987,6 +1051,22 @@
         }
       }
     },
+    "Arrangement" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrangement"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排列"
+          }
+        }
+      }
+    },
     "Arrangement of shared Macs" : {
       "localizations" : {
         "en" : {
@@ -1127,6 +1207,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "码率上限"
+          }
+        }
+      }
+    },
+    "Brightness" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度"
           }
         }
       }
@@ -1751,6 +1847,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在主机 Mac 上连接"
+          }
+        }
+      }
+    },
+    "Connect over" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接方式"
           }
         }
       }
@@ -2390,7 +2502,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已断开"
+            "value" : "已断开连接"
           }
         }
       }
@@ -2746,6 +2858,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等宽"
+          }
+        }
+      }
+    },
+    "Error: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "错误：%@"
           }
         }
       }
@@ -4522,18 +4650,18 @@
         }
       }
     },
-    "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too." : {
+    "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable Muster under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too."
+            "value" : "Needed for remote desktop mouse control and to operate Codex and Claude desktop sessions. Enable musterd under System Settings › Privacy & Security › Accessibility on this Mac. Locked Use requires this permission too."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remote 桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 Muster。Locked Use 也需要此权限。"
+            "value" : "Remote 桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 musterd。Locked Use 也需要此权限。"
           }
         }
       }
@@ -5322,6 +5450,22 @@
         }
       }
     },
+    "Options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选项"
+          }
+        }
+      }
+    },
     "Other" : {
       "localizations" : {
         "en" : {
@@ -5590,6 +5734,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "权限（net:* 或 net:tcp/443）"
+          }
+        }
+      }
+    },
+    "Permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "权限"
           }
         }
       }
@@ -6153,6 +6313,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Relay：未设置"
+          }
+        }
+      }
+    },
+    "Release" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收回控制"
           }
         }
       }
@@ -7279,6 +7455,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用这台手机的设备密钥登录。请在目标设备上配置 Muster SSH 登录命令，并授权这台手机访问 TCP 22。"
+          }
+        }
+      }
+    },
+    "Slower, and the relay can see keystroke timing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slower, and the relay can see keystroke timing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "速度较慢，且中继能看到按键的时序。"
           }
         }
       }
@@ -8502,6 +8694,22 @@
         }
       }
     },
+    "Use DDC/CI for this display" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use DDC/CI for this display"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为此显示器使用 DDC/CI"
+          }
+        }
+      }
+    },
     "Use snapshot with a tabId first. Click/type/press also need document and ref from that snapshot." : {
       "localizations" : {
         "en" : {
@@ -8774,6 +8982,22 @@
         }
       }
     },
+    "Warning: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warning: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "警告：%@"
+          }
+        }
+      }
+    },
     "Welcome" : {
       "localizations" : {
         "en" : {
@@ -8882,6 +9106,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作区 terminal"
+          }
+        }
+      }
+    },
+    "X" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "X"
+          }
+        }
+      }
+    },
+    "Y" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Y"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Y"
           }
         }
       }

@@ -1,0 +1,104 @@
+#if canImport(SwiftUI)
+import Foundation
+import MusterCore
+
+/// What a Settings control sends (ADR 0438 §2, §3). A control that carries
+/// a value sends its typed intent; a button sends `menu_action` with the key
+/// of the message that carries it, at once or after its confirmation. Swift
+/// never reads an action's id: it only sends it back.
+struct SettingsActions {
+    let send: (Intent.OneOf_It) -> Void
+    /// Shows a confirmation; only its confirm button sends.
+    let present: (SettingsConfirmation) -> Void
+
+    /// A button. A disabled one sends nothing; one with a Confirm asks first.
+    func press(_ action: Muster_App_PanelAction, row: String) {
+        guard action.enabled else { return }
+        if action.hasConfirm {
+            present(SettingsConfirmation(row: row, action: action))
+        } else {
+            menuAction(row: row, action: action)
+        }
+    }
+
+    /// The confirm button of a confirmation. Settings never offers "don't
+    /// ask again", so `dont_ask` stays false.
+    func confirm(_ confirmation: SettingsConfirmation) {
+        menuAction(row: confirmation.row, action: confirmation.action)
+    }
+
+    /// "Share with other Macs".
+    func setEnabled(_ on: Bool) {
+        desk(.setEnabled(on))
+    }
+
+    /// "Share with {mac}": no confirmation (ADR 0436 §5).
+    func setShare(_ member: Muster_App_DeskMemberRow, on: Bool) {
+        desk(.setShare(Muster_App_DeskShare.with {
+            $0.deviceID = member.deviceID
+            $0.on = on
+        }))
+    }
+
+    /// "Allow sharing over relay connections".
+    func setAllowRelay(_ allow: Bool) {
+        desk(.setAllowRelay(allow))
+    }
+
+    /// "Connect over": sent only on a real change, since every write forgets
+    /// what a pair learned (ADR 0452).
+    func setInterface(_ value: String, from current: String) {
+        guard !value.isEmpty, value != current else { return }
+        desk(.setInterface(value))
+    }
+
+    /// A brightness slider's preview or commit (ADR 0438 §4).
+    func setLevel(_ level: Muster_App_SetLevel) {
+        monitors(.setLevel(level))
+    }
+
+    /// "Use DDC/CI for this display".
+    func setDdc(_ row: Muster_App_MonitorRow, enabled: Bool) {
+        monitors(.setDdc(Muster_App_SetDdc.with {
+            $0.key = row.key
+            $0.enabled = enabled
+        }))
+    }
+
+    /// The page to show, sent by a sidebar choice (ADR 0436 §9).
+    func open(_ section: Muster_App_SettingsSection) {
+        send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
+    }
+
+    private func desk(_ op: Muster_App_DeskIntent.OneOf_Op) {
+        send(.desk(Muster_App_DeskIntent.with { $0.op = op }))
+    }
+
+    private func monitors(_ op: Muster_App_MonitorsIntent.OneOf_Op) {
+        send(.monitors(Muster_App_MonitorsIntent.with { $0.op = op }))
+    }
+
+    private func menuAction(row: String, action: Muster_App_PanelAction) {
+        send(.menuAction(Muster_App_MenuAction.with {
+            $0.rowKey = row
+            $0.actionID = action.id
+        }))
+    }
+}
+
+/// A `PanelAction` waiting for its confirmation, shown as an alert with
+/// Rust's text (ADR 0438 §3).
+struct SettingsConfirmation: Identifiable {
+    let id = UUID()
+    let row: String
+    let action: Muster_App_PanelAction
+
+    var title: String { action.confirm.title }
+    var message: String { action.confirm.message }
+    var confirmLabel: String { action.confirm.confirmLabel.isEmpty ? action.label : action.confirm.confirmLabel }
+    var cancelLabel: String {
+        action.confirm.cancelLabel.isEmpty ? String(localized: "Cancel") : action.confirm.cancelLabel
+    }
+    var destructive: Bool { action.role == .destructive }
+}
+#endif
