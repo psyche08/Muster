@@ -1,0 +1,225 @@
+// The panel's building blocks (menu-bar-ui §3.1 and §8): a section with its
+// title and scope label, a row's glyph box, Rust's buttons styled by role,
+// and the inline confirmation. They draw Rust's text and send Rust's ids;
+// they decide only how things look.
+#if os(macOS)
+import MusterCore
+import SwiftUI
+
+/// A section: its title and scope label as one heading, then its rows.
+struct PanelSection<Content: View>: View {
+    let title: String
+    var scope: String = ""
+    let id: PanelSectionID
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MusterSpace.s) {
+            HStack(alignment: .firstTextBaseline, spacing: MusterSpace.m) {
+                Text(title)
+                    .chatFont(.caption).fontWeight(.semibold)
+                    .foregroundStyle(MusterTokens.color(.textSecondary))
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: MusterSpace.m)
+                if !scope.isEmpty {
+                    Text(scope)
+                        .chatFont(.badge)
+                        .foregroundStyle(MusterTokens.color(.textTertiary))
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(PanelSpeech.heading(title, scope: scope))
+            .accessibilityAddTraits(.isHeader)
+            content
+        }
+        .padding(.horizontal, MusterSpace.l)
+        .accessibilityIdentifier("panel.section.\(id.rawValue)")
+    }
+}
+
+/// The hairline between sections.
+struct PanelSeparator: View {
+    var body: some View {
+        Rectangle()
+            .fill(MusterTokens.color(.separator))
+            .frame(height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A 16 pt glyph box in a role colour.
+struct PanelGlyph: View {
+    let symbol: String
+    var role: MusterColorRole = .textSecondary
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: MusterIcon.control - 1))
+            .foregroundStyle(MusterTokens.color(role))
+            .frame(width: MusterIcon.glyphBox, height: MusterIcon.glyphBox)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Rust's buttons for one row, styled only by `role` and sent by id with
+/// the row's key. An action that asks first opens its confirmation inline
+/// below the buttons; two buttons that do not fit side by side stack.
+struct PanelActionButtons: View {
+    let actions: [Muster_App_PanelAction]
+    let rowKey: String
+    @EnvironmentObject private var model: MenuPanelModel
+
+    var body: some View {
+        if !actions.isEmpty {
+            VStack(alignment: .leading, spacing: MusterSpace.s) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: MusterSpace.m) { buttons }
+                    VStack(alignment: .leading, spacing: MusterSpace.s) { buttons }
+                }
+                InlineConfirmSlot(actions: actions, rowKey: rowKey)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+            PanelActionButton(action: action) { model.press(action, rowKey: rowKey) }
+        }
+    }
+}
+
+/// One of Rust's buttons.
+struct PanelActionButton: View {
+    let action: Muster_App_PanelAction
+    let run: () -> Void
+
+    var body: some View {
+        let button = Button(action: run) {
+            Text(action.label).lineLimit(1).fixedSize()
+        }
+        .disabled(!action.enabled)
+        .help(action.enabled ? "" : action.disabledReason)
+        .accessibilityHint(action.enabled ? "" : action.disabledReason)
+        switch PanelActionStyle(action.role) {
+        case .primary:
+            button.buttonStyle(MusterPrimaryButtonStyle())
+        case .secondary:
+            button.buttonStyle(.bordered).controlSize(.small).foregroundStyle(MusterTokens.color(.textPrimary))
+        case .destructive:
+            button.buttonStyle(.bordered).controlSize(.small).foregroundStyle(MusterTokens.color(.danger))
+        }
+    }
+}
+
+/// The open confirmation, when it belongs to one of these actions.
+struct InlineConfirmSlot: View {
+    let actions: [Muster_App_PanelAction]
+    let rowKey: String
+    @EnvironmentObject private var model: MenuPanelModel
+
+    var body: some View {
+        if let pending = model.pending, pending.rowKey == rowKey,
+           actions.contains(where: { $0.id == pending.action.id }) {
+            InlineConfirm(action: pending.action,
+                          cancel: { model.cancelPending() },
+                          confirm: { model.confirmPending() })
+        }
+    }
+}
+
+/// Rust's Confirm inside the row: title, message, then Cancel and the
+/// confirm button, with focus on Cancel. Never a sheet, an alert or a
+/// popover over the non-activating panel (ADR 0437 §7).
+struct InlineConfirm: View {
+    let action: Muster_App_PanelAction
+    let cancel: () -> Void
+    let confirm: () -> Void
+    @FocusState private var cancelFocused: Bool
+
+    var body: some View {
+        let text = InlineConfirmText(action)
+        VStack(alignment: .leading, spacing: MusterSpace.xs) {
+            if !text.title.isEmpty {
+                Text(text.title)
+                    .chatFont(.control).fontWeight(.semibold)
+                    .foregroundStyle(MusterTokens.color(.textPrimary))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !text.message.isEmpty {
+                Text(text.message)
+                    .chatFont(.caption)
+                    .foregroundStyle(MusterTokens.color(.textSecondary))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: MusterSpace.m) {
+                Spacer(minLength: 0)
+                Button(action: cancel) { Text(text.cancel).lineLimit(1).fixedSize() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .foregroundStyle(MusterTokens.color(.textPrimary))
+                    .focused($cancelFocused)
+                PanelActionButton(action: text.confirmAction, run: confirm)
+            }
+            .padding(.top, MusterSpace.xs)
+        }
+        .padding(MusterSpace.m)
+        .background(MusterTokens.color(.wash), in: RoundedRectangle(cornerRadius: MusterRadius.m, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: MusterRadius.m, style: .continuous)
+            .strokeBorder(MusterTokens.color(.separator)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("panel.confirm")
+        .onAppear { cancelFocused = true }
+        .onExitCommand(perform: cancel)
+    }
+}
+
+/// What an inline confirmation shows: Rust's Confirm, with the action's
+/// own label and role for the confirm button.
+struct InlineConfirmText: Equatable {
+    var title: String
+    var message: String
+    var cancel: String
+    /// The confirm button: the action relabelled with `confirm_label`.
+    var confirmAction: Muster_App_PanelAction
+
+    init(_ action: Muster_App_PanelAction) {
+        let confirm = action.confirm
+        title = confirm.title
+        message = confirm.message
+        cancel = confirm.cancelLabel.isEmpty ? String(localized: "Cancel") : confirm.cancelLabel
+        var button = action
+        button.label = confirm.confirmLabel.isEmpty ? action.label : confirm.confirmLabel
+        button.clearConfirm()
+        confirmAction = button
+    }
+}
+
+/// Spoken text the panel puts together from Rust's fields.
+enum PanelSpeech {
+    /// "Sessions, All devices".
+    static func heading(_ title: String, scope: String) -> String {
+        [title, scope].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// A session row: its title, origin and hint, and on a WORKING row
+    /// Rust's token count and the clock (ADR 0411): "Fix the login race,
+    /// Codex · Mac-B, Working, 3.4k tokens, 4:12". NEEDS_* rows have no
+    /// progress.
+    static func session(_ row: Muster_App_MenuSessionRow, now: Date) -> String {
+        let title = [row.title, row.originLabel, row.hint].filter { !$0.isEmpty }.joined(separator: ", ")
+        guard row.hasProgress else { return title }
+        return TurnProgress.title(title, progress: row.progress, now: now, separator: ", ")
+    }
+
+    /// An attention row: title, detail and scope.
+    static func attention(_ row: Muster_App_MenuAttentionRow) -> String {
+        [row.title, row.detail, row.scopeLabel].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// A device row: name and presence.
+    static func device(_ row: Muster_App_MenuDeviceRow) -> String {
+        [row.name, row.presenceText].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+#endif

@@ -4196,6 +4196,22 @@
         }
       }
     },
+    "More actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
     "Multica" : {
       "shouldTranslate" : false
     },
@@ -4486,6 +4502,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "共享此桌面以及原生发送失败时查看应用窗口需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 屏幕录制中启用 Muster。"
+          }
+        }
+      }
+    },
+    "Needs attention" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs attention"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要你处理"
           }
         }
       }
@@ -5094,6 +5126,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "仅显示前 500 个文件夹；输入路径可继续深入。"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
           }
         }
       }
@@ -7167,6 +7215,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在启动"
+          }
+        }
+      }
+    },
+    "Starting Muster…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting Muster…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动 Muster…"
           }
         }
       }

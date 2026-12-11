@@ -1,8 +1,9 @@
 # ADR 0437: Draw the menu bar status item and panel in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; S17-0 to S17-3 built (start-up, windows, tokens,
-  glyphs and the status item), the panel (S17-4 to S17-6), coordinator
+- Status: Proposed; S17-0 to S17-4 built (start-up, windows, tokens,
+  glyphs, the status item and the panel shell with Pause Sharing and
+  Quit), the Shared Macs section (S17-5), Displays (S17-6), coordinator
   checks and device acceptance pending
 - Related:
   - [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (desk and
@@ -402,6 +403,37 @@ Results are recorded here as each slice lands.
   right-click menu before the core and with Rust's switch action, held,
   enabled or asking first), check-i18n with the new String Catalog keys, and the
   unsigned MusterMac build.
+- S17-4: `swift test` (`PanelFrameTests`: the top edge 4 pt under the
+  button and kept on resize, sub-point changes ignored, 8 pt clamps and
+  the `min(visible − 96, 720)` cap; `MenuPanelLayoutTests`: the fixed
+  section order, sections by presence and `supported`, the starting body
+  before the core and while the service starts, the service card in place
+  of the body, the focus order (also VoiceOver's) top to bottom, the
+  initial focus, ↑ and ↓ stopping at the ends, ⌘O, ⌘, ⌘Q and ⌥⌘Q;
+  `MenuPanelModelTests`: actions sent as `menu_action` with their row key,
+  `RAISE_MAIN_WINDOW` closing the panel and raising the window after the
+  send, disabled actions sending nothing, the inline confirmation sending
+  only on Confirm and cancelled by Esc first, Rust's confirm text with no
+  "Don't ask again", a confirmation following Rust's rows, session,
+  device, Open and Settings… targets, equal views not republished, focus
+  once per `focus_id` and announcements once per `announce_id`;
+  `PauseAndQuitTests`: plain Quit pausing nothing, ⌥ showing Rust's label
+  only while offered, one nonce per quit, termination on its own echo and
+  not on another id or a push with sharing off, and after 2 s with a
+  warning, the real bound included; `MenuPanelSpeechTests`: a WORKING
+  row's spoken tokens and clock through the `ChatTurnProgress` overload,
+  none on a NEEDS_* row, headings and rows, and button styles by role
+  only, every pair at 4.5:1; `MenuPanelControllerTests`, in a WindowServer
+  session: the non-activating panel's style, level and placement, its
+  height from the content, MenuPanel{open} on show and close, Esc and
+  `RAISE_MAIN_WINDOW` closing it, and the key equivalents),
+  `python3 scripts/check-i18n.py` with the new String Catalog keys and
+  `python3 scripts/check-public-content.py`. Pause Sharing and Quit (§8)
+  landed here with the footer rather than in S17-5. The Shared Macs
+  section is a slot (`SharedMacsSection(view:send:)`, drawing nothing)
+  for S17-5. The token lint, the Settings › General rows (Show Muster in
+  the menu bar and the Keep Awake mirror) and the right-click menu's ⌥
+  item remain open.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in

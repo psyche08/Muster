@@ -15,8 +15,9 @@ public final class StatusItemController: NSObject {
     private var subscriptions: Set<AnyCancellable> = []
     /// What the item shows now.
     public private(set) var state: StatusItemState?
-    /// The panel's opener, once the panel exists (S17-4). Until then a left
-    /// click raises the main window.
+    /// The panel a left click opens (ADR 0437 §7).
+    public private(set) var panel: MenuPanelController!
+    /// Replaces the panel for a left click that would open it.
     public var onClick: ((StatusItemState.Click, NSStatusBarButton) -> Void)?
 
     public init(model: MusterModel, presenter: WindowPresenter) {
@@ -24,6 +25,9 @@ public final class StatusItemController: NSObject {
         self.presenter = presenter
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
+        panel = MenuPanelController(model: model, presenter: presenter) { [weak self] open in
+            self?.reportPanel(open: open)
+        }
         item.autosaveName = "dev.linsheng.muster.status"
         if let button = item.button {
             button.target = self
@@ -58,6 +62,8 @@ public final class StatusItemController: NSObject {
 
     private func apply(_ state: StatusItemState) {
         self.state = state
+        // A gate or a failed start lives in the main window, not the panel.
+        if state.click == .raiseMain { panel?.close() }
         if let button = item.button { Self.apply(state, to: button) }
     }
 
@@ -76,14 +82,18 @@ public final class StatusItemController: NSObject {
             return
         }
         let click = state?.click ?? .raiseMain
-        if let onClick, click != .raiseMain {
+        if click == .raiseMain {
+            panel.close()
+            presenter.showMain()
+        } else if let onClick {
             onClick(click, sender)
         } else {
-            presenter.showMain()
+            panel.toggle(relativeTo: sender)
         }
     }
 
     private func showMenu() {
+        panel.close()
         let menu = NSMenu()
         for entry in StatusMenu.items(started: model.started, desk: model.vm.hasDesk ? model.vm.desk : nil) {
             if entry.kind == .separator {
