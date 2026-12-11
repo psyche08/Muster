@@ -128,7 +128,7 @@ enum MenuBarBadge { MENU_BAR_BADGE_NONE = 0; MENU_BAR_BADGE_WORKING = 1; MENU_BA
 enum ServiceState { SERVICE_READY = 0; SERVICE_STARTING = 1; SERVICE_NEEDS_SETUP = 2; SERVICE_UNREACHABLE = 3; }
 ```
 
-**Mode** shows where this Mac's input is going. Rust derives it from the desk engine's focus (§9.3 `DeskFocus`):
+**Mode** shows where this Mac's input is going. Rust derives it from the desk mode (`DeskStatus.mode`, ADR 0436 §8):
 
 | Desk engine on this Mac | Mode |
 |---|---|
@@ -259,7 +259,7 @@ Rust orders attention rows by tone (FAILED before ATTENTION), then by age, newes
 
 | `AttentionKind` | Trigger (Rust) | Tone | Actions (`PanelAction.id`) | Clears when |
 |---|---|---|---|---|
-| DESK_INVITE | Another Mac added this Mac and sent an `Invite` frame (desk-and-displays §6.5) | ATTENTION | `show_allow_form` (`EXPAND_FORM`: expands the form, sends nothing), `decline`; the form's own `allow` | accepted, declined, or 24 h expiry |
+| DESK_INVITE | Another Mac added this Mac and sent an `Invite` frame (desk-and-displays §6.5) | ATTENTION | `allow` (a `Confirm` with no checkboxes, ADR 0436), `decline` | accepted, declined, or 24 h expiry |
 | PERMISSION | An enabled feature needs a permission whose state is MISSING or RESTART_REQUIRED | FAILED | `request`, `open_settings`, `restart_service` | Rust reads GRANTED |
 | DESK_INTERRUPTED | 3 interruptions in 60 s turned sharing off (input-spec R87; desk-and-displays §5.9) | FAILED | `turn_on` | the switch is turned on, or the row is dismissed |
 | DESK_ENDED | A session ended without this person's action: `SILENCE` (link lost), `ADAPTER_DOWN`, `GRANT_REVOKED` by the other Mac, `LOCAL_INPUT` (the driven Mac's own mouse, §4.2), `RELEASED` (Take Back on the driven Mac), `REMOTE_CONTROLLED` (Muster Remote replaced this Mac's session on the driven Mac, §4.2), or `CHORD` from another member, which stopped the desk (desk-and-displays §5.9) | ATTENTION; FAILED for `ADAPTER_DOWN` | `dismiss`; `open_muster_settings` for `GRANT_REVOKED`; `resume` for `CHORD` | the next crossing, Resume, dismissal, or 10 min |
@@ -269,6 +269,7 @@ Rust orders attention rows by tone (FAILED before ATTENTION), then by age, newes
 | SERVICE | `ServiceState` NEEDS_SETUP or UNREACHABLE (shown as the setup card, §3.3, not as a row) | FAILED | `open_muster`, `restart_service` | READY |
 | RELAY_BLOCKED | A member is refused with `RELAY_PATH` while this person tries to cross | ATTENTION | `open_muster_settings` (relay switch) | a direct path, or `allow_relay` turned on |
 | NEEDS_UPDATE | A member lacks `desk.v1` or `monitors.v1` after being added (desk-and-displays §4.1) | ATTENTION | `dismiss` | the member updates |
+| CLIPBOARD_NOTICE | ADR 0455's one-time notice: an upgrade started sharing the clipboard with a shared Mac | ATTENTION | `dismiss`, which clears musterd's flag | dismissal |
 
 Dismissal is Rust state (`MenuAction{action_id: "dismiss"}`), so the row stays dismissed across panel openings and app launches.
 
@@ -1075,20 +1076,19 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 | `MenuPanelView` | build | `MA:Sources/MusterUI/MenuBar/MenuPanelView.swift` (`#if os(macOS)`) | Header, one `ScrollView`, footer. Renders `MenuBarView`, `DeskView` and `MonitorsView`. |
 | `PanelSection` | build | `MenuBar/` | Title, scope label, separator. Content comes from rows. |
 | `PanelRow` | build | `MenuBar/` | 16 pt glyph box, title, detail, trailing accessory. Rows are 6 pt apart (ADR 0106). Hover uses `wash`. A full-row button only when there is a single target. |
-| `PanelActionButtons` | build | `MenuBar/` | Renders `[PanelAction]` with role styles: PRIMARY is `MusterPrimaryButtonStyle` (§7.5), SECONDARY is `.bordered`, DESTRUCTIVE is `.bordered` with `danger` text. Presents `confirm` as a sheet on the panel. An `EXPAND_FORM` action expands its form locally and sends nothing. Every other action is sent by `id` (`MenuAction`, `DeskIntent.Act` or `MonitorsIntent.Act`), and the window is raised afterwards only for `RAISE_MAIN_WINDOW`. Swift never branches on `id`, and styles never depend on the label (ADR 0412). |
+| `PanelActionButtons` | build | `MenuBar/` | Renders `[PanelAction]` with role styles: PRIMARY is `MusterPrimaryButtonStyle` (§7.5), SECONDARY is `.bordered`, DESTRUCTIVE is `.bordered` with `danger` text. Presents `confirm` inline in the panel and as a sheet or an alert in Settings (ADR 0436). Every action is sent by `id` as `MenuAction{row_key, action_id}` with the carrying message's `key`, and the window is raised afterwards only for `RAISE_MAIN_WINDOW`. Swift never branches on `id`, and styles never depend on the label (ADR 0412). |
 | `MusterPrimaryButtonStyle` | build | `MA:Sources/MusterUI/DesignSystem/MusterPrimaryButtonStyle.swift` | `accent` fill, `onAccent` label, token pairs for pressed and disabled (§7.5). |
-| `AttentionRow` | build | `MenuBar/` | `PanelRow` + `PanelActionButtons` + the optional inline `AllowForm`. |
-| `AllowForm` | build | `MenuBar/` | Right checkboxes from Rust (`RightOption{right, label, explanation, on}`), the fixed note, Cancel and Allow. Shared by the panel and the Settings "Add…" sheet. |
+| `AttentionRow` | build | `MenuBar/` | `PanelRow` + `PanelActionButtons`. Allow is a `Confirm` with no checkboxes (ADR 0436). |
 | `MenuSessionRowView` | build | `MenuBar/` | Draws `MenuSessionRow`. The trailing `TurnProgressLabel` appears only when `progress` is set. Its accessibility label adds the progress phrase (§11.1). |
 | `TurnProgressLabel` | **reuse** | `MA:Sources/MusterUI/DesignSystem/TurnProgressLabel.swift:14` (`origin/main`) | Draws " · tokens · clock" with no title (the row has the title), with system timer text, so a tick causes no re-render (ADR 0411). It is `accessibilityHidden` (`:27`). Takes the `ChatTurnProgress` that Rust put on the row. A new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)` builds the row's spoken phrase. |
-| `DeskMiniMap` | build | `MA:Sources/MusterUI/Desk/DeskMiniMap.swift` | Scales Rust rects into 56 pt (panel) or 160 pt (Settings). Identity stroke and fill, offline hatching, a pointer glyph on `pointer_here`, and a source → target arrow from `DeskFocus`. Each tile is an accessibility element. It is not interactive in the panel except as a whole: click → Arrange…, context menu → fast revoke. |
+| `DeskMiniMap` | build | `MA:Sources/MusterUI/Desk/DeskMiniMap.swift` | Scales Rust rects into 56 pt (panel) or 160 pt (Settings). Identity stroke and fill, offline hatching, a pointer glyph on `pointer_here`, and a source → target arrow from `DeskLayoutView.arrow`. Each tile is an accessibility element. It is not interactive in the panel except as a whole: click → Arrange…, context menu → fast revoke. |
 | `ArrangementCanvas` | build | `MA:Sources/MusterUI/Desk/ArrangementSheet.swift` | Drag (raw position while moving, Rust snap on end), guides, issues, inspector, keyboard nudges. |
 | `DeskSettingsView`, `MonitorsSettingsView` | build | `MA:Sources/MusterUI/Desk/DeskSettingsView.swift`, `MA:Sources/MusterUI/Monitors/MonitorsSettingsView.swift` | The new Settings pages (§5.1), inside the token lint. `NetworkScreens.swift` only routes to them. |
-| `MemberAccessRow` | build | `Desk/` | Two `AccessLine`s, the right switches, the path label and Remove. |
+| `MemberAccessRow` | build | `Desk/` | Two `AccessLine`s, the one "Share with {mac}" switch, the path label and Remove. |
 | `MonitorRowView` | build | `MA:Sources/MusterUI/Monitors/MonitorRowView.swift` | Slider with `apply` semantics (§4.7), blocked text, pending/deferred/failed glyphs, "…" menu, and the Settings detail line. |
-| `OutcomeStrip` | build | `MA:Sources/MusterUI/Monitors/OutcomeStrip.swift` | One line per `MacOutcome`, with glyph, tone and optional Retry. Posts the announcement once per result id. |
+| `OutcomeStrip` | build (S13) | `MA:Sources/MusterUI/Monitors/OutcomeStrip.swift` | One line per `MacOutcome`, with glyph, tone and optional Retry. Posts the announcement once per result id. Not before S13. |
 | `PermissionRowView` | build | `MenuBar/` | Holder line, path with Copy, fixes. Reused in Settings pages. |
-| `DeviceControlTile` | **reuse** (make `internal`) | `MA:Sources/MusterUI/NetworkScreens.swift:1033` (private today) | The member tile "Keyboard and mouse" under Settings › Members (§5.1). |
+| `DeviceControlTile` | **reuse** (make `internal`) | `MA:Sources/MusterUI/NetworkScreens.swift:1033` (private today) | The member tile "Shared Macs: {count}" with Manage… under Settings › Members (§5.1; `DeskView.members_tile`). |
 | `MusterMark` | **reuse** + new template PDF | `MusterMark.swift` (colours `:28-30` stay private) | The header uses the full-colour mark. The status item uses a new monochrome `MusterMarkTemplate` PDF (18 pt canvas) in `Resources/MenuBar/`, plus the mode and badge PDFs. |
 | `StateBadge` | **do not reuse** | `AgentScreens.swift:435-451` | It maps state strings to system colours that fail contrast. Panel glyphs come from `MenuSessionKind` and `Tone`. |
 | `ToastStack` | **do not reuse** | `MusterRootView.swift:281-303` | Panel results are rows and strips (P5). |
@@ -1101,7 +1101,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 ### 9.1 Rules
 
 1. **Typed fields only.**
-   - Every state a shell styles or branches on is a proto `enum` (`Tone`, `MenuBarMode`, `MenuBarBadge`, `AttentionKind`, `MenuSessionKind`, `DeskMode`, `AccessState`, `Presence`, `ApplyMode`, `WriteState`, `MonitorBlock`, `OutcomeCode`, `PermissionKind`, `PermissionState`, `PermissionHolder`, `ActionRole`, `SettingsSection`, `MenuFocus`).
+   - Every state a shell styles or branches on is a proto `enum` (`Tone`, `MenuBarMode`, `MenuBarBadge`, `AttentionKind`, `MenuSessionKind`, `DeskMode`, `AccessState`, `TileState`, `Presence`, `ApplyMode`, `MonitorWrite`, `DisplayBlock`, `PermissionKind`, `PermissionState`, `ActionRole`, `SettingsSection`, `MenuFocus`; S13 adds `OutcomeCode`). ADR 0436 lists them.
    - Display text sits next to the enum and is never compared. This is ADR 0412's `ChatBlock.tone` pattern (`app.proto:1146-1149` on `origin/main`). New messages use an enum instead of a string so that Swift's switch is exhaustive. The existing string `ChatBlock.tone` is not changed.
 2. **Actions are `{id, label, role}`** (ADR 0412 slice 3). The shell shows `label`, styles by `role` and sends `id` back. Whether an action exists and is enabled is Rust's decision, with `disabled_reason` as text.
 3. **No Swift aggregation.**
@@ -1122,7 +1122,7 @@ Rechecked on 2026-12-09 against `origin/main` `6f4a3db5` and every local and rem
 |---|---|---|---|---|
 | `app.proto` | `ViewModel` | 417 (`AppUpdatePrompt`, ADR 0417); 347–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_bar`, **373** `settings_section` |
 | `app.proto` | `Intent` | 417 (`AppUpdateAction`, ADR 0417); 360 `set_locale`; 361–416 free | 417 | **370** `desk`, **371** `monitors`, **372** `menu_panel`, **373** `menu_action`, **374** `open_settings`, **375** `set_open_at_login` |
-| `app.proto` | `Effect` | 320 | 320 | none |
+| `app.proto` | `Effect` | 320 | 320 | **16** `copy_text` (ADR 0436) |
 | `app.proto` | `Screen` | 16 (`REMOTE`) | 16 | none |
 | `muster.proto` | `Request` / `Response` | 345 / 344 | 345 / 344 | **346** `desk`, **347** `monitors`, **348** `device_request_input_monitoring`, **350** `desktop_app` (desk-and-displays §4.4); 349 stays free |
 | `muster.proto` | `Event` (`ev`) | 155 | 155 | **346** `desk`, **347** `monitors`: the watch streams take their `Request` numbers (desk-and-displays §4.4) |
@@ -1131,17 +1131,20 @@ Rechecked on 2026-12-09 against `origin/main` `6f4a3db5` and every local and rem
 
 `desk-and-displays.md` §4.4 and §8.1 carry the same table. muster.proto messages are sketched there; app.proto messages are sketched here.
 
-### 9.3 `app.proto` sketch
+### 9.3 `app.proto` contract
+
+The menu bar part below is S15's, as shipped (ADR 0435), with ADR 0436's changes. **ADR 0436 §2 is the frozen contract for everything else:** `DeskView`, `MonitorsView`, `SettingsTarget`, `DeskIntent`, `MonitorsIntent`, `OpenSettings` and `CopyText`, with their field names and numbers, the row keys and action ids, and which controls are typed intents. This section no longer sketches them, so the two cannot drift.
 
 ```proto
 // ---- shared vocabulary ----
 enum Tone { TONE_PLAIN = 0; TONE_ATTENTION = 1; TONE_FAILED = 2; TONE_PROGRESS = 3; TONE_SUCCESS = 4; }
 enum ActionRole { ACTION_ROLE_SECONDARY = 0; ACTION_ROLE_PRIMARY = 1; ACTION_ROLE_DESTRUCTIVE = 2; }
+// Inline in the panel; a sheet or an alert in Settings (ADR 0436).
 message Confirm { string title = 1; string message = 2; string confirm_label = 3; string cancel_label = 4; bool offer_dont_ask = 5; }
-enum Presentation { PRESENTATION_NONE = 0; PRESENTATION_RAISE_MAIN_WINDOW = 1; PRESENTATION_EXPAND_FORM = 2; }
+enum Presentation { PRESENTATION_NONE = 0; PRESENTATION_RAISE_MAIN_WINDOW = 1; reserved 2; reserved "PRESENTATION_EXPAND_FORM"; }
 message PanelAction {
   string id = 1; string label = 2; ActionRole role = 3; Confirm confirm = 4; bool enabled = 5; string disabled_reason = 6;
-  Presentation presentation = 7;              // EXPAND_FORM: expand locally, send nothing; RAISE_MAIN_WINDOW: send, then raise (§8)
+  Presentation presentation = 7;              // RAISE_MAIN_WINDOW: send, then raise (§8)
 }
 enum Presence { PRESENCE_UNKNOWN = 0; PRESENCE_ONLINE = 1; PRESENCE_RECONNECTING = 2; PRESENCE_OFFLINE = 3; }
 message More { uint32 count = 1; string label = 2; }                 // "2 more in Muster"
@@ -1163,7 +1166,7 @@ message MenuBarView {
   string sessions_empty = 12;                 // "No sessions need you"
   repeated MenuDeviceRow devices = 13;        // Rust order (ADR 0389), ≤ 6
   More devices_more = 14;
-  bool quit_keeps_sharing = 15;
+  bool quit_keeps_sharing = 15;               // sharing on and a Mac shared (ADR 0436 §5)
   string quit_caption = 16;
   string pause_and_quit_label = 17;           // ⌥ variant; empty when sharing is off
   MenuFocus focus = 18; uint64 focus_id = 19;          // one-shot, applied once per id
@@ -1174,16 +1177,14 @@ enum AttentionKind {
   ATTENTION_UNSPECIFIED = 0; ATTENTION_DESK_INVITE = 1; ATTENTION_PERMISSION = 2; ATTENTION_DESK_INTERRUPTED = 3;
   ATTENTION_DESK_ENDED = 4; ATTENTION_DIM_RESULT = 5; ATTENTION_DISPLAY_FAILED = 6; ATTENTION_RECONNECT_FAILED = 7;
   ATTENTION_SERVICE = 8; ATTENTION_RELAY_BLOCKED = 9; ATTENTION_NEEDS_UPDATE = 10;
+  ATTENTION_CLIPBOARD_NOTICE = 11;            // ADR 0455's one-time notice (ADR 0436)
 }
 message MenuAttentionRow {
   string key = 1; AttentionKind kind = 2; Tone tone = 3;
   string title = 4; string detail = 5; string scope_label = 6;
   repeated PanelAction actions = 7;           // ≥ 1 for every kind (§9.7)
-  AllowForm allow = 8;                        // DESK_INVITE only
+  reserved 8; reserved "allow";               // the three-rights Allow form, removed by ADR 0436
 }
-message RightOption { DeskRightCode right = 1; string label = 2; string explanation = 3; bool on = 4; }
-enum DeskRightCode { DESK_RIGHT_UNSPECIFIED = 0; DESK_RIGHT_INPUT = 1; DESK_RIGHT_CLIPBOARD = 2; DESK_RIGHT_DISPLAYS = 3; }
-message AllowForm { repeated RightOption rights = 1; string note = 2; PanelAction allow = 3; PanelAction cancel = 4; }
 enum MenuSessionKind { MENU_SESSION_UNSPECIFIED = 0; MENU_SESSION_NEEDS_APPROVAL = 1; MENU_SESSION_SUBAGENT_NEEDS_YOU = 2; MENU_SESSION_FAILED_UNSEEN = 3; MENU_SESSION_WORKING = 4; }
 message MenuSessionRow {
   string key = 1;                             // device/provider/UUID (ADR 0103/0104)
@@ -1198,173 +1199,18 @@ message MenuHostNotice { string device_id = 1; string text = 2; }
 message MenuDeviceRow { string device_id = 1; string name = 2; DeviceKindCode kind = 3; Presence presence = 4; string presence_text = 5; bool this_device = 6; }
 enum DeviceKindCode { DEVICE_KIND_OTHER = 0; DEVICE_KIND_MAC = 1; DEVICE_KIND_WINDOWS = 2; DEVICE_KIND_LINUX = 3; DEVICE_KIND_PHONE = 4; DEVICE_KIND_TABLET = 5; }
 
-// ---- keyboard and mouse (ViewModel.desk = 370) ----
-enum DeskMode {
-  DESK_OFF = 0; DESK_READY = 1; DESK_SENDING = 2; DESK_POINTING = 3; DESK_RECEIVING = 4; DESK_RECEIVING_POINTER = 5;
-  DESK_PAUSED = 6; DESK_INTERRUPTED = 7; DESK_NEEDS_PERMISSION = 8; DESK_UNAVAILABLE = 9;
-  DESK_STOPPED = 10;                                  // another member's chord stopped the desk (R90); offers Resume
-}
-message DeskFocus { DeskMode mode = 1; string device_id = 2; string panel_uuid = 3; string source_device_id = 4; }
-message DeskView {
-  bool supported = 1;
-  DeskMode mode = 2; Tone tone = 3;
-  string status = 4; string detail = 5; string release_hint = 6;
-  bool enabled = 7; PanelAction switch_action = 8;   // "Pause Sharing" / "Resume Sharing" (right-click menu)
-  DeskFocus focus = 9;
-  string release_chord = 10;
-  PanelAction take_back = 11;                         // RECEIVING only
-  repeated DeskMemberRow members = 12; More members_more = 13;     // panel shows ≤ 4; Settings shows all
-  repeated DeskCandidateRow candidates = 14;
-  repeated PermissionRow permissions = 15;
-  DeskLayoutView layout = 16;
-  DeskDraftView draft = 17;                           // present ⇔ arrangement sheet open
-  bool follow_desk_locks = 18; bool allow_relay = 19;
-  string empty_text = 20; PanelAction empty_action = 21;
-  repeated string release_chords = 22;                // the active release chord: ⌃⌥⇧X only (R89; OPEN-6 resolved)
-  bool send_clipboard = 23;                           // sender master switch (desk-and-displays §6.1)
-  bool remote_capture_allowed = 24;                   // false while this Mac sends: the Remote viewer must not capture (R146)
-  string stopped_by = 25; PanelAction resume = 26;    // DESK_STOPPED only: the delivering peer; "via <Mac>" when not the (unauthenticated) stamp author
-}
-enum AccessState {
-  ACCESS_NONE = 0; ACCESS_FULL = 1; ACCESS_POINTER_ONLY = 2; ACCESS_WAITING = 3; ACCESS_NOT_SHARING = 4;
-  ACCESS_UNAVAILABLE = 5; ACCESS_NEEDS_UPDATE = 6; ACCESS_RELAY_BLOCKED = 7; ACCESS_OFFLINE = 8;
-}
-message AccessLine { AccessState state = 1; Tone tone = 2; string text = 3; }
-message DeskMemberRow {
-  string device_id = 1; string name = 2; Presence presence = 3; uint32 color_slot = 4;
-  bool input = 5; bool clipboard = 6; bool displays = 7;  // this Mac's grant for the member
-  AccessLine inbound = 8;     // member → this Mac
-  AccessLine outbound = 9;    // this Mac → member
-  AccessLine summary = 10;    // panel: the more important of the two
-  string clipboard_text = 11; Tone clipboard_tone = 12;  // "Clipboard: waiting for Mac-C"
-  string path_label = 13;     // "Direct · 2 ms" / "Relay — sharing off"
-  repeated PanelAction actions = 14;   // Remove…, Stop Allowing…, Allow Over Relay…
-}
-message DeskCandidateRow { string device_id = 1; string name = 2; string detail = 3; bool invited_me = 4; PanelAction add = 5; AllowForm form = 6; }
-message Rect { double x = 1; double y = 2; double w = 3; double h = 4; }
-message DeskTile {
-  string device_id = 1; string panel_uuid = 2; Rect rect = 3;   // desk points
-  string title = 4; string mac_label = 5; uint32 color_slot = 6;
-  bool this_mac = 7; Presence presence = 8; bool traversable_only = 9;  // paused / not sharing
-  bool pointer_here = 10; string a11y_position = 11;
-}
-message DeskLayoutView { repeated DeskTile tiles = 1; Rect extent = 2; uint64 lamport = 3; string author = 4; }
-message DraftIssue { repeated string tile_keys = 1; Tone tone = 2; string text = 3; }
-message SnapGuide { bool vertical = 1; double at = 2; double from = 3; double to = 4; }
-message DeskDraftView {
-  repeated DeskTile tiles = 1; Rect extent = 2; repeated SnapGuide guides = 3;
-  repeated DraftIssue issues = 4; string selected = 5;
-  bool can_apply = 6; string apply_blocked = 7; bool can_revert = 8;
-  string conflict = 9; PanelAction load_theirs = 10; PanelAction apply_mine = 11;
-}
-
-// ---- displays (ViewModel.monitors = 371) ----
-enum MonitorMethod { MONITOR_METHOD_NONE = 0; MONITOR_METHOD_DISPLAY_SERVICES = 1; MONITOR_METHOD_DDC = 2; MONITOR_METHOD_SOFTWARE = 3; }
-enum ApplyMode { APPLY_ON_RELEASE = 0; APPLY_CONTINUOUS = 1; }
-enum WriteState { WRITE_IDLE = 0; WRITE_PENDING = 1; WRITE_DEFERRED = 2; WRITE_FAILED = 3; WRITE_STALE = 4; }
-enum MonitorBlock {
-  MONITOR_BLOCK_NONE = 0; MONITOR_BLOCK_LOCKED = 1; MONITOR_BLOCK_COVERED = 2; MONITOR_BLOCK_ASLEEP = 3;
-  MONITOR_BLOCK_NO_CONTROL = 4; MONITOR_BLOCK_NOT_GRANTED = 5; MONITOR_BLOCK_OFFLINE = 6;
-}
-message MonitorRow {
-  string key = 1; string title = 2; bool built_in = 3;
-  MonitorMethod method = 4; string method_text = 5;
-  ApplyMode apply = 6; uint32 preview_interval_ms = 7;
-  bool has_level = 8; uint32 applied_percent = 9;      // last verified
-  bool has_target = 10; uint32 target_percent = 11;    // pending
-  WriteState write = 12; MonitorBlock block = 13; Tone tone = 14; string state_text = 15;
-  bool dimmed = 16;
-  bool ddc_available = 17; bool ddc_enabled = 18;      // Settings switch
-  repeated PanelAction actions = 19;                   // Disconnect… (this Mac), Refresh, Try Again
-  string a11y_label = 20;                              // "Studio Display brightness, Mac-B"
-  string detail = 21;                                  // Settings: "External · 27-inch · 2560 × 1440 · 60 Hz" (kind, size, main, resolution, refresh)
-}
-message MonitorGroup {
-  string device_id = 1; string title = 2; bool this_mac = 3; bool expanded = 4; Presence presence = 5;
-  string summary = 6; repeated MonitorRow rows = 7;
-}
-message DisconnectedMonitor { string key = 1; string title = 2; repeated PanelAction actions = 3; } // Reconnect, Forget
-enum OutcomeCode {
-  OUTCOME_PENDING = 0; OUTCOME_DONE = 1; OUTCOME_DONE_SOFTWARE = 2; OUTCOME_UNVERIFIED = 3; OUTCOME_DEFERRED = 4;
-  OUTCOME_REFUSED_LOCKED = 5; OUTCOME_NOT_GRANTED = 6; OUTCOME_OFFLINE = 7; OUTCOME_UNCHANGED = 8; OUTCOME_FAILED = 9;
-}
-message MacOutcome { string device_id = 1; string name = 2; OutcomeCode code = 3; Tone tone = 4; string text = 5; PanelAction retry = 6; }
-message DeskDimResult { uint64 id = 1; bool restore = 2; string title = 3; repeated MacOutcome macs = 4; bool settled = 5; }  // id: correlation only; targets apply in arrival order
-message MonitorsView {
-  bool supported = 1;
-  string scope_label = 2;
-  repeated MonitorGroup groups = 3;              // this Mac first, then each Mac whose grant allows it, from app-core's remote watches (§9.4)
-  repeated DisconnectedMonitor disconnected = 4;
-  PanelAction dim_all = 5;                       // carries Confirm until "don't ask"
-  PanelAction restore_all = 6;                   // always enabled locally
-  bool ask_before_dim = 7;
-  string dim_scope_text = 8;                     // "Dims this Mac and Mac-B. Mac-C doesn't allow it."
-  DeskDimResult last_result = 9;
-  string notice = 10; Tone notice_tone = 11;
-  repeated string granted_by = 12;               // Settings: who can change these displays
-}
-
-// ---- permissions ----
-enum PermissionKind { PERMISSION_KIND_UNSPECIFIED = 0; PERMISSION_ACCESSIBILITY = 1; PERMISSION_INPUT_MONITORING = 2; PERMISSION_SCREEN_RECORDING = 3; PERMISSION_POST_EVENT = 4; }
-enum PermissionState { PERMISSION_UNKNOWN = 0; PERMISSION_GRANTED = 1; PERMISSION_MISSING = 2; PERMISSION_RESTART_REQUIRED = 3; }
-enum PermissionHolder { HOLDER_UNKNOWN = 0; HOLDER_DAEMON = 1; HOLDER_APP_BUNDLE = 2; reserved 3; }   // 3 was an input helper; input-spec R6 rules it out
-message PermissionRow {
-  PermissionKind kind = 1; PermissionState state = 2; PermissionHolder holder = 3;
-  string holder_name = 4; string holder_path = 5; string needed_for = 6; bool required = 7;
-  repeated PanelAction fixes = 8;   // ids: request | open_settings (System Settings pane, OpenUrl) | restart_service (gated restart path)
-}
-
-// ---- settings navigation (ViewModel.settings_section = 373) ----
-enum SettingsSection {
-  SETTINGS_SECTION_UNSPECIFIED = 0;   // no page chosen: macOS shows General, iOS the category list (§5.1)
-  SETTINGS_GENERAL = 1; SETTINGS_MEMBERS = 2; SETTINGS_ACCESS = 3; SETTINGS_NETWORK = 4; SETTINGS_THIS_DEVICE = 5;
-  SETTINGS_KEYBOARD_MOUSE = 6; SETTINGS_DISPLAYS = 7; SETTINGS_INTEGRATIONS = 8; SETTINGS_FILE_PROTECTION = 9;
-}
-
 // ---- intents ----
 message MenuPanel { bool open = 1; bool status_item_shown = 2; }                     // Intent.menu_panel = 372
-message MenuAction { string row_key = 1; string action_id = 2; repeated RightOption rights = 3; bool dont_ask = 4; } // 373; "open" opens a session row (§4.1)
-message OpenSettings { SettingsSection section = 1; }                                // 374
+// Intent.menu_action = 373: any PanelAction, from the panel or Settings; "open" opens a session row (§4.1)
+message MenuAction { string row_key = 1; string action_id = 2; reserved 3; reserved "rights"; bool dont_ask = 4; }
 // Intent.set_open_at_login = 375 is a plain bool, forwarded as DesktopAppRequest{open_at_login} (muster.proto 350)
-message DeskIntent {                                                                 // 370
-  oneof op {
-    bool set_enabled = 1;
-    DeskAdd add_member = 2;             // device_id + rights
-    DeskRights set_rights = 3;
-    string remove_member = 4;
-    DeskAdd accept_invite = 5;
-    string decline_invite = 6;
-    bool release = 7;                    // Take Back
-    bool open_arrangement = 8;
-    DragTile drag_tile = 9;
-    bool auto_arrange = 10; bool revert_layout = 11; bool load_theirs = 12;
-    bool apply_layout_force = 13;        // false: normal Apply; true: Apply Mine
-    bool set_follow_locks = 14; bool set_allow_relay = 15;
-    string select_tile = 16;
-    MenuAction act = 17;                 // any DeskView PanelAction by id
-    bool resume_desk = 18;               // after a chord stop → DeskRequest.resume
-    bool remote_capture = 19;            // true: app-core opens the held DeskRequest.remote_capture; false: cancels it (R146)
-    bool set_send_clipboard = 20;        // → DeskRequest.set_options
-  }
-}
-message DragTile { string device_id = 1; string panel_uuid = 2; double x = 3; double y = 4; bool end = 5; double canvas_scale = 6; }
-message MonitorsIntent {                                                             // 371
-  oneof op {
-    SetLevel set_level = 1;              // key, percent, phase PREVIEW | COMMIT
-    DimAll dim_all = 2;                  // { bool dont_ask }
-    bool restore_all = 3;
-    string disconnect = 4; string reconnect = 5; string forget = 6; string refresh = 7;
-    SetDdc set_ddc = 8;
-    bool set_ask_before_dim = 9;
-    MenuAction act = 10;
-  }
-}
-message SetLevel { string key = 1; uint32 percent = 2; bool commit = 3; }   // commit=false: PREVIEW
-message DimAll { bool dont_ask = 1; }
-message SetDdc { string key = 1; bool enabled = 2; }
 ```
 
-(`DeskAdd` and `DeskRights` carry `device_id`, `input`, `clipboard` and `displays`. `ChatTurnProgress` is an existing message.)
+**Not allocated.** Earlier versions of this section sketched fields for later slices. None has a number until its slice takes the next free one:
+- S10 (ADR 0430): `remote_capture_allowed` in `DeskView` and a `remote_capture` intent (R146), and the lock-together option (`follow_desk_locks`).
+- S13 (ADR 0433): `MonitorsView` `dim_all`, `restore_all`, `ask_before_dim`, `dim_scope_text`, `last_result` (`DeskDimResult`, `MacOutcome`, `OutcomeCode`) and `granted_by`; `MonitorRow.dimmed`; `DisplayBlock` `NOT_GRANTED` and `OFFLINE`; `MonitorsIntent` `set_ask_before_dim`. Dim all and Restore are `PanelAction`s.
+
+**Removed.** `DeskView.send_clipboard`, `set_send_clipboard`, the member row's `input`, `clipboard` and `displays` and its clipboard line (one share right, ADR 0455); `DeskRightCode`, `RightOption` and `AllowForm`; `DeskIntent.act` and `MonitorsIntent.act` and the typed add, allow and remove arms (every button is a `PanelAction` sent as `menu_action`); `release_chords` (one chord, `release_chord`); `PermissionHolder` and the Screen Recording permission kind (musterd holds every sharing grant; no sharing feature needs Screen Recording).
 
 ### 9.4 Where each projection comes from, and what it costs
 
@@ -1375,10 +1221,10 @@ message SetDdc { string key = 1; bool enabled = 2; }
 | Acknowledgement watermark | app-core | `MenuAction{action_id: "dismiss"}` and opening the chat set `seen[device/provider/UUID] = last_turn_unix`. It is stored in app-core's desktop state directory (`MusterConfig.desktop(dir:)`, `MusterMacApp.swift:33`) and bounded to 500 entries, least recently set dropped first. It is per viewer, so another Mac's panel is not affected. | — |
 | `menu_bar.devices` | app-core | The roster plus presence, already in state, in ADR 0389 order | push |
 | `desk.*` | musterd `desk` service → `DeskStatus` over `DeskRequest.watch`, streamed on `Event.ev` 346 (desk-and-displays §4.4, §8.4); app-core adds text, `summary` choice and draft state. `DeskStatus.diagnostics` is not projected; it is for `muster desk status --json`. | desk-and-displays §5, §6; `Reason` codes → `muster-i18n` text | push |
-| `monitors.*` | This Mac's group: the local `MonitorsRequest.watch`. Each other Mac's group: a remote `MonitorsRequest.watch` that app-core holds per member that advertises `monitors.v1` and grants this Mac Displays, routed by `Envelope.target`; the target ends it when the right is lost or the link drops (desk-and-displays §7.7). Both stream `MonitorsStatus` on `Event.ev` 347. app-core adds text and the per-Mac roll-up. | desk-and-displays §7 | push, per Mac. `MenuPanel{open}` and Refresh send each watched Mac a `list` that re-reads DisplayServices (cheap) and **never** DDC (desk-and-displays §7.3, §8.4). No timers. |
-| `PermissionRow`s | app-core | `DeviceState.accessibility` (`muster.proto:496`), `.screen_recording` (`:515`), `.input_monitoring = 22`, `.post_event = 23` (desk-and-displays §4.4), plus `restart_required` (input-spec R104) | re-read on `MenuPanel{open}`, on Foreground, and on desk adapter state change |
+| `monitors.*` | This Mac's group: the local `MonitorsRequest.watch`. From S13, each other Mac's group: a remote `MonitorsRequest.watch` that app-core holds per member that advertises `monitors.v1` and shares with this Mac, routed by `Envelope.target`; the target ends it when the right is lost or the link drops (desk-and-displays §7.7). Both stream `MonitorsStatus` on `Event.ev` 347. app-core adds text and the per-Mac roll-up. | desk-and-displays §7 | push, per Mac. `MenuPanel{open}` and Refresh send each watched Mac a `list` that re-reads DisplayServices (cheap) and **never** DDC (desk-and-displays §7.3, §8.4). No timers. |
+| `PermissionRow`s | app-core | `DeskStatus.permissions` (Accessibility, Input Monitoring and Listen Event, Post Event, `restart_required` and `holder_path`, read by musterd for itself, input-spec R104; ADR 0436 §7) | push, with the desk watch |
 | `quit_keeps_sharing` | app-core | `DeskPolicy.enabled` and at least one entry in `DeskPolicy.grants` with `share` (ADR 0450, ADR 0455) | push |
-| `settings_section` | app-core state | `OpenSettings` | — |
+| `settings_section` | app-core state | `OpenSettings`, one-shot with an id (ADR 0436 §9) | — |
 | `color_slot` | musterd | assigned at `AddMember`, persisted as `desk.color_slots` | push |
 | `ask_before_dim` | musterd | kv `monitors.ask_before_dim` | push |
 
@@ -1388,12 +1234,12 @@ message SetDdc { string key = 1; bool enabled = 2; }
 2. **`SetLevel` has a commit flag.** PREVIEW (`commit = false`) is latest-wins, unrecorded and unverified, and only for this Mac's DisplayServices and software rows. COMMIT is recorded and verified. `MonitorRow` carries `apply` and `preview_interval_ms` (desk-and-displays §7.7). Slices S12 and S16.
 3. **DDC circuit breaker and per-display `SetDdc`** (from the latency-first proposal). After 3 failures in 10 min, switch to software with a 30 s back-off (desk-and-displays §7.2). The pure logic is slice S1, the operation slice S12.
 4. **`DragTile.canvas_scale`, snap guides and live issues** come from `muster-desk::geometry` and `::arrange`. Slice S16.
-5. **`DeskTile.a11y_position`** is an adjacency sentence from geometry. Slice S16.
+5. **`DeskTileView.a11y_position`** is an adjacency sentence from geometry. Slice S16.
 6. **Rust persists `color_slot`** in kv `desk.color_slots`. Slice S6.
 7. **`DesktopAppRequest{open_at_login}` = 350, `DeviceState.open_app_at_login = 24`, `Intent.set_open_at_login = 375`, and the login launch through `handoff.rs`.** Slice S19.
 8. **Rendered `MacOutcome` roll-up and `DeskDimResult.settled`.** Codes in slice S13, text in slice S16.
-9. **`DeskRequest.resume`, the held `DeskRequest.remote_capture` and `DeskOptions.send_clipboard`** (desk-and-displays §4.4). Slices S8 (resume), S10 (Remote capture) and S11 (clipboard).
-10. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slices S13 and S16.
+9. **`DeskRequest.resume` and the held `DeskRequest.remote_capture`** (desk-and-displays §4.4). Slices S8 (resume) and S10 (Remote capture). `DeskOptions.send_clipboard` (S11) was folded into the one switch by ADR 0455.
+10. **Remote `MonitorsRequest.watch` and `dim_desk{targets}`** (desk-and-displays §7.5, §7.7). Slice S13, with its app side.
 11. **`MonitorRow.detail`** from the helper's display description (desk-and-displays §4.4 `MonitorPanel`). Slices S12 and S16.
 
 ### 9.5 Required app-core slice: the ambient session feed on the desktop
@@ -1432,7 +1278,7 @@ Nothing else.
 
 ### 9.7 Tests
 
-**Rust** (`C:muster-app-core/tests/menu_bar.rs`, `desk_view.rs`, `monitors_view.rs`; fakes for the catalog, `DeskStatus` and `MonitorsStatus`):
+**Rust** (in-crate tests beside each module, on the `desktop()` fixture: `C:muster-app-core/src/update/menu_bar/tests.rs`, `src/update/desk/tests.rs` and `src/update/monitors/tests.rs`; fakes for the catalog, `DeskStatus` and `MonitorsStatus`):
 - **Badge and mode:**
   - badge priority, all 4 × 4 source combinations;
   - mode precedence (RECEIVING over SENDING);
@@ -1451,23 +1297,32 @@ Nothing else.
 - **Gating:** embedded mode gives `supported == false` everywhere.
 - **Attention rows:** every `AttentionKind` row has at least one action, and at most one action has role PRIMARY. Other rows have no such requirement.
 - **Displays:**
-  - PREVIEW never writes the restore record;
+  - PREVIEW never writes the restore record, and is sent only for CONTINUOUS rows;
   - FAILED returns `has_target = false` and keeps `applied_percent`;
-  - a remote row is always ON_RELEASE;
-  - `restore_all.enabled` is always true locally, including while this Mac is locked;
-  - the Dim roll-up maps every per-panel outcome code;
-  - remote rows update from a peer's `MonitorsStatus` push;
-  - `MonitorRow.detail` is non-empty for built-in and external fixtures.
+  - every `MonitorWrite` and `MonitorDisconnect` value has its text or action (DEFERRED, LAST_DISPLAY, UNAVAILABLE);
+  - `loading` holds until `listed`, and the empty text only after it;
+  - `MonitorRow.detail` is non-empty for built-in and external fixtures;
+  - S13 adds: a remote row is always ON_RELEASE; `restore_all.enabled` is always true locally, including while this Mac is locked; the Dim roll-up maps every per-panel outcome code; remote rows update from a peer's `MonitorsStatus` push.
 - **Desk:**
   - `AccessLine` covers every `Reason` code;
   - `summary` picks the more severe direction;
+  - a Mac whose share is off reads NOT_SHARED on both lines with the same text (ADR 0455);
+  - a peer available with input and without clipboard reads KEYBOARD_ONLY, "may run an older Muster";
+  - sharing on means `enabled && any(grant.share)`: with every grant off there is no required permission row, no PROBLEM badge and no `quit_keeps_sharing`;
+  - OFF without the service reads "Not running";
+  - `set_share` writes `set_rights{device_id, share}` and nothing else; no request carries a clipboard switch;
+  - Allow, Add and `set_share(true)` never offer "don't ask", and `dont_ask` is ignored for them;
+  - the desk watch reopens after musterd restarts;
+  - `pause_for_quit` echoes its id only after `set_enabled(false)` answers OK;
   - `DragTile` snap uses `canvas_scale` (8 screen points);
+  - Apply is blocked while a Mac touches no other Mac, and not for an offline Mac;
   - the conflict appears when a newer `(lamport, author)` arrives with a draft open;
   - `stopped_by` names the delivering peer, with "via" when it is not the stamp's author.
 - **Actions:**
-  - `open_settings` emits `OpenUrl` with the pane for its `PermissionKind`, and Screen Recording then shows `RESTART_REQUIRED`;
+  - `open_settings` emits `OpenUrl` with the pane for its `PermissionKind`;
+  - `copy_path` emits `CopyText` with the holder path;
   - `restart_service` respects `can_restart_desktop()`;
-  - `open_muster_settings` and `open_muster` carry `RAISE_MAIN_WINDOW`, and the row-level Allow carries `EXPAND_FORM`.
+  - `open_muster_settings` and `open_muster` carry `RAISE_MAIN_WINDOW`, and Allow, Add, Remove, Stop Sharing and Disconnect carry a `Confirm`.
 - **Text:** every `muster-i18n` key exists in both locales (`check-i18n.py`).
 
 **Daemon tests this UI relies on** (`desk-plan.md` S1, S13): `restore::second_dim_keeps_original_level` (hardware and gamma) and `monitors::cross_requester_dim_keeps_original_level` (§4.8).

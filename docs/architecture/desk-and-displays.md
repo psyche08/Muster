@@ -384,6 +384,9 @@ message DeskStatus {
   repeated PermissionState permissions = 7;    // input monitoring, post event, restart_required (R104)
   DeskDiagnostics diagnostics = 8;             // §4.6
   map<string, uint32> color_slots = 9;
+  repeated DeskInterface interfaces = 10;     // ADR 0452
+  string sending_to = 11; string visitor = 12; // where this Mac's input is, and who is here (ADR 0436)
+  DeskEnd end = 13;                            // why this Mac's input last came home (ADR 0436)
 }
 message DeskDiagnostics {
   repeated LinkDiagnostics links = 1;          // per link and direction
@@ -408,6 +411,8 @@ message MonitorsStatus {
   bool ask_before_dim = 3;
   DimResult last_result = 4;                   // per-display outcome codes (§7.5)
   uint64 rev = 5;
+  bool flowbar_brightness_sync = 6;
+  bool listed = 7;                             // listed once in this run of musterd (ADR 0436)
 }
 message MonitorPanel {
   string uuid = 1; string name = 2; bool built_in = 3; bool main = 4;

@@ -47,6 +47,12 @@ that ADR 0421 records. Shells branch on enums and `presentation`, never on
 text or action ids. All three field numbers were checked as unused on every
 local and `origin` branch.
 
+> **ADR 0436 (2026-12-11).** The three-rights vocabulary is removed:
+> `DeskRightCode`, `RightOption` and `AllowForm` are deleted, and
+> `MenuAttentionRow.allow = 8`, `MenuAction.rights = 3` and
+> `PRESENTATION_EXPAND_FORM = 2` are reserved by number and name. Allow is
+> a `Confirm` with no checkboxes (ADR 0455).
+
 **Gating.** `MenuBarView` exists only in a non-embedded core built for macOS
 (`Menu::supported`). Elsewhere `ViewModel.menu_bar` is absent and both
 intents are ignored.
