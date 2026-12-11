@@ -705,6 +705,15 @@ async fn main() -> anyhow::Result<()> {
         return serve_acp(&argv[2..]).await;
     }
     let args = Args::parse();
+    // A desk command or flag ADR 0455 removed fails as clap's own errors
+    // do, naming what replaced it, before musterd is reached.
+    if let Command::Desk { command } = &args.command {
+        if let Some(removed) = command.removed() {
+            <Args as clap::CommandFactory>::command()
+                .error(clap::error::ErrorKind::ArgumentConflict, removed)
+                .exit();
+        }
+    }
     if matches!(&args.command, Command::Schema) {
         print!("{}", include_str!("../../muster-proto/proto/muster.proto"));
         return Ok(());

@@ -492,8 +492,8 @@ pub fn marked(clip: &Clip) -> Vec<Item> {
 /// [`Watcher::poll`] and [`Watcher::apply`] on a board in this process.
 ///
 /// **Reading** ([`Watcher::set_reading`], §6.3). While nothing this Mac
-/// copies could be sent (its owner turned "Send this Mac's clipboard" off,
-/// it is locked or covered, or no peer takes a clip now), the caller turns
+/// copies could be sent (it shares with no Mac that shares back, it is
+/// locked or covered, or no peer takes a clip now), the caller turns
 /// reading off. The watcher then follows the change count alone: a changed
 /// board is taken as seen and never read, so the person's copies are not
 /// fetched for nothing. When reading turns back on, the first poll takes
@@ -769,7 +769,7 @@ impl Iterator for Sender {
 #[derive(Clone, Copy, Debug)]
 pub struct Fence<'a> {
     /// `authorize(peer, Desk(Clipboard))` on this Mac, with a fresh
-    /// `TargetState`: this Mac's grant for the peer has `clipboard`, and
+    /// `TargetState`: this Mac's entry for the peer shares (ADR 0455), and
     /// this Mac is on, running, unlocked and uncovered.
     pub authorized: bool,
     /// This Mac's run register.

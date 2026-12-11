@@ -329,7 +329,7 @@ Resume.
 | 0185 | S19 adds a guarded login launch to the same hand-off module and queues reopens instead of dropping them. |
 | 0222, 0223 | 0223 supersedes 0222. Its recorded DDC link resets set the quiet rules; its gamma cover always wins; its process-lifetime gamma table requires a long-lived helper. |
 | 0227 | musterd runs from the system LaunchAgent; an adapter that needs a restart gets the existing full restart, never a SIGTERM loop. |
-| 0346 | Like desktop control, the desk `Input` right covers pointer and keyboard together. It is a separate right: `desktop.mouse` never grants it, and clipboard and displays are further separate rights. |
+| 0346 | Like desktop control, the desk `Input` right covers pointer and keyboard together. It is a separate right: `desktop.mouse` never grants it, and clipboard and displays are further separate rights. (ADR 0455: one share right per Mac now covers keyboard and mouse, the clipboard and displays; `desktop.mouse` still never grants it.) |
 | 0349 | ⌃⌥⇧X is shared with Remote; while the Remote viewer captures input, the desk's edges are solid. |
 | 0366 | Panel rows show one Rust-projected list activity and the originating client. |
 | 0404 | Controlled-only devices are never desk candidates. |

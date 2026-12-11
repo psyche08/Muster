@@ -20,13 +20,27 @@ pub(crate) enum DeskCommand {
         reset: bool,
     },
     /// Add a Mac to this Mac's desk, sharing with it, and send it an invite
-    Add { device: String },
+    Add {
+        device: String,
+        #[command(flatten)]
+        removed: RemovedRights,
+    },
     /// Accept a Mac's invite: this Mac shares with it alone
-    Allow { device: String },
+    Allow {
+        device: String,
+        #[command(flatten)]
+        removed: RemovedRights,
+    },
     /// Decline a Mac's invite
     Decline { device: String },
     /// Remove a Mac from this Mac's desk
     Remove { device: String },
+    /// Removed in ADR 0455: fails, naming `sharing --with`
+    #[command(hide = true, disable_help_flag = true)]
+    Rights {
+        #[arg(num_args = 0.., trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Take this Mac back from the Mac using it; sharing stays on
     Release,
     /// Run the desk again after a release chord stopped it
@@ -45,6 +59,9 @@ pub(crate) enum DeskCommand {
         follow_locks: Option<Switch>,
         #[arg(long)]
         relay: Option<Switch>,
+        /// Removed in ADR 0455: fails, as the clipboard follows sharing
+        #[arg(long, hide = true)]
+        send_clipboard: Option<Switch>,
         /// Which interface the desk uses: auto (Thunderbolt when both Macs
         /// have it), thunderbolt, wifi, ethernet, peerlink (or vnet), or a
         /// BSD name such as bridge0. Any write forgets what was learned
@@ -66,6 +83,44 @@ pub(crate) enum DeskCommand {
         #[arg(long, requires = "apply")]
         force: bool,
     },
+}
+
+/// The right flags `add` and `allow` took before ADR 0455. They are kept
+/// hidden only to fail with [`REMOVED`], which names what replaced them.
+#[derive(clap::Args, Debug, Default)]
+pub(crate) struct RemovedRights {
+    #[arg(long, hide = true)]
+    no_input: bool,
+    #[arg(long, hide = true)]
+    clipboard: bool,
+    #[arg(long, hide = true)]
+    displays: bool,
+}
+
+/// What `muster desk` says when given a command or flag ADR 0455 removed.
+pub(crate) const REMOVED: &str = "removed in ADR 0455: each added Mac has one share right, \
+     and the clipboard follows sharing; use `muster desk sharing on|off [--with <mac>]`";
+
+impl DeskCommand {
+    /// [`REMOVED`] if this is `rights`, `options --send-clipboard`, or
+    /// `add` or `allow` with a right flag. Checked before musterd is
+    /// reached, so the message does not depend on it.
+    pub(crate) fn removed(&self) -> Option<&'static str> {
+        let flags = |r: &RemovedRights| r.no_input || r.clipboard || r.displays;
+        match self {
+            DeskCommand::Rights { .. } => Some(REMOVED),
+            DeskCommand::Add { removed, .. } | DeskCommand::Allow { removed, .. }
+                if flags(removed) =>
+            {
+                Some(REMOVED)
+            }
+            DeskCommand::Options {
+                send_clipboard: Some(_),
+                ..
+            } => Some(REMOVED),
+            _ => None,
+        }
+    }
 }
 
 /// Where `muster desk place` puts a Mac: exactly one side of another Mac
@@ -144,6 +199,9 @@ fn grant(device_id: String, share: bool) -> v1::DeskGrant {
 }
 
 pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result<()> {
+    if let Some(removed) = command.removed() {
+        anyhow::bail!(removed);
+    }
     let status = match command {
         DeskCommand::Status { json, reset } => {
             let status = call(client, Op::Watch(false)).await?;
@@ -157,11 +215,11 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             }
             status
         }
-        DeskCommand::Add { device } => {
+        DeskCommand::Add { device, .. } => {
             let id = crate::resolve_device(client, &device).await?;
             call(client, Op::AddMember(grant(id, true))).await?
         }
-        DeskCommand::Allow { device } => {
+        DeskCommand::Allow { device, .. } => {
             let id = crate::resolve_device(client, &device).await?;
             call(client, Op::AcceptInvite(grant(id, true))).await?
         }
@@ -187,10 +245,12 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             let id = crate::resolve_device(client, &device).await?;
             call(client, Op::SetRights(grant(id, switch.on()))).await?
         }
+        DeskCommand::Rights { .. } => anyhow::bail!(REMOVED),
         DeskCommand::Options {
             follow_locks,
             relay,
             interface,
+            ..
         } => {
             call(
                 client,
@@ -693,19 +753,43 @@ mod tests {
     /// One right per Mac (ADR 0455): `add` and `allow` share and take no
     /// right flags, `sharing on|off --with` sets one Mac's share and
     /// without `--with` this Mac's switch, and `rights` and
-    /// `options --send-clipboard` are gone.
+    /// `options --send-clipboard` are gone: given anyway, as a script
+    /// written for 1.7.0-beta1 would, they fail with a message that names
+    /// the replacement, and none of them shows in the help.
     #[test]
     fn desk_share_is_one_right() {
         for verb in ["add", "allow"] {
             let command = desk(&[verb, "Mac-B"]).unwrap();
-            let (DeskCommand::Add { device } | DeskCommand::Allow { device }) = command else {
+            assert_eq!(command.removed(), None);
+            let (DeskCommand::Add { device, .. } | DeskCommand::Allow { device, .. }) = command
+            else {
                 unreachable!()
             };
             assert_eq!(device, "Mac-B");
             for flag in ["--no-input", "--clipboard", "--displays"] {
-                assert!(desk(&[verb, "Mac-B", flag]).is_err(), "{verb} {flag}");
+                let command = desk(&[verb, "Mac-B", flag]).unwrap();
+                assert_eq!(command.removed(), Some(REMOVED), "{verb} {flag}");
             }
+            let help = desk(&[verb, "--help"]).unwrap_err().to_string();
+            assert!(!help.contains("--clipboard"), "{help}");
         }
+        for removed in [
+            &["rights", "Mac-B", "--input", "off"][..],
+            &["rights", "Mac-B", "--clipboard", "on", "--displays", "off"],
+            &["rights"],
+            &["options", "--send-clipboard", "on"],
+            &["options", "--relay", "on", "--send-clipboard", "off"],
+        ] {
+            let command = desk(removed).unwrap();
+            assert_eq!(command.removed(), Some(REMOVED), "{removed:?}");
+        }
+        assert!(REMOVED.contains("muster desk sharing on|off [--with <mac>]"));
+        assert!(REMOVED.contains("the clipboard follows sharing"));
+        let help = desk(&["--help"]).unwrap_err().to_string();
+        assert!(!help.contains("rights"), "{help}");
+        let help = desk(&["options", "--help"]).unwrap_err().to_string();
+        assert!(!help.contains("send-clipboard"), "{help}");
+        assert_eq!(desk(&["options", "--relay", "on"]).unwrap().removed(), None);
         assert_eq!(
             grant("ab".repeat(32), true),
             v1::DeskGrant {
@@ -728,8 +812,6 @@ mod tests {
             }
         ));
         assert!(desk(&["sharing", "--with", "Mac-B"]).is_err());
-        assert!(desk(&["rights", "Mac-B", "--input", "off"]).is_err());
-        assert!(desk(&["options", "--send-clipboard", "on"]).is_err());
         let help = desk(&["sharing", "--help"]).unwrap_err().to_string();
         assert!(
             help.contains("keyboard and mouse, and the clipboard"),
@@ -746,6 +828,7 @@ mod tests {
                 follow_locks,
                 relay,
                 interface,
+                send_clipboard: None,
             } = desk(&["options", "--interface", typed]).unwrap()
             else {
                 unreachable!()

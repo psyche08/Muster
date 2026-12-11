@@ -15,8 +15,9 @@
     default and the Flowbar hold, kept.
   - ADR 0433 (S13): display control between Macs, not built.
   - ADR 0436 (S16): the app's rows, intents and text for this change.
-  - [desk-and-displays](../architecture/desk-and-displays.md) §4.4 and §6;
-    [menu-bar-ui](../architecture/menu-bar-ui.md) §4.3, §4.4, §6.6.
+  - [desk-and-displays](../architecture/desk-and-displays.md) §1, §4.4,
+    §5.1, §6, §7.7 and §13 A2; [menu-bar-ui](../architecture/menu-bar-ui.md)
+    §2.3, §3.3, §4.3, §4.4, §4.10, §4.12, §6.6 and §9.4.
 
 ## Context
 
@@ -39,8 +40,9 @@ On 2026-12-11 the owner decided to merge the switches at both levels:
 - U-c. Turning one Mac's share off stops both directions: that Mac cannot
   come here, this Mac does not move onto it, and no clip goes either way.
   One-way desks are no longer possible.
-- U-e. After an upgrade that starts the clipboard going to or from a shared
-  Mac, the app shows a notice once.
+- U-e. When musterd migrates a stored policy in which the clipboard was
+  not being sent (`send_clipboard` off, or any entry whose clipboard right
+  was off) and at least one entry now shares, the app shows a notice once.
 
 The owner accepted that the clipboard is now shared by default along with
 sharing. Items a password manager marks as concealed are never shared.
@@ -95,13 +97,19 @@ clipboard, and this Mac stops moving onto that Mac.
 true, `serde(default)`) is set when a policy in the older form is read
 (`send_clipboard` stored, or an entry whose three rights differ) and some
 entry that now shares had input on without already sending and receiving
-the clipboard (`send_clipboard` and its clipboard right both on). That
-covers U-e's cases (`send_clipboard` off, or an entry's clipboard right
-off) that start the clipboard going to or from a shared Mac; an older
-policy whose shared entries already had the clipboard both ways, or that
-shares with no Mac, sets nothing. A fresh install never sets it.
-`DeskPolicy.clipboard_notice` shows it to the local app, and
-`DeskRequest.dismiss_clipboard_notice` clears it. The row is ADR 0436's.
+the clipboard (`send_clipboard` and its clipboard right both on). A fresh
+install never sets it. `DeskPolicy.clipboard_notice` shows it to the local
+app, and `DeskRequest.dismiss_clipboard_notice` clears it. The row is ADR
+0436's.
+
+This is a deliberate refinement of U-e, not its literal condition: the
+notice shows only where the clipboard newly crosses. U-e as worded also
+asks for it when an entry that does not share had its clipboard right off
+while another entry already had the clipboard both ways (for example
+`send_clipboard` on, Mac-B on with the clipboard on, Mac-C off): nothing
+that crosses changes there, so no notice is shown. An older policy that
+shares with no Mac sets nothing either. The coordinator is to confirm
+this refinement against U-e (see Alternatives).
 
 **Once at start.** `desk::note_stored_policy` replaces
 `note_stored_switch`. When the stored JSON is in the older form, it logs
@@ -110,15 +118,18 @@ in the new form, so the next start reads it as written.
 
 ### 3. One Mac's share off
 
-An entry with `share` off refuses that Mac every right. This Mac's capture
-counts only shared entries (`desk::policy::shared`), so that Mac is a wall
-from the next crossing; a crossing already in progress is kept, as for a
-layout change (desk-and-displays §5.10). Its visit here is revoked by the
-lease recheck within 250 ms. No clip goes either way: this Mac's sender
-gate needs `authorize(peer, Clipboard)`, its receiver fence refuses the
-same, and the peer's own sender gate sees no clipboard right in this Mac's
-`Status`. The entry, its colour slot, its placement and its lane binding
-stay, so turning it on again needs no new invite.
+An entry with `share` off refuses that Mac every right. Its visit here is
+revoked by the lease recheck within 250 ms (`GRANT_REVOKED`). In the same
+tick budget, a crossing of this Mac's onto that Mac comes home: the engine
+sends `ReleaseAll` and `Leave` with `GRANT_REVOKED` and recalls the
+captured source engine, as it does when the desk stops or a link is lost.
+This Mac's capture counts only shared entries (`desk::policy::shared`), so
+that Mac is a wall from then on. Removing the entry does the same. No clip
+goes either way: this Mac's sender gate needs `authorize(peer, Clipboard)`,
+its receiver fence refuses the same, and the peer's own sender gate sees no
+clipboard right in this Mac's `Status`. The entry, its colour slot, its
+placement and its lane binding stay, so turning it on again needs no new
+invite.
 
 ### 4. The clipboard gate
 
@@ -186,8 +197,13 @@ off this switch (desk-and-displays §7.7).
   `share: true`.
 - `sharing on|off [--with <mac>]`: without `--with` it sets this Mac's
   switch; with it, `set_rights {device_id, share}` for that Mac.
-- `rights` and `options --send-clipboard` are removed, not kept as aliases;
-  they shipped only in the 1.7.0-beta1 prerelease, and clap rejects them.
+- `rights`, `options --send-clipboard` and the `--no-input`,
+  `--clipboard` and `--displays` flags of `add` and `allow` are removed,
+  not kept as aliases; they shipped only in the 1.7.0-beta1 prerelease.
+  Hidden stubs that only fail remain, so a script written for it gets
+  "removed in ADR 0455: each added Mac has one share right, and the
+  clipboard follows sharing; use `muster desk sharing on|off [--with
+  <mac>]`" before musterd is reached, instead of clap's generic error.
 - `status` prints `<mac>: shared` or `<mac>: not shared`, drops
   `send clipboard`, shows "waiting for <mac> to allow this Mac" only for a
   shared entry, and for an available peer that grants keyboard and mouse
@@ -212,10 +228,13 @@ off this switch (desk-and-displays §7.7).
   switch reads "Share with {mac}", which would be false while this Mac
   still moves onto that Mac (owner decision U-c).
 - **Keep the removed CLI flags as hidden aliases.** They would suggest
-  separate rights that no longer exist.
-- **Notify on every older policy.** A policy whose shared entries already
-  had the clipboard both ways changes nothing the owner can notice; the
-  notice is for a change in what crosses.
+  separate rights that no longer exist. Hidden stubs that only fail, with
+  the replacement named, are kept instead.
+- **The notice exactly as U-e words it.** It would also show where nothing
+  that crosses changes (an unshared entry with its clipboard off beside a
+  shared one that already had the clipboard both ways). The refinement in
+  §2 shows it only where the clipboard newly crosses; it needs the
+  coordinator's confirmation against U-e.
 
 ## Consequences
 
@@ -236,21 +255,35 @@ off this switch (desk-and-displays §7.7).
 - `muster desk status --json` shows `share` per grant and
   `clipboard_notice`, and no longer `send_clipboard`, `input`,
   `clipboard` or `displays` per grant.
-- Notes were added to ADRs 0421 (D5, D12), 0426, 0428 (the CLI), 0431
-  and 0450, desk-and-displays §4.4 and §6, and menu-bar-ui §4.3, §4.4 and
-  §6.6. The S16 sketch in menu-bar-ui §9.3 and desk-plan S16–S18 are ADR
-  0436's to amend.
+- Notes were added to ADRs 0421 (D5, D12 and the 0346 row), 0426, 0428
+  (the CLI), 0431 and 0450. desk-and-displays §1, §4.4, §5.1, §6 (the
+  `restore` path of §7.7 included, which does not go through the switch)
+  and §13 A2, and menu-bar-ui's "sharing is on" condition (§2.3, §3.3,
+  §4.10, §4.12, §9.4), §4.3, §4.4 and §6.6 follow it. The S16 sketch in
+  menu-bar-ui §9.3 and desk-plan S16–S18 are ADR 0436's to amend.
 
 ## Verification
 
-Built and run on macOS (Apple silicon), in four commits that each
+Built and run on macOS (Apple silicon), in five commits that each
 compile:
 
-1. `muster-core`: one share right, the stored form and the notice.
-2. `muster.proto`, the CLI and the regenerated Swift and HarmonyOS copies.
-3. musterd and `muster-desk`: the symmetric per-Mac off, the relay rule
-   for the clipboard, the migration at start and the notice op.
-4. The `daemon_errors` rename and these documents.
+1. 83765aa8, `muster-core`: one share right, the stored form and the
+   notice flag, with the musterd and `muster-desk` call sites (the
+   pasteboard helper and the sender gate without `send_clipboard`).
+2. 7655b8fa, `muster.proto` (`share`, the reserved fields,
+   `clipboard_notice`, `dismiss_clipboard_notice`), the notice op in
+   musterd, the CLI and the regenerated Swift and HarmonyOS copies.
+3. 843983f5, musterd and `muster-desk`: the symmetric per-Mac off, the
+   relay rule for the clipboard and the migration at start.
+4. 4d938bc8: the `daemon_errors` rename and these documents.
+5. The review findings: a crossing onto a Mac no longer shared comes home
+   within the tick budget, the removed CLI forms fail naming their
+   replacement, the `DeskRights` comment, the tests below, and the
+   documents.
+
+The messages of commits 1, 2 and 4 do not list their checks, and that of
+commit 3 lists only its tests; the checks below were run on the branch as
+a whole after commit 5, which lists its own.
 
 **Tests added or changed:**
 
@@ -266,23 +299,48 @@ compile:
   sender's share-back and relay checks.
 - musterd `desk::tests`: `stored_rights_merged_once`,
   `stored_rights_without_a_new_clipboard_set_no_notice`,
-  `clipboard_notice_shown_until_dismissed`,
-  `older_cli_rights_read_as_the_share` (an older CLI's binary
-  `DeskGrant` and `DeskOptions`) and the notice op refused from a member.
+  `beta1_policy_read_once` (a policy exactly as 1.7.0-beta1 wrote it),
+  `split_entry_alone_read_once` (an entry whose rights differ, with no
+  `send_clipboard` stored), `clipboard_notice_shown_until_dismissed`,
+  `older_cli_rights_read_as_the_share` (an older CLI's binary `DeskGrant`
+  and `DeskOptions`, decoded and applied: `send_clipboard` alone writes
+  nothing and keeps the generation) and the notice op refused from a
+  member.
 - musterd `desk_service`:
-  - `share_off_for_one_mac_stops_both_ways`: "Share with Mac-B" off on
-    Mac-A refuses Mac-B's `Enter`, walls each Mac for the other, ends
-    Mac-A's helper and stops copies both ways; on again, both ways
-    resume with no new invite;
+  - `share_off_for_one_mac_stops_both_ways` (Mac-A, Mac-B and Mac-C):
+    Mac-A's `Status` gives the clipboard with keyboard and mouse, locked
+    and unlocked; "Share with Mac-B" off on Mac-A while Mac-B is on Mac-A
+    and a clip is in flight each way ends the visit with `GRANT_REVOKED`
+    within 250 ms and drops both clips; each Mac walls the other; with
+    Mac-A's helper running for Mac-C, Mac-A's copies reach Mac-C and open
+    no stream to Mac-B, Mac-B's reach Mac-C and not Mac-A, and a clip
+    Mac-B sends anyway is refused at its header; Mac-C still crosses both
+    ways; on again, both ways resume with no new invite; off again while
+    Mac-A is on Mac-B, Mac-A comes home within 250 ms;
+  - `older_peer_without_clipboard_gets_no_clip_stream`: a peer that
+    declares CLIP and grants input without the clipboard is a destination,
+    `DeskStatus` shows those rights, and a copy opens no clip stream to it;
+  - `add_member_keeps_share_as_sent`: `AddMember` with the share off is
+    stored as sent, with its colour, and still sends the invite;
   - `clipboard_waits_until_the_peer_shares_back`: between Add and Allow
     no copy is read and no clip stream is opened;
   - `clipboard_refused_over_relay_unless_allowed`: the sender's half and
     the receiver's half of the relay rule;
+  - `streams_follow_their_links_carrier` now also checks that a lane is
+    never relayed: with relaying refused on both Macs and their PeerLink
+    paths read as relayed, copies cross the lane both ways unrefused;
   - `older_policy_read_once_with_a_notice`: a restart rewrites an older
     policy, shows the notice, and after the dismiss a second restart does
     not bring it back.
-- `muster-cli`: `desk_share_is_one_right` (the removed flags and
-  `rights` are rejected) and `entry_not_shared_and_older_peer`.
+- `muster-cli`: `desk_share_is_one_right` (the removed flags, `rights`
+  and `options --send-clipboard` fail with the message naming `sharing
+  --with`, and none shows in the help) and
+  `entry_not_shared_and_older_peer`.
+
+Each new or extended `desk_service` check was seen to fail with the code
+it guards changed: the clipboard gate or fence reading entry presence
+instead of the share, either lane term of the relay rule dropped, and the
+outbound recall removed.
 
 **Run:**
 
@@ -291,8 +349,9 @@ compile:
   `muster-proto`, `muster-desk`, musterd, `muster-cli` and `muster-i18n`:
   only the known warnings outside this change;
 - `cargo test` for `muster-core`, `muster-proto`, `muster-desk`,
-  `muster-cli`, `muster-i18n`, `musterd --lib`, and
-  `musterd --test desk_service` twice (99 tests each run);
+  `muster-cli`, `muster-i18n`, musterd (the library and every integration
+  test), and `musterd --test desk_service` a second time (101 tests each
+  run);
 - `rustfmt --check` on the changed Rust files;
 - the Swift and HarmonyOS `gen-protos.sh`, run again with no diff;
 - `swift build --target MusterCore`;
@@ -305,6 +364,7 @@ unchanged.
 
 **Pending (coordinator):**
 
+- confirming the notice's refinement of U-e (§2);
 - the Android Gradle proto build and the Windows build, which compile
   `muster.proto` from source;
 - the Linux, HarmonyOS and signed builds;
@@ -314,9 +374,10 @@ unchanged.
      manager marks as concealed does not.
   2. Turn sharing off on Mac-A: nothing crosses either way; on again,
      crossing resumes.
-  3. `muster desk sharing off --with Mac-B` on Mac-A: Mac-B is revoked
-     within 250 ms, Mac-A's pointer walls at Mac-B from the next
-     crossing, no clip crosses between them, and Mac-C is unaffected.
+  3. `muster desk sharing off --with Mac-B` on Mac-A, once with Mac-B's
+     pointer on Mac-A and once with Mac-A's on Mac-B: each comes home
+     within 250 ms, each Mac walls the other from then on, no clip
+     crosses between them, and Mac-C is unaffected.
   4. Pair Mac-C on 1.7.0-beta1 with Mac-A: keyboard and mouse cross both
      ways, Mac-A opens no clip stream to Mac-C, and Mac-C's copies arrive
      once its owner turns on both its clipboard right and
@@ -325,3 +386,5 @@ unchanged.
      entry.
   6. On macOS 26, check for a pasteboard prompt before and after a peer
      shares back.
+  7. `muster desk rights Mac-B --input off` and `muster desk options
+     --send-clipboard on` print the removal message and change nothing.

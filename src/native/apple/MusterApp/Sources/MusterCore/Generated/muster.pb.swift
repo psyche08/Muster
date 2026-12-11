@@ -5447,8 +5447,9 @@ public nonisolated struct Muster_V1_DeskStamp: Sendable {
 }
 
 /// What another Mac lets this Mac do there, as it last said (informational;
-/// that Mac decides each Enter). A Mac with ADR 0455 reports input,
-/// clipboard and displays alike; an older one may report them apart.
+/// that Mac decides each Enter). A Mac with ADR 0455 reports clipboard
+/// equal to input; displays stays false until ADR 0433. An available Mac
+/// that reports input without clipboard may run an older Muster.
 public nonisolated struct Muster_V1_DeskRights: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

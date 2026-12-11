@@ -2976,6 +2976,30 @@ impl Engine {
         }
     }
 
+    /// The source comes home from a Mac this Mac no longer shares with, or
+    /// no longer holds an entry for (ADR 0455): a share turned off stops
+    /// both directions within the same tick budget, as the seat's recheck
+    /// revokes that Mac's visit here. The Mac is told `GRANT_REVOKED` with
+    /// its `ReleaseAll` and `Leave`, the captured source engine is
+    /// recalled, and the capture walls the Mac from then on.
+    fn leave_unshared(&mut self, daemon: &Daemon) {
+        let Some(target) = self.source_target() else {
+            return;
+        };
+        if policy::shared(&daemon.policy().read().unwrap(), &target) {
+            return;
+        }
+        log::info!(
+            "desk: this Mac no longer shares with {}: coming home",
+            target.short()
+        );
+        if let Some(left) = self.go_home(Reason::GrantRevoked, true) {
+            if left.captured {
+                self.capture_recall(left.target, ReleaseTrigger::TakenBack);
+            }
+        }
+    }
+
     /// Takes the source engine back from `target` with `trigger`, if it is
     /// still there (bridge 4.10); its outputs for `target` are dropped
     /// until it is seen leaving or routing elsewhere.
@@ -3400,6 +3424,7 @@ impl Engine {
                 }
             }
         }
+        self.leave_unshared(daemon);
 
         self.tick_links(now);
         if self.replica.rearrange_due() {

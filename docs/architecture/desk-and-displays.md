@@ -53,7 +53,7 @@ Two new pure Rust crates own all of the logic:
 
 How the desk works:
 - **No coordinator.** Each Mac admits visitors to its own seat (`Enter`, then `Admit` or `Refuse`).
-- **Receiver-owned grants.** A target admits a visitor under its own `DeskGrant{input, clipboard, displays}`, which no roster scope can grant.
+- **Receiver-owned grants.** A target admits a visitor under its own `DeskGrant{share}` (ADR 0455; before it, `{input, clipboard, displays}`), which no roster scope can grant.
 - **Locked and covered targets.** A locked target is pointer-only. A target under a privacy cover, Locked Use or blackout is unavailable.
 - **Shared layout.** The layout is a last-writer-wins (LWW) register that members replicate. Each Mac is authoritative about its own displays only.
 - **Run state.** Whether a Mac takes part is `DeskPolicy.enabled && run.active`. `enabled` is local. `run` is a replicated register with no authority.
@@ -507,11 +507,11 @@ Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = n
 
 The desk gate at `Hello` (§4.1) applies this predicate to every desk.v1 peer. `kind` comes from the admin-signed roster and is the security check; `platform` is self-reported and only filters for compatibility.
 
-**Entries.** X's owner adds candidates one by one (D5). Adding Y stores X's `DeskGrant` for Y (§6), with rights possibly all off. That **entry** is X's half of the pair. A **pair** exists when both X and Y hold entries for each other.
+**Entries.** X's owner adds candidates one by one (D5). Adding Y stores X's `DeskGrant` for Y (§6), shared (ADR 0455). That **entry** is X's half of the pair. A **pair** exists when both X and Y hold entries for each other.
 
 **The desk.** The desk seen from X is the connected component of the pair graph that contains X.
 - The layout (`DeskDoc`) is replicated within the component.
-- Crossing into Mac T always needs T's own grant for the source. A tile whose owner shares but did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
+- Crossing from X into Mac T always needs T's own grant for X, and X's own entry for T must share (ADR 0455): a Mac X does not share with is a wall for X. A tile whose owner shares but does not share with X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 
 **Membership is not replicated.** Each Mac's entries are local policy. When a member leaves the roster, `enforce_membership` closes its links (`C:muster-net/src/node.rs:1261`), and its entry is void (§6.1).
 
@@ -785,7 +785,7 @@ Defaults when an entry is created:
 - `allow_relay = false`;
 - `follow_desk_locks = false`.
 
-Displays are no longer a separate right (ADR 0455): every Mac this Mac shares with may change, and from ADR 0433 dim, this Mac's displays, under the same switch. Until ADR 0433 nothing asks for `Desk(Displays)`, and no text names displays.
+Displays are no longer a separate right (ADR 0455): from ADR 0433, every Mac this Mac shares with may change and dim this Mac's displays, under the same switch. Until ADR 0433 nothing asks for `Desk(Displays)`, and no text names displays.
 
 ### 6.2 Rules in `authorize` (`policy.rs:435-483`)
 
@@ -809,13 +809,13 @@ Displays are no longer a separate right (ADR 0455): every Mac this Mac shares wi
 | Feature | Right | Checked by | Locked target | Covered target |
 |---|---|---|---|---|
 | Keyboard and pointer into T | `Desk(Input)` on T for S | T at `Enter`, then per batch | becomes `PointerPlacement` | refused |
-| Pointer placement into locked T | `Desk(PointerPlacement)` (from `input`) | T | allowed, warp only (R92) | refused |
+| Pointer placement into locked T | `Desk(PointerPlacement)` (from `share`) | T | allowed, warp only (R92) | refused |
 | Clipboard X→Y | **both halves**. Sender X exports only while X's `enabled && run.active && !locked && !covered` and no stop reason, X shares with Y (`authorize(Y, Desk(Clipboard))` on X), Y's latest `Status.availability == AVAILABLE` (not PAUSED, STOPPED, LOCKED, COVERED, LOCKED_USE or BLACKOUT) with `rights_for_you.clipboard`, and X's link to Y is on a lane, over a direct PeerLink path, or Y's `rights_for_you.relay` is set (ADR 0455). Receiver Y checks `authorize(X, Desk(Clipboard))`, its own `run.active`, `ClipHeader.epoch == run.epoch` and the path (a lane, a direct PeerLink path, or Y's own `allow_relay`) at `ClipHeader`, before any chunk is buffered, and again at every chunk, and drops clips from a peer whose last `Status` is PAUSED or STOPPED. Pause, the chord, `run.active = false` and the interruption stop end the pasteboard helper, abort transfers in both directions and drop partial assemblies | sender and receiver | neither sends nor applies | neither |
 | T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester: T shares with it and T's switch is on (ADR 0455) | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
 | T's monitors: restore | an active, non-controlled-only Desktop member whose entry on T shares under the current pairing (T's switch, cover and lock ignored) **or** the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
 | Lock together | `Desk(Input)` on the receiver plus its `follow_desk_locks` | receiver | — | refused |
 | Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452). It governs the clipboard as well as keyboard and mouse (ADR 0455) | T at `Enter`, at each clip header and chunk, and on path change; the sender reads T's `rights_for_you.relay` | — | — |
-| One Mac not shared (ADR 0455) | T's entry for S has `share` off | T refuses every right to S; T's capture walls S from the next crossing; no clip either way | — | — |
+| One Mac not shared (ADR 0455) | T's entry for S has `share` off | T refuses every right to S; a crossing of T's onto S comes home within 250 ms with `GRANT_REVOKED`, and T's capture walls S; no clip either way | — | — |
 
 ### 6.4 Locked and covered targets
 
@@ -852,9 +852,9 @@ Displays are no longer a separate right (ADR 0455): every Mac this Mac shares wi
 - a 250 ms guard tick as a backstop (the remote desktop guard ticks every 100 ms).
 
 **Effects:**
-- **Loss of `share`** (ADR 0455; before it, `input`): release everything held, send `Revoke{GRANT_REVOKED}` and bump the generation, within 250 ms of the owner's click. This Mac's capture also walls that Mac from its next crossing.
+- **Loss of `share`** (ADR 0455; before it, `input`): release everything held, send `Revoke{GRANT_REVOKED}` and bump the generation, within 250 ms of the owner's click. In the same tick budget, a crossing of this Mac's onto that Mac comes home (`ReleaseAll` and `Leave` with `GRANT_REVOKED`, the source engine recalled), and this Mac's capture walls that Mac from then on.
 - **The same loss, for the clipboard:** abort any transfer in flight, both ways.
-- **The same loss, for displays:** refuse further monitor ops and end that requester's remote `MonitorsRequest.watch`. A dim already applied stays. After the revoke, only the original requester's own outstanding dims stay restorable by that requester (§7.7); any other Displays holder, and the target's own owner, can always restore.
+- **The same loss, for displays:** refuse further monitor ops and end that requester's remote `MonitorsRequest.watch`. A dim already applied stays. After the revoke, only the original requester's own outstanding dims stay restorable by that requester (§7.7); any other Mac whose entry shares, and the target's own owner, can always restore.
 - **Removing an entry:** also closes this Mac's outbound link to that peer.
 
 ---
@@ -990,10 +990,10 @@ Per-display outcome: `HARDWARE_ZERO`, `SOFTWARE_BLACK`, `SOFTWARE_BLACK_UNVERIFI
 | Op | Access |
 |---|---|
 | `list`, `watch`, `set_level`, `dim` | `Access::Need(Permission::Desk(DeskRight::Displays))` with `!covered` (§6.2 rule 3). The caller is `Principal::Remote(peer)`, so local requests pass. A remote `set_level` or `dim` on a locked target is refused with `REFUSED_LOCKED` (§7.5). |
-| `restore` | `Access::DeskRestore`, a new variant checked in `authorize_request`: the caller must be an active, non-controlled-only `Desktop` member, **and** either (a) `authorize(peer, Desk(Displays))` passes with `covered` and `locked` evaluated as false, or (b) the target's record holds an outstanding entry with `origin = DeskDim{requester == peer}`, in which case only those entries are restored, with no current grant or pairing needed. Dispatch, not `authorize`, returns `DEFERRED` per display while locked (DDC only) or covered, and persists the deferral (§7.8). Local requests pass. |
+| `restore` | `Access::DeskRestore`, a new variant checked in `authorize_request`: the caller must be an active, non-controlled-only `Desktop` member, **and** either (a) the caller's entry on the target shares under the current pairing (`share` on and `pairing == DesktopPairing::current`), with the target's switch, Flowbar's hold, the cover and the lock ignored: this does not go through `authorize(peer, Desk(Displays))`, which since ADR 0455 also needs the switch, or (b) the target's record holds an outstanding entry with `origin = DeskDim{requester == peer}`, in which case only those entries are restored, with no current grant or pairing needed. Dispatch, not `authorize`, returns `DEFERRED` per display while locked (DDC only) or covered, and persists the deferral (§7.8). Local requests pass. |
 | `dim_desk`, `restore_desk`, `disconnect`, `connect`, `forget`, `refresh`, `set_ddc`, `set_ask_before_dim` | `LocalOnly` |
 
-**Remote watch (S13).** A remote `watch` streams the target's own `MonitorsStatus` on `Event.ev` 347 (§4.4) and pushes on every record change: its own commits, any requester's `set_level`, dim or restore, the reconfiguration callback or hotplug, and every DisplayServices re-read. The target ends it when the requester's Displays right is lost (§6.7) or the link drops. app-core holds one such watch per member that advertises `monitors.v1` and whose grant includes Displays, routed by `Envelope.target`, the same way it holds one catalog watch per device (§8.4); musterd does not aggregate remote displays, and the local watch stays local. After each remote `set_level`, `dim` or `restore`, app-core applies the returned state to that Mac's group at once.
+**Remote watch (S13).** A remote `watch` streams the target's own `MonitorsStatus` on `Event.ev` 347 (§4.4) and pushes on every record change: its own commits, any requester's `set_level`, dim or restore, the reconfiguration callback or hotplug, and every DisplayServices re-read. The target ends it when the requester loses its share (§6.7) or the link drops. app-core holds one such watch per member that advertises `monitors.v1` and whose entry for this Mac shares, routed by `Envelope.target`, the same way it holds one catalog watch per device (§8.4); musterd does not aggregate remote displays, and the local watch stays local. After each remote `set_level`, `dim` or `restore`, app-core applies the returned state to that Mac's group at once.
 
 **Panel open and Refresh reach peers.** `MenuPanel{open}` and `MonitorsIntent.refresh` send each watched member a `list` that re-reads DisplayServices and never DDC (§7.3). Brightness keys pressed on a peer are otherwise seen only by that peer's own re-read, because D6 rules out timers.
 
@@ -1412,7 +1412,7 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - With Flowbar's Universal Control connected on A and no choice made there, A reads `sharing: off (flowbar connected)` within 2 s. After Disconnect in Flowbar it reads `sharing: on (default)` again, with no command run. After `muster desk sharing on` on A, connecting Universal Control again reads `off (stopped: flowbar)`, and that stays until `sharing on` once it is disconnected.
 - **A2.** With sharing on on both Macs, on A, add B.
   - Before B allows A: A's `muster desk status` shows B available and "waiting for Mac-B to allow this Mac" (`rights_for_you.input` false); A's pointer stops at the shared edge; A's diagnostics show no crossing to B, and A's capture is not armed while B is its only peer; B lists A's invite. (With B's sharing off, B shows paused, and the line asks Mac-B to turn sharing on and, if it has not, to allow this Mac.)
-  - B's approve sheet grants A only, with its own toggles (defaults on, off, off). With C paired to A, C stays a wall on B and is listed as a candidate.
+  - B's approve sheet grants A only, shared, with no toggles (ADR 0455). With C paired to A, C stays a wall on B and is listed as a candidate.
   - After B allows A, crossing works within 1 s with no command on A.
   - Declining leaves no entry.
   - `NOT_MEMBER` and `NOT_GRANTED` themselves are covered by `desk_service::waiting_for_the_peer_to_allow`, not by this run.
