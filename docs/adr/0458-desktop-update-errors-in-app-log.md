@@ -54,13 +54,11 @@ Muster's own messages.
   `network` module's warnings for a failed check, download, lease and apply,
   and checks that a check finding nothing new logs nothing. It runs on macOS
   and Windows, where desktop updates exist.
-- Ran on macOS: `cargo test -p muster-app-core --lib` (327 passed, 1
-  ignored); the ADR, public-content, i18n and layer checks; rustfmt, which
-  reports nothing in the changed files.
-- Clippy with warnings denied reports nothing in the changed files. It does
-  not pass as a whole: main already fails Rust 1.98 lints in
-  `muster-app-core/src/desktop_startup.rs` and
-  `muster-agent/src/service/projection.rs`, and rustfmt flags
-  `musterd/examples/local-dev.rs`. Those are left to a separate change.
+- Ran on macOS with Rust 1.98.0, on the branch with main 957ea9f6 merged in
+  (which carries the lint fixes of ADR 0459):
+  - `cargo test -p muster-app-core --lib`: 327 passed, 1 ignored;
+  - `cargo fmt --all -- --check`: clean;
+  - `cargo clippy --workspace --all-targets -- -D warnings`: clean;
+  - the ADR, public-content, i18n and layer checks.
 - Not run: the Windows build and test, and an installed app writing the line
   to `app.log` on either platform.
