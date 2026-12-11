@@ -254,6 +254,13 @@ pub enum Msg {
         quit: u64,
         result: Result<Box<v1::DeskStatus>, Error>,
     },
+    /// An arrangement Apply's answer for draft `draft`; `conflict` when
+    /// musterd refused it because the layout changed (ADR 0436 §10).
+    DeskApplied {
+        draft: u64,
+        conflict: bool,
+        result: Result<Box<v1::DeskStatus>, Error>,
+    },
     /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
     MenuCatalog {
@@ -1022,6 +1029,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::DeskWatchEnded { epoch } => desk::watch_ended(state, ctx, epoch),
         Msg::DeskWatchRetry { retry } => desk::retry(state, ctx, retry),
         Msg::DeskAnswer { op, quit, result } => desk::msg_answer(state, op, quit, result),
+        Msg::DeskApplied {
+            draft,
+            conflict,
+            result,
+        } => desk::applied(state, draft, conflict, result),
         Msg::Chat {
             token,
             device,

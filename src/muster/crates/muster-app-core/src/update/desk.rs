@@ -15,6 +15,8 @@ mod permissions;
 #[cfg(test)]
 mod tests;
 
+pub(super) use arrangement::applied;
+
 use std::collections::HashSet;
 
 use super::menu_bar::{AttentionItem, DISMISS, RESTART_SERVICE};
@@ -61,7 +63,7 @@ pub(crate) const OPEN_MUSTER_SETTINGS: &str = "open_muster_settings";
 pub(crate) const MANAGE: &str = "manage";
 pub(crate) const ADD_A_MAC: &str = "add_a_mac";
 pub(crate) const ADD_DEVICE: &str = "add_device";
-/// Opens the arrangement draft (the draft lands with ADR 0436 §10).
+/// Opens the arrangement draft (ADR 0436 §10).
 pub(crate) const ARRANGE: &str = "arrange";
 
 /// The only release chord (ADR 0429), as the person presses it.
@@ -98,6 +100,11 @@ pub(crate) struct Desk {
     /// A stop another Mac's release chord delivered, and when this core
     /// first saw it: the time of its ended row.
     chord: Option<(String, u64)>,
+    /// The arrangement sheet's draft (ADR 0436 §10). It outlives Background
+    /// and a closed window; `cancel_all` drops it.
+    draft: Option<arrangement::Draft>,
+    /// Numbers the drafts.
+    drafts: u64,
     /// Every request written, for the tests.
     #[cfg(test)]
     pub sent: Vec<Op>,
@@ -109,11 +116,13 @@ struct DeskWatch {
 }
 
 impl Desk {
-    /// Ends the watch and any pending reopen (`State::cancel_all`).
+    /// Ends the watch, any pending reopen and the arrangement draft
+    /// (`State::cancel_all`).
     pub fn stop(&mut self) {
         self.watch = None;
         self.retry += 1;
         self.reopen_in = None;
+        self.draft = None;
     }
 
     /// The epoch of the open watch.
@@ -288,6 +297,7 @@ fn set_status(state: &mut State, mut status: v1::DeskStatus) {
         _ => (run, now),
     });
     state.desk.status = Some(status);
+    arrangement::follow(state);
     // A dismissal lasts while its row would show: the next interruption,
     // relay path or update shows again.
     let live: HashSet<String> = rows(state, now).into_iter().map(|r| r.row.key).collect();
@@ -372,13 +382,29 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
             interface: Some(value),
             ..Default::default()
         }),
-        Some(I::Place(place)) => Op::Place(place),
+        // Placement never competes with a modified draft (ADR 0436 §10).
+        Some(I::Place(place)) if arrangement::may_place(state) => Op::Place(place),
+        Some(I::Place(_)) => {
+            log::debug!("desk: place waits for the draft to be applied or reverted");
+            return;
+        }
         Some(I::PauseForQuit(id)) => {
             write(state, ctx, Op::SetEnabled(false), id);
             return;
         }
         // The arrangement draft is app-core's alone (ADR 0436 §10).
-        Some(I::DragTile(_) | I::SelectTile(_) | I::MoveTile(_)) => return,
+        Some(I::DragTile(drag)) => {
+            arrangement::drag(state, drag);
+            return;
+        }
+        Some(I::SelectTile(key)) => {
+            arrangement::select(state, key);
+            return;
+        }
+        Some(I::MoveTile(to)) => {
+            arrangement::move_tile(state, to);
+            return;
+        }
         Some(I::SetInterface(_)) | None => return,
     };
     write(state, ctx, op, 0);
@@ -419,9 +445,11 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
             STOP_SHARING => write(state, ctx, Op::SetRights(grant(device, false)), 0),
             other => log::debug!("desk member: no action {other:?}"),
         }
+    } else if row_key == arrangement::DRAFT {
+        arrangement::action(state, ctx, id);
     } else if row_key == arrangement::LAYOUT {
         match id {
-            ARRANGE => show_settings(state, ctx),
+            ARRANGE => arrangement::arrange(state, ctx),
             other => log::debug!("desk layout: no action {other:?}"),
         }
     } else if let Some(tile) = row_key.strip_prefix(TILE) {
@@ -430,7 +458,7 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
             STOP_SHARING if !device.is_empty() => {
                 write(state, ctx, Op::SetRights(grant(device, false)), 0)
             }
-            ARRANGE => show_settings(state, ctx),
+            ARRANGE => arrangement::arrange(state, ctx),
             other => log::debug!("desk tile: no action {other:?}"),
         }
     } else if let Some(device) = row_key.strip_prefix(CANDIDATE) {
@@ -789,6 +817,7 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     }
     view.paused_for_quit = state.desk.paused_for_quit;
     view.layout = arrangement::layout(state, status);
+    view.draft = arrangement::draft_view(state, status);
     Some(view)
 }
 

@@ -509,7 +509,7 @@ zh-Hans = "PeerLink"
 note = "Muster's own link between members."
 same = true
 
-# The mini map (ADR 0436 §10, ADR 0451).
+# The mini map and the arrangement sheet (ADR 0436 §10, ADR 0451).
 [arrange]
 en = "Arrange…"
 zh-Hans = "排列…"
@@ -530,6 +530,70 @@ en = "Display {number}"
 zh-Hans = "显示器 {number}"
 note = "A display the inventory does not name; {number} counts its Mac's displays from 1."
 
+[apply]
+en = "Apply"
+zh-Hans = "应用"
+
+[apply_mine]
+en = "Apply Mine"
+zh-Hans = "应用我的排列"
+note = "After another Mac changed the arrangement: publish this draft anyway."
+
+[revert]
+en = "Revert"
+zh-Hans = "还原"
+
+[auto_arrange]
+en = "Auto Arrange"
+zh-Hans = "自动排列"
+
+[load_theirs]
+en = "Load Theirs"
+zh-Hans = "载入对方的排列"
+note = "After another Mac changed the arrangement: drop this draft for theirs."
+
+[conflict]
+en = "{mac} changed the arrangement"
+zh-Hans = "{mac} 更改了排列"
+
+[issue_overlap]
+en = "Displays overlap"
+zh-Hans = "显示器重叠"
+
+[issue_invalid]
+en = "This arrangement can't be used"
+zh-Hans = "无法使用此排列"
+
+[issue_size]
+en = "{display} is now {width} × {height}"
+zh-Hans = "{display} 现在是 {width} × {height}"
+note = "Its size changed since the arrangement was drawn; {width} and {height} are points."
+
+[issue_unknown]
+en = "{display} is no longer connected"
+zh-Hans = "{display} 已不再连接"
+
+[issue_isolated]
+en = "{mac} doesn't touch any other Mac"
+zh-Hans = "{mac} 未与任何其他 Mac 相邻"
+
+[issue_unreachable]
+en = "The pointer can't reach {display} from the other displays"
+zh-Hans = "指针无法从其他显示器到达 {display}"
+note = "A display, or a group of them, shares no edge with the rest of the arrangement."
+
+[issue_offline]
+en = "{mac} is offline; its displays may have changed"
+zh-Hans = "{mac} 离线；它的显示器可能已变化"
+
+[issue_pointer]
+en = "The pointer is on {mac} now; the new edges apply to your next move."
+zh-Hans = "指针现在在 {mac} 上；新的边缘从下一次移动开始生效。"
+
+[apply_blocked]
+en = "Fix the issues above first"
+zh-Hans = "请先解决上面的问题"
+
 [place_right]
 en = "Right of {mac}"
 zh-Hans = "在 {mac} 右侧"
@@ -546,6 +610,16 @@ zh-Hans = "在 {mac} 上方"
 [place_below]
 en = "Below {mac}"
 zh-Hans = "在 {mac} 下方"
+
+[place_modified]
+en = "Apply or revert the arrangement first"
+zh-Hans = "请先应用或还原排列"
+
+[selected_detail]
+en = "{display} · {mac} · {width} × {height}"
+zh-Hans = "{display} · {mac} · {width} × {height}"
+note = "The selected display in the arrangement inspector; {width} and {height} are points."
+same = true
 
 [a11y_right_of]
 en = "{display} is right of {other}"
