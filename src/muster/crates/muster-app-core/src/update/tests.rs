@@ -3658,6 +3658,79 @@ async fn automatic_updates_follow_the_shell_choice_and_ignore_stale_ticks() {
     assert!(state.desktop_update.can_check);
 }
 
+/// The warnings `network` logs on this thread while `f` runs. The test
+/// binary has no other logger, so this one is installed once for all tests
+/// and keeps only what the calling thread asked for.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn network_warnings(f: impl FnOnce()) -> Vec<String> {
+    use std::cell::RefCell;
+    thread_local! {
+        static LINES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    }
+    struct Capture;
+    impl log::Log for Capture {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.level() <= log::Level::Warn
+        }
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata())
+                && record.target() == "muster_app_core::update::network"
+            {
+                LINES.with(|lines| {
+                    if let Some(lines) = lines.borrow_mut().as_mut() {
+                        lines.push(record.args().to_string());
+                    }
+                });
+            }
+        }
+        fn flush(&self) {}
+    }
+    static CAPTURE: Capture = Capture;
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        log::set_logger(&CAPTURE).expect("no other logger in this test binary");
+        log::set_max_level(log::LevelFilter::Warn);
+    });
+    LINES.with(|lines| *lines.borrow_mut() = Some(Vec::new()));
+    f();
+    LINES.with(|lines| lines.borrow_mut().take().unwrap_or_default())
+}
+
+/// Settings shows a failed check, download or install only while it is
+/// open; app.log keeps it (ADR 0458).
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[tokio::test]
+async fn desktop_update_errors_are_logged() {
+    use crate::desktop_update::LeaseError;
+    let (_dir, ctx, mut state) = phone().await;
+    state.desktop_update.supported = true;
+    state.desktop_update.version = "1.7.0-beta1".into();
+    let logged = network_warnings(|| {
+        network::msg_update_checked(&mut state, &ctx, Err("not installed".into()));
+        network::msg_update_downloaded(&mut state, &ctx, Err("checksum mismatch".into()));
+        network::msg_update_lease(
+            &mut state,
+            &ctx,
+            Err(LeaseError::Failed("lease timed out".into())),
+        );
+        network::msg_update_applied(&mut state, &ctx, Err("apply failed".into()));
+    });
+    assert_eq!(
+        logged,
+        [
+            "desktop update check failed: not installed",
+            "desktop update download of 1.7.0-beta1 failed: checksum mismatch",
+            "desktop update install of 1.7.0-beta1 could not start: lease timed out",
+            "desktop update install of 1.7.0-beta1 failed: apply failed",
+        ]
+    );
+    // Settings still shows the last one.
+    assert_eq!(state.desktop_update.error, "apply failed");
+    // A check that finds nothing new logs nothing.
+    let quiet = network_warnings(|| network::msg_update_checked(&mut state, &ctx, Ok(None)));
+    assert!(quiet.is_empty());
+}
+
 #[test]
 fn an_unattended_update_may_restart_behind_a_locked_screen_but_not_the_cover() {
     let mut state = State::new(false, Some("local".into()));

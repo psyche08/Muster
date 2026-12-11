@@ -921,7 +921,10 @@ pub(super) fn msg_update_checked(
             state.update_candidate = Some(candidate);
         }
         Ok(None) => state.desktop_update.status = "current".into(),
+        // Settings shows the error only while it is open; app.log keeps it
+        // for the unattended checks nobody watches (ADR 0458).
         Err(e) => {
+            log::warn!("desktop update check failed: {e}");
             state.desktop_update.status = "error".into();
             state.desktop_update.error = e;
         }
@@ -943,6 +946,8 @@ pub(super) fn msg_update_downloaded(
             state.desktop_update.can_install = true;
         }
         Err(e) => {
+            let version = &state.desktop_update.version;
+            log::warn!("desktop update download of {version} failed: {e}");
             state.desktop_update.status = "error".into();
             state.desktop_update.error = e;
         }
@@ -977,6 +982,8 @@ pub(super) fn msg_update_lease(
             state.desktop_update.can_install = state.update_prepared.is_some();
         }
         Err(LeaseError::Failed(error)) => {
+            let version = &state.desktop_update.version;
+            log::warn!("desktop update install of {version} could not start: {error}");
             state.desktop_update.status = "ready".into();
             state.desktop_update.error = error;
             state.desktop_update.can_check = true;
@@ -990,6 +997,8 @@ pub(super) fn msg_update_applied(state: &mut State, ctx: &Ctx, result: Result<()
     state.update_lease = None;
     let exit = result.is_ok();
     if let Err(e) = result {
+        let version = &state.desktop_update.version;
+        log::warn!("desktop update install of {version} failed: {e}");
         state.auto_update.install_failed = true;
         state.desktop_update.error = e;
         state.desktop_update.status = "error".into();
