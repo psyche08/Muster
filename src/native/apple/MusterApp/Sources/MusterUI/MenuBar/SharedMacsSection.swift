@@ -5,19 +5,20 @@
 // Rust orders, caps and words everything; Swift branches only on enums,
 // presence and `enabled`, and never reads an action's id. Member rows carry
 // no switch: a grant is edited only in Settings, and the panel offers Rust's
-// "Stop Sharing with {mac}…" (ADR 0436 §2.7). The panel shell shows the
-// section while `desk.supported` holds, through `SharedMacsSend`.
+// "Stop Sharing with {mac}…" (ADR 0436 §2.7). The panel draws the section
+// between Sessions and Displays while `desk.supported` holds, with
+// `SharedMacsSend(panel:focus:)`; its buttons are the panel's own
+// `PanelActionButton`s, and `focusIDs` puts its controls in the panel's
+// focus order.
 #if os(macOS)
 import MusterCore
 import SwiftUI
 
 struct SharedMacsSection: View {
     let view: Muster_App_DeskView
+    /// The panel's focus; nil where no panel hosts the section (tests).
+    var focus: FocusState<PanelFocusID?>.Binding?
     let send: SharedMacsSend
-
-    /// The section has a control the keyboard reaches first: this Mac's
-    /// switch (the panel's `sharedMacs` focus target).
-    static let takesFocus = true
 
     // MARK: Structure
 
@@ -117,6 +118,62 @@ struct SharedMacsSection: View {
         }
         return slots.filter { !$0.actions.isEmpty }
     }
+
+    // MARK: Focus
+
+    /// The section's focusable controls, top to bottom, for the panel's
+    /// focus order (Tab, ↑ and ↓, VoiceOver): this Mac's switch first, then
+    /// Fix…, Take Back and Resume, the permission fixes, the map while
+    /// Arrange… is enabled, each member row and Manage…. The open inline
+    /// confirmation's Cancel and confirm buttons follow the element it
+    /// opened under. Disabled buttons and a switch that cannot change take
+    /// no focus, and a control is listed once.
+    static func focusIDs(view: Muster_App_DeskView, pending: PanelPending?) -> [PanelFocusID] {
+        var order: [PanelFocusID] = []
+        var seen = Set<PanelFocusID>()
+        for element in elements(view) {
+            var ids = controls(element, in: view)
+            if let pending, confirmationSlots(element, in: view).contains(where: { slot in
+                slot.rowKey == pending.rowKey && slot.actions.contains { $0.id == pending.action.id }
+            }) {
+                ids += [.confirmCancel, .confirmAction]
+            }
+            for id in ids where seen.insert(id).inserted { order.append(id) }
+        }
+        return order
+    }
+
+    /// One element's focusable controls. A row's buttons are
+    /// `.action(rowKey, id)` with the key they are sent with; the switch,
+    /// the map and the member rows are `.sharedMacs(key)`, so an inline
+    /// confirmation closing on that key gives focus back to them.
+    static func controls(_ element: Element, in view: Muster_App_DeskView) -> [PanelFocusID] {
+        func buttons(_ actions: [Muster_App_PanelAction?], of rowKey: String) -> [PanelFocusID] {
+            actions.compactMap { $0 }.filter(\.enabled).map { .action(rowKey, $0.id) }
+        }
+        switch element {
+        case .header:
+            return showsSwitch(view) && view.switchEditable ? [.sharedMacs(view.key)] : []
+        case .status(_, _, let fix):
+            return buttons([fix], of: view.key)
+        case .buttons(let actions):
+            return buttons(actions, of: view.key)
+        case .empty(_, let action):
+            return buttons([action], of: view.key)
+        case .permission(let row):
+            return permissionExpanded(row) ? buttons(row.fixes, of: row.key) : []
+        case .map(let layout):
+            return SharedMacsMiniMap.canArrange(layout) ? [.sharedMacs(layout.key)] : []
+        case .member(let row):
+            return [.sharedMacs(row.key)]
+        case .more(_, let manage):
+            return buttons([manage], of: view.key)
+        case .caption, .concealedNote, .detail, .releaseHint, .notice:
+            return []
+        }
+    }
+
+    // MARK: Speech
 
     /// What VoiceOver reads for an element, in order.
     static func accessibilityLabels(_ element: Element, in view: Muster_App_DeskView) -> [String] {
@@ -257,7 +314,7 @@ struct SharedMacsSection: View {
                     .foregroundStyle(sharedMacsToneColor(tone))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let fix {
-                    SharedMacsButton(action: fix) { pressed(fix, rowKey: view.key) }
+                    button(fix, rowKey: view.key)
                 }
             }
         case .detail(let text):
@@ -265,14 +322,14 @@ struct SharedMacsSection: View {
         case .releaseHint(let text):
             Text(text).chatFont(.caption).foregroundStyle(MusterTokens.color(.textSecondary))
         case .buttons(let buttons):
-            SharedMacsButtonRow(actions: buttons) { pressed($0, rowKey: view.key) }
+            PanelActionRow(actions: buttons, rowKey: view.key, focus: focus) { pressed($0, rowKey: view.key) }
         case .empty(let text, let action):
             VStack(alignment: .leading, spacing: MusterSpace.xs) {
                 if !text.isEmpty {
                     Text(text).chatFont(.caption).foregroundStyle(MusterTokens.color(.textTertiary))
                 }
                 if let action {
-                    SharedMacsButton(action: action) { pressed(action, rowKey: view.key) }
+                    button(action, rowKey: view.key)
                 }
             }
         case .notice(let text, let tone):
@@ -280,11 +337,18 @@ struct SharedMacsSection: View {
         case .permission(let row):
             permission(row)
         case .map(let layout):
-            SharedMacsMiniMap(layout: layout, press: send.press)
+            SharedMacsMiniMap(layout: layout, focus: focus, press: send.press)
         case .member(let row):
             member(row)
         case .more(let more, let manage):
             moreRow(more, manage: manage)
+        }
+    }
+
+    /// One of Rust's buttons, in the panel's style and focus order.
+    private func button(_ action: Muster_App_PanelAction, rowKey: String) -> some View {
+        PanelActionButton(action: action, focusID: .action(rowKey, action.id), focus: focus) {
+            pressed(action, rowKey: rowKey)
         }
     }
 
@@ -334,6 +398,13 @@ struct SharedMacsSection: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .disabled(!view.switchEditable)
+            .focusable(view.switchEditable)
+            .panelFocus(focus, .sharedMacs(view.key))
+            .onKeyPress(keys: [.return, .space]) { _ in
+                guard view.switchEditable else { return .ignored }
+                switchToggled(!view.enabled)
+                return .handled
+            }
             .help(view.switchEditable ? String() : view.switchDisabledReason)
             .accessibilityHint(view.switchEditable ? String() : view.switchDisabledReason)
             .contextMenu {
@@ -397,7 +468,7 @@ struct SharedMacsSection: View {
                 }
                 .padding(.leading, MusterIcon.inline + MusterSpace.s)
                 if !row.fixes.isEmpty {
-                    SharedMacsButtonRow(actions: row.fixes) { pressed($0, rowKey: row.key) }
+                    PanelActionRow(actions: row.fixes, rowKey: row.key, focus: focus) { pressed($0, rowKey: row.key) }
                         .padding(.leading, MusterIcon.inline + MusterSpace.s)
                 }
             }
@@ -423,6 +494,8 @@ struct SharedMacsSection: View {
         }
         .frame(minHeight: 28)
         .contentShape(Rectangle())
+        .focusable()
+        .panelFocus(focus, .sharedMacs(row.key))
         .contextMenu {
             ForEach(Array(Self.memberMenu(row).enumerated()), id: \.offset) { _, action in
                 Button(action.label) { pressed(action, rowKey: row.key) }
@@ -446,6 +519,13 @@ struct SharedMacsSection: View {
             }
             .buttonStyle(.plain)
             .disabled(!manage.enabled)
+            .focusable(manage.enabled)
+            .panelFocus(focus, .action(view.key, manage.id))
+            .onKeyPress(keys: [.return, .space]) { _ in
+                guard manage.enabled else { return .ignored }
+                pressed(manage, rowKey: view.key)
+                return .handled
+            }
         } else {
             Text(more.label).chatFont(.caption).foregroundStyle(MusterTokens.color(.textSecondary))
         }
@@ -474,20 +554,8 @@ struct SharedMacsSection: View {
     }
 }
 
-// The panel slot's hooks from S17-4, kept by the merge so that the panel
-// still builds with the slot left out; the next commit wires the section in.
-extension SharedMacsSection {
-    /// Whether the panel draws the section. Not yet.
-    static let drawsContent = false
-
-    /// The section's focusable controls, top to bottom. None yet.
-    static func focusIDs(view: Muster_App_DeskView, pending: PanelPending?) -> [PanelFocusID] {
-        []
-    }
-
-    init(view: Muster_App_DeskView, focus: FocusState<PanelFocusID?>.Binding, send: PanelSend) {
-        self.init(view: view, send: SharedMacsSend(press: send.press, desk: send.desk,
-                                                   confirmation: { _, _ in AnyView(EmptyView()) }))
-    }
+/// A Rust tone's foreground as a SwiftUI colour.
+func sharedMacsToneColor(_ tone: Muster_App_Tone) -> Color {
+    MusterTokens.color(MusterTokens.tone(tone).foreground)
 }
 #endif

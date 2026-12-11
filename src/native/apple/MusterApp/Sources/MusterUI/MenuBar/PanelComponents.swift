@@ -77,19 +77,35 @@ struct PanelActionButtons: View {
     var body: some View {
         if !actions.isEmpty {
             VStack(alignment: .leading, spacing: MusterSpace.s) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: MusterSpace.m) { buttons }
-                    VStack(alignment: .leading, spacing: MusterSpace.s) { buttons }
-                }
+                let model = model
+                PanelActionRow(actions: actions, rowKey: rowKey, focus: focus) { model.press($0, rowKey: rowKey) }
                 InlineConfirmSlot(actions: actions, rowKey: rowKey, focus: focus)
             }
+        }
+    }
+}
+
+/// Rust's buttons for one row, side by side or stacked when they do not
+/// fit, each focusable as `.action(rowKey, id)`. Pressing one calls
+/// `press`; the caller draws the inline confirmation.
+struct PanelActionRow: View {
+    let actions: [Muster_App_PanelAction]
+    let rowKey: String
+    /// The panel's focus; nil where no panel hosts the row (tests).
+    var focus: FocusState<PanelFocusID?>.Binding?
+    let press: @MainActor (Muster_App_PanelAction) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: MusterSpace.m) { buttons }
+            VStack(alignment: .leading, spacing: MusterSpace.s) { buttons }
         }
     }
 
     @ViewBuilder private var buttons: some View {
         ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
             PanelActionButton(action: action, focusID: .action(rowKey, action.id), focus: focus) {
-                model.press(action, rowKey: rowKey)
+                press(action)
             }
         }
     }
@@ -100,19 +116,19 @@ struct PanelActionButtons: View {
 struct PanelActionButton: View {
     let action: Muster_App_PanelAction
     let focusID: PanelFocusID
-    var focus: FocusState<PanelFocusID?>.Binding
+    /// The panel's focus; nil where no panel hosts the button (tests).
+    var focus: FocusState<PanelFocusID?>.Binding?
     let run: () -> Void
 
     var body: some View {
         styled
             .focusable(action.enabled)
-            .focused(focus, equals: focusID)
+            .panelFocus(focus, focusID)
             .onKeyPress(keys: [.return, .space]) { _ in
                 guard action.enabled else { return .ignored }
                 run()
                 return .handled
             }
-            .id(focusID)
     }
 
     @ViewBuilder private var styled: some View {
@@ -160,6 +176,9 @@ struct InlineConfirm: View {
     var focus: FocusState<PanelFocusID?>.Binding
     let cancel: () -> Void
     let confirm: () -> Void
+    /// VoiceOver moves to the title when the confirmation opens, so a
+    /// VoiceOver user hears that it asked.
+    @AccessibilityFocusState private var titleFocused: Bool
 
     var body: some View {
         let text = InlineConfirmText(action)
@@ -169,6 +188,8 @@ struct InlineConfirm: View {
                     .chatFont(.control).fontWeight(.semibold)
                     .foregroundStyle(MusterTokens.color(.textPrimary))
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
             }
             if !text.message.isEmpty {
                 Text(text.message)
@@ -201,6 +222,24 @@ struct InlineConfirm: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.confirm")
         .onExitCommand(perform: cancel)
+        .onAppear {
+            // A turn later, like keyboard focus: focus set on the first
+            // frame is often dropped on macOS.
+            DispatchQueue.main.async { titleFocused = true }
+        }
+    }
+}
+
+extension View {
+    /// Binds this control to the panel's focus as `id`, and names it `id`
+    /// for the scroll view. Without a panel (tests), only the name.
+    @ViewBuilder
+    func panelFocus(_ focus: FocusState<PanelFocusID?>.Binding?, _ id: PanelFocusID) -> some View {
+        if let focus {
+            focused(focus, equals: id).id(id)
+        } else {
+            self.id(id)
+        }
     }
 }
 

@@ -53,15 +53,11 @@ final class PanelFrameTests: XCTestCase {
 
 @MainActor
 final class MenuPanelLayoutTests: XCTestCase {
-    /// The Shared Macs slot sits between Sessions and Displays once S17-5
-    /// draws it; until then the panel leaves it out, so no separator stands
-    /// around an empty slot.
+    /// Shared Macs sits between Sessions and Displays.
     func testSectionsKeepTheirFixedOrder() {
         let body = PanelLayout.body(menuBar: PanelFixtures.menuBar(), desk: PanelFixtures.desk(),
                                     monitors: PanelFixtures.monitors())
-        let sharing: [PanelSectionID] = SharedMacsSection.drawsContent ? [.sharedMacs] : []
-        XCTAssertEqual(body, .sections([.attention, .sessions] + sharing + [.displays, .devices]))
-        XCTAssertFalse(SharedMacsSection.drawsContent, "the S17-4 slot draws nothing")
+        XCTAssertEqual(body, .sections([.attention, .sessions, .sharedMacs, .displays, .devices]))
     }
 
     /// Sections show by presence and `supported`; Sessions and Devices

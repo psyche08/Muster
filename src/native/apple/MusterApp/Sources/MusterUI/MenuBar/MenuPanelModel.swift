@@ -34,7 +34,9 @@ public enum PanelFocusID: Hashable, Sendable {
     case attentionMore
     case session(String)
     case sessionsMore
-    /// A control of the Shared Macs section, by the key S17-5 gives it.
+    /// A control of the Shared Macs section that is not one of Rust's
+    /// buttons, by the key of what it draws: this Mac's switch (the
+    /// DeskView's key), the mini map (the layout's) or a member row.
     case sharedMacs(String)
     case monitor(String)
     case disconnected(String)
@@ -87,7 +89,7 @@ public enum PanelLayout {
         var sections: [PanelSectionID] = []
         if !menuBar.attention.isEmpty { sections.append(.attention) }
         sections.append(.sessions)
-        if desk?.supported == true, SharedMacsSection.drawsContent { sections.append(.sharedMacs) }
+        if desk?.supported == true { sections.append(.sharedMacs) }
         if monitors?.supported == true { sections.append(.displays) }
         sections.append(.devices)
         return .sections(sections)

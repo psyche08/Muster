@@ -216,10 +216,9 @@
 - **Sections**, in a fixed order: the header (`MusterMark`, "Muster",
   `summary`, Open); Needs attention (`attention`, `attention_more`);
   Sessions (`sessions`, `sessions_more`, `offline_hosts`,
-  `sessions_empty`); Shared Macs (while `desk.supported`, once S17-5's
-  section draws: the S17-4 slot is left out, so no separator stands
-  around an empty slot); Displays (while `monitors.supported`); Devices
-  (`devices`, `devices_more`); the footer.
+  `sessions_empty`); Shared Macs (while `desk.supported`); Displays
+  (while `monitors.supported`); Devices (`devices`, `devices_more`); the
+  footer.
   While `service` is NEEDS_SETUP or UNREACHABLE, the `ATTENTION_SERVICE`
   row replaces the body. Rust orders, caps and counts every list; Swift
   filters nothing.
@@ -257,17 +256,23 @@
     frame is often dropped on macOS. A VoiceOver user who presses Stop
     Sharing or Allow… hears that a confirmation opened.
 - **Shared Macs** (title "Shared Macs" / "共享的 Mac", a static literal):
-  - the slot: the panel draws `SharedMacsSection(view: DeskView, send:
-    SharedMacsSend)`. `SharedMacsSend` has three members and no defaults,
-    so a host cannot drop a confirmation or a presentation: `press(action,
-    rowKey)` is the panel's own press (asks first on a `Confirm`, otherwise
-    sends `menu_action` and applies the presentation, closing the panel on
+  - the slot: the panel draws `SharedMacsSection(view: DeskView, focus:,
+    send: SharedMacsSend(panel:focus:))` between Sessions and Displays.
+    `SharedMacsSend` has three members and no defaults, so a host cannot
+    drop a confirmation or a presentation: `press(action, rowKey)` is the
+    panel's own press (asks first on a `Confirm`, otherwise sends
+    `menu_action` and applies the presentation, closing the panel on
     `RAISE_MAIN_WINDOW`); `desk(op)` sends a typed `DeskIntent`; and
-    `confirmation(rowKey, actions)` is the panel's inline confirmation
-    slot. `SharedMacsSection.takesFocus` is true: the switch is the panel's
-    `sharedMacs` focus target. When the section joins the panel shell, its
-    `SharedMacsButton` gives way to `PanelActionButtons`, so the panel has
-    one button style;
+    `confirmation(rowKey, actions)` is the panel's `InlineConfirmSlot`.
+    The section's buttons are the panel's `PanelActionButton`s (laid out
+    by `PanelActionRow`), so the panel has one button style.
+    `SharedMacsSection.focusIDs` puts the section's controls in the
+    panel's focus order: this Mac's switch, the map and each member row as
+    `sharedMacs(key)`, Rust's buttons as `action(row_key, id)`, then an
+    open confirmation's Cancel and confirm after the element it opened
+    under. The switch is the initial focus when no session row takes it,
+    and a closing confirmation gives focus back to the switch, the map or
+    the member row that carries its key;
   - the header row reads "Shared Macs, This Mac" as one heading
     (title and scope, menu-bar-ui §11.1), with this Mac's switch at its
     trailing edge: `DeskView.enabled`, labelled by `switch_label`, sending

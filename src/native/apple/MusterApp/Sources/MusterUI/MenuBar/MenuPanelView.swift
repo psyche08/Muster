@@ -201,7 +201,12 @@ struct PanelBodyView: View {
                 SessionsSection(menuBar: menuBar, focus: focus)
             case .sharedMacs:
                 if let desk = model.desk {
-                    SharedMacsSection(view: desk, focus: focus, send: model.send)
+                    // The section draws its own heading, with this Mac's
+                    // switch at its trailing edge.
+                    SharedMacsSection(view: desk, focus: focus, send: SharedMacsSend(panel: model.send, focus: focus))
+                        .padding(.horizontal, MusterSpace.l)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("panel.section.\(PanelSectionID.sharedMacs.rawValue)")
                 }
             case .displays:
                 if let monitors = model.monitors {

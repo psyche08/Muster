@@ -24,6 +24,9 @@ struct SharedMacsMiniMap: View {
     static let minLabelWidth: CGFloat = 36
 
     let layout: Muster_App_DeskLayoutView
+    /// The panel's focus; nil where no panel hosts the map (tests). The map
+    /// is `.sharedMacs(layout.key)` while Arrange… is enabled.
+    var focus: FocusState<PanelFocusID?>.Binding?
     /// The panel's press, with the key of the message that carries the
     /// action (`SharedMacsSend.press`).
     let press: @MainActor (Muster_App_PanelAction, String) -> Void
@@ -177,6 +180,7 @@ struct SharedMacsMiniMap: View {
         .contentShape(RoundedRectangle(cornerRadius: MusterRadius.m))
         .onTapGesture { activate() }
         .focusable(Self.canArrange(layout))
+        .panelFocus(focus, .sharedMacs(layout.key))
         .onKeyPress(keys: [.return, .space]) { _ in
             activate()
             return .handled

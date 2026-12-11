@@ -7,7 +7,8 @@
 // one open confirmation, clears it when the panel closes and cancels it on
 // Esc before closing. A control that carries a value sends its typed
 // DeskIntent. Swift never reads an action's id, and the panel has no
-// one-click grant (menu-bar-ui §4.4).
+// one-click grant (menu-bar-ui §4.4). The panel builds its slot with
+// `SharedMacsSend(panel:focus:)`; tests pass recorders.
 #if os(macOS)
 import MusterCore
 import SwiftUI
@@ -27,6 +28,17 @@ struct SharedMacsSend {
     /// actions are given: the open confirmation when it belongs to one of
     /// them under `rowKey`, otherwise nothing.
     let confirmation: @MainActor (_ rowKey: String, _ actions: [Muster_App_PanelAction]) -> AnyView
+}
+
+extension SharedMacsSend {
+    /// The panel's own slot: its press and typed intents (`PanelSend`), and
+    /// its inline confirmation, whose Cancel and confirm buttons join the
+    /// panel's focus.
+    init(panel: PanelSend, focus: FocusState<PanelFocusID?>.Binding) {
+        self.init(press: panel.press, desk: panel.desk) { rowKey, actions in
+            AnyView(InlineConfirmSlot(actions: actions, rowKey: rowKey, focus: focus))
+        }
+    }
 }
 
 /// One place an inline confirmation can open: a row key and the actions an
