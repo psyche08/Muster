@@ -12,15 +12,24 @@ import MusterCore
 /// - a change that comes without a drag (a key press) commits at once, and
 ///   each accessibility step moves 5 % and commits.
 ///
-/// The thumb shows the value the person chose until Rust's next row, so it
-/// does not jump back between a release and Rust's echo of the target.
+/// The thumb shows the value the person chose until Rust's row shows it
+/// too, so it does not jump back between a release and Rust's echo of the
+/// target. The hold also ends when Rust's row says the write failed or
+/// waits, when the row stops taking input, when Rust refuses a request, and
+/// at the latest `holdLimit` after the choice: a row that never echoes the
+/// level never leaves the thumb on it.
 struct DisplayLevelSlider: Equatable {
     /// An accessibility step, in percent.
     static let step = 5
+    /// How long a chosen level outlasts a Rust that does not echo it.
+    static let holdLimit: TimeInterval = 2
 
     /// The percent the thumb shows instead of Rust's, from the first move
-    /// until Rust's next row; nil follows Rust.
+    /// until the hold ends; nil follows Rust.
     private(set) var held: UInt32?
+    /// When the person last chose a level and let go of it; nil during a
+    /// drag and while the thumb follows Rust.
+    private(set) var chosenAt: Date?
     /// Whether the person holds the thumb.
     private(set) var dragging = false
     /// Whether the thumb moved during this drag.
@@ -50,6 +59,7 @@ struct DisplayLevelSlider: Equatable {
         dragging = true
         moved = false
         lastPreview = nil
+        chosenAt = nil
     }
 
     /// The thumb moved to `value` (0-100). Returns what to send: a preview
@@ -60,7 +70,10 @@ struct DisplayLevelSlider: Equatable {
         let percent = Self.clamp(value)
         guard percent != shown(row) else { return nil }
         held = percent
-        guard dragging else { return Self.level(row, percent, commit: true) }
+        guard dragging else {
+            chosenAt = now
+            return Self.level(row, percent, commit: true)
+        }
         moved = true
         guard row.apply == .continuous else { return nil }
         let interval = TimeInterval(row.previewIntervalMs) / 1000
@@ -70,30 +83,56 @@ struct DisplayLevelSlider: Equatable {
     }
 
     /// The person let go of the thumb. Returns the commit, if the thumb
-    /// moved and the row still takes input.
-    mutating func end(row: Muster_App_MonitorRow) -> Muster_App_SetLevel? {
+    /// moved and the row still takes input; without one the thumb follows
+    /// Rust again.
+    mutating func end(row: Muster_App_MonitorRow, now: Date = Date()) -> Muster_App_SetLevel? {
         guard dragging else { return nil }
         dragging = false
         lastPreview = nil
-        guard moved, Self.adjustable(row), let percent = held else { return nil }
+        guard moved, Self.adjustable(row), let percent = held else {
+            release()
+            return nil
+        }
+        chosenAt = now
         return Self.level(row, percent, commit: true)
     }
 
     /// An accessibility increment or decrement: 5 %, committed at once.
-    mutating func step(up: Bool, row: Muster_App_MonitorRow) -> Muster_App_SetLevel? {
+    mutating func step(up: Bool, row: Muster_App_MonitorRow, now: Date = Date()) -> Muster_App_SetLevel? {
         guard Self.adjustable(row), !dragging else { return nil }
         let current = Int(shown(row))
         let next = max(0, min(100, current + (up ? Self.step : -Self.step)))
         guard next != current else { return nil }
         let percent = UInt32(next)
         held = percent
+        chosenAt = now
         return Self.level(row, percent, commit: true)
     }
 
-    /// Rust sent a new row: the thumb follows it again unless the person
-    /// still holds it.
-    mutating func settle() {
-        if !dragging { held = nil }
+    /// Rust sent a new row in place of `old`. The thumb follows Rust again
+    /// once the row shows the chosen level, once its write turns FAILED or
+    /// DEFERRED, or once it stops taking input; any other change (a late
+    /// preview's answer, a stale reading's age) keeps the chosen level. A
+    /// thumb the person holds never moves.
+    mutating func settle(_ row: Muster_App_MonitorRow, from old: Muster_App_MonitorRow) {
+        guard !dragging, let held else { return }
+        let echoed = Self.percent(row) == held
+        let stopped = row.write != old.write && (row.write == .failed || row.write == .deferred)
+        if echoed || stopped || !Self.adjustable(row) { release() }
+    }
+
+    /// Rust refused a request: the row did not change, so the thumb
+    /// follows it again unless the person holds it.
+    mutating func release() {
+        guard !dragging else { return }
+        held = nil
+        chosenAt = nil
+    }
+
+    /// The hold ends `holdLimit` after the choice, echoed or not.
+    mutating func expire(now: Date) {
+        guard let chosenAt, now.timeIntervalSince(chosenAt) >= Self.holdLimit else { return }
+        release()
     }
 
     private static func clamp(_ value: Double) -> UInt32 {

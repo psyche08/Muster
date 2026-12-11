@@ -1,6 +1,7 @@
 // Settings › Access to this device and Member permissions (ADR 0438 §6):
-// the Access draft ignores sharing, and the one Shared Macs tile shows
-// Rust's count and sends Manage….
+// the Access draft ignores sharing, the one Shared Macs tile shows Rust's
+// count and sends Manage…, and on the Access page it mirrors each Mac's
+// inbound access line read-only.
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -37,6 +38,42 @@ final class AccessAndMembersSettingsTests: XCTestCase {
         }
     }
 
+    private func line(_ state: Muster_App_AccessState, _ tone: Muster_App_Tone, _ text: String) -> Muster_App_AccessLine {
+        Muster_App_AccessLine.with {
+            $0.state = state
+            $0.tone = tone
+            $0.text = text
+        }
+    }
+
+    /// Mac-B, shared and online, and Mac-C, not shared (ADR 0455 U-c: both
+    /// lines read NOT_SHARED).
+    private func members() -> [Muster_App_DeskMemberRow] {
+        [
+            Muster_App_DeskMemberRow.with {
+                $0.key = "desk.member.b"
+                $0.deviceID = "b"
+                $0.name = "Mac-B"
+                $0.presence = .online
+                $0.share = true
+                $0.shareLabel = "Share with Mac-B"
+                $0.inbound = line(.full, .success, "Mac-B can use this Mac")
+                $0.outbound = line(.waiting, .attention, "Waiting for Mac-B to allow")
+                $0.summary = line(.waiting, .attention, "Waiting for Mac-B to allow")
+            },
+            Muster_App_DeskMemberRow.with {
+                $0.key = "desk.member.c"
+                $0.deviceID = "c"
+                $0.name = "Mac-C"
+                $0.presence = .offline
+                $0.shareLabel = "Share with Mac-C"
+                $0.inbound = line(.notShared, .plain, "Not shared with Mac-C")
+                $0.outbound = line(.notShared, .plain, "Not shared with Mac-C")
+                $0.summary = line(.notShared, .plain, "Not shared with Mac-C")
+            },
+        ]
+    }
+
     private func sharing() -> Muster_App_DeskView {
         Muster_App_DeskView.with {
             $0.supported = true
@@ -46,6 +83,7 @@ final class AccessAndMembersSettingsTests: XCTestCase {
             $0.switchEditable = true
             $0.membersTile = "Shared Macs: 2"
             $0.manage = manage()
+            $0.members = members()
         }
     }
 
@@ -127,19 +165,41 @@ final class AccessAndMembersSettingsTests: XCTestCase {
         })])
     }
 
-    /// The tile lays out at Settings width, loading or not, and laying it
-    /// out sends nothing.
+    // MARK: The Access mirror
+
+    func testAccessMirrorIsEachMacsInboundLineInRustsOrder() {
+        XCTAssertEqual(SharedMacsTile.accessLines(sharing()), [
+            SharedMacsTile.AccessLine(key: "desk.member.b", name: "Mac-B", text: "Mac-B can use this Mac", tone: .success),
+            SharedMacsTile.AccessLine(key: "desk.member.c", name: "Mac-C", text: "Not shared with Mac-C", tone: .plain),
+        ], "the inbound line, never the outbound or summary line")
+    }
+
+    func testAccessMirrorLeavesOutAMacWithoutAnInboundLine() {
+        var desk = sharing()
+        desk.members[0].clearInbound()
+        XCTAssertEqual(SharedMacsTile.accessLines(desk).map(\.key), ["desk.member.c"])
+        XCTAssertTrue(SharedMacsTile.accessLines(loading()).isEmpty)
+    }
+
+    /// The tile lays out at Settings width, loading or not, with or without
+    /// the Access mirror, which adds one line per Mac; laying it out sends
+    /// nothing.
     @MainActor
     func testTileLaysOut() {
-        for desk in [loading(), sharing()] {
+        func height(_ desk: Muster_App_DeskView, showsAccess: Bool) -> CGFloat {
             let recorder = Recorder()
-            let host = NSHostingView(rootView: SharedMacsTile(desk: desk, actions: recorder.actions).frame(width: 520))
+            let tile = SharedMacsTile(desk: desk, actions: recorder.actions, showsAccess: showsAccess)
+            let host = NSHostingView(rootView: tile.frame(width: 520))
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             host.layoutSubtreeIfNeeded()
             XCTAssertEqual(host.fittingSize.width, 520, accuracy: 1)
             XCTAssertGreaterThan(host.fittingSize.height, 0)
             XCTAssertTrue(recorder.sent.isEmpty, "laying out sends nothing")
+            XCTAssertTrue(recorder.shown.isEmpty, "laying out asks nothing")
+            return host.fittingSize.height
         }
+        XCTAssertEqual(height(loading(), showsAccess: true), height(loading(), showsAccess: false), accuracy: 1)
+        XCTAssertGreaterThan(height(sharing(), showsAccess: true), height(sharing(), showsAccess: false))
     }
 }
 #endif

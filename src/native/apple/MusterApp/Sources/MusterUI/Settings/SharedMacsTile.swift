@@ -5,11 +5,35 @@ import SwiftUI
 /// The one "Shared Macs" tile on Settings › Member permissions and Settings ›
 /// Access to this device (ADR 0438 §6): Rust's count of added Macs and
 /// Manage…, which opens Settings › Shared Macs through Rust. Sharing is
-/// edited only there, so this tile shows no switch and no per-Mac access:
-/// ADR 0436 projects no read-only access text, and Swift composes none.
+/// edited only there, so the tile shows no switch. On the Access page it
+/// also mirrors, read-only, what each added Mac may do on this Mac: its
+/// name and Rust's inbound access line (ADR 0436 `DeskMemberRow.inbound`),
+/// in that line's tone. Swift composes no access text.
 struct SharedMacsTile: View {
     let desk: Muster_App_DeskView
     let actions: SettingsActions
+    /// Whether the tile lists each Mac's access to this Mac (the Access
+    /// page).
+    var showsAccess = false
+
+    /// One read-only line of the Access mirror.
+    struct AccessLine: Equatable {
+        /// The member row's key.
+        let key: String
+        let name: String
+        let text: String
+        let tone: Muster_App_Tone
+    }
+
+    /// The Access mirror: every added Mac in Rust's order, with its inbound
+    /// line ("Mac-B can use this Mac", "Not shared with Mac-B"); a Mac
+    /// whose line is empty is left out.
+    static func accessLines(_ desk: Muster_App_DeskView) -> [AccessLine] {
+        desk.members.compactMap { member in
+            guard member.hasInbound, !member.inbound.text.isEmpty else { return nil }
+            return AccessLine(key: member.key, name: member.name, text: member.inbound.text, tone: member.inbound.tone)
+        }
+    }
 
     /// Whether the Members and Access pages show the tile: while this core
     /// projects sharing (a macOS desktop, ADR 0436 §2.4), even while musterd
@@ -25,6 +49,32 @@ struct SharedMacsTile: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            if showsAccess {
+                ForEach(Self.accessLines(desk), id: \.key) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(line.name).lineLimit(1).truncationMode(.tail)
+                            .help(line.name)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        Text(line.text).foregroundStyle(SettingsTone.color(line.tone))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings-\(line.key)-access")
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-shared-macs-tile")
+    }
+
+    private var header: some View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: "keyboard")
                 .foregroundStyle(desk.enabled ? Color.accentColor : .secondary)
@@ -44,11 +94,6 @@ struct SharedMacsTile: View {
                     .accessibilityIdentifier("settings-shared-macs-manage")
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-shared-macs-tile")
     }
 }
 #endif

@@ -33,6 +33,14 @@ struct DisplaysSettings: View {
         return parts
     }
 
+    /// Rust's answer to a refused request: app-core leaves every row as it
+    /// was and sets a FAILED notice, so a slider that waits for its echo
+    /// stops waiting when this changes. The Flowbar notice (ATTENTION) is
+    /// not a refusal.
+    static func refusal(_ monitors: Muster_App_MonitorsView) -> String {
+        monitors.noticeTone == .failed ? monitors.notice : ""
+    }
+
     var body: some View {
         ForEach(Self.sections(monitors), id: \.self) { part in
             switch part {
@@ -56,7 +64,7 @@ struct DisplaysSettings: View {
     private func groupSection(_ group: Muster_App_MonitorGroup) -> some View {
         Section {
             ForEach(group.rows, id: \.key) { row in
-                DisplayRow(row: row, actions: actions)
+                DisplaysSettingsRow(row: row, refusal: Self.refusal(monitors), actions: actions)
             }
         } header: {
             HStack {
@@ -76,6 +84,9 @@ struct DisplaysSettings: View {
                     Spacer()
                     SettingsActionRow(actions: display.actions, row: display.key, sender: actions)
                 }
+                // VoiceOver names the display before Reconnect and Forget.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(display.title)
                 .accessibilityIdentifier("settings-\(display.key)")
             }
         } header: {
@@ -99,31 +110,66 @@ struct DisplaysSettings: View {
 /// One display: its name and detail line, the brightness slider, the
 /// Control line with Rust's state, "Use DDC/CI for this display" and the
 /// row's actions (Disconnect…, Refresh, Try Again).
-private struct DisplayRow: View {
+struct DisplaysSettingsRow: View {
     let row: Muster_App_MonitorRow
+    /// `DisplaysSettings.refusal`: a change ends the slider's hold.
+    let refusal: String
     let actions: SettingsActions
     @State private var slider = DisplayLevelSlider()
 
+    /// What a row shows under its title, in order (ADR 0438 §4).
+    enum Part: Hashable {
+        case detail
+        /// The "Brightness" slider.
+        case brightness
+        /// The percent beside the slider.
+        case percent
+        /// "Control" with `method_text`.
+        case control
+        case state
+        /// "Use DDC/CI for this display".
+        case ddc
+        case actions
+    }
+
+    /// Which parts a row shows: the slider only with a level, the percent
+    /// only while the slider takes input (a blocked row's state text says
+    /// why instead), and the DDC/CI switch only while DDC/CI is available.
+    static func parts(_ row: Muster_App_MonitorRow) -> [Part] {
+        var parts: [Part] = []
+        if !row.detail.isEmpty { parts.append(.detail) }
+        if row.hasLevel_p {
+            parts.append(.brightness)
+            if DisplayLevelSlider.adjustable(row) { parts.append(.percent) }
+        }
+        if !row.methodText.isEmpty { parts.append(.control) }
+        if !row.stateText.isEmpty { parts.append(.state) }
+        if row.ddcAvailable { parts.append(.ddc) }
+        if !row.actions.isEmpty { parts.append(.actions) }
+        return parts
+    }
+
     var body: some View {
+        let parts = Self.parts(row)
         VStack(alignment: .leading, spacing: 6) {
             Text(row.title).font(.headline).lineLimit(1).truncationMode(.tail)
                 .help(row.title)
-            if !row.detail.isEmpty {
+            if parts.contains(.detail) {
                 Text(row.detail).font(.caption).foregroundStyle(.secondary)
             }
-            if row.hasLevel_p {
-                brightness
+            if parts.contains(.brightness) {
+                brightness(percent: parts.contains(.percent))
             }
-            if !row.methodText.isEmpty {
+            if parts.contains(.control) {
                 LabeledContent("Control") {
                     Text(row.methodText).multilineTextAlignment(.trailing)
                 }
             }
-            if !row.stateText.isEmpty {
+            if parts.contains(.state) {
                 Text(row.stateText).font(.caption).foregroundStyle(SettingsTone.color(row.tone))
                     .accessibilityIdentifier("settings-\(row.key)-state")
             }
-            if row.ddcAvailable {
+            if parts.contains(.ddc) {
                 Toggle("Use DDC/CI for this display", isOn: Binding(
                     get: { row.ddcEnabled },
                     set: { actions.setDdc(row, enabled: $0) }
@@ -131,7 +177,7 @@ private struct DisplayRow: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settings-\(row.key)-ddc")
             }
-            if !row.actions.isEmpty {
+            if parts.contains(.actions) {
                 HStack {
                     Spacer()
                     SettingsActionRow(actions: row.actions, row: row.key, sender: actions)
@@ -139,11 +185,22 @@ private struct DisplayRow: View {
             }
         }
         .padding(.vertical, 4)
+        // VoiceOver names the display before its switch and buttons, which
+        // read the same on every row.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(row.title)
         .accessibilityIdentifier("settings-\(row.key)")
-        .onChange(of: row) { slider.settle() }
+        .onChange(of: row) { old, new in slider.settle(new, from: old) }
+        .onChange(of: refusal) { _, new in if !new.isEmpty { slider.release() } }
+        .task(id: slider.chosenAt) {
+            guard slider.chosenAt != nil else { return }
+            try? await Task.sleep(for: .seconds(DisplayLevelSlider.holdLimit))
+            guard !Task.isCancelled else { return }
+            slider.expire(now: Date())
+        }
     }
 
-    private var brightness: some View {
+    private func brightness(percent showsPercent: Bool) -> some View {
         let adjustable = DisplayLevelSlider.adjustable(row)
         let percent = Self.percentText(slider.shown(row))
         return HStack {
@@ -166,7 +223,7 @@ private struct DisplayRow: View {
             }
             .accessibilityIdentifier("settings-\(row.key)-level")
             // A blocked row's state text says why; it replaces the percent.
-            if adjustable {
+            if showsPercent {
                 Text(percent).monospacedDigit().foregroundStyle(.secondary)
                     .frame(minWidth: 40, alignment: .trailing)
                     .accessibilityHidden(true)

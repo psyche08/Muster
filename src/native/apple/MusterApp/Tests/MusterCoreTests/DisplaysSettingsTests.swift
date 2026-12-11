@@ -1,6 +1,7 @@
-// Settings › Displays (ADR 0438 §4): which sections show, what the
-// brightness slider sends for each apply mode, the DDC/CI switch, and the
-// disconnected displays' Reconnect and Forget.
+// Settings › Displays (ADR 0438 §4): which sections show, what each row
+// shows, what the brightness slider sends for each apply mode and when its
+// thumb follows Rust again, the DDC/CI switch, and the disconnected
+// displays' Reconnect and Forget.
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -133,6 +134,45 @@ final class DisplaysSettingsTests: XCTestCase {
         XCTAssertEqual(DisplaysSettings.sections(empty), [.notice])
     }
 
+    // MARK: A display row
+
+    func testRowPartsFollowRustsFields() {
+        XCTAssertEqual(DisplaysSettingsRow.parts(builtIn()), [.detail, .brightness, .percent, .control])
+        XCTAssertEqual(DisplaysSettingsRow.parts(studio()), [.detail, .brightness, .percent, .control, .ddc, .actions])
+        var bare = builtIn()
+        bare.detail = ""
+        bare.methodText = ""
+        XCTAssertEqual(DisplaysSettingsRow.parts(bare), [.brightness, .percent], "no empty detail or Control line")
+    }
+
+    func testDdcSwitchShowsOnlyWhileDdcIsAvailable() {
+        var builtIn = builtIn()
+        builtIn.ddcEnabled = true
+        XCTAssertFalse(DisplaysSettingsRow.parts(builtIn).contains(.ddc), "a built-in display has no DDC/CI")
+        var studio = studio()
+        studio.ddcEnabled = false
+        XCTAssertTrue(DisplaysSettingsRow.parts(studio).contains(.ddc), "the switch shows while it is off")
+        studio.ddcAvailable = false
+        XCTAssertFalse(DisplaysSettingsRow.parts(studio).contains(.ddc))
+    }
+
+    func testSliderShowsOnlyWithALevel() {
+        var row = studio()
+        row.hasLevel_p = false
+        row.appliedPercent = 0
+        let parts = DisplaysSettingsRow.parts(row)
+        XCTAssertFalse(parts.contains(.brightness))
+        XCTAssertFalse(parts.contains(.percent))
+        XCTAssertEqual(parts, [.detail, .control, .ddc, .actions])
+    }
+
+    func testBlockedRowShowsItsStateInPlaceOfThePercent() {
+        var row = builtIn()
+        row.block = .covered
+        row.stateText = "Covered by Muster"
+        XCTAssertEqual(DisplaysSettingsRow.parts(row), [.detail, .brightness, .control, .state])
+    }
+
     // MARK: The brightness slider
 
     func testContinuousRowPreviewsNoFasterThanItsIntervalThenCommitsOnRelease() {
@@ -181,19 +221,23 @@ final class DisplaysSettingsTests: XCTestCase {
     }
 
     func testAccessibilityStepsFivePercentAndCommitsEachStep() {
-        var row = builtIn()
+        let row = builtIn()
         var slider = DisplayLevelSlider()
         let up = slider.step(up: true, row: row)
         XCTAssertEqual(up?.percent, 69)
         XCTAssertEqual(up?.commit, true)
         let down = slider.step(up: false, row: row)
         XCTAssertEqual(down?.percent, 64)
-        row.appliedPercent = 98
-        slider.settle()
-        XCTAssertEqual(slider.step(up: true, row: row)?.percent, 100)
-        row.appliedPercent = 100
-        slider.settle()
-        XCTAssertNil(slider.step(up: true, row: row), "already at the top")
+
+        var top = builtIn()
+        top.appliedPercent = 98
+        var atTop = DisplayLevelSlider()
+        XCTAssertEqual(atTop.step(up: true, row: top)?.percent, 100)
+        let old = top
+        top.appliedPercent = 100
+        atTop.settle(top, from: old)
+        XCTAssertNil(atTop.held, "Rust echoed 100")
+        XCTAssertNil(atTop.step(up: true, row: top), "already at the top")
     }
 
     func testThumbShowsTheTargetWhileOneIsWaiting() {
@@ -206,17 +250,113 @@ final class DisplaysSettingsTests: XCTestCase {
         XCTAssertEqual(slider.shown(row), 75)
     }
 
-    func testThumbHoldsTheReleasedValueUntilRustsNextRow() {
-        var row = builtIn()
+    /// A slider released at `percent` on `row`, waiting for Rust's echo.
+    private func released(at percent: Double, on row: Muster_App_MonitorRow, now: Date = Date()) -> DisplayLevelSlider {
         var slider = DisplayLevelSlider()
         slider.begin()
-        _ = slider.move(to: 30, row: row)
-        _ = slider.end(row: row)
+        _ = slider.move(to: percent, row: row, now: now)
+        XCTAssertEqual(slider.end(row: row, now: now)?.commit, true)
+        return slider
+    }
+
+    func testThumbHoldsTheReleasedValueUntilRustEchoesIt() {
+        let row = builtIn()
+        var slider = released(at: 30, on: row)
         XCTAssertEqual(slider.shown(row), 30, "no jump back before Rust's echo")
+        var echo = row
+        echo.hasTarget_p = true
+        echo.targetPercent = 30
+        echo.write = .pending
+        slider.settle(echo, from: row)
+        XCTAssertNil(slider.held, "the thumb follows Rust again")
+        XCTAssertEqual(slider.shown(echo), 30)
+    }
+
+    func testFailedWriteBringsTheThumbBackToTheVerifiedLevel() {
+        let row = builtIn()
+        var slider = released(at: 30, on: row)
         // A failed write clears the target and keeps the applied level.
-        row.write = .failed
-        slider.settle()
-        XCTAssertEqual(slider.shown(row), 64)
+        var failed = row
+        failed.write = .failed
+        failed.stateText = "Couldn't change the brightness"
+        failed.tone = .failed
+        slider.settle(failed, from: row)
+        XCTAssertEqual(slider.shown(failed), 64)
+    }
+
+    /// musterd refuses the commit: app-core leaves the row as it was and
+    /// sets a FAILED notice. The thumb goes back to the level Rust shows.
+    func testRefusedCommitBringsTheThumbBack() {
+        let row = studio()
+        var slider = released(at: 75, on: row)
+        XCTAssertEqual(slider.shown(row), 75)
+
+        var refused = displays()
+        refused.notice = "Couldn't change the brightness: Brightness can't be changed on this display"
+        refused.noticeTone = .failed
+        XCTAssertEqual(DisplaysSettings.refusal(refused), refused.notice)
+        XCTAssertEqual(DisplaysSettings.refusal(displays()), "", "the Flowbar notice is not a refusal")
+
+        slider.release()
+        XCTAssertEqual(slider.shown(row), DisplayLevelSlider.percent(row))
+        XCTAssertEqual(slider.shown(row), 40)
+    }
+
+    /// A late answer to a preview and a stale reading's age change the row
+    /// between the release and the echo; neither ends the hold.
+    func testOtherRowChangesKeepTheChosenLevel() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let row = builtIn()
+        var slider = DisplayLevelSlider()
+        slider.begin()
+        XCTAssertEqual(slider.move(to: 40, row: row, now: start)?.commit, false)
+        XCTAssertNil(slider.move(to: 30, row: row, now: start.addingTimeInterval(0.02)), "throttled")
+        XCTAssertEqual(slider.end(row: row, now: start.addingTimeInterval(0.03))?.percent, 30)
+        var preview = row
+        preview.hasTarget_p = true
+        preview.targetPercent = 40
+        preview.write = .pending
+        slider.settle(preview, from: row)
+        XCTAssertEqual(slider.shown(preview), 30, "no jump to the preview's 40")
+        var echo = preview
+        echo.targetPercent = 30
+        slider.settle(echo, from: preview)
+        XCTAssertNil(slider.held)
+
+        let stale = studio()
+        var ddc = released(at: 75, on: stale)
+        var later = stale
+        later.methodText = "DDC/CI · Last read 4 min ago"
+        ddc.settle(later, from: stale)
+        XCTAssertEqual(ddc.shown(later), 75, "a reading's age is no echo")
+    }
+
+    func testRowThatStopsTakingInputEndsTheHold() {
+        let row = builtIn()
+        var slider = released(at: 30, on: row)
+        var covered = row
+        covered.block = .covered
+        covered.stateText = "Covered by Muster"
+        slider.settle(covered, from: row)
+        XCTAssertNil(slider.held)
+        XCTAssertEqual(slider.shown(covered), 64)
+    }
+
+    func testHoldEndsAtTheLatestAfterItsLimit() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let row = studio()
+        var slider = released(at: 75, on: row, now: start)
+        XCTAssertEqual(slider.chosenAt, start)
+        slider.expire(now: start.addingTimeInterval(DisplayLevelSlider.holdLimit - 0.1))
+        XCTAssertEqual(slider.shown(row), 75)
+        slider.expire(now: start.addingTimeInterval(DisplayLevelSlider.holdLimit))
+        XCTAssertNil(slider.held)
+        XCTAssertNil(slider.chosenAt)
+        XCTAssertEqual(slider.shown(row), 40)
+
+        var key = DisplayLevelSlider()
+        _ = key.step(up: true, row: row, now: start)
+        XCTAssertEqual(key.chosenAt, start, "a step starts the limit too")
     }
 
     func testRustsRowDoesNotMoveAThumbThePersonHolds() {
@@ -224,8 +364,13 @@ final class DisplaysSettingsTests: XCTestCase {
         var slider = DisplayLevelSlider()
         slider.begin()
         _ = slider.move(to: 20, row: row)
-        slider.settle()
-        XCTAssertEqual(slider.shown(row), 20)
+        XCTAssertNil(slider.chosenAt, "no limit while the person holds the thumb")
+        var failed = row
+        failed.write = .failed
+        slider.settle(failed, from: row)
+        slider.release()
+        slider.expire(now: Date().addingTimeInterval(60))
+        XCTAssertEqual(slider.shown(failed), 20)
     }
 
     func testBlockedRowSendsNothing() {
@@ -252,6 +397,8 @@ final class DisplaysSettingsTests: XCTestCase {
         _ = slider.move(to: 30, row: row)
         row.block = .locked
         XCTAssertNil(slider.end(row: row))
+        XCTAssertNil(slider.held, "the thumb follows Rust again")
+        XCTAssertEqual(slider.shown(row), 64)
     }
 
     func testSliderSendsSetLevel() {

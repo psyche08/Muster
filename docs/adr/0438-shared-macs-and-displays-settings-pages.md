@@ -160,15 +160,24 @@ This Mac's displays only (`MonitorsView`), until ADR 0433:
   `preview_interval_ms` while dragging; every row sends `commit: true` on
   release, a change without a drag (a key press) is a commit at once, and
   each accessibility step of 5 % is a commit. The thumb keeps the value
-  the person chose until Rust's next row, so it does not jump back before
-  the target echoes. A row with a `block` shows `state_text` in place of
-  the percent and its slider is disabled.
+  the person chose until Rust's row shows it (`target_percent` while
+  `has_target`, else `applied_percent`), so it does not jump back before
+  the target echoes; a late answer to a preview or a stale reading's age
+  changes the row without ending the hold. The hold also ends when the
+  row's `write` turns FAILED or DEFERRED, when the row stops taking input,
+  when Rust refuses a request (app-core then leaves the row as it was and
+  sets a FAILED `notice`), and at the latest 2 s after the choice, so a
+  refused or unanswered level never stays on the thumb. A row with a
+  `block` shows `state_text` in place of the percent and its slider is
+  disabled.
   "Control" shows `method_text` and `state_text` in `tone`. "Use DDC/CI
   for this display" shows while `ddc_available`, bound to `ddc_enabled`,
   and sends `MonitorsIntent.set_ddc`. The row's `actions` (Disconnect…,
-  Refresh, Try Again) are buttons as in §3;
+  Refresh, Try Again) are buttons as in §3. Each row is one accessibility
+  container named by `title`, so VoiceOver says which display a switch or
+  button belongs to;
 - "Disconnected": each `DisconnectedMonitor` with its actions (Reconnect,
-  Forget);
+  Forget), named by its `title` the same way;
 - `notice` in `notice_tone`.
 
 Dim all, Restore, the outcome strip, "Ask before dimming" and "Who can
@@ -207,8 +216,13 @@ draws no control for it until there is a Dim all to ask about.
   `SharedMacsTile`, drawn like ADR 0212's `DeviceControlTile` but with a
   button instead of a switch, so `DeviceControlTile` stays private.
 - **Access to this device** shows the same tile after what this device
-  offers its members, not a per-Mac mirror: ADR 0436 projects no
-  read-only access text, and Swift does not compose one.
+  offers its members, with a read-only mirror inside it: one line per
+  added Mac, in Rust's order, with its `name` and its `inbound` line
+  ("Mac-B can use this Mac", "Not shared with Mac-B") in that line's tone.
+  `DeskMemberRow.inbound` is ADR 0436's line for that Mac using this Mac,
+  which is what this page is about; the outbound and summary lines are
+  not drawn here, and Swift composes no access text. Sharing is still
+  edited only on Settings › Shared Macs, through Manage….
 - The Access page's `Policy` draft (`AccessPolicyDraft`) ignores `desk`
   when it decides whether Save is enabled; a new policy that differs only
   in `desk` keeps every edit and takes the new `desk`, and any other
@@ -236,8 +250,10 @@ draws no control for it until there is a Dim all to ask about.
   `swift test` covers them: `SettingsCategory`, `SettingsNavigation`,
   `SettingsActions` (what a control sends, and whether it asks first),
   `SharedMacsSettings.sections(_:)` and `DisplaysSettings.sections(_:)`
-  (which sections show, in order), `DisplayLevelSlider` (what a
-  brightness slider sends), `SharedMacsTile` and `AccessPolicyDraft`.
+  (which sections show, in order), `DisplaysSettingsRow.parts(_:)` (what
+  a display row shows), `DisplayLevelSlider` (what a brightness slider
+  sends, and when its thumb follows Rust again), `SharedMacsTile` (with
+  its `accessLines(_:)`) and `AccessPolicyDraft`.
   The Shared Macs and Displays pages are `#if os(macOS)`; the category
   enum compiles on iOS and never shows them there.
 - Tone colours are a small mapping in that folder until ADR 0437's
@@ -267,8 +283,18 @@ draws no control for it until there is a Dim all to ask about.
   modal to the window as a sheet would be.
 - **One line per Mac when both access lines read the same.** That is
   Swift deciding which access text matters; ADR 0436 decides it.
-- **A per-Mac access mirror on the Access page.** It needs text ADR 0436
-  does not project; the count and Manage… say where sharing is edited.
+- **Only the tile on the Access page, with no per-Mac lines.** The page
+  is about access to this device, and ADR 0436 already projects each
+  Mac's inbound line; leaving it out hides who can use this Mac from the
+  page that names it.
+- **Mirror the summary or both lines on the Access page.** The summary is
+  the panel's one line and may speak of this Mac using the other; the
+  outbound line is not access to this device. Both are on Settings ›
+  Shared Macs.
+- **End the slider's hold on any new row.** A late answer to a preview or
+  a stale reading's age changes the row before the echo, and the thumb
+  jumped back; a refused request changes no row, and the thumb kept the
+  refused level.
 - **Name the page "Keyboard and mouse".** The owner chose "Shared Macs"
   (ADR 0455 U-d); the page also governs the clipboard, and displays once
   ADR 0433 lands.
@@ -345,6 +371,34 @@ See §8. Results are recorded here as each slice lands.
   …按键的时序, and gave every one-line title that truncates (a display, a
   disconnected display, a member, a candidate, the tile) its full text as
   a tooltip.
+- Review findings on the pages (S18-3 and S18-5): the slider's hold now
+  ends when Rust's row shows the level, when its write turns FAILED or
+  DEFERRED, when the row stops taking input, on a refusal (a FAILED
+  `notice`), and at the latest 2 s after the choice, not on any new row;
+  `DisplaysSettingsRow.parts(_:)` holds what a display row shows; each
+  display row and disconnected display is an accessibility container
+  named by its title; the Access page mirrors each Mac's inbound line
+  read-only.
+  Checks: the full `swift test` with the prebuilt `libmuster_ffi.a` (222
+  tests, 0 failures; among them the 28 of `DisplaysSettingsTests`, new:
+  `testRowPartsFollowRustsFields`,
+  `testDdcSwitchShowsOnlyWhileDdcIsAvailable`,
+  `testSliderShowsOnlyWithALevel`,
+  `testBlockedRowShowsItsStateInPlaceOfThePercent`,
+  `testThumbHoldsTheReleasedValueUntilRustEchoesIt`,
+  `testFailedWriteBringsTheThumbBackToTheVerifiedLevel`,
+  `testRefusedCommitBringsTheThumbBack`,
+  `testOtherRowChangesKeepTheChosenLevel`,
+  `testRowThatStopsTakingInputEndsTheHold` and
+  `testHoldEndsAtTheLatestAfterItsLimit`; and the 10 of
+  `AccessAndMembersSettingsTests`, new:
+  `testAccessMirrorIsEachMacsInboundLineInRustsOrder` and
+  `testAccessMirrorLeavesOutAMacWithoutAnInboundLine`, with
+  `testTileLaysOut` now also laying out the mirror), `python3
+  scripts/check-i18n.py`, `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`. No new Swift literal. The
+  accessibility containers are not covered by a test; VoiceOver is part
+  of device acceptance. The Xcode build runs at integration.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not

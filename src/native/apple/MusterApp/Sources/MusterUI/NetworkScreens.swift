@@ -742,17 +742,18 @@ struct SettingsView: View {
                 Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
             }
         }
-        sharedMacsTile
+        sharedMacsTile(showsAccess: false)
     }
 
-    /// The one Shared Macs tile with Manage… (ADR 0438 §6); a macOS desktop
-    /// core only.
+    /// The one Shared Macs tile with Manage… (ADR 0438 §6), which on the
+    /// Access page also mirrors each Mac's access to this Mac; a macOS
+    /// desktop core only.
     @ViewBuilder
-    private var sharedMacsTile: some View {
+    private func sharedMacsTile(showsAccess: Bool) -> some View {
         #if os(macOS)
         if SharedMacsTile.shows(vm) {
             Section {
-                SharedMacsTile(desk: vm.desk, actions: actions)
+                SharedMacsTile(desk: vm.desk, actions: actions, showsAccess: showsAccess)
             }
         }
         #endif
@@ -781,7 +782,7 @@ struct SettingsView: View {
                 advanced: vm.network.accessMode == "advanced"
             )
         }
-        sharedMacsTile
+        sharedMacsTile(showsAccess: true)
         Section("Application access") {
             #if os(macOS)
             if orcaInstalled && vm.hasApplicationAccess {
