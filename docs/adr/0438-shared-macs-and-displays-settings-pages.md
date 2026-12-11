@@ -1,8 +1,9 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; Settings navigation built and tested on macOS; the
-  pages, other platforms and device acceptance pending
+- Status: Proposed; Settings navigation and the Shared Macs page built
+  and tested on macOS; the Displays page, the arrangement sheet, the
+  Access and Members pieces and device acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -266,7 +267,10 @@ the Displays category shows the rows read-only.
 - Every sharing control the person needs is on one page, with one switch
   for this Mac and one per Mac, and nothing on it can widen a grant
   without a deliberate act.
-- The iOS Settings list compiles the new categories but never shows them.
+- The pages are macOS only. iOS, Android and HarmonyOS have no sharing or
+  displays page (Universal Control does not apply there); the iOS Settings
+  list compiles the new categories but never shows them. Windows and Linux
+  pages are future work, not built yet.
 - The tone mapping is temporary and moves to ADR 0437's tokens.
 
 ## Verification
@@ -285,8 +289,26 @@ See §8. Results are recorded here as each slice lands.
   `testAViewThatAppearsReopensOnThePageRustHolds`), and `python3
   scripts/check-i18n.py`. The Shared Macs category shows only the status
   line until S18-2.
-- Pending for the coordinator: Android, Windows, HarmonyOS and Linux
-  builds, signed builds, and device acceptance: on Mac-A, add Mac-B from
-  Settings › Shared Macs and allow it on Mac-B; both member rows show both
-  directions; turning Mac-B's switch off on Mac-A walls both ways; every
-  page in English and Simplified Chinese.
+- S18-2, the Shared Macs page: `swift test` with the debug
+  `libmuster_ffi.a` (184 tests, among them the 15 of
+  `SharedMacsSettingsTests`: `testSectionsInOrder`,
+  `testLoadingShowsOnlyThisMac`,
+  `testShareSwitchSendsSetShareWithoutAsking`,
+  `testInterfaceIsSentOnlyOnARealChange`,
+  `testInterfacePickerOffersEveryChoiceAndShowsTheChosenDetail`,
+  `testButtonWithoutConfirmSendsMenuActionWithItsRowKey`,
+  `testConfirmedButtonAsksFirstAndSendsOnlyOnConfirm`,
+  `testAddNeverSendsDontAsk`, `testDisabledButtonSendsNothing`,
+  `testPermissionTone` and `testPageLaysOut`, which hosts the page at
+  560 pt in an `NSHostingView`), `python3 scripts/check-i18n.py` and
+  `python3 scripts/check-public-content.py`.
+- Other platforms: iOS, Android and HarmonyOS are compile checks only
+  (shared protos and the shared Settings view); Universal Control does
+  not apply there. Windows and Linux Settings pages are future work, not
+  built yet.
+- Pending for the coordinator: signed builds and device acceptance on
+  Mac-A and Mac-B: add Mac-B from Settings › Shared Macs and allow it on
+  Mac-B; both member rows show both directions; turning Mac-B's switch
+  off on Mac-A walls both ways; "Connect over" changes the binding only
+  when another choice is picked; every page in English and Simplified
+  Chinese.

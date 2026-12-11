@@ -565,14 +565,20 @@ struct SettingsView: View {
     @State private var newBundle = ""
     /// The page shown; Rust holds it (ADR 0438 §1).
     @State private var navigation = SettingsNavigation()
+    /// A button's Rust confirmation, shown as an alert (ADR 0438 §3).
+    @State private var confirmation: SettingsConfirmation?
+
+    /// What the Settings pages send.
+    private var actions: SettingsActions {
+        SettingsActions(send: { [core] in core.send($0) }, present: { confirmation = $0 })
+    }
 
     private var visibleCategories: [SettingsCategory] { SettingsCategory.visible(vm) }
 
     /// A choice in the sidebar, or Back on iOS: shown at once, and sent so
     /// Rust holds the page.
     private func choose(_ category: SettingsCategory?) {
-        let section = navigation.choose(category)
-        core.send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
+        actions.open(navigation.choose(category))
     }
 
     private func categoryRow(_ group: SettingsCategory) -> some View {
@@ -919,14 +925,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var sharedMacsSettings: some View {
         #if os(macOS)
-        Section {
-            if vm.desk.loading {
-                ProgressView().controlSize(.small)
-            }
-            if !vm.desk.status.isEmpty {
-                Text(vm.desk.status).foregroundStyle(SettingsTone.color(vm.desk.tone))
-            }
-        }
+        SharedMacsSettings(desk: vm.desk, actions: actions)
         #endif
     }
 
@@ -971,6 +970,7 @@ struct SettingsView: View {
             #endif
         }
         .navigationTitle(settingsTitle)
+        .settingsConfirmation($confirmation, actions: actions)
         .sheet(item: $deciding) { join in
             AccessEditorSheet(title: String(localized: "Approve \(join.name)"), access: vm.joinAccess) { scopes, _, _ in
                 core.decideJoin(device: join.deviceID, approve: true, scopes: scopes)

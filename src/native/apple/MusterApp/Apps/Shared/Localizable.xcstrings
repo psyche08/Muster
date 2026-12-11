@@ -84,6 +84,22 @@
         }
       }
     },
+    "%@ returns your keyboard and mouse to this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ returns your keyboard and mouse to this Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 %@ 可让键盘和鼠标回到这台 Mac"
+          }
+        }
+      }
+    },
     "%@ wants to join" : {
       "localizations" : {
         "en" : {
@@ -597,6 +613,22 @@
         }
       }
     },
+    "Add a Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Mac"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 Mac"
+          }
+        }
+      }
+    },
     "Add attachment" : {
       "localizations" : {
         "en" : {
@@ -836,6 +868,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许访问的对象"
+          }
+        }
+      }
+    },
+    "Allow sharing over relay connections" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow sharing over relay connections"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许经由中继连接共享"
           }
         }
       }
@@ -1735,6 +1783,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在主机 Mac 上连接"
+          }
+        }
+      }
+    },
+    "Connect over" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接方式"
           }
         }
       }
@@ -5162,6 +5226,22 @@
         }
       }
     },
+    "Options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选项"
+          }
+        }
+      }
+    },
     "Other" : {
       "localizations" : {
         "en" : {
@@ -5430,6 +5510,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "权限（net:* 或 net:tcp/443）"
+          }
+        }
+      }
+    },
+    "Permissions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "权限"
           }
         }
       }
@@ -5929,6 +6025,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Relay：未设置"
+          }
+        }
+      }
+    },
+    "Release" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Release"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "释放"
           }
         }
       }
@@ -7055,6 +7167,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用这台手机的设备密钥登录。请在目标设备上配置 Muster SSH 登录命令，并授权这台手机访问 TCP 22。"
+          }
+        }
+      }
+    },
+    "Slower, and the relay can see keystroke timing." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slower, and the relay can see keystroke timing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "速度较慢，且中继能看到按键的时间。"
           }
         }
       }
