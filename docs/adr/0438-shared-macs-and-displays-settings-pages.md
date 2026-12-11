@@ -1,10 +1,11 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; Settings navigation, the Shared Macs page, the
-  Displays page, the Access and Members pieces and the arrangement sheet
-  built and tested on macOS; the mini map on the page and device
-  acceptance pending; macOS only
+- Status: Proposed; Settings navigation, the Shared Macs page with
+  Arrange…, the Displays page, the Access and Members pieces and the
+  arrangement sheet built and tested with `swift test` on macOS; the
+  mini map on the page, the Xcode build and device acceptance pending;
+  macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -514,11 +515,32 @@ See §8. Results are recorded here as each slice lands.
   the sheet does. Also `python3 scripts/check-i18n.py`, `python3
   scripts/check-public-content.py` and `scripts/check-adr.sh
   origin/main`.
+- The pages and the sheet together (the arrange branch merged, then
+  Arrange… wired to the sheet): the full `swift test` with the prebuilt
+  `libmuster_ffi.a` (263 tests, 0 failures; among them the 37 of
+  `ArrangementSheetTests`, the 28 of `DisplaysSettingsTests`, the 10 of
+  `AccessAndMembersSettingsTests`, the 8 of `SettingsNavigationTests`
+  and the 19 of `SharedMacsSettingsTests`, new:
+  `testArrangeShowsOnlyWhileRustProjectsItsLayout`,
+  `testArrangeSendsMenuActionOnTheLayoutKey`,
+  `testRustsAnswerToArrangeShowsTheSheetOverSharedMacs` and
+  `testArrangeBringsTheSheetOverThePageAndRustClosesIt`, which hosts the
+  page with the sheet attached in a window: the sheet attaches when
+  Rust's answer (the draft and Shared Macs) arrives and leaves when the
+  draft drops, and showing or closing it sends nothing),
+  `python3 scripts/check-i18n.py`, `python3
+  scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main`. The String Catalog merged as the union of both branches'
+  entries, each with en and zh-Hans; the wiring adds no Swift literal.
+  These checks ran with SwiftPM only. The full Xcode build of the app
+  (`xcodebuild`, after `generate-project.sh`) has not run on this branch
+  and is pending at integration.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
-  not apply there. Windows and Linux Settings pages are future work, not
-  built yet.
-- Pending for the coordinator: the Xcode build, signed builds and device
+  not apply there, and no acceptance is planned for them. Windows and
+  Linux Settings pages are future work, not built yet.
+- Pending for the coordinator: the Xcode build at integration, the
+  compile checks of the other platforms, signed builds and device
   acceptance on Mac-A and Mac-B: add Mac-B from Settings › Shared Macs
   and allow it on Mac-B; both member rows show both directions; turning
   Mac-B's switch off on Mac-A walls both ways; "Connect over" changes the
