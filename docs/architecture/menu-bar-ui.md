@@ -319,49 +319,52 @@ Other targets:
 
 ### 4.3 Add or remove a Mac
 
-**Add (on X, the Mac that grants: X's grant lets the added Mac's keyboard and mouse come in).**
+> **ADR 0455 (2026-12-11).** One right per Mac: Add and Allow have no checkboxes, and the added or allowed Mac is shared (keyboard and mouse plus the clipboard; displays from ADR 0433). The steps below are updated to match; the app's intents and rows are ADR 0436's.
+
+**Add (on X, the Mac that grants: X's grant lets the added Mac's keyboard and mouse come in, and the clipboard go both ways).**
 1. Settings › Keyboard and mouse lists **candidates**: Rust's paired macOS desktops that advertise `desk.v1` (desk-and-displays §4.1, §5.1).
-2. "Add…" opens a small sheet: "Add Mac-B?" with three checkboxes (Keyboard and mouse, Clipboard, Displays) and Rust defaults on, off, off (desk-and-displays §6.1; confirmed by the owner, decision 12, Q2).
-3. Each checkbox has a one-line Rust explanation of what it lets **Mac-B do on this Mac**, because X's grant is for Mac-B coming *in*.
-4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type."
-5. "Add" sends `DeskIntent.AddMember{device_id, input, clipboard, displays}`.
+2. "Add…" opens a small confirmation, "Add Mac-B?", with no checkboxes (ADR 0455; before it, three checkboxes with defaults on, off, off).
+3. A one-line Rust caption says what sharing lets **Mac-B do with this Mac**: use its keyboard and mouse, and share the clipboard with it.
+4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type." The privacy note reads exactly "Items a password manager marks as concealed are never shared".
+5. "Add" ends in `DeskRequest.add_member` with `share` on.
 
 **What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). While Y shares and until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). While Y's sharing is off, Y is not a wall but paused: X crosses Y's tiles like an offline tile and sends Y no `Enter` (desk-and-displays §5.8), and X's row reads "Mac-B isn't sharing" (§4.2). A paused Y reports no input right whatever it granted, so X cannot tell yet whether Y allows it. On Y the panel shows an attention row of kind `DESK_INVITE`:
 
 ```
-[⇄] Mac-A wants to share keyboard and mouse with this Mac      Mac-A
-    Allowing lets Mac-A move its pointer onto this Mac and type here.
+[⇄] Mac-A wants to share with this Mac                         Mac-A
+    Allowing lets Mac-A use this Mac's keyboard and mouse and share the clipboard with it.
     [ Allow… ]  [ Decline ]
 ```
 
 **Allow on Y.**
-- "Allow…" (`show_allow_form`, `presentation = EXPAND_FORM`) expands the row in place and sends nothing (no popover): the same three checkboxes with Rust defaults, the locked-Mac note, then "Allow" and "Cancel". The same applies to the Settings candidate row's "Add…".
-- "Allow" sends `MenuAction{row_key, action_id: "allow", rights}` → `DeskRequest.AcceptInvite{device_id, rights}`.
+- "Allow…" asks once more and sends nothing yet: the locked-Mac note and the privacy note, then "Allow" and "Cancel", with no checkboxes (ADR 0455; before it, the three checkboxes). The same applies to the Settings candidate row's "Add…".
+- "Allow" ends in `DeskRequest.accept_invite` with `share` on.
 - The grant is for the requesting Mac only (D5: Macs are added one by one). Other Macs paired with X stay walls on Y and appear as candidates in Y's Settings. There is no "allow all".
 - "Decline" sends `DeclineInvite`. The invite disappears, and a new one from the same Mac is accepted after the rate limit. Nothing is blocked permanently: removing a device from the roster is the existing path for that.
 
 **Result on X.** Each member row shows both directions, in Rust text:
 - **Settings** shows two lines:
-  - "Mac-B → this Mac: keyboard and mouse, clipboard"
+  - "Mac-B → this Mac: shared"
   - "This Mac → Mac-B: waiting for Mac-B to allow"
 - **The panel** shows one `summary` line, the more important direction: "Waiting for Mac-B to allow".
 - **Mutual members** show "Both ways".
 - **Incoming request.** If Y added X first, X shows Y's invite. In Settings, X's candidate row for Y reads "Mac-B added this Mac — Add Mac-B?" (from the incremental architecture proposal).
 
 **Remove.** Settings member row › "Remove from Shared Macs…".
-- Confirmation (Rust text): "Mac-B will no longer be able to use this Mac's keyboard, mouse, clipboard or displays, and this Mac will stop moving onto Mac-B."
+- Confirmation (Rust text): "Mac-B will no longer be able to use this Mac's keyboard and mouse or share its clipboard, and this Mac will stop moving onto Mac-B." (ADR 0455: displays are named only from ADR 0433.)
 - It sends `RemoveMember`. Rust revokes within 250 ms (desk-and-displays §6.7) and closes both directions. The other Mac's row changes to "Mac-A removed this Mac" (reason `GRANT_REVOKED`).
 - The panel has no Remove. A destructive change of membership belongs on the page that lists members.
 
 ### 4.4 Grant and revoke
 
-- **Where.** Grants are edited only in Settings › Keyboard and mouse, per member, as three switches: Keyboard and mouse, Clipboard, Displays. Each switch sends `DeskIntent.SetRights{device_id, input, clipboard, displays}`.
+- **Where.** Grants are edited only in Settings › Keyboard and mouse, per member, as one switch, "Share with Mac-B" (ADR 0455; before it, three switches). It ends in `DeskRequest.set_rights` with `share` on or off.
+- **Both ways.** Turning one Mac's switch off stops both directions (ADR 0455): that Mac cannot come here, this Mac stops moving onto it, and no clip goes either way. The entry, its place and its colour stay, so turning it on again needs no new invite. One-way desks are no longer possible.
 - **Revoke is immediate.** It needs no confirmation, because turning a switch off only takes access away. Rust's ≤ 250 ms revocation applies (desk-and-displays §6.7).
-- **Fast revoke** (from the native UI proposal). The mini map's context menu on a tile, and the right-click on a member row, offer "Stop Allowing Keyboard and Mouse" without confirmation.
-- **Granting needs a deliberate act.** It happens only in the Add or Allow sheets and in the Settings switches. The panel never has a one-click grant.
-- **Clipboard needs both halves** (desk-and-displays §6.3). A member row with clipboard on this side only shows "Clipboard: waiting for Mac-B" in `TONE_ATTENTION`.
-- **Send this Mac's clipboard.** Settings › Keyboard and mouse › Options has the sender's master switch "Send this Mac's clipboard to shared Macs" (`DeskIntent.set_send_clipboard` → `DeskRequest.set_options`). It never widens a grant (desk-and-displays §6.1).
-- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows desk grants **read-only**, one line per member ("Keyboard and mouse: allowed · Clipboard: off · Displays: allowed"), with "Manage…" deep-linking to Settings › Keyboard and mouse. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
+- **Fast revoke** (from the native UI proposal). The mini map's context menu on a tile, and the right-click on a member row, offer to stop sharing with that Mac without confirmation.
+- **Granting needs a deliberate act.** It happens only in the Add or Allow confirmations and in the Settings switch. The panel never has a one-click grant.
+- **The clipboard follows sharing** (ADR 0455). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0436).
+- **One-time notice.** After an upgrade that started the clipboard going to or from a shared Mac, musterd sets `DeskPolicy.clipboard_notice`. The app shows one dismissible attention row, and dismissing it sends `DeskRequest.dismiss_clipboard_notice` (ADR 0455; the row is ADR 0436's).
+- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows desk grants **read-only**, one line per member ("Mac-B: shared" or "Mac-B: not shared"), with "Manage…" deep-linking to Settings › Keyboard and mouse. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
 - **Relay.** A member refused because the path is relayed (`RELAY_PATH`, with `allow_relay` off by default) shows "Not connected directly — sharing over a relay is off" with "Allow Over Relay…". That action opens Settings at the receiver-owned "Allow sharing over relay connections" switch, which states its cost: latency, and the relay seeing keystroke timing (desk-and-displays §14 item 15).
 - **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Keyboard and mouse › Options lands (S18), the choice is `muster desk options --interface`.
 
@@ -815,11 +818,13 @@ Service unreachable replaces the body:
 
 ### 6.6 Settings › Keyboard and mouse (the "Desk" page)
 
+ADR 0455: one switch for this Mac ("Share with other Macs") and one per member ("Share with Mac-B"); no clipboard or displays switches, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. The page's new name is ADR 0436's.
+
 ```
 +-------------------------------+----------------------------------------------------+
 | General                       | Keyboard and mouse                                 |
 | Member permissions            |                                                    |
-| Access to this device         | Share keyboard and mouse on this Mac      ( ●)     |
+| Access to this device         | Share with other Macs                     ( ●)     |
 | Network                       | Ready · 2 Macs                                     |
 | This device                   |                                                    |
 | ▶ Keyboard and mouse          | +------------------------------------------------+ |
@@ -829,17 +834,13 @@ Service unreachable replaces the body:
 |                               |                                                    |
 |                               | Shared Macs                                        |
 |                               | ● Mac-B                                            |
-|                               |   Mac-B → this Mac: keyboard and mouse, clipboard  |
-|                               |   This Mac → Mac-B: keyboard and mouse             |
-|                               |   Keyboard and mouse ( ●)  Clipboard ( ●)          |
-|                               |   Displays ( ●)          Direct · 2 ms             |
+|                               |   Both ways                                        |
+|                               |   Share with Mac-B ( ●)    Direct · 2 ms           |
 |                               |                         [Remove from Shared Macs…] |
 |                               | ● Mac-C                                            |
-|                               |   Mac-C → this Mac: keyboard and mouse             |
+|                               |   Mac-C → this Mac: shared                         |
 |                               |   This Mac → Mac-C: waiting for Mac-C to allow     |
-|                               |   Clipboard: waiting for Mac-C                     |
-|                               |   Keyboard and mouse ( ●)  Clipboard ( ●)          |
-|                               |   Displays (○ )                                    |
+|                               |   Share with Mac-C ( ●)                            |
 |                               |                                                    |
 |                               | Add a Mac                                          |
 |                               |   MacBook Air added this Mac          [Add…]       |
@@ -850,7 +851,6 @@ Service unreachable replaces the body:
 |                               |   Lock this Mac when a shared Mac locks    ( ●)    |
 |                               |   Allow sharing over relay connections     (○ )    |
 |                               |   Slower, and the relay can see keystroke timing.  |
-|                               |   Send this Mac's clipboard to shared Macs ( ●)    |
 |                               |                                                    |
 |                               | Release                                            |
 |                               |   ⌃⌥⇧X returns your keyboard and mouse to this Mac |

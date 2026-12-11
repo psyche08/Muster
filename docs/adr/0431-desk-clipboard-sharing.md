@@ -10,6 +10,17 @@
   `DeskPolicy.send_clipboard`); ADR 0428 (the `desk.v1` service this slice
   extends); S9 (ADR 0429) wires the macOS adapter and starts the service
 
+> **Note (2026-12-11).** [ADR 0455](0455-one-sharing-switch.md) removes the
+> sender's switch "Send this Mac's clipboard" (`DeskPolicy.send_clipboard`,
+> `DeskOptions.send_clipboard` and `muster desk options --send-clipboard`):
+> the clipboard follows this Mac's one sharing switch and each Mac's one
+> share right. The sender's gate also needs the peer's
+> `Status.rights_for_you.clipboard` and, over a relayed PeerLink path, the
+> peer's relay right; the receiver's fence refuses a clip that came over a
+> relayed path while this Mac's `allow_relay` is off. The helper runs while
+> some Mac is shared. The clip model, the streams, the helper and the
+> exclusion of concealed copies stay as decided here.
+
 ## Context
 
 Flowbar shared the clipboard between the Macs of one desk: a copy on one

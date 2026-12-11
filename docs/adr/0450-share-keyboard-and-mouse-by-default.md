@@ -56,10 +56,12 @@ Three facts shaped how the default is stored and read:
 - `TargetState` gains `held`. `allows` uses `shares(target.held)`, so
   authorization refuses keyboard, pointer placement and clipboard while
   Flowbar holds a default, as it does while sharing is off. Displays need
-  no switch, as before.
+  no switch, as before. (Superseded by [ADR 0455](0455-one-sharing-switch.md):
+  displays need the switch too.)
 - Owner decision D12 is overridden for this switch only. Relay stays off,
   and a new entry still starts with input on, clipboard off and displays
-  off.
+  off. (Superseded by ADR 0455: a new entry shares, and the clipboard
+  follows the switch.)
 
 ### Reading what earlier builds stored
 
@@ -159,7 +161,8 @@ reads the owner's choice as stored. The old key is never written again.
   and that peer's input grant for this Mac.
 - No visitor without an entry here.
 - No clipboard: it needs the entry's clipboard right and `send_clipboard`,
-  and both start off.
+  and both start off. (Superseded by ADR 0455: the clipboard goes with
+  keyboard and mouse to every Mac that is shared both ways.)
 - No permission prompt (R105).
 
 ## Alternatives
@@ -193,6 +196,7 @@ reads the owner's choice as stored. The old key is never written again.
   instead of `PAUSED`. So that a fresh Mac stays quiet, menu-bar-ui's
   permission row, PROBLEM badge, empty states and Quit caption now ask for
   sharing on *and* at least one Mac added (docs only; S16 is not built).
+  (ADR 0455: at least one Mac shared.)
 - Development-build owners who kept sharing off with no Mac added read on
   after the upgrade. Nobody is admitted until a Mac is added, and
   `muster desk sharing off` keeps it off from then on.

@@ -14,6 +14,13 @@
   (covers), [ADR 0412](0412-display-strings-in-english-and-chinese.md)
   (codes, not text, on the wire)
 
+> **Note (2026-12-11).** [ADR 0455](0455-one-sharing-switch.md) merges the
+> three rights into one per Mac, `DeskGrant { share, pairing }`, on for a
+> new entry, and folds `send_clipboard` into this Mac's switch. Every arm,
+> `Displays` included, now needs the entry's share and this Mac's switch.
+> Receiver-owned grants, the pairing binding and invites that never grant
+> stay as decided here.
+
 ## Context
 
 Muster is taking over keyboard-and-mouse sharing and display control from

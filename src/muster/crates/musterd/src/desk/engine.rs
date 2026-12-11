@@ -3783,7 +3783,7 @@ impl Engine {
     fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
         if !super::shares(daemon) {
             return Err(Error::Unavailable(muster_agent::display!(
-                daemon_errors::KEYBOARD_MOUSE_SHARING_OFF_MAC
+                daemon_errors::SHARING_OFF_MAC
             )));
         }
         let before = *self.replica.run().run();

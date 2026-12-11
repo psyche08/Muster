@@ -100,7 +100,9 @@ FlowbarInput is not used at all.
 5. **Macs are added one by one** from the paired roster. Each target holds a
    receiver-owned desk grant, with keyboard and mouse and clipboard as
    separate rights, revocable at any time. A locked Mac accepts only pointer
-   placement, never typing.
+   placement, never typing. (Owner decision of 2026-12-11, [ADR 0455](0455-one-sharing-switch.md): the
+   separate rights are merged into one "share" right per Mac, and the
+   clipboard follows this Mac's one switch.)
 6. **Brightness** moves with DisplayServices, DDC and the gamma fallback:
    per-display sliders, desk-wide dim and restore, display disconnect and
    reconnect. DDC pauses around lock, unlock and wake and while a Locked Use
@@ -126,6 +128,9 @@ FlowbarInput is not used at all.
     login; no brightness Auto-sync; File › New Window removed; update deferral
     bound 5 min; two locked Macs have no destination for each other; the set
     of Macs is called "Shared Macs" (共享的 Mac).
+    (Superseded for rights by [ADR 0455](0455-one-sharing-switch.md): a new member shares, which
+    covers keyboard and mouse, the clipboard and displays; Add and Allow
+    have no checkboxes.)
 
 ### Crates and layering (desk-and-displays §2)
 
@@ -208,7 +213,8 @@ Resume.
   in `muster-core`'s policy. No roster scope grants desk; only the target's
   own `DeskPolicy` entry for that peer does, bound to the current pairing.
   Defaults for a new member: input on, clipboard off, displays off (D12).
-  `PointerPlacement` is derived from `input`.
+  `PointerPlacement` is derived from `input`. (ADR 0455 replaces the three
+  rights with one, `DeskGrant.share`, on for a new member.)
 - `TargetState` gains `host` (so `authorize` can check the pairing) and
   `covered`.
 - **Desk rights are exempt from `allow_locked_control`.** Agent Halo's locked
