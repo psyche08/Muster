@@ -857,13 +857,16 @@ message PolicySetRequest {
 // may come in, one Mac at a time: its own entries, never a roster scope, and
 // never replicated. Codes and values only, never display text.
 message DeskPolicy {
-  // "Share keyboard and mouse on this Mac", as it is now: on unless this
-  // Mac's owner turned it off, it stopped by itself, or Flowbar's
-  // Universal Control holds a default off (ADR 0450).
+  // "Share with other Macs", as it is now: on unless this Mac's owner
+  // turned it off, it stopped by itself, or Flowbar's Universal Control
+  // holds a default off (ADR 0450). It governs keyboard and mouse, the
+  // clipboard and displays (ADR 0455).
   bool enabled = 1;
   bool follow_desk_locks = 2;
   bool allow_relay = 3;
-  bool send_clipboard = 4;    // the sender's master switch; never widens a grant
+  // The sender's clipboard switch, folded into `enabled` (ADR 0455).
+  reserved 4;
+  reserved "send_clipboard";
   repeated DeskGrant grants = 5;
   // "" unless sharing stopped by itself or Flowbar holds it off (see
   // enabled_by_default).
@@ -876,17 +879,26 @@ message DeskPolicy {
   // when both Macs have it, otherwise PeerLink), "thunderbolt", "wifi",
   // "ethernet", "peerlink", or a BSD name such as "bridge0". Never empty.
   string interface = 8;
+  // An upgrade started sharing the clipboard with a Mac this Mac shares
+  // with (ADR 0455): the app shows a one-time notice until
+  // DeskRequest.dismiss_clipboard_notice. A fresh install never sets it.
+  bool clipboard_notice = 9;
 }
 
-// What `device_id` may do on this Mac. The daemon binds each entry to the
-// member's current pairing when it stores it; the binding never leaves the
-// device. A new entry's suggested rights are input on, clipboard and
-// displays off.
+// This Mac's entry for `device_id` (ADR 0455). The daemon binds each entry
+// to the member's current pairing when it stores it; the binding never
+// leaves the device.
 message DeskGrant {
   string device_id = 1;
-  bool input = 2;     // keyboard and mouse; while this Mac is locked, pointer placement only
-  bool clipboard = 3;
-  bool displays = 4;  // brightness and dimming of this Mac's displays
+  // "Share with {mac}": its keyboard and mouse may come here (pointer
+  // placement only while this Mac is locked), this Mac moves onto it, and
+  // the clipboard goes both ways. Off stops both directions. On for a new
+  // entry. Field 2 was `input`, so an older client's keyboard-and-mouse
+  // right is read as the share.
+  bool share = 2;
+  // The separate clipboard and displays rights, merged into `share`.
+  reserved 3, 4;
+  reserved "clipboard", "displays";
 }
 
 // A Mac that asked to be let in. Pending until this Mac's owner accepts or
@@ -899,14 +911,14 @@ message DeskInvite {
 
 // Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
 // except `watch: true`, which streams DeskStatus on Event.desk until
-// cancelled and then answers Ack. Fields 12-14 belong to later desk slices
+// cancelled and then answers Ack. Fields 12-13 belong to later desk slices
 // (ADR 0429, ADR 0430).
 message DeskRequest {
   oneof op {
     bool watch = 1;                  // false answers the status once, with diagnostics
-    bool set_enabled = 2;            // records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
+    bool set_enabled = 2;            // records the owner's choice for "Share with other Macs"; clears stopped_reason
     DeskGrant add_member = 3;        // stores this Mac's entry, replacing one, and sends Invite
-    DeskGrant set_rights = 4;        // an existing entry's rights; its pairing is kept
+    DeskGrant set_rights = 4;        // an existing entry's share; its pairing is kept
     string remove_member = 5;        // device id
     DeskGrant accept_invite = 6;     // grants the inviting Mac only
     string decline_invite = 7;       // device id
@@ -922,6 +934,7 @@ message DeskRequest {
     uint32 request_permission = 14;
     bool reset_diagnostics = 15;     // starts a new diagnostics window
     DeskPlace place = 16;            // one Mac beside another (ADR 0451); answers DeskStatus
+    bool dismiss_clipboard_notice = 17;  // the owner dismissed the one-time notice (ADR 0455)
   }
 }
 
@@ -929,10 +942,10 @@ message DeskRequest {
 message DeskOptions {
   optional bool follow_desk_locks = 1;
   optional bool allow_relay = 2;
-  // "Send this Mac's clipboard to shared Macs": the sender's master switch
-  // (ADR 0431). It never widens a grant; each receiver's own clipboard
-  // right still decides.
-  optional bool send_clipboard = 3;
+  // "Send this Mac's clipboard to shared Macs", folded into sharing
+  // (ADR 0455).
+  reserved 3;
+  reserved "send_clipboard";
   // DeskPolicy.interface (ADR 0452): "auto", "thunderbolt", "wifi",
   // "ethernet", "peerlink" (alias "vnet") or a BSD name. Any write, even
   // of the same value, forgets what this Mac and its peers learned.
@@ -1069,7 +1082,8 @@ enum DeskPath {
 }
 
 // What another Mac lets this Mac do there, as it last said (informational;
-// that Mac decides each Enter).
+// that Mac decides each Enter). A Mac with ADR 0455 reports input,
+// clipboard and displays alike; an older one may report them apart.
 message DeskRights {
   bool input = 1;
   bool clipboard = 2;

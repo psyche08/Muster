@@ -16976,11 +16976,11 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [enabled] DeskPolicy enabled
              * @property {boolean|null} [followDeskLocks] DeskPolicy followDeskLocks
              * @property {boolean|null} [allowRelay] DeskPolicy allowRelay
-             * @property {boolean|null} [sendClipboard] DeskPolicy sendClipboard
              * @property {Array.<muster.v1.IDeskGrant>|null} [grants] DeskPolicy grants
              * @property {string|null} [stoppedReason] DeskPolicy stoppedReason
              * @property {boolean|null} [enabledByDefault] DeskPolicy enabledByDefault
              * @property {string|null} ["interface"] DeskPolicy interface
+             * @property {boolean|null} [clipboardNotice] DeskPolicy clipboardNotice
              */
 
             /**
@@ -17024,14 +17024,6 @@ export const muster = $root.muster = (() => {
             DeskPolicy.prototype.allowRelay = false;
 
             /**
-             * DeskPolicy sendClipboard.
-             * @member {boolean} sendClipboard
-             * @memberof muster.v1.DeskPolicy
-             * @instance
-             */
-            DeskPolicy.prototype.sendClipboard = false;
-
-            /**
              * DeskPolicy grants.
              * @member {Array.<muster.v1.IDeskGrant>} grants
              * @memberof muster.v1.DeskPolicy
@@ -17062,6 +17054,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             DeskPolicy.prototype["interface"] = "";
+
+            /**
+             * DeskPolicy clipboardNotice.
+             * @member {boolean} clipboardNotice
+             * @memberof muster.v1.DeskPolicy
+             * @instance
+             */
+            DeskPolicy.prototype.clipboardNotice = false;
 
             /**
              * Creates a new DeskPolicy instance using the specified properties.
@@ -17097,8 +17097,6 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.followDeskLocks);
                 if (message.allowRelay != null && Object.hasOwnProperty.call(message, "allowRelay"))
                     writer.uint32(/* id 3, wireType 0 =*/24).bool(message.allowRelay);
-                if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
-                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.sendClipboard);
                 if (message.grants != null && message.grants.length)
                     for (let i = 0; i < message.grants.length; ++i)
                         $root.muster.v1.DeskGrant.encode(message.grants[i], writer.uint32(/* id 5, wireType 2 =*/42).fork(), q + 1).ldelim();
@@ -17108,6 +17106,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 7, wireType 0 =*/56).bool(message.enabledByDefault);
                 if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message["interface"]);
+                if (message.clipboardNotice != null && Object.hasOwnProperty.call(message, "clipboardNotice"))
+                    writer.uint32(/* id 9, wireType 0 =*/72).bool(message.clipboardNotice);
                 return writer;
             };
 
@@ -17157,10 +17157,6 @@ export const muster = $root.muster = (() => {
                             message.allowRelay = reader.bool();
                             break;
                         }
-                    case 4: {
-                            message.sendClipboard = reader.bool();
-                            break;
-                        }
                     case 5: {
                             if (!(message.grants && message.grants.length))
                                 message.grants = [];
@@ -17177,6 +17173,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message["interface"] = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.clipboardNotice = reader.bool();
                             break;
                         }
                     default:
@@ -17217,9 +17217,7 @@ export const muster = $root.muster = (() => {
              * @memberof muster.v1
              * @interface IDeskGrant
              * @property {string|null} [deviceId] DeskGrant deviceId
-             * @property {boolean|null} [input] DeskGrant input
-             * @property {boolean|null} [clipboard] DeskGrant clipboard
-             * @property {boolean|null} [displays] DeskGrant displays
+             * @property {boolean|null} [share] DeskGrant share
              */
 
             /**
@@ -17246,28 +17244,12 @@ export const muster = $root.muster = (() => {
             DeskGrant.prototype.deviceId = "";
 
             /**
-             * DeskGrant input.
-             * @member {boolean} input
+             * DeskGrant share.
+             * @member {boolean} share
              * @memberof muster.v1.DeskGrant
              * @instance
              */
-            DeskGrant.prototype.input = false;
-
-            /**
-             * DeskGrant clipboard.
-             * @member {boolean} clipboard
-             * @memberof muster.v1.DeskGrant
-             * @instance
-             */
-            DeskGrant.prototype.clipboard = false;
-
-            /**
-             * DeskGrant displays.
-             * @member {boolean} displays
-             * @memberof muster.v1.DeskGrant
-             * @instance
-             */
-            DeskGrant.prototype.displays = false;
+            DeskGrant.prototype.share = false;
 
             /**
              * Creates a new DeskGrant instance using the specified properties.
@@ -17299,12 +17281,8 @@ export const muster = $root.muster = (() => {
                     throw Error("max depth exceeded");
                 if (message.deviceId != null && Object.hasOwnProperty.call(message, "deviceId"))
                     writer.uint32(/* id 1, wireType 2 =*/10).string(message.deviceId);
-                if (message.input != null && Object.hasOwnProperty.call(message, "input"))
-                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.input);
-                if (message.clipboard != null && Object.hasOwnProperty.call(message, "clipboard"))
-                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.clipboard);
-                if (message.displays != null && Object.hasOwnProperty.call(message, "displays"))
-                    writer.uint32(/* id 4, wireType 0 =*/32).bool(message.displays);
+                if (message.share != null && Object.hasOwnProperty.call(message, "share"))
+                    writer.uint32(/* id 2, wireType 0 =*/16).bool(message.share);
                 return writer;
             };
 
@@ -17347,15 +17325,7 @@ export const muster = $root.muster = (() => {
                             break;
                         }
                     case 2: {
-                            message.input = reader.bool();
-                            break;
-                        }
-                    case 3: {
-                            message.clipboard = reader.bool();
-                            break;
-                        }
-                    case 4: {
-                            message.displays = reader.bool();
+                            message.share = reader.bool();
                             break;
                         }
                     default:
@@ -17573,6 +17543,7 @@ export const muster = $root.muster = (() => {
              * @property {number|null} [requestPermission] DeskRequest requestPermission
              * @property {boolean|null} [resetDiagnostics] DeskRequest resetDiagnostics
              * @property {muster.v1.IDeskPlace|null} [place] DeskRequest place
+             * @property {boolean|null} [dismissClipboardNotice] DeskRequest dismissClipboardNotice
              */
 
             /**
@@ -17702,17 +17673,25 @@ export const muster = $root.muster = (() => {
              */
             DeskRequest.prototype.place = null;
 
+            /**
+             * DeskRequest dismissClipboardNotice.
+             * @member {boolean|null|undefined} dismissClipboardNotice
+             * @memberof muster.v1.DeskRequest
+             * @instance
+             */
+            DeskRequest.prototype.dismissClipboardNotice = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * DeskRequest op.
-             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place"|undefined} op
+             * @member {"watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place"|"dismissClipboardNotice"|undefined} op
              * @memberof muster.v1.DeskRequest
              * @instance
              */
             Object.defineProperty(DeskRequest.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "requestPermission", "resetDiagnostics", "place"]),
+                get: $util.oneOfGetter($oneOfFields = ["watch", "setEnabled", "addMember", "setRights", "removeMember", "acceptInvite", "declineInvite", "release", "resume", "setOptions", "applyLayout", "requestPermission", "resetDiagnostics", "place", "dismissClipboardNotice"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -17772,6 +17751,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 15, wireType 0 =*/120).bool(message.resetDiagnostics);
                 if (message.place != null && Object.hasOwnProperty.call(message, "place"))
                     $root.muster.v1.DeskPlace.encode(message.place, writer.uint32(/* id 16, wireType 2 =*/130).fork(), q + 1).ldelim();
+                if (message.dismissClipboardNotice != null && Object.hasOwnProperty.call(message, "dismissClipboardNotice"))
+                    writer.uint32(/* id 17, wireType 0 =*/136).bool(message.dismissClipboardNotice);
                 return writer;
             };
 
@@ -17865,6 +17846,10 @@ export const muster = $root.muster = (() => {
                             message.place = $root.muster.v1.DeskPlace.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 17: {
+                            message.dismissClipboardNotice = reader.bool();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -17904,7 +17889,6 @@ export const muster = $root.muster = (() => {
              * @interface IDeskOptions
              * @property {boolean|null} [followDeskLocks] DeskOptions followDeskLocks
              * @property {boolean|null} [allowRelay] DeskOptions allowRelay
-             * @property {boolean|null} [sendClipboard] DeskOptions sendClipboard
              * @property {string|null} ["interface"] DeskOptions interface
              */
 
@@ -17940,14 +17924,6 @@ export const muster = $root.muster = (() => {
             DeskOptions.prototype.allowRelay = null;
 
             /**
-             * DeskOptions sendClipboard.
-             * @member {boolean|null|undefined} sendClipboard
-             * @memberof muster.v1.DeskOptions
-             * @instance
-             */
-            DeskOptions.prototype.sendClipboard = null;
-
-            /**
              * DeskOptions interface.
              * @member {string|null|undefined} interface
              * @memberof muster.v1.DeskOptions
@@ -17967,12 +17943,6 @@ export const muster = $root.muster = (() => {
             // Virtual OneOf for proto3 optional field
             Object.defineProperty(DeskOptions.prototype, "_allowRelay", {
                 get: $util.oneOfGetter($oneOfFields = ["allowRelay"]),
-                set: $util.oneOfSetter($oneOfFields)
-            });
-
-            // Virtual OneOf for proto3 optional field
-            Object.defineProperty(DeskOptions.prototype, "_sendClipboard", {
-                get: $util.oneOfGetter($oneOfFields = ["sendClipboard"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -18014,8 +17984,6 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 1, wireType 0 =*/8).bool(message.followDeskLocks);
                 if (message.allowRelay != null && Object.hasOwnProperty.call(message, "allowRelay"))
                     writer.uint32(/* id 2, wireType 0 =*/16).bool(message.allowRelay);
-                if (message.sendClipboard != null && Object.hasOwnProperty.call(message, "sendClipboard"))
-                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.sendClipboard);
                 if (message["interface"] != null && Object.hasOwnProperty.call(message, "interface"))
                     writer.uint32(/* id 4, wireType 2 =*/34).string(message["interface"]);
                 return writer;
@@ -18061,10 +18029,6 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.allowRelay = reader.bool();
-                            break;
-                        }
-                    case 3: {
-                            message.sendClipboard = reader.bool();
                             break;
                         }
                     case 4: {

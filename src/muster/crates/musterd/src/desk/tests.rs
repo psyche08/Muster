@@ -79,9 +79,7 @@ async fn fixture() -> Fixture {
 fn entry(peer: DeviceId, share: bool) -> v1::DeskGrant {
     v1::DeskGrant {
         device_id: peer.to_hex(),
-        input: share,
-        clipboard: share,
-        displays: share,
+        share,
     }
 }
 
@@ -469,7 +467,6 @@ async fn desk_requests_refused_from_a_member() {
         Op::SetOptions(v1::DeskOptions {
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
-            send_clipboard: Some(true),
             interface: Some("peerlink".into()),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
@@ -478,6 +475,8 @@ async fn desk_requests_refused_from_a_member() {
         Op::ResetDiagnostics(true),
         // So is a permission prompt (ADR 0429).
         Op::RequestPermission(1),
+        // And the one-time notice (ADR 0455).
+        Op::DismissClipboardNotice(true),
     ] {
         assert!(
             matches!(

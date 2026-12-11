@@ -178,16 +178,15 @@ fn share(mac: &Mac, on: bool) {
     mac.store().set_policy(&policy).unwrap();
 }
 
-/// This Mac's owner adds `peer` to its desk (its half of the pair).
-async fn add(mac: &Mac, peer: DeviceId, input: bool) {
+/// This Mac's owner adds `peer` to its desk (its half of the pair),
+/// sharing with it or not (ADR 0455).
+async fn add(mac: &Mac, peer: DeviceId, share: bool) {
     let client = muster_rpc::Client::new(muster_local::connect(&mac.socket_path()).await.unwrap());
     client
         .call(Req::Desk(v1::DeskRequest {
             op: Some(v1::desk_request::Op::AddMember(v1::DeskGrant {
                 device_id: peer.to_hex(),
-                input,
-                clipboard: false,
-                displays: false,
+                share,
             })),
         }))
         .await
@@ -212,12 +211,10 @@ async fn status(mac: &Mac) -> v1::DeskStatus {
     owner(mac, Op::Watch(false)).await.unwrap()
 }
 
-fn grant(peer: DeviceId, input: bool) -> v1::DeskGrant {
+fn grant(peer: DeviceId, share: bool) -> v1::DeskGrant {
     v1::DeskGrant {
         device_id: peer.to_hex(),
-        input,
-        clipboard: false,
-        displays: false,
+        share,
     }
 }
 
@@ -2064,9 +2061,7 @@ async fn invite_from_candidate_without_entry_kept_pending() {
     assert!(pending.policy.unwrap().grants.is_empty());
 
     // Mac-A's owner adds Mac-B again at once: that invite is dropped.
-    let mut changed = grant(b.id(), true);
-    changed.clipboard = true;
-    owner(a, Op::AddMember(changed)).await.unwrap();
+    owner(a, Op::AddMember(grant(b.id(), true))).await.unwrap();
     let started = Instant::now();
     while drops(
         &link(&status(b).await, a.id(), true),
@@ -4820,24 +4815,13 @@ async fn threaded_seated_visitor_taken_back_by_own_input() {
 // Clipboard (ADR 0431)
 // ---------------------------------------------------------------------------
 
-/// This Mac's owner shares, lets each of `peers` in with input and
-/// clipboard, and turns on "Send this Mac's clipboard".
+/// This Mac's owner shares, and shares with each of `peers`: keyboard and
+/// mouse and the clipboard alike (ADR 0455).
 async fn share_clipboard(mac: &Mac, peers: &[DeviceId]) {
     share(mac, true);
     for peer in peers {
-        let entry = v1::DeskGrant {
-            clipboard: true,
-            ..grant(*peer, true)
-        };
-        owner(mac, Op::AddMember(entry)).await.unwrap();
+        owner(mac, Op::AddMember(grant(*peer, true))).await.unwrap();
     }
-    let options = v1::DeskOptions {
-        follow_desk_locks: None,
-        allow_relay: None,
-        send_clipboard: Some(true),
-        interface: None,
-    };
-    owner(mac, Op::SetOptions(options)).await.unwrap();
 }
 
 /// The desk with clipboard sharing over `board`.

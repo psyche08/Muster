@@ -354,20 +354,17 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
         enabled_by_default: desk.sharing.is_none(),
         follow_desk_locks: desk.follow_desk_locks,
         allow_relay: desk.allow_relay,
-        // Clipboard sending follows sharing (ADR 0455).
-        send_clipboard: desk.shares(held),
         grants: desk
             .grants
             .iter()
             .map(|(peer, grant)| v1::DeskGrant {
                 device_id: peer.to_hex(),
-                input: grant.share,
-                clipboard: grant.share,
-                displays: grant.share,
+                share: grant.share,
             })
             .collect(),
         stopped_reason,
         interface: desk.interface_choice().to_string(),
+        clipboard_notice: desk.clipboard_notice,
     }
 }
 
@@ -696,8 +693,9 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                     edited |= desk.allow_relay != on;
                     desk.allow_relay = on;
                 }
-                // `send_clipboard` is gone: the clipboard follows sharing
-                // (ADR 0455), so an older CLI's switch changes nothing.
+                // There is no `send_clipboard` any more: the clipboard
+                // follows sharing (ADR 0455), and an older CLI's field is
+                // dropped as unknown when the request is decoded.
                 if let Some(interface) = &interface {
                     edited |= desk.set_interface(interface);
                 }
@@ -764,6 +762,13 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             removed || released
         }
         Op::DeclineInvite(id) => kv.take_invite(&edit, device(&id)?, now_ms())?,
+        // The owner saw the one-time notice (ADR 0455); `false` asks nothing.
+        Op::DismissClipboardNotice(dismissed) => {
+            dismissed
+                && write(daemon, |desk| {
+                    Ok(std::mem::take(&mut desk.clipboard_notice))
+                })?
+        }
     };
     drop(edit);
     if edited {
@@ -795,11 +800,12 @@ fn parse_interface(text: &str) -> Result<String, Error> {
         })
 }
 
-/// The entry a request stores: its keyboard-and-mouse right is the share
-/// (ADR 0455), so an older CLI's `--no-input` is never widened.
+/// The entry a request stores (ADR 0455). `share` is field 2, an older
+/// client's `input`, so its `--no-input` is never widened, and its
+/// separate clipboard and displays rights are dropped as unknown.
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {
     DeskGrant {
-        share: grant.input,
+        share: grant.share,
         pairing,
     }
 }

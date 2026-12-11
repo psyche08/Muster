@@ -19,47 +19,32 @@ pub(crate) enum DeskCommand {
         #[arg(long, requires = "json")]
         reset: bool,
     },
-    /// Add a Mac to this Mac's desk and send it an invite
-    Add {
-        device: String,
-        #[command(flatten)]
-        rights: Rights,
-    },
-    /// Accept a Mac's invite: it alone gets the rights given here
-    Allow {
-        device: String,
-        #[command(flatten)]
-        rights: Rights,
-    },
+    /// Add a Mac to this Mac's desk, sharing with it, and send it an invite
+    Add { device: String },
+    /// Accept a Mac's invite: this Mac shares with it alone
+    Allow { device: String },
     /// Decline a Mac's invite
     Decline { device: String },
     /// Remove a Mac from this Mac's desk
     Remove { device: String },
-    /// Change what an added Mac may do on this Mac
-    Rights {
-        device: String,
-        #[arg(long)]
-        input: Option<Switch>,
-        #[arg(long)]
-        clipboard: Option<Switch>,
-        #[arg(long)]
-        displays: Option<Switch>,
-    },
     /// Take this Mac back from the Mac using it; sharing stays on
     Release,
     /// Run the desk again after a release chord stopped it
     Resume,
-    /// Turn "Share keyboard and mouse on this Mac" on or off
-    Sharing { switch: Switch },
+    /// Turn sharing with other Macs on or off: keyboard and mouse, and the
+    /// clipboard. With --with, only with that Mac, both ways
+    Sharing {
+        switch: Switch,
+        /// An added Mac: a name, fingerprint or device id prefix
+        #[arg(long, value_name = "MAC")]
+        with: Option<String>,
+    },
     /// Set this Mac's desk options
     Options {
         #[arg(long)]
         follow_locks: Option<Switch>,
         #[arg(long)]
         relay: Option<Switch>,
-        /// Send this Mac's clipboard to shared Macs that let it in
-        #[arg(long)]
-        send_clipboard: Option<Switch>,
         /// Which interface the desk uses: auto (Thunderbolt when both Macs
         /// have it), thunderbolt, wifi, ethernet, peerlink (or vnet), or a
         /// BSD name such as bridge0. Any write forgets what was learned
@@ -81,19 +66,6 @@ pub(crate) enum DeskCommand {
         #[arg(long, requires = "apply")]
         force: bool,
     },
-}
-
-#[derive(clap::Args, Debug)]
-pub(crate) struct Rights {
-    /// Do not let it use this Mac's keyboard and mouse
-    #[arg(long)]
-    no_input: bool,
-    /// Let it share the clipboard with this Mac
-    #[arg(long)]
-    clipboard: bool,
-    /// Let it dim and restore this Mac's displays
-    #[arg(long)]
-    displays: bool,
 }
 
 /// Where `muster desk place` puts a Mac: exactly one side of another Mac
@@ -156,24 +128,19 @@ async fn call(client: &Client, op: Op) -> anyhow::Result<v1::DeskStatus> {
 fn options(
     follow_locks: Option<Switch>,
     relay: Option<Switch>,
-    send_clipboard: Option<Switch>,
     interface: Option<String>,
 ) -> v1::DeskOptions {
     v1::DeskOptions {
         follow_desk_locks: follow_locks.map(Switch::on),
         allow_relay: relay.map(Switch::on),
-        send_clipboard: send_clipboard.map(Switch::on),
         interface,
     }
 }
 
-fn grant(device_id: String, rights: &Rights) -> v1::DeskGrant {
-    v1::DeskGrant {
-        device_id,
-        input: !rights.no_input,
-        clipboard: rights.clipboard,
-        displays: rights.displays,
-    }
+/// This Mac's entry for a Mac: one right, the share (ADR 0455). Add and
+/// Allow always share; `sharing off --with` turns it off.
+fn grant(device_id: String, share: bool) -> v1::DeskGrant {
+    v1::DeskGrant { device_id, share }
 }
 
 pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result<()> {
@@ -190,13 +157,13 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             }
             status
         }
-        DeskCommand::Add { device, rights } => {
+        DeskCommand::Add { device } => {
             let id = crate::resolve_device(client, &device).await?;
-            call(client, Op::AddMember(grant(id, &rights))).await?
+            call(client, Op::AddMember(grant(id, true))).await?
         }
-        DeskCommand::Allow { device, rights } => {
+        DeskCommand::Allow { device } => {
             let id = crate::resolve_device(client, &device).await?;
-            call(client, Op::AcceptInvite(grant(id, &rights))).await?
+            call(client, Op::AcceptInvite(grant(id, true))).await?
         }
         DeskCommand::Decline { device } => {
             let id = crate::resolve_device(client, &device).await?;
@@ -206,44 +173,28 @@ pub(crate) async fn run(client: &Client, command: DeskCommand) -> anyhow::Result
             let id = crate::resolve_device(client, &device).await?;
             call(client, Op::RemoveMember(id)).await?
         }
-        DeskCommand::Rights {
-            device,
-            input,
-            clipboard,
-            displays,
-        } => {
-            let id = crate::resolve_device(client, &device).await?;
-            let current = call(client, Op::Watch(false)).await?;
-            let mut entry = current
-                .policy
-                .unwrap_or_default()
-                .grants
-                .into_iter()
-                .find(|g| g.device_id == id)
-                .ok_or_else(|| anyhow::anyhow!("this Mac has not added {device}"))?;
-            if let Some(input) = input {
-                entry.input = input.on();
-            }
-            if let Some(clipboard) = clipboard {
-                entry.clipboard = clipboard.on();
-            }
-            if let Some(displays) = displays {
-                entry.displays = displays.on();
-            }
-            call(client, Op::SetRights(entry)).await?
-        }
         DeskCommand::Release => call(client, Op::Release(true)).await?,
         DeskCommand::Resume => call(client, Op::Resume(true)).await?,
-        DeskCommand::Sharing { switch } => call(client, Op::SetEnabled(switch.on())).await?,
+        DeskCommand::Sharing { switch, with: None } => {
+            call(client, Op::SetEnabled(switch.on())).await?
+        }
+        // One Mac, both ways (ADR 0455); musterd refuses a Mac this Mac
+        // has not added.
+        DeskCommand::Sharing {
+            switch,
+            with: Some(device),
+        } => {
+            let id = crate::resolve_device(client, &device).await?;
+            call(client, Op::SetRights(grant(id, switch.on()))).await?
+        }
         DeskCommand::Options {
             follow_locks,
             relay,
-            send_clipboard,
             interface,
         } => {
             call(
                 client,
-                Op::SetOptions(options(follow_locks, relay, send_clipboard, interface)),
+                Op::SetOptions(options(follow_locks, relay, interface)),
             )
             .await?
         }
@@ -493,20 +444,23 @@ fn availability(code: i32) -> Option<String> {
     }
 }
 
-/// One of this Mac's entries: what it lets `name` do here, then this
-/// Mac's links with it and what its last `Status` to this Mac said. While
-/// that `Status` shows `name` would admit this Mac but for its grant (the
-/// capture wall), a second line says this Mac waits for it (ADR 0449). A
-/// paused Mac reports no right whatever it granted, so for one the line
-/// names both things that may be missing.
+/// One of this Mac's entries: whether this Mac shares with `name` (ADR
+/// 0455), then this Mac's links with it and what its last `Status` to this
+/// Mac said. While this Mac shares with it and that `Status` shows `name`
+/// would admit this Mac but for its grant (the capture wall), a second line
+/// says this Mac waits for it (ADR 0449). A paused Mac reports no right
+/// whatever it granted, so for one the line names both things that may be
+/// missing. An available Mac that lets this Mac's keyboard and mouse in but
+/// not its clipboard may run an older Muster, whose clipboard right is
+/// separate; the line says so without claiming it.
 fn entry_lines(
     name: &str,
     grant: &v1::DeskGrant,
     peer: Option<&v1::DeskPeerStatus>,
 ) -> Vec<String> {
     let mut first = format!(
-        "  {name}: input {} clipboard {} displays {}",
-        grant.input, grant.clipboard, grant.displays
+        "  {name}: {}",
+        if grant.share { "shared" } else { "not shared" }
     );
     let Some(peer) = peer else {
         return vec![first];
@@ -534,11 +488,19 @@ fn entry_lines(
         Vec::new()
     };
     let input = peer.rights_for_you.as_ref().is_some_and(|r| r.input);
+    let clipboard = peer.rights_for_you.as_ref().is_some_and(|r| r.clipboard);
+    let available = peer.availability == v1::DeskAvailability::Available as i32;
     let paused = peer.availability == v1::DeskAvailability::Unavailable as i32
         && peer.reasons.contains(&(v1::DeskReason::Paused as i32));
-    let waiting = if input {
+    let waiting = if !grant.share {
         None
-    } else if peer.availability == v1::DeskAvailability::Available as i32 {
+    } else if input {
+        (available && !clipboard).then(|| {
+            format!(
+                "    {name} lets in keyboard and mouse but not the clipboard: it may run an older Muster"
+            )
+        })
+    } else if available {
         Some(format!("    waiting for {name} to allow this Mac"))
     } else if paused {
         Some(format!(
@@ -626,7 +588,7 @@ fn mode_line(status: &v1::DeskStatus) -> String {
     )
 }
 
-/// "Share keyboard and mouse on this Mac" (ADR 0450): on by default or by
+/// "Share with other Macs" (ADR 0450, ADR 0455): on by default or by
 /// the owner's choice; off by the owner's choice; held off while Flowbar's
 /// Universal Control is connected, which ends by itself; or stopped by
 /// itself until the owner turns it on.
@@ -652,11 +614,10 @@ async fn print_status(client: &Client, status: &v1::DeskStatus) {
     let policy = status.policy.clone().unwrap_or_default();
     println!("{}", mode_line(status));
     println!(
-        "sharing: {}  follow desk locks: {}  relay: {}  send clipboard: {}  interface: {}",
+        "sharing: {}  follow desk locks: {}  relay: {}  interface: {}",
         sharing(&policy),
         policy.follow_desk_locks,
         policy.allow_relay,
-        policy.send_clipboard,
         if policy.interface.is_empty() {
             "auto"
         } else {
@@ -723,49 +684,57 @@ mod tests {
             }
         ));
         assert!(desk(&["status", "--reset"]).is_err());
-        let DeskCommand::Add { device, rights } = desk(&["add", "Mac-B", "--clipboard"]).unwrap()
-        else {
-            unreachable!()
-        };
-        let grant = grant(device, &rights);
-        assert!(grant.input && grant.clipboard && !grant.displays);
-        assert!(matches!(
-            desk(&["rights", "Mac-B", "--input", "off"]).unwrap(),
-            DeskCommand::Rights {
-                input: Some(Switch::Off),
-                clipboard: None,
-                displays: None,
-                ..
-            }
-        ));
         assert!(desk(&["layout", "--force"]).is_err());
         for verb in ["release", "resume"] {
             desk(&[verb]).unwrap();
         }
     }
 
-    /// `options --send-clipboard` sets the sender's switch alone (ADR 0431).
+    /// One right per Mac (ADR 0455): `add` and `allow` share and take no
+    /// right flags, `sharing on|off --with` sets one Mac's share and
+    /// without `--with` this Mac's switch, and `rights` and
+    /// `options --send-clipboard` are gone.
     #[test]
-    fn desk_options_send_clipboard_alone() {
-        let DeskCommand::Options {
-            follow_locks,
-            relay,
-            send_clipboard,
-            interface,
-        } = desk(&["options", "--send-clipboard", "on"]).unwrap()
-        else {
-            unreachable!()
-        };
+    fn desk_share_is_one_right() {
+        for verb in ["add", "allow"] {
+            let command = desk(&[verb, "Mac-B"]).unwrap();
+            let (DeskCommand::Add { device } | DeskCommand::Allow { device }) = command else {
+                unreachable!()
+            };
+            assert_eq!(device, "Mac-B");
+            for flag in ["--no-input", "--clipboard", "--displays"] {
+                assert!(desk(&[verb, "Mac-B", flag]).is_err(), "{verb} {flag}");
+            }
+        }
         assert_eq!(
-            options(follow_locks, relay, send_clipboard, interface),
-            v1::DeskOptions {
-                follow_desk_locks: None,
-                allow_relay: None,
-                send_clipboard: Some(true),
-                interface: None,
+            grant("ab".repeat(32), true),
+            v1::DeskGrant {
+                device_id: "ab".repeat(32),
+                share: true,
             }
         );
-        assert!(desk(&["options", "--send-clipboard", "maybe"]).is_err());
+        assert!(matches!(
+            desk(&["sharing", "off", "--with", "Mac-B"]).unwrap(),
+            DeskCommand::Sharing {
+                switch: Switch::Off,
+                with: Some(mac),
+            } if mac == "Mac-B"
+        ));
+        assert!(matches!(
+            desk(&["sharing", "on"]).unwrap(),
+            DeskCommand::Sharing {
+                switch: Switch::On,
+                with: None,
+            }
+        ));
+        assert!(desk(&["sharing", "--with", "Mac-B"]).is_err());
+        assert!(desk(&["rights", "Mac-B", "--input", "off"]).is_err());
+        assert!(desk(&["options", "--send-clipboard", "on"]).is_err());
+        let help = desk(&["sharing", "--help"]).unwrap_err().to_string();
+        assert!(
+            help.contains("keyboard and mouse, and the clipboard"),
+            "{help}"
+        );
     }
 
     /// `options --interface` passes what was typed; musterd checks it
@@ -776,14 +745,13 @@ mod tests {
             let DeskCommand::Options {
                 follow_locks,
                 relay,
-                send_clipboard,
                 interface,
             } = desk(&["options", "--interface", typed]).unwrap()
             else {
                 unreachable!()
             };
             assert_eq!(
-                options(follow_locks, relay, send_clipboard, interface),
+                options(follow_locks, relay, interface),
                 v1::DeskOptions {
                     interface: Some(typed.into()),
                     ..v1::DeskOptions::default()
@@ -814,17 +782,12 @@ mod tests {
     #[test]
     fn entry_shows_the_lane() {
         use v1::{DeskAvailability as A, DeskLaneState as L, DeskReason as R};
-        let grant = v1::DeskGrant {
-            device_id: "ab".repeat(32),
-            input: true,
-            clipboard: false,
-            displays: false,
-        };
+        let grant = grant("ab".repeat(32), true);
         let with = |lane: v1::DeskLane, availability: A, reasons: &[R]| v1::DeskPeerStatus {
             lane: Some(lane),
             ..peer(availability, reasons, true)
         };
-        let first = "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us";
+        let first = "  Mac-B: shared; linked out true in false, available, rtt 1234 us";
         assert_eq!(
             entry_lines(
                 "Mac-B",
@@ -851,7 +814,7 @@ mod tests {
         assert_eq!(
             entry_lines("Mac-B", &grant, Some(&down)),
             [
-                "  Mac-B: input true clipboard false displays false; linked out false in false, unavailable (interface_down), rtt 1234 us",
+                "  Mac-B: shared; linked out false in false, unavailable (interface_down), rtt 1234 us",
                 "    lane down on bridge0 (thunderbolt); binding auto, learned; Mac-B bridge0 binding auto",
                 "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink",
             ]
@@ -947,12 +910,7 @@ mod tests {
     #[test]
     fn interface_down_hint_names_the_binding_to_change() {
         use v1::{DeskAvailability as A, DeskLaneState as L, DeskReason as R};
-        let grant = v1::DeskGrant {
-            device_id: "ab".repeat(32),
-            input: true,
-            clipboard: false,
-            displays: false,
-        };
+        let grant = grant("ab".repeat(32), true);
         let here = "    `muster desk options --interface auto` forgets what was learned; `--interface peerlink` uses PeerLink";
         let hints = |lane: v1::DeskLane| {
             let shown = v1::DeskPeerStatus {
@@ -984,7 +942,7 @@ mod tests {
         assert_eq!(
             entry_lines("Mac-B", &grant, Some(&shown)),
             [
-                "  Mac-B: input true clipboard false displays false; linked out false in false, unavailable (interface_down), rtt 1234 us",
+                "  Mac-B: shared; linked out false in false, unavailable (interface_down), rtt 1234 us",
                 "    lane unreachable; binding peerlink; Mac-B en0 binding wifi",
                 "    Mac-B is bound to wifi; its owner can choose `--interface auto` or `peerlink` there",
             ]
@@ -1040,8 +998,11 @@ mod tests {
             linked_in: false,
             availability: availability as i32,
             reasons: reasons.iter().map(|r| *r as i32).collect(),
+            // A Mac with ADR 0455 grants the clipboard with keyboard and
+            // mouse.
             rights_for_you: Some(v1::DeskRights {
                 input,
+                clipboard: input,
                 ..v1::DeskRights::default()
             }),
             rtt_us: 1_234,
@@ -1056,24 +1017,17 @@ mod tests {
     #[test]
     fn entry_waits_for_the_peer_to_allow() {
         use v1::{DeskAvailability as A, DeskReason as R};
-        let grant = v1::DeskGrant {
-            device_id: "ab".repeat(32),
-            input: true,
-            clipboard: false,
-            displays: false,
-        };
+        let grant = grant("ab".repeat(32), true);
         assert_eq!(
             entry_lines("Mac-B", &grant, Some(&peer(A::Available, &[], false))),
             [
-                "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us",
+                "  Mac-B: shared; linked out true in false, available, rtt 1234 us",
                 "    waiting for Mac-B to allow this Mac",
             ]
         );
         assert_eq!(
             entry_lines("Mac-B", &grant, Some(&peer(A::Available, &[], true))),
-            [
-                "  Mac-B: input true clipboard false displays false; linked out true in false, available, rtt 1234 us"
-            ]
+            ["  Mac-B: shared; linked out true in false, available, rtt 1234 us"]
         );
         assert_eq!(
             entry_lines(
@@ -1082,7 +1036,7 @@ mod tests {
                 Some(&peer(A::Unavailable, &[R::Paused], false))
             ),
             [
-                "  Mac-B: input true clipboard false displays false; linked out true in false, unavailable (paused), rtt 1234 us",
+                "  Mac-B: shared; linked out true in false, unavailable (paused), rtt 1234 us",
                 "    waiting for Mac-B to turn sharing on and, if it has not, to allow this Mac",
             ]
         );
@@ -1106,10 +1060,49 @@ mod tests {
             .len(),
             1
         );
+        assert_eq!(entry_lines("Mac-B", &grant, None), ["  Mac-B: shared"]);
+    }
+
+    /// A Mac this Mac does not share with waits for nothing: this Mac does
+    /// not move onto it (ADR 0455). An available Mac that lets this Mac's
+    /// keyboard and mouse in but not its clipboard may run an older Muster,
+    /// and the line says so without claiming it.
+    #[test]
+    fn entry_not_shared_and_older_peer() {
+        use v1::DeskAvailability as A;
+        let unshared = grant("ab".repeat(32), false);
         assert_eq!(
-            entry_lines("Mac-B", &grant, None),
-            ["  Mac-B: input true clipboard false displays false"]
+            entry_lines("Mac-B", &unshared, Some(&peer(A::Available, &[], false))),
+            ["  Mac-B: not shared; linked out true in false, available, rtt 1234 us"]
         );
+        assert_eq!(
+            entry_lines("Mac-B", &unshared, None),
+            ["  Mac-B: not shared"]
+        );
+        let older = v1::DeskPeerStatus {
+            rights_for_you: Some(v1::DeskRights {
+                input: true,
+                ..v1::DeskRights::default()
+            }),
+            ..peer(A::Available, &[], true)
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant("ab".repeat(32), true), Some(&older)),
+            [
+                "  Mac-B: shared; linked out true in false, available, rtt 1234 us",
+                "    Mac-B lets in keyboard and mouse but not the clipboard: it may run an older Muster",
+            ]
+        );
+        // Not while it is unavailable, and not for a Mac not shared.
+        let locked = v1::DeskPeerStatus {
+            availability: A::PointerOnly as i32,
+            ..older.clone()
+        };
+        assert_eq!(
+            entry_lines("Mac-B", &grant("ab".repeat(32), true), Some(&locked)).len(),
+            1
+        );
+        assert_eq!(entry_lines("Mac-B", &unshared, Some(&older)).len(), 1);
     }
 
     /// The sharing line of `muster desk status` (ADR 0450): on by default

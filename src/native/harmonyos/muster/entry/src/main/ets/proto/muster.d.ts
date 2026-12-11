@@ -6585,9 +6585,6 @@ export namespace muster {
             /** DeskPolicy allowRelay */
             allowRelay?: (boolean|null);
 
-            /** DeskPolicy sendClipboard */
-            sendClipboard?: (boolean|null);
-
             /** DeskPolicy grants */
             grants?: (muster.v1.IDeskGrant[]|null);
 
@@ -6599,6 +6596,9 @@ export namespace muster {
 
             /** DeskPolicy interface */
             "interface"?: (string|null);
+
+            /** DeskPolicy clipboardNotice */
+            clipboardNotice?: (boolean|null);
         }
 
         /** Represents a DeskPolicy. */
@@ -6619,9 +6619,6 @@ export namespace muster {
             /** DeskPolicy allowRelay. */
             public allowRelay: boolean;
 
-            /** DeskPolicy sendClipboard. */
-            public sendClipboard: boolean;
-
             /** DeskPolicy grants. */
             public grants: muster.v1.IDeskGrant[];
 
@@ -6633,6 +6630,9 @@ export namespace muster {
 
             /** DeskPolicy interface. */
             public interface: string;
+
+            /** DeskPolicy clipboardNotice. */
+            public clipboardNotice: boolean;
 
             /**
              * Creates a new DeskPolicy instance using the specified properties.
@@ -6673,14 +6673,8 @@ export namespace muster {
             /** DeskGrant deviceId */
             deviceId?: (string|null);
 
-            /** DeskGrant input */
-            input?: (boolean|null);
-
-            /** DeskGrant clipboard */
-            clipboard?: (boolean|null);
-
-            /** DeskGrant displays */
-            displays?: (boolean|null);
+            /** DeskGrant share */
+            share?: (boolean|null);
         }
 
         /** Represents a DeskGrant. */
@@ -6695,14 +6689,8 @@ export namespace muster {
             /** DeskGrant deviceId. */
             public deviceId: string;
 
-            /** DeskGrant input. */
-            public input: boolean;
-
-            /** DeskGrant clipboard. */
-            public clipboard: boolean;
-
-            /** DeskGrant displays. */
-            public displays: boolean;
+            /** DeskGrant share. */
+            public share: boolean;
 
             /**
              * Creates a new DeskGrant instance using the specified properties.
@@ -6845,6 +6833,9 @@ export namespace muster {
 
             /** DeskRequest place */
             place?: (muster.v1.IDeskPlace|null);
+
+            /** DeskRequest dismissClipboardNotice */
+            dismissClipboardNotice?: (boolean|null);
         }
 
         /** Represents a DeskRequest. */
@@ -6898,8 +6889,11 @@ export namespace muster {
             /** DeskRequest place. */
             public place?: (muster.v1.IDeskPlace|null);
 
+            /** DeskRequest dismissClipboardNotice. */
+            public dismissClipboardNotice?: (boolean|null);
+
             /** DeskRequest op. */
-            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place");
+            public op?: ("watch"|"setEnabled"|"addMember"|"setRights"|"removeMember"|"acceptInvite"|"declineInvite"|"release"|"resume"|"setOptions"|"applyLayout"|"requestPermission"|"resetDiagnostics"|"place"|"dismissClipboardNotice");
 
             /**
              * Creates a new DeskRequest instance using the specified properties.
@@ -6943,9 +6937,6 @@ export namespace muster {
             /** DeskOptions allowRelay */
             allowRelay?: (boolean|null);
 
-            /** DeskOptions sendClipboard */
-            sendClipboard?: (boolean|null);
-
             /** DeskOptions interface */
             "interface"?: (string|null);
         }
@@ -6964,9 +6955,6 @@ export namespace muster {
 
             /** DeskOptions allowRelay. */
             public allowRelay?: (boolean|null);
-
-            /** DeskOptions sendClipboard. */
-            public sendClipboard?: (boolean|null);
 
             /** DeskOptions interface. */
             public interface?: (string|null);
