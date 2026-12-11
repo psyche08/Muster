@@ -53,10 +53,15 @@ final class PanelFrameTests: XCTestCase {
 
 @MainActor
 final class MenuPanelLayoutTests: XCTestCase {
+    /// The Shared Macs slot sits between Sessions and Displays once S17-5
+    /// draws it; until then the panel leaves it out, so no separator stands
+    /// around an empty slot.
     func testSectionsKeepTheirFixedOrder() {
         let body = PanelLayout.body(menuBar: PanelFixtures.menuBar(), desk: PanelFixtures.desk(),
                                     monitors: PanelFixtures.monitors())
-        XCTAssertEqual(body, .sections([.attention, .sessions, .sharedMacs, .displays, .devices]))
+        let sharing: [PanelSectionID] = SharedMacsSection.drawsContent ? [.sharedMacs] : []
+        XCTAssertEqual(body, .sections([.attention, .sessions] + sharing + [.displays, .devices]))
+        XCTAssertFalse(SharedMacsSection.drawsContent, "the S17-4 slot draws nothing")
     }
 
     /// Sections show by presence and `supported`; Sessions and Devices
@@ -93,21 +98,64 @@ final class MenuPanelLayoutTests: XCTestCase {
     }
 
     /// Tab, ↑ and ↓, and VoiceOver go top to bottom: Open, then each
-    /// section's rows in Rust's order, then Settings… and Quit.
+    /// section's rows in Rust's order, each followed by its enabled buttons
+    /// and its "…" menu, then Settings… and Quit.
     func testFocusOrderFollowsTheVisualOrder() {
         let menuBar = PanelFixtures.menuBar()
         let monitors = PanelFixtures.monitors()
         let body = PanelLayout.body(menuBar: menuBar, desk: PanelFixtures.desk(), monitors: monitors)
-        XCTAssertEqual(PanelLayout.focusOrder(body: body, menuBar: menuBar, monitors: monitors), [
+        let lg = "monitors.disconnected.uuid-lg"
+        XCTAssertEqual(PanelLayout.focusOrder(body: body, menuBar: menuBar, desk: PanelFixtures.desk(), monitors: monitors), [
             .open,
-            .attention("desk.invite.mac-c"), .attention("desk.permission.accessibility"), .attentionMore,
+            .attention("desk.invite.mac-c"), .action("desk.invite.mac-c", "allow"), .action("desk.invite.mac-c", "decline"),
+            .attention("desk.permission.accessibility"), .action("desk.permission.accessibility", "request"),
+            .action("desk.permission.accessibility", "open_muster_settings"),
+            .attentionMore,
             .session("mac-b/codex/s2"), .session("mac-b/codex/s1"), .sessionsMore,
-            .monitor("monitors.uuid-built-in"), .monitor("monitors.uuid-studio"),
-            .disconnected("monitors.disconnected.uuid-lg"),
+            .monitor("monitors.uuid-built-in"), .monitor("monitors.uuid-studio"), .moreActions("monitors.uuid-studio"),
+            .disconnected(lg), .action(lg, "reconnect"), .action(lg, "forget"),
             .device("mac-a"), .device("mac-b"),
             .settings, .quit,
         ])
         XCTAssertEqual(PanelLayout.focusOrder(body: .starting, menuBar: nil, monitors: nil), [.open, .settings, .quit])
+    }
+
+    /// An open confirmation's Cancel and confirm buttons come right after
+    /// the row that carries it, whether it opened from a row button or a
+    /// "…" menu; disabled buttons and a collapsed group's rows are left out.
+    func testFocusOrderReachesTheConfirmationAndSkipsWhatCannotTakeFocus() throws {
+        let menuBar = PanelFixtures.menuBar(attention: [PanelFixtures.invite])
+        var monitors = PanelFixtures.monitors()
+        monitors.groups[0].rows[0].actions = [PanelFixtures.action("retry", "Try Again", role: .primary),
+                                              PanelFixtures.action("disconnect", "Disconnect…", enabled: false)]
+        let body = PanelLayout.body(menuBar: menuBar, desk: nil, monitors: monitors)
+        let invite = PanelPending(rowKey: "desk.invite.mac-c", action: PanelFixtures.invite.actions[0])
+        let withInvite = PanelLayout.focusOrder(body: body, menuBar: menuBar, monitors: monitors, pending: invite)
+        XCTAssertEqual(Array(withInvite.prefix(6)), [
+            .open, .attention("desk.invite.mac-c"), .action("desk.invite.mac-c", "allow"),
+            .action("desk.invite.mac-c", "decline"), .confirmCancel, .confirmAction,
+        ])
+        let disconnect = PanelPending(rowKey: "monitors.uuid-studio", action: PanelFixtures.disconnect)
+        let withDisconnect = PanelLayout.focusOrder(body: body, menuBar: menuBar, monitors: monitors, pending: disconnect)
+        let studio = try XCTUnwrap(withDisconnect.firstIndex(of: .monitor("monitors.uuid-studio")))
+        XCTAssertEqual(Array(withDisconnect[studio...].prefix(4)),
+                       [.monitor("monitors.uuid-studio"), .moreActions("monitors.uuid-studio"), .confirmCancel, .confirmAction])
+        // The built-in row: its PRIMARY Try Again inline, its disabled
+        // Disconnect… behind "…" (the menu itself stays reachable).
+        let builtIn = try XCTUnwrap(withDisconnect.firstIndex(of: .monitor("monitors.uuid-built-in")))
+        XCTAssertEqual(Array(withDisconnect[builtIn...].prefix(3)), [
+            .monitor("monitors.uuid-built-in"), .moreActions("monitors.uuid-built-in"),
+            .action("monitors.uuid-built-in", "retry"),
+        ])
+        XCTAssertEqual(withDisconnect.filter { $0 == .confirmCancel }.count, 1)
+        XCTAssertEqual(PanelLayout.carrier(of: "monitors.uuid-studio", in: withDisconnect), .monitor("monitors.uuid-studio"))
+        XCTAssertNil(PanelLayout.carrier(of: "monitors.uuid-gone", in: withDisconnect))
+        // A collapsed group's rows take no focus.
+        monitors.groups[0].expanded = false
+        let collapsed = PanelLayout.focusOrder(body: body, menuBar: menuBar, monitors: monitors)
+        XCTAssertFalse(collapsed.contains { if case .monitor = $0 { true } else { false } })
+        XCTAssertFalse(collapsed.contains(.moreActions("monitors.uuid-studio")))
+        XCTAssertTrue(collapsed.contains(.disconnected("monitors.disconnected.uuid-lg")))
     }
 
     /// The first attention row when Rust asks; else the first session; else
@@ -116,7 +164,18 @@ final class MenuPanelLayoutTests: XCTestCase {
         let attention = PanelFixtures.menuBar()
         let order = PanelLayout.focusOrder(body: PanelLayout.body(menuBar: attention, desk: nil, monitors: nil),
                                            menuBar: attention, monitors: nil)
-        XCTAssertEqual(PanelLayout.initialFocus(menuBar: attention, order: order), .attention("desk.invite.mac-c"))
+        XCTAssertEqual(PanelLayout.initialFocus(menuBar: attention, order: order), .action("desk.invite.mac-c", "allow"))
+        // A first row without a PRIMARY action takes focus itself.
+        let notice = Muster_App_MenuAttentionRow.with {
+            $0.key = "desk.clipboard_notice"
+            $0.kind = .attentionClipboardNotice
+            $0.title = "The clipboard is now shared along with keyboard and mouse"
+            $0.actions = [PanelFixtures.action("dismiss", "Dismiss")]
+        }
+        let noticeBar = PanelFixtures.menuBar(attention: [notice])
+        let noticeOrder = PanelLayout.focusOrder(body: PanelLayout.body(menuBar: noticeBar, desk: nil, monitors: nil),
+                                                 menuBar: noticeBar, monitors: nil)
+        XCTAssertEqual(PanelLayout.initialFocus(menuBar: noticeBar, order: noticeOrder), .attention("desk.clipboard_notice"))
         let quiet = PanelFixtures.menuBar(attention: [], focus: .none)
         let quietOrder = PanelLayout.focusOrder(body: PanelLayout.body(menuBar: quiet, desk: nil, monitors: nil),
                                                 menuBar: quiet, monitors: nil)
@@ -192,17 +251,21 @@ final class MenuPanelModelTests: XCTestCase {
         let allow = PanelFixtures.invite.actions[0]
         model.press(allow, rowKey: PanelFixtures.invite.key)
         XCTAssertEqual(model.pending, PanelPending(rowKey: "desk.invite.mac-c", action: allow))
+        XCTAssertEqual(model.focusRequest?.target, .confirmCancel, "focus goes to Cancel")
         XCTAssertEqual(recorder.events, [])
         model.cancelPending()
         XCTAssertNil(model.pending)
+        XCTAssertEqual(model.focusRequest?.target, .attention("desk.invite.mac-c"), "and back to the row")
         model.press(allow, rowKey: PanelFixtures.invite.key)
         XCTAssertTrue(model.escape())
+        XCTAssertEqual(model.focusRequest?.target, .attention("desk.invite.mac-c"))
         XCTAssertFalse(model.escape(), "a second Esc closes the panel")
         XCTAssertEqual(recorder.events, [])
         model.press(allow, rowKey: PanelFixtures.invite.key)
         model.confirmPending()
         XCTAssertEqual(recorder.events, [.menuAction("desk.invite.mac-c", "allow")])
         XCTAssertNil(model.pending)
+        XCTAssertEqual(model.focusRequest?.target, .attention("desk.invite.mac-c"))
     }
 
     /// The confirmation draws Rust's text; the confirm button keeps the
@@ -242,6 +305,29 @@ final class MenuPanelModelTests: XCTestCase {
         XCTAssertNil(model.pending)
     }
 
+    /// The open confirmation draws the action as Rust sends it now, and
+    /// closes when Rust disables it: Disconnect… of a display that became
+    /// the last one is not left looking enabled.
+    func testPendingFollowsRustsTextAndEnabled() {
+        let recorder = PanelRecorder()
+        let model = recorder.model()
+        model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: PanelFixtures.monitors())
+        model.opened()
+        model.press(PanelFixtures.disconnect, rowKey: "monitors.uuid-studio")
+        var renamed = PanelFixtures.monitors()
+        renamed.groups[0].rows[1].actions[0].confirm.title = "Disconnect Studio Display (2)?"
+        model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: renamed)
+        XCTAssertEqual(model.pending.map { InlineConfirmText($0.action).title }, "Disconnect Studio Display (2)?")
+        var last = renamed
+        last.groups[0].rows[1].actions[0].enabled = false
+        last.groups[0].rows[1].actions[0].disabledReason = "Keep at least one display connected"
+        model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: last)
+        XCTAssertNil(model.pending)
+        XCTAssertEqual(model.focusRequest?.target, .monitor("monitors.uuid-studio"))
+        model.confirmPending()
+        XCTAssertEqual(recorder.events, [], "nothing is sent for the disabled action")
+    }
+
     func testRowsOpenTheMainWindow() {
         let recorder = PanelRecorder()
         let model = recorder.model()
@@ -251,11 +337,39 @@ final class MenuPanelModelTests: XCTestCase {
         model.openDevice(PanelFixtures.devices[1])
         XCTAssertEqual(recorder.events, [.selectDevice("mac-b"), .close, .showMain])
         recorder.events = []
+        model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: nil)
         model.openMain()
         model.openSettings()
         model.run(.openMain)
         model.run(.settings)
         XCTAssertEqual(recorder.events, [.close, .showMain, .close, .showSettings, .close, .showMain, .close, .showSettings])
+    }
+
+    /// "N more in Muster" opens Agents for every device before it raises
+    /// the window; the header's Open only raises it.
+    func testMoreRowsOpenAgentsForEveryDevice() {
+        let recorder = PanelRecorder()
+        let model = recorder.model()
+        model.openMore()
+        XCTAssertEqual(recorder.events, [.openAgents("*"), .close, .showMain])
+        recorder.events = []
+        model.openMain()
+        XCTAssertEqual(recorder.events, [.close, .showMain])
+    }
+
+    /// Before the core, Settings… is disabled and ⌘, does nothing, like the
+    /// right-click menu's.
+    func testSettingsWaitsForTheCore() {
+        let recorder = PanelRecorder()
+        let model = recorder.model()
+        XCTAssertFalse(model.settingsAvailable)
+        model.run(.settings)
+        model.openSettings()
+        XCTAssertEqual(recorder.events, [])
+        model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: nil)
+        XCTAssertTrue(model.settingsAvailable)
+        model.run(.settings)
+        XCTAssertEqual(recorder.events, [.close, .showSettings])
     }
 
     /// Equal views are not republished, so a chat push redraws nothing.
@@ -280,7 +394,7 @@ final class MenuPanelModelTests: XCTestCase {
         model.opened()
         XCTAssertEqual(model.focusRequest?.target, .open)
         model.update(menuBar: PanelFixtures.menuBar(focusID: 3), desk: nil, monitors: nil)
-        XCTAssertEqual(model.focusRequest?.target, .attention("desk.invite.mac-c"))
+        XCTAssertEqual(model.focusRequest?.target, .action("desk.invite.mac-c", "allow"))
         let serial = model.focusRequest?.serial
         model.update(menuBar: PanelFixtures.menuBar(attention: [PanelFixtures.permission], focusID: 3), desk: nil, monitors: nil)
         XCTAssertEqual(model.focusRequest?.serial, serial)
@@ -416,8 +530,31 @@ final class MenuPanelSpeechTests: XCTestCase {
         for role in Muster_App_ActionRole.allCases {
             XCTAssertTrue(MusterTokens.textPairs.contains(PanelActionStyle(role).pair), "\(role)")
         }
+    }
+
+    /// Return presses only an enabled PRIMARY action; a row without one
+    /// (the clipboard notice's lone Dismiss) ignores it.
+    func testReturnPressesOnlyThePrimaryAction() {
         XCTAssertEqual(PanelTone.returnAction(PanelFixtures.invite.actions)?.label, "Allow…")
-        XCTAssertEqual(PanelTone.returnAction([PanelFixtures.action("a", "A", enabled: false), PanelFixtures.action("b", "B")])?.label, "B")
+        XCTAssertNil(PanelTone.returnAction([PanelFixtures.action("dismiss", "Dismiss")]))
+        XCTAssertNil(PanelTone.returnAction([PanelFixtures.action("a", "A", role: .primary, enabled: false),
+                                             PanelFixtures.action("b", "B")]))
+    }
+
+    /// The "…" menu: Rust's labels in order, a disabled action greyed with
+    /// its reason, and an item pressing its own action.
+    @MainActor
+    func testActionMenuOffersRustsActions() {
+        var pressed: [String] = []
+        let actions = [PanelFixtures.disconnect, PanelFixtures.action("refresh", "Refresh", enabled: false)]
+        let menu = PanelActionMenu.menu(actions) { pressed.append($0.id) }
+        XCTAssertFalse(menu.autoenablesItems)
+        XCTAssertEqual(menu.items.map(\.title), ["Disconnect…", "Refresh"])
+        XCTAssertEqual(menu.items.map(\.isEnabled), [true, false])
+        XCTAssertEqual(menu.items[1].toolTip, "Keep at least one display connected")
+        XCTAssertNil(menu.items[0].toolTip)
+        menu.performActionForItem(at: 0)
+        XCTAssertEqual(pressed, ["disconnect"])
     }
 }
 
@@ -485,6 +622,64 @@ final class MenuPanelControllerTests: XCTestCase {
         XCTAssertEqual(recorder.events.suffix(2), [.menuAction("desk.permission.accessibility", "open_muster_settings"), .showMain])
         XCTAssertFalse(controller.isOpen)
         XCTAssertEqual(reports, [true, false, true, false])
+    }
+
+    /// An open panel follows its content: three attention rows down to one
+    /// shrinks it, and back up grows it, each within 1 pt of the content
+    /// and with the top edge where it was (the Flowbar regression).
+    func testOpenPanelShrinksAndGrowsToItsContentKeepingTheTopEdge() {
+        let recorder = PanelRecorder()
+        let controller = MenuPanelController(panelModel: recorder.model(), report: { _ in })
+        let model = controller.panelModel
+        let three = [PanelFixtures.invite, PanelFixtures.permission,
+                     Muster_App_MenuAttentionRow.with {
+                         $0.key = "monitors.failed.uuid-studio"
+                         $0.kind = .attentionDisplayFailed
+                         $0.tone = .failed
+                         $0.title = "Studio Display didn't change"
+                         $0.detail = "Brightness stayed at 40%."
+                         $0.actions = [PanelFixtures.action("retry", "Try Again", role: .primary)]
+                     }]
+        model.update(menuBar: PanelFixtures.menuBar(attention: three), desk: nil, monitors: nil)
+        let (host, button) = anchor()
+        defer { controller.close(); host.close() }
+        controller.show(relativeTo: button)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let window = controller.window
+        let top = window.frame.maxY
+        let tall = window.frame.height
+        XCTAssertLessThan(model.contentHeight, PanelFrame.maxHeight(visible: (host.screen ?? NSScreen.main!).visibleFrame),
+                          "the content fits under the cap")
+        XCTAssertEqual(tall, model.contentHeight, accuracy: 1)
+
+        model.update(menuBar: PanelFixtures.menuBar(attention: [PanelFixtures.invite]), desk: nil, monitors: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertLessThan(window.frame.height, tall - 20, "the panel shrank")
+        XCTAssertEqual(window.frame.height, model.contentHeight, accuracy: 1)
+        XCTAssertEqual(window.frame.maxY, top, accuracy: 0.5)
+
+        model.update(menuBar: PanelFixtures.menuBar(attention: three), desk: nil, monitors: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(window.frame.height, tall, accuracy: 1, "and grew back")
+        XCTAssertEqual(window.frame.height, model.contentHeight, accuracy: 1)
+        XCTAssertEqual(window.frame.maxY, top, accuracy: 0.5)
+    }
+
+    /// Hiding the app closes the panel through the controller, so the
+    /// monitors go and app-core hears MenuPanel{open: false}.
+    func testHidingTheAppClosesThePanel() {
+        let recorder = PanelRecorder()
+        var reports: [Bool] = []
+        let controller = MenuPanelController(panelModel: recorder.model(), report: { reports.append($0) })
+        controller.panelModel.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: nil)
+        let (host, button) = anchor()
+        defer { controller.close(); host.close() }
+        XCTAssertFalse(controller.window.canHide)
+        controller.show(relativeTo: button)
+        NotificationCenter.default.post(name: NSApplication.willHideNotification, object: NSApp)
+        XCTAssertFalse(controller.isOpen)
+        XCTAssertFalse(controller.panelModel.isOpen)
+        XCTAssertEqual(reports, [true, false])
     }
 
     /// ⌘O, ⌘, and ⌘Q reach the panel as key equivalents.

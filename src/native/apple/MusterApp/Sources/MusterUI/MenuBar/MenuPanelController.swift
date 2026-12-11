@@ -3,8 +3,9 @@
 // while another app stays frontmost, sized by PanelFrame from its content,
 // and closed by a second click on the item, Esc, a click outside, losing
 // key focus, a Space change or any action that raises the main window. Each
-// open and close is reported to app-core as MenuPanel{open}. AppKit glue;
-// the decisions are in MenuPanelModel and PanelFrame.
+// open and close is reported to app-core as MenuPanel{open}. Hiding the app
+// (⌘H) closes it the same way rather than ordering it out. AppKit glue; the
+// decisions are in MenuPanelModel and PanelFrame.
 #if os(macOS)
 import AppKit
 import Combine
@@ -28,6 +29,9 @@ final class MenuPanelWindow: NSPanel {
         hasShadow = true
         isMovable = false
         isReleasedWhenClosed = false
+        // Hiding the app must not order the panel out behind the
+        // controller's back; the controller closes it instead.
+        canHide = false
         becomesKeyOnlyIfNeeded = false
         animationBehavior = .none
         identifier = NSUserInterfaceItemIdentifier("muster.menuPanel")
@@ -67,6 +71,7 @@ public final class MenuPanelController {
             desk: { [weak model] op in model?.core?.send(.desk(Muster_App_DeskIntent.with { $0.op = op })) },
             monitors: { [weak model] op in model?.core?.send(.monitors(Muster_App_MonitorsIntent.with { $0.op = op })) },
             selectDevice: { [weak model] in model?.core?.selectDevice($0) },
+            openAgents: { [weak model] in model?.core?.openAgents(device: $0) },
             showMain: { [weak presenter] in presenter?.showMain() },
             showSettings: { [weak presenter] in presenter?.showSettings() },
             close: {},
@@ -178,6 +183,11 @@ public final class MenuPanelController {
                 guard let self, !self.window.isKeyWindow else { return }
                 self.close()
             }
+        }))
+        // ⌘H, or anything else that hides the app.
+        observers.append((center, center.addObserver(forName: NSApplication.willHideNotification, object: nil,
+                                                     queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
         }))
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append((workspace, workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,

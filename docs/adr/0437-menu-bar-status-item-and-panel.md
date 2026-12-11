@@ -194,25 +194,32 @@
 
 - **Window.** `MenuPanelWindow`, an `NSPanel` with
   `[.nonactivatingPanel, .borderless, .fullSizeContentView]`,
-  `canBecomeKey`, `level = .statusBar`, `hidesOnDeactivate = false` and
+  `canBecomeKey`, `level = .statusBar`, `hidesOnDeactivate = false`,
+  `canHide = false` and
   `[.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary]`.
   It hosts `MenuPanelView` in an `NSHostingView` with `sizingOptions = []`,
   wrapped in `SessionLanguage`. The content reports its height, and the
   pure `PanelFrame` keeps the top edge 4 pt under the button, centres the
   panel on the button within 8 pt margins, ignores changes under 0.5 pt
-  and clamps the height to `min(visible − 96, 720)`.
+  and clamps the height to `min(visible − 96, 720)`. An open panel
+  follows its content's height the same way, shrinking or growing with
+  its top edge kept.
 - **Observation.** The views observe `MenuPanelModel`, which republishes
   `menu_bar`, `desk`, `monitors`, the pre-core state and the ⌥ flag with
   duplicates removed, never `MusterModel` itself.
 - **Closing.** A second click on the item, Esc, a click outside (a global
   mouse-down monitor, removed on close), losing key focus to a window that
-  is not its own, a Space change, and any `RAISE_MAIN_WINDOW` action. Each
-  open and close sends `MenuPanel{open}`.
+  is not its own, a Space change, hiding the app (⌘H), and any
+  `RAISE_MAIN_WINDOW` action. Every route goes through the controller's
+  close, so the monitors go and each open and close sends
+  `MenuPanel{open}`; the panel cannot be hidden behind its back.
 - **Sections**, in a fixed order: the header (`MusterMark`, "Muster",
   `summary`, Open); Needs attention (`attention`, `attention_more`);
   Sessions (`sessions`, `sessions_more`, `offline_hosts`,
-  `sessions_empty`); Shared Macs (while `desk.supported`); Displays (while
-  `monitors.supported`); Devices (`devices`, `devices_more`); the footer.
+  `sessions_empty`); Shared Macs (while `desk.supported`, once S17-5's
+  section draws: the S17-4 slot is left out, so no separator stands
+  around an empty slot); Displays (while `monitors.supported`); Devices
+  (`devices`, `devices_more`); the footer.
   While `service` is NEEDS_SETUP or UNREACHABLE, the `ATTENTION_SERVICE`
   row replaces the body. Rust orders, caps and counts every list; Swift
   filters nothing.
@@ -222,12 +229,20 @@
   `PanelAction` as `Intent.menu_action{row_key, action_id}`, with the `key`
   of the message that carries it. Fixed targets: a session row sends
   `MenuAction{key, "open"}` (the literal `app.proto` documents) and raises
-  the window; a device row sends `selectDevice` and raises it; the
-  header's Open only raises it.
+  the window; a device row sends `selectDevice` and raises it; every "N
+  more in Muster" row sends `Intent.open_agents{device_id: "*"}` and
+  raises it (menu-bar-ui §4.1); the header's Open only raises it. The
+  actions behind a row's "…" are an AppKit menu popped up from a
+  focusable button, which VoiceOver reads as "More actions" with the
+  row's title. Settings… and ⌘, wait for the core, like the right-click
+  menu's Settings….
 - **Confirmations are inline.** A `PanelAction` with `confirm` expands an
   inline confirmation in its row: Rust's `title` and `message`, then
-  `cancel_label` and `confirm_label`, with focus on Cancel; Esc cancels the
-  confirmation before it closes the panel. The panel opens no sheet, alert
+  `cancel_label` and `confirm_label`. Opening it moves focus to Cancel,
+  and closing it (Cancel, the confirm button, Esc) moves focus back to
+  the row; Esc cancels the confirmation before it closes the panel. It
+  draws the action as Rust sends it now, and closes when Rust drops the
+  row, the action, its `confirm` or its `enabled`. The panel opens no sheet, alert
   or popover: a second window over a non-activating panel would take key
   focus or fall under the outside-click rule. Settings (ADR 0438) shows the
   same `Confirm` as a dialog.
@@ -258,16 +273,36 @@
   preview no faster than `preview_interval_ms` through the pure
   `PreviewThrottle` and commit on release; ON_RELEASE rows send only on
   release; arrow keys and accessibility adjustments step 5 % and commit
-  each step); the thumb shows `target_percent` while `has_target`,
-  otherwise `applied_percent`; a "…" menu with the row's `actions`
+  each step, from the last commit until Rust shows it, since app-core
+  only forwards a `SetLevel` and musterd reports the target on a later
+  push); the thumb stays at the last commit until Rust shows it as its
+  target or level (within 1 %), the write fails, a block stops the
+  slider or the level settles elsewhere, then shows `target_percent`
+  while `has_target`, otherwise `applied_percent`; a small progress view
+  while PENDING and a glyph in the row's tone while DEFERRED or FAILED;
+  the row's PRIMARY action (Try Again) under its state line, and Return
+  on the row presses it; a "…" menu with the row's other `actions`
   (Disconnect… confirmed inline); then `disconnected`, `notice`,
-  `empty_text` and `loading`. The share switch never gates them.
+  `empty_text` and `loading`. VoiceOver's adjustable action is offered
+  only while the slider moves, and each group's title is a heading. The
+  share switch never gates them.
 - **Attention rows** are generic: title, detail, scope label and actions.
   "Allow…" on a `DESK_INVITE` row is a Confirm with no checkboxes; the
   `ATTENTION_CLIPBOARD_NOTICE` row's Dismiss is a plain action.
 - **Footer.** Settings… (⌘,), Quit Muster (⌘Q) and `quit_caption` while
   `quit_keeps_sharing`. ⌥, tracked by a local `flagsChanged` monitor while
   the panel is open, turns Quit into `pause_and_quit_label`.
+- **Keyboard.** Every row, every enabled button drawn in a row, each "…"
+  menu and an open confirmation's Cancel and confirm buttons are
+  focusable with Full Keyboard Access on or off, in
+  `PanelLayout.focusOrder`: top to bottom, each row followed by its
+  buttons and its "…" menu, then the confirmation it carries; a collapsed
+  group's rows and disabled buttons are left out. Tab and ↑/↓ follow it.
+  Return presses a row's enabled PRIMARY action and nothing on a row
+  without one (a clipboard notice's lone Dismiss is never pressed by
+  accident); Return and Space press a focused button. When Rust sends
+  `FIRST_ATTENTION`, focus starts on the first attention row's PRIMARY
+  action, or on the row when it has none.
 - **Accessibility.** A `ChatTurnProgress` overload of `TurnProgress.title`
   gives a WORKING row its spoken phrase, since `TurnProgressLabel` is
   hidden from VoiceOver. `focus` and `announce` apply once per id.
@@ -325,13 +360,15 @@
 5. S17-4: the panel with S15 data (window, frame, model, header,
    attention, service card, sessions, devices, footer, inline confirm,
    the minimal pre-core panel, focus and announcements, the
-   `ChatTurnProgress` overload), `MusterPrimaryButtonStyle`, the token
-   lint, and the Settings › General rows: "Show Muster in the menu bar"
-   (`menuBarShown`, driving `isVisible` and `status_item_shown`) and the
-   Keep Awake mirror (ADR 0084).
-6. S17-5: Shared Macs (switch, status, permissions, mini map, members),
-   the sharing attention rows, and Pause Sharing and Quit (§8).
+   `ChatTurnProgress` overload), `MusterPrimaryButtonStyle`, Pause Sharing
+   and Quit (§8) with the footer, and the empty Shared Macs slot.
+6. S17-5: Shared Macs (switch, status, permissions, mini map, members)
+   and the sharing attention rows, through the slot's hooks.
 7. S17-6: Displays and the display attention rows.
+8. Open, after S17-6 and not in S18: the token lint; the Settings ›
+   General rows "Show Muster in the menu bar" (`menuBarShown`, driving
+   `isVisible` and `status_item_shown`) and the Keep Awake mirror (ADR
+   0084); and the right-click menu's ⌥ item.
 
 ## Alternatives
 
@@ -430,10 +467,10 @@ Results are recorded here as each slice lands.
   `python3 scripts/check-i18n.py` with the new String Catalog keys and
   `python3 scripts/check-public-content.py`. Pause Sharing and Quit (§8)
   landed here with the footer rather than in S17-5. The Shared Macs
-  section is a slot (`SharedMacsSection(view:send:)`, drawing nothing)
-  for S17-5. The token lint, the Settings › General rows (Show Muster in
-  the menu bar and the Keep Awake mirror) and the right-click menu's ⌥
-  item remain open.
+  section is a slot (`SharedMacsSection(view:focus:send:)`, drawing
+  nothing and left out of the body) for S17-5. The token lint, the
+  Settings › General rows (Show Muster in the menu bar and the Keep Awake
+  mirror) and the right-click menu's ⌥ item remain open (§11, item 8).
 - S17-6: `swift test` (`PreviewThrottleTests`: the newest value held
   until the interval passes; `BrightnessControlTests`: CONTINUOUS
   previews at least `preview_interval_ms` apart and one commit on
@@ -449,6 +486,34 @@ Results are recorded here as each slice lands.
   check-public-content. A row's PRIMARY action (Try Again) sits under its
   state line; the others are behind "…". The panel draws no Dim all or
   Restore (S13).
+- Review findings on S17-4 and S17-6 (shell): `swift test`, the whole
+  package with the prebuilt FFI library (252 tests; in addition to the above,
+  `MenuPanelLayoutTests`: buttons, "…" menus and an open confirmation's
+  Cancel and confirm in the focus order after their row, disabled
+  buttons and collapsed groups left out, the carrier of a confirmation,
+  initial focus on the first attention row's PRIMARY action or on a row
+  without one, and the empty Shared Macs slot left out;
+  `MenuPanelModelTests`: focus to Cancel when a confirmation opens and
+  back to its row when it closes, a confirmation following Rust's text
+  and closing when Rust disables its action, "N more" rows sending
+  `open_agents("*")` before raising the window while Open only raises
+  it, and Settings… and ⌘, doing nothing before the core;
+  `MenuPanelSpeechTests`: Return pressing only an enabled PRIMARY action,
+  and the "…" menu's labels, disabled items with their reason and an
+  item pressing its own action; `MenuPanelControllerTests`, in a
+  WindowServer session: an open panel shrinking and growing to its
+  content within 1 pt with its top edge kept, and hiding the app closing
+  the panel with MenuPanel{open: false}; `BrightnessControlTests`: three
+  steps without a push climbing from the last commit, the thumb staying
+  at a release until Rust shows it and returning on a failure or a level
+  settled elsewhere, and the deferred and failed glyphs;
+  `MonitorsPanelModelTests`: the Displays section's elements being
+  Rust's lists and text with no Dim all or Restore, and its focusable
+  controls being rows, "…" menus and Rust's actions only),
+  `python3 scripts/check-i18n.py`, `python3
+  scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main`. VoiceOver and Full Keyboard Access on and off stay with
+  device test T5.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in

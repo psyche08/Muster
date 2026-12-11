@@ -2,8 +2,8 @@
 // `apply` decides, never the method. CONTINUOUS rows preview while dragging,
 // no faster than `preview_interval_ms` and newest first, then commit on
 // release; ON_RELEASE rows send only the commit. Arrow keys and VoiceOver
-// step 5 % and commit each step. Pure, so the timing is tested without a
-// slider.
+// step 5 % and commit each step, from the last commit until Rust shows it.
+// Pure, so the timing is tested without a slider.
 #if os(macOS)
 import Foundation
 import MusterCore
@@ -61,6 +61,13 @@ public struct BrightnessControl: Equatable, Sendable {
     /// The percent under the pointer while dragging; nil otherwise.
     public private(set) var dragging: UInt32?
     public private(set) var throttle = PreviewThrottle(interval: 0)
+    /// The last level committed here, until Rust's row shows it. app-core
+    /// only forwards a SetLevel, and musterd reports the target on a later
+    /// push, so steps faster than that round trip start from this value and
+    /// the thumb stays where it was released.
+    public private(set) var sent: UInt32?
+    /// Rust's verified level when `sent` went out.
+    private var sentFrom: UInt32?
 
     public init() {}
 
@@ -76,6 +83,27 @@ public struct BrightnessControl: Equatable, Sendable {
         if let dragging { return dragging }
         if row.hasTarget_p, row.write != .failed { return min(row.targetPercent, 100) }
         return min(row.appliedPercent, 100)
+    }
+
+    /// Where this slider's thumb sits: under the pointer while dragging,
+    /// else at the last commit Rust has not shown yet, else Rust's level.
+    public func shown(_ row: Muster_App_MonitorRow) -> UInt32 {
+        Self.shown(row, dragging: dragging ?? sent)
+    }
+
+    /// Rust's row changed. The last commit is dropped once Rust shows it as
+    /// its target or its level (within 1 %, which rounding can cost), once
+    /// the write failed or a block stopped the slider, or once nothing is in
+    /// flight and the level moved somewhere else.
+    public mutating func observe(_ row: Muster_App_MonitorRow) {
+        guard let value = sent else { return }
+        func near(_ percent: UInt32) -> Bool { abs(Int(percent) - Int(value)) <= 1 }
+        let shownByRust = row.hasTarget_p ? near(row.targetPercent) : (row.hasLevel_p && near(row.appliedPercent))
+        let settledElsewhere = !row.hasTarget_p && row.write == .idle && row.hasLevel_p && row.appliedPercent != sentFrom
+        if shownByRust || settledElsewhere || row.write == .failed || !Self.adjustable(row) {
+            sent = nil
+            sentFrom = nil
+        }
     }
 
     /// The pointer moved the thumb: a preview for CONTINUOUS rows when the
@@ -95,25 +123,32 @@ public struct BrightnessControl: Equatable, Sendable {
         return throttle.flush(at: now).map { Self.level(row, $0, commit: false) }
     }
 
-    /// The pointer let go: one commit of where it stopped. A release with no
-    /// drag sends nothing.
+    /// The pointer let go: one commit of where it stopped, where the thumb
+    /// then stays. A release with no drag sends nothing.
     public mutating func release(_ row: Muster_App_MonitorRow) -> Muster_App_SetLevel? {
         defer {
             dragging = nil
             throttle.reset()
         }
         guard let value = dragging, Self.adjustable(row) else { return nil }
-        return Self.level(row, value, commit: true)
+        return commit(row, value)
     }
 
     /// An arrow key or a VoiceOver adjustment: 5 % up (`direction` > 0) or
-    /// down, committed at once. Nothing at either end or while blocked.
-    public static func step(_ row: Muster_App_MonitorRow, direction: Int) -> Muster_App_SetLevel? {
-        guard adjustable(row), direction != 0 else { return nil }
+    /// down from the thumb, committed at once. Nothing at either end or
+    /// while blocked.
+    public mutating func step(_ row: Muster_App_MonitorRow, direction: Int) -> Muster_App_SetLevel? {
+        guard Self.adjustable(row), dragging == nil, direction != 0 else { return nil }
         let from = Int(shown(row))
-        let to = max(0, min(100, from + (direction > 0 ? step : -step)))
+        let to = max(0, min(100, from + (direction > 0 ? Self.step : -Self.step)))
         guard to != from else { return nil }
-        return level(row, UInt32(to), commit: true)
+        return commit(row, UInt32(to))
+    }
+
+    private mutating func commit(_ row: Muster_App_MonitorRow, _ percent: UInt32) -> Muster_App_SetLevel {
+        if sent == nil { sentFrom = row.hasLevel_p ? row.appliedPercent : nil }
+        sent = percent
+        return Self.level(row, percent, commit: true)
     }
 
     static func level(_ row: Muster_App_MonitorRow, _ percent: UInt32, commit: Bool) -> Muster_App_SetLevel {
@@ -145,6 +180,18 @@ public enum MonitorRowText {
         guard BrightnessControl.adjustable(row), !row.stateText.isEmpty else { return nil }
         switch row.write {
         case .deferred, .failed: return row.stateText
+        case .idle, .pending, .stale, .UNRECOGNIZED: return nil
+        }
+    }
+
+    /// The glyph beside the percent for a deferred or failed write, drawn
+    /// in the row's tone; a pending write shows a small progress view
+    /// instead, and a block says it in the trailing text.
+    public static func stateGlyph(_ row: Muster_App_MonitorRow) -> String? {
+        guard BrightnessControl.adjustable(row) else { return nil }
+        switch row.write {
+        case .deferred: return "clock"
+        case .failed: return "exclamationmark.triangle.fill"
         case .idle, .pending, .stale, .UNRECOGNIZED: return nil
         }
     }

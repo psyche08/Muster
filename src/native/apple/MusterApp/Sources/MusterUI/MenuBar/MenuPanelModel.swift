@@ -34,13 +34,31 @@ public enum PanelFocusID: Hashable, Sendable {
     case attentionMore
     case session(String)
     case sessionsMore
-    case sharedMacs
+    /// A control of the Shared Macs section, by the key S17-5 gives it.
+    case sharedMacs(String)
     case monitor(String)
     case disconnected(String)
     case device(String)
     case devicesMore
+    /// One of Rust's buttons drawn in a row: the row's key and the action's
+    /// id, both as Rust sent them.
+    case action(String, String)
+    /// A row's "…" menu, by the row's key.
+    case moreActions(String)
+    /// The open inline confirmation's Cancel and confirm buttons.
+    case confirmCancel, confirmAction
     case settings
     case quit
+
+    /// The key of the row this id stands for, on rows that carry actions.
+    public var rowKey: String? {
+        switch self {
+        case .attention(let key), .session(let key), .sharedMacs(let key), .monitor(let key), .disconnected(let key):
+            key
+        default:
+            nil
+        }
+    }
 }
 
 /// The panel's own keyboard shortcuts (menu-bar-ui §11.2).
@@ -69,39 +87,61 @@ public enum PanelLayout {
         var sections: [PanelSectionID] = []
         if !menuBar.attention.isEmpty { sections.append(.attention) }
         sections.append(.sessions)
-        if desk?.supported == true { sections.append(.sharedMacs) }
+        if desk?.supported == true, SharedMacsSection.drawsContent { sections.append(.sharedMacs) }
         if monitors?.supported == true { sections.append(.displays) }
         sections.append(.devices)
         return .sections(sections)
     }
 
     /// Every focusable row and control, top to bottom: the order of Tab,
-    /// of ↑ and ↓, and of VoiceOver.
+    /// of ↑ and ↓, and of VoiceOver. A row's enabled buttons and its "…"
+    /// menu follow it, then the inline confirmation it carries; a collapsed
+    /// group's rows are left out.
     public static func focusOrder(body: PanelBody, menuBar: Muster_App_MenuBarView?,
-                                  monitors: Muster_App_MonitorsView?) -> [PanelFocusID] {
+                                  desk: Muster_App_DeskView? = nil, monitors: Muster_App_MonitorsView?,
+                                  pending: PanelPending? = nil) -> [PanelFocusID] {
+        func buttons(_ actions: [Muster_App_PanelAction], of rowKey: String) -> [PanelFocusID] {
+            actions.filter(\.enabled).map { .action(rowKey, $0.id) }
+        }
+        func confirm(_ rowKey: String) -> [PanelFocusID] {
+            pending?.rowKey == rowKey ? [.confirmCancel, .confirmAction] : []
+        }
+        func attention(_ row: Muster_App_MenuAttentionRow) -> [PanelFocusID] {
+            [.attention(row.key)] + buttons(row.actions, of: row.key) + confirm(row.key)
+        }
         var order: [PanelFocusID] = [.open]
         switch body {
         case .starting:
             break
         case .service(let card):
-            order.append(.attention(card.key))
+            order += attention(card)
         case .sections(let sections):
             guard let menuBar else { break }
             for section in sections {
                 switch section {
                 case .attention:
-                    order += menuBar.attention.map { .attention($0.key) }
+                    order += menuBar.attention.flatMap(attention)
                     if menuBar.hasAttentionMore { order.append(.attentionMore) }
                 case .sessions:
-                    order += menuBar.sessions.map { .session($0.key) }
+                    for row in menuBar.sessions {
+                        order.append(.session(row.key))
+                        if !row.actions.isEmpty { order.append(.moreActions(row.key)) }
+                        order += confirm(row.key)
+                    }
                     if menuBar.hasSessionsMore { order.append(.sessionsMore) }
                 case .sharedMacs:
-                    if SharedMacsSection.takesFocus { order.append(.sharedMacs) }
+                    if let desk { order += SharedMacsSection.focusIDs(view: desk, pending: pending) }
                 case .displays:
                     for group in monitors?.groups ?? [] where group.expanded {
-                        order += group.rows.map { .monitor($0.key) }
+                        for row in group.rows {
+                            order.append(.monitor(row.key))
+                            if row.actions.contains(where: { $0.role != .primary }) { order.append(.moreActions(row.key)) }
+                            order += buttons(row.actions.filter { $0.role == .primary }, of: row.key) + confirm(row.key)
+                        }
                     }
-                    order += (monitors?.disconnected ?? []).map { .disconnected($0.key) }
+                    for row in monitors?.disconnected ?? [] {
+                        order += [.disconnected(row.key)] + buttons(row.actions, of: row.key) + confirm(row.key)
+                    }
                 case .devices:
                     order += menuBar.devices.map { .device($0.deviceID) }
                     if menuBar.hasDevicesMore { order.append(.devicesMore) }
@@ -111,19 +151,32 @@ public enum PanelLayout {
         return order + [.settings, .quit]
     }
 
-    /// Where focus lands when the panel opens: the first attention row when
-    /// Rust asks for it, otherwise the first session, otherwise the sharing
-    /// section, otherwise Open.
+    /// Where focus lands when the panel opens: when Rust asks for the first
+    /// attention row, its PRIMARY action (the row itself when it has none),
+    /// otherwise the first session, otherwise the sharing switch, otherwise
+    /// Open.
     public static func initialFocus(menuBar: Muster_App_MenuBarView?, order: [PanelFocusID]) -> PanelFocusID {
         if menuBar?.focus == .firstAttention,
            let first = order.first(where: { if case .attention = $0 { true } else { false } }) {
+            if let key = first.rowKey, let row = menuBar?.attention.first(where: { $0.key == key }),
+               let primary = PanelTone.returnAction(row.actions), order.contains(.action(key, primary.id)) {
+                return .action(key, primary.id)
+            }
             return first
         }
         if let session = order.first(where: { if case .session = $0 { true } else { false } }) {
             return session
         }
-        if order.contains(.sharedMacs) { return .sharedMacs }
+        if let sharing = order.first(where: { if case .sharedMacs = $0 { true } else { false } }) {
+            return sharing
+        }
         return .open
+    }
+
+    /// The row that carries `rowKey`, where focus goes back when its
+    /// confirmation closes.
+    public static func carrier(of rowKey: String, in order: [PanelFocusID]) -> PanelFocusID? {
+        order.first { $0.rowKey == rowKey }
     }
 
     /// The neighbour ↑ (`by: -1`) or ↓ (`by: 1`) moves to; it stops at the
@@ -157,6 +210,8 @@ public struct PanelHost {
     public var desk: @MainActor (Muster_App_DeskIntent.OneOf_Op) -> Void
     public var monitors: @MainActor (Muster_App_MonitorsIntent.OneOf_Op) -> Void
     public var selectDevice: @MainActor (String) -> Void
+    /// Intent.open_agents{device_id}; the "N more" rows send "*".
+    public var openAgents: @MainActor (_ deviceID: String) -> Void
     public var showMain: @MainActor () -> Void
     public var showSettings: @MainActor () -> Void
     /// Closes the panel; the controller sets it.
@@ -225,7 +280,7 @@ public final class MenuPanelModel: ObservableObject {
         if self.desk != desk { self.desk = desk }
         if self.monitors != monitors { self.monitors = monitors }
         if let desk { pauseAndQuit.observe(pausedForQuit: desk.pausedForQuit) }
-        if let pending, !carries(pending) { self.pending = nil }
+        if let pending { follow(pending) }
         if let menuBar {
             applyFocus(menuBar)
             if menuBar.announceID != 0, menuBar.announceID != appliedAnnounceID {
@@ -238,8 +293,12 @@ public final class MenuPanelModel: ObservableObject {
     public var body: PanelBody { PanelLayout.body(menuBar: menuBar, desk: desk, monitors: monitors) }
 
     public var focusOrder: [PanelFocusID] {
-        PanelLayout.focusOrder(body: body, menuBar: menuBar, monitors: monitors)
+        PanelLayout.focusOrder(body: body, menuBar: menuBar, desk: desk, monitors: monitors, pending: pending)
     }
+
+    /// Settings… and ⌘, work once the core exists, like the right-click
+    /// menu's Settings….
+    public var settingsAvailable: Bool { menuBar != nil }
 
     /// The Option variant of Quit, or nil while Rust offers none.
     public var pauseAndQuitLabel: String? {
@@ -298,12 +357,14 @@ public final class MenuPanelModel: ObservableObject {
                   monitors: { [weak self] in self?.host.monitors($0) })
     }
 
-    /// A button: an action that asks first opens its inline confirmation;
-    /// any other is sent at once. A disabled action does nothing.
+    /// A button: an action that asks first opens its inline confirmation,
+    /// with focus on its Cancel; any other is sent at once. A disabled
+    /// action does nothing.
     public func press(_ action: Muster_App_PanelAction, rowKey: String) {
         guard action.enabled else { return }
         if action.hasConfirm {
             pending = PanelPending(rowKey: rowKey, action: action)
+            request(.confirmCancel)
         } else {
             perform(action, rowKey: rowKey)
         }
@@ -312,20 +373,29 @@ public final class MenuPanelModel: ObservableObject {
     /// The open confirmation's confirm button.
     public func confirmPending() {
         guard let pending else { return }
-        self.pending = nil
+        dismissPending()
         perform(pending.action, rowKey: pending.rowKey)
     }
 
     public func cancelPending() {
-        pending = nil
+        dismissPending()
     }
 
     /// Esc: cancels an open confirmation first. Returns whether it did, so
     /// the window closes only when nothing else used the key.
     public func escape() -> Bool {
         guard pending != nil else { return false }
-        pending = nil
+        dismissPending()
         return true
+    }
+
+    /// Closes the confirmation and puts focus back on the row that
+    /// carried it, while that row is still drawn.
+    private func dismissPending() {
+        guard let pending else { return }
+        let row = PanelLayout.carrier(of: pending.rowKey, in: focusOrder)
+        self.pending = nil
+        if let row { request(row) }
     }
 
     /// Sends the action as Intent.menu_action with its carrier's key, then
@@ -356,13 +426,22 @@ public final class MenuPanelModel: ObservableObject {
         host.showMain()
     }
 
-    /// The header's Open, and every "N more in Muster" row.
+    /// The header's Open: raises the window on whatever it shows.
     public func openMain() {
         host.close()
         host.showMain()
     }
 
+    /// An "N more in Muster" row: Agents for every device, then the window
+    /// (menu-bar-ui §4.1).
+    public func openMore() {
+        host.openAgents("*")
+        host.close()
+        host.showMain()
+    }
+
     public func openSettings() {
+        guard settingsAvailable else { return }
         host.close()
         host.showSettings()
     }
@@ -386,9 +465,16 @@ public final class MenuPanelModel: ObservableObject {
         }
     }
 
-    /// Whether Rust's current views still carry the pending action.
-    private func carries(_ pending: PanelPending) -> Bool {
-        actions(for: pending.rowKey).contains { $0.id == pending.action.id && $0.hasConfirm }
+    /// Keeps the open confirmation in step with Rust: its text follows the
+    /// action as Rust sends it now, and it closes when the row, the action,
+    /// its Confirm or its `enabled` goes.
+    private func follow(_ pending: PanelPending) {
+        let current = actions(for: pending.rowKey).first { $0.id == pending.action.id }
+        guard let current, current.hasConfirm, current.enabled else {
+            dismissPending()
+            return
+        }
+        if current != pending.action { self.pending = PanelPending(rowKey: pending.rowKey, action: current) }
     }
 
     /// The actions a row key carries now, wherever the panel draws them.

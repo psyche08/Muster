@@ -184,6 +184,7 @@ final class PanelRecorder {
         case desk(Muster_App_DeskIntent.OneOf_Op)
         case monitors(Muster_App_MonitorsIntent.OneOf_Op)
         case selectDevice(String)
+        case openAgents(String)
         case showMain, showSettings, close, terminate
         case announce(String)
         case warn
@@ -199,6 +200,7 @@ final class PanelRecorder {
                   desk: { self.events.append(.desk($0)) },
                   monitors: { self.events.append(.monitors($0)) },
                   selectDevice: { self.events.append(.selectDevice($0)) },
+                  openAgents: { self.events.append(.openAgents($0)) },
                   showMain: { self.events.append(.showMain) },
                   showSettings: { self.events.append(.showSettings) },
                   close: { self.events.append(.close) },

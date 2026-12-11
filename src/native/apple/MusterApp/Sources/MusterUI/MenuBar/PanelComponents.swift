@@ -65,10 +65,13 @@ struct PanelGlyph: View {
 
 /// Rust's buttons for one row, styled only by `role` and sent by id with
 /// the row's key. An action that asks first opens its confirmation inline
-/// below the buttons; two buttons that do not fit side by side stack.
+/// below the buttons; two buttons that do not fit side by side stack. Each
+/// enabled button is in the panel's focus order after its row, with Full
+/// Keyboard Access on or off.
 struct PanelActionButtons: View {
     let actions: [Muster_App_PanelAction]
     let rowKey: String
+    var focus: FocusState<PanelFocusID?>.Binding
     @EnvironmentObject private var model: MenuPanelModel
 
     var body: some View {
@@ -78,24 +81,41 @@ struct PanelActionButtons: View {
                     HStack(spacing: MusterSpace.m) { buttons }
                     VStack(alignment: .leading, spacing: MusterSpace.s) { buttons }
                 }
-                InlineConfirmSlot(actions: actions, rowKey: rowKey)
+                InlineConfirmSlot(actions: actions, rowKey: rowKey, focus: focus)
             }
         }
     }
 
     @ViewBuilder private var buttons: some View {
         ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
-            PanelActionButton(action: action) { model.press(action, rowKey: rowKey) }
+            PanelActionButton(action: action, focusID: .action(rowKey, action.id), focus: focus) {
+                model.press(action, rowKey: rowKey)
+            }
         }
     }
 }
 
-/// One of Rust's buttons.
+/// One of Rust's buttons, focusable under `focusID`; Return and Space press
+/// it.
 struct PanelActionButton: View {
     let action: Muster_App_PanelAction
+    let focusID: PanelFocusID
+    var focus: FocusState<PanelFocusID?>.Binding
     let run: () -> Void
 
     var body: some View {
+        styled
+            .focusable(action.enabled)
+            .focused(focus, equals: focusID)
+            .onKeyPress(keys: [.return, .space]) { _ in
+                guard action.enabled else { return .ignored }
+                run()
+                return .handled
+            }
+            .id(focusID)
+    }
+
+    @ViewBuilder private var styled: some View {
         let button = Button(action: run) {
             Text(action.label).lineLimit(1).fixedSize()
         }
@@ -117,12 +137,13 @@ struct PanelActionButton: View {
 struct InlineConfirmSlot: View {
     let actions: [Muster_App_PanelAction]
     let rowKey: String
+    var focus: FocusState<PanelFocusID?>.Binding
     @EnvironmentObject private var model: MenuPanelModel
 
     var body: some View {
         if let pending = model.pending, pending.rowKey == rowKey,
            actions.contains(where: { $0.id == pending.action.id }) {
-            InlineConfirm(action: pending.action,
+            InlineConfirm(action: pending.action, focus: focus,
                           cancel: { model.cancelPending() },
                           confirm: { model.confirmPending() })
         }
@@ -130,13 +151,15 @@ struct InlineConfirmSlot: View {
 }
 
 /// Rust's Confirm inside the row: title, message, then Cancel and the
-/// confirm button, with focus on Cancel. Never a sheet, an alert or a
-/// popover over the non-activating panel (ADR 0437 §7).
+/// confirm button. Both are in the panel's focus order after the row
+/// (`confirmCancel`, `confirmAction`); the model moves focus to Cancel when
+/// it opens and back to the row when it closes. Never a sheet, an alert or
+/// a popover over the non-activating panel (ADR 0437 §7).
 struct InlineConfirm: View {
     let action: Muster_App_PanelAction
+    var focus: FocusState<PanelFocusID?>.Binding
     let cancel: () -> Void
     let confirm: () -> Void
-    @FocusState private var cancelFocused: Bool
 
     var body: some View {
         let text = InlineConfirmText(action)
@@ -158,8 +181,16 @@ struct InlineConfirm: View {
                 Button(action: cancel) { Text(text.cancel).lineLimit(1).fixedSize() }
                     .buttonStyle(.bordered).controlSize(.small)
                     .foregroundStyle(MusterTokens.color(.textPrimary))
-                    .focused($cancelFocused)
-                PanelActionButton(action: text.confirmAction, run: confirm)
+                    .focusable()
+                    .focused(focus, equals: .confirmCancel)
+                    .onKeyPress(keys: [.return, .space]) { _ in
+                        cancel()
+                        return .handled
+                    }
+                    .id(PanelFocusID.confirmCancel)
+                    .accessibilityIdentifier("panel.confirm.cancel")
+                PanelActionButton(action: text.confirmAction, focusID: .confirmAction, focus: focus, run: confirm)
+                    .accessibilityIdentifier("panel.confirm.action")
             }
             .padding(.top, MusterSpace.xs)
         }
@@ -169,7 +200,6 @@ struct InlineConfirm: View {
             .strokeBorder(MusterTokens.color(.separator)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.confirm")
-        .onAppear { cancelFocused = true }
         .onExitCommand(perform: cancel)
     }
 }

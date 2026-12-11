@@ -3,6 +3,7 @@
 // a fixed footer. Rust orders, caps and counts every list; the view draws
 // them as they come and filters nothing.
 #if os(macOS)
+import AppKit
 import MusterCore
 import SwiftUI
 
@@ -51,7 +52,10 @@ public struct MenuPanelView: View {
             model.setContentHeight(PanelPart.allCases.reduce(0) { $0 + (heights[$1] ?? 0) } + 2)
         }
         .onChange(of: model.focusRequest) { _, request in
-            if let request { focus = request.target }
+            // A turn later, so a target the same change inserts (the inline
+            // confirmation's Cancel) is in the hierarchy first.
+            guard let request else { return }
+            DispatchQueue.main.async { focus = request.target }
         }
         .onMoveCommand { direction in
             switch direction {
@@ -139,7 +143,7 @@ struct PanelFooter: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(MusterTokens.color(.textPrimary))
-                .disabled(model.menuBar == nil)
+                .disabled(!model.settingsAvailable)
                 .focusable()
                 .focused(focus, equals: .settings)
                 .id(PanelFocusID.settings)
@@ -197,9 +201,7 @@ struct PanelBodyView: View {
                 SessionsSection(menuBar: menuBar, focus: focus)
             case .sharedMacs:
                 if let desk = model.desk {
-                    SharedMacsSection(view: desk, send: model.send)
-                        .focused(focus, equals: .sharedMacs)
-                        .id(PanelFocusID.sharedMacs)
+                    SharedMacsSection(view: desk, focus: focus, send: model.send)
                 }
             case .displays:
                 if let monitors = model.monitors {
@@ -253,7 +255,7 @@ struct AttentionSection: View {
                 AttentionRowView(row: row, focus: focus)
             }
             if menuBar.hasAttentionMore {
-                MoreRow(more: menuBar.attentionMore, target: .attentionMore, focus: focus) { model.openMain() }
+                MoreRow(more: menuBar.attentionMore, target: .attentionMore, focus: focus) { model.openMore() }
             }
         }
     }
@@ -294,7 +296,7 @@ struct AttentionRowView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(PanelSpeech.attention(row))
-                PanelActionButtons(actions: row.actions, rowKey: row.key)
+                PanelActionButtons(actions: row.actions, rowKey: row.key, focus: focus)
             }
         }
         .padding(.vertical, MusterSpace.xxs)
@@ -324,7 +326,7 @@ struct SessionsSection: View {
                 MenuSessionRowView(row: row, focus: focus)
             }
             if menuBar.hasSessionsMore {
-                MoreRow(more: menuBar.sessionsMore, target: .sessionsMore, focus: focus) { model.openMain() }
+                MoreRow(more: menuBar.sessionsMore, target: .sessionsMore, focus: focus) { model.openMore() }
             }
             ForEach(menuBar.offlineHosts, id: \.deviceID) { notice in
                 HStack(spacing: MusterSpace.m) {
@@ -365,10 +367,10 @@ struct MenuSessionRowView: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("panel.session.\(row.key)")
                 if !row.actions.isEmpty {
-                    PanelActionMenu(actions: row.actions, rowKey: row.key)
+                    PanelActionMenu(actions: row.actions, rowKey: row.key, rowTitle: row.title, focus: focus)
                 }
             }
-            InlineConfirmSlot(actions: row.actions, rowKey: row.key)
+            InlineConfirmSlot(actions: row.actions, rowKey: row.key, focus: focus)
         }
         .id(PanelFocusID.session(row.key))
     }
@@ -404,28 +406,107 @@ struct MenuSessionRowView: View {
 }
 
 /// Rust's actions behind "…", for rows whose own click does something
-/// else. An action that asks first opens its confirmation in the row.
+/// else. A focusable button in the panel's focus order after its row that
+/// pops up an AppKit menu, so Return, Space and VoiceOver open it with Full
+/// Keyboard Access on or off. VoiceOver reads "More actions" with the row's
+/// title. An action that asks first opens its confirmation in the row.
 struct PanelActionMenu: View {
     let actions: [Muster_App_PanelAction]
     let rowKey: String
+    /// The row's title, VoiceOver's value for the button.
+    let rowTitle: String
+    var focus: FocusState<PanelFocusID?>.Binding
     @EnvironmentObject private var model: MenuPanelModel
+    @State private var anchor = PanelMenuAnchor()
 
     var body: some View {
-        Menu {
-            ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
-                Button(action.label) { model.press(action, rowKey: rowKey) }
-                    .disabled(!action.enabled)
-                    .help(action.enabled ? "" : action.disabledReason)
-            }
-        } label: {
+        Button(action: open) {
             Image(systemName: "ellipsis")
                 .frame(width: MusterIcon.minHit, height: MusterIcon.minHit)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .background(PanelMenuAnchorView(anchor: anchor))
         .fixedSize()
         .foregroundStyle(MusterTokens.color(.textSecondary))
+        .focusable()
+        .focused(focus, equals: .moreActions(rowKey))
+        .onKeyPress(keys: [.return, .space]) { _ in
+            open()
+            return .handled
+        }
+        .id(PanelFocusID.moreActions(rowKey))
+        .help(Text("More actions"))
         .accessibilityLabel(Text("More actions"))
+        .accessibilityValue(rowTitle)
+        .accessibilityIdentifier("panel.more.\(rowKey)")
+    }
+
+    private func open() {
+        let rowKey = rowKey
+        let model = model
+        anchor.popUp(Self.menu(actions) { model.press($0, rowKey: rowKey) })
+    }
+
+    /// The menu: Rust's labels in Rust's order, disabled ones with their
+    /// reason as the tooltip.
+    static func menu(_ actions: [Muster_App_PanelAction],
+                     press: @escaping @MainActor (Muster_App_PanelAction) -> Void) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for action in actions {
+            let item = PanelMenuItem(title: action.label) { press(action) }
+            item.isEnabled = action.enabled
+            item.toolTip = action.enabled ? nil : action.disabledReason
+            menu.addItem(item)
+        }
+        return menu
+    }
+}
+
+/// A menu item that runs a closure.
+final class PanelMenuItem: NSMenuItem {
+    private let run: @MainActor () -> Void
+
+    init(title: String, run: @escaping @MainActor () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    @objc private func fire() {
+        MainActor.assumeIsolated { run() }
+    }
+}
+
+/// The AppKit view a "…" menu pops up under.
+@MainActor
+final class PanelMenuAnchor {
+    weak var view: NSView?
+
+    func popUp(_ menu: NSMenu) {
+        guard let view else { return }
+        let below = view.isFlipped ? view.bounds.maxY + 2 : view.bounds.minY - 2
+        menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.minX, y: below), in: view)
+    }
+}
+
+struct PanelMenuAnchorView: NSViewRepresentable {
+    let anchor: PanelMenuAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        anchor.view = view
     }
 }
 
@@ -464,13 +545,13 @@ struct DevicesSection: View {
                 .accessibilityAddTraits(.isButton)
             }
             if menuBar.hasDevicesMore {
-                MoreRow(more: menuBar.devicesMore, target: .devicesMore, focus: focus) { model.openMain() }
+                MoreRow(more: menuBar.devicesMore, target: .devicesMore, focus: focus) { model.openMore() }
             }
         }
     }
 }
 
-/// "2 more in Muster": opens the main window.
+/// "2 more in Muster": opens Agents for every device in the main window.
 struct MoreRow: View {
     let more: Muster_App_More
     let target: PanelFocusID
@@ -559,10 +640,11 @@ enum PanelTone {
         }
     }
 
-    /// What Return on a row presses: its PRIMARY action, else its first
-    /// enabled one.
+    /// What Return on a row presses: its enabled PRIMARY action, and
+    /// nothing on a row without one (a clipboard notice's Dismiss is not
+    /// pressed by accident).
     static func returnAction(_ actions: [Muster_App_PanelAction]) -> Muster_App_PanelAction? {
-        actions.first { $0.role == .primary && $0.enabled } ?? actions.first { $0.enabled }
+        actions.first { $0.role == .primary && $0.enabled }
     }
 }
 #endif

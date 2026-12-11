@@ -13,41 +13,76 @@ struct MonitorsPanelSection: View {
     var focus: FocusState<PanelFocusID?>.Binding
     let send: PanelSend
 
+    /// One piece of the section, in the order it is drawn and read. Each is
+    /// Rust's list or text; there is no piece for Dim all or Restore.
+    enum Element: Equatable {
+        /// "Reading displays…" before the first groups.
+        case loading
+        case group(Muster_App_MonitorGroup)
+        /// The "Disconnected" heading over Rust's list.
+        case disconnectedTitle
+        case disconnected(Muster_App_DisconnectedMonitor)
+        case notice(String, Muster_App_Tone)
+        case empty(String)
+
+        var id: String {
+            switch self {
+            case .loading: "loading"
+            case .group(let group): "group/\(group.key)"
+            case .disconnectedTitle: "disconnected"
+            case .disconnected(let row): "disconnected/\(row.key)"
+            case .notice: "notice"
+            case .empty: "empty"
+            }
+        }
+    }
+
+    static func elements(_ view: Muster_App_MonitorsView) -> [Element] {
+        var out: [Element] = []
+        if view.loading, view.groups.isEmpty { out.append(.loading) }
+        out += view.groups.map(Element.group)
+        if !view.disconnected.isEmpty {
+            out.append(.disconnectedTitle)
+            out += view.disconnected.map(Element.disconnected)
+        }
+        if !view.notice.isEmpty { out.append(.notice(view.notice, view.noticeTone)) }
+        if !view.emptyText.isEmpty { out.append(.empty(view.emptyText)) }
+        return out
+    }
+
     var body: some View {
         PanelSection(title: String(localized: "Displays"), scope: view.scopeLabel, id: .displays) {
-            if view.loading, view.groups.isEmpty {
-                HStack(spacing: MusterSpace.m) {
-                    ProgressView().controlSize(.small)
-                    Text("Reading displays…")
-                        .chatFont(.caption)
+            ForEach(Self.elements(view), id: \.id) { element in
+                switch element {
+                case .loading:
+                    HStack(spacing: MusterSpace.m) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading displays…")
+                            .chatFont(.caption)
+                            .foregroundStyle(MusterTokens.color(.textSecondary))
+                    }
+                    .accessibilityElement(children: .combine)
+                case .group(let group):
+                    MonitorGroupView(group: group, focus: focus, send: send)
+                case .disconnectedTitle:
+                    Text("Disconnected")
+                        .chatFont(.caption).fontWeight(.semibold)
                         .foregroundStyle(MusterTokens.color(.textSecondary))
-                }
-                .accessibilityElement(children: .combine)
-            }
-            ForEach(view.groups, id: \.key) { group in
-                MonitorGroupView(group: group, focus: focus, send: send)
-            }
-            if !view.disconnected.isEmpty {
-                Text("Disconnected")
-                    .chatFont(.caption).fontWeight(.semibold)
-                    .foregroundStyle(MusterTokens.color(.textSecondary))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, MusterSpace.xs)
-                ForEach(view.disconnected, id: \.key) { row in
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, MusterSpace.xs)
+                case .disconnected(let row):
                     DisconnectedMonitorRow(row: row, focus: focus)
+                case .notice(let text, let tone):
+                    Text(text)
+                        .chatFont(.caption)
+                        .foregroundStyle(MusterTokens.color(MusterTokens.tone(tone).foreground))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("panel.displays.notice")
+                case .empty(let text):
+                    Text(text)
+                        .chatFont(.caption)
+                        .foregroundStyle(MusterTokens.color(.textTertiary))
                 }
-            }
-            if !view.notice.isEmpty {
-                Text(view.notice)
-                    .chatFont(.caption)
-                    .foregroundStyle(MusterTokens.color(MusterTokens.tone(view.noticeTone).foreground))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("panel.displays.notice")
-            }
-            if !view.emptyText.isEmpty {
-                Text(view.emptyText)
-                    .chatFont(.caption)
-                    .foregroundStyle(MusterTokens.color(.textTertiary))
             }
         }
     }
@@ -76,6 +111,7 @@ struct MonitorGroupView: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             if group.expanded {
                 ForEach(group.rows, id: \.key) { row in
                     MonitorRowView(row: row, focus: focus, send: send)
@@ -86,8 +122,9 @@ struct MonitorGroupView: View {
 }
 
 /// One display: glyph, name, the percent (or why it cannot change), the
-/// slider, a pending glyph, Rust's state line with its PRIMARY action
-/// (Try Again), and the other actions behind "…".
+/// slider, a glyph while a write is pending, deferred or failed, Rust's
+/// state line with its PRIMARY action (Try Again), and the other actions
+/// behind "…". Return on the row presses its PRIMARY action.
 struct MonitorRowView: View {
     let row: Muster_App_MonitorRow
     var focus: FocusState<PanelFocusID?>.Binding
@@ -96,13 +133,13 @@ struct MonitorRowView: View {
     @State private var flush: Task<Void, Never>?
 
     var body: some View {
-        let shown = BrightnessControl.shown(row, dragging: control.dragging)
+        let shown = control.shown(row)
         VStack(alignment: .leading, spacing: MusterSpace.xs) {
             HStack(alignment: .top, spacing: MusterSpace.xs) {
                 slider(shown: shown)
                 let more = row.actions.filter { $0.role != .primary }
                 if !more.isEmpty {
-                    PanelActionMenu(actions: more, rowKey: row.key)
+                    PanelActionMenu(actions: more, rowKey: row.key, rowTitle: row.title, focus: focus)
                 }
             }
             if let line = MonitorRowText.stateLine(row) {
@@ -117,13 +154,14 @@ struct MonitorRowView: View {
             }
             let inline = row.actions.filter { $0.role == .primary }
             if !inline.isEmpty {
-                PanelActionButtons(actions: inline, rowKey: row.key)
+                PanelActionButtons(actions: inline, rowKey: row.key, focus: focus)
                     .padding(.leading, MusterIcon.glyphBox + MusterSpace.m)
             }
-            InlineConfirmSlot(actions: row.actions.filter { $0.role != .primary }, rowKey: row.key)
+            InlineConfirmSlot(actions: row.actions.filter { $0.role != .primary }, rowKey: row.key, focus: focus)
         }
         .id(PanelFocusID.monitor(row.key))
         .accessibilityIdentifier("panel.display.\(row.key)")
+        .onChange(of: row) { _, row in control.observe(row) }
         .onDisappear { flush?.cancel() }
     }
 
@@ -142,6 +180,12 @@ struct MonitorRowView: View {
                 if MonitorRowText.pending(row) {
                     ProgressView().controlSize(.mini)
                         .frame(width: MusterIcon.inline, height: MusterIcon.inline)
+                } else if let glyph = MonitorRowText.stateGlyph(row) {
+                    Image(systemName: glyph)
+                        .font(.system(size: MusterIcon.inline - 2))
+                        .foregroundStyle(MusterTokens.color(MusterTokens.tone(row.tone).foreground))
+                        .frame(width: MusterIcon.inline, height: MusterIcon.inline)
+                        .accessibilityHidden(true)
                 }
                 Text(MonitorRowText.trailing(row, shown: shown))
                     .chatFont(.caption).monospacedDigit()
@@ -163,16 +207,15 @@ struct MonitorRowView: View {
         .focused(focus, equals: .monitor(row.key))
         .onKeyPress(.leftArrow) { step(-1) }
         .onKeyPress(.rightArrow) { step(1) }
+        .onKeyPress(.return) {
+            guard let action = PanelTone.returnAction(row.actions) else { return .ignored }
+            send.press(action, row.key)
+            return .handled
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.a11YLabel.isEmpty ? row.title : row.a11YLabel)
         .accessibilityValue(MonitorRowText.accessibilityValue(row, shown: shown))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: _ = step(1)
-            case .decrement: _ = step(-1)
-            @unknown default: break
-            }
-        }
+        .modifier(AdjustableWhen(enabled: BrightnessControl.adjustable(row)) { direction in _ = step(direction) })
     }
 
     private func moved(to value: Double) {
@@ -209,9 +252,30 @@ struct MonitorRowView: View {
     }
 
     private func step(_ direction: Int) -> KeyPress.Result {
-        guard let commit = BrightnessControl.step(row, direction: direction) else { return .ignored }
+        guard let commit = control.step(row, direction: direction) else { return .ignored }
         send.monitors(.setLevel(commit))
         return .handled
+    }
+}
+
+/// VoiceOver's adjustable action, only on a row whose slider moves: a
+/// blocked or level-less row is not announced as adjustable.
+private struct AdjustableWhen: ViewModifier {
+    let enabled: Bool
+    let step: (Int) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: step(1)
+                case .decrement: step(-1)
+                @unknown default: break
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -229,7 +293,7 @@ struct DisconnectedMonitorRow: View {
                 .foregroundStyle(MusterTokens.color(.textSecondary))
                 .lineLimit(1).truncationMode(.tail)
             Spacer(minLength: MusterSpace.m)
-            PanelActionButtons(actions: row.actions, rowKey: row.key)
+            PanelActionButtons(actions: row.actions, rowKey: row.key, focus: focus)
         }
         .focusable()
         .focused(focus, equals: .disconnected(row.key))
