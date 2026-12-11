@@ -68,9 +68,11 @@ let package = Package(
                 .product(name: "MarkdownUI", package: "swift-markdown-ui", condition: .when(platforms: [.macOS, .iOS])),
             ],
             // The pinned Mermaid release, its license and Muster's glue for
-            // the offline diagram renderer (MermaidRenderer.swift). Xcode's
-            // app targets get them through this package's resource bundle.
-            resources: [.copy("Resources/Mermaid")]
+            // the offline diagram renderer (MermaidRenderer.swift), and the
+            // status item's template PDFs (MenuBar/StatusGlyphs.swift,
+            // scripts/generate-status-glyphs.py). Xcode's app targets get
+            // them through this package's resource bundle.
+            resources: [.copy("Resources/Mermaid"), .process("Resources/StatusGlyphs")]
         ),
         // The unbundled macOS app for development (`swift run MusterDev`);
         // XcodeGen builds Muster.app (target MusterMac) from project.yml.

@@ -307,13 +307,13 @@
 ### 11. Slices
 
 1. S17-0: this ADR.
-2. S17-1: `MusterTokens`, the glyph PDFs and their generator, and the
-   check-i18n extension, with tests.
+2. S17-1: `MusterTokens`, the glyph PDFs and their generator,
+   `StatusGlyphs`, and the check-i18n extension, with tests.
 3. S17-2: the delegate, `MusterModel.startOnce()`, `WindowGroup(id:
    "main")`, `WindowPresenter` with `WindowOpenerBridge`, Settings…
    through it, and the regenerated Xcode project, with tests.
-4. S17-3: `StatusGlyphs`, `StatusItemState`, `StatusMenu` and
-   `StatusItemController`, and its wiring in the delegate, with tests.
+4. S17-3: `StatusItemState`, `StatusMenu` and `StatusItemController`,
+   and its wiring in the delegate, with tests.
 5. S17-4: the panel with S15 data (window, frame, model, header,
    attention, service card, sessions, devices, footer, inline confirm,
    the minimal pre-core panel, focus and announcements, the
@@ -370,6 +370,15 @@ Results are recorded here as each slice lands.
 
 - S17-0: `scripts/check-adr.sh origin/main` and `python3
   scripts/check-public-content.py`.
+- S17-1: `swift test` (`MusterTokensTests`: every text pair at 4.5:1 and
+  every non-text pair at 3:1 in all four appearances, text on every tile
+  fill, the AppKit colour following the drawing appearance;
+  `StatusGlyphsTests`: every PDF in the bundle at 18 × 18 pt, the 12
+  images template at 1× and 2×, every pair at least 6 pixels apart at 1×,
+  the knock-outs, the corners, and unknown values drawing the plain mark),
+  `python3 scripts/check-i18n.py` with bare `NSMenuItem(title:)` and
+  `.toolTip =` literals flagged, and a rerun of the generator giving the
+  same bytes.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in
