@@ -47,9 +47,11 @@ after the container last started:
   reconciliation (ADR 0156) adds two every five minutes, 576 a day. Each
   status read adds three. A configuration without the Multica server and app
   URLs adds one or two more on every pass, to read them from the guest; the
-  operator's configuration has them. About 6,300 execs a day at about 75 KB is about
-  470 MB a day, which matches 950 MB after two days. With nobody looking at
-  Multica settings, an idle minute added 0.2 MB.
+  operator's configuration has them. About 6,300 execs a day at about 75 KB
+  is about 470 MB a day, which matches 950 MB after two days. Sampled from the
+  host every minute for six minutes, with no exec but Muster's, the helper grew
+  from 975.8 MB to 977.9 MB, 0.33 MB a minute or about 4.4 execs, while the
+  virtual machine stayed at 799.2 to 799.3 MB and musterd at 78 to 85 MB.
 
 A second virtual machine on the same Mac, a 4 GiB Linux CI container, showed
 4.27 GB. Its guest had 2.9 GB free: pages touched by test runs and freed again,
