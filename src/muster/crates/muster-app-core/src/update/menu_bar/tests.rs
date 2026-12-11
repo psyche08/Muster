@@ -19,13 +19,15 @@ impl crate::Shell for QuietShell {
 
 /// A reducer context. Nothing reads its messages, and the tests never
 /// yield, so the watches it starts do not run.
-async fn context(dir: &Path) -> Ctx {
+pub(in crate::update) async fn context(dir: &Path) -> Ctx {
     context_and_loop(dir).await.0
 }
 
 /// A reducer context and the loop its tasks send to, for a test that lets
 /// the watches run.
-async fn context_and_loop(dir: &Path) -> (Ctx, tokio::sync::mpsc::UnboundedReceiver<crate::Loop>) {
+pub(in crate::update) async fn context_and_loop(
+    dir: &Path,
+) -> (Ctx, tokio::sync::mpsc::UnboundedReceiver<crate::Loop>) {
     let shell = Arc::new(QuietShell);
     let config = crate::AppConfig {
         dir: dir.into(),
@@ -53,7 +55,12 @@ async fn context_and_loop(dir: &Path) -> (Ctx, tokio::sync::mpsc::UnboundedRecei
     (ctx, rx)
 }
 
-fn member(id: &str, name: &str, presence: &str, is_self: bool) -> v1::MemberView {
+pub(in crate::update) fn member(
+    id: &str,
+    name: &str,
+    presence: &str,
+    is_self: bool,
+) -> v1::MemberView {
     v1::MemberView {
         device_id: id.into(),
         name: name.into(),
@@ -67,7 +74,7 @@ fn member(id: &str, name: &str, presence: &str, is_self: bool) -> v1::MemberView
 
 /// Mac-A's core on a macOS desktop, on any test host, with Mac-B and Mac-C
 /// online.
-fn desktop() -> State {
+pub(in crate::update) fn desktop() -> State {
     let mut state = State::new(false, Some("mac-a".into()));
     state.menu.supported = true;
     state.self_info = Some(v1::DeviceInfo {
@@ -128,7 +135,7 @@ fn feed(state: &mut State, device: &str, name: &str, sessions: Vec<v1::AgentSess
     state.menu_sessions.insert(device.into(), sessions);
 }
 
-fn menu(state: &State) -> app::MenuBarView {
+pub(in crate::update) fn menu(state: &State) -> app::MenuBarView {
     view(state).expect("a macOS desktop has a menu bar")
 }
 
@@ -231,7 +238,7 @@ fn show_item(state: &mut State, ctx: &Ctx, shown: bool) {
     );
 }
 
-fn act(state: &mut State, ctx: &Ctx, row_key: &str, action_id: &str) {
+pub(in crate::update) fn act(state: &mut State, ctx: &Ctx, row_key: &str, action_id: &str) {
     crate::update::intent(
         state,
         ctx,
@@ -1448,4 +1455,279 @@ async fn embedded_core_has_no_menu_bar() {
     assert!(state.chat.is_none());
     assert!(view(&state).is_none());
     assert!(crate::render::view_model(&state).menu_bar.is_none());
+}
+
+// ------------------------------------------------------------- sharing (ADR 0436)
+
+/// Sharing's status as musterd answers it, through the answer path.
+fn sharing(state: &mut State, status: v1::DeskStatus) {
+    crate::update::desk::msg_answer(state, "test", 0, Ok(Box::new(status)));
+}
+
+/// Sharing on with Mac-B and Mac-C shared, everything granted.
+fn shared() -> v1::DeskStatus {
+    v1::DeskStatus {
+        policy: Some(v1::DeskPolicy {
+            enabled: true,
+            grants: ["mac-b", "mac-c"]
+                .into_iter()
+                .map(|id| v1::DeskGrant {
+                    device_id: id.into(),
+                    share: true,
+                })
+                .collect(),
+            ..Default::default()
+        }),
+        mode: v1::DeskMode::Ready as i32,
+        ..Default::default()
+    }
+}
+
+/// A status with one row of each kind sharing adds.
+fn every_desk_row() -> v1::DeskStatus {
+    let now = crate::update::desk::now_ms();
+    let mut status = shared();
+    status.mode = v1::DeskMode::Interrupted as i32;
+    let policy = status.policy.as_mut().unwrap();
+    policy.enabled = false;
+    policy.clipboard_notice = true;
+    status.permissions = Some(v1::DeskPermissions {
+        accessibility: v1::DeskAccess::NotDetermined as i32,
+        holder_path: "/Applications/Muster.app/Contents/MacOS/musterd".into(),
+        ..Default::default()
+    });
+    status.end = Some(v1::DeskEnd {
+        device_id: "mac-b".into(),
+        reason: v1::DeskReason::GrantRevoked as i32,
+        at_unix_ms: now,
+    });
+    status.invites = vec![v1::DeskInvite {
+        device_id: "mac-c".into(),
+        received_unix_ms: now,
+        expires_unix_ms: u64::MAX,
+    }];
+    status
+}
+
+/// Where input goes follows the desk; RECEIVING wins while this Mac both
+/// sends and receives (R145), and the icon's label says it.
+#[test]
+fn mode_from_desk_receiving_wins() {
+    let mut state = desktop();
+    let mut status = shared();
+    assert_eq!(menu(&state).mode(), MenuBarMode::Idle, "while loading");
+    sharing(&mut state, status.clone());
+    let view = menu(&state);
+    assert_eq!(view.mode(), MenuBarMode::Idle);
+    assert_eq!(
+        view.icon_label,
+        t!(menu::ICON_LABEL, summary = view.summary)
+    );
+
+    status.mode = v1::DeskMode::Sending as i32;
+    status.sending_to = "mac-b".into();
+    sharing(&mut state, status.clone());
+    let view = menu(&state);
+    assert_eq!(view.mode(), MenuBarMode::Sending);
+    assert_eq!(
+        view.icon_label,
+        t!(
+            menu::ICON_LABEL_SHARING,
+            summary = view.summary,
+            sharing = t!(desk::STATUS_SENDING, mac = "Mac-B")
+        )
+    );
+
+    status.mode = v1::DeskMode::Receiving as i32;
+    status.visitor = "mac-c".into();
+    sharing(&mut state, status.clone());
+    assert_eq!(menu(&state).mode(), MenuBarMode::Receiving);
+    status.mode = v1::DeskMode::ReceivingPointer as i32;
+    sharing(&mut state, status.clone());
+    assert_eq!(menu(&state).mode(), MenuBarMode::Receiving);
+    status.mode = v1::DeskMode::Pointing as i32;
+    status.visitor.clear();
+    sharing(&mut state, status);
+    assert_eq!(menu(&state).mode(), MenuBarMode::Sending);
+}
+
+#[test]
+fn badge_problem_from_desk_and_invite_raises_needs_you() {
+    let mut state = desktop();
+    let mut status = shared();
+    status.invites = vec![v1::DeskInvite {
+        device_id: "mac-c".into(),
+        received_unix_ms: 1,
+        expires_unix_ms: u64::MAX,
+    }];
+    sharing(&mut state, status.clone());
+    let view = menu(&state);
+    assert_eq!(view.badge(), MenuBarBadge::NeedsYou);
+    assert_eq!(view.attention[0].kind(), AttentionKind::AttentionDeskInvite);
+    assert_eq!(view.focus(), MenuFocus::FirstAttention);
+
+    status.permissions = Some(v1::DeskPermissions {
+        post_event: v1::DeskAccess::Denied as i32,
+        accessibility: v1::DeskAccess::Granted as i32,
+        ..Default::default()
+    });
+    sharing(&mut state, status.clone());
+    let view = menu(&state);
+    assert_eq!(view.badge(), MenuBarBadge::Problem);
+    assert_eq!(view.attention[0].kind(), AttentionKind::AttentionPermission);
+
+    // Interrupted is a problem too, until it is dismissed.
+    let mut interrupted = shared();
+    interrupted.mode = v1::DeskMode::Interrupted as i32;
+    interrupted.policy.as_mut().unwrap().enabled = false;
+    sharing(&mut state, interrupted);
+    assert_eq!(menu(&state).badge(), MenuBarBadge::Problem);
+}
+
+/// Extends `every_attention_row_has_one_primary_at_most` to every kind
+/// sharing adds.
+#[test]
+fn every_attention_kind_has_an_action_and_at_most_one_primary() {
+    let mut state = desktop();
+    let mut status = every_desk_row();
+    sharing(&mut state, status.clone());
+    let now = crate::update::desk::now_ms();
+    let mut rows: Vec<_> = crate::update::desk::attention_rows(&state, now)
+        .into_iter()
+        .map(|item| item.row)
+        .collect();
+    // The relay and update kinds need a shared Mac with the switch on.
+    let policy = status.policy.as_mut().unwrap();
+    policy.enabled = true;
+    status.mode = v1::DeskMode::Ready as i32;
+    status.peers = vec![
+        v1::DeskPeerStatus {
+            device_id: "mac-b".into(),
+            path: v1::DeskPath::Relay as i32,
+            ..Default::default()
+        },
+        v1::DeskPeerStatus {
+            device_id: "mac-c".into(),
+            incompatible: true,
+            ..Default::default()
+        },
+    ];
+    sharing(&mut state, status);
+    rows.extend(
+        crate::update::desk::attention_rows(&state, now)
+            .into_iter()
+            .map(|item| item.row),
+    );
+    let kinds: HashSet<_> = rows.iter().map(|r| r.kind()).collect();
+    for kind in [
+        AttentionKind::AttentionPermission,
+        AttentionKind::AttentionDeskInterrupted,
+        AttentionKind::AttentionDeskEnded,
+        AttentionKind::AttentionRelayBlocked,
+        AttentionKind::AttentionDeskInvite,
+        AttentionKind::AttentionNeedsUpdate,
+        AttentionKind::AttentionClipboardNotice,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
+    for row in &rows {
+        assert!(!row.actions.is_empty(), "{:?}", row.kind());
+        let primary = row
+            .actions
+            .iter()
+            .filter(|a| a.role() == ActionRole::Primary)
+            .count();
+        assert!(primary <= 1, "{:?}", row.kind());
+        assert!(!row.title.is_empty() && !row.scope_label.is_empty());
+        for action in &row.actions {
+            if let Some(confirm) = &action.confirm {
+                assert!(!confirm.offer_dont_ask, "{}", action.id);
+            }
+        }
+    }
+}
+
+/// While the service is not ready only its card shows; sharing's rows wait.
+#[test]
+fn service_card_suppresses_desk_rows() {
+    let mut state = desktop();
+    sharing(&mut state, every_desk_row());
+    state.menu.service_error = Some("connection refused".into());
+    let view = menu(&state);
+    assert_eq!(view.attention.len(), 1);
+    assert_eq!(view.attention[0].kind(), AttentionKind::AttentionService);
+    assert!(view.attention_more.is_none());
+
+    state.menu.service_error = Option::None;
+    state.self_info = Option::None;
+    let view = menu(&state);
+    assert_eq!(view.service(), ServiceState::ServiceStarting);
+    assert!(view.attention.is_empty());
+}
+
+/// FAILED first, then the kinds in ADR 0436's order, then the newest, at
+/// most three with the rest counted.
+#[test]
+fn attention_order_failed_then_kind_then_time_capped_at_three() {
+    let now = crate::update::desk::now_ms();
+    let mut state = desktop();
+    let mut status = shared();
+    status.policy.as_mut().unwrap().clipboard_notice = true;
+    status.permissions = Some(v1::DeskPermissions {
+        accessibility: v1::DeskAccess::NotDetermined as i32,
+        ..Default::default()
+    });
+    status.end = Some(v1::DeskEnd {
+        device_id: "mac-c".into(),
+        reason: v1::DeskReason::AdapterDown as i32,
+        at_unix_ms: now,
+    });
+    status.peers = vec![v1::DeskPeerStatus {
+        device_id: "mac-b".into(),
+        path: v1::DeskPath::Relay as i32,
+        ..Default::default()
+    }];
+    status.invites = ["mac-c", "mac-b"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| v1::DeskInvite {
+            device_id: id.into(),
+            received_unix_ms: now + i as u64,
+            expires_unix_ms: u64::MAX,
+        })
+        .collect();
+    sharing(&mut state, status);
+    let view = menu(&state);
+    let keys: Vec<_> = view.attention.iter().map(|r| r.key.clone()).collect();
+    assert_eq!(
+        keys,
+        [
+            "desk.permission.accessibility".to_owned(),
+            format!("desk.ended.{now}"),
+            "desk.relay.mac-b".to_owned(),
+        ]
+    );
+    let more = view.attention_more.as_ref().unwrap();
+    assert_eq!(more.count, 3);
+    assert_eq!(more.label, t!(menu::MORE_IN_MUSTER, count = 3));
+    assert_eq!(view.badge(), MenuBarBadge::Problem);
+
+    // Past the cap the order goes on: the newer invite before the older,
+    // then the notice.
+    state.menu.dismissed = Seen::default();
+    for key in &keys {
+        state.menu.dismissed.set(key, 1);
+    }
+    let view = menu(&state);
+    let keys: Vec<_> = view.attention.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "desk.invite.mac-b",
+            "desk.invite.mac-c",
+            "desk.clipboard_notice"
+        ]
+    );
+    assert!(view.attention_more.is_none());
+    assert_eq!(view.badge(), MenuBarBadge::NeedsYou);
 }

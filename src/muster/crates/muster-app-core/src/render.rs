@@ -195,7 +195,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         vision: Some(state.vision.clone()),
         file_guard: crate::update::file_guard::view(state),
         menu_bar: crate::update::menu_bar::view(state),
-        desk: None,
+        desk: crate::update::desk::view(state).map(Box::new),
         monitors: None,
         settings_section: None,
         report: crate::update::report::view(state),

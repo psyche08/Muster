@@ -35,6 +35,7 @@ mod approval_cards;
 mod catalog;
 mod cli;
 pub(crate) mod code_runs;
+pub(crate) mod desk;
 mod desktop_chats;
 mod desktop_session;
 pub(crate) mod device_blackout;
@@ -233,6 +234,25 @@ pub enum Msg {
         epoch: u64,
         device: String,
         result: Result<v1::AgentSessionPage, Error>,
+    },
+    /// Sharing's status from the desk watch `epoch` (ADR 0436).
+    Desk {
+        epoch: u64,
+        status: Box<v1::DeskStatus>,
+    },
+    /// The desk watch `epoch` ended, however it ended.
+    DeskWatchEnded {
+        epoch: u64,
+    },
+    /// Time to reopen the desk watch, if `retry` is still the pending one.
+    DeskWatchRetry {
+        retry: u64,
+    },
+    /// A desk write's answer; `quit` is a Pause Sharing and Quit id, or 0.
+    DeskAnswer {
+        op: &'static str,
+        quit: u64,
+        result: Result<Box<v1::DeskStatus>, Error>,
     },
     /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
@@ -446,6 +466,14 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
     id
 }
 
+/// Shows a Settings page (ADR 0436 §9). Navigation and
+/// `ViewModel.settings_section` land with the Settings slice; until then
+/// the shell raises the main window (`RAISE_MAIN_WINDOW`) and the core
+/// keeps its screen.
+pub(super) fn open_settings(_state: &mut State, _ctx: &Ctx, open: app::OpenSettings) {
+    log::debug!("settings: {:?}", open.section());
+}
+
 pub fn init(state: &mut State, ctx: &Ctx) {
     activate_network(state, ctx);
     load_basics(state, ctx);
@@ -554,9 +582,11 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::AppUpdateAction(a) => app_update::action(state, ctx, a),
         It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
-        // Sharing, displays and Settings navigation land in the later S16
-        // commits (ADR 0436 §13); until then the core ignores them.
-        It::Desk(_) | It::Monitors(_) | It::OpenSettings(_) => {}
+        It::Desk(d) => desk::intent(state, ctx, d),
+        It::OpenSettings(o) => open_settings(state, ctx, o),
+        // Displays land in a later S16 commit (ADR 0436 §13); until then the
+        // core ignores them.
+        It::Monitors(_) => {}
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -763,7 +793,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::UpdateApplied(result) => network::msg_update_applied(state, ctx, result),
         Msg::Info(result) => {
             menu_bar::observe_info(state, &result);
-            network::msg_info(state, ctx, result)
+            let answered = result.is_ok();
+            network::msg_info(state, ctx, result);
+            if answered {
+                desk::daemon_answered(state, ctx);
+            }
         }
         Msg::Network(status) => {
             // Only this device's daemon reports the network status.
@@ -780,10 +814,16 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::BrowserStatus { device, result } => network::msg_browser_status(state, device, result),
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
         Msg::Policy(Ok(policy)) => {
-            if state.policy.as_ref() != Some(&policy) {
+            // Sharing is written through DeskRequest, not the Access page:
+            // a change to it alone keeps an open allowlist draft (ADR 0436).
+            let access = |p: &v1::Policy| v1::Policy {
+                desk: None,
+                ..p.clone()
+            };
+            if state.policy.as_ref().map(access) != Some(access(&policy)) {
                 state.application_access_draft = None;
-                state.policy = Some(policy);
             }
+            state.policy = Some(policy);
         }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
         Msg::Invite(result) => network::msg_invite(state, result),
@@ -978,6 +1018,10 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             menu_epoch,
             update,
         } => menu_bar::msg_catalog(state, ctx, device, menu_epoch, update),
+        Msg::Desk { epoch, status } => desk::msg_status(state, epoch, *status),
+        Msg::DeskWatchEnded { epoch } => desk::watch_ended(state, ctx, epoch),
+        Msg::DeskWatchRetry { retry } => desk::retry(state, ctx, retry),
+        Msg::DeskAnswer { op, quit, result } => desk::msg_answer(state, op, quit, result),
         Msg::Chat {
             token,
             device,

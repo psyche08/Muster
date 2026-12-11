@@ -24,14 +24,28 @@ pub(crate) fn saves_before(action: &muster_proto::app::intent::It) -> bool {
         | It::OpenFileLink(_)
         | It::OpenBrowser(_)
         | It::ShowInvite(_)
-        | It::JoinNetwork(_) => true,
+        | It::JoinNetwork(_)
+        | It::OpenSettings(_) => true,
         It::DesktopSetupAction(a) => a.action == desktop_setup_action::Action::Restart as i32,
         It::DesktopUpdateAction(a) => a.action == desktop_update_action::Action::Install as i32,
-        // Opening a session from the menu bar navigates, and Restart Service
-        // restarts this Mac's app and daemon (ADR 0435).
+        // Opening a session from the menu bar navigates, Restart Service
+        // restarts this Mac's app and daemon (ADR 0435), and the sharing
+        // actions that raise the main window move it (ADR 0436).
         It::MenuAction(a) => {
+            use crate::update::desk::{
+                ADD_A_MAC, ADD_DEVICE, ARRANGE, MANAGE, OPEN_MUSTER_SETTINGS,
+            };
             use crate::update::menu_bar::{OPEN, RESTART_SERVICE};
-            a.action_id == OPEN || a.action_id == RESTART_SERVICE
+            [
+                OPEN,
+                RESTART_SERVICE,
+                OPEN_MUSTER_SETTINGS,
+                MANAGE,
+                ADD_A_MAC,
+                ADD_DEVICE,
+                ARRANGE,
+            ]
+            .contains(&a.action_id.as_str())
         }
         _ => false,
     }

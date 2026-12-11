@@ -1,9 +1,10 @@
 # ADR 0436: Sharing and display projections in app-core
 
 - Date: 2026-12-11
-- Status: Proposed; the contract is frozen and the daemon prerequisites are
-  built and tested on macOS; the app-core projection, the shells and
-  device acceptance pending
+- Status: Proposed; the contract is frozen, and the daemon prerequisites
+  and app-core's sharing projection are built and tested on macOS; the
+  displays projection, Settings navigation, the shells and device
+  acceptance pending
 - Related:
   - [ADR 0412](0412-display-strings-in-english-and-chinese.md): text as
     catalog keys rendered in Rust.
@@ -1355,5 +1356,16 @@ See the slices in §13. Results are recorded here as each lands.
   musterd, muster-cli, muster-proto and muster-app-core with no new
   warning, `python3 scripts/check-i18n.py`, `scripts/check-adr.sh
   origin/main` and `python3 scripts/check-public-content.py`.
+- S16-4a, the sharing projection (§4, §5, §7, the sharing half of §8
+  and its §12 text): `cargo test -p muster-app-core -p muster-i18n -p
+  muster-ffi`, with `update::desk::tests` (among them
+  `off_mode_without_service`, `desk_watch_reopens_after_daemon_restart`,
+  `grant_actions_never_offer_dont_ask`,
+  `share_off_reads_not_shared_both_ways` and
+  `quit_fields_need_sharing_on_and_a_member`) and the sharing tests in
+  `update::menu_bar::tests`; clippy (`--no-deps --all-targets`) on
+  muster-app-core with no new warning, `python3 scripts/check-i18n.py`
+  and `python3 src/muster/scripts/check-layers.py`. Settings navigation
+  (`OpenSettings`, `settings_section`) is a logging seam until its slice.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).

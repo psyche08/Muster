@@ -232,8 +232,9 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
             }
             multica::background(state);
             // The main list stops; the menu bar feed (`menu_watches`, ADR
-            // 0435) does not: a desktop's panel shows sessions while every
-            // window is closed.
+            // 0435) and the desk watch (ADR 0436) do not: a desktop's panel
+            // and icon follow sessions and sharing while every window is
+            // closed.
             state.catalog_watches.clear();
             state.agents_search = None;
             state.agents_search_epoch += 1;
