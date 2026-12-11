@@ -27,18 +27,23 @@ pub(super) async fn run(
     request: v1::DesktopSessionRequest,
     events: EventSink,
 ) -> Result<(), Error> {
-    let peer = DeviceId::from_hex(&request.device)
-        .map_err(|_| Error::Invalid("invalid desktop device".into()))?;
-    let action = request
-        .action
-        .ok_or_else(|| Error::Invalid("missing desktop action".into()))?;
+    let peer = DeviceId::from_hex(&request.device).map_err(|_| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_DESKTOP_DEVICE
+        ))
+    })?;
+    let action = request.action.ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::MISSING_DESKTOP_ACTION
+        ))
+    })?;
     if matches!(
         action,
         Action::RememberAccess(_) | Action::ShareView(_) | Action::ShareMouse(_)
     ) {
-        return Err(Error::Invalid(
-            "Manage incoming desktop access in Settings".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::MANAGE_INCOMING_DESKTOP_ACCESS_SETTINGS
+        )));
     }
     #[cfg(any(windows, target_env = "ohos", target_vendor = "apple"))]
     if let Action::ConfirmTakeover(id) = action {
@@ -55,10 +60,11 @@ pub(super) async fn run(
     // Linux shares no desktop: the device was only validated (ADR 0404).
     #[cfg(not(any(windows, target_env = "ohos", target_vendor = "apple")))]
     let _ = peer;
-    let _slot = daemon
-        .desktop_slot
-        .try_acquire()
-        .map_err(|_| Error::Busy("a local desktop session is already open".into()))?;
+    let _slot = daemon.desktop_slot.try_acquire().map_err(|_| {
+        Error::Busy(muster_agent::display!(
+            daemon_errors::LOCAL_DESKTOP_SESSION_ALREADY_OPEN
+        ))
+    })?;
     tokio::select! {
         biased;
         _ = events.cancelled().cancelled() => Ok(()),
@@ -67,7 +73,7 @@ pub(super) async fn run(
                 #[cfg(any(target_vendor="apple", target_env="ohos"))]
                 Action::ViewVideo(view) if view.session != 0 => {
                     let settings = view.settings.filter(|s| s.valid())
-                        .ok_or_else(|| Error::Invalid("invalid video settings".into()))?;
+                        .ok_or_else(|| Error::Invalid(muster_agent::display!(daemon_errors::INVALID_VIDEO_SETTINGS)))?;
                     apple_viewer::view(daemon, peer, view.session, settings, &events).await
                 }
                 #[cfg(any(target_vendor="apple", target_env="ohos"))]
@@ -75,7 +81,7 @@ pub(super) async fn run(
                 #[cfg(any(target_vendor="apple", target_env="ohos"))]
                 Action::ViewConfigured(view) if view.session != 0 => {
                     let settings = view.settings.filter(|s| s.valid())
-                        .ok_or_else(|| Error::Invalid("unsupported desktop stream settings".into()))?;
+                        .ok_or_else(|| Error::Invalid(muster_agent::display!(daemon_errors::UNSUPPORTED_DESKTOP_STREAM_SETTINGS)))?;
                     native::view(daemon, peer, view.session, settings, &events).await
                 }
                 #[cfg(windows)]
@@ -83,10 +89,10 @@ pub(super) async fn run(
                 #[cfg(windows)]
                 Action::ViewConfiguredWindow(view) if view.window != 0 => {
                     let settings = view.settings.filter(|s| s.valid())
-                        .ok_or_else(|| Error::Invalid("unsupported desktop stream settings".into()))?;
+                        .ok_or_else(|| Error::Invalid(muster_agent::display!(daemon_errors::UNSUPPORTED_DESKTOP_STREAM_SETTINGS)))?;
                     viewer::view(daemon, peer, view.window, Some(settings), &events).await
                 }
-                _ => Err(Error::Unavailable("this desktop action is unavailable on this platform".into())),
+                _ => Err(Error::Unavailable(muster_agent::display!(daemon_errors::DESKTOP_ACTION_UNAVAILABLE_PLATFORM))),
             }
         } => result,
     }

@@ -33,10 +33,10 @@ fn now_ms() -> u64 {
 
 fn refused(refusal: Refusal) -> Error {
     match refusal {
-        Refusal::NotFound => Error::NotFound(refusal.message()),
-        Refusal::Invalid(_) => Error::Invalid(refusal.message()),
-        Refusal::Conflict(_) => Error::Conflict(refusal.message()),
-        _ => Error::Unauthorized(refusal.message()),
+        Refusal::NotFound => Error::NotFound(refusal.message().into()),
+        Refusal::Invalid(_) => Error::Invalid(refusal.message().into()),
+        Refusal::Conflict(_) => Error::Conflict(refusal.message().into()),
+        _ => Error::Unauthorized(refusal.message().into()),
     }
 }
 
@@ -81,9 +81,9 @@ impl Dispatch {
 
     fn read<T>(&self, f: impl FnOnce(&Registry) -> Result<T, Error>) -> Result<T, Error> {
         let guard = self.registry.lock().unwrap();
-        let registry = guard
-            .as_ref()
-            .map_err(|e| Error::Unavailable(format!("{e}; refusing")))?;
+        let registry = guard.as_ref().map_err(|e| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::REFUSING, e = e))
+        })?;
         f(registry)
     }
 
@@ -94,13 +94,14 @@ impl Dispatch {
         f: impl FnOnce(&mut Registry) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut guard = self.registry.lock().unwrap();
-        let registry = guard
-            .as_mut()
-            .map_err(|e| Error::Unavailable(format!("{e}; refusing")))?;
+        let registry = guard.as_mut().map_err(|e| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::REFUSING, e = e))
+        })?;
         let mut next = registry.clone();
         let value = f(&mut next)?;
         if next != *registry {
-            let bytes = serde_json::to_vec(&next).map_err(|e| Error::Unavailable(e.to_string()))?;
+            let bytes =
+                serde_json::to_vec(&next).map_err(|e| Error::Unavailable(e.to_string().into()))?;
             store.kv_set(KEY, &bytes)?;
             *registry = next;
         }
@@ -111,10 +112,11 @@ impl Dispatch {
 /// `agent_dispatch`, local socket only.
 pub(crate) async fn call(daemon: &Arc<Daemon>, r: v1::AgentDispatchRequest) -> Result<Resp, Error> {
     use v1::agent_dispatch_request::Action;
-    match r
-        .action
-        .ok_or_else(|| Error::Invalid("a dispatch action is required".into()))?
-    {
+    match r.action.ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::DISPATCH_ACTION_REQUIRED
+        ))
+    })? {
         Action::Grant(g) => {
             let mut roots = Vec::with_capacity(g.roots.len());
             for root in &g.roots {
@@ -123,7 +125,11 @@ pub(crate) async fn call(daemon: &Arc<Daemon>, r: v1::AgentDispatchRequest) -> R
                         .ok()
                         .filter(|p| p.is_dir())
                         .and_then(|p| p.to_str().map(str::to_owned))
-                        .ok_or_else(|| Error::Invalid("every root must be a directory".into()))?,
+                        .ok_or_else(|| {
+                            Error::Invalid(muster_agent::display!(
+                                daemon_errors::EVERY_ROOT_MUST_DIRECTORY
+                            ))
+                        })?,
                 );
             }
             let scope = grant::Scope::new(g.name, g.providers, roots).map_err(refused)?;
@@ -152,7 +158,12 @@ pub(crate) async fn call(daemon: &Arc<Daemon>, r: v1::AgentDispatchRequest) -> R
                 work.scope(create(&daemon, c)).await
             })
             .await
-            .map_err(|e| Error::Unavailable(format!("dispatch operation failed: {e}")))?
+            .map_err(|e| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::DISPATCH_FAILED,
+                    e = e
+                ))
+            })?
         }
         Action::Send(s) => {
             let daemon = daemon.clone();
@@ -161,7 +172,12 @@ pub(crate) async fn call(daemon: &Arc<Daemon>, r: v1::AgentDispatchRequest) -> R
                 work.scope(send(&daemon, s)).await
             })
             .await
-            .map_err(|e| Error::Unavailable(format!("dispatch operation failed: {e}")))?
+            .map_err(|e| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::DISPATCH_FAILED,
+                    e = e
+                ))
+            })?
         }
     }
 }
@@ -221,9 +237,11 @@ impl Operation {
 }
 
 async fn create(daemon: &Arc<Daemon>, c: v1::AgentDispatchCreate) -> Result<Resp, Error> {
-    let mut r = c
-        .request
-        .ok_or_else(|| Error::Invalid("a creation request is required".into()))?;
+    let mut r = c.request.ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::CREATION_REQUEST_REQUIRED
+        ))
+    })?;
     crate::native_create::validate(&r)?;
     // The grant's roots are canonical, and so is the session's cwd that its
     // receipt is matched against.
@@ -231,7 +249,9 @@ async fn create(daemon: &Arc<Daemon>, c: v1::AgentDispatchCreate) -> Result<Resp
         .ok()
         .filter(|p| p.is_dir())
         .and_then(|p| p.to_str().map(str::to_owned))
-        .ok_or_else(|| Error::Invalid("the directory must exist".into()))?;
+        .ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(daemon_errors::DIRECTORY_MUST_EXIST))
+        })?;
     let body = r.encode_to_vec();
     let op = Operation {
         op_id: r.op_id.clone(),
@@ -249,23 +269,23 @@ async fn create(daemon: &Arc<Daemon>, c: v1::AgentDispatchCreate) -> Result<Resp
 }
 
 async fn send(daemon: &Arc<Daemon>, s: v1::AgentDispatchSend) -> Result<Resp, Error> {
-    let r = s
-        .request
-        .ok_or_else(|| Error::Invalid("a send request is required".into()))?;
+    let r = s.request.ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(daemon_errors::SEND_REQUEST_REQUIRED))
+    })?;
     if r.op_id.is_empty() || r.session.is_empty() {
-        return Err(Error::Invalid(
-            "a dispatched send needs an op_id and a session".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::DISPATCHED_SEND_NEEDS_OP_ID_SESSION
+        )));
     }
     if r.text.trim().is_empty() || r.text.len() > MAX_TEXT {
-        return Err(Error::Invalid(
-            "a dispatched send needs text of at most 1 MiB".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::DISPATCHED_SEND_NEEDS_TEXT_AT_MOST
+        )));
     }
     if !r.attachments.is_empty() {
-        return Err(Error::Invalid(
-            "a dispatched send is text only; nothing was sent".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::DISPATCHED_SEND_TEXT_ONLY_NOTHING_SENT
+        )));
     }
     // The provider is the one the session's creation receipt bound.
     let provider = daemon.dispatch.read(|reg| {
@@ -323,10 +343,9 @@ async fn operate(daemon: &Arc<Daemon>, op: Operation) -> Result<Resp, Error> {
         // plain request refused on the locked Mac, say) would only answer its old
         // row inside the lease. Refuse it before anything unlocks.
         if daemon.store().ledger().status(&op.op_id)?.is_some() {
-            return Err(Error::Conflict(
-            "this op_id is already on the operation ledger; use a new op_id. Nothing was reserved"
-                .into(),
-        ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::OP_ID_ALREADY_RECORDED
+            )));
         }
         crate::scheduler::preflight(daemon, &op.provider)
     };

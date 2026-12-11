@@ -270,7 +270,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个子智能体"
+            "value" : "%lld 个 subagent"
           }
         }
       }
@@ -723,7 +723,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体会话"
+            "value" : "Agent 会话"
           }
         }
       }
@@ -739,7 +739,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "智能体"
+            "value" : "Agent"
           }
         }
       }
@@ -819,7 +819,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全部终端权限"
+            "value" : "全部 terminal 权限"
           }
         }
       }
@@ -1574,7 +1574,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭此视图不会停止 shell。要停止它，请在 Muster 中使用“结束终端”。"
+            "value" : "关闭此视图不会停止 shell。要停止它，请在 Muster 中使用“结束 terminal”。"
           }
         }
       }
@@ -1686,7 +1686,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "压缩后的上下文"
+            "value" : "压缩后的 context"
           }
         }
       }
@@ -1878,7 +1878,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对话样式，以及消息是显示渲染后的 Markdown 和 Mermaid 图表还是原始文本。两者都只是本地显示偏好：不会选择智能体，也不会更改授权。"
+            "value" : "对话样式，以及消息是显示渲染后的 Markdown 和 Mermaid 图表还是原始文本。两者都只是本地显示偏好：不会选择 agent，也不会更改授权。"
           }
         }
       }
@@ -2022,7 +2022,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "复制差异"
+            "value" : "复制 diff"
           }
         }
       }
@@ -2310,7 +2310,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "差异已复制"
+            "value" : "Diff 已复制"
           }
         }
       }
@@ -2537,7 +2537,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "结束终端"
+            "value" : "结束 terminal"
           }
         }
       }
@@ -3065,7 +3065,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果 Mac 已锁屏，还需授予 locked.control，并在目标设备上开启“锁屏时允许控制”。每个远程请求都需验证身份。浏览器操作期间 Mac 保持锁屏，无需遮罩或临时解锁。"
+            "value" : "如果 Mac 已锁屏，还需授予 locked.control，并在目标设备上开启“锁屏时允许控制”。每个 remote 请求都需验证身份。浏览器操作期间 Mac 保持锁屏，无需遮罩或临时解锁。"
           }
         }
       }
@@ -3081,7 +3081,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分叉"
+            "value" : "Fork"
           }
         }
       }
@@ -3180,7 +3180,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在“网络 → 设备 → 权限”中为这台设备授予 browser.view（读取页面）和 browser.control（修改页面）。这些权限与智能体访问权限相互独立。"
+            "value" : "在“网络 → 设备 → 权限”中为这台设备授予 browser.view（读取页面）和 browser.control（修改页面）。这些权限与 agent 访问权限相互独立。"
           }
         }
       }
@@ -3932,7 +3932,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在加载终端…"
+            "value" : "正在加载 terminal…"
           }
         }
       }
@@ -3948,7 +3948,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在加载追踪…"
+            "value" : "正在加载 trace…"
           }
         }
       }
@@ -4277,7 +4277,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muster 可使用 Orca 保存在这台 Mac 上的访问密钥发送消息和回答提示。读取 Orca 聊天不使用辅助功能。关闭控制后，仍可列出和读取聊天。"
+            "value" : "Muster 可使用 Orca 保存在这台 Mac 上的访问密钥发送消息和回答 prompt。读取 Orca 聊天不使用辅助功能。关闭控制后，仍可列出和读取聊天。"
           }
         }
       }
@@ -4405,7 +4405,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muster 要把后台服务 musterd 的登录代理写入 /Library/LaunchAgents。"
+            "value" : "Muster 要把后台服务 musterd 的登录 agent 写入 /Library/LaunchAgents。"
           }
         }
       }
@@ -4437,7 +4437,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "远程桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 Muster。Locked Use 也需要此权限。"
+            "value" : "Remote 桌面鼠标控制以及操作 Codex 和 Claude 桌面会话需要此权限。请在这台 Mac 的系统设置 › 隐私与安全性 › 辅助功能中启用 Muster。Locked Use 也需要此权限。"
           }
         }
       }
@@ -4853,7 +4853,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未加载这台设备的会话。请在智能体页面打开该设备以列出会话。"
+            "value" : "尚未加载这台设备的会话。请在 Agent 页面打开该设备以列出会话。"
           }
         }
       }
@@ -4885,7 +4885,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有子智能体"
+            "value" : "没有 subagent"
           }
         }
       }
@@ -4917,7 +4917,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有终端"
+            "value" : "没有 terminal"
           }
         }
       }
@@ -5685,7 +5685,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发布会用这些文件在你的私有报告仓库中创建 issue。脱敏会移除密钥、令牌、电子邮件地址、你的个人文件夹和设备名称，但不会移除你写的所有内容：请先阅读这些文件。"
+            "value" : "发布会用这些文件在你的私有报告仓库中创建 issue。脱敏会移除密钥、token、电子邮件地址、你的个人文件夹和设备名称，但不会移除你写的所有内容：请先阅读这些文件。"
           }
         }
       }
@@ -5928,7 +5928,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "远程"
+            "value" : "Remote"
           }
         }
       }
@@ -5944,7 +5944,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "远程访问与 Locked Use"
+            "value" : "Remote 访问与 Locked Use"
           }
         }
       }
@@ -6152,7 +6152,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重启终端"
+            "value" : "重启 terminal"
           }
         }
       }
@@ -6392,7 +6392,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在托管此会话的 Mac 上用新终端运行命令。两个窗口连接到同一个正在运行的 shell。视口大小由 Muster 控制。"
+            "value" : "在托管此会话的 Mac 上用新 terminal 运行命令。两个窗口连接到同一个正在运行的 shell。视口大小由 Muster 控制。"
           }
         }
       }
@@ -6408,7 +6408,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在终端中运行并返回结果"
+            "value" : "在 Terminal 中运行并返回结果"
           }
         }
       }
@@ -7118,7 +7118,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在启动终端…"
+            "value" : "正在启动 terminal…"
           }
         }
       }
@@ -7294,7 +7294,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "子智能体 · 只读"
+            "value" : "Subagent · 只读"
           }
         }
       }
@@ -7310,7 +7310,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "子智能体"
+            "value" : "Subagent"
           }
         }
       }
@@ -7326,7 +7326,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "子智能体（%lld）"
+            "value" : "Subagent（%lld）"
           }
         }
       }
@@ -7473,7 +7473,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端"
+            "value" : "Terminal"
           }
         }
       }
@@ -7489,7 +7489,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "所选设备上的终端会话会显示在这里。"
+            "value" : "所选设备上的 terminal 会话会显示在这里。"
           }
         }
       }
@@ -7505,7 +7505,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此会话没有可用终端"
+            "value" : "此会话没有可用 terminal"
           }
         }
       }
@@ -7521,7 +7521,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端"
+            "value" : "Terminal"
           }
         }
       }
@@ -7873,7 +7873,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "追踪"
+            "value" : "Trace"
           }
         }
       }
@@ -8449,7 +8449,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在等待智能体完成…"
+            "value" : "正在等待 agent 完成…"
           }
         }
       }
@@ -8593,7 +8593,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作区终端"
+            "value" : "工作区 terminal"
           }
         }
       }
@@ -8609,7 +8609,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的智能体"
+            "value" : "你的 agent"
           }
         }
       }
@@ -8954,7 +8954,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "musterd 正在运行，但不是由 /Library/LaunchAgents 中当前版本的登录代理启动的：旧版 Muster 用登录项启动它，或者登录代理已经过时。迁移会更新登录代理，并重启一次 musterd。"
+            "value" : "musterd 正在运行，但不是由 /Library/LaunchAgents 中当前版本的登录 agent 启动的：旧版 Muster 用登录项启动它，或者登录 agent 已经过时。迁移会更新登录 agent，并重启一次 musterd。"
           }
         }
       }
@@ -9228,7 +9228,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下一步：在终端完成 Multica 登录，再返回此处刷新状态。安装完成不代表已登录或服务正在运行。"
+            "value" : "下一步：在 terminal 完成 Multica 登录，再返回此处刷新状态。安装完成不代表已登录或服务正在运行。"
           }
         }
       }
@@ -9407,7 +9407,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "从其他设备操作这台 Mac 的 Codex 和 Claude，需要以下权限与设置。终端授权在终端页面完成。"
+            "value" : "从其他设备操作这台 Mac 的 Codex 和 Claude，需要以下权限与设置。Terminal 授权在 Terminal 页面完成。"
           }
         }
       }
@@ -9423,7 +9423,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理"
+            "value" : "Agent"
           }
         }
       }
@@ -9663,7 +9663,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "共享勾选工作区的任务、代理和运行时信息。其他设备仍需查看权限；会话操作尚不可用。安装、登录和配置只能在本机完成。"
+            "value" : "共享勾选工作区的任务、agent 和运行时信息。其他设备仍需查看权限；会话操作尚不可用。安装、登录和配置只能在本机完成。"
           }
         }
       }
@@ -9791,7 +9791,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "分派智能体"
+            "value" : "分派 agent"
           }
         }
       }
@@ -9903,7 +9903,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前台每 10 秒记录一次，后台暂停。高 CPU 时自动采集忙碌线程的调用栈，每分钟最多一次。日志跨重启保留，达到大小上限后自动覆盖最早的记录。"
+            "value" : "前台每 10 秒记录一次，后台暂停。高 CPU 时自动采集忙碌 thread 的调用栈，每分钟最多一次。日志跨重启保留，达到大小上限后自动覆盖最早的记录。"
           }
         }
       }
@@ -10191,7 +10191,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "后台服务 musterd 没有在运行。这是开发构建，不会注册登录代理：请先手动启动 musterd，再点“重试”。"
+            "value" : "后台服务 musterd 没有在运行。这是开发构建，不会注册登录 agent：请先手动启动 musterd，再点“重试”。"
           }
         }
       }
@@ -10319,7 +10319,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在终端页面授权"
+            "value" : "在 terminal 页面授权"
           }
         }
       }
@@ -10351,7 +10351,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台 Mac 已打开的 DSH App 中创建空会话，归入当前任务。不会发送提示或启动任务执行。"
+            "value" : "在这台 Mac 已打开的 DSH App 中创建空会话，归入当前任务。不会发送 prompt 或启动任务执行。"
           }
         }
       }
@@ -10463,7 +10463,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "安装后按提示在终端登录，返回设置刷新状态。"
+            "value" : "安装后按提示在 terminal 登录，返回设置刷新状态。"
           }
         }
       }
@@ -11247,7 +11247,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；终端和远程桌面默认使用内置键盘，提供 Esc、功能键、Ctrl、Alt、复制粘贴和方向键。宽屏显示 MacBook 布局。"
+            "value" : "支持拼音、英文、数字和符号。会话输入框旁的键盘按钮也可以直接切换并打开键盘。普通输入默认使用系统键盘；terminal 和 remote 桌面默认使用内置键盘，提供 Esc、功能键、Ctrl、Alt、复制粘贴和方向键。宽屏显示 MacBook 布局。"
           }
         }
       }
@@ -11279,7 +11279,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "改由系统登录代理运行 musterd"
+            "value" : "改由系统登录 agent 运行 musterd"
           }
         }
       }
@@ -11391,7 +11391,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新任务保存到待办积压，不分派智能体、不立即执行。"
+            "value" : "新任务保存到待办积压，不分派 agent、不立即执行。"
           }
         }
       }
@@ -11631,7 +11631,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更新已就绪，安装将短暂中断远程连接"
+            "value" : "更新已就绪，安装将短暂中断 remote 连接"
           }
         }
       }
@@ -12095,7 +12095,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、终端连接、Locked Use、CLI 回合、远程桌面）时立即安装并重启 Muster，锁屏时也会进行。"
+            "value" : "每小时检查一次签名更新，有更新就下载，并在没有进行中的工作（发送、terminal 连接、Locked Use、CLI 回合、remote 桌面）时立即安装并重启 Muster，锁屏时也会进行。"
           }
         }
       }
@@ -12431,7 +12431,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "终端和远程桌面使用内置键盘"
+            "value" : "Terminal 和 remote 桌面使用内置键盘"
           }
         }
       }
@@ -12495,7 +12495,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑智能体"
+            "value" : "编辑 agent"
           }
         }
       }
@@ -12511,7 +12511,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑智能体配置"
+            "value" : "编辑 agent 配置"
           }
         }
       }
@@ -12610,7 +12610,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "记录性能数值、页面类型、消息数量、高 CPU 线程栈地址，以及发送阶段、操作 ID、耗时和错误码。发送记录即时写入，性能每 10 秒采样；不包含聊天正文、答案、附件内容或认证密钥。日志仅保存在本机，分享由你选择。滚动日志最多 4 MB，导出快照另占最多 4 MB。"
+            "value" : "记录性能数值、页面类型、消息数量、高 CPU thread 栈地址，以及发送阶段、操作 ID、耗时和错误码。发送记录即时写入，性能每 10 秒采样；不包含聊天正文、答案、附件内容或认证密钥。日志仅保存在本机，分享由你选择。滚动日志最多 4 MB，导出快照另占最多 4 MB。"
           }
         }
       }
@@ -12850,7 +12850,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请选择智能体"
+            "value" : "请选择 agent"
           }
         }
       }
@@ -13058,7 +13058,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这一步要把 musterd 的登录代理写入 /Library/LaunchAgents，macOS 会请你输入管理员密码。之后升级 Muster 不再需要密码。"
+            "value" : "这一步要把 musterd 的登录 agent 写入 /Library/LaunchAgents，macOS 会请你输入管理员密码。之后升级 Muster 不再需要密码。"
           }
         }
       }
@@ -13122,7 +13122,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通过 Muster 的系统 helper 自动安装，无需另开安装器或在终端运行 sudo。"
+            "value" : "通过 Muster 的系统 helper 自动安装，无需另开安装器或在 terminal 运行 sudo。"
           }
         }
       }
@@ -13186,7 +13186,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重启应用、后台服务 musterd 和它的辅助进程（面板、浏览器桥接、扩展组件），保留配对与数据。远程连接将短暂中断。"
+            "value" : "重启应用、后台服务 musterd 和它的辅助进程（面板、浏览器桥接、扩展组件），保留配对与数据。Remote 连接将短暂中断。"
           }
         }
       }
@@ -13202,7 +13202,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重新排队当前分配智能体的任务，使用全新会话，不继承上次上下文。该智能体在此任务中已有的排队或运行会被取消。"
+            "value" : "重新排队当前分配 agent 的任务，使用全新会话，不继承上次 context。该 agent 在此任务中已有的排队或运行会被取消。"
           }
         }
       }

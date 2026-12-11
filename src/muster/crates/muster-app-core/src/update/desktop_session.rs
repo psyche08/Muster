@@ -1,4 +1,5 @@
 use super::*;
+use crate::daemon_text::Shown;
 use crate::state::DesktopSession;
 use muster_i18n::{k, t};
 use muster_proto::v1::{
@@ -225,7 +226,7 @@ pub(super) fn finish(state: &mut State, id: u64, result: Result<(), Error>) {
         Ok(()) => state.toast(t!(desktop_session::ENDED), false),
         Err(e) => {
             log::warn!("Desktop session failed: {e}");
-            state.toast(e.to_string(), true);
+            state.toast(e.shown(), true);
         }
     }
 }

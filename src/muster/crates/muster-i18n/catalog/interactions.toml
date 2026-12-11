@@ -1,0 +1,23 @@
+# The options Muster itself offers on a pending interaction (ADR 0412
+# slice 3b). The daemon sends each as an action whose id is the option
+# string AgentRespond carries; the client shows the label by name.
+
+[queue_send_now]
+en = "Send now"
+zh-Hans = "立即发送"
+note = "Action on a message waiting in a provider's queue: send it now."
+
+[queue_delete]
+en = "Delete"
+zh-Hans = "删除"
+note = "Action on a message waiting in a provider's queue: remove it. Shells show it as a trash icon."
+
+[approval_allow_once]
+en = "Allow once"
+zh-Hans = "允许一次"
+note = "DeepSeek Harness approval option."
+
+[approval_reject]
+en = "Reject"
+zh-Hans = "拒绝"
+note = "DeepSeek Harness approval option."

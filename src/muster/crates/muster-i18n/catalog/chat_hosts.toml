@@ -3,7 +3,7 @@
 
 [in_use_by_agent]
 en = "{app} is in use by an agent operation"
-zh-Hans = "{app} 正被智能体操作占用"
+zh-Hans = "{app} 正被 agent 操作占用"
 
 [none_reachable]
 en = "No desktop is reachable to show {app} chats. Desktop chats run on a desktop with Muster and {app} open"

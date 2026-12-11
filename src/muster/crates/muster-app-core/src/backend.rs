@@ -48,7 +48,7 @@ impl Backend {
         match &config.mode {
             Mode::Socket { path } => {
                 let stream = muster_local::connect(path).await.map_err(|e| {
-                    Error::Unavailable(format!("musterd at {}: {e}", path.display()))
+                    Error::Unavailable(format!("musterd at {}: {e}", path.display()).into())
                 })?;
                 let local = Client::new(stream);
                 if let Some(public_key) = shell.presence_public_key() {
@@ -100,7 +100,7 @@ impl Backend {
                 let signer: Option<SharedSigner> = match shell.hw_public_key() {
                     Some(raw) => {
                         let public = PublicKey::from_raw(&raw)
-                            .map_err(|e| Error::Invalid(format!("device key: {e}")))?;
+                            .map_err(|e| Error::Invalid(format!("device key: {e}").into()))?;
                         Some(Arc::new(ShellSigner {
                             shell: shell.clone(),
                             public,
@@ -111,7 +111,7 @@ impl Backend {
                 let daemon =
                     Daemon::start_with(daemon_config, Arc::new(musterd::DefaultPlatform), signer)
                         .await
-                        .map_err(|e| Error::Unavailable(format!("start: {e}")))?;
+                        .map_err(|e| Error::Unavailable(format!("start: {e}").into()))?;
                 let diagnostic_shell = shell.clone();
                 daemon
                     .node()
@@ -195,7 +195,7 @@ impl Backend {
             Backend::Socket { local, .. } => Ok(local.with_target(device)),
             Backend::Embedded { daemon, .. } => {
                 let peer = DeviceId::from_hex(device)
-                    .map_err(|e| Error::Invalid(format!("device: {e}")))?;
+                    .map_err(|e| Error::Invalid(format!("device: {e}").into()))?;
                 let (send, recv) = tokio::time::timeout(
                     muster_net::reconnect::CONNECT_TIMEOUT,
                     daemon.node().open_observed(
@@ -211,7 +211,7 @@ impl Backend {
                 )
                 .await
                 .map_err(|_| Error::Unavailable("the device did not answer".into()))?
-                .map_err(|e| Error::Unavailable(format!("link: {e}")))?;
+                .map_err(|e| Error::Unavailable(format!("link: {e}").into()))?;
                 let client = Client::new(tokio::io::join(recv, send));
                 Ok(client)
             }
@@ -237,14 +237,14 @@ impl Backend {
         match self {
             Backend::Embedded { daemon, .. } => {
                 let peer = DeviceId::from_hex(device)
-                    .map_err(|e| Error::Invalid(format!("device: {e}")))?;
+                    .map_err(|e| Error::Invalid(format!("device: {e}").into()))?;
                 let (send, recv) = tokio::time::timeout(
                     muster_net::reconnect::CONNECT_TIMEOUT,
                     daemon.node().forward(peer, port),
                 )
                 .await
                 .map_err(|_| Error::Unavailable("the device did not answer".into()))?
-                .map_err(|e| Error::Unavailable(format!("forward: {e}")))?;
+                .map_err(|e| Error::Unavailable(format!("forward: {e}").into()))?;
                 Ok(Box::new(tokio::io::join(recv, send)))
             }
             Backend::Socket { .. } => {

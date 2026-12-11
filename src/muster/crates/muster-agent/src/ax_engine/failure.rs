@@ -337,10 +337,10 @@ impl AxFailure {
         let message = message.into();
         crate::control_guard::note_recovery(self.recovery(), &message);
         match (self.class, self.kind) {
-            (Class::UnknownOutcome, _) => Error::UnknownOutcome(message),
-            (_, Kind::NotFound) => Error::NotFound(message),
-            (_, Kind::Ambiguous | Kind::BindingChanged) => Error::Conflict(message),
-            _ => Error::Unavailable(message),
+            (Class::UnknownOutcome, _) => Error::UnknownOutcome(message.into()),
+            (_, Kind::NotFound) => Error::NotFound(message.into()),
+            (_, Kind::Ambiguous | Kind::BindingChanged) => Error::Conflict(message.into()),
+            _ => Error::Unavailable(message.into()),
         }
     }
 
@@ -379,7 +379,7 @@ impl AxFailure {
 pub fn unknown_outcome(message: impl Into<String>) -> Error {
     let message = message.into();
     crate::control_guard::note_recovery(Recovery::CheckAppBeforeRetry, &message);
-    Error::UnknownOutcome(message)
+    Error::UnknownOutcome(message.into())
 }
 
 /// The first eight characters of a session id, as the adapter's other log

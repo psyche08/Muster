@@ -60,7 +60,7 @@ impl Refusal {
                     "musterd lacks Accessibility permission, or its grant is stale; turn Muster off and on in System Settings › Privacy & Security › Accessibility",
                 ),
             Self::SignatureMismatch => {
-                Error::Invalid(format!("the process is not the {provider} desktop app"))
+                Error::Invalid(crate::display!(agent_errors::NOT_PROVIDER_DESKTOP_APP, provider = provider))
             }
         }
     }

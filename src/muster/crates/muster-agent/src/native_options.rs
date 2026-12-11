@@ -26,9 +26,9 @@ pub fn effort_trigger(label: &str) -> bool {
 /// A snapshot rooted at the already resolved session's web area.
 pub fn picker(tree: &AxTree, kind: Kind) -> Result<usize, Error> {
     if !tree.complete {
-        return Err(Error::Unavailable(
-            "Incomplete model controls snapshot".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::INCOMPLETE_MODEL_CONTROLS_SNAPSHOT
+        )));
     }
     let candidates: Vec<_> = tree
         .preorder(0)
@@ -83,11 +83,13 @@ pub fn picker(tree: &AxTree, kind: Kind) -> Result<usize, Error> {
     };
     match candidates.as_slice() {
         [one] => Ok(*one),
-        [] => Err(Error::Unavailable(format!(
-            "The app exposes no {kind:?} picker in this session"
+        [] => Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_PICKER,
+            kind = format!("{:?}", kind)
         ))),
-        _ => Err(Error::Conflict(format!(
-            "Multiple {kind:?} pickers in this session"
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::MULTIPLE_PICKERS,
+            kind = format!("{:?}", kind)
         ))),
     }
 }
@@ -107,15 +109,17 @@ pub fn panel(tree: &AxTree, picker: &chat::Picker) -> Result<Option<usize>, Erro
         [one] => return Ok(Some(*one)),
         [] => {}
         _ => {
-            return Err(Error::Conflict(
-                "Multiple matching option panels are open".into(),
-            ));
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::MULTIPLE_MATCHING_OPTION_PANELS_OPEN
+            )));
         }
     }
     match chat::open_menus(tree).as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(*one)),
-        _ => Err(Error::Conflict("Multiple option menus are open".into())),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::MULTIPLE_OPTION_MENUS_OPEN
+        ))),
     }
 }
 
@@ -145,7 +149,9 @@ pub fn opened_panel(
 
 pub fn choices(tree: &AxTree, menu: usize, kind: Kind) -> Result<Vec<ChatChoice>, Error> {
     if !tree.complete {
-        return Err(Error::Unavailable("Incomplete model menu snapshot".into()));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::INCOMPLETE_MODEL_MENU_SNAPSHOT
+        )));
     }
     if kind == Kind::Effort {
         if let Some((level, track)) = power(tree, menu) {
@@ -203,12 +209,13 @@ pub fn choose<'a>(choices: &'a [ChatChoice], name: &str) -> Result<&'a ChatChoic
     let matches: Vec<_> = choices.iter().filter(|c| c.name == name).collect();
     match matches.as_slice() {
         [one] => Ok(one),
-        [] => Err(Error::Invalid(format!(
-            "{name:?} is not offered by the current model/effort menu; refresh the choices"
+        [] => Err(Error::Invalid(crate::display!(
+            agent_errors::CHOICE_NOT_OFFERED,
+            name = format!("{:?}", name)
         ))),
-        _ => Err(Error::Conflict(
-            "The app exposes duplicate option names".into(),
-        )),
+        _ => Err(Error::Conflict(crate::display!(
+            agent_errors::APP_EXPOSES_DUPLICATE_OPTION_NAMES
+        ))),
     }
 }
 
@@ -237,7 +244,10 @@ pub const CREATE_REFUSED: &str = "The new session's model and effort were not se
 
 /// A refusal of a new session's model or effort: nothing was drafted or sent.
 pub fn create_refused(why: impl std::fmt::Display) -> Error {
-    Error::Invalid(format!("{CREATE_REFUSED}: {why}; nothing was sent"))
+    Error::Invalid(crate::display!(
+        agent_errors::CREATE_OPTIONS_REFUSED,
+        why = why
+    ))
 }
 
 /// Whether a requested model or effort name may be sent to a Mac: empty
@@ -548,7 +558,10 @@ pub fn create_levels_closed(name: &str) -> Error {
 /// Like [`create_refused`], for a step the app did not complete: the same
 /// request may succeed later.
 pub fn create_unavailable(why: impl std::fmt::Display) -> Error {
-    Error::Unavailable(format!("{CREATE_REFUSED}: {why}; nothing was sent"))
+    Error::Unavailable(crate::display!(
+        agent_errors::CREATE_OPTIONS_REFUSED,
+        why = why
+    ))
 }
 
 fn not_offered<'a>(kind: Kind, name: &str, offered: impl Iterator<Item = &'a str>) -> Error {

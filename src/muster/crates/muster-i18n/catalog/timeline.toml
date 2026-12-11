@@ -36,11 +36,11 @@ zh-Hans = "{count} 个 token"
 
 [subagents_working]
 en = "Subagents working"
-zh-Hans = "子智能体工作中"
+zh-Hans = "Subagent 工作中"
 
 [subagents_need_attention]
 en = "Subagents need attention"
-zh-Hans = "子智能体需要你处理"
+zh-Hans = "Subagent 需要你处理"
 
 [omitted_step]
 en = "{omitted} earlier step not shown"

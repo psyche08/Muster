@@ -25,7 +25,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muster 通过自动化连接 iTerm2，显示你的终端会话。"
+            "value" : "Muster 通过自动化连接 iTerm2，显示你的 terminal 会话。"
           }
         }
       }

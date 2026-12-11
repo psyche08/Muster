@@ -25,8 +25,28 @@ pub fn uses_composer(p: &PendingInteraction) -> bool {
 pub fn immediate(q: &InteractionQuestion) -> bool {
     matches!(q.id.as_str(), WRAP_QUESTION | OFFER_QUESTION) || q.id.starts_with(PROPOSAL_QUESTION)
 }
+/// The catalog name of an action option's label (`action:<action>`), which
+/// the client shows in its own language (ADR 0412). The option's own label
+/// is the English, for clients that do not know the name.
+pub fn action_label(action: &str) -> Option<muster_i18n::Key> {
+    use muster_i18n::k::claude_cards;
+    Some(match action {
+        "commit" => claude_cards::ACTION_COMMIT,
+        "create_pr" => claude_cards::ACTION_CREATE_PR,
+        "merge" => claude_cards::ACTION_MERGE,
+        "fix_ci" => claude_cards::ACTION_FIX_CI,
+        "address_comments" => claude_cards::ACTION_ADDRESS_COMMENTS,
+        "resolve_conflicts" => claude_cards::ACTION_RESOLVE_CONFLICTS,
+        "verify" => claude_cards::ACTION_VERIFY,
+        "archive" => claude_cards::ACTION_ARCHIVE,
+        "start_task" => claude_cards::ACTION_START_TASK,
+        "here" => claude_cards::ACTION_HERE,
+        "dismiss" => claude_cards::ACTION_DISMISS,
+        _ => return None,
+    })
+}
 /// The labels Claude desktop gives an action's button, in English and in
-/// Chinese, for finding the button; the first is what Muster's card shows.
+/// Chinese, for finding the button; the first is the option's English label.
 pub fn action_labels(action: &str) -> &'static [&'static str] {
     match action {
         "commit" => &["Commit", "Commit changes", "提交", "提交更改"], // i18n: protocol (Claude desktop button label)
@@ -244,6 +264,7 @@ pub fn wrap_up(args: &Value, call: &str, session: &str) -> Option<PendingInterac
                 allow_text: true,
             }
         }],
+        actions: Vec::new(),
     })
 }
 
@@ -296,6 +317,7 @@ pub fn proposal(
                 })
                 .collect(),
         }],
+        actions: Vec::new(),
     })
 }
 fn output(v: &Value) -> String {

@@ -39,8 +39,12 @@ pub(crate) fn migrate(
             if bytes.is_empty() {
                 continue;
             }
-            let record: Record = serde_json::from_slice(&bytes)
-                .map_err(|e| Error::Invalid(format!("invalid stored desktop grant: {e}")))?;
+            let record: Record = serde_json::from_slice(&bytes).map_err(|e| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::STORED_DESKTOP_GRANT_INVALID,
+                    e = e
+                ))
+            })?;
             if record.pairing == pairing {
                 rules.push(DeviceGrant {
                     keyboard: false,

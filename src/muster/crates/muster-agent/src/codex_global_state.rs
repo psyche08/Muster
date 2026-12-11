@@ -162,15 +162,21 @@ pub fn atom(home: &Path, key: &str) -> Option<Value> {
 }
 
 fn unreadable(_: rusqlite::Error) -> Error {
-    Error::Unavailable("Cannot read the Codex global state".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::CANNOT_READ_CODEX_GLOBAL_STATE
+    ))
 }
 
 fn malformed() -> Error {
-    Error::Unavailable("Codex global state format is unavailable".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::CODEX_GLOBAL_STATE_FORMAT_UNAVAILABLE
+    ))
 }
 
 fn too_large() -> Error {
-    Error::Unavailable("Codex global state exceeds the read limit".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::CODEX_GLOBAL_STATE_EXCEEDS_READ_LIMIT
+    ))
 }
 
 /// The scope's values in the SQLite store; `None` when the store has no
@@ -247,16 +253,19 @@ fn from_json(path: &Path, scope: Scope<'_>, keys: &[Key<'_>]) -> Result<Map<Stri
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
         Err(_) => {
-            return Err(Error::Unavailable(
-                "Cannot read the Codex global state".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CANNOT_READ_CODEX_GLOBAL_STATE
+            )));
         }
     };
     if meta.len() > LIMIT {
         return Err(too_large());
     }
-    let bytes = std::fs::read(path)
-        .map_err(|_| Error::Unavailable("Cannot read the Codex global state".into()))?;
+    let bytes = std::fs::read(path).map_err(|_| {
+        Error::Unavailable(crate::display!(
+            agent_errors::CANNOT_READ_CODEX_GLOBAL_STATE
+        ))
+    })?;
     let state: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
     if !state.is_object() {
         return Err(malformed());

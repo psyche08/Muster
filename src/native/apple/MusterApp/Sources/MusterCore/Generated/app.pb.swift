@@ -6067,6 +6067,11 @@ public nonisolated struct Muster_App_TraceSpan: Sendable {
   /// approximate: source timestamps have second precision
   public var durationSeconds: UInt64 = 0
 
+  /// The person's message that opens a turn (a `turn` span). Shells find a
+  /// turn's start by this, not by the title, which is display text in the
+  /// app's language (ADR 0412 slice 3b).
+  public var userMessage: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -16024,7 +16029,7 @@ nonisolated extension Muster_App_BrowserView: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_App_TraceSpan: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TraceSpan"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}title\0\u{1}detail\0\u{1}status\0\u{3}started_unix\0\u{3}ended_unix\0\u{3}duration_known\0\u{3}duration_seconds\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}kind\0\u{1}title\0\u{1}detail\0\u{1}status\0\u{3}started_unix\0\u{3}ended_unix\0\u{3}duration_known\0\u{3}duration_seconds\0\u{3}user_message\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16041,6 +16046,7 @@ nonisolated extension Muster_App_TraceSpan: SwiftProtobuf.Message, SwiftProtobuf
       case 7: try { try decoder.decodeSingularUInt64Field(value: &self.endedUnix) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.durationKnown) }()
       case 9: try { try decoder.decodeSingularUInt64Field(value: &self.durationSeconds) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.userMessage) }()
       default: break
       }
     }
@@ -16074,6 +16080,9 @@ nonisolated extension Muster_App_TraceSpan: SwiftProtobuf.Message, SwiftProtobuf
     if self.durationSeconds != 0 {
       try visitor.visitSingularUInt64Field(value: self.durationSeconds, fieldNumber: 9)
     }
+    if self.userMessage != false {
+      try visitor.visitSingularBoolField(value: self.userMessage, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16087,6 +16096,7 @@ nonisolated extension Muster_App_TraceSpan: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.endedUnix != rhs.endedUnix {return false}
     if lhs.durationKnown != rhs.durationKnown {return false}
     if lhs.durationSeconds != rhs.durationSeconds {return false}
+    if lhs.userMessage != rhs.userMessage {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

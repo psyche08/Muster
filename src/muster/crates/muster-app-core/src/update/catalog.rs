@@ -1,5 +1,6 @@
 //! Debounced cancellable per-host searches, separate from the live catalog.
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 pub(super) fn intent(state: &mut State, ctx: &Ctx, a: app::AgentCatalogAction) {
     use app::agent_catalog_action::Kind;
@@ -115,10 +116,12 @@ fn load_more(state: &mut State, ctx: &Ctx, display: String) {
                     }))
                     .await?;
                 let Resp::AgentSessions(mut page) = response else {
-                    return Err(Error::Unavailable(t!(sessions::UNEXPECTED_PAGE)));
+                    return Err(Error::Unavailable(t!(sessions::UNEXPECTED_PAGE).into()));
                 };
                 if page.groups.len() != 1 || page.groups[0].key != group.key {
-                    return Err(Error::Unavailable(t!(sessions::GROUP_PAGES_UNSUPPORTED)));
+                    return Err(Error::Unavailable(
+                        t!(sessions::GROUP_PAGES_UNSUPPORTED).into(),
+                    ));
                 }
                 for s in &mut page.sessions {
                     s.device_id = device.clone();
@@ -128,7 +131,11 @@ fn load_more(state: &mut State, ctx: &Ctx, display: String) {
             };
             let result = tokio::time::timeout(Duration::from_secs(10), run)
                 .await
-                .unwrap_or_else(|_| Err(Error::Unavailable(t!(sessions::GROUP_PAGE_TIMED_OUT))));
+                .unwrap_or_else(|_| {
+                    Err(Error::Unavailable(
+                        t!(sessions::GROUP_PAGE_TIMED_OUT).into(),
+                    ))
+                });
             let _ = tx.send(loop_message(Msg::CatalogMore {
                 epoch,
                 device,
@@ -293,12 +300,14 @@ fn start_search(state: &mut State, ctx: &Ctx, more: bool) {
                         Ok(page)
                     }
                     Resp::AgentSessions(_) => {
-                        Err(Error::Unavailable(t!(sessions::SEARCH_NEEDS_UPDATE)))
+                        Err(Error::Unavailable(t!(sessions::SEARCH_NEEDS_UPDATE).into()))
                     }
-                    _ => Err(Error::Unavailable(t!(sessions::UNEXPECTED_SEARCH_RESPONSE))),
+                    _ => Err(Error::Unavailable(
+                        t!(sessions::UNEXPECTED_SEARCH_RESPONSE).into(),
+                    )),
                 }
             };
-            let result = tokio::select! {_=token.cancelled()=>None,r=tokio::time::timeout(Duration::from_secs(10),run)=>Some(r.unwrap_or_else(|_|Err(Error::Unavailable(t!(sessions::SEARCH_TIMED_OUT)))))};
+            let result = tokio::select! {_=token.cancelled()=>None,r=tokio::time::timeout(Duration::from_secs(10),run)=>Some(r.unwrap_or_else(|_|Err(Error::Unavailable(t!(sessions::SEARCH_TIMED_OUT).into()))))};
             if let Some(result) = result {
                 let _ = tx.send(loop_message(Msg::AgentSearch {
                     epoch,
@@ -475,7 +484,7 @@ pub(super) fn organized(
             true,
         ),
         Ok(_) => state.toast(t!(sessions::UNEXPECTED_ORGANIZE_RESPONSE), true),
-        Err(e) => state.toast(e.to_string(), true),
+        Err(e) => state.toast(e.shown(), true),
     }
     super::agents::load_catalog(state, ctx);
 }

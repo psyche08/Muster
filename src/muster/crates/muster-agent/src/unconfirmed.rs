@@ -205,13 +205,11 @@ impl WriteGuard {
     pub fn release(&self, token: &str) -> Result<(), Error> {
         let mut state = self.state.lock().unwrap();
         match reconcile(&mut state) {
-            Reconciled::Unconfirmed(origin)
-                if origin.token() == token =>
-            {
+            Reconciled::Unconfirmed(origin) if origin.token() == token => {
                 if state.pending.as_ref().is_some_and(|p| p.evidence.is_some()) {
-                    return Err(Error::Conflict(
-                        "The provider confirmed this write, but its ledger update is pending; do not resend".into()
-                    ));
+                    return Err(Error::Conflict(crate::display!(
+                        agent_errors::PROVIDER_CONFIRMED_WRITE_BUT_LEDGER_UPDATE
+                    )));
                 }
                 state.pending = None;
                 log::warn!(
@@ -224,9 +222,9 @@ impl WriteGuard {
             Reconciled::Confirmed(..) | Reconciled::Clear
                 if state.confirmed.as_deref() == Some(token) =>
             {
-                Err(Error::Conflict(
-                    "Not sent: the earlier send did reach the provider after all; check the conversation before sending again".into(),
-                ))
+                Err(Error::Conflict(crate::display!(
+                    agent_errors::NOT_SENT_EARLIER_SEND_DID_REACH
+                )))
             }
             // Nothing is latched (the daemon restarted since): nothing to release.
             Reconciled::Confirmed(..) | Reconciled::Clear => Ok(()),
@@ -283,9 +281,9 @@ fn reconcile(state: &mut State) -> Reconciled {
 fn refused(origin: &Origin) -> Error {
     Error::Unconfirmed {
         operation: origin.token(),
-        message: format!(
-            "Not sent: the earlier {} to this session has no provider receipt yet. Check the conversation in the desktop app; Muster will not resend it automatically.",
-            origin.describe()
+        message: crate::display!(
+            agent_errors::EARLIER_WRITE_UNCONFIRMED,
+            earlier = origin.describe()
         ),
     }
 }

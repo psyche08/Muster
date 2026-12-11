@@ -68,6 +68,7 @@ impl Lease {
                 Err(muster_rpc::Error::Remote {
                     code: v1::error::Code::Busy,
                     message,
+                    ..
                 }) if unattended => Err(LeaseError::Busy(message)),
                 Err(e) => Err(LeaseError::Failed(t!(
                     desktop_update::LEASE_FAILED,
@@ -386,12 +387,14 @@ mod tests {
                     return Resp::Error(v1::Error {
                         code: v1::error::Code::Busy as i32,
                         message: "a CLI turn is running".into(),
+                        text: None,
                     });
                 }
                 if !self.ready {
                     return Resp::Error(v1::Error {
                         code: v1::error::Code::Conflict as i32,
                         message: "protection still pending".into(),
+                        text: None,
                     });
                 }
                 events

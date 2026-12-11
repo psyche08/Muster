@@ -53,7 +53,7 @@ zh-Hans = "未命名会话"
 
 [hint_subagent_waiting]
 en = "A subagent is waiting for your response."
-zh-Hans = "有子智能体正在等待你的回应。"
+zh-Hans = "有 subagent 正在等待你的回应。"
 
 [host_offline_session]
 en = "{host} is offline · {count} session unconfirmed"
@@ -85,7 +85,7 @@ zh-Hans = "Muster 的服务需要设置"
 
 [service_needs_setup_detail]
 en = "musterd needs Accessibility to drive this Mac's desktop agent apps. Until then, their sessions are view-only."
-zh-Hans = "musterd 需要辅助功能权限才能操作这台 Mac 上的桌面智能体应用。在此之前，这些会话只能查看。"
+zh-Hans = "musterd 需要辅助功能权限才能操作这台 Mac 上的桌面 agent 应用。在此之前，这些会话只能查看。"
 note = "Shown while the main window's setup page is open for a missing Accessibility grant. Desktop agent apps are apps such as Claude and ChatGPT."
 
 [service_unreachable]

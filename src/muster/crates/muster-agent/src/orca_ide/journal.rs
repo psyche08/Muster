@@ -407,6 +407,7 @@ fn message(item: &Item, suffix: &str, role: Role, kind: MessageKind, text: Strin
         tool_status: String::new(),
         questions: Vec::new(),
         preview_jpegs: Vec::new(),
+        text_text: None,
     }
 }
 

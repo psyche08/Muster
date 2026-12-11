@@ -153,17 +153,19 @@ fn page_impl(
     per_provider: bool,
 ) -> Result<AgentSessionPage, Error> {
     if after.len() > 2048 || visible.len() > 2000 {
-        return Err(Error::Invalid("Catalog request is too large".into()));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::CATALOG_REQUEST_TOO_LARGE
+        )));
     }
     let boundary_cursor: Option<Cursor> = if after.is_empty() {
         None
     } else {
         let parsed: Cursor = serde_json::from_str(after)
-            .map_err(|_| Error::Invalid("Invalid catalog cursor".into()))?;
+            .map_err(|_| Error::Invalid(crate::display!(agent_errors::INVALID_CATALOG_CURSOR)))?;
         if parsed.0 != requested {
-            return Err(Error::Invalid(
-                "Catalog cursor belongs to another group".into(),
-            ));
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::CATALOG_CURSOR_BELONGS_ANOTHER_GROUP
+            )));
         }
         Some(parsed)
     };
@@ -212,9 +214,9 @@ fn page_impl(
         groups.entry(g.key.clone()).or_insert((g, vec![])).1.push(s);
     }
     if !requested.is_empty() && !groups.contains_key(requested) {
-        return Err(Error::NotFound(
-            "Native group is no longer available".into(),
-        ));
+        return Err(Error::NotFound(crate::display!(
+            agent_errors::NATIVE_GROUP_NO_LONGER_AVAILABLE
+        )));
     }
     let visible: HashSet<_> = visible.iter().map(String::as_str).collect();
     let mut out = AgentSessionPage {

@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::display_text::{self, Key, Text, k};
 use crate::vision::{bounded, checked_base_url, redact};
 
 /// The largest recording accepted. Two minutes of 16 kHz mono 16-bit WAV is
@@ -61,14 +62,26 @@ impl Format {
     }
 }
 
-/// A starting point the settings screen offers.
+/// A starting point the settings screen offers. Its label and hint are
+/// catalog text (ADR 0454): the settings screen shows them in the app's
+/// language, which the daemon that sends them cannot know.
 pub struct Preset {
     pub id: &'static str,
-    pub label: &'static str,
+    pub label: Key,
     pub format: Format,
     pub base_url: &'static str,
     pub model: &'static str,
-    pub hint: &'static str,
+    /// One line under the picker: what this service takes and its limits.
+    pub hint: Key,
+}
+
+impl Preset {
+    pub fn label_text(&self) -> Text {
+        display_text::keyed(self.label, &[])
+    }
+    pub fn hint_text(&self) -> Text {
+        display_text::keyed(self.hint, &[])
+    }
 }
 
 /// The presets, in the order they are offered; the first is the default
@@ -78,27 +91,27 @@ pub struct Preset {
 pub const PRESETS: [Preset; 3] = [
     Preset {
         id: "deepseek",
-        label: "DeepSeek",
+        label: k::voice::PRESET_DEEPSEEK,
         format: Format::DeepSeek,
         base_url: "https://api.deepseek.com",
         model: "",
-        hint: "DeepSeek's ASR tool (POST /v1/tools/asr): no model or language to choose; recordings up to 120 s.",
+        hint: k::voice::HINT_DEEPSEEK,
     },
     Preset {
         id: "openai",
-        label: "OpenAI",
+        label: k::voice::PRESET_OPENAI,
         format: Format::OpenAi,
         base_url: "https://api.openai.com/v1",
         model: "gpt-4o-mini-transcribe",
-        hint: "OpenAI's /audio/transcriptions; whisper-1 and gpt-4o-transcribe also work.",
+        hint: k::voice::HINT_OPENAI,
     },
     Preset {
         id: "custom",
-        label: "Custom",
+        label: k::voice::PRESET_CUSTOM,
         format: Format::OpenAi,
         base_url: "",
         model: "",
-        hint: "Any OpenAI-compatible service with /audio/transcriptions, such as a local Whisper server.",
+        hint: k::voice::HINT_CUSTOM,
     },
 ];
 
@@ -443,6 +456,31 @@ mod tests {
         }
         // A device with nothing saved starts from DeepSeek (ADR 0389).
         assert_eq!(PRESETS[0].id, "deepseek");
+    }
+
+    #[test]
+    fn presets_send_their_label_and_hint_as_catalog_text() {
+        use muster_i18n::{Locale, text_in};
+        for preset in &PRESETS {
+            for (key, text) in [
+                (preset.label, preset.label_text()),
+                (preset.hint, preset.hint_text()),
+            ] {
+                // The English for older clients, the name for newer ones.
+                assert_eq!(text.english, text_in(Locale::En, key), "{}", preset.id);
+                assert_eq!(text.named.unwrap().key, key.name(), "{}", preset.id);
+            }
+            // A Chinese screen shows Chinese under the picker (ADR 0454).
+            let hint = text_in(Locale::ZhHans, preset.hint);
+            assert!(
+                hint.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "{}: {hint}",
+                preset.id
+            );
+        }
+        assert_eq!(text_in(Locale::ZhHans, k::voice::PRESET_CUSTOM), "自定义");
+        let deepseek = text_in(Locale::En, PRESETS[0].hint);
+        assert!(deepseek.contains("120 seconds") && !deepseek.contains("POST"));
     }
 
     #[test]

@@ -48,7 +48,7 @@ pub fn config(daemon: &Daemon) -> Config {
 }
 
 fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
-    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string()))?;
+    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string().into()))?;
     daemon.store().kv_set(CONFIG_KEY, &bytes)?;
     Ok(())
 }
@@ -56,8 +56,9 @@ fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
 /// The local owner's request: get, save, test, clear the key.
 pub async fn request(daemon: &Daemon, r: v1::VisionRequest) -> Result<v1::VisionStatus, Error> {
     use v1::vision_request::Action;
-    let action =
-        Action::try_from(r.action).map_err(|_| Error::Invalid("unknown vision action".into()))?;
+    let action = Action::try_from(r.action).map_err(|_| {
+        Error::Invalid(muster_agent::display!(daemon_errors::UNKNOWN_VISION_ACTION))
+    })?;
     if !cfg!(target_os = "macos") {
         let (message, message_text) = display!(settings_status::VISION_MACOS_ONLY).split();
         return Ok(v1::VisionStatus {
@@ -101,7 +102,7 @@ fn status(daemon: &Daemon, message: Text) -> v1::VisionStatus {
 async fn save(daemon: &Daemon, r: v1::VisionRequest) -> Result<Text, Error> {
     let config = Config {
         enabled: r.enabled,
-        format: Format::parse(&r.api_format).map_err(Error::Invalid)?,
+        format: Format::parse(&r.api_format).map_err(|e| Error::Invalid(e.into()))?,
         base_url: r.base_url.trim().into(),
         model: r.model.trim().into(),
     };
@@ -109,11 +110,13 @@ async fn save(daemon: &Daemon, r: v1::VisionRequest) -> Result<Text, Error> {
     if !new_key.is_empty()
         && (new_key.len() > MAX_KEY || new_key.chars().any(|c| c.is_control() || c.is_whitespace()))
     {
-        return Err(Error::Invalid("the API key is not valid".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::API_KEY_NOT_VALID
+        )));
     }
     config
         .validate(!new_key.is_empty() || key::exists())
-        .map_err(Error::Invalid)?;
+        .map_err(|e| Error::Invalid(e.into()))?;
     if !new_key.is_empty() {
         blocking(move || key::set(&new_key)).await?;
     }
@@ -261,8 +264,8 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))?
-        .map_err(Error::Unavailable)
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?
+        .map_err(|e| Error::Unavailable(e.into()))
 }
 
 fn client() -> Result<&'static reqwest::Client, String> {

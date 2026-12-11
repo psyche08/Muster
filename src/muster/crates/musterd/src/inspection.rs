@@ -17,12 +17,13 @@ pub async fn inspect(
     json: &str,
     cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<Resp, Error> {
-    let r: Request = serde_json::from_str(json).map_err(|e| Error::Invalid(e.to_string()))?;
+    let r: Request =
+        serde_json::from_str(json).map_err(|e| Error::Invalid(e.to_string().into()))?;
     let target = DeviceId::from_hex(&r.target)?;
     if target == daemon.device_id() || r.session.is_empty() || r.session.len() > 256 {
-        return Err(Error::Invalid(
-            "inspection requires a remote target and bounded session".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::INSPECTION_REQUIRES_REMOTE_TARGET_BOUNDED_SESSIO
+        )));
     }
     let operation =
         muster_proto::locked_use::operation(&Req::AgentInspect(v1::AgentInspectRequest {
@@ -30,8 +31,11 @@ pub async fn inspect(
             op_id: r.op_id,
         }))
         .unwrap();
-    let turn = muster_proto::locked_use::turn(&operation)
-        .ok_or_else(|| Error::Invalid("invalid inspection operation id".into()))?;
+    let turn = muster_proto::locked_use::turn(&operation).ok_or_else(|| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_INSPECTION_OPERATION_ID
+        ))
+    })?;
     let digest = muster_proto::locked_use::digest(&operation);
     let network = daemon
         .roster()
@@ -53,11 +57,15 @@ pub async fn inspect(
         })),
     )
     .await
-    .map_err(|_| Error::Timeout("inspection preparation timed out".into()))??;
+    .map_err(|_| {
+        Error::Timeout(muster_agent::display!(
+            daemon_errors::INSPECTION_PREPARATION_TIMED_OUT
+        ))
+    })??;
     let Resp::LockedUseChallenge(prepared) = prepared else {
-        return Err(Error::Unavailable(
-            "target did not issue an inspection challenge".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TARGET_DID_NOT_ISSUE_INSPECTION_CHALLENGE
+        )));
     };
     let challenge = Challenge::decode(&prepared.challenge)?;
     let message =
@@ -65,7 +73,7 @@ pub async fn inspect(
     let signer = daemon.signer().clone();
     let signature = tokio::task::spawn_blocking(move || signer.sign(&message))
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))??;
+        .map_err(|e| Error::Unavailable(e.to_string().into()))??;
     let mut call = client
         .start(Req::LockedUseExecute(v1::LockedUseExecuteRequest {
             challenge: prepared.challenge,
@@ -77,11 +85,11 @@ pub async fn inspect(
     tokio::select! {
         _ = cancel.cancelled() => {
             call.cancel().await;
-            Err(Error::Unavailable("inspection cancelled; target is relocking".into()))
+            Err(Error::Unavailable(muster_agent::display!(daemon_errors::INSPECTION_CANCELLED_TARGET_RELOCKING)))
         }
         _ = tokio::time::sleep(Duration::from_secs(25)) => {
             call.cancel().await;
-            Err(Error::Timeout("inspection timed out; target is relocking".into()))
+            Err(Error::Timeout(muster_agent::display!(daemon_errors::INSPECTION_TIMED_OUT_TARGET_RELOCKING)))
         }
         _ = async { while call.events.recv().await.is_some() {} } => Ok(call.finish().await?),
     }

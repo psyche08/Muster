@@ -59,8 +59,10 @@ pub(crate) fn open(db: &Path) -> Result<Connection, Error> {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(io)?;
     if version > VERIFIED_STORE_VERSION {
-        return Err(Error::Unavailable(format!(
-            "Orca's session store is version {version}; this build was verified up to version {VERIFIED_STORE_VERSION}"
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::ORCA_STORE_VERSION,
+            version = version,
+            verified = VERIFIED_STORE_VERSION
         )));
     }
     Ok(conn)

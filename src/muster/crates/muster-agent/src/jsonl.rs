@@ -469,6 +469,7 @@ impl Reader {
             tool_call_id: part.tool.1.to_string(),
             questions: Vec::new(),
             preview_jpegs: Vec::new(),
+            text_text: None,
             tool_status: String::new(),
         }
     }
@@ -547,8 +548,9 @@ impl Reader {
         let call_id = field(value, rule.id).as_str().unwrap_or("").to_string();
         let name = self.calls.remove(&call_id).unwrap_or_else(|| "tool".into());
         if self.hooks.cards() {
-            if let Some(body) = self.cards.result(&call_id, value, metadata) {
-                return Some(Self::message_of(
+            if let Some(body) = self.cards.result_text(&call_id, value, metadata) {
+                let (body, body_text) = body.split();
+                let mut card = Self::message_of(
                     at,
                     id,
                     Part {
@@ -557,7 +559,9 @@ impl Reader {
                         tool: (crate::claude_cards::card_name(&name), &call_id),
                     },
                     body,
-                ));
+                );
+                card.text_text = body_text;
+                return Some(card);
             }
         }
         let output = clip(&output_text(field(value, rule.output)), 16_384);

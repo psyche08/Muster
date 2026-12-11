@@ -52,9 +52,9 @@ impl Blackout {
             return Ok(());
         }
         if on && locked {
-            return Err(Error::Conflict(
-                "Unlock this Mac before turning on the forced mask".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::UNLOCK_MAC_BEFORE_TURNING_FORCED_MASK
+            )));
         }
         store.kv_set(KEY, if on { b"on" } else { b"off" })?;
         desired.send_replace(on);

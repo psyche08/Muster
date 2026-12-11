@@ -198,7 +198,9 @@ impl Owner {
         operation: v1::LockedUseOperation,
     ) -> Result<Resp, Error> {
         let os = self.os.clone().ok_or_else(|| {
-            Error::Unavailable("Locked Use is unsupported on this platform".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_UNSUPPORTED
+            ))
         })?;
         let explicit_device = matches!(
             operation.operation,
@@ -207,17 +209,19 @@ impl Owner {
         if explicit_device && os.observe().screen == muster_core::locked_use::Screen::Unlocked {
             // Covering an unlocked console uses no Accessibility API or plugin.
             // Gate still binds and verifies the console observation and proof.
-            os.update_ready().map_err(Error::Unavailable)?;
+            os.update_ready()
+                .map_err(|e| Error::Unavailable(e.into()))?;
         } else {
-            os.available().map_err(Error::Unavailable)?;
+            os.available().map_err(|e| Error::Unavailable(e.into()))?;
         }
-        let write = self
-            .writes
-            .clone()
-            .try_write_owned()
-            .map_err(|_| Error::Conflict("the console is busy".into()))?;
+        let write =
+            self.writes.clone().try_write_owned().map_err(|_| {
+                Error::Conflict(muster_agent::display!(daemon_errors::CONSOLE_BUSY))
+            })?;
         let turn = muster_proto::locked_use::turn(&operation).ok_or_else(|| {
-            Error::Invalid("Locked Use requires a bounded operation and op_id".into())
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::LOCKED_USE_NEEDS_BOUNDED_OPERATION
+            ))
         })?;
         let digest = muster_proto::locked_use::digest(&operation);
         let request = muster_proto::locked_use::request(&operation);
@@ -226,9 +230,9 @@ impl Owner {
             Some(v1::locked_use_operation::Operation::Device(_))
         );
         if manual && !operation.provider_queue.is_empty() {
-            return Err(Error::Invalid(
-                "device lease cannot name a provider queue".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::DEVICE_LEASE_CANNOT_NAME_PROVIDER_QUEUE
+            )));
         }
         let terminal = match &operation.operation {
             Some(v1::locked_use_operation::Operation::Device(_)) => Some(TerminalLease {
@@ -242,14 +246,14 @@ impl Owner {
                 if !crate::native_terminals::resolve(&daemon, &lease.session)
                     .is_ok_and(|(t, _)| t.source() == "ghostty")
                 {
-                    return Err(Error::Invalid(
-                        "this Mac's terminals need no Locked Use session".into(),
-                    ));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::MAC_TERMINALS_NEED_NO_LOCKED_USE
+                    )));
                 }
                 if lease.session.is_empty() || !operation.provider_queue.is_empty() {
-                    return Err(Error::Invalid(
-                        "a terminal session names one terminal".into(),
-                    ));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::TERMINAL_SESSION_NAMES_ONE_TERMINAL
+                    )));
                 }
                 Some(TerminalLease {
                     requester: peer,
@@ -269,9 +273,9 @@ impl Owner {
         let native_provider = if let Req::TerminalCreate(r) = &request {
             crate::handler::validate_locked_terminal_creation(&daemon, r)?;
             if !operation.provider_queue.is_empty() {
-                return Err(Error::Invalid(
-                    "terminal creation cannot authorize a provider queue".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::TERMINAL_CREATION_CANNOT_AUTHORIZE_PROVIDER_QUEU
+                )));
             }
             String::new()
         } else {
@@ -282,9 +286,9 @@ impl Owner {
         } else {
             let actual = crate::handler::native_provider(&daemon, &request)?;
             if operation.provider_queue != actual {
-                return Err(Error::Invalid(
-                    "provider queue does not match operation".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::PROVIDER_QUEUE_DOES_NOT_MATCH_OPERATION
+                )));
             }
             Some(actual)
         };
@@ -293,9 +297,9 @@ impl Owner {
         let issued_at = Instant::now();
         let issue = if matches!(request, Req::AgentInspect(_)) {
             if !operation.provider_queue.is_empty() {
-                return Err(Error::Invalid(
-                    "inspection cannot authorize a provider queue".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::INSPECTION_CANNOT_AUTHORIZE_PROVIDER_QUEUE
+                )));
             }
             Gate::issue_inspection
         } else {
@@ -374,7 +378,9 @@ impl Owner {
         manual: bool,
     ) -> Result<Resp, Error> {
         if terminal.is_none() && !manual {
-            return Err(Error::Invalid("no operation".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NO_OPERATION
+            )));
         }
         let mut gate = Gate::new(daemon.device_id())?;
         let observed = observation(&*os, None, true);
@@ -426,14 +432,15 @@ impl Owner {
     ) -> Result<Resp, Error> {
         use sha2::{Digest, Sha256};
         let os = self.os.clone().ok_or_else(|| {
-            Error::Unavailable("Locked Use is unsupported on this platform".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_UNSUPPORTED
+            ))
         })?;
-        os.available().map_err(Error::Unavailable)?;
-        let write = self
-            .writes
-            .clone()
-            .try_write_owned()
-            .map_err(|_| Error::Conflict("the console is busy".into()))?;
+        os.available().map_err(|e| Error::Unavailable(e.into()))?;
+        let write =
+            self.writes.clone().try_write_owned().map_err(|_| {
+                Error::Conflict(muster_agent::display!(daemon_errors::CONSOLE_BUSY))
+            })?;
         let me = daemon.device_id();
         let turn = format!(
             "idle-compact-{}",
@@ -505,21 +512,22 @@ impl Owner {
         job: crate::scheduler::Job,
     ) -> Result<Resp, Error> {
         let os = self.os.clone().ok_or_else(|| {
-            Error::Unavailable("Locked Use is unsupported on this platform".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_UNSUPPORTED
+            ))
         })?;
-        os.available().map_err(Error::Unavailable)?;
+        os.available().map_err(|e| Error::Unavailable(e.into()))?;
         // The job runs only for the grant that reserved it.
         if reservation.task_id() != job.holder().task_id() {
-            return Err(Error::Invalid(
-                "the reservation belongs to another grant".into(),
-            ));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::RESERVATION_BELONGS_ANOTHER_GRANT
+            )));
         }
         // Never preempt: another owner's lease keeps the console.
-        let write = self
-            .writes
-            .clone()
-            .try_write_owned()
-            .map_err(|_| Error::Conflict("the console is busy".into()))?;
+        let write =
+            self.writes.clone().try_write_owned().map_err(|_| {
+                Error::Conflict(muster_agent::display!(daemon_errors::CONSOLE_BUSY))
+            })?;
         let me = daemon.device_id();
         let mut gate = Gate::new(me)?;
         let observed = observation(&*os, None, true);
@@ -645,25 +653,28 @@ impl Owner {
     }
 
     async fn ask(&self, command: impl FnOnce(Reply) -> Command) -> Result<Resp, Error> {
-        let tx = self
-            .current
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| Error::Conflict("no Locked Use session".into()))?;
+        let tx = self.current.lock().unwrap().clone().ok_or_else(|| {
+            Error::Conflict(muster_agent::display!(daemon_errors::NO_LOCKED_USE_SESSION))
+        })?;
         let (reply, result) = oneshot::channel();
-        tx.send(command(reply))
-            .await
-            .map_err(|_| Error::Conflict("the Locked Use session has ended".into()))?;
-        result
-            .await
-            .unwrap_or_else(|_| Err(Error::Conflict("the Locked Use session has ended".into())))
+        tx.send(command(reply)).await.map_err(|_| {
+            Error::Conflict(muster_agent::display!(
+                daemon_errors::LOCKED_USE_SESSION_ENDED
+            ))
+        })?;
+        result.await.unwrap_or_else(|_| {
+            Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::LOCKED_USE_SESSION_ENDED
+            )))
+        })
     }
 
     pub async fn renew(&self, peer: DeviceId, nonce: &[u8]) -> Result<Resp, Error> {
-        let nonce = nonce
-            .try_into()
-            .map_err(|_| Error::Invalid("nonce must be 32 bytes".into()))?;
+        let nonce = nonce.try_into().map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::NONCE_MUST_BE_32_BYTES
+            ))
+        })?;
         self.ask(|reply| Command::Renew { peer, nonce, reply })
             .await
     }
@@ -688,21 +699,22 @@ impl Owner {
     /// It shows whether Session Return reaches the authorization chain.
     pub async fn probe_unlock(&self) -> Result<String, Error> {
         let os = self.os.clone().ok_or_else(|| {
-            Error::Unavailable("Locked Use is unsupported on this platform".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_UNSUPPORTED
+            ))
         })?;
-        let _write = self
-            .writes
-            .clone()
-            .try_write_owned()
-            .map_err(|_| Error::Conflict("the console is busy".into()))?;
+        let _write =
+            self.writes.clone().try_write_owned().map_err(|_| {
+                Error::Conflict(muster_agent::display!(daemon_errors::CONSOLE_BUSY))
+            })?;
         let before = os.observe();
         if before.screen != muster_core::locked_use::Screen::Locked
             || before.console.is_none()
             || before.input_generation.is_none()
         {
-            return Err(Error::Conflict(
-                "probe requires a known locked console".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::PROBE_REQUIRES_KNOWN_LOCKED_CONSOLE
+            )));
         }
         let started = Instant::now();
         let check = unlock_check(
@@ -714,8 +726,12 @@ impl Owner {
         );
         tokio::time::timeout(Duration::from_secs(4), os.request_unlock(check))
             .await
-            .map_err(|_| Error::Unavailable("lock-screen probe timed out".into()))?
-            .map_err(Error::Unavailable)?;
+            .map_err(|_| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::LOCK_SCREEN_PROBE_TIMED_OUT
+                ))
+            })?
+            .map_err(|e| Error::Unavailable(e.into()))?;
         tokio::time::sleep(Duration::from_millis(250)).await;
         let after = os.observe();
         Ok(format!(
@@ -737,7 +753,7 @@ impl Owner {
         events
             .send(v1::event::Ev::DesktopUpdateReady(v1::Ack {}))
             .await
-            .map_err(|e| Error::Unavailable(e.to_string()))?;
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         events.cancelled().cancelled().await;
         log::info!("Desktop update: replacement lease released");
         Ok(Resp::Ack(v1::Ack {}))
@@ -750,12 +766,13 @@ impl Owner {
     ) -> Result<OwnedRwLockWriteGuard<()>, Error> {
         let write = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(Error::Conflict("Update cancelled before console drain".into())),
+            _ = cancel.cancelled() => return Err(Error::Conflict(muster_agent::display!(daemon_errors::UPDATE_CANCELLED_BEFORE_DRAIN))),
             result = tokio::time::timeout(timeout, self.writes.clone().write_owned()) =>
-                result.map_err(|_| Error::Conflict("Mac protection has not finished; update was not started. Recover the local console before installing".into()))?,
+                result.map_err(|_| Error::Conflict(muster_agent::display!(daemon_errors::MAC_PROTECTION_UNFINISHED)))?,
         };
         if let Some(os) = &self.os {
-            os.update_ready().map_err(Error::Unavailable)?;
+            os.update_ready()
+                .map_err(|e| Error::Unavailable(e.into()))?;
         }
         Ok(write)
     }
@@ -809,7 +826,7 @@ impl Owner {
             // Never retry an accepted operation or release a quarantined owner.
             tokio::select! {
                 biased;
-                _ = cancel.cancelled() => return Some(Err(Error::Conflict("Operation cancelled before admission".into()))),
+                _ = cancel.cancelled() => return Some(Err(Error::Conflict(muster_agent::display!(daemon_errors::OPERATION_CANCELLED_BEFORE_ADMISSION)))),
                 result = tokio::time::timeout(Duration::from_secs(2), self.writes.clone().read_owned()) => {
                     drop(result);
                 }
@@ -821,38 +838,40 @@ impl Owner {
             let (reply, result) = oneshot::channel();
             let admitted = (|| {
                 let Some((requester, provider)) = &active.scope else {
-                    return Err(Error::Conflict(
-                        "this Locked Use authorizes one operation only".into(),
-                    ));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::LOCKED_USE_AUTHORIZES_ONE_OPERATION_ONLY
+                    )));
                 };
                 if *requester != peer {
                     log::warn!(
                         "Locked Use enqueue rejected: foreign requester={peer} owner={requester}; operation not started"
                     );
-                    return Err(Error::Conflict(
-                        "Another requester owns the Locked Use console; operation not started. End Locked Use on its owning device, then enable it from this device".into(),
-                    ));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::ANOTHER_REQUESTER_OWNS_LOCKED_USE_CONSOLE
+                    )));
                 }
                 if !active.accepting.load(std::sync::atomic::Ordering::SeqCst) {
                     log::warn!(
                         "Locked Use enqueue rejected: owner is relocking; operation not started"
                     );
-                    return Err(Error::Conflict(
-                        "Previous Locked Use is still relocking; operation not started. If this persists, log out and log back in on the Mac to recover the protected console".into(),
-                    ));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::PREVIOUS_LOCKED_USE_STILL_RELOCKING_OPERATION
+                    )));
                 }
                 crate::handler::require_native_operation(daemon, &request)?;
                 if active.manual.is_none()
                     && crate::handler::native_provider(daemon, &request)? != *provider
                 {
-                    return Err(Error::Conflict(
-                        "another provider owns the Locked Use console".into(),
-                    ));
+                    return Err(Error::Conflict(muster_agent::display!(
+                        daemon_errors::ANOTHER_PROVIDER_OWNS_LOCKED_USE_CONSOLE
+                    )));
                 }
                 let operation = muster_proto::locked_use::operation(&request)
                     .filter(|o| muster_proto::locked_use::turn(o).is_some())
                     .ok_or_else(|| {
-                        Error::Invalid("queued operation needs a bounded op_id and payload".into())
+                        Error::Invalid(muster_agent::display!(
+                            daemon_errors::QUEUED_OPERATION_NEEDS_BOUNDS
+                        ))
                     })?;
                 drop(operation);
                 log::info!(
@@ -866,9 +885,9 @@ impl Owner {
                         cancel,
                     }))
                     .map_err(|_| {
-                        Error::Conflict(
-                            "Locked Use queue is full or closing; operation not started".into(),
-                        )
+                        Error::Conflict(muster_agent::display!(
+                            daemon_errors::LOCKED_USE_QUEUE_FULL_CLOSING_OPERATION
+                        ))
                     })
             })();
             if let Err(error) = admitted {
@@ -894,12 +913,11 @@ impl Owner {
         cancel: CancellationToken,
     ) -> Result<Resp, Error> {
         let challenge = Challenge::decode(&r.challenge)?;
-        let tx = self
-            .current
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| Error::Conflict("no outstanding Locked Use challenge".into()))?;
+        let tx = self.current.lock().unwrap().clone().ok_or_else(|| {
+            Error::Conflict(muster_agent::display!(
+                daemon_errors::NO_LOCKED_USE_CHALLENGE
+            ))
+        })?;
         let receipt = tx
             .receipt
             .clone()
@@ -914,7 +932,9 @@ impl Owner {
             cancel,
         })
         .await
-        .map_err(|_| Error::Unavailable("console owner stopped".into()))?;
+        .map_err(|_| {
+            Error::Unavailable(muster_agent::display!(daemon_errors::CONSOLE_OWNER_STOPPED))
+        })?;
         let result = result.await.unwrap_or_else(|_| {
             Ok(unknown_result(
                 "Locked Use owner stopped before the request receipt; check before retrying".into(),
@@ -932,9 +952,11 @@ impl Owner {
         bytes: &[u8],
         reason: Option<muster_core::locked_use::CancelReason>,
     ) -> Result<Resp, Error> {
-        let nonce = bytes
-            .try_into()
-            .map_err(|_| Error::Invalid("nonce must be 32 bytes".into()))?;
+        let nonce = bytes.try_into().map_err(|_| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::NONCE_MUST_BE_32_BYTES
+            ))
+        })?;
         let tx = self.current.lock().unwrap().clone();
         if let Some(tx) = tx {
             let _ = tx
@@ -1088,13 +1110,20 @@ fn owner_runtime() -> Result<tokio::runtime::Runtime, Error> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|e| Error::Unavailable(format!("Cannot start Locked Use owner: {e}")))
+        .map_err(|e| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_OWNER_START_FAILED,
+                e = e
+            ))
+        })
 }
 
-fn unknown_result(message: String) -> Resp {
+fn unknown_result(message: muster_agent::display_text::Text) -> Resp {
+    let (message, text) = message.split();
     Resp::OpResult(v1::OpResult {
         status: v1::op_result::Status::Unknown as i32,
         message,
+        text,
         ..Default::default()
     })
 }

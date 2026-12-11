@@ -29,8 +29,8 @@ struct QueuedMessages: View {
                                 .chatFont(.secondary).foregroundStyle(palette.text)
                                 .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
-                            ForEach(message.options, id: \.self) { option in
-                                QueuedAction(option: option) { respond(message.id, option) }
+                            ForEach(message.actions, id: \.id) { action in
+                                QueuedAction(action: action) { respond(message.id, action.id) }
                                     .chatFont(.control.weight(.medium)).buttonStyle(.bordered)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .disabled(submitting || outcomeUnknown)
@@ -58,18 +58,18 @@ struct QueuedMessages: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.secondary.opacity(0.22)))
     }
 }
-/// One option the core offers for a queued message, under its own name;
-/// Delete is shown as a trash icon.
+/// One action the core offers for a queued message, under its label in this
+/// app's language; a destructive one (Delete) is shown as a trash icon.
 private struct QueuedAction: View {
-    let option: String
-    let action: () -> Void
+    let action: Muster_V1_InteractionAction
+    let perform: () -> Void
 
     var body: some View {
-        if option == "Delete" {
-            Button(role: .destructive, action: action) { Image(systemName: "trash") }
-                .accessibilityLabel(option)
+        if action.role == .destructive {
+            Button(role: .destructive, action: perform) { Image(systemName: "trash") }
+                .accessibilityLabel(action.label)
         } else {
-            Button(option, action: action)
+            Button(action.label, action: perform)
         }
     }
 }

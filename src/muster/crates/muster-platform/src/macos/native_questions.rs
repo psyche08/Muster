@@ -267,7 +267,7 @@ impl NativeAppController {
                 };
                 self.check_question_control(&pending, generation, &tree.nodes[button].element)?;
                 tree.nodes[button].element.press().map_err(|code| {
-                    Error::Unavailable(format!("Load earlier messages failed ({code})"))
+                    Error::Unavailable(format!("Load earlier messages failed ({code})").into())
                 })?;
                 history_pages += 1;
                 std::thread::sleep(Duration::from_millis(150));
@@ -386,7 +386,7 @@ impl NativeAppController {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         element
             .press()
-            .map_err(|code| Error::Unavailable(format!("Question AX press failed ({code})")))
+            .map_err(|code| Error::Unavailable(format!("Question AX press failed ({code})").into()))
     }
     fn fresh_question_tree(
         &self,
@@ -487,7 +487,7 @@ impl NativeAppController {
                 // does not deliver an answer, and is never retried in this wait.
                 opened = true;
                 element.press().map_err(|code| {
-                    Error::Unavailable(format!("Question panel AX press failed ({code})"))
+                    Error::Unavailable(format!("Question panel AX press failed ({code})").into())
                 })?;
                 // Waiting for the expanded controls is a new step. Locating
                 // and pressing the opener must not consume this budget.
@@ -505,9 +505,10 @@ impl NativeAppController {
             {
                 self.check_question_control(pending, generation, &tree.nodes[button].element)?;
                 tree.nodes[button].element.press().map_err(|code| {
-                    Error::Unavailable(format!(
-                        "Load earlier messages failed ({code}); no answer submitted"
-                    ))
+                    Error::Unavailable(
+                        format!("Load earlier messages failed ({code}); no answer submitted")
+                            .into(),
+                    )
                 })?;
                 history_pages += 1;
                 step = Step::new("load earlier question controls", Duration::from_secs(3));
@@ -693,7 +694,7 @@ impl NativeAppController {
             self.question_writes
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             element.set_string("AXValue", &plan.text).map_err(|code| {
-                Error::Unavailable(format!("Question text input failed ({code})"))
+                Error::Unavailable(format!("Question text input failed ({code})").into())
             })?;
         }
         tree = self.fresh_question_tree(pending, generation)?;
@@ -787,9 +788,12 @@ impl NativeAppController {
                     step.check()?;
                     // Question text does not inherit the main composer's placeholder labels.
                     super::clear_editor(None, element, with).map_err(|code| {
-                        Error::Unavailable(format!(
-                            "Question answer field clear failed ({code}); nothing was submitted"
-                        ))
+                        Error::Unavailable(
+                            format!(
+                                "Question answer field clear failed ({code}); nothing was submitted"
+                            )
+                            .into(),
+                        )
                     })?;
                 }
                 QuestionPreparation::Refresh => {
@@ -879,9 +883,9 @@ impl NativeAppController {
         };
         live()?;
         editor.set_bool("AXFocused", true).map_err(|code| {
-            Error::Unavailable(format!(
-                "Cannot focus question editor ({code}); no delete key sent"
-            ))
+            Error::Unavailable(
+                format!("Cannot focus question editor ({code}); no delete key sent").into(),
+            )
         })?;
         let started = Instant::now();
         let mut sample = 0;
@@ -916,9 +920,9 @@ impl NativeAppController {
         editor
             .set_range("AXSelectedTextRange", 0, expected.encode_utf16().count())
             .map_err(|code| {
-                Error::Unavailable(format!(
-                    "Cannot select question answer ({code}); no delete key sent"
-                ))
+                Error::Unavailable(
+                    format!("Cannot select question answer ({code}); no delete key sent").into(),
+                )
             })?;
         let mut sample = 0;
         loop {
@@ -959,9 +963,9 @@ impl NativeAppController {
         // This edits a proven selection only. No Return or final Submit, and
         // no automatic second key even if dispatch reports an error.
         self.app.backspace().map_err(|code| {
-            Error::Unavailable(format!(
-                "Question draft deletion failed ({code}); no automatic retry"
-            ))
+            Error::Unavailable(
+                format!("Question draft deletion failed ({code}); no automatic retry").into(),
+            )
         })?;
         log::info!("AX question delete dispatched once; awaiting empty field");
         Ok(())
@@ -1000,7 +1004,7 @@ impl NativeAppController {
         let name = command.name();
         let labels = command.labels(cards(self.profile));
         let index = tree.command(form, labels).ok_or_else(|| {
-            Error::Unavailable(format!("The question's {name} button is not visible"))
+            Error::Unavailable(format!("The question's {name} button is not visible").into())
         })?;
         let element = &tree.nodes[index].element;
         if !cards(self.profile).commands_via_focused_space {
@@ -1014,12 +1018,14 @@ impl NativeAppController {
             .and_then(|form| fresh.command(&form, labels))
             .map(|index| &fresh.nodes[index].element)
             .filter(|current| *current == element)
-            .ok_or_else(|| Error::Conflict(format!("Question {name} changed; no key sent")))?;
+            .ok_or_else(|| {
+                Error::Conflict(format!("Question {name} changed; no key sent").into())
+            })?;
         self.check_question_control(pending, generation, current)?;
         current.set_bool("AXFocused", true).map_err(|code| {
-            Error::Unavailable(format!(
-                "Cannot focus the question {name} ({code}); no key sent"
-            ))
+            Error::Unavailable(
+                format!("Cannot focus the question {name} ({code}); no key sent").into(),
+            )
         })?;
         use muster_agent::questions::SubmitApplicationFocus;
         let focus_started = Instant::now();
@@ -1107,9 +1113,12 @@ impl NativeAppController {
             focus_started.elapsed().as_millis()
         );
         self.app.space().map_err(|code| {
-            Error::Unavailable(format!(
-                "Question {name} Space dispatch failed ({code}); do not retry automatically"
-            ))
+            Error::Unavailable(
+                format!(
+                    "Question {name} Space dispatch failed ({code}); do not retry automatically"
+                )
+                .into(),
+            )
         })
     }
 

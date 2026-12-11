@@ -45,7 +45,9 @@ pub struct Choices {
 }
 
 fn unread() -> Error {
-    Error::Unavailable("Orca's model choices have a shape this build does not read".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::ORCA_MODEL_CHOICES_HAVE_SHAPE_BUILD
+    ))
 }
 
 fn bounded(value: &Value) -> Option<&str> {
@@ -157,7 +159,7 @@ impl Choices {
             .iter()
             .find(|model| model.choice.name == name)
             .map(|model| model.choice.value.as_str())
-            .ok_or_else(|| Error::Invalid("This model is not offered".into()))
+            .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::MODEL_NOT_OFFERED)))
     }
 
     /// The value of the effort a person chose by name, among the efforts
@@ -166,7 +168,7 @@ impl Choices {
         self.selected()
             .and_then(|model| model.efforts.iter().find(|effort| effort.name == name))
             .map(|effort| effort.value.as_str())
-            .ok_or_else(|| Error::Invalid("This effort is not offered for the model".into()))
+            .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::EFFORT_NOT_OFFERED_MODEL)))
     }
 
     /// The choices as a client lists them.

@@ -56,11 +56,12 @@ impl Step {
     }
 
     fn timeout(&self, detail: &str) -> Error {
-        Error::Unavailable(format!(
-            "Accessibility step '{}' timed out after {} ms (budget {} ms{detail})",
-            self.name,
-            self.elapsed().as_millis(),
-            self.budget.as_millis()
+        Error::Unavailable(crate::display!(
+            agent_errors::AX_STEP_TIMED_OUT,
+            step = self.name,
+            elapsed = self.elapsed().as_millis(),
+            budget = self.budget.as_millis(),
+            detail = detail
         ))
     }
 

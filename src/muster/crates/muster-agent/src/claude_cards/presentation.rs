@@ -1,5 +1,6 @@
 //! Presentation of successful Claude tools; no control or command execution.
 use super::*;
+use crate::display_text::Text;
 
 /// Successful tool results become visible transcript cards. Calls and failures
 /// remain ordinary activity. State belongs to this reader, including replay.
@@ -81,11 +82,22 @@ impl Presentation {
             self.calls.insert(id.into(), (name.into(), args.clone()));
         }
     }
+    /// [`Presentation::result_text`] in English.
     pub fn result(&mut self, id: &str, result: &Value, metadata: &Value) -> Option<String> {
+        self.result_text(id, result, metadata)
+            .map(|body| body.english)
+    }
+    /// The card a successful result shows: Markdown, in which the words
+    /// Muster adds itself are catalog text the client renders in its own
+    /// language (ADR 0412). `None` when the result draws no card.
+    pub fn result_text(&mut self, id: &str, result: &Value, metadata: &Value) -> Option<Text> {
+        use muster_i18n::k::claude_cards;
         let (name, args) = self.calls.remove(id)?;
         if result["is_error"] == true {
             return None;
         }
+        // The catalog form of `body`, when Muster wrote all of it.
+        let mut named: Option<muster_proto::v1::DisplayText> = None;
         let mut body = match name.as_str() {
             WRAP => {
                 for (_, status) in &mut self.plan {
@@ -208,28 +220,46 @@ impl Presentation {
             "mcp__ccd_session__list_start_targets" => {
                 let result = output(&result["content"]);
                 if result.is_empty() {
-                    "No targets reported".into()
+                    let body = crate::display!(claude_cards::NO_START_TARGETS);
+                    named = body.display_text();
+                    body.english
                 } else {
                     result.chars().take(16384).collect()
                 }
             }
             START | SPAWN => {
-                let title = text(&args["title"], 300).unwrap_or_else(|| "任务".into()); // i18n: pending slice 3b (a card body is message text, not yet keyed)
+                let title = match text(&args["title"], 300) {
+                    Some(title) => Text::plain(md(&title)),
+                    None => crate::display!(claude_cards::TASK),
+                };
                 let detail = ["tldr", "prompt", "background", "context"]
                     .iter()
                     .find_map(|k| text(&args[*k], 16384))
                     .unwrap_or_default();
                 let status =
                     if args["initiation"] == "user_asked" || args["proposal_id"].is_string() {
-                        "已启动" // i18n: pending slice 3b (a card body is message text, not yet keyed)
+                        crate::display!(claude_cards::PROPOSAL_STARTED)
                     } else if args["initiation"] == "offer" {
-                        "已选择" // i18n: pending slice 3b (a card body is message text, not yet keyed)
+                        crate::display!(claude_cards::PROPOSAL_CHOSEN)
                     } else {
-                        "等待选择" // i18n: pending slice 3b (a card body is message text, not yet keyed)
+                        crate::display!(claude_cards::PROPOSAL_WAITING)
                     };
-                format!("**{}** · {status}\n\n{detail}", md(&title))
+                let body = crate::display_text::keyed_with(
+                    claude_cards::PROPOSAL_BODY,
+                    &[("detail", detail)],
+                    &[("title", title), ("status", status)],
+                );
+                named = body.display_text();
+                body.english
             }
-            DISMISS => text(&args["reason"], 1200).unwrap_or_else(|| "任务提议已撤回".into()), // i18n: pending slice 3b (a card body is message text, not yet keyed)
+            DISMISS => match text(&args["reason"], 1200) {
+                Some(reason) => reason,
+                None => {
+                    let body = crate::display!(claude_cards::PROPOSAL_WITHDRAWN);
+                    named = body.display_text();
+                    body.english
+                }
+            },
             "Artifact" => {
                 let url = metadata["url"].as_str()?;
                 let url = url::Url::parse(url).ok()?;
@@ -279,7 +309,10 @@ impl Presentation {
             end -= 1;
         }
         body.truncate(end);
-        Some(body)
+        Some(Text {
+            english: body,
+            named: named.map(Box::new),
+        })
     }
 }
 pub(super) fn attachments(metadata: &Value) -> Vec<&Value> {

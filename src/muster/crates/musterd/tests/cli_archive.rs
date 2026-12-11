@@ -122,7 +122,7 @@ async fn locked_mac_archive() {
     let client = Client::new(a);
 
     match client.call(archive(DESKTOP, "op-desktop")).await {
-        Err(muster_rpc::Error::Remote { code, message }) => {
+        Err(muster_rpc::Error::Remote { code, message, .. }) => {
             assert_eq!(code, Code::LockedUseRequired, "{message}")
         }
         other => panic!("a desktop-listed session still needs Locked Use: {other:?}"),

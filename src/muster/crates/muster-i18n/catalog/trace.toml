@@ -1,6 +1,11 @@
 # The session trace's span titles and details (muster-app-core trace.rs;
-# ADR 0412). "User message" is not here: the shells find a turn's start by
-# that title.
+# ADR 0412). Shells find a turn's start by TraceSpan.user_message, so every
+# title here is display text.
+
+[user_message]
+en = "User message"
+zh-Hans = "用户消息"
+note = "Title of the trace span for the person's message that opens a turn."
 
 [output]
 en = "Output"

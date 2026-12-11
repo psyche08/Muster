@@ -1,7 +1,7 @@
 use crate::Error;
 use muster_proto::v1::{self, desktop_session_progress::Phase, event::Ev};
 use muster_rpc::EventSink;
-pub(super) fn unavailable(message: impl Into<String>) -> Error {
+pub(super) fn unavailable(message: impl Into<muster_agent::display_text::Text>) -> Error {
     Error::Unavailable(message.into())
 }
 

@@ -158,29 +158,31 @@ impl AgentService {
     pub(crate) fn controller(&self, id: &str) -> Result<Arc<dyn Controller>, Error> {
         let inner = self.inner.lock().unwrap();
         if inner.catalog.get(id).is_some_and(|d| d.hidden) {
-            return Err(Error::Unavailable(
-                "Subagent transcripts are read-only; use the parent session".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::SUBAGENT_TRANSCRIPTS_READ_ONLY_USE_PARENT
+            )));
         }
         if let Some(controller) = inner.controllers.get(id) {
             return Ok(controller.clone());
         }
         if Domain::of(id) == Domain::Cloud {
-            return Err(Error::Unavailable(
-                "a cloud session takes prompts only; answer it in the provider's web app".into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::CLOUD_SESSION_TAKES_PROMPTS_ONLY_ANSWER
+            )));
         }
         if Domain::of(id) == Domain::Chat {
-            return Err(Error::Unavailable(
-                "no Accessibility controller: open this conversation from the desktop chat list"
-                    .into(),
-            ));
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::NO_ACCESSIBILITY_CONTROLLER_OPEN_CONVERSATION
+            )));
         }
         if !inner.catalog.contains_key(id) {
-            return Err(Error::NotFound(format!("session {id}")));
+            return Err(Error::NotFound(crate::display!(
+                daemon_errors::SESSION_MISSING,
+                session = id
+            )));
         }
-        Err(Error::Unavailable(
-            "no Accessibility controller: open this session in its desktop app and grant Accessibility access".into(),
-        ))
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::NO_ACCESSIBILITY_CONTROLLER_OPEN_SESSION_DESKTOP
+        )))
     }
 }

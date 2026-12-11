@@ -38,7 +38,7 @@ impl NativeAppController {
             super::super::native_chat::snapshot(&root, false)
         })
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))?;
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?;
         self.organization_guard(g, web, window)?;
         if !snap.0.complete {
             return Err(Error::Unavailable(
@@ -64,7 +64,7 @@ impl NativeAppController {
         }
         element
             .press()
-            .map_err(|e| Error::Unavailable(format!("Native organization AXPress: {e}")))
+            .map_err(|e| Error::Unavailable(format!("Native organization AXPress: {e}").into()))
     }
     async fn organization_menu_action(
         &self,
@@ -117,10 +117,10 @@ impl NativeAppController {
             if item.has_action("AXShowMenu") {
                 return item
                     .perform("AXShowMenu")
-                    .map_err(|e| Error::Unavailable(format!("Native submenu: {e}")));
+                    .map_err(|e| Error::Unavailable(format!("Native submenu: {e}").into()));
             }
             item.set_bool("AXFocused", true)
-                .map_err(|e| Error::Unavailable(format!("Native submenu focus: {e}")))?;
+                .map_err(|e| Error::Unavailable(format!("Native submenu focus: {e}").into()))?;
             loop {
                 step.check()?;
                 self.organization_guard(g, web, window)?;
@@ -129,10 +129,9 @@ impl NativeAppController {
                     && item.bool("AXFocused") == Some(true)
                     && window.contains(&item)
                 {
-                    return self
-                        .app
-                        .submenu_right()
-                        .map_err(|e| Error::Unavailable(format!("Native submenu keyboard: {e}")));
+                    return self.app.submenu_right().map_err(|e| {
+                        Error::Unavailable(format!("Native submenu keyboard: {e}").into())
+                    });
                 }
                 tokio::time::sleep(ECHO_POLL).await;
             }
@@ -183,7 +182,7 @@ impl NativeAppController {
                     self.organization_guard(g, &web, &window)?;
                     elements[field]
                         .set_string("AXValue", &plan.request.name)
-                        .map_err(|e| Error::Unavailable(format!("Section name: {e}")))?;
+                        .map_err(|e| Error::Unavailable(format!("Section name: {e}").into()))?;
                     // React enables Create only after the name input event.
                     // Resolve its current AX element after typing, not before.
                     loop {
@@ -229,7 +228,7 @@ impl NativeAppController {
                 }
                 elements[heading]
                     .perform("AXShowMenu")
-                    .map_err(|e| Error::Unavailable(format!("Native section menu: {e}")))?;
+                    .map_err(|e| Error::Unavailable(format!("Native section menu: {e}").into()))?;
             }
             let labels: &[&str] = if plan.section_kind == "project" {
                 &["Remove project"]
@@ -288,7 +287,7 @@ impl NativeAppController {
                 self.organization_guard(g, &web, &window)?;
                 elements[row]
                     .perform("AXShowMenu")
-                    .map_err(|e| Error::Unavailable(format!("Native row menu: {e}")))?;
+                    .map_err(|e| Error::Unavailable(format!("Native row menu: {e}").into()))?;
             } else {
                 return Err(Error::Unavailable(
                     "The selected UUID row exposes no AX context menu".into(),

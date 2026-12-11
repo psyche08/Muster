@@ -1222,8 +1222,8 @@ internal sealed class Desktop : Form
                                                                               Answers = { dialog.Answers } } });
                                   });
                     else
-                        foreach (var option in i.Options)
-                            Act(option, () => new() { AgentRespond = new() { Interaction = i.Id, Option = option } }); // Rust supplies the option labels
+                        foreach (var action in i.Actions) // Rust supplies the labels; the id goes back
+                            Act(action.Label, () => new() { AgentRespond = new() { Interaction = i.Id, Option = action.Id } });
                 }
                 if (chatView.CanCreateSideChat)
                     Act(L.T("chat_start_side_chat"), () => new() { SideChatAction = new() });

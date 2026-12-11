@@ -112,9 +112,9 @@ fn parse_grants(
         .map(|rule| {
             let scope = rule.scope.parse()?;
             if !valid(&scope) {
-                return Err(Error::Invalid(format!(
-                    "{} is not a selector for this service",
-                    rule.scope
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::NOT_A_SELECTOR,
+                    scope = rule.scope
                 )));
             }
             let devices = rule
@@ -123,9 +123,9 @@ fn parse_grants(
                 .map(|id| DeviceId::from_hex(id))
                 .collect::<Result<_, _>>()?;
             if rule.keyboard && scope != Scope::DesktopMouse {
-                return Err(Error::Invalid(
-                    "keyboard requires device-specific desktop mouse access".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::KEYBOARD_REQUIRES_DEVICE_SPECIFIC_DESKTOP_MOUSE
+                )));
             }
             Ok(DeviceGrant {
                 scope,

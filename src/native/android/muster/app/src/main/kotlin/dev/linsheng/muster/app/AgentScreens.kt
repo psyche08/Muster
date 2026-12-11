@@ -121,6 +121,7 @@ import muster.app.chatDraft
 import muster.v1.AgentAttachment
 import muster.v1.AgentMessage
 import muster.v1.AgentSession
+import muster.v1.InteractionAction
 import muster.v1.InteractionQuestion
 import muster.v1.PendingInteraction
 import muster.v1.QuestionAnswer
@@ -497,16 +498,17 @@ private fun QueuedMessagesCard(queue: QueuedMessagesView, respond: (String, Stri
                 Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(message.prompt, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    // Each option the core offers, under its own name; Delete is a trash icon.
+                    // Each action the core offers, under its label in this app's language;
+                    // a destructive one (Delete) is a trash icon.
                     val enabled = !queue.submitting && !queue.outcomeUnknown
-                    message.optionsList.forEach { option ->
-                        if (option == "Delete") { // i18n: protocol: the queue action muster-agent sends (ADR 0412, slice 3)
-                            IconButton(onClick = { respond(message.id, option) }, enabled = enabled) {
+                    message.actionsList.forEach { action ->
+                        if (action.role == InteractionAction.Role.DESTRUCTIVE) {
+                            IconButton(onClick = { respond(message.id, action.id) }, enabled = enabled) {
                                 Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.chat_queue_delete))
                             }
                         } else {
-                            OutlinedButton(onClick = { respond(message.id, option) }, enabled = enabled) {
-                                Text(option, style = MaterialTheme.typography.labelSmall)
+                            OutlinedButton(onClick = { respond(message.id, action.id) }, enabled = enabled) {
+                                Text(action.label, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -919,10 +921,11 @@ fun InteractionCard(
             )
             if (interaction.questionsList.isEmpty()) {
                 Text(interaction.prompt)
-                // Exactly the provider's options (SECURITY I7).
+                // Exactly the provider's options (SECURITY I7), as the core's actions:
+                // the label in this app's language, the id sent back.
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    interaction.optionsList.forEach { option ->
-                        OutlinedButton(onClick = { respond(option, emptyList()) }, enabled = enabled) { Text(option) }
+                    interaction.actionsList.forEach { action ->
+                        OutlinedButton(onClick = { respond(action.id, emptyList()) }, enabled = enabled) { Text(action.label) }
                     }
                 }
             } else {

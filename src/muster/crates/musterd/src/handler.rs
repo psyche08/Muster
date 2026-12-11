@@ -7,6 +7,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use muster_agent::desktop_lock::LockKind;
+use muster_agent::display_text::Text;
 use muster_agent::model::Provider;
 use muster_agent::session_ref::Domain;
 use muster_core::{Decision, DeviceId, Permission, TargetState, authorize};
@@ -202,7 +203,11 @@ fn fail(error: Error) -> Resp {
         Error::Core(_) => Code::Invalid,
         Error::Store(_) => Code::Unavailable,
     };
-    err(code, error.to_string())
+    let mut response = err(code, error.to_string());
+    if let Resp::Error(e) = &mut response {
+        e.text = error.named();
+    }
+    response
 }
 
 impl From<muster_agent::Error> for Error {
@@ -216,7 +221,7 @@ impl From<muster_agent::Error> for Error {
             muster_agent::Error::Unconfirmed { operation, message } => {
                 Error::Unconfirmed { operation, message }
             }
-            muster_agent::Error::Io(m) => Error::Unavailable(m),
+            muster_agent::Error::Io(m) => Error::Unavailable(m.into()),
         }
     }
 }
@@ -224,35 +229,30 @@ impl From<muster_agent::Error> for Error {
 impl From<muster_terminal::Error> for Error {
     fn from(error: muster_terminal::Error) -> Self {
         match error {
-            muster_terminal::Error::Unavailable(m) => Error::Unavailable(m),
-            muster_terminal::Error::NotFound(m) => Error::NotFound(m),
-            muster_terminal::Error::Protocol(m) => Error::Invalid(m),
-            muster_terminal::Error::Conflict(m) => Error::Conflict(m),
+            muster_terminal::Error::Unavailable(m) => Error::Unavailable(m.into()),
+            muster_terminal::Error::NotFound(m) => Error::NotFound(m.into()),
+            muster_terminal::Error::Protocol(m) => Error::Invalid(m.into()),
+            muster_terminal::Error::Conflict(m) => Error::Conflict(m.into()),
         }
     }
 }
 
-fn op_result(status: Status, message: impl Into<String>, result_id: impl Into<String>) -> Resp {
+/// A result whose message the client shows in its own language when the
+/// daemon named it (`Text` from [`muster_agent::display!`] or an error).
+fn op_result(status: Status, message: impl Into<Text>, result_id: impl Into<String>) -> Resp {
+    let (message, text) = message.into().split();
     Resp::OpResult(v1::OpResult {
         status: status as i32,
-        message: message.into(),
+        message,
         result_id: result_id.into(),
+        text,
         ..Default::default()
     })
 }
 
 /// [`op_result`] with text the client renders in its own language.
-fn op_result_keyed(
-    status: Status,
-    text: muster_agent::display_text::Text,
-    result_id: impl Into<String>,
-) -> Resp {
-    let (message, text) = text.split();
-    let mut result = op_result(status, message, result_id);
-    if let Resp::OpResult(r) = &mut result {
-        r.text = text;
-    }
-    result
+fn op_result_keyed(status: Status, text: Text, result_id: impl Into<String>) -> Resp {
+    op_result(status, text, result_id)
 }
 
 /// A rejected or undecidable result names what the person can do next when
@@ -274,7 +274,7 @@ fn with_recovery(
     result
 }
 
-fn rejected(message: String, unconfirmed: Option<String>) -> Resp {
+fn rejected(message: Text, unconfirmed: Option<String>) -> Resp {
     let mut result = op_result(Status::Rejected, message, "");
     if let (Resp::OpResult(r), Some(token)) = (&mut result, unconfirmed) {
         r.unconfirmed = token;
@@ -347,7 +347,7 @@ impl Handler for MusterHandler {
             {
                 use muster_proto::Message;
                 let result = v1::PresenceEnrollment::decode(ctx.presence_enrollment.as_slice())
-                    .map_err(|error| Error::Invalid(error.to_string()))
+                    .map_err(|error| Error::Invalid(error.to_string().into()))
                     .and_then(|proof| daemon.import_presence(peer, &proof));
                 if let Err(error) = result {
                     return fail(error);
@@ -586,9 +586,11 @@ async fn in_terminal_session(
     request: Req,
     events: EventSink,
 ) -> Result<Resp, Error> {
-    let _io = lease
-        .io()
-        .ok_or_else(|| Error::Conflict("the terminal session has ended".into()))?;
+    let _io = lease.io().ok_or_else(|| {
+        Error::Conflict(muster_agent::display!(
+            daemon_errors::TERMINAL_SESSION_HAS_ENDED
+        ))
+    })?;
     if matches!(request, Req::TerminalInput(_)) {
         daemon.locked_use.terminal_input(peer);
     }
@@ -603,7 +605,7 @@ async fn in_terminal_session(
             _ = check.tick() => {
                 authorize_request(daemon, ctx, &checked_request, &access)?;
                 if !lease.live() {
-                    return Err(Error::Unavailable("The Mac locked again: the terminal session ended".into()));
+                    return Err(Error::Unavailable(muster_agent::display!(daemon_errors::MAC_LOCKED_AGAIN_TERMINAL_SESSION_ENDED)));
                 }
             }
         }
@@ -627,9 +629,9 @@ fn authorize_request(
     }
     let Principal::Remote(peer) = ctx.principal else {
         if matches!(request, Req::DeviceSetBlackout(_)) {
-            return Err(Error::Unauthorized(
-                "blackout requires a paired phone".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::BLACKOUT_REQUIRES_PAIRED_PHONE
+            )));
         }
         return Ok(());
     };
@@ -637,24 +639,28 @@ fn authorize_request(
         let roster = daemon.roster().read().unwrap();
         let state = roster.state();
         let Some(member) = state.active(&peer) else {
-            return Err(Error::Unauthorized("not an active member".into()));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::NOT_ACTIVE_MEMBER
+            )));
         };
         // Linux devices are controlled only (ADR 0404): no request of theirs
         // is served here, not even the member-level ones.
         if member.record.kind.controlled_only() {
-            return Err(Error::Unauthorized(
-                "a controlled-only (Linux) device cannot use other devices".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::CONTROLLED_ONLY_LINUX_DEVICE_CANNOT_USE
+            )));
         }
         if matches!(request, Req::DeviceSetBlackout(_))
             && member.record.kind != muster_core::DeviceKind::Phone
         {
-            return Err(Error::Unauthorized(
-                "blackout requires a paired phone".into(),
-            ));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::BLACKOUT_REQUIRES_PAIRED_PHONE
+            )));
         }
         if matches!(request, Req::NetworkInvite(_)) && !member.is_admin() {
-            return Err(Error::Unauthorized("only an admin can invite".into()));
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::ONLY_ADMIN_CAN_INVITE
+            )));
         }
         // Browser CDP works while the screen stays locked, and never turns into
         // an unlock lease. `locked.control` admits it on its own (ADR 0120).
@@ -669,17 +675,18 @@ fn authorize_request(
             )
             .is_allow()
             {
-                return Err(Error::Unauthorized(
-                    "browser while locked requires locked.control and local locked-control policy"
-                        .into(),
-                ));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::LOCKED_BROWSER_NEEDS_POLICY
+                )));
             }
         }
     }
     if let Some(agent) = tmux_agent(request) {
-        let session = agent_of(daemon)?
-            .session(agent)
-            .ok_or_else(|| Error::Invalid("agent session not found".into()))?;
+        let session = agent_of(daemon)?.session(agent).ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::AGENT_SESSION_NOT_FOUND
+            ))
+        })?;
         admit(
             daemon,
             ctx,
@@ -692,9 +699,9 @@ fn authorize_request(
         )?;
     }
     match access {
-        Access::LocalOnly => Err(Error::Unauthorized(
-            "only the device's own user may do this".into(),
-        )),
+        Access::LocalOnly => Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::ONLY_DEVICE_OWN_USER_MAY_DO
+        ))),
         Access::Member => Ok(()),
         Access::Need(permission) => admit(daemon, ctx, &peer, request, permission),
         Access::AgentReceipt => {
@@ -712,15 +719,22 @@ fn authorize_request(
             };
             // Do not reveal whether a session exists to members without Agent access.
             if !allowed(None) {
-                return Err(Error::Unauthorized("Send receipt access denied".into()));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::SEND_RECEIPT_ACCESS_DENIED
+                )));
             }
             let (_, provider) = session_provider(daemon, request)?;
-            let provider =
-                provider.ok_or_else(|| Error::NotFound("Receipt session unavailable".into()))?;
+            let provider = provider.ok_or_else(|| {
+                Error::NotFound(muster_agent::display!(
+                    daemon_errors::RECEIPT_SESSION_UNAVAILABLE
+                ))
+            })?;
             if allowed(Some(provider)) {
                 Ok(())
             } else {
-                Err(Error::Unauthorized("Send receipt access denied".into()))
+                Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::SEND_RECEIPT_ACCESS_DENIED
+                )))
             }
         }
         Access::AgentSession { control } => {
@@ -745,9 +759,9 @@ fn authorize_request(
                     if matches!(request, Req::AgentSideQuestion(_)) {
                         let cli = muster_core::apps::native_cli_for_agent(&provider).ok_or_else(
                             || {
-                                Error::Unauthorized(
-                                    "Side question requires a native CLI provider".into(),
-                                )
+                                Error::Unauthorized(muster_agent::display!(
+                                    daemon_errors::SIDE_QUESTION_REQUIRES_NATIVE_CLI_PROVIDER
+                                ))
                             },
                         )?;
                         admit(daemon, ctx, &peer, request, &for_provider(cli.provider))?;
@@ -763,7 +777,10 @@ fn authorize_request(
                 {
                     Ok(())
                 }
-                None => Err(Error::NotFound(format!("agent session {session}"))),
+                None => Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::AGENT_SESSION_MISSING,
+                    session = session
+                ))),
             }
         }
     }
@@ -781,7 +798,9 @@ async fn terminal_agent(daemon: &Daemon, session: &str) -> Result<Option<String>
         return Ok(Some(service.agent_session(session).await?));
     }
     #[cfg(not(any(unix, windows)))]
-    Err(Error::Unavailable("Managed terminal unavailable".into()))
+    Err(Error::Unavailable(muster_agent::display!(
+        daemon_errors::MANAGED_TERMINAL_UNAVAILABLE
+    )))
 }
 async fn ordinary_terminal_request(daemon: &Daemon, request: &Req) -> Result<(), Error> {
     let session = match request {
@@ -859,23 +878,32 @@ fn admit(
     let policy = daemon.policy().read().unwrap();
     match authorize(state, peer, permission, &policy, &target) {
         Decision::Allow => Ok(()),
-        Decision::Deny(reason) => Err(Error::Unauthorized(format!("{permission}: {reason}"))),
+        Decision::Deny(reason) => Err(Error::Unauthorized(
+            format!("{permission}: {reason}").into(),
+        )),
         Decision::NeedsPresence => {
             let Some(key) = state
                 .active(peer)
                 .and_then(|member| member.record.presence_key.as_ref())
             else {
-                return Err(Error::Unauthorized(format!(
-                    "{permission}: needs a presence proof and the device has no presence key"
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::PRESENCE_KEY_MISSING,
+                    permission = permission
                 )));
             };
             if ctx.presence.is_empty() {
-                return Err(Error::Unauthorized(format!(
-                    "{permission}: presence proof required"
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::PRESENCE_PROOF_REQUIRED,
+                    permission = permission
                 )));
             }
             key.verify(&ctx.presence_message(request), &ctx.presence)
-                .map_err(|_| Error::Unauthorized(format!("{permission}: presence proof invalid")))
+                .map_err(|_| {
+                    Error::Unauthorized(muster_agent::display!(
+                        daemon_errors::PRESENCE_PROOF_INVALID,
+                        permission = permission
+                    ))
+                })
         }
     }
 }
@@ -898,7 +926,11 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
         | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
         | Req::AgentInspect(_) => native_session(daemon, request)?,
-        _ => return Err(Error::Invalid("not an agent session request".into())),
+        _ => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NOT_AGENT_SESSION_REQUEST
+            )));
+        }
     };
     let provider = agent_of(daemon)?.session_provider(&session);
     Ok((session, provider))
@@ -1173,9 +1205,9 @@ enum Settled {
     Applied(String),
     /// Definitely not submitted; the requester may decide to send again.
     /// With the token of the unconfirmed earlier write that blocked it.
-    Rejected(String, Option<String>),
+    Rejected(Text, Option<String>),
     /// A submission may have happened; the op stays undecidable.
-    Unknown(String),
+    Unknown(Text),
 }
 
 /// One classification for every ledgered mutation, with or without op_id.
@@ -1191,7 +1223,11 @@ fn settle(
         Ok(id) => Settled::Applied(id),
         Err(Error::UnknownOutcome(message)) if delivery.is_some_and(|d| d.not_started()) => {
             Settled::Rejected(
-                format!("{message}; this request reached no provider submission and was not sent"),
+                muster_agent::display_text::keyed_with(
+                    muster_i18n::k::daemon_errors::NOT_SENT,
+                    &[],
+                    &[("message", message)],
+                ),
                 None,
             )
         }
@@ -1201,7 +1237,7 @@ fn settle(
                 Error::Unconfirmed { operation, .. } => Some(operation.clone()),
                 _ => None,
             };
-            Settled::Rejected(error.to_string(), unconfirmed)
+            Settled::Rejected(error.text(), unconfirmed)
         }
     }
 }
@@ -1280,21 +1316,25 @@ async fn report_prepare(
     request: v1::ReportPrepareRequest,
 ) -> Result<v1::ReportPrepared, Error> {
     if request.sessions.len() > crate::report::MAX_SESSIONS {
-        return Err(Error::Invalid(format!(
-            "at most {} sessions",
-            crate::report::MAX_SESSIONS
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::TOO_MANY_SESSIONS,
+            max = crate::report::MAX_SESSIONS
         )));
     }
     let visibility = AgentVisibility::new(daemon, ctx);
     let mut sessions = Vec::with_capacity(request.sessions.len());
     for id in &request.sessions {
         let agent = agent_of(daemon)?;
-        let provider = agent
-            .session_provider(id)
-            .ok_or_else(|| Error::NotFound(format!("session {id}")))?;
+        let provider = agent.session_provider(id).ok_or_else(|| {
+            Error::NotFound(muster_agent::display!(
+                daemon_errors::SESSION_MISSING,
+                session = id
+            ))
+        })?;
         if !visibility.allows(Some(&provider)) {
-            return Err(Error::Unauthorized(format!(
-                "agent {provider}: not granted"
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::AGENT_NOT_GRANTED,
+                provider = provider
             )));
         }
         let page = agent
@@ -1320,9 +1360,11 @@ async fn report_prepare(
 }
 
 fn agent_of(daemon: &Daemon) -> Result<&Arc<muster_agent::AgentService>, Error> {
-    daemon
-        .agent()
-        .ok_or_else(|| Error::Unavailable("the agent service is off on this device".into()))
+    daemon.agent().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::AGENT_SERVICE_OFF_DEVICE
+        ))
+    })
 }
 
 fn tmux_agent(request: &Req) -> Option<&str> {
@@ -1355,7 +1397,9 @@ fn terminal_for<'a>(
         }
         #[cfg(not(any(unix, windows)))]
         {
-            return Err(Error::Unavailable("tmux requires a Unix host".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::TMUX_REQUIRES_UNIX_HOST
+            )));
         }
     }
     crate::native_terminals::resolve(daemon, session)
@@ -1407,8 +1451,11 @@ async fn dispatch(
         Req::DeviceInstallPresence(r) => {
             daemon.import_presence(
                 daemon.device_id(),
-                &r.enrollment
-                    .ok_or_else(|| Error::Invalid("missing Presence enrollment".into()))?,
+                &r.enrollment.ok_or_else(|| {
+                    Error::Invalid(muster_agent::display!(
+                        daemon_errors::MISSING_PRESENCE_ENROLLMENT
+                    ))
+                })?,
             )?;
             Resp::Ack(v1::Ack {})
         }
@@ -1431,29 +1478,32 @@ async fn dispatch(
             if r.unattended
                 && let Some(reason) = daemon.update_deferral()
             {
-                return Err(Error::Busy(reason));
+                return Err(Error::Busy(reason.into()));
             }
             daemon.locked_use.update_lease(events).await?
         }
         Req::LockedUsePrepare(r) => {
             let Principal::Remote(peer) = ctx.principal else {
-                return Err(Error::Unauthorized(
-                    "use an enrolled remote device for Locked Use".into(),
-                ));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::USE_ENROLLED_REMOTE_DEVICE_LOCKED_USE
+                )));
             };
             daemon
                 .locked_use
                 .prepare(
                     daemon.clone(),
                     peer,
-                    r.operation
-                        .ok_or_else(|| Error::Invalid("no operation".into()))?,
+                    r.operation.ok_or_else(|| {
+                        Error::Invalid(muster_agent::display!(daemon_errors::NO_OPERATION))
+                    })?,
                 )
                 .await?
         }
         Req::LockedUseExecute(r) => {
             let Principal::Remote(peer) = ctx.principal else {
-                return Err(Error::Unauthorized("remote member required".into()));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::REMOTE_MEMBER_REQUIRED
+                )));
             };
             daemon
                 .locked_use
@@ -1462,20 +1512,26 @@ async fn dispatch(
         }
         Req::LockedUseCancel(r) => {
             let Principal::Remote(peer) = ctx.principal else {
-                return Err(Error::Unauthorized("remote member required".into()));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::REMOTE_MEMBER_REQUIRED
+                )));
             };
             let reason = muster_core::locked_use::CancelReason::parse(&r.reason);
             daemon.locked_use.cancel(peer, &r.nonce, reason).await?
         }
         Req::LockedUseRenew(r) => {
             let Principal::Remote(peer) = ctx.principal else {
-                return Err(Error::Unauthorized("remote member required".into()));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::REMOTE_MEMBER_REQUIRED
+                )));
             };
             daemon.locked_use.renew(peer, &r.nonce).await?
         }
         Req::LockedUseExtend(r) => {
             let Principal::Remote(peer) = ctx.principal else {
-                return Err(Error::Unauthorized("remote member required".into()));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::REMOTE_MEMBER_REQUIRED
+                )));
             };
             daemon.locked_use.extend(peer, r).await?
         }
@@ -1499,9 +1555,9 @@ async fn dispatch(
                 && (*daemon.policy().read().unwrap() != policy
                     || daemon.roster().read().unwrap().state() != &roster_before)
             {
-                return Err(Error::Unauthorized(
-                    "Multica sharing changed during the request; refresh".into(),
-                ));
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::MULTICA_SHARING_CHANGED_DURING_REQUEST_REFRESH
+                )));
             }
             Resp::MulticaPage(page)
         }
@@ -1644,10 +1700,11 @@ async fn dispatch(
             Resp::NetworkStatus(daemon.network_status())
         }
         Req::DeviceSetBlackout(r) => {
-            let mode = daemon
-                .blackout
-                .as_ref()
-                .ok_or_else(|| Error::Unavailable("display blackout unavailable".into()))?;
+            let mode = daemon.blackout.as_ref().ok_or_else(|| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::DISPLAY_BLACKOUT_UNAVAILABLE
+                ))
+            })?;
             mode.set(daemon.store(), r.on, daemon.platform().locked())?;
             Resp::Ack(v1::Ack {})
         }
@@ -1674,7 +1731,9 @@ async fn dispatch(
                 // The DDC requests this musterd sent lately (ADR 0432).
                 "monitors-ddc-log" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
-                        Error::Unavailable("this device does not control display brightness".into())
+                        Error::Unavailable(muster_agent::display!(
+                            daemon_errors::DEVICE_DOES_NOT_CONTROL_DISPLAY_BRIGHTNESS
+                        ))
                     })?;
                     let log = monitors.ddc_log().await;
                     log.iter().map(|entry| format!("{entry}\n")).collect()
@@ -1683,7 +1742,9 @@ async fn dispatch(
                 // active: its state and latest events (ADR 0448).
                 "monitors-recovery" => {
                     let monitors = daemon.monitors().ok_or_else(|| {
-                        Error::Unavailable("this device does not control display brightness".into())
+                        Error::Unavailable(muster_agent::display!(
+                            daemon_errors::DEVICE_DOES_NOT_CONTROL_DISPLAY_BRIGHTNESS
+                        ))
                     })?;
                     monitors.recovery_text().await
                 }
@@ -1695,9 +1756,12 @@ async fn dispatch(
                             .clone()
                             .try_read_owned()
                             .map_err(|_| {
-                                Error::Conflict("a Locked Use transaction owns the console".into())
+                                Error::Conflict(muster_agent::display!(
+                                    daemon_errors::LOCKED_USE_OWNS_CONSOLE
+                                ))
                             })?;
                     let app = chat_app_named(&r.arg).ok_or_else(|| {
+                        // i18n: command-line usage
                         Error::Invalid("usage: ax-chat-options <Claude|ChatGPT>".into())
                     })?;
                     let _app = crate::agent_bridge::hold(
@@ -1721,16 +1785,20 @@ async fn dispatch(
                             .clone()
                             .try_read_owned()
                             .map_err(|_| {
-                                Error::Conflict("a Locked Use transaction owns the console".into())
+                                Error::Conflict(muster_agent::display!(
+                                    daemon_errors::LOCKED_USE_OWNS_CONSOLE
+                                ))
                             })?;
                     let mut words = r.arg.split_whitespace();
                     let app = words.next().and_then(chat_app_named).ok_or_else(|| {
+                        // i18n: command-line usage
                         Error::Invalid("usage: ax-chat-mode <Claude|ChatGPT> <chat|code>".into())
                     })?;
                     let chat = match words.next() {
                         Some("chat") => true,
                         Some("code" | "codex") => false,
                         _ => {
+                            // i18n: command-line usage
                             return Err(Error::Invalid(
                                 "usage: ax-chat-mode <Claude|ChatGPT> <chat|code>".into(),
                             ));
@@ -1762,12 +1830,14 @@ async fn dispatch(
                             .clone()
                             .try_read_owned()
                             .map_err(|_| {
-                                Error::Conflict("a Locked Use transaction owns the console".into())
+                                Error::Conflict(muster_agent::display!(
+                                    daemon_errors::LOCKED_USE_OWNS_CONSOLE
+                                ))
                             })?;
                     if daemon.platform().locked() {
-                        return Err(Error::Unavailable(
-                            "AX selection needs an unlocked console".into(),
-                        ));
+                        return Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::AX_SELECTION_NEEDS_UNLOCKED_CONSOLE
+                        )));
                     }
                     let agent = agent_of(daemon)?;
                     let matches: Vec<_> = agent
@@ -1776,9 +1846,9 @@ async fn dispatch(
                         .filter(|s| !r.arg.is_empty() && s.id.starts_with(&r.arg))
                         .collect();
                     if matches.len() != 1 {
-                        return Err(Error::Invalid(
-                            "session prefix must identify exactly one session".into(),
-                        ));
+                        return Err(Error::Invalid(muster_agent::display!(
+                            daemon_errors::SESSION_PREFIX_MUST_IDENTIFY_EXACTLY_ONE
+                        )));
                     }
                     let _app =
                         crate::agent_bridge::hold_session(daemon, agent, &matches[0].id, "select")
@@ -1801,15 +1871,15 @@ async fn dispatch(
                     let bundle_of = |_: u32| None;
                     if let Some(app) = never_read_through_accessibility(&r.what, &r.arg, bundle_of)
                     {
-                        return Err(Error::Invalid(format!(
-                            "{} is never read through Accessibility (ADR 0340); nothing was read",
-                            app.app.agent_label
+                        return Err(Error::Invalid(muster_agent::display!(
+                            daemon_errors::NEVER_READ_THROUGH_ACCESSIBILITY,
+                            app = app.app.agent_label
                         )));
                     }
                     daemon
                         .platform()
                         .debug(&r.what, &r.arg)
-                        .map_err(Error::Invalid)?
+                        .map_err(|e| Error::Invalid(e.into()))?
                 }
             };
             Resp::DebugText(v1::DebugText { text })
@@ -1827,7 +1897,7 @@ async fn dispatch(
                         _ => "granted",
                     })
                     .await
-                    .map_err(|e| Error::Unavailable(e.to_string()))?;
+                    .map_err(|e| Error::Unavailable(e.to_string().into()))?;
                     if permission != "granted" {
                         errors.push(format!("{source}: {permission}. Open the app and allow Automation in System Settings."));
                     } else if source == "iterm2" {
@@ -1838,11 +1908,13 @@ async fn dispatch(
                     }
                 }
                 if !errors.is_empty() {
-                    return Err(Error::Unavailable(errors.join("\n")));
+                    return Err(Error::Unavailable(errors.join("\n").into()));
                 }
             }
             #[cfg(not(target_os = "macos"))]
-            return Err(Error::Unavailable("Requires macOS".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::REQUIRES_MACOS
+            )));
             #[cfg(target_os = "macos")]
             Resp::DeviceInfo(daemon.device_info())
         }
@@ -1865,7 +1937,9 @@ async fn dispatch(
                 Resp::DeviceInfo(daemon.device_info())
             }
             #[cfg(not(target_os = "macos"))]
-            return Err(Error::Unavailable("Requires macOS".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::REQUIRES_MACOS
+            )));
         }
         // The prompt belongs to musterd, not the app: Screen Recording is
         // granted per process, and musterd is the one that captures.
@@ -1875,17 +1949,21 @@ async fn dispatch(
                 let granted =
                     tokio::task::spawn_blocking(muster_platform::macos::vision::request_capture)
                         .await
-                        .map_err(|e| Error::Unavailable(e.to_string()))?;
+                        .map_err(|e| Error::Unavailable(e.to_string().into()))?;
                 log::info!("screen recording requested: {granted}");
                 Resp::DeviceInfo(daemon.device_info())
             }
             #[cfg(not(target_os = "macos"))]
-            return Err(Error::Unavailable("Requires macOS".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::REQUIRES_MACOS
+            )));
         }
         Req::DeviceSetRelay(r) => {
             let relay = r.relay.trim();
             if relay.is_empty() {
-                return Err(Error::Invalid("relay is required".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::RELAY_REQUIRED
+                )));
             }
             daemon.restart_node(relay).await?;
             Resp::DeviceInfo(daemon.device_info())
@@ -1895,39 +1973,51 @@ async fn dispatch(
         // member decides on its own side (ARCHITECTURE §3.5, ADR 0049); this
         // side only carries bytes.
         Req::ForwardOpen(r) => {
-            let peer = muster_core::DeviceId::from_hex(&r.device)
-                .map_err(|error| Error::Invalid(format!("device id: {error}")))?;
+            let peer = muster_core::DeviceId::from_hex(&r.device).map_err(|error| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::DEVICE_ID_INVALID,
+                    e = error
+                ))
+            })?;
             // Exactly one of the two: a port, or a window by its origin.
             let to = if r.window.is_empty() {
                 Target::Port(
                     u16::try_from(r.port)
                         .ok()
                         .filter(|port| *port != 0)
-                        .ok_or_else(|| Error::Invalid("port is not a port".into()))?,
+                        .ok_or_else(|| {
+                            Error::Invalid(muster_agent::display!(daemon_errors::PORT_NOT_PORT))
+                        })?,
                 )
             } else if r.port != 0 {
-                return Err(Error::Invalid(
-                    "a forward is to a port or to a window, not both".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::FORWARD_PORT_WINDOW_NOT_BOTH
+                )));
             } else {
                 Target::Window(
                     r.window
                         .parse::<muster_web::Origin>()
-                        .map_err(|error| Error::Invalid(error.to_string()))?
+                        .map_err(|error| Error::Invalid(error.to_string().into()))?
                         .to_string(),
                 )
             };
-            let local = u16::try_from(r.local_port)
-                .map_err(|_| Error::Invalid("local port is not a port".into()))?;
+            let local = u16::try_from(r.local_port).map_err(|_| {
+                Error::Invalid(muster_agent::display!(daemon_errors::LOCAL_PORT_NOT_PORT))
+            })?;
             let listener = tokio::net::TcpListener::bind(std::net::SocketAddr::from((
                 std::net::Ipv4Addr::LOCALHOST,
                 local,
             )))
             .await
-            .map_err(|error| Error::Unavailable(format!("forward port: {error}")))?;
+            .map_err(|error| {
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::FORWARD_PORT_INVALID,
+                    error = error
+                ))
+            })?;
             let bound = listener
                 .local_addr()
-                .map_err(|error| Error::Unavailable(error.to_string()))?
+                .map_err(|error| Error::Unavailable(error.to_string().into()))?
                 .port();
             log::info!(
                 "forward 127.0.0.1:{bound} stands for {to} on {}",
@@ -1992,11 +2082,17 @@ async fn dispatch(
                 crate::desk::request(daemon, op).await?;
                 Resp::Desk(crate::desk::full_status(daemon, true).await?)
             }
-            None => return Err(Error::Invalid("desk operation is required".into())),
+            None => {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::DESK_OPERATION_REQUIRED
+                )));
+            }
         },
         Req::Monitors(r) => {
             let monitors = daemon.monitors().ok_or_else(|| {
-                Error::Unavailable("this device does not control display brightness".into())
+                Error::Unavailable(muster_agent::display!(
+                    daemon_errors::DEVICE_DOES_NOT_CONTROL_DISPLAY_BRIGHTNESS
+                ))
             })?;
             match r.op {
                 Some(v1::monitors_request::Op::Watch(true)) => {
@@ -2004,12 +2100,18 @@ async fn dispatch(
                     Resp::Ack(v1::Ack {})
                 }
                 Some(op) => Resp::Monitors(monitors.request(op).await?),
-                None => return Err(Error::Invalid("monitors operation is required".into())),
+                None => {
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::MONITORS_OPERATION_REQUIRED
+                    )));
+                }
             }
         }
         Req::PolicySet(r) => {
             let Some(policy) = r.policy else {
-                return Err(Error::Invalid("policy is required".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::POLICY_REQUIRED
+                )));
             };
             daemon.set_policy(&policy)?;
             // A window that cannot be opened is reported to whoever asked for
@@ -2101,16 +2203,20 @@ async fn dispatch(
             .await?
         }
         Req::TerminalRun(r) => {
-            let agent = agent_of(daemon)?
-                .session(&r.session)
-                .ok_or_else(|| Error::Invalid("agent session not found".into()))?;
+            let agent = agent_of(daemon)?.session(&r.session).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::AGENT_SESSION_NOT_FOUND
+                ))
+            })?;
             if agent.read_only || agent.mode == "chat" {
-                return Err(Error::Invalid(
-                    "This session does not support command execution".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::SESSION_DOES_NOT_SUPPORT_COMMAND_EXECUTION
+                )));
             }
             if r.op_id.is_empty() {
-                return Err(Error::Invalid("run requires operation id".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::RUN_REQUIRES_OPERATION_ID
+                )));
             }
             #[cfg(unix)]
             {
@@ -2153,7 +2259,9 @@ async fn dispatch(
             #[cfg(not(unix))]
             {
                 let _ = agent;
-                return Err(Error::Unavailable("tmux requires a Unix host".into()));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::TMUX_REQUIRES_UNIX_HOST
+                )));
             }
         }
         Req::TerminalRuns(r) => {
@@ -2185,18 +2293,22 @@ async fn dispatch(
             #[cfg(not(any(unix, windows)))]
             {
                 let _ = r;
-                return Err(Error::Unavailable("tmux requires a Unix host".into()));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::TMUX_REQUIRES_UNIX_HOST
+                )));
             }
         }
         Req::AgentTerminal(r) => {
             if r.op_id.is_empty() {
-                return Err(Error::Invalid(
-                    "terminal action requires operation id".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::TERMINAL_ACTION_REQUIRES_OPERATION_ID
+                )));
             }
-            let agent = agent_of(daemon)?
-                .session(&r.session)
-                .ok_or_else(|| Error::Invalid("agent session not found".into()))?;
+            let agent = agent_of(daemon)?.session(&r.session).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::AGENT_SESSION_NOT_FOUND
+                ))
+            })?;
             #[cfg(any(unix, windows))]
             {
                 use muster_proto::Message as _;
@@ -2218,7 +2330,9 @@ async fn dispatch(
             #[cfg(not(any(unix, windows)))]
             {
                 let _ = agent;
-                return Err(Error::Unavailable("tmux requires a Unix host".into()));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::TMUX_REQUIRES_UNIX_HOST
+                )));
             }
         }
         Req::TerminalCreate(r) => create_native_terminal(daemon, r).await?,
@@ -2257,13 +2371,16 @@ async fn dispatch(
         Req::AgentDispatch(r) => crate::dispatch::call(daemon, r).await?,
         Req::OrcaCreate(mut r) => {
             use muster_proto::Message as _;
-            let cli = muster_core::apps::native_cli_request(&r.agent)
-                .ok_or_else(|| Error::Invalid("Unsupported native CLI provider".into()))?;
+            let cli = muster_core::apps::native_cli_request(&r.agent).ok_or_else(|| {
+                Error::Invalid(muster_agent::display!(
+                    daemon_errors::UNSUPPORTED_NATIVE_CLI_PROVIDER
+                ))
+            })?;
             r.agent = cli.agent.into();
             if r.op_id.is_empty() {
-                return Err(Error::Invalid(
-                    "CLI creation requires an operation id".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CLI_CREATION_REQUIRES_OPERATION_ID
+                )));
             }
             let source = agent_of(daemon)?.cli_source()?.clone();
             let body = r.encode_to_vec();
@@ -2303,9 +2420,9 @@ async fn dispatch(
                 None
             } else {
                 Some(Provider::parse(&r.provider).ok_or_else(|| {
-                    Error::Invalid(format!(
-                        "provider must be one of {}",
-                        muster_core::apps::agent_providers().join(", ")
+                    Error::Invalid(muster_agent::display!(
+                        daemon_errors::PROVIDER_MUST_BE_ONE_OF,
+                        providers = muster_core::apps::agent_providers().join(", ")
                     ))
                 })?)
             };
@@ -2429,11 +2546,16 @@ async fn dispatch(
                 for row in visible.snapshot(&agent).sessions {
                     session_ids(&row, &mut shown_sessions);
                 }
-                let session = agent
-                    .session(&filter)
-                    .ok_or_else(|| Error::NotFound(format!("agent session {filter}")))?;
+                let session = agent.session(&filter).ok_or_else(|| {
+                    Error::NotFound(muster_agent::display!(
+                        daemon_errors::AGENT_SESSION_MISSING,
+                        session = filter
+                    ))
+                })?;
                 let session = visible.project(&agent, session).ok_or_else(|| {
-                    Error::Unauthorized("Task session is unavailable in Agents".into())
+                    Error::Unauthorized(muster_agent::display!(
+                        daemon_errors::TASK_SESSION_UNAVAILABLE_AGENTS
+                    ))
                 })?;
                 provider = Some(session.provider.clone());
                 _watch = Some(agent.watch_session(&filter));
@@ -2464,7 +2586,7 @@ async fn dispatch(
                     _ = ownership_tick.tick() => {
                         if !filter.is_empty() && !visible.session(&agent, &filter) {
                             events.send(v1::event::Ev::AgentEvent(v1::AgentEvent { ev: Some(v1::agent_event::Ev::Unavailable(v1::AgentUnavailable { sessions: vec![filter.clone()] })) })).await?;
-                            return Err(Error::Unauthorized("Session ownership or access changed".into()));
+                            return Err(Error::Unauthorized(muster_agent::display!(daemon_errors::SESSION_OWNERSHIP_ACCESS_CHANGED)));
                         }
                         let revision = daemon.store().multica_ownership_revision()?;
                         if revision != ownership_revision {
@@ -2499,9 +2621,7 @@ async fn dispatch(
                             // A watcher cannot know which sessions/messages it
                             // missed. End the stream so reconnect can subscribe
                             // again and reconcile a fresh history snapshot.
-                            return Err(Error::Unavailable(format!(
-                                "agent event stream missed {skipped} events; reconnect and reload messages"
-                            )));
+                            return Err(Error::Unavailable(muster_agent::display!(daemon_errors::EVENT_STREAM_MISSED, skipped = skipped)));
                         }
                         Err(_) => break,
                     }
@@ -2525,9 +2645,9 @@ async fn dispatch(
                             }))
                             .await?;
                     }
-                    return Err(Error::Unauthorized(
-                        "agents: access withdrawn while watching".into(),
-                    ));
+                    return Err(Error::Unauthorized(muster_agent::display!(
+                        daemon_errors::AGENTS_ACCESS_WITHDRAWN_WHILE_WATCHING
+                    )));
                 }
                 if catalog_only {
                     if matches!(event, muster_agent::Event::ListChanged) {
@@ -2585,9 +2705,9 @@ async fn dispatch(
                     }
                     muster_agent::Event::Reset { session } if session == filter => {
                         // Message ids were renumbered: the watcher reloads.
-                        return Err(Error::Unavailable(
-                            "desktop chat history changed; reconnect and reload messages".into(),
-                        ));
+                        return Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::DESKTOP_CHAT_HISTORY_CHANGED_RECONNECT_RELOAD
+                        )));
                     }
                     _ => continue,
                 };
@@ -2608,7 +2728,7 @@ async fn dispatch(
                 host.store()
                     .ledger()
                     .user_confirm_send(&original.op_id, &original.encode_to_vec())
-                    .map_err(|e| muster_agent::Error::Conflict(e.to_string()))
+                    .map_err(|e| muster_agent::Error::Conflict(e.to_string().into()))
             });
             agent_of(daemon)?.confirm_delivered(&r.session, &r.op_id, &persist)?;
             send_status(daemon, &r)?
@@ -2704,7 +2824,7 @@ async fn dispatch(
 
 impl From<muster_rpc::Error> for Error {
     fn from(error: muster_rpc::Error) -> Self {
-        Error::Unavailable(error.to_string())
+        Error::Unavailable(error.to_string().into())
     }
 }
 
@@ -2716,7 +2836,9 @@ async fn side_chat_operation(
 ) -> Result<Resp, Error> {
     use muster_proto::Message;
     if r.op_id.is_empty() {
-        return Err(Error::Invalid("Side chat needs an operation ID".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::SIDE_CHAT_NEEDS_OPERATION_ID
+        )));
     }
     let agent = agent_of(daemon)?;
     let body = r.encode_to_vec();
@@ -2733,11 +2855,9 @@ async fn side_chat_operation(
     Ok(match outcome {
         Resp::OpResult(op) if matches!(op.status(), Status::Applied | Status::Duplicate) => {
             Resp::AgentSideAnswer(v1::AgentSideAnswer {
-                session: Some(Box::new(
-                    agent
-                        .session(&op.result_id)
-                        .ok_or_else(|| Error::NotFound("Side chat".into()))?,
-                )),
+                session: Some(Box::new(agent.session(&op.result_id).ok_or_else(|| {
+                    Error::NotFound(muster_agent::display!(daemon_errors::SIDE_CHAT))
+                })?)),
             })
         }
         other => other,
@@ -2783,11 +2903,12 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
     let source = agent_of(daemon)?.cli_source()?.clone();
     let (session, op, kind, body, action) = match request {
         Req::AgentSend(r) => {
-            muster_proto::attachments::validate(&r.text, &r.attachments).map_err(Error::Invalid)?;
+            muster_proto::attachments::validate(&r.text, &r.attachments)
+                .map_err(|e| Error::Invalid(e.into()))?;
             if !r.attachments.is_empty() {
-                return Err(Error::Invalid(
-                    "The CLI currently accepts text only; nothing was sent".into(),
-                ));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CLI_CURRENTLY_ACCEPTS_TEXT_ONLY_NOTHING
+                )));
             }
             let body = r.encode_to_vec();
             (r.session, r.op_id, "agent.send", body, Action::Send(r.text))
@@ -2804,7 +2925,9 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
         }
         Req::AgentRespond(r) => {
             if !r.answer.is_empty() {
-                return Err(Error::Invalid("Use the structured question card".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::USE_STRUCTURED_QUESTION_CARD
+                )));
             }
             let action = if !r.answers.is_empty() {
                 Action::Answers {
@@ -2821,15 +2944,15 @@ async fn cli_operation(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error
             (r.session, r.op_id, "agent.respond", body, action)
         }
         _ => {
-            return Err(Error::Unavailable(
-                "The CLI does not offer desktop inspection".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::CLI_DOES_NOT_OFFER_DESKTOP_INSPECTION
+            )));
         }
     };
     if op.is_empty() {
-        return Err(Error::Invalid(
-            "CLI operations require an operation id".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CLI_OPERATIONS_REQUIRE_OPERATION_ID
+        )));
     }
     let target = session.clone();
     let operation = op.clone();
@@ -2853,22 +2976,31 @@ async fn cli_options(daemon: &Arc<Daemon>, request: Req) -> Result<Resp, Error> 
         Req::AgentChatOptions(r) => (r.session.clone(), None),
         Req::AgentChatSetOptions(r) => {
             if r.model.is_empty() && r.effort.is_empty() {
-                return Err(Error::Invalid("choose a model or an effort".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CHOOSE_MODEL_EFFORT
+                )));
             }
             (r.session.clone(), Some((r.model.clone(), r.effort.clone())))
         }
-        _ => return Err(Error::Invalid("not a model options request".into())),
+        _ => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NOT_MODEL_OPTIONS_REQUEST
+            )));
+        }
     };
-    let provider = source
-        .session_provider(&session)
-        .ok_or_else(|| Error::NotFound("CLI session; refresh the session list".into()))?;
+    let provider = source.session_provider(&session).ok_or_else(|| {
+        Error::NotFound(muster_agent::display!(
+            daemon_errors::CLI_SESSION_REFRESH_SESSION_LIST
+        ))
+    })?;
     let offered = muster_agent::route::capabilities(&provider, Domain::Cli)
         .map_or(Availability::Available, |set| {
             set.availability(Capability::ModelOptions)
         });
     if let Availability::Unsupported(what) = offered {
-        return Err(Error::Unavailable(format!(
-            "This CLI does not offer {what}"
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::CLI_DOES_NOT_OFFER,
+            what = what
         )));
     }
     let options = source
@@ -2899,30 +3031,39 @@ fn cloud_undeclared(cloud: &muster_agent::profile::Cloud, request: &Req) -> Opti
 /// the idempotency ledger still apply.
 async fn cloud_operation(daemon: &Arc<Daemon>, request: Req, session: &str) -> Result<Resp, Error> {
     let agent = agent_of(daemon)?.clone();
-    let provider = agent
-        .session_provider(session)
-        .ok_or_else(|| Error::NotFound(format!("session {session}")))?;
-    let cloud = muster_agent::profile::cloud(&provider)
-        .ok_or_else(|| Error::Unavailable(format!("{provider} has no cloud sessions")))?;
+    let provider = agent.session_provider(session).ok_or_else(|| {
+        Error::NotFound(muster_agent::display!(
+            daemon_errors::SESSION_MISSING,
+            session = session
+        ))
+    })?;
+    let cloud = muster_agent::profile::cloud(&provider).ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::NO_CLOUD_SESSIONS,
+            provider = provider
+        ))
+    })?;
     if let Some(what) = cloud_undeclared(cloud, &request) {
-        return Err(Error::Unavailable(format!(
-            "{} does not offer {what}",
-            cloud.label
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::APP_DOES_NOT_OFFER,
+            app = cloud.label,
+            what = what
         )));
     }
     let Req::AgentSend(r) = request else {
-        return Err(Error::Unavailable(format!(
-            "{} takes prompts only",
-            cloud.label
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TAKES_PROMPTS_ONLY,
+            app = cloud.label
         )));
     };
     use muster_proto::Message as _;
-    muster_proto::attachments::validate(&r.text, &r.attachments).map_err(Error::Invalid)?;
+    muster_proto::attachments::validate(&r.text, &r.attachments)
+        .map_err(|e| Error::Invalid(e.into()))?;
     if !r.attachments.is_empty() {
         // Local file references mean nothing in the provider's cloud.
-        return Err(Error::Invalid(
-            "cloud sessions take text only; nothing was sent".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::CLOUD_SESSIONS_TAKE_TEXT_ONLY_NOTHING
+        )));
     }
     let body = r.encode_to_vec();
     let subject = r.session.clone();
@@ -2978,7 +3119,8 @@ async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Re
                 cache.attempted(now);
                 daemon.store().set_meta(
                     &cache_key,
-                    &serde_json::to_vec(&cache).map_err(|e| Error::Unavailable(e.to_string()))?,
+                    &serde_json::to_vec(&cache)
+                        .map_err(|e| Error::Unavailable(e.to_string().into()))?,
                 )?;
             }
             let mut catalog = crate::agent_bridge::chat_catalog(
@@ -2992,7 +3134,8 @@ async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Re
                 cache.merge(&mut catalog, now);
                 daemon.store().set_meta(
                     &cache_key,
-                    &serde_json::to_vec(&cache).map_err(|e| Error::Unavailable(e.to_string()))?,
+                    &serde_json::to_vec(&cache)
+                        .map_err(|e| Error::Unavailable(e.to_string().into()))?,
                 )?;
             }
             drop(_provider);
@@ -3022,7 +3165,7 @@ async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Re
             Resp::AgentSession(
                 agent
                     .session(&session)
-                    .ok_or_else(|| Error::NotFound(session.clone()))?,
+                    .ok_or_else(|| Error::NotFound(session.clone().into()))?,
             )
         }
         Req::AgentChatOptions(r) => {
@@ -3030,22 +3173,28 @@ async fn chat_control_in_window(daemon: &Arc<Daemon>, request: Req) -> Result<Re
         }
         Req::AgentChatSetOptions(r) => {
             if r.model.is_empty() && r.effort.is_empty() {
-                return Err(Error::Invalid("choose a model or an effort".into()));
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CHOOSE_MODEL_EFFORT
+                )));
             }
             Resp::AgentChatOptions(
                 session_options(daemon, &r.session, Some((&r.model, &r.effort))).await?,
             )
         }
-        _ => return Err(Error::Invalid("not a chat control request".into())),
+        _ => {
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::NOT_CHAT_CONTROL_REQUEST
+            )));
+        }
     })
 }
 
 fn send_status(daemon: &Daemon, request: &v1::AgentSendRequest) -> Result<Resp, Error> {
     use muster_proto::Message;
     if request.op_id.is_empty() || request.session.is_empty() {
-        return Err(Error::Invalid(
-            "Receipt requires the original operation and session".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::RECEIPT_REQUIRES_ORIGINAL_OPERATION_SESSION
+        )));
     }
     let outcome =
         daemon
@@ -3061,15 +3210,19 @@ fn send_status(daemon: &Daemon, request: &v1::AgentSendRequest) -> Result<Resp, 
         muster_store::Outcome::Applied(id) => op_result(
             Status::Applied,
             "",
-            String::from_utf8(id).map_err(|_| Error::Unavailable("Invalid receipt".into()))?,
+            String::from_utf8(id).map_err(|_| {
+                Error::Unavailable(muster_agent::display!(daemon_errors::INVALID_RECEIPT))
+            })?,
         ),
-        muster_store::Outcome::Rejected(reason) => {
-            op_result(Status::Rejected, String::from_utf8_lossy(&reason), "")
-        }
+        muster_store::Outcome::Rejected(reason) => op_result(
+            Status::Rejected,
+            String::from_utf8_lossy(&reason).into_owned(),
+            "",
+        ),
         muster_store::Outcome::Conflict => {
-            return Err(Error::Conflict(
-                "Receipt does not match the original send".into(),
-            ));
+            return Err(Error::Conflict(muster_agent::display!(
+                daemon_errors::RECEIPT_DOES_NOT_MATCH_ORIGINAL_SEND
+            )));
         }
         muster_store::Outcome::Unknown => op_result(
             Status::Unknown,
@@ -3119,9 +3272,9 @@ async fn native_operation(
     // Fail before the operation ledger or attachment writes: missing OS
     // permission is a setup prerequisite, not an ambiguous attempted send.
     if !plugin && daemon.platform().accessibility() == Some(false) {
-        return Err(Error::Unavailable(format!(
-            "{}: Accessibility is not granted to musterd. On that Mac enable /Applications/Muster.app/Contents/MacOS/musterd in System Settings > Privacy & Security > Accessibility, then open this session in its desktop app and retry.",
-            daemon.name()
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::ACCESSIBILITY_NOT_GRANTED_RETRY,
+            daemon = daemon.name()
         )));
     }
     if matches!(
@@ -3139,7 +3292,9 @@ async fn native_operation(
     require_capability(daemon, app, &session, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
-        return Err(Error::Unavailable(no_local_interface(agent, &session)));
+        return Err(Error::Unavailable(
+            no_local_interface(agent, &session).into(),
+        ));
     }
     let what = match &request {
         Req::AgentOrganize(_) => "organize",
@@ -3238,21 +3393,21 @@ async fn native_operation(
                     agent.question_diagnostic(&r.session)
                 })
                 .await
-                .map_err(|e| Error::Unavailable(e.to_string()))??;
+                .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                 Resp::DebugText(v1::DebugText { text })
             }
             Req::AgentSend(r) => {
                 let agent = agent_of(daemon)?.clone();
                 use muster_proto::Message as _;
                 muster_proto::attachments::validate(&r.text, &r.attachments)
-                    .map_err(Error::Invalid)?;
+                    .map_err(|e| Error::Invalid(e.into()))?;
                 if muster_agent::desktop_chat::app_of(&r.session).is_some()
                     && !r.attachments.is_empty()
                 {
                     // Local file references mean nothing to a claude.ai / ChatGPT chat.
-                    return Err(Error::Invalid(
-                        "desktop chats take text only; nothing was sent".into(),
-                    ));
+                    return Err(Error::Invalid(muster_agent::display!(
+                        daemon_errors::DESKTOP_CHATS_TAKE_TEXT_ONLY_NOTHING
+                    )));
                 }
                 // Bind filenames, media types and all bytes to the idempotency ledger.
                 let body = r.encode_to_vec();
@@ -3270,7 +3425,7 @@ async fn native_operation(
                             muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
                         })
                         .await
-                        .map_err(|e| Error::Unavailable(e.to_string()))??;
+                        .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                         // The user checked the Mac: the earlier write never arrived.
                         if !r.release_unconfirmed.is_empty() {
                             let agent = agent.clone();
@@ -3280,7 +3435,7 @@ async fn native_operation(
                                 agent.release_unconfirmed(&session, &operation)
                             })
                             .await
-                            .map_err(|e| Error::Unavailable(e.to_string()))??;
+                            .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                         }
                         // A new desktop chat answers with the conversation it became.
                         Ok(agent.send_to(&r.session, &text).await?)
@@ -3307,9 +3462,9 @@ async fn native_operation(
                     async move {
                         if !r.answers.is_empty() {
                             if r.session.is_empty() {
-                                return Err(crate::Error::Invalid(
-                                    "Question answers require a session".into(),
-                                ));
+                                return Err(crate::Error::Invalid(muster_agent::display!(
+                                    daemon_errors::QUESTION_ANSWERS_REQUIRE_SESSION
+                                )));
                             }
                             agent
                                 .answer_questions(&r.session, &r.interaction, &r.answers)
@@ -3361,7 +3516,11 @@ async fn native_operation(
                 )
                 .await?
             }
-            _ => return Err(Error::Invalid("not a locked agent operation".into())),
+            _ => {
+                return Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::NOT_LOCKED_AGENT_OPERATION
+                )));
+            }
         })
     };
     #[cfg(target_os = "macos")]
@@ -3476,10 +3635,10 @@ fn host_offers_on(
     {
         return Ok(());
     }
-    Err(Error::Unavailable(format!(
-        "{} desktop sessions on this Windows PC take prompts only; Muster does not offer {} here",
-        app.app.agent_label,
-        capability.what()
+    Err(Error::Unavailable(muster_agent::display!(
+        daemon_errors::WINDOWS_TAKES_PROMPTS_ONLY,
+        app = app.app.agent_label,
+        what = capability.what()
     )))
 }
 
@@ -3505,13 +3664,14 @@ fn require_capability(
     if capability_of(request).is_some()
         && let Some(off) = switched_off(app, &daemon.policy().read().unwrap())
     {
-        return Err(Error::Unavailable(off));
+        return Err(Error::Unavailable(off.into()));
     }
     match undeclared(&app.capabilities, request) {
         None => Ok(()),
-        Some(what) => Err(Error::Unavailable(format!(
-            "{} does not offer {what}",
-            app.app.agent_label
+        Some(what) => Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::APP_DOES_NOT_OFFER,
+            app = app.app.agent_label,
+            what = what
         ))),
     }
 }
@@ -3550,7 +3710,7 @@ fn require_owner_switch(daemon: &Daemon, request: &Req) -> Result<(), Error> {
     let off = provider
         .and_then(|provider| muster_agent::profile::app(&provider))
         .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()));
-    off.map_or(Ok(()), |off| Err(Error::Unavailable(off)))
+    off.map_or(Ok(()), |off| Err(Error::Unavailable(off.into())))
 }
 
 /// What `request` needs that `caps` does not declare, if anything: a send,
@@ -3605,22 +3765,24 @@ async fn session_options(
             .session(session)
             .ok_or_else(|| Error::NotFound(session.into()))?;
         if target.read_only || target.mode == "cloud" {
-            return Err(Error::Unavailable(
-                "This session cannot change model or effort".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::SESSION_CANNOT_CHANGE_MODEL_EFFORT
+            )));
         }
         muster_agent::profile::app(&target.provider).ok_or_else(|| {
-            Error::Unavailable("This provider offers no model or effort choices".into())
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::PROVIDER_OFFERS_NO_MODEL_EFFORT_CHOICES
+            ))
         })?
     };
     if !app.capabilities.model_options {
-        return Err(Error::Unavailable(
-            "This provider offers no model or effort choices".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::PROVIDER_OFFERS_NO_MODEL_EFFORT_CHOICES
+        )));
     }
     host_offers(app, session, muster_agent::route::Capability::ModelOptions)?;
     if let Some(off) = switched_off(app, &daemon.policy().read().unwrap()) {
-        return Err(Error::Unavailable(off));
+        return Err(Error::Unavailable(off.into()));
     }
     let _guard =
         crate::agent_bridge::hold_session(daemon, &agent, session, "model and effort").await?;
@@ -3636,7 +3798,9 @@ async fn session_options(
     }
     if plugin {
         if !agent.has_controller(session) {
-            return Err(Error::Unavailable(no_local_interface(&agent, session)));
+            return Err(Error::Unavailable(
+                no_local_interface(&agent, session).into(),
+            ));
         }
     } else {
         crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
@@ -3647,15 +3811,15 @@ async fn session_options(
 /// Desktop chat navigation needs Accessibility and an unlocked console.
 fn desktop_ready(daemon: &Daemon) -> Result<(), Error> {
     if daemon.platform().accessibility() == Some(false) {
-        return Err(Error::Unavailable(format!(
-            "{}: Accessibility is not granted to musterd. On that Mac enable /Applications/Muster.app/Contents/MacOS/musterd in System Settings > Privacy & Security > Accessibility.",
-            daemon.name()
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::ACCESSIBILITY_NOT_GRANTED,
+            daemon = daemon.name()
         )));
     }
     if daemon.platform().locked() {
-        return Err(Error::Unavailable(format!(
-            "{} is locked; unlock it to use its desktop chats",
-            daemon.name()
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::LOCKED_DESKTOP_CHATS,
+            daemon = daemon.name()
         )));
     }
     Ok(())
@@ -3663,9 +3827,9 @@ fn desktop_ready(daemon: &Daemon) -> Result<(), Error> {
 
 fn chat_app(provider: &str) -> Result<muster_agent::desktop_chat::ChatApp, Error> {
     muster_agent::desktop_chat::ChatApp::from_provider(provider).ok_or_else(|| {
-        Error::Invalid(format!(
-            "provider must be one with a Chat mode ({})",
-            muster_agent::desktop_chat::ChatApp::ALL
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::PROVIDER_MUST_HAVE_CHAT_MODE,
+            providers = muster_agent::desktop_chat::ChatApp::ALL
                 .map(|app| app.provider().as_str())
                 .join(", ")
         ))
@@ -3732,10 +3896,12 @@ pub(crate) fn native_provider(daemon: &Daemon, request: &Req) -> Result<String, 
     }
     let provider = agent_of(daemon)?
         .session(&session)
-        .ok_or_else(|| Error::NotFound(session))?
+        .ok_or_else(|| Error::NotFound(session.into()))?
         .provider;
     if muster_core::apps::app(&provider).is_none() {
-        return Err(Error::Invalid("unsupported native provider".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::UNSUPPORTED_NATIVE_PROVIDER
+        )));
     }
     Ok(provider)
 }
@@ -3765,9 +3931,9 @@ pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, E
             } else if muster_agent::desktop_chat::app_of(&r.chat) == Some(app) {
                 Ok(r.chat.clone())
             } else {
-                Err(Error::Invalid(
-                    "conversation does not belong to this provider".into(),
-                ))
+                Err(Error::Invalid(muster_agent::display!(
+                    daemon_errors::CONVERSATION_DOES_NOT_BELONG_PROVIDER
+                )))
             }
         }
         Req::AgentChatOptions(r) => Ok(r.session.clone()),
@@ -3783,9 +3949,9 @@ pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, E
                 .iter()
                 .any(|i| i.id == r.interaction)
             {
-                return Err(Error::NotFound(
-                    "interaction is no longer pending in this session".into(),
-                ));
+                return Err(Error::NotFound(muster_agent::display!(
+                    daemon_errors::INTERACTION_NO_LONGER_PENDING_SESSION
+                )));
             }
             Ok(r.session.clone())
         }
@@ -3799,10 +3965,14 @@ pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, E
                     .any(|i| i.id == r.interaction)
             })
             .map(|s| s.id.clone())
-            .ok_or_else(|| Error::NotFound("interaction is no longer pending".into())),
-        _ => Err(Error::Invalid(
-            "only native Agent operations support Locked Use".into(),
-        )),
+            .ok_or_else(|| {
+                Error::NotFound(muster_agent::display!(
+                    daemon_errors::INTERACTION_NO_LONGER_PENDING
+                ))
+            }),
+        _ => Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::ONLY_NATIVE_AGENT_OPERATIONS_SUPPORT_LOCKED
+        ))),
     }
 }
 
@@ -3813,9 +3983,9 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
         return native_creation(daemon, r);
     }
     if matches!(request, Req::AgentRespond(r) if r.session.is_empty()) {
-        return Err(Error::Invalid(
-            "Locked Use approvals require an explicit session".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::LOCKED_USE_APPROVALS_REQUIRE_EXPLICIT_SESSION
+        )));
     }
     let session = native_session(daemon, request)?;
     crate::multica::ownership::ordinary(daemon, &session)?;
@@ -3823,7 +3993,11 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     let info = agent_of(daemon)?.session(&session);
     require_owner_switch(daemon, request)?;
     let bundle = muster_core::apps::app(&provider)
-        .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
+        .ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::PROVIDER_HAS_NO_SUPPORTED_NATIVE_APP
+            ))
+        })?
         .bundle_id;
     if !daemon
         .policy()
@@ -3833,16 +4007,16 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
         .iter()
         .any(|x| x == bundle)
     {
-        return Err(Error::Unauthorized(
-            "native app is not in this device's allowlist".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::NATIVE_APP_NOT_DEVICE_ALLOWLIST
+        )));
     }
     if info.as_ref().is_some_and(|info| {
         info.read_only || !matches!(info.controller.as_str(), "native_app" | "plugin" | "none")
     }) {
-        return Err(Error::Invalid(
-            "Locked Use only controls a native desktop app".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::LOCKED_USE_ONLY_CONTROLS_NATIVE_DESKTOP
+        )));
     }
     // Before any unlock: a session no desktop app shows has no input channel.
     agent_of(daemon)?.require_desktop_input(&session)?;
@@ -3859,15 +4033,21 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
 fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<String, Error> {
     crate::native_create::validate(r)?;
     if r.op_id.len() > 128 {
-        return Err(Error::Invalid("operation id is too long".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::OPERATION_ID_TOO_LONG
+        )));
     }
     if let Some(off) = muster_agent::profile::app(&r.provider)
         .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()))
     {
-        return Err(Error::Unavailable(off));
+        return Err(Error::Unavailable(off.into()));
     }
     let bundle = muster_core::apps::app(&r.provider)
-        .ok_or_else(|| Error::Invalid("provider has no supported native app".into()))?
+        .ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::PROVIDER_HAS_NO_SUPPORTED_NATIVE_APP
+            ))
+        })?
         .bundle_id;
     if !daemon
         .policy()
@@ -3877,14 +4057,14 @@ fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<
         .iter()
         .any(|x| x == bundle)
     {
-        return Err(Error::Unauthorized(
-            "native app is not in this device's allowlist".into(),
-        ));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::NATIVE_APP_NOT_DEVICE_ALLOWLIST
+        )));
     }
     if !std::fs::metadata(&r.directory).is_ok_and(|m| m.is_dir()) {
-        return Err(Error::Invalid(
-            "Native directory must be an existing directory".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_DIRECTORY_MUST_EXISTING_DIRECTORY
+        )));
     }
     Ok(r.provider.clone())
 }
@@ -3898,9 +4078,9 @@ async fn create_native_terminal(
     if crate::native_terminals::source(daemon, &r.source)?.source() == "ghostty"
         && daemon.platform().locked()
     {
-        return Err(Error::Unavailable(
-            "Ghostty creation requires an authorized unlock before creating its renderer".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::GHOSTTY_CREATION_REQUIRES_AUTHORIZED_UNLOCK_BEFO
+        )));
     }
     let terminal = crate::native_terminals::source(daemon, &r.source)?;
     let profile = (!r.profile.is_empty()).then_some(r.profile.as_str());
@@ -3916,15 +4096,17 @@ async fn create_native_terminal(
         }
         #[cfg(not(unix))]
         {
-            return Err(Error::Unavailable("tmux requires Unix".into()));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::TMUX_REQUIRES_UNIX
+            )));
         }
     };
     // New clients supply operation IDs. Preserve legacy creation, but
     // managed launches always require a ledger to prevent replay.
     if r.op_id.is_empty() && (!r.source.is_empty() || command.is_some()) {
-        return Err(Error::Invalid(
-            "Native terminal creation requires an operation ID".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_TERMINAL_CREATION_REQUIRES_OPERATION_ID
+        )));
     }
     let create = async {
         crate::native_terminals::prepare(terminal).await?;
@@ -3936,15 +4118,28 @@ async fn create_native_terminal(
         muster_agent::control_guard::check()?;
         muster_agent::control_guard::delivery_attempt();
         let session = match (iterm, command.as_deref()) {
-            (Some(connection), command) => connection.create_window(profile, r.background, command).await,
-            (None, Some(command)) => terminal.create_command(profile, r.background, command).await,
+            (Some(connection), command) => {
+                connection
+                    .create_window(profile, r.background, command)
+                    .await
+            }
+            (None, Some(command)) => {
+                terminal
+                    .create_command(profile, r.background, command)
+                    .await
+            }
             (None, None) => terminal.create(profile, r.background).await,
         }
-        .map_err(|error| Error::UnknownOutcome(format!(
-            "Native creation may have reached the application; inspect its windows before creating again: {error}"
-        )))?;
+        .map_err(|error| {
+            Error::UnknownOutcome(muster_agent::display!(
+                daemon_errors::NATIVE_CREATION_MAYBE_REACHED,
+                error = error
+            ))
+        })?;
         if session.id.is_empty() {
-            return Err(Error::UnknownOutcome("Native application returned no session ID; inspect its windows before creating again".into()));
+            return Err(Error::UnknownOutcome(muster_agent::display!(
+                daemon_errors::NATIVE_APPLICATION_RETURNED_NO_SESSION_ID
+            )));
         }
         Ok::<_, Error>(crate::native_terminals::qualify(session, terminal.source()))
     };
@@ -3984,9 +4179,9 @@ pub(crate) fn validate_locked_terminal_creation(
         || request.op_id.len() > 128
         || crate::native_terminals::source(daemon, &request.source)?.source() != "ghostty"
     {
-        return Err(Error::Invalid(
-            "Locked terminal creation requires Ghostty and an operation ID".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::LOCKED_TERMINAL_CREATION_REQUIRES_GHOSTTY_OPERAT
+        )));
     }
     Ok(())
 }
@@ -4825,5 +5020,71 @@ mod interrupt_settle_tests {
         let applied = Delivery::default();
         let r = result_of(Settled::Applied("m".into()), &applied);
         assert!(r.recovery.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod named_error_tests {
+    use super::*;
+
+    /// A refusal keeps its English for logs and released clients and sends
+    /// its message by name, without the kind, for the client to show in its
+    /// own language (ADR 0412 slice 3b).
+    #[test]
+    fn a_refusal_carries_its_message_by_name() {
+        let error = Error::Invalid(muster_agent::display!(daemon_errors::EMPTY_TERMINAL_ID));
+        assert_eq!(error.to_string(), "invalid: Empty terminal ID");
+        let Resp::Error(sent) = fail(error) else {
+            panic!("a refusal is an error response");
+        };
+        assert_eq!(sent.message, "invalid: Empty terminal ID");
+        assert_eq!(
+            muster_agent::display_text::rendered(sent.text.as_ref()),
+            Some(muster_i18n::t!(daemon_errors::EMPTY_TERMINAL_ID).to_string())
+        );
+        let Resp::Error(plain) = fail(Error::Invalid("from a lower crate".into())) else {
+            panic!("a refusal is an error response");
+        };
+        assert_eq!(plain.text, None);
+    }
+
+    /// An agent-service error keeps its name through musterd's error.
+    #[test]
+    fn an_agent_refusal_reaches_the_client_by_name() {
+        let error = Error::from(muster_agent::Error::NotFound(muster_agent::display!(
+            agent_errors::CLAUDE_SESSION_NOT_FOUND
+        )));
+        let Resp::Error(sent) = fail(error) else {
+            panic!("a refusal is an error response");
+        };
+        assert_eq!(sent.message, "not found: Claude session not found");
+        assert_eq!(
+            muster_agent::display_text::rendered(sent.text.as_ref()),
+            Some(muster_i18n::t!(agent_errors::CLAUDE_SESSION_NOT_FOUND).to_string())
+        );
+    }
+
+    #[test]
+    fn an_unsent_request_names_its_reason() {
+        let unsent = muster_agent::control_guard::Delivery::default();
+        let Settled::Rejected(text, None) = settle(
+            Err(Error::UnknownOutcome(muster_agent::display!(
+                daemon_errors::NODE_SHUTTING_DOWN
+            ))),
+            Some(&unsent),
+        ) else {
+            panic!("a request that reached no provider was not sent");
+        };
+        assert_eq!(
+            text.english,
+            "Node is shutting down; this request reached no provider submission and was not sent"
+        );
+        assert_eq!(
+            muster_agent::display_text::shown(text.named.as_deref(), &text.english),
+            muster_i18n::t!(
+                daemon_errors::NOT_SENT,
+                message = muster_i18n::t!(daemon_errors::NODE_SHUTTING_DOWN)
+            )
+        );
     }
 }

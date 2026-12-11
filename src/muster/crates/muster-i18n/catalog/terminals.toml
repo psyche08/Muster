@@ -8,7 +8,7 @@ note = "Listing one device's terminals took too long; shown after the device nam
 
 [locked_open_from_phone]
 en = "The Mac is locked: open this terminal from a phone, which keeps the Mac unlocked under its cover while you use it"
-zh-Hans = "Mac 已锁屏：请从手机打开这个终端，使用期间手机会让 Mac 在遮罩下保持解锁"
+zh-Hans = "Mac 已锁屏：请从手机打开这个 terminal，使用期间手机会让 Mac 在遮罩下保持解锁"
 
 [mac_locked]
 en = "The Mac is locked"
@@ -16,7 +16,7 @@ zh-Hans = "Mac 已锁屏"
 
 [lease_not_kept]
 en = "The Mac is locked and its terminal session could not be kept open"
-zh-Hans = "Mac 已锁屏，无法保持它的终端会话"
+zh-Hans = "Mac 已锁屏，无法保持它的 terminal 会话"
 
 [unlocking_under_cover]
 en = "Unlocking the Mac under its cover…"
@@ -28,7 +28,7 @@ zh-Hans = "设备签名密钥不可用"
 
 [kept_unlocked]
 en = "The Mac stays unlocked under its cover · it locks when you leave the terminal or after 10 minutes without input"
-zh-Hans = "Mac 在遮罩下保持解锁 · 离开终端或 10 分钟无输入后锁屏"
+zh-Hans = "Mac 在遮罩下保持解锁 · 离开 terminal 或 10 分钟无输入后锁屏"
 
 [locked_again]
 en = "The Mac locked again: {error}"
@@ -36,7 +36,7 @@ zh-Hans = "Mac 已重新锁屏：{error}"
 
 [detached_in_background]
 en = "Terminal detached while Muster was in the background"
-zh-Hans = "Muster 在后台时终端已断开"
+zh-Hans = "Muster 在后台时 terminal 已断开"
 
 [locked_in_background]
 en = "The Mac locked again while Muster was in the background"
@@ -44,19 +44,19 @@ zh-Hans = "Muster 在后台时 Mac 已重新锁屏"
 
 [input_buffer_full_status]
 en = "Input stopped: buffer full. Reopen this terminal before typing"
-zh-Hans = "输入已停止：缓冲区已满。请重新打开这个终端再输入"
+zh-Hans = "输入已停止：缓冲区已满。请重新打开这个 terminal 再输入"
 
 [input_buffer_full]
 en = "Terminal input buffer full; unsent input discarded. Reopen the terminal"
-zh-Hans = "终端输入缓冲区已满，未发送的输入已丢弃。请重新打开终端"
+zh-Hans = "Terminal 输入缓冲区已满，未发送的输入已丢弃。请重新打开 terminal"
 
 [input_stopped]
 en = "Input stopped: {why}. Reopen this terminal before typing"
-zh-Hans = "输入已停止：{why}。请重新打开这个终端再输入"
+zh-Hans = "输入已停止：{why}。请重新打开这个 terminal 再输入"
 
 [input_not_confirmed]
 en = "Terminal input was not confirmed; unsent input discarded. Reopen the terminal"
-zh-Hans = "终端输入未得到确认，未发送的输入已丢弃。请重新打开终端"
+zh-Hans = "Terminal 输入未得到确认，未发送的输入已丢弃。请重新打开 terminal"
 
 [ssh_phone_only]
 en = "in-app SSH is for reaching other devices from a phone"
@@ -107,11 +107,11 @@ note = "Terminal status line once frames arrive."
 
 [choose_device]
 en = "Choose a desktop or server for terminals"
-zh-Hans = "请为终端选择一台桌面设备或服务器"
+zh-Hans = "请为 terminal 选择一台桌面设备或服务器"
 
 [no_longer_listed]
 en = "Terminal is no longer listed on this device"
-zh-Hans = "这台设备上已不再列出这个终端"
+zh-Hans = "这台设备上已不再列出这个 terminal"
 
 [paste_too_large]
 en = "Not pasted: {size_kb} KB is more than the {limit_kb} KB a paste may send"
@@ -119,7 +119,7 @@ zh-Hans = "未粘贴：{size_kb} KB 超过了单次粘贴上限 {limit_kb} KB"
 
 [select_device_to_create]
 en = "Select a device before creating a terminal"
-zh-Hans = "请先选择设备，再新建终端"
+zh-Hans = "请先选择设备，再新建 terminal"
 
 [creation_cancelled]
 en = "creation cancelled"

@@ -78,7 +78,7 @@ pub struct Facts {
 
 impl Facts {
     pub fn decode(code: u32) -> Result<Self, Error> {
-        let invalid = || Error::Invalid(format!("service facts {code:#x}"));
+        let invalid = || Error::Invalid(format!("service facts {code:#x}").into());
         let agent = match code & 0b11 {
             0 => Agent::Missing,
             1 => Agent::Current,
@@ -226,7 +226,7 @@ impl Coordinator {
     fn admit(&self) -> Result<Admission<'_>, Error> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Error::Busy(t!(desktop_startup::BUSY)))?;
+            .map_err(|_| Error::Busy(t!(desktop_startup::BUSY).into()))?;
         Ok(Admission(&self.busy))
     }
 
@@ -340,7 +340,7 @@ fn runtime() -> Result<tokio::runtime::Runtime, Error> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|e| Error::Unavailable(format!("startup runtime: {e}")))
+        .map_err(|e| Error::Unavailable(format!("startup runtime: {e}").into()))
 }
 
 fn inspect(service: &impl Fn(ServiceAction) -> Result<u32, Error>) -> Result<Facts, Error> {
@@ -352,7 +352,7 @@ fn not_ready(socket: &Path, started: Instant) -> Error {
         "desktop startup: phase=not_ready elapsed_ms={}",
         started.elapsed().as_millis()
     );
-    Error::Unavailable(t!(desktop_startup::NOT_READY, socket = socket.display()))
+    Error::Unavailable(t!(desktop_startup::NOT_READY, socket = socket.display()).into())
 }
 
 async fn ready(socket: &Path) -> bool {

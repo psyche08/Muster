@@ -47,7 +47,7 @@ fn press(element: &Element, what: &str) -> Result<(), Error> {
     muster_agent::native_navigation::restore::dispatch(false);
     element
         .press()
-        .map_err(|code| Error::Unavailable(format!("AX press on {what} failed ({code})")))
+        .map_err(|code| Error::Unavailable(format!("AX press on {what} failed ({code})").into()))
 }
 
 /// Navigation must not race the person at the Mac: the same app launch, an
@@ -183,10 +183,9 @@ async fn switch_mode(app: ChatApp, guard: &Guard, root: &Element, chat: bool) ->
             break (tree, elements);
         };
         if left == 3 {
-            return Err(Error::Unavailable(format!(
-                "{} keeps showing a dialog or its settings",
-                app.name()
-            )));
+            return Err(Error::Unavailable(
+                format!("{} keeps showing a dialog or its settings", app.name()).into(),
+            ));
         }
         left += 1;
         guard.check()?;
@@ -237,10 +236,9 @@ async fn switch_mode(app: ChatApp, guard: &Guard, root: &Element, chat: bool) ->
             press(&elements[item], "the mode entry")?;
         }
         (None, None) => {
-            return Err(Error::Unavailable(format!(
-                "cannot find {}'s switch to {what} mode",
-                app.name()
-            )));
+            return Err(Error::Unavailable(
+                format!("cannot find {}'s switch to {what} mode", app.name()).into(),
+            ));
         }
     }
     wait_for(
@@ -257,17 +255,20 @@ async fn switch_mode(app: ChatApp, guard: &Guard, root: &Element, chat: bool) ->
 
 fn require_chat_process(app: ChatApp) -> Result<(u32, u64), Error> {
     let (pid, start) = process(app).ok_or_else(|| {
-        Error::Unavailable(muster_core::apps::chat_window_unavailable(
-            app.provider().as_str(),
-        ))
+        Error::Unavailable(
+            muster_core::apps::chat_window_unavailable(app.provider().as_str()).into(),
+        )
     })?;
     // UIPI drops input to a process above this daemon's integrity level:
     // a Definite refusal instead of presses that do nothing (ADR 0414).
     if os::elevated(pid) {
-        return Err(Error::Unavailable(format!(
-            "{} runs as administrator; Muster cannot drive it",
-            app.name()
-        )));
+        return Err(Error::Unavailable(
+            format!(
+                "{} runs as administrator; Muster cannot drive it",
+                app.name()
+            )
+            .into(),
+        ));
     }
     Ok((pid, start))
 }
@@ -321,7 +322,7 @@ pub async fn return_to_code(app: ChatApp) -> Result<bool, Error> {
             Error::Unavailable(format!(
                 "{} desktop content is not ready. Open the app, finish sign-in or loading, and retry; nothing was written or sent",
                 app.name()
-            ))
+            ).into())
         }
         other => other,
     })?;
@@ -359,7 +360,7 @@ async fn show_new(app: ChatApp, guard: &Guard, root: &Element) -> Result<(), Err
     let control = chat::new_chat_control(app, &tree)
         .or_else(|| chat::menu_bar_item(&tree, "File", &["New Chat", "New chat"]))
         .ok_or_else(|| {
-            Error::Unavailable(format!("cannot find {}'s New chat control", app.name()))
+            Error::Unavailable(format!("cannot find {}'s New chat control", app.name()).into())
         })?;
     guard.check()?;
     press(&elements[control], "New chat")?;
@@ -436,7 +437,7 @@ async fn show(
             "cannot uniquely find this conversation in the {} sidebar ({} matches); scroll it into the list or open it on the Mac",
             app.name(),
             matches.len()
-        )));
+        ).into()));
     }
     let row_title = matches[0].title.clone();
     guard.check()?;
@@ -485,7 +486,9 @@ pub async fn open(
         }
         Some(id) => {
             if chat::app_of(id) != Some(app) {
-                return Err(Error::Invalid(format!("{id} is not a {} chat", app.name())));
+                return Err(Error::Invalid(
+                    format!("{id} is not a {} chat", app.name()).into(),
+                ));
             }
             show(app, agent, &guard, &root, id).await?
         }
@@ -614,7 +617,7 @@ pub async fn catalog(
                 elements[scroll]
                     .perform("AXScrollDownByPage")
                     .map_err(|code| {
-                        Error::Unavailable(format!("History scroll failed ({code})"))
+                        Error::Unavailable(format!("History scroll failed ({code})").into())
                     })?;
             } else if let Some(last) = entries
                 .last()
@@ -769,7 +772,9 @@ async fn open_picker(app: ChatApp, guard: &Guard, root: &Element) -> Result<Open
     let picker = chat::composer_pickers(app, &tree)
         .into_iter()
         .next()
-        .ok_or_else(|| Error::Unavailable(format!("cannot find {}'s model picker", app.name())))?;
+        .ok_or_else(|| {
+            Error::Unavailable(format!("cannot find {}'s model picker", app.name()).into())
+        })?;
     let menus_before = chat::open_menus(&tree).len();
     if chat::picker_panel(&tree, &picker).is_none() {
         guard.check()?;
@@ -939,7 +944,7 @@ async fn choose_model(
     let o = open_picker(app, guard, root).await?;
     let entries = chat::menu_entries(&o.tree, o.panel);
     let not_offered =
-        || Error::Invalid(format!("{} does not offer the model {model:?}", app.name()));
+        || Error::Invalid(format!("{} does not offer the model {model:?}", app.name()).into());
     match app {
         ChatApp::Claude => {
             let Some(node) = chat::model_entries(&entries)
@@ -953,7 +958,7 @@ async fn choose_model(
                 close_picker(guard, root, &o.picker, o.menus_before).await?;
                 return Err(Error::Invalid(format!(
                     "Claude's menu does not list the model {model:?} (More models open on hover and cannot be chosen through Accessibility)"
-                )));
+                ).into()));
             };
             guard.check()?;
             press(&o.elements[node], "the model")?;
@@ -1031,10 +1036,13 @@ async fn raise_power_to_middle(guard: &Guard, root: &Element) -> Result<bool, Er
             Ok(false)
         } else {
             // A centre click would lower it.
-            Err(Error::Invalid(format!(
-                "Power is {} ({} of {}), above the middle level; not changed",
-                level.name, level.position, level.total
-            )))
+            Err(Error::Invalid(
+                format!(
+                    "Power is {} ({} of {}), above the middle level; not changed",
+                    level.name, level.position, level.total
+                )
+                .into(),
+            ))
         };
     }
     let track = chat::menu_entries(&o.tree, o.panel)
@@ -1060,10 +1068,13 @@ async fn raise_power_to_middle(guard: &Guard, root: &Element) -> Result<bool, Er
     .await;
     close_picker(guard, root, &o.picker, o.menus_before).await?;
     reached.map(|_| true).map_err(|_| {
-        Error::Unavailable(format!(
-            "ChatGPT did not confirm Power level {middle} of {}",
-            level.total
-        ))
+        Error::Unavailable(
+            format!(
+                "ChatGPT did not confirm Power level {middle} of {}",
+                level.total
+            )
+            .into(),
+        )
     })
 }
 
@@ -1135,10 +1146,9 @@ pub async fn options(
     if let Some((model, _)) = set.filter(|(m, _)| !m.is_empty())
         && !out.models.iter().any(|m| m.selected && m.name == model)
     {
-        return Err(Error::Unavailable(format!(
-            "{} did not confirm the model {model:?}",
-            app.name()
-        )));
+        return Err(Error::Unavailable(
+            format!("{} did not confirm the model {model:?}", app.name()).into(),
+        ));
     }
     out.session = shown;
     Ok(out)
@@ -1362,20 +1372,20 @@ impl ChatDriver {
     fn locate(&self, agent: &AgentService, tree: &AxTree, session: &str) -> Result<Located, Error> {
         let name = self.app.name();
         if chat::mode(self.app, tree).chat != Some(true) {
-            return Err(Error::Conflict(format!(
-                "{name} is not showing its Chat mode; nothing was written"
-            )));
+            return Err(Error::Conflict(
+                format!("{name} is not showing its Chat mode; nothing was written").into(),
+            ));
         }
         let c = chat::conversation(self.app, tree).ok_or_else(|| {
-            Error::Conflict(format!(
-                "{name} is not showing a conversation; nothing was written"
-            ))
+            Error::Conflict(
+                format!("{name} is not showing a conversation; nothing was written").into(),
+            )
         })?;
         let shown = if c.key == ChatKey::New {
             if chat::composer_chat_toggle(self.app, tree).is_some_and(|(_, on)| !on) {
-                return Err(Error::Conflict(format!(
-                    "{name}'s new chat is not in Chat mode; nothing was written"
-                )));
+                return Err(Error::Conflict(
+                    format!("{name}'s new chat is not in Chat mode; nothing was written").into(),
+                ));
             }
             chat::new_session_id(self.app)
         } else {
@@ -1385,15 +1395,18 @@ impl ChatDriver {
                 .unwrap_or_default()
         };
         if shown != session {
-            return Err(Error::Conflict(format!(
-                "{name} shows a different conversation; nothing was written"
-            )));
+            return Err(Error::Conflict(
+                format!("{name} shows a different conversation; nothing was written").into(),
+            ));
         }
         if c.composer.len() != 1 {
-            return Err(Error::Unavailable(format!(
-                "expected one prompt field in {name}, found {}",
-                c.composer.len()
-            )));
+            return Err(Error::Unavailable(
+                format!(
+                    "expected one prompt field in {name}, found {}",
+                    c.composer.len()
+                )
+                .into(),
+            ));
         }
         Ok(Located {
             composer: c.composer[0],
@@ -1456,7 +1469,7 @@ impl ChatDriver {
         if write {
             self.check_identity()?;
             os::draft(self.app, &composer, text).map_err(|code| {
-                Error::Unavailable(format!("AX set value failed ({code}); not sent"))
+                Error::Unavailable(format!("AX set value failed ({code}); not sent").into())
             })?;
         }
         // The prompt may be rebuilt by the write: confirm the exact draft on a
@@ -1473,7 +1486,7 @@ impl ChatDriver {
             self.check_identity()?;
             let (tree, elements) = take(&os::window(&self.root)?, false).await;
             let located = self.locate(&agent, &tree, session).map_err(|error| {
-                Error::Conflict(format!("{error}; the draft was preserved, not sent"))
+                Error::Conflict(format!("{error}; the draft was preserved, not sent").into())
             })?;
             let echoed = tree.nodes[located.composer].value.trim_end() == text.trim_end();
             // Chat and Code use the same independent echo -> focus -> send
@@ -1525,9 +1538,10 @@ impl ChatDriver {
                         }
                         _ => "unique send button",
                     };
-                    return Err(Error::Unavailable(format!(
-                        "Accessibility step '{step}' failed; draft preserved, not sent"
-                    )));
+                    return Err(Error::Unavailable(
+                        format!("Accessibility step '{step}' failed; draft preserved, not sent")
+                            .into(),
+                    ));
                 }
             }
             tokio::time::sleep(Duration::from_millis(30)).await;

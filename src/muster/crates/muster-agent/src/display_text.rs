@@ -12,6 +12,17 @@
 //! assert_eq!(text.english, "Blackout is not ready; retrying: timeout");
 //! assert_eq!(text.named.unwrap().key, "device_blackout.mac_retrying");
 //! ```
+//!
+//! Errors carry `Text` too, so an error the daemon names reaches the client
+//! as catalog text (`Error.text`, `OpResult.text`) while code that reads the
+//! error still sees its English:
+//!
+//! ```
+//! use muster_agent::display_text::Text;
+//! let error: Text = "Session not found".into();
+//! assert_eq!(error.to_string(), "Session not found");
+//! assert!(error.named.is_none());
+//! ```
 
 use muster_proto::v1::DisplayText;
 use muster_proto::v1::display_text::Part;
@@ -25,7 +36,8 @@ pub use muster_i18n::{Key, k};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Text {
     pub english: String,
-    pub named: Option<DisplayText>,
+    /// Boxed: error types carry `Text`, and an error should stay small.
+    pub named: Option<Box<DisplayText>>,
 }
 
 impl Text {
@@ -39,7 +51,73 @@ impl Text {
 
     /// The pair for a message's `<field>` / `<field>_text`.
     pub fn split(self) -> (String, Option<DisplayText>) {
-        (self.english, self.named)
+        (self.english, self.named.map(|named| *named))
+    }
+
+    /// The catalog form for a `<field>_text`, when the text has one.
+    pub fn display_text(&self) -> Option<DisplayText> {
+        self.named.as_deref().cloned()
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.english
+    }
+}
+
+/// The English: what logs, comparisons and released clients see.
+impl std::fmt::Display for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.english)
+    }
+}
+
+/// Code that reads an error's message reads its English.
+impl std::ops::Deref for Text {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.english
+    }
+}
+
+impl From<String> for Text {
+    fn from(english: String) -> Self {
+        Self::plain(english)
+    }
+}
+
+impl From<&str> for Text {
+    fn from(english: &str) -> Self {
+        Self::plain(english)
+    }
+}
+
+impl From<&String> for Text {
+    fn from(english: &String) -> Self {
+        Self::plain(english.as_str())
+    }
+}
+
+impl From<Text> for String {
+    fn from(text: Text) -> Self {
+        text.english
+    }
+}
+
+impl PartialEq<str> for Text {
+    fn eq(&self, other: &str) -> bool {
+        self.english == other
+    }
+}
+
+impl PartialEq<String> for Text {
+    fn eq(&self, other: &String) -> bool {
+        &self.english == other
+    }
+}
+
+impl PartialEq<&str> for Text {
+    fn eq(&self, other: &&str) -> bool {
+        self.english == *other
     }
 }
 
@@ -74,7 +152,11 @@ pub fn keyed_with(
         ..Default::default()
     };
     for (name, text) in texts {
-        if let Some(inner) = text.named.as_ref().filter(|inner| inner.nested.is_empty()) {
+        if let Some(inner) = text
+            .named
+            .as_deref()
+            .filter(|inner| inner.nested.is_empty())
+        {
             let part = Part {
                 key: inner.key.clone(),
                 args: inner.args.clone(),
@@ -86,7 +168,7 @@ pub fn keyed_with(
     }
     Text {
         english: muster_i18n::format_in(Locale::En, key, &english),
-        named: Some(named),
+        named: Some(Box::new(named)),
     }
 }
 
@@ -151,7 +233,7 @@ mod tests {
     #[test]
     fn a_client_renders_known_names_and_falls_back_otherwise() {
         let text = crate::display!(device_blackout::MAC_RETRYING, error = "timeout");
-        let named = text.named.as_ref();
+        let named = text.named.as_deref();
         assert_eq!(
             muster_i18n::render_in(Locale::ZhHans, &named.unwrap().key, &[("error", "timeout")])
                 .as_deref(),
@@ -180,7 +262,10 @@ mod tests {
             outer.english,
             "Blackout is not ready; retrying: Blackout is not ready; retrying: timeout"
         );
-        assert_eq!(rendered(outer.named.as_ref()), Some(outer.english.clone()));
+        assert_eq!(
+            rendered(outer.named.as_deref()),
+            Some(outer.english.clone())
+        );
         // Deeper nesting goes in as English.
         let deeper = keyed_with(
             k::device_blackout::MAC_RETRYING,
@@ -196,7 +281,7 @@ mod tests {
             &[("error", Text::plain("/usr/bin/x"))],
         );
         assert_eq!(plain.named.as_ref().unwrap().args["error"], "/usr/bin/x");
-        let mut unknown = outer.named.unwrap();
+        let mut unknown = *outer.named.unwrap();
         unknown.nested.get_mut("error").unwrap().key = "device_blackout.newer".into();
         assert_eq!(rendered(Some(&unknown)), None);
     }

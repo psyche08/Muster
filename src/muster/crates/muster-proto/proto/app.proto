@@ -1313,6 +1313,10 @@ message TraceSpan {
   uint64 ended_unix = 7;
   bool duration_known = 8;
   uint64 duration_seconds = 9; // approximate: source timestamps have second precision
+  // The person's message that opens a turn (a `turn` span). Shells find a
+  // turn's start by this, not by the title, which is display text in the
+  // app's language (ADR 0412 slice 3b).
+  bool user_message = 10;
 }
 
 message SessionTerminalAction {

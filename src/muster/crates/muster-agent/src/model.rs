@@ -197,6 +197,9 @@ pub struct Message {
     pub tool_status: String,
     pub questions: Vec<muster_proto::v1::InteractionQuestion>,
     pub preview_jpegs: Vec<Vec<u8>>,
+    /// `text` as catalog text, when Muster wrote it (a Claude card body):
+    /// the client renders it in its own language (ADR 0412).
+    pub text_text: Option<muster_proto::v1::DisplayText>,
 }
 
 impl Message {
@@ -215,6 +218,7 @@ impl Message {
             questions: self.questions.clone(),
             preview_jpegs: self.preview_jpegs.clone(),
             work: None,
+            text_text: self.text_text.clone(),
         }
     }
 }

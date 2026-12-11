@@ -65,9 +65,9 @@ fn prompt(r: &Question) -> Result<String, Error> {
             .iter()
             .any(|e| e.question.len() > MAX_QUESTION || e.answer.len() > MAX_ANSWER)
     {
-        return Err(Error::Invalid(
-            "Side question or follow-up history exceeds its limit".into(),
-        ));
+        return Err(Error::Invalid(crate::display!(
+            agent_errors::SIDE_QUESTION_FOLLOW_UP_HISTORY_EXCEEDS
+        )));
     }
     let previous: Vec<_> = r
         .previous
@@ -85,26 +85,28 @@ pub(crate) async fn ask(source: &Discovered, r: &Question) -> Result<String, Err
             && !source.archived
     });
     let Some(ask) = ask else {
-        return Err(Error::Unavailable(
-            "Side chat requires a local Codex or Claude Code conversation".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::SIDE_CHAT_REQUIRES_LOCAL_CODEX_CLAUDE
+        )));
     };
     let input = prompt(r)?;
-    let _slot = WORKERS
-        .try_acquire()
-        .map_err(|_| Error::Conflict("Two side questions are already running".into()))?;
+    let _slot = WORKERS.try_acquire().map_err(|_| {
+        Error::Conflict(crate::display!(
+            agent_errors::TWO_SIDE_QUESTIONS_ALREADY_RUNNING
+        ))
+    })?;
     let program =
         crate::cli::runtime::program::resolve(source.provider.as_str()).ok_or_else(|| {
-            Error::Unavailable(format!(
-                "Install the native {} CLI on this host to use side chat",
-                source.provider.as_str()
+            Error::Unavailable(crate::display!(
+                agent_errors::INSTALL_NATIVE_CLI_FOR_SIDE_CHAT,
+                provider = source.provider.as_str()
             ))
         })?;
     let answer = ask(&program, source, &input).await?;
     if answer.trim().is_empty() || answer.len() > MAX_ANSWER {
-        return Err(Error::Unavailable(
-            "The side answer was empty or too long; try a narrower question".into(),
-        ));
+        return Err(Error::Unavailable(crate::display!(
+            agent_errors::SIDE_ANSWER_EMPTY_TOO_LONG_TRY
+        )));
     }
     Ok(answer)
 }
@@ -124,10 +126,9 @@ pub(crate) fn codex_answer<'a>(
         )
         .await
         .map_err(|_| {
-            Error::Unavailable(
-                "Codex could not answer in a temporary fork; check the CLI version and sign-in"
-                    .into(),
-            )
+            Error::Unavailable(crate::display!(
+                agent_errors::CODEX_COULD_NOT_ANSWER_TEMPORARY_FORK
+            ))
         })
     })
 }
@@ -149,9 +150,9 @@ pub(crate) fn claude_answer<'a>(
         )
         .await
         .map_err(|error| match error {
-            Error::Unavailable(message) if message.contains("timed out") => {
-                Error::Unavailable("Claude side question timed out".into())
-            }
+            Error::Unavailable(message) if message.contains("timed out") => Error::Unavailable(
+                crate::display!(agent_errors::CLAUDE_SIDE_QUESTION_TIMED_OUT),
+            ),
             error => error,
         })
     })
@@ -169,9 +170,9 @@ pub(crate) async fn claude_fork(
     deadline: Duration,
 ) -> Result<String, Error> {
     let failed = || {
-        Error::Unavailable(
-            "Claude could not answer in a temporary fork; check the CLI version and sign-in".into(),
-        )
+        Error::Unavailable(crate::display!(
+            agent_errors::CLAUDE_COULD_NOT_ANSWER_TEMPORARY_FORK
+        ))
     };
     let mut child = tokio::process::Command::new(program)
         .args([
@@ -229,7 +230,7 @@ pub(crate) async fn claude_fork(
         v["result"].as_str().map(str::to_owned).ok_or_else(failed)
     })
     .await
-    .map_err(|_| Error::Unavailable("Claude fork timed out".into()))?
+    .map_err(|_| Error::Unavailable(crate::display!(agent_errors::CLAUDE_FORK_TIMED_OUT)))?
 }
 
 pub fn parent(id: &str) -> Option<&str> {
@@ -248,31 +249,36 @@ impl crate::AgentService {
         r: &muster_proto::v1::AgentSideQuestionRequest,
     ) -> Result<String, Error> {
         use muster_proto::v1::agent_side_question_request::Action;
-        let action = Action::try_from(r.action)
-            .map_err(|_| Error::Invalid("Unknown side chat operation".into()))?;
+        let action = Action::try_from(r.action).map_err(|_| {
+            Error::Invalid(crate::display!(agent_errors::UNKNOWN_SIDE_CHAT_OPERATION))
+        })?;
         let parent = match action {
             Action::Create if crate::viewer::is_uuid(&r.session) => r.session.as_str(),
-            Action::Ask | Action::End => {
-                parent(&r.session).ok_or_else(|| Error::Invalid("Choose a side chat".into()))?
+            Action::Ask | Action::End => parent(&r.session)
+                .ok_or_else(|| Error::Invalid(crate::display!(agent_errors::CHOOSE_SIDE_CHAT)))?,
+            _ => {
+                return Err(Error::Invalid(crate::display!(
+                    agent_errors::CHOOSE_NATIVE_SOURCE_SESSION
+                )));
             }
-            _ => return Err(Error::Invalid("Choose a native source session".into())),
         };
         let (id, work) = {
             let mut inner = self.inner.lock().unwrap();
             if action == Action::End {
                 if !r.question.is_empty() {
-                    return Err(Error::Invalid("Unexpected question on End".into()));
+                    return Err(Error::Invalid(crate::display!(
+                        agent_errors::UNEXPECTED_QUESTION_END
+                    )));
                 }
                 inner.sides.as_mut().ok_or_else(no_store)?.end(&r.session)?;
                 (r.session.clone(), None)
             } else {
-                let source = inner
-                    .catalog
-                    .get(parent)
-                    .cloned()
-                    .ok_or_else(|| Error::NotFound("Side chat source".into()))?;
-                let session = Self::project_summary(&inner, parent)
-                    .ok_or_else(|| Error::NotFound("Side chat source".into()))?;
+                let source = inner.catalog.get(parent).cloned().ok_or_else(|| {
+                    Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
+                })?;
+                let session = Self::project_summary(&inner, parent).ok_or_else(|| {
+                    Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
+                })?;
                 let (id, work) = inner.sides.as_mut().ok_or_else(no_store)?.admit(
                     &session,
                     (action == Action::Ask).then_some(r.session.as_str()),
@@ -317,7 +323,9 @@ impl crate::AgentService {
     }
 }
 fn no_store() -> Error {
-    Error::Unavailable("The host side chat journal is unavailable".into())
+    Error::Unavailable(crate::display!(
+        agent_errors::HOST_SIDE_CHAT_JOURNAL_UNAVAILABLE
+    ))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Devices, the network, administration, the browser and the desktop app.
 
 use super::*;
+use crate::daemon_text::Shown;
 use muster_i18n::t;
 
 pub(super) fn browser_result(response: Resp) -> Result<v1::OpResult, Error> {
@@ -347,7 +348,7 @@ pub(super) fn intent_browser_run(state: &mut State, ctx: &Ctx, r: app::BrowserRu
         return;
     }
     if let Err(error) = musterd::browser::parse(&r.json) {
-        state.toast(error.to_string(), true);
+        state.toast(error.shown(), true);
         return;
     }
     state.browser.draft = r.json.clone();
@@ -866,7 +867,7 @@ pub(super) fn intent_set_relay(state: &mut State, ctx: &Ctx, r: app::SetRelay) {
                     .restart_node(&relay)
                     .await
                     .map(|_| None)
-                    .map_err(|e| Error::Unavailable(e.to_string()));
+                    .map_err(|e| Error::Unavailable(e.to_string().into()));
                 Msg::Done {
                     what: "relay",
                     result,
@@ -1345,7 +1346,7 @@ pub(super) fn intent_upload_diagnostics(state: &mut State, ctx: &Ctx, u: app::Up
             }
         })
         .await
-        .unwrap_or_else(|_| Err(Error::Unavailable(t!(network::UPLOAD_TIMED_OUT))));
+        .unwrap_or_else(|_| Err(Error::Unavailable(t!(network::UPLOAD_TIMED_OUT).into())));
         Msg::DiagnosticsUploaded { name, result }
     });
 }

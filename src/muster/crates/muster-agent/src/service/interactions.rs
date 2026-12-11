@@ -33,7 +33,7 @@ impl AgentService {
         Arc::new(move || {
             agent
                 .upgrade()
-                .ok_or_else(|| Error::Unavailable("Agent stopped".into()))?
+                .ok_or_else(|| Error::Unavailable(crate::display!(agent_errors::AGENT_STOPPED)))?
                 .queued_messages(&session)
         })
     }
@@ -77,7 +77,7 @@ impl AgentService {
         Arc::new(move |text| {
             let agent = agent
                 .upgrade()
-                .ok_or_else(|| Error::Unavailable("Agent stopped".into()))?;
+                .ok_or_else(|| Error::Unavailable(crate::display!(agent_errors::AGENT_STOPPED)))?;
             let record = agent
                 .inner
                 .lock()
@@ -85,9 +85,17 @@ impl AgentService {
                 .catalog
                 .get(&session)
                 .cloned()
-                .ok_or_else(|| Error::NotFound(format!("session {session}")))?;
+                .ok_or_else(|| {
+                    Error::NotFound(crate::display!(
+                        daemon_errors::SESSION_MISSING,
+                        session = session
+                    ))
+                })?;
             receipt::Receipt::for_session(&record, text).map_err(|e| {
-                Error::Unavailable(format!("Cannot observe send receipt; nothing sent: {e}"))
+                Error::Unavailable(crate::display!(
+                    agent_errors::SEND_RECEIPT_UNOBSERVABLE,
+                    e = e
+                ))
             })
         })
     }
@@ -188,7 +196,12 @@ impl AgentService {
             .interactions
             .get(interaction)
             .cloned()
-            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_MISSING,
+                    interaction = interaction
+                ))
+            })?;
         self.require_writable(&session)?;
         let controller = self
             .inner
@@ -197,7 +210,12 @@ impl AgentService {
             .controllers
             .get(&session)
             .cloned()
-            .ok_or_else(|| Error::NotFound(format!("interaction {interaction}")))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_MISSING,
+                    interaction = interaction
+                ))
+            })?;
         entered(controller)
             .respond(interaction, option, answer)
             .await
@@ -216,7 +234,9 @@ impl AgentService {
         if interaction.starts_with("queued:") {
             let action = queue::Action::parse(option)
                 .filter(|_| answer.is_empty())
-                .ok_or_else(|| Error::Invalid("Invalid queued message action".into()))?;
+                .ok_or_else(|| {
+                    Error::Invalid(crate::display!(agent_errors::INVALID_QUEUED_MESSAGE_ACTION))
+                })?;
             queue::selected(&self.queued_messages(session)?, interaction, action)?;
             return entered(self.controller(session)?)
                 .queued_action(interaction, action)
@@ -225,9 +245,9 @@ impl AgentService {
         let controller = {
             let inner = self.inner.lock().unwrap();
             if inner.interactions.get(interaction).map(String::as_str) != Some(session) {
-                return Err(Error::NotFound(
-                    "interaction is no longer in the authorized session".into(),
-                ));
+                return Err(Error::NotFound(crate::display!(
+                    agent_errors::INTERACTION_NO_LONGER_AUTHORIZED_SESSION
+                )));
             }
             inner
                 .controllers

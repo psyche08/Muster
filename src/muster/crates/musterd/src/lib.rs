@@ -73,6 +73,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Instant;
 
+use muster_agent::display_text::Text;
 use muster_agent::{AgentConfig, AgentService};
 use muster_core::roster::{DeviceKind, Entry};
 use muster_core::{DeviceId, Invite, SharedSigner};
@@ -101,32 +102,60 @@ pub enum Error {
     #[error("no network: create one or join by invite")]
     NoNetwork,
     #[error("invalid: {0}")]
-    Invalid(String),
+    Invalid(Text),
     #[error("unauthorized: {0}")]
-    Unauthorized(String),
+    Unauthorized(Text),
     #[error("not found: {0}")]
-    NotFound(String),
+    NotFound(Text),
     #[error("unavailable: {0}")]
-    Unavailable(String),
+    Unavailable(Text),
     #[error("outcome unknown: {0}")]
-    UnknownOutcome(String),
+    UnknownOutcome(Text),
     #[error("timeout: {0}")]
-    Timeout(String),
+    Timeout(Text),
     #[error("conflict: {0}")]
-    Conflict(String),
+    Conflict(Text),
     /// Not sent: an earlier write to the session has no provider receipt;
     /// `operation` names it for a release.
     #[error("conflict: {message}")]
-    Unconfirmed { operation: String, message: String },
+    Unconfirmed { operation: String, message: Text },
     /// A desktop app is held by another operation; nothing was done.
     #[error("busy: {0}")]
-    Busy(String),
+    Busy(Text),
     #[error(transparent)]
     Net(#[from] muster_net::Error),
     #[error(transparent)]
     Core(#[from] muster_core::Error),
     #[error(transparent)]
     Store(#[from] muster_store::Error),
+}
+
+impl Error {
+    /// The message as catalog text, without the kind prefix (the client
+    /// has `code`), when the daemon named it (ADR 0412 slice 3b).
+    pub fn named(&self) -> Option<muster_proto::v1::DisplayText> {
+        match self {
+            Error::Invalid(m)
+            | Error::Unauthorized(m)
+            | Error::NotFound(m)
+            | Error::Unavailable(m)
+            | Error::UnknownOutcome(m)
+            | Error::Timeout(m)
+            | Error::Conflict(m)
+            | Error::Busy(m)
+            | Error::Unconfirmed { message: m, .. } => m.display_text(),
+            Error::NoNetwork | Error::Net(_) | Error::Core(_) | Error::Store(_) => None,
+        }
+    }
+
+    /// The English as logs and released clients see it, with the named
+    /// form for clients that render it.
+    pub fn text(&self) -> Text {
+        Text {
+            english: self.to_string(),
+            named: self.named().map(Box::new),
+        }
+    }
 }
 
 /// The source commit this daemon was built from, findable with `strings`
@@ -885,7 +914,9 @@ impl Daemon {
     /// while the app is in the background. An empty token clears it.
     pub fn set_push_token(&self, kind: u8, token: &[u8]) -> Result<(), Error> {
         if token.len() > 512 {
-            return Err(Error::Invalid("push token too long".into()));
+            return Err(Error::Invalid(muster_agent::display!(
+                daemon_errors::PUSH_TOKEN_TOO_LONG
+            )));
         }
         let mut stored = Vec::with_capacity(token.len() + 1);
         stored.push(kind);
@@ -960,13 +991,15 @@ impl Daemon {
         let mut done = {
             let mut startup = self.vnet_startup.lock().unwrap();
             if self.closing.load(std::sync::atomic::Ordering::Relaxed) {
-                return Err(Error::Unavailable("Node is shutting down".into()));
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::NODE_SHUTTING_DOWN
+                )));
             }
             let expected = if retry {
                 Some(self.failed_vnet_plan(startup.as_ref()).ok_or_else(|| {
-                    Error::Unavailable(
-                        "No failed virtual adapter startup for the current local address".into(),
-                    )
+                    Error::Unavailable(muster_agent::display!(
+                        daemon_errors::NO_FAILED_VIRTUAL_ADAPTER_STARTUP_CURRENT
+                    ))
                 })?)
             } else {
                 None
@@ -993,15 +1026,18 @@ impl Daemon {
         .await
         {
             Ok(Ok(outcome)) if retry && matches!(*outcome, VnetAttempt::OpenFailed(_)) => {
-                Err(Error::Unavailable(
-                    "The virtual adapter did not start. Check Windows authorization and retry."
-                        .into(),
-                ))
+                Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::VIRTUAL_ADAPTER_NOT_STARTED
+                )))
             }
-            Ok(Ok(outcome)) if retry && *outcome == VnetAttempt::Skipped => Err(
-                Error::Unavailable("Local vnet could not start for the requested address".into()),
-            ),
-            Ok(Err(_)) => Err(Error::Unavailable("Virtual adapter startup stopped".into())),
+            Ok(Ok(outcome)) if retry && *outcome == VnetAttempt::Skipped => {
+                Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::LOCAL_VNET_COULD_NOT_START_REQUESTED
+                )))
+            }
+            Ok(Err(_)) => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::VIRTUAL_ADAPTER_STARTUP_STOPPED
+            ))),
             Err(_) => {
                 log::warn!(
                     "vnet helper open pending after 3s; single background task will complete startup"

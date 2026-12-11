@@ -881,6 +881,7 @@ pub(crate) fn project_all(
         tool_call_id: call_id.into(),
         questions,
         preview_jpegs: previews,
+        text_text: None,
         tool_status: status.into(),
     };
     let result = result.map(|text| Message {

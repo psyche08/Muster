@@ -1,5 +1,6 @@
 //! Durable investigation and dismissal of an original send; no send dispatch here.
 use super::*;
+use crate::daemon_text::Shown;
 use crate::state::Watch;
 use muster_i18n::t;
 
@@ -32,10 +33,10 @@ pub(super) fn is_dismissed(
 /// with the request so the next normal send replaces both in one durable write.
 fn dismiss(state: &mut State, ctx: &Ctx, token: &str) -> Result<(), Error> {
     let Some(chat) = &state.chat else {
-        return Err(Error::Invalid(t!(send::NO_CONVERSATION)));
+        return Err(Error::Invalid(t!(send::NO_CONVERSATION).into()));
     };
     if chat.sending || chat.unconfirmed.as_ref().map(|u| u.token.as_str()) != Some(token) {
-        return Err(Error::Invalid(t!(send::NOTICE_CHANGED)));
+        return Err(Error::Invalid(t!(send::NOTICE_CHANGED).into()));
     }
     let notice_op = super::admitted::op_of(&chat.pending_draft_id).to_owned();
     let key = key(state, &chat.device, &chat.session.id);
@@ -46,7 +47,7 @@ fn dismiss(state: &mut State, ctx: &Ctx, token: &str) -> Result<(), Error> {
     pending.dismissed_token = token.to_owned();
     ctx.cache
         .put_durable(key, &pending)
-        .map_err(|e| Error::Unavailable(t!(send::DISMISS_FAILED, error = e)))?;
+        .map_err(|e| Error::Unavailable(t!(send::DISMISS_FAILED, error = e).into()))?;
     state.chat.as_mut().expect("checked").unconfirmed = None;
     super::admitted::dismiss(state, token);
     if notice_op != token {
@@ -66,7 +67,7 @@ pub(super) fn release_for_send(
         return Ok(String::new());
     };
     if chat.sending {
-        return Err(Error::Busy(t!(send::SENDING)));
+        return Err(Error::Busy(t!(send::SENDING).into()));
     }
     let dismissed = dismissed_token(state, ctx, &chat.device, &chat.session.id);
     if explicit.is_empty() {
@@ -75,7 +76,7 @@ pub(super) fn release_for_send(
     if chat.unconfirmed.as_ref().map(|u| u.token.as_str()) == Some(explicit) {
         dismiss(state, ctx, explicit)?;
     } else if dismissed != explicit {
-        return Err(Error::Invalid(t!(send::NOTICE_CHANGED)));
+        return Err(Error::Invalid(t!(send::NOTICE_CHANGED).into()));
     }
     Ok(explicit.to_owned())
 }
@@ -92,7 +93,7 @@ pub(super) fn prepare(
         let original = previous.request.as_ref().expect("loaded");
         if request.release_unconfirmed != original.op_id {
             restore(state, ctx);
-            return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED)));
+            return Err(Error::Busy(t!(send::PREVIOUS_UNCONFIRMED).into()));
         }
     }
     let pending = app::PendingAgentSend {
@@ -107,7 +108,7 @@ pub(super) fn prepare(
     };
     ctx.cache
         .put_durable(key.clone(), &pending)
-        .map_err(|e| Error::Unavailable(t!(send::SAVE_FAILED, error = e)))?;
+        .map_err(|e| Error::Unavailable(t!(send::SAVE_FAILED, error = e).into()))?;
     state.send_recoveries.remove(&key);
     Ok(())
 }
@@ -127,7 +128,7 @@ pub(super) fn not_dispatched(
         ctx,
         device,
         origin,
-        &Err(Error::Unavailable(t!(send::AUTHORIZATION_ENDED))),
+        &Err(Error::Unavailable(t!(send::AUTHORIZATION_ENDED).into())),
     );
     if let Some(chat) = state.chat.as_mut().filter(|c| {
         c.device == device
@@ -251,7 +252,7 @@ fn start(
                     return Err(unexpected());
                 };
                 if !info.services.iter().any(|s| s == "agent.send.status.v1") {
-                    return Err(Error::Invalid(t!(send::UPDATE_FOR_STATUS)));
+                    return Err(Error::Invalid(t!(send::UPDATE_FOR_STATUS).into()));
                 }
                 let Resp::OpResult(result) =
                     unary(&client, Req::AgentSendStatus(request.clone())).await?
@@ -262,7 +263,7 @@ fn start(
             };
             let result = tokio::select! {
                 _ = cancel.cancelled() => return,
-                result = tokio::time::timeout(Duration::from_secs(8), query) => result.unwrap_or_else(|_| Err(Error::Unavailable(t!(send::STATUS_TIMED_OUT)))),
+                result = tokio::time::timeout(Duration::from_secs(8), query) => result.unwrap_or_else(|_| Err(Error::Unavailable(t!(send::STATUS_TIMED_OUT).into()))),
             };
             let terminal = matches!(&result, Ok(r) if matches!(v1::op_result::Status::try_from(r.status), Ok(v1::op_result::Status::UserConfirmed | v1::op_result::Status::Applied | v1::op_result::Status::Rejected)));
             let stopped = matches!(&result, Err(Error::Unauthorized(_) | Error::Invalid(_)));
@@ -297,7 +298,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
     }
     if action.dismiss {
         if let Err(error) = dismiss(state, ctx, &action.token) {
-            state.toast(error.to_string(), true);
+            state.toast(error.shown(), true);
         }
         return;
     }
@@ -325,7 +326,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
                 return Err(unexpected());
             };
             if !info.services.iter().any(|s| s == "agent.send.confirm.v1") {
-                return Err(Error::Invalid(t!(send::UPDATE_FOR_CONFIRM)));
+                return Err(Error::Invalid(t!(send::UPDATE_FOR_CONFIRM).into()));
             }
             let Resp::OpResult(result) = unary(
                 &client,
@@ -339,7 +340,7 @@ pub(super) fn resolve(state: &mut State, ctx: &Ctx, action: app::ResolveAgentSen
         };
         let result = tokio::time::timeout(Duration::from_secs(8), query)
             .await
-            .unwrap_or_else(|_| Err(Error::Unavailable(t!(send::CONFIRM_UNKNOWN))));
+            .unwrap_or_else(|_| Err(Error::Unavailable(t!(send::CONFIRM_UNKNOWN).into())));
         Msg::SendRecovered {
             device,
             key,
@@ -975,6 +976,7 @@ mod tests {
                             Resp::Error(v1::Error {
                                 code: v1::error::Code::Unavailable as i32,
                                 message: "acknowledgement unavailable after persistence".into(),
+                                text: None,
                             })
                         }
                         Req::AgentSendStatus(r) => {

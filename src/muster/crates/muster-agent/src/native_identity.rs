@@ -15,7 +15,11 @@ impl AgentService {
             .as_ref()
             .and_then(|p| p.canonicalize().ok())
             .and_then(|p| p.to_str().map(str::to_owned))
-            .ok_or_else(|| Error::Unavailable("Original DSH App store is unavailable".into()))
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::ORIGINAL_DSH_APP_STORE_UNAVAILABLE
+                ))
+            })
     }
 
     /// Exact configured native store plus provider-declared parent identities.
@@ -28,25 +32,41 @@ impl AgentService {
         let root = self
             .config
             .home(found.provider)
-            .ok_or_else(|| Error::Unavailable("Native provider store unavailable".into()))?
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::NATIVE_PROVIDER_STORE_UNAVAILABLE
+                ))
+            })?
             .canonicalize()
-            .map_err(|_| Error::Unavailable("Native provider store unavailable".into()))?;
+            .map_err(|_| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::NATIVE_PROVIDER_STORE_UNAVAILABLE
+                ))
+            })?;
         let store = root
             .to_str()
-            .ok_or_else(|| Error::Unavailable("Native provider store is not UTF-8".into()))?
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::NATIVE_PROVIDER_STORE_NOT_UTF_8
+                ))
+            })?
             .to_owned();
         let provider = found.provider;
         let mut next = Some(id.to_owned());
         let mut result: Vec<NativeIdentity> = Vec::new();
         while let Some(session) = next.take() {
             if result.len() == 64 || result.iter().any(|i| i.session == session) {
-                return Err(Error::Unavailable(
-                    "Native parent identity is cyclic or too deep".into(),
-                ));
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::NATIVE_PARENT_IDENTITY_CYCLIC_TOO_DEEP
+                )));
             }
             next = match inner.catalog.get(&session) {
                 Some(row) if row.provider == provider => row.parent_id.clone(),
-                Some(_) => return Err(Error::Unavailable("Native parent provider differs".into())),
+                Some(_) => {
+                    return Err(Error::Unavailable(crate::display!(
+                        agent_errors::NATIVE_PARENT_PROVIDER_DIFFERS
+                    )));
+                }
                 None => None,
             };
             result.push(NativeIdentity {

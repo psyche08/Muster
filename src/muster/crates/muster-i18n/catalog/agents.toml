@@ -23,7 +23,7 @@ zh-Hans = "旁聊只接受文本，不能放行主会话中的发送"
 
 [subagent_read_only]
 en = "Subagent transcripts are read-only; use the parent session"
-zh-Hans = "子智能体的记录是只读的；请使用父会话"
+zh-Hans = "Subagent 的记录是只读的；请使用父会话"
 
 [desktop_chat_text_only]
 en = "Desktop chats take text only"

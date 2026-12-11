@@ -22,8 +22,9 @@ const UNLOCKED_RECEIPT: Duration = Duration::from_secs(15);
 pub(crate) fn validate(r: &v1::AgentNativeCreateRequest) -> Result<(), Error> {
     if through_plugin_app(&r.provider) {
         let label = muster_core::apps::app(&r.provider).map_or("These", |app| app.agent_label);
-        return Err(Error::Unavailable(format!(
-            "{label} sessions are created only on a direct request to an unlocked Mac"
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::CREATED_ONLY_ON_DIRECT_REQUEST,
+            app = label
         )));
     }
     well_formed(r, &["codex", "claude"])
@@ -36,14 +37,14 @@ fn well_formed(r: &v1::AgentNativeCreateRequest, providers: &[&str]) -> Result<(
         || !providers.contains(&r.provider.as_str())
         || !std::path::Path::new(&r.directory).is_absolute()
     {
-        return Err(Error::Invalid(
-            "Native creation requires operation, provider, absolute directory and prompt".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_CREATION_REQUIRES_OPERATION_PROVIDER_ABSO
+        )));
     }
     if !valid_name(&r.model) || !valid_name(&r.effort) {
-        return Err(Error::Invalid(
-            "Native creation model and effort must be names of at most 128 bytes, without control characters or surrounding spaces".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_CREATION_MODEL_EFFORT_MUST_NAMES
+        )));
     }
     Ok(())
 }
@@ -90,9 +91,9 @@ pub(crate) async fn create(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = daemon;
-        Err(Error::Unavailable(
-            "Native desktop creation requires macOS".into(),
-        ))
+        Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::NATIVE_DESKTOP_CREATION_REQUIRES_MACOS
+        )))
     }
     #[cfg(target_os = "macos")]
     {
@@ -110,7 +111,11 @@ pub(crate) async fn create(
             .writes
             .clone()
             .try_read_owned()
-            .map_err(|_| Error::Conflict("A Locked Use transaction owns the console".into()))?;
+            .map_err(|_| {
+                Error::Conflict(muster_agent::display!(
+                    daemon_errors::LOCKED_USE_TRANSACTION_OWNS_CONSOLE
+                ))
+            })?;
         // Boxed: these state machines are large, and inline they overflow
         // a 2 MiB stack in unoptimized builds.
         Box::pin(owned(daemon, r, UNLOCKED_RECEIPT, Some(console), false)).await
@@ -131,16 +136,16 @@ pub(crate) async fn scheduled(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (daemon, receipt, covered);
-        Err(Error::Unavailable(
-            "Native desktop creation requires macOS".into(),
-        ))
+        Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::NATIVE_DESKTOP_CREATION_REQUIRES_MACOS
+        )))
     }
     #[cfg(target_os = "macos")]
     {
         if daemon.platform().accessibility() != Some(true) {
-            return Err(Error::Unavailable(
-                "Native creation requires Accessibility".into(),
-            ));
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::NATIVE_CREATION_REQUIRES_ACCESSIBILITY
+            )));
         }
         Box::pin(owned(daemon, r, receipt, None, covered)).await
     }
@@ -165,18 +170,27 @@ async fn owned(
         .iter()
         .any(|b| b == app.app.bundle_id)
     {
-        return Err(Error::Unauthorized("Native app is not allowlisted".into()));
+        return Err(Error::Unauthorized(muster_agent::display!(
+            daemon_errors::NATIVE_APP_NOT_ALLOWLISTED
+        )));
     }
-    let path = std::fs::canonicalize(&r.directory)
-        .map_err(|_| Error::Invalid("Native directory is unavailable".into()))?;
+    let path = std::fs::canonicalize(&r.directory).map_err(|_| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_DIRECTORY_UNAVAILABLE
+        ))
+    })?;
     if !path.is_dir() {
-        return Err(Error::Invalid(
-            "Native directory must be a directory".into(),
-        ));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::NATIVE_DIRECTORY_MUST_DIRECTORY
+        )));
     }
     let agent = daemon
         .agent()
-        .ok_or_else(|| Error::Unavailable("Agent service unavailable".into()))?
+        .ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::AGENT_SERVICE_UNAVAILABLE
+            ))
+        })?
         .clone();
     if app.local_interface() {
         return Box::pin(through_plugin(
@@ -223,22 +237,24 @@ async fn owned(
                 }),
             )
             .await
-            .map_err(|e| Error::UnknownOutcome(e.to_string()))??;
+            .map_err(|e| Error::UnknownOutcome(e.to_string().into()))??;
             let deadline = tokio::time::Instant::now() + receipt_budget;
             loop {
-                control_guard::check().map_err(|e| Error::UnknownOutcome(e.to_string()))?;
+                control_guard::check().map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
                 let mut matches = candidates(&agent, &r.provider, &path, &r.prompt, &before).await;
                 if matches.len() == 1
                     && form
                         .visible()
-                        .map_err(|e| Error::UnknownOutcome(e.to_string()))?
+                        .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?
                 {
                     let id = matches.remove(0);
                     muster_agent::native_navigation::restore::created(&id);
                     return Ok(id);
                 }
                 if matches.len() > 1 || tokio::time::Instant::now() >= deadline {
-                    return Err(Error::UnknownOutcome("Native submission has no unique receipt yet; reconcile from transcripts, never replay".into()));
+                    return Err(Error::UnknownOutcome(muster_agent::display!(
+                        daemon_errors::NATIVE_SUBMISSION_HAS_NO_UNIQUE_RECEIPT
+                    )));
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
@@ -300,9 +316,9 @@ async fn through_plugin(
                 ))
                 .await
             }
-            Err(_) => Err(Error::Unavailable(format!(
-                "{} sessions cannot be created from Muster",
-                app.app.agent_label
+            Err(_) => Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::CANNOT_CREATE_FROM_MUSTER,
+                app = app.app.agent_label
             ))),
         },
         // The plugin's own path says what is missing.
@@ -317,9 +333,9 @@ async fn through_plugin(
             ))
             .await
         }
-        None => Err(Error::Unavailable(format!(
-            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created.",
-            app.app.agent_label
+        None => Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::NATIVE_APP_UNAVAILABLE,
+            app = app.app.agent_label
         ))),
     }
 }
@@ -346,7 +362,11 @@ async fn through_orca(
     let app = muster_agent::profile::app(&r.provider).unwrap();
     let cwd = path
         .to_str()
-        .ok_or_else(|| Error::Invalid("Native directory is not UTF-8".into()))?
+        .ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::NATIVE_DIRECTORY_NOT_UTF_8
+            ))
+        })?
         .to_owned();
     let process = bridge.serving()?;
     let provider_lock =
@@ -368,14 +388,14 @@ async fn through_orca(
                 // The queue may have waited: check the Mac again just
                 // before Orca is asked.
                 if platform.locked() {
-                    return Err(muster_agent::Error::Unavailable(
-                        "The Mac is no longer unlocked; nothing was created".into(),
-                    ));
+                    return Err(muster_agent::Error::Unavailable(muster_agent::display!(
+                        daemon_errors::MAC_NO_LONGER_UNLOCKED_NOTHING_CREATED
+                    )));
                 }
                 bridge.create(process, &operation, &cwd, &prompt)
             })
             .await
-            .map_err(|e| Error::UnknownOutcome(e.to_string()))?;
+            .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
             let launched = match launched {
                 Ok(launched) => launched,
                 Err(muster_agent::Error::UnknownOutcome(why)) => {
@@ -388,8 +408,9 @@ async fn through_orca(
                 FirstMessage::Journaled(_) => Ok(session),
                 // The chat exists, so this is not "nothing happened", and
                 // the creation must not be asked for again.
-                FirstMessage::NotDelivered => Err(Error::UnknownOutcome(format!(
-                    "Orca created the chat {session} but did not deliver its first message; open the chat and send it there, never create again"
+                FirstMessage::NotDelivered => Err(Error::UnknownOutcome(muster_agent::display!(
+                    daemon_errors::ORCA_FIRST_MESSAGE_UNDELIVERED,
+                    session = session
                 ))),
                 FirstMessage::Unconfirmed => {
                     // Orca named the session; its journal says whether the
@@ -403,8 +424,9 @@ async fn through_orca(
                         if tokio::time::Instant::now() >= deadline
                             || control_guard::check().is_err()
                         {
-                            return Err(Error::UnknownOutcome(format!(
-                                "Orca created the chat {session}; its first message is not in the chat yet. Read the chat, never create again"
+                            return Err(Error::UnknownOutcome(muster_agent::display!(
+                                daemon_errors::ORCA_FIRST_MESSAGE_PENDING,
+                                session = session
                             )));
                         }
                         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -436,19 +458,25 @@ async fn through_deepseek(
     let app = muster_agent::profile::app(&r.provider).unwrap();
     let cwd = path
         .to_str()
-        .ok_or_else(|| Error::Invalid("Native directory is not UTF-8".into()))?
+        .ok_or_else(|| {
+            Error::Invalid(muster_agent::display!(
+                daemon_errors::NATIVE_DIRECTORY_NOT_UTF_8
+            ))
+        })?
         .to_owned();
     let store = agent.deepseek_task_store()?;
-    let link = agent
-        .deepseek_link()
-        .ok_or_else(|| Error::Unavailable("DeepSeek Harness is not set up for Muster".into()))?;
+    let link = agent.deepseek_link().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::DEEPSEEK_HARNESS_NOT_SET_UP_MUSTER
+        ))
+    })?;
     // Before the ledger: while the App, its desktop plugin or the task
     // contract is missing, the operation stays retryable.
     let host = link.task_host()?;
     if !deepseek_desktop(daemon.platform().as_ref(), &host) {
-        return Err(Error::Unavailable(
-            "The plugin is not hosted by the running DSH desktop App".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::PLUGIN_NOT_HOSTED_RUNNING_DSH_DESKTOP
+        )));
     }
     let provider_lock =
         crate::agent_bridge::hold(daemon, app, LockKind::Agent, "create native session").await?;
@@ -470,14 +498,14 @@ async fn through_deepseek(
                 // The queue may have waited: check the Mac and the App again
                 // just before the App is touched.
                 if platform.locked() || !deepseek_desktop(platform.as_ref(), &host) {
-                    return Err(muster_agent::Error::Unavailable(
-                        "The unlocked DSH desktop App is no longer available".into(),
-                    ));
+                    return Err(muster_agent::Error::Unavailable(muster_agent::display!(
+                        daemon_errors::UNLOCKED_DSH_DESKTOP_APP_NO_LONGER
+                    )));
                 }
                 link.create(&host, &named, &operation, &cwd, &store, &prompt)
             })
             .await
-            .map_err(|e| Error::UnknownOutcome(e.to_string()))?;
+            .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
             let created = match created {
                 Ok(()) => Ok(session.clone()),
                 Err(muster_agent::Error::UnknownOutcome(why)) => Err(Error::UnknownOutcome(why)),
@@ -585,17 +613,19 @@ pub(crate) async fn receipt(
     r: &v1::AgentNativeCreateRequest,
     exclude: &[String],
 ) -> Result<Option<String>, Error> {
-    let agent = daemon
-        .agent()
-        .ok_or_else(|| Error::Unavailable("Agent service unavailable".into()))?;
+    let agent = daemon.agent().ok_or_else(|| {
+        Error::Unavailable(muster_agent::display!(
+            daemon_errors::AGENT_SERVICE_UNAVAILABLE
+        ))
+    })?;
     let path = std::path::Path::new(&r.directory);
     let mut matches = candidates(agent, &r.provider, path, &r.prompt, exclude).await;
     match matches.len() {
         0 => Ok(None),
         1 => Ok(Some(matches.remove(0))),
-        _ => Err(Error::Conflict(
-            "more than one new session shows this creation's prompt; not binding any".into(),
-        )),
+        _ => Err(Error::Conflict(muster_agent::display!(
+            daemon_errors::MORE_THAN_ONE_NEW_SESSION_SHOWS
+        ))),
     }
 }
 

@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b (daemon errors, actions, card bodies) pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies, action labels, the errors of musterd and `muster-agent`, queue and interaction actions and the trace's user-message span implemented; errors from the crates below `muster-agent` and the model-fallback notice pending
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -23,13 +23,15 @@ Muster supports English (`en`, the fallback) and Simplified Chinese (`zh-Hans`).
    - HarmonyOS sets the app's preferred language (`i18n.System.setAppPreferredLanguage`).
    - Windows has no per-app language setting, so the desktop stores the choice per Windows user beside its other preferences and applies it as the UI culture at startup. Rust text switches at once; the window's own text switches when Muster is reopened, and the menu says so.
 5. **Text that is not a display string stays out of the catalog.** This covers AX labels and placeholders, status words read from desktop apps, values compared against another process's output (for example musterd's blackout status), protocol literals, identifiers, file names, and log text. A line that keeps such a literal where the checker would flag it says why in a trailing `// i18n: <why>` comment.
-6. **`scripts/check-i18n.py` enforces the convention** and runs in the Linux CI job next to `check-layers.py`:
+6. **Chinese text keeps computer terms in English.** agent (and subagent), terminal, remote, token, prompt, diff, daemon, fork, trace, thread and context are written in English in every catalog's Chinese, with a space on each side next to Chinese characters (`查看 agent 会话`, `Terminal 已停止`). A term is capitalized at the start of the text, or where the English capitalizes it as a name (`在 Terminal 中运行`), and is never pluralized. Chinese idioms built on the same characters keep their meaning: 按提示 ("as prompted") and 后台服务 (the English says "background service") stay. Other technical words keep their usual Chinese (会话, 模型, 缓存, 工作区, 插件, 控制台). Chinese text made only of these terms, such as `Terminal` for the Terminals tab, counts as translated.
+7. **`scripts/check-i18n.py` enforces the convention** and runs in the Linux CI job next to `check-layers.py`:
    - It flags Rust catalog entries that are missing a language, untranslated (Chinese text with no Chinese characters or equal to the English, unless `same = true`), unused, or have mismatched placeholders.
    - It flags hardcoded Chinese literals, and English sentences outside log and assert macros, in the adopted Rust scopes (`muster-app-core`, `muster-ffi`).
    - It flags Apple catalog entries without a translated `en` and `zh-Hans` unit or with differing format specifiers (`shouldTranslate: false` exempts symbols and brand names).
    - It flags literals in localizable SwiftUI calls and `String(localized:)` that are missing from the catalog.
    - It flags Chinese literals in other Swift code.
    - For Android, HarmonyOS and Windows, it flags keys missing from either language, untranslated Chinese text, differing format arguments, unused keys and keys the code names that do not exist. In their sources it flags Chinese literals, literals passed to display calls (`Text(…)`, menu items, tooltips, accessibility names) and English sentences outside log and exception calls.
+   - In every catalog, it flags Chinese text that renders a glossary term the English names (智能体 for agent, 终端 for terminal, …; `GLOSSARY` in the script).
    - It reports the work not yet adopted rather than failing on it.
 
 Slices:
@@ -37,7 +39,7 @@ Slices:
 - **Slice 1 (this change):** `muster-i18n` and the ABI; every display string in `muster-app-core` (about 420 literals); the Apple String Catalog (about 700 UI strings plus usage descriptions); the language picker; the checker.
 - **Slice 2:** Android, HarmonyOS and Windows native catalogs, with their locale passed in the core configuration and `set_locale`, and each shell's language choice.
 - **Slice 3a:** display text that `muster-agent` and `musterd` write for a person and send over RPC travels as a catalog name, described below. It covers blackout status, the two results musterd wrote in Chinese (a send the person confirmed, answered questions), Multica installation stages, runtime routes and service access, the Chrome extension, Vision and Voice input status lines, the chat options note, cache lifetime estimates, and the headings and option text of Claude desktop's cards. The stable AX recovery keys that ADR 0414 attaches to operation results render from the `recovery` domain.
-- **Slice 3b:** the rest of what the daemon writes. Its English error and refusal text (about 1,200 literals, through `fail()` and `settle`) gains names. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. Claude card bodies, which are message text, gain a keyed form. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
+- **Slice 3b:** the rest of what the daemon writes. Its English error and refusal text (about 1,200 literals, through `fail()` and `settle`) gains names. Queue and interaction actions become `{id, label, role}`: shells show the label, style by role and send back the id. Claude card bodies, which are message text, gain a keyed form: `AgentMessage.text_text` carries the body's catalog form when Muster wrote its words (a task proposal's layout and status, a withdrawn proposal, an empty list of start targets), and app-core renders it before the timeline splits message text into parts. What Claude wrote in a card stays as Claude wrote it. The labels of options that run a Claude card action follow from the option's id (`action:<name>`, `claude_cards::action_label`), so they need no schema change. Trace spans gain a field for the user-message span: the Apple and Windows trace views find it by its title, `User message`, which therefore stays untranslated until then.
 
 ### Daemon text (slice 3)
 
@@ -49,6 +51,7 @@ The daemon has no way to know the client's language: one daemon serves phones an
 - `muster-app-core` decides on the English, then renders. `daemon_text::view` replaces each plain field in the finished ViewModel with the name rendered in the app's language. Operation results are rendered where toasts and cards quote them. A name or argument this build cannot render leaves the English in place, so a peer's text never panics the client.
 - A daemon state that clients compared as text keeps its old value in the plain field: blackout's off state still sends `已关闭`, which released apps match. New clients recognise it by name (`display_text::names`).
 - What the client can derive from an identifier needs no schema change. The headings of Claude desktop's cards render from the tool name (`claude_cards::title`), and Multica issue statuses from their key (`multica_daemon.status_<key>`).
+- An error carries its message by name too. musterd's `Error` variants hold a `Text`; their `Display` is the English as before, kind prefix included (`invalid: …`), which logs, released clients and code that compares error text keep using. `fail()` and `settle` also send the name: `v1.Error.text` beside `message`, and `OpResult.text` for a rejected or unknown result. The name is the message alone, since the kind travels as `code`. `muster_rpc::Error::Remote` and app-core's `Error` carry it through, and where app-core puts an error in front of a person (toasts and the error fields of its ViewModels) it uses `daemon_text::Shown::shown`, which renders the name and otherwise falls back to the English. Messages musterd writes are `display!(daemon_errors::…)` and those the agent service (`muster-agent`) writes are `display!(agent_errors::…)`, kept through musterd's `From<muster_agent::Error>`; an error that passes on another crate's message stays English until that crate's errors carry names, and a message that only joins placeholders (`"{name}: {error}"`) or prints command-line usage is not named.
 - Labels that the daemon matches in another app's UI, such as Claude desktop's button labels and history controls, are protocol literals in both languages. The checker skips them by an `// i18n: protocol` marker.
 
 ## Alternatives
@@ -62,9 +65,10 @@ The daemon has no way to know the client's language: one daemon serves phones an
 
 ## Consequences
 
-- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names. Daemon errors (slice 3b) are still English, and Claude card bodies still Chinese.
+- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names and the errors musterd and `muster-agent` raise. Errors raised in the crates below them (`muster-platform`, `muster-terminal`, `muster-net`), which musterd passes on, and the model-fallback notice are still English.
 - Adding `DisplayText` fields moved a number of generated Swift messages, `Envelope` among them, to heap storage. SwiftProtobuf chooses this by message size. The Swift API is unchanged.
 - The same fields grew Rust's `AgentMessage` to more than 840 bytes, so `muster_agent::Event::Message` became the enum's large variant and `clippy::large_enum_variant` fired at `event.rs`, a file slice 3a did not touch. `Event::Message` and `Event::State` now hold a `Box<AgentMessage>` and a `Box<AgentSession>`. Boxing only the message would leave `State` (about 608 bytes) more than 200 bytes above the next variant, `Interaction` (about 152).
+- `Text` keeps its name in a `Box`, so an error that holds one stays small enough for `clippy::result_large_err`.
 - New display text needs a catalog entry in both languages. The checker and `build.rs` fail the build or CI otherwise. Translations are reviewed in the catalog files rather than at call sites.
 - Tests compare against catalog text (`t!(…)`), never against a hardcoded language, and never change the process-wide locale.
 - A language change while the app runs leaves menus, `String(localized:)` text and existing toasts in the old language until relaunch or re-render.
@@ -108,3 +112,53 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 
 - Round 20's clippy (macOS and Linux) reported `clippy::large_enum_variant` at `muster-agent/src/event.rs:7`: `Event::Message` was at least 840 bytes against 608 for `State`.
 - On this Mac, with only `Message` boxed, `cargo check -p muster-agent -p musterd --tests` passed, but `cargo clippy --workspace --tests` still reported the lint at `event.rs:7`, now for `State`. Boxing `State` as well was done by reading every construction and match site (15 sends and pushes, one `map`, `handler.rs` and one test), with `rustfmt --check` on the touched files. Per the coordinating session's rule, sessions other than it no longer compile, so the compile, clippy and tests of this change run there.
+
+### Slice 3b: card bodies and action labels
+
+- By the coordinating session's rule only it compiles, so this part was checked here without a build: `rustfmt --check` on the touched Rust files; the catalog against the rules `muster-i18n/build.rs` enforces (TOML shape, both locales, matching placeholders, snake-case names), with a script; `scripts/check-i18n.py` (631 Rust entries); `scripts/check-public-content.py`; `scripts/check-adr.sh`. Every `model::Message` literal without `..` gained `text_text`; `to_proto` was the one exhaustive `AgentMessage` literal.
+- Swift protos regenerated with `protoc-gen-swift` 1.38.1, HarmonyOS protos with `protobufjs-cli` 1.3.3 (additions only).
+- New tests: `claude_cards::tests::the_words_muster_writes_in_a_card_body_are_catalog_text` and `daemon_text::tests::card_bodies_and_action_labels_show_in_this_app`; two card tests now expect the English statuses.
+- Once builds to `/Volumes/BuildCache` were allowed: `cargo test` of `muster-i18n`, `muster-agent`, `muster-app-core` and `muster-proto` passed, including the new tests; `cargo clippy -p muster-agent -p muster-app-core -p musterd --tests` warned only in files this part does not touch; `swift build --target MusterCore` built the regenerated Swift protos.
+- Not yet run: the Android, HarmonyOS and Windows builds, the app builds, and a look at a task proposal card and an action option in both languages.
+
+### Slice 3b: musterd's errors
+
+- musterd's error variants hold `Text`; 528 constructions now name their message, in 449 `daemon_errors` entries with Chinese translations (the 2 left are a name joined to a message). Literals were found and replaced by script, then `format!` messages were given named placeholders by hand where the original used positional or debug (`{:?}`) arguments; the English each entry renders is the string the code produced before. Three command-line usage strings carry an `// i18n: command-line usage` marker.
+- The desk work merged from main (ADRs 0448–0452) brought eight more English errors in musterd's desk and display code. They now name their message too: six new `daemon_errors` entries (`placement_refused`, `no_placement_side_numbered`, `no_interface`, `desk_lane_down`, `display_not_reconnected_other_active`, `display_recovery_ended`) and two that reuse entries with the same English (`displays_not_known`, `device_does_not_control_display_brightness`).
+- `scripts/check-i18n.py` now fails on an `Error::<kind>(…)` in musterd built from an English literal or `format!` sentence. Its pending item names `muster-agent` and the crates below it.
+- A tool that appended `.into()` at compiler-reported spans followed a `format!` span into the Rust toolchain's `alloc/src/macros.rs` (rust-src, which is not compiled into `std`) and edited it there; the file was restored byte for byte and the tool now only follows macro expansions back to their call site in the workspace.
+- New tests: `named_error_tests::a_refusal_carries_its_message_by_name` and `an_unsent_request_names_its_reason` in musterd, `daemon_text::tests::a_named_refusal_shows_in_this_app` in app-core.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed; `cargo test --no-fail-fast` of `musterd`, `muster-ffi`, `muster-app-core`, `muster-i18n`, `muster-agent`, `muster-rpc` and `muster-proto` passed (1,771 tests, 52 binaries; one earlier run timed out in `desk_service::capture_busy_and_remote_controlled_are_walls_paused_is_offline` under load, which passed alone and in this run); `cargo clippy` of the same crates warned only on lines this part does not touch; `swift build --target MusterCore` built the regenerated Swift protos.
+- Swift protos regenerated with `protoc-gen-swift` 1.38.1 and HarmonyOS protos with `protobufjs-cli` 1.3.3 (additions only).
+- Not yet run: the Android, HarmonyOS and Windows builds, the app builds, and a look at a refusal toast in both languages.
+
+### Slice 3b: `muster-agent`'s errors
+
+- `muster_agent::Error` holds `Text` in every variant but `Io`, which keeps the operating system's wording; `Error::named` gives the message's name, and app-core's `Shown` renders it for errors raised in-process. 411 constructions name their message, in 359 `agent_errors` entries with Chinese translations (five messages reuse `daemon_errors` entries with the same English). `format!` constants that held English fragments (`CREATE_REFUSED`, `OFF`, `AGAIN`) were written into the templates; the English each entry renders is the string the code produced before. Fragments the agent passes on from elsewhere (a describe() of an earlier write, Orca's own refusal text) stay English inside the Chinese template.
+- `muster-platform` builds `muster_agent::Error` directly; its messages compile through `From<String>` and stay English until its batch. `scripts/check-i18n.py` now also covers `muster-agent`; its pending item names `muster-platform`, `muster-terminal` and `muster-net`.
+- New tests: `error::tests::an_error_keeps_its_english_and_names_its_message` in `muster-agent`, `named_error_tests::an_agent_refusal_reaches_the_client_by_name` in musterd.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed, and `cargo check --target x86_64-pc-windows-gnu` of `muster-agent`, `muster-platform` and `musterd` passed (the Android target stops at `ring`'s C build without the NDK; no Linux-only code constructs these errors). `cargo test --no-fail-fast` of `musterd`, `muster-ffi`, `muster-app-core`, `muster-i18n`, `muster-agent`, `muster-platform`, `muster-rpc` and `muster-proto` passed (1,901 tests, 58 binaries). `cargo clippy` of the same crates warns only on lines this part does not touch.
+- No schema change, so the Swift and HarmonyOS protos are unchanged.
+- Not yet run: the Linux, Android, HarmonyOS and Windows builds, the app builds, and a look at an agent refusal in both languages.
+
+### Slice 3b: queue and interaction actions
+
+- `PendingInteraction.actions` (field 20) lists `InteractionAction { id, label, role, label_text }`. `id` is the option string `AgentRespond` has always carried, so a shell and a daemon of either age still agree on what was chosen; `options` stays as it was for older shells.
+- Muster writes actions only where it wrote the options: a queued message's Send now and Delete (`Role::Destructive`), and DeepSeek Harness's Allow once and Reject, from the new `interactions` catalog domain. Options a provider worded (Claude and Codex approvals, Orca's choices) are sent as `options` alone: they are shown exactly as the provider offers them (SECURITY I7).
+- app-core fills `actions` from `options` when a daemon sent none, as `{id: option, label: option}`, and renders named labels in the app's language, so every shell reads only `actions`. Shells show the label, send back the id and style by role: Apple and Android show a destructive queue action as a trash icon, HarmonyOS in red; none compares the English "Delete" any more.
+- New tests: `queue::tests::queue_options_are_actions_a_shell_can_show_in_its_language` in `muster-agent`, `daemon_text::tests::interaction_actions_show_in_this_app_and_fill_in_for_older_daemons` in app-core; Apple's `testQueuedMessagesAtPhoneWidth` and Windows's `QueuedMessagesTests` now give labels that differ from the ids.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` and `cargo check --target x86_64-pc-windows-gnu` of `muster-agent`, `muster-platform` and `musterd` passed; `cargo test --no-fail-fast` of `muster-agent`, `muster-app-core`, `muster-ffi`, `muster-proto` and `muster-i18n` passed (1,346 tests); `swift build --target MusterUI` passed and `swift test --filter AgentRenderingTests` passed 13 tests, with the queue showing 立即发送 and a trash icon in the phone-width capture. Swift and HarmonyOS protos regenerated.
+- Not yet run: the Android, HarmonyOS and Windows builds and the Windows catalog tests.
+
+### Slice 3b: the trace's user-message span
+
+- `TraceSpan.user_message` (app.proto field 10) marks the span for the person's message that opens a turn. Its title is now catalog text (`trace::USER_MESSAGE`, 用户消息), and the Apple (`TraceKind.classify(kind:userMessage:)`) and Windows (`SessionTrace`, `TraceOverview`) trace views find a turn's start by the flag. app-core is linked into each shell, so no shell and core of different ages meet.
+- New test: `trace::tests::the_message_that_opens_a_turn_is_flagged_not_named` in app-core; the Apple and Windows trace fixtures set the flag.
+- Built to `/Volumes/BuildCache`: `cargo check --workspace --tests` passed; `cargo test -p muster-app-core --lib trace` passed; `swift test --filter 'TraceModelTests|AgentRenderingTests'` passed 33 tests. Swift and HarmonyOS protos regenerated.
+- Not yet run: the Windows build and `windows-worktree` trace tests.
+
+### Computer terms in Chinese text
+
+- The decision above was applied to every catalog: 265 Chinese texts changed (Rust 109, Apple 65, Android 20, HarmonyOS 21, Windows 50), plus the TestFlight notes; one HarmonyOS and one Windows text now case token like the rest. 智能体 and 代理 became agent, 子智能体 subagent, 终端 terminal, 远程 remote, 令牌 token, 提示词 and 提示 (for a prompt) prompt, 差异 diff, 守护进程 daemon, 分支 (for a fork) fork, 追踪 trace, 线程 thread and 上下文 context.
+- `scripts/check-i18n.py` gained `GLOSSARY`, `NAMES` (Git, Chrome) and the two rules above.
+- Not yet run: the shells' builds with the changed resources, and a look at the Chinese screens.

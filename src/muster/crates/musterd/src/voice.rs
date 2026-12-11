@@ -33,7 +33,7 @@ pub fn config(daemon: &Daemon) -> Config {
 }
 
 fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
-    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string()))?;
+    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string().into()))?;
     daemon.store().kv_set(CONFIG_KEY, &bytes)?;
     Ok(())
 }
@@ -44,8 +44,11 @@ pub async fn request(
     r: v1::VoiceInputRequest,
 ) -> Result<v1::VoiceInputStatus, Error> {
     use v1::voice_input_request::Action;
-    let action = Action::try_from(r.action)
-        .map_err(|_| Error::Invalid("unknown voice input action".into()))?;
+    let action = Action::try_from(r.action).map_err(|_| {
+        Error::Invalid(muster_agent::display!(
+            daemon_errors::UNKNOWN_VOICE_INPUT_ACTION
+        ))
+    })?;
     if !key::SUPPORTED {
         let (message, message_text) = display!(settings_status::VOICE_NEEDS_KEYCHAIN).split();
         return Ok(v1::VoiceInputStatus {
@@ -73,13 +76,19 @@ pub async fn request(
 fn presets() -> Vec<v1::VoiceInputPreset> {
     rules::PRESETS
         .iter()
-        .map(|p| v1::VoiceInputPreset {
-            id: p.id.into(),
-            label: p.label.into(),
-            api_format: p.format.name().into(),
-            base_url: p.base_url.into(),
-            model: p.model.into(),
-            hint: p.hint.into(),
+        .map(|p| {
+            let (label, label_text) = p.label_text().split();
+            let (hint, hint_text) = p.hint_text().split();
+            v1::VoiceInputPreset {
+                id: p.id.into(),
+                label,
+                api_format: p.format.name().into(),
+                base_url: p.base_url.into(),
+                model: p.model.into(),
+                hint,
+                label_text,
+                hint_text,
+            }
         })
         .collect()
 }
@@ -103,7 +112,7 @@ async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
 }
 
 async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> {
-    let format = Format::parse(&r.api_format).map_err(Error::Invalid)?;
+    let format = Format::parse(&r.api_format).map_err(|e| Error::Invalid(e.into()))?;
     let config = Config {
         enabled: r.enabled,
         format,
@@ -124,12 +133,14 @@ async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> 
     if !new_key.is_empty()
         && (new_key.len() > MAX_KEY || new_key.chars().any(|c| c.is_control() || c.is_whitespace()))
     {
-        return Err(Error::Invalid("the API key is not valid".into()));
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::API_KEY_NOT_VALID
+        )));
     }
     let stored = blocking(|| Ok(key::exists())).await?;
     config
         .validate(!new_key.is_empty() || stored)
-        .map_err(Error::Invalid)?;
+        .map_err(|e| Error::Invalid(e.into()))?;
     if !new_key.is_empty() {
         blocking(move || key::set(&new_key)).await?;
     }
@@ -175,17 +186,19 @@ pub async fn transcribe(
     r: v1::TranscribeRequest,
 ) -> Result<v1::Transcript, Error> {
     if !key::SUPPORTED {
-        return Err(Error::Unavailable(
-            "voice input is not available on this device".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::VOICE_INPUT_NOT_AVAILABLE_DEVICE
+        )));
     }
     let config = config(daemon);
     if !config.enabled {
-        return Err(Error::Unavailable(
-            "turn voice input on in Settings first".into(),
-        ));
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::TURN_VOICE_INPUT_SETTINGS_FIRST
+        )));
     }
-    let key = stored_key(&config).await.map_err(Error::Unavailable)?;
+    let key = stored_key(&config)
+        .await
+        .map_err(|e| Error::Unavailable(e.into()))?;
     let upload = rules::request(
         &config,
         &key,
@@ -195,11 +208,15 @@ pub async fn transcribe(
         },
         &boundary(),
     )
-    .map_err(Error::Invalid)?;
+    .map_err(|e| Error::Invalid(e.into()))?;
     let (status, body) = tokio::time::timeout(rules::BUDGET, send(upload))
         .await
-        .map_err(|_| Error::Unavailable("the speech-to-text service took too long".into()))?
-        .map_err(Error::Unavailable)?;
+        .map_err(|_| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::SPEECH_TEXT_SERVICE_TOOK_TOO_LONG
+            ))
+        })?
+        .map_err(|e| Error::Unavailable(e.into()))?;
     let text = rules::reply(
         &key,
         &rules::Reply {
@@ -207,7 +224,7 @@ pub async fn transcribe(
             body: &body,
         },
     )
-    .map_err(Error::Unavailable)?;
+    .map_err(|e| Error::Unavailable(e.into()))?;
     Ok(v1::Transcript { text })
 }
 
@@ -230,8 +247,8 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| Error::Unavailable(e.to_string()))?
-        .map_err(Error::Unavailable)
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?
+        .map_err(|e| Error::Unavailable(e.into()))
 }
 
 fn client() -> Result<&'static reqwest::Client, String> {

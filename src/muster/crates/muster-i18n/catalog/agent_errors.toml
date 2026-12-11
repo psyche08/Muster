@@ -1,0 +1,1801 @@
+# Errors and refusals the agent service (muster-agent) raises (ADR 0412
+# slice 3b). musterd sends the name beside its English; the client shows the
+# name in its own language. An entry is the message only: the kind
+# ("invalid", "not found") travels as the error's code.
+
+[agent_orca_terminal_waiting_approval_answer]
+en = "The agent in the Orca terminal is waiting for an approval; answer it there first. Nothing was sent"
+zh-Hans = "Orca terminal 中的 agent 正在等待批准；请先在那里回答。未发送任何内容"
+note = "Sent as conflict."
+
+[agent_stopped]
+en = "Agent stopped"
+zh-Hans = "Agent 已停止"
+note = "Sent as unavailable."
+
+[already_answered_orca]
+en = "This was already answered in Orca"
+zh-Hans = "已在 Orca 中回答"
+note = "Sent as conflict."
+
+[ambiguous_native_controls_nothing_changed]
+en = "Ambiguous native controls; nothing was changed"
+zh-Hans = "原生控件不明确；未做任何更改"
+note = "Sent as conflict."
+
+[ambiguous_native_menu_items_nothing_changed]
+en = "Ambiguous native menu items; nothing was changed"
+zh-Hans = "原生菜单项不明确；未做任何更改"
+note = "Sent as conflict."
+
+[ambiguous_native_row_beside_title_popup]
+en = "Ambiguous native row beside the title popup"
+zh-Hans = "标题弹出菜单旁的原生行不明确"
+note = "Sent as conflict."
+
+[ambiguous_native_sidebar_rows]
+en = "Ambiguous native sidebar rows"
+zh-Hans = "原生侧边栏行不明确"
+note = "Sent as conflict."
+
+[another_app_send_unconfirmed]
+en = "Another App send is unconfirmed"
+zh-Hans = "另一条 App 发送尚未确认"
+note = "Sent as conflict."
+
+[another_message_orca_terminal_unconfirmed]
+en = "Another message to the Orca terminal is unconfirmed"
+zh-Hans = "发往 Orca terminal 的另一条消息尚未确认"
+note = "Sent as conflict."
+
+[another_orca_send_unconfirmed]
+en = "Another Orca send is unconfirmed"
+zh-Hans = "另一条 Orca 发送尚未确认"
+note = "Sent as conflict."
+
+[answer_each_question]
+en = "Answer each question"
+zh-Hans = "请回答每个问题"
+note = "Sent as invalid."
+
+[answer_each_question_exactly_once]
+en = "Answer each question exactly once"
+zh-Hans = "每个问题只能回答一次"
+note = "Sent as invalid."
+
+[answer_every_question_before_submitting]
+en = "Answer every question before submitting"
+zh-Hans = "提交前请回答所有问题"
+note = "Sent as invalid."
+
+[answer_names_positive_revision]
+en = "an answer names a positive revision"
+zh-Hans = "答案需指定正数修订版本"
+note = "Sent as invalid."
+
+[answer_required]
+en = "An answer is required"
+zh-Hans = "需要回答"
+note = "Sent as invalid."
+
+[answer_text_too_long]
+en = "an answer's text is too long"
+zh-Hans = "答案文本过长"
+note = "Sent as invalid."
+
+[app_being_used_locally_nothing_written]
+en = "The app is being used locally; nothing was written or sent. Retry when it is idle"
+zh-Hans = "该应用正在本地使用；未写入或发送任何内容。请在空闲时重试"
+note = "Sent as conflict."
+
+[app_did_not_acknowledge_acceptance]
+en = "App did not acknowledge acceptance"
+zh-Hans = "App 未确认接受"
+note = "Sent as unknown outcome."
+
+[app_exposes_duplicate_option_names]
+en = "The app exposes duplicate option names"
+zh-Hans = "该应用暴露了重复的选项名称"
+note = "Sent as conflict."
+
+[app_plugin_does_not_offer_operation]
+en = "App plugin does not offer this operation"
+zh-Hans = "App 插件不提供此操作"
+note = "Sent as unavailable."
+
+[ax_step_timed_out]
+en = "Accessibility step '{step}' timed out after {elapsed} ms (budget {budget} ms{detail})"
+zh-Hans = "辅助功能步骤“{step}”在 {elapsed} 毫秒后超时（时限 {budget} 毫秒{detail}）"
+note = "Sent as unavailable."
+
+[bare_repository_has_no_checkout_hold]
+en = "A bare repository has no checkout to hold worktrees"
+zh-Hans = "裸仓库没有可容纳 worktree 的检出"
+note = "Sent as invalid."
+
+[cannot_decode_native_queued_message]
+en = "Cannot decode native queued message"
+zh-Hans = "无法解析原生排队消息"
+note = "Sent as unavailable."
+
+[cannot_read_codex_global_state]
+en = "Cannot read the Codex global state"
+zh-Hans = "无法读取 Codex 全局状态"
+note = "Sent as unavailable."
+
+[cannot_read_native_draft]
+en = "Cannot read the native draft"
+zh-Hans = "无法读取原生草稿"
+note = "Sent as unavailable."
+
+[cannot_read_native_message_queue]
+en = "Cannot read the native message queue"
+zh-Hans = "无法读取原生消息队列"
+note = "Sent as unavailable."
+
+[cannot_read_native_server_queue]
+en = "Cannot read the native server queue"
+zh-Hans = "无法读取原生服务器队列"
+note = "Sent as unavailable."
+
+[catalog_cursor_belongs_another_group]
+en = "Catalog cursor belongs to another group"
+zh-Hans = "目录游标属于另一个分组"
+note = "Sent as invalid."
+
+[catalog_request_too_large]
+en = "Catalog request is too large"
+zh-Hans = "目录请求过大"
+note = "Sent as invalid."
+
+[catboss_session_keeps_model_chosen_when]
+en = "A CatBoss session keeps the model chosen when it was created"
+zh-Hans = "CatBoss 会话保留创建时选择的模型"
+note = "Sent as invalid."
+
+[catboss_session_model_catboss_model]
+en = "A CatBoss session's model is its CatBoss model"
+zh-Hans = "CatBoss 会话的模型就是它的 CatBoss 模型"
+note = "Sent as invalid."
+
+[catboss_session_uses_own_cli_profile]
+en = "A CatBoss session uses its own CLI profile and cannot enroll trust in the personal profile"
+zh-Hans = "CatBoss 会话使用自己的 CLI 配置文件，不能在个人配置文件中登记信任"
+note = "Sent as invalid."
+
+[changed_choices_unread]
+en = "{changed}, but Orca's choices could not be read again: {why}"
+zh-Hans = "{changed}，但无法再次读取 Orca 的选项：{why}"
+note = "Sent as unavailable."
+
+[changed_orca_since_read_read_again]
+en = "This changed in Orca since it was read; read it again"
+zh-Hans = "读取后 Orca 中的内容已变更；请重新读取"
+note = "Sent as conflict."
+
+[chatgpt_catalog_home_unavailable]
+en = "ChatGPT catalog home is unavailable"
+zh-Hans = "ChatGPT 目录主目录不可用"
+note = "Sent as unavailable."
+
+[chatgpt_local_catalog_failed]
+en = "ChatGPT local catalog: {e}"
+zh-Hans = "ChatGPT 本地目录：{e}"
+note = "Sent as unavailable."
+
+[chatgpt_needs_one_supported_local_catalog]
+en = "ChatGPT needs one supported local catalog database; no untyped sidebar fallback is used"
+zh-Hans = "ChatGPT 需要一个受支持的本地目录数据库；不会使用无类型的侧边栏后备方案"
+note = "Sent as unavailable."
+
+[choice_not_offered]
+en = "{name} is not offered by the current model/effort menu; refresh the choices"
+zh-Hans = "{name} 不在当前的模型/推理强度菜单中；请刷新选项"
+note = "Sent as invalid."
+
+[choose_approval_option]
+en = "Choose an approval option"
+zh-Hans = "请选择一个批准选项"
+note = "Sent as invalid."
+
+[choose_codex_claude_runtime]
+en = "Choose the Codex or Claude runtime"
+zh-Hans = "请选择 Codex 或 Claude 运行时"
+note = "Sent as invalid."
+
+[choose_existing_absolute_directory_target_device]
+en = "Choose an existing absolute directory on the target device"
+zh-Hans = "请选择目标设备上已存在的绝对路径目录"
+note = "Sent as invalid."
+
+[choose_local_native_session_uuid]
+en = "Choose a local native session by UUID"
+zh-Hans = "请按 UUID 选择一个本地原生会话"
+note = "Sent as invalid."
+
+[choose_model_before_effort]
+en = "Choose a model before its effort"
+zh-Hans = "请先选择模型，再选择其推理强度"
+note = "Sent as invalid."
+
+[choose_model_cli_names]
+en = "Choose a model the CLI names"
+zh-Hans = "请选择 CLI 列出的模型"
+note = "Sent as invalid."
+
+[choose_native_source_session]
+en = "Choose a native source session"
+zh-Hans = "请选择一个原生来源会话"
+note = "Sent as invalid."
+
+[choose_one_answer_question]
+en = "Choose one answer for this question"
+zh-Hans = "请为此问题选择一个答案"
+note = "Sent as invalid."
+
+[choose_one_approval_options]
+en = "Choose one of the approval's options"
+zh-Hans = "请选择该批准的一个选项"
+note = "Sent as invalid."
+
+[choose_one_offered_approval_options]
+en = "Choose one of the offered approval options"
+zh-Hans = "请选择所提供的批准选项之一"
+note = "Sent as invalid."
+
+[choose_one_option]
+en = "Choose one option"
+zh-Hans = "请选择一个选项"
+note = "Sent as invalid."
+
+[choose_side_chat]
+en = "Choose a side chat"
+zh-Hans = "请选择一个旁聊"
+note = "Sent as invalid."
+
+[claude_could_not_answer_temporary_fork]
+en = "Claude could not answer in a temporary fork; check the CLI version and sign-in"
+zh-Hans = "Claude 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
+note = "Sent as unavailable."
+
+[claude_fork_timed_out]
+en = "Claude fork timed out"
+zh-Hans = "Claude fork 超时"
+note = "Sent as unavailable."
+
+[claude_local_account_ambiguous]
+en = "Claude local account is ambiguous"
+zh-Hans = "Claude 本地账户不明确"
+note = "Sent as conflict."
+
+[claude_local_registry_unavailable]
+en = "Claude local registry is unavailable"
+zh-Hans = "Claude 本地注册表不可用"
+note = "Sent as unavailable."
+
+[claude_native_registry_unavailable]
+en = "Claude native registry unavailable"
+zh-Hans = "Claude 原生注册表不可用"
+note = "Sent as unavailable."
+
+[claude_queue_exceeds_read_limit]
+en = "Claude queue exceeds the read limit"
+zh-Hans = "Claude 队列超出读取上限"
+note = "Sent as unavailable."
+
+[claude_registry_exceeds_read_limit]
+en = "Claude registry exceeds read limit"
+zh-Hans = "Claude 注册表超出读取上限"
+note = "Sent as unavailable."
+
+[claude_resumed_different_session]
+en = "Claude resumed a different session"
+zh-Hans = "Claude 恢复了另一个会话"
+note = "Sent as conflict."
+
+[claude_session_archived]
+en = "Claude Code session {session} is archived, so Claude.app no longer lists it; unarchive it there first. Nothing was sent."
+zh-Hans = "Claude Code 会话 {session} 已归档，Claude.app 不再列出它；请先在那里取消归档。未发送任何内容。"
+note = "Sent as unavailable."
+
+[claude_session_from_command_line]
+en = "Claude Code session {session} was started from the command line ({client}), not in Claude.app, and no Claude.app conversation drives it. Muster types only into conversations open in a desktop app, so this session cannot be controlled; nothing was sent."
+zh-Hans = "Claude Code 会话 {session} 是从命令行（{client}）启动的，不在 Claude.app 中，也没有 Claude.app 对话驱动它。Muster 只能向桌面应用中打开的对话输入，因此无法控制此会话；未发送任何内容。"
+note = "Sent as unavailable."
+
+[claude_session_has_no_unique_local]
+en = "Claude session has no unique local UUID mapping"
+zh-Hans = "Claude 会话没有唯一的本地 UUID 映射"
+note = "Sent as conflict."
+
+[claude_session_not_found]
+en = "Claude session not found"
+zh-Hans = "找不到 Claude 会话"
+note = "Sent as not found."
+
+[claude_side_question_timed_out]
+en = "Claude side question timed out"
+zh-Hans = "Claude 旁问超时"
+note = "Sent as unavailable."
+
+[claude_uuid_mapping_changed_before_readback]
+en = "Claude UUID mapping changed before readback"
+zh-Hans = "回读前 Claude UUID 映射已变更"
+note = "Sent as conflict."
+
+[cli_agent_refused_request]
+en = "CLI agent refused the request"
+zh-Hans = "CLI agent 拒绝了该请求"
+note = "Sent as conflict."
+
+[cli_creation_stopped_before_answered]
+en = "CLI creation stopped before it answered"
+zh-Hans = "CLI 创建在响应前已停止"
+note = "Sent as unknown outcome."
+
+[cli_messages_must_contain_text_fit]
+en = "CLI messages must contain text and fit within 256 KiB"
+zh-Hans = "CLI 消息必须包含文本，且不超过 256 KiB"
+note = "Sent as invalid."
+
+[cli_operation_has_no_verified_receipt]
+en = "CLI operation has no verified receipt; do not resend automatically"
+zh-Hans = "CLI 操作没有经过验证的回执；请勿自动重发"
+note = "Sent as unknown outcome."
+
+[cli_session]
+en = "CLI session"
+zh-Hans = "CLI 会话"
+note = "Sent as not found."
+
+[cli_session_unavailable]
+en = "CLI session is unavailable"
+zh-Hans = "CLI 会话不可用"
+note = "Sent as unavailable."
+
+[cli_sessions_unavailable_device]
+en = "CLI sessions are unavailable on this device"
+zh-Hans = "此设备上不能使用 CLI 会话"
+note = "Sent as unavailable."
+
+[cli_sessions_use_their_native_provider]
+en = "CLI sessions use their native provider process"
+zh-Hans = "CLI 会话使用其原生提供方进程"
+note = "Sent as unavailable."
+
+[clock_cannot_form_operation_id]
+en = "the clock cannot form an operation id"
+zh-Hans = "时钟无法生成操作 ID"
+note = "Sent as invalid."
+
+[cloud_no_interrupt]
+en = "{app} does not offer interrupting a turn"
+zh-Hans = "{app} 不支持中断轮次"
+note = "Sent as unavailable."
+
+[cloud_session_files_not_browsable_from]
+en = "a cloud session's files are not browsable from here"
+zh-Hans = "无法从这里浏览云端会话的文件"
+note = "Sent as unavailable."
+
+[cloud_session_not_driven_through_desktop]
+en = "a cloud session is not driven through a desktop app"
+zh-Hans = "云端会话不通过桌面应用驱动"
+note = "Sent as unavailable."
+
+[cloud_session_takes_prompts_only_answer]
+en = "a cloud session takes prompts only; answer it in the provider's web app"
+zh-Hans = "云端会话只接受 prompt；请在提供方的网页应用中回答"
+note = "Sent as unavailable."
+
+[cloud_sessions_off]
+en = "{app} cloud sessions are off on this device"
+zh-Hans = "此设备已关闭 {app} 云端会话"
+note = "Sent as unavailable."
+
+[codex_contains_existing_draft_preserved]
+en = "Codex contains an existing draft; it was preserved"
+zh-Hans = "Codex 中已有草稿；已保留"
+note = "Sent as conflict."
+
+[codex_controls_ambiguous]
+en = "Codex desktop controls are ambiguous ({name}: {detail})"
+zh-Hans = "Codex 桌面控件不明确（{name}：{detail}）"
+note = "Sent as conflict."
+
+[codex_could_not_answer_temporary_fork]
+en = "Codex could not answer in a temporary fork; check the CLI version and sign-in"
+zh-Hans = "Codex 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
+note = "Sent as unavailable."
+
+[codex_did_not_open_selected_thread]
+en = "Codex did not open the selected thread; nothing submitted"
+zh-Hans = "Codex 没有打开所选 thread；未提交任何内容"
+note = "Sent as conflict."
+
+[codex_did_not_publish_desktop_thread]
+en = "Codex did not publish a desktop thread route"
+zh-Hans = "Codex 没有发布桌面 thread 路由"
+note = "Sent as unavailable."
+
+[codex_global_state_exceeds_read_limit]
+en = "Codex global state exceeds the read limit"
+zh-Hans = "Codex 全局状态超出读取上限"
+note = "Sent as unavailable."
+
+[codex_global_state_format_unavailable]
+en = "Codex global state format is unavailable"
+zh-Hans = "Codex 全局状态格式不可用"
+note = "Sent as unavailable."
+
+[codex_has_not_recorded_submitted_user]
+en = "Codex has not recorded the submitted user message in this thread"
+zh-Hans = "Codex 尚未在此 thread 中记录已提交的用户消息"
+note = "Sent as unknown outcome."
+
+[codex_metadata_unavailable]
+en = "Codex metadata unavailable"
+zh-Hans = "Codex 元数据不可用"
+note = "Sent as unavailable."
+
+[codex_project_unreadable_ambiguous_has_multiple]
+en = "Codex project is unreadable, ambiguous or has multiple roots"
+zh-Hans = "Codex 项目无法读取、不明确或有多个根目录"
+note = "Sent as conflict."
+
+[codex_queue_unavailable]
+en = "Codex queue unavailable"
+zh-Hans = "Codex 队列不可用"
+note = "Sent as unavailable."
+
+[codex_resumed_different_thread]
+en = "Codex resumed a different thread"
+zh-Hans = "Codex 恢复了另一个 thread"
+note = "Sent as conflict."
+
+[commit_must_hex_hash]
+en = "commit must be a hex hash"
+zh-Hans = "commit 必须是十六进制哈希"
+note = "Sent as invalid."
+
+[compaction_unavailable_controller]
+en = "Compaction is unavailable for this controller"
+zh-Hans = "此控制器不支持压缩"
+note = "Sent as unavailable."
+
+[complete_destructive_native_dialog_manually_no]
+en = "Complete this destructive native dialog manually; no confirmation was pressed"
+zh-Hans = "请手动完成这个破坏性的原生对话框；未按下任何确认"
+note = "Sent as conflict."
+
+[console_authorization_ended]
+en = "console authorization ended"
+zh-Hans = "控制台授权已结束"
+note = "Sent as unavailable."
+
+[conversation_has_not_been_observed_reopen]
+en = "This conversation has not been observed. Reopen it from the desktop Chats list to read its history."
+zh-Hans = "尚未观察到此对话。请从桌面对话列表重新打开它以读取历史记录。"
+note = "Sent as unavailable."
+
+[create_options_refused]
+en = "The new session's model and effort were not set: {why}; nothing was sent"
+zh-Hans = "新会话的模型和推理强度未设置：{why}；未发送任何内容"
+note = "Sent as invalid / unavailable."
+
+[creation_operation_reused]
+en = "Creation operation was reused"
+zh-Hans = "创建操作已被重复使用"
+note = "Sent as conflict."
+
+[custom_runtime_must_executable_mach_o]
+en = "The custom runtime must be an executable Mach-O or ELF file, not a script"
+zh-Hans = "自定义运行时必须是可执行的 Mach-O 或 ELF 文件，不能是脚本"
+note = "Sent as invalid."
+
+[deepseek_failed]
+en = "DeepSeek Harness: {why}"
+zh-Hans = "DeepSeek Harness：{why}"
+same = true
+note = "Sent as unknown outcome."
+
+[deepseek_first_message_not_sent]
+en = "DeepSeek Harness created {session}, but its first message was not sent ({why})"
+zh-Hans = "DeepSeek Harness 已创建 {session}，但其第一条消息未发送（{why}）"
+note = "Sent as unavailable."
+
+[deepseek_harness_did_not_acknowledge_first]
+en = "DeepSeek Harness did not acknowledge the first message; no replay"
+zh-Hans = "DeepSeek Harness 未确认第一条消息；不会重放"
+note = "Sent as unknown outcome."
+
+[deepseek_not_sent]
+en = "DeepSeek Harness: {why}; nothing was sent"
+zh-Hans = "DeepSeek Harness：{why}；未发送任何内容"
+note = "Sent as unavailable."
+
+[deepseek_refused]
+en = "DeepSeek Harness refused: {why}"
+zh-Hans = "DeepSeek Harness 拒绝了：{why}"
+note = "Sent as unavailable."
+
+[delivered_attachment_not_regular_file]
+en = "Delivered attachment is not a regular file"
+zh-Hans = "送达的附件不是普通文件"
+note = "Sent as invalid."
+
+[desktop_app_did_not_expose_session]
+en = "The desktop app did not expose this session in its sidebar; nothing was submitted"
+zh-Hans = "桌面应用没有在侧边栏中显示此会话；未提交任何内容"
+note = "Sent as unavailable."
+
+[desktop_app_not_installed]
+en = "The {app} desktop application is not installed"
+zh-Hans = "未安装 {app} 桌面应用"
+note = "Sent as invalid."
+
+[desktop_chat_conversations_have_no_working]
+en = "desktop chat conversations have no working directory"
+zh-Hans = "桌面对话没有工作目录"
+note = "Sent as unavailable."
+
+[desktop_content_not_ready]
+en = "{name}: desktop content is not ready"
+zh-Hans = "{name}：桌面内容尚未就绪"
+note = "Sent as unavailable."
+
+[directory]
+en = "is a directory"
+zh-Hans = "是一个目录"
+note = "Sent as invalid."
+
+[directory_must_utf_8]
+en = "Directory must be UTF-8"
+zh-Hans = "目录必须是 UTF-8 编码"
+note = "Sent as invalid."
+
+[directory_not_project_chatgpt_app]
+en = "Directory is not a project in the ChatGPT app"
+zh-Hans = "该目录不是 ChatGPT 应用中的项目"
+note = "Sent as invalid."
+
+[dsh_app_did_not_confirm_reserved]
+en = "DSH App did not confirm the reserved identity and directory"
+zh-Hans = "DSH App 未确认预留的身份和目录"
+note = "Sent as unknown outcome."
+
+[duplicate_question_answer]
+en = "Duplicate question answer"
+zh-Hans = "重复的问题答案"
+note = "Sent as invalid."
+
+[effort_not_offered_model]
+en = "This effort is not offered for the model"
+zh-Hans = "该模型不提供这个推理强度"
+note = "Sent as invalid."
+
+[empty_message]
+en = "empty message"
+zh-Hans = "消息为空"
+note = "Sent as invalid."
+
+[enter_absolute_path_native_executable]
+en = "Enter the absolute path of a native executable"
+zh-Hans = "请输入原生可执行文件的绝对路径"
+note = "Sent as invalid."
+
+[enter_catboss_model_id_from_gateway]
+en = "Enter a CatBoss model ID from the gateway catalog"
+zh-Hans = "请输入网关目录中的 CatBoss 模型 ID"
+note = "Sent as invalid."
+
+[enter_number]
+en = "Enter a number"
+zh-Hans = "请输入数字"
+note = "Sent as invalid."
+
+[enter_section_name_at_most_512]
+en = "Enter a section name of at most 512 bytes"
+zh-Hans = "请输入不超过 512 字节的分区名称"
+note = "Sent as invalid."
+
+[enter_side_question_up_8_kib]
+en = "Enter a side question of up to 8 KiB"
+zh-Hans = "请输入不超过 8 KiB 的旁问"
+note = "Sent as invalid."
+
+[enter_whole_number]
+en = "Enter a whole number"
+zh-Hans = "请输入整数"
+note = "Sent as invalid."
+
+[env_name_pattern]
+en = "Environment name {name} must match [A-Za-z_][A-Za-z0-9_]*"
+zh-Hans = "环境变量名 {name} 必须匹配 [A-Za-z_][A-Za-z0-9_]*"
+note = "Sent as invalid."
+
+[env_name_redirects_linking]
+en = "Environment name {name} would redirect dynamic linking and is refused"
+zh-Hans = "环境变量名 {name} 会重定向动态链接，已拒绝"
+note = "Sent as invalid."
+
+[env_too_many_entries]
+en = "Session environment holds at most {max} entries"
+zh-Hans = "会话环境最多包含 {max} 项"
+note = "Sent as invalid."
+
+[env_value_has_nul]
+en = "Environment value for {name} must not contain a NUL"
+zh-Hans = "{name} 的环境变量值不能包含 NUL"
+note = "Sent as invalid."
+
+[env_value_too_long]
+en = "Environment value for {name} exceeds {max} bytes"
+zh-Hans = "{name} 的环境变量值超过 {max} 字节"
+note = "Sent as invalid."
+
+[file_has_no_confirmed_delivery_session]
+en = "This file has no confirmed delivery in this session"
+zh-Hans = "此会话中这个文件没有已确认的送达"
+note = "Sent as not found."
+
+[folder_trust_applies_claude_sessions_only]
+en = "Folder trust applies to Claude sessions only"
+zh-Hans = "文件夹信任只适用于 Claude 会话"
+note = "Sent as invalid."
+
+[foreground_application_changed]
+en = "foreground application changed"
+zh-Hans = "前台应用已变更"
+note = "Sent as conflict."
+
+[foreground_changed_during_handoff]
+en = "Foreground changed during handoff"
+zh-Hans = "交接期间前台已变更"
+note = "Sent as conflict."
+
+[foreground_owner_changed_unavailable_during]
+en = "Foreground owner changed or is unavailable during session navigation"
+zh-Hans = "会话导航期间前台所有者已变更或不可用"
+note = "Sent as conflict."
+
+[foreground_window_unknown]
+en = "Cannot identify the foreground window for {provider}; nothing was submitted"
+zh-Hans = "无法识别 {provider} 的前台窗口；未提交任何内容"
+note = "Sent as conflict."
+
+[free_text_unavailable_too_long]
+en = "Free text is unavailable or too long"
+zh-Hans = "自由文本不可用或过长"
+note = "Sent as invalid."
+
+[host_side_chat_journal_unavailable]
+en = "The host side chat journal is unavailable"
+zh-Hans = "主机的旁聊日志不可用"
+note = "Sent as unavailable."
+
+[identical_queued_messages_cannot_uniquely]
+en = "Identical queued messages cannot be uniquely selected in the desktop app"
+zh-Hans = "桌面应用中有相同的排队消息，无法唯一选中"
+note = "Sent as conflict."
+
+[incomplete_model_controls_snapshot]
+en = "Incomplete model controls snapshot"
+zh-Hans = "模型控件快照不完整"
+note = "Sent as unavailable."
+
+[incomplete_model_menu_snapshot]
+en = "Incomplete model menu snapshot"
+zh-Hans = "模型菜单快照不完整"
+note = "Sent as unavailable."
+
+[incomplete_native_controls]
+en = "Incomplete native controls"
+zh-Hans = "原生控件不完整"
+note = "Sent as unavailable."
+
+[incomplete_sidebar]
+en = "Incomplete sidebar"
+zh-Hans = "侧边栏不完整"
+note = "Sent as unavailable."
+
+[install_native_cli_for_side_chat]
+en = "Install the native {provider} CLI on this host to use side chat"
+zh-Hans = "请在此主机上安装原生 {provider} CLI 才能使用旁聊"
+note = "Sent as unavailable."
+
+[interaction_missing]
+en = "interaction {interaction}"
+zh-Hans = "交互 {interaction}"
+note = "Sent as not found."
+
+[interaction_no_longer_authorized_session]
+en = "interaction is no longer in the authorized session"
+zh-Hans = "该交互已不在授权的会话中"
+note = "Sent as not found."
+
+[invalid_app_plugin_operation_binding]
+en = "Invalid App plugin operation binding"
+zh-Hans = "App 插件操作绑定无效"
+note = "Sent as invalid."
+
+[invalid_attachment_name]
+en = "Invalid attachment name"
+zh-Hans = "附件名称无效"
+note = "Sent as invalid."
+
+[invalid_attachment_path]
+en = "Invalid attachment path"
+zh-Hans = "附件路径无效"
+note = "Sent as invalid."
+
+[invalid_catalog_cursor]
+en = "Invalid catalog cursor"
+zh-Hans = "目录游标无效"
+note = "Sent as invalid."
+
+[invalid_cli_creation_operation_id]
+en = "Invalid CLI creation operation id"
+zh-Hans = "CLI 创建操作 ID 无效"
+note = "Sent as invalid."
+
+[invalid_custom_answer]
+en = "Invalid custom answer"
+zh-Hans = "自定义答案无效"
+note = "Sent as invalid."
+
+[invalid_delivered_file_link]
+en = "Invalid delivered file link"
+zh-Hans = "送达文件链接无效"
+note = "Sent as invalid."
+
+[invalid_native_cli_session_record]
+en = "Invalid native CLI session record"
+zh-Hans = "原生 CLI 会话记录无效"
+note = "Sent as unavailable."
+
+[invalid_orca_agent_id]
+en = "invalid Orca agent id"
+zh-Hans = "Orca agent ID 无效"
+note = "Sent as invalid."
+
+[invalid_orca_operation_id]
+en = "invalid Orca operation id"
+zh-Hans = "Orca 操作 ID 无效"
+note = "Sent as invalid."
+
+[invalid_orca_request_id]
+en = "invalid Orca request id"
+zh-Hans = "Orca 请求 ID 无效"
+note = "Sent as invalid."
+
+[invalid_orca_session_id]
+en = "invalid Orca session id"
+zh-Hans = "Orca 会话 ID 无效"
+note = "Sent as invalid."
+
+[invalid_orca_terminal_handle]
+en = "invalid Orca terminal handle"
+zh-Hans = "Orca terminal 句柄无效"
+note = "Sent as invalid."
+
+[invalid_queued_message_action]
+en = "Invalid queued message action"
+zh-Hans = "排队消息操作无效"
+note = "Sent as invalid."
+
+[invalid_search_cursor]
+en = "Invalid search cursor"
+zh-Hans = "搜索游标无效"
+note = "Sent as invalid."
+
+[invalid_value]
+en = "invalid {what}"
+zh-Hans = "{what} 无效"
+note = "Sent as invalid."
+
+[local_hid_input_changed]
+en = "local HID input changed"
+zh-Hans = "本地 HID 输入已变更"
+note = "Sent as conflict."
+
+[local_input_changed_during_session_navigation]
+en = "local input changed during session navigation; nothing more was pressed"
+zh-Hans = "会话导航期间本地输入已变更；未再按任何键"
+note = "Sent as conflict."
+
+[local_input_still_active_nothing_written]
+en = "local input is still active; nothing was written or sent"
+zh-Hans = "本地输入仍在进行；未写入或发送任何内容"
+note = "Sent as conflict."
+
+[local_session_uuid_mapping_missing_ambiguous]
+en = "local session UUID mapping is missing or ambiguous; no title lookup or navigation attempted"
+zh-Hans = "本地会话 UUID 映射缺失或不明确；未尝试标题查找或导航"
+note = "Sent as unavailable."
+
+[message_plus_attachment_references_exceeds_64]
+en = "Message plus attachment references exceeds 64 KiB"
+zh-Hans = "消息加附件引用超过 64 KiB"
+note = "Sent as invalid."
+
+[missing_question_answer]
+en = "Missing question answer"
+zh-Hans = "缺少问题答案"
+note = "Sent as invalid."
+
+[model_changed_choices_unread]
+en = "The model was changed, but Orca's choices could not be read again: {why}"
+zh-Hans = "模型已更改，但无法再次读取 Orca 的选项：{why}"
+note = "Sent as unavailable."
+
+[model_changed_effort_not]
+en = "The model was changed; the effort was not: {why}"
+zh-Hans = "模型已更改；推理强度未更改：{why}"
+note = "Sent as conflict."
+
+[model_changed_effort_not_unread]
+en = "The model was changed; the effort was not, because Orca's choices could not be read again: {why}"
+zh-Hans = "模型已更改；推理强度未更改，因为无法再次读取 Orca 的选项：{why}"
+note = "Sent as conflict."
+
+[model_changed_effort_unknown]
+en = "The model was changed; whether the effort was is not known: {why}"
+zh-Hans = "模型已更改；不知道推理强度是否已更改：{why}"
+note = "Sent as unknown outcome."
+
+[model_effort_choices_unavailable_controller]
+en = "Model and effort choices are unavailable for this controller"
+zh-Hans = "此控制器不提供模型和推理强度选项"
+note = "Sent as unavailable."
+
+[model_not_offered]
+en = "This model is not offered"
+zh-Hans = "未提供该模型"
+note = "Sent as invalid."
+
+[model_not_offered_session]
+en = "This model is not offered for the session"
+zh-Hans = "此会话未提供该模型"
+note = "Sent as invalid."
+
+[multiple_matching_option_panels_open]
+en = "Multiple matching option panels are open"
+zh-Hans = "打开了多个匹配的选项面板"
+note = "Sent as conflict."
+
+[multiple_native_rows_uuid]
+en = "Multiple native rows for this UUID"
+zh-Hans = "此 UUID 对应多个原生行"
+note = "Sent as conflict."
+
+[multiple_option_menus_open]
+en = "Multiple option menus are open"
+zh-Hans = "打开了多个选项菜单"
+note = "Sent as conflict."
+
+[multiple_pickers]
+en = "Multiple {kind} pickers in this session"
+zh-Hans = "此会话中有多个 {kind} 选择器"
+note = "Sent as conflict."
+
+[muster_catboss_port_must_port_from]
+en = "MUSTER_CATBOSS_PORT must be a port from 1 to 65535"
+zh-Hans = "MUSTER_CATBOSS_PORT 必须是 1 到 65535 之间的端口"
+note = "Sent as invalid."
+
+[name_only_valid_when_creating_section]
+en = "A name is only valid when creating a section"
+zh-Hans = "名称只在创建分区时有效"
+note = "Sent as invalid."
+
+[native_account_changed_before_organization]
+en = "Native account changed before organization readback"
+zh-Hans = "组织信息回读前原生账户已变更"
+note = "Sent as conflict."
+
+[native_app_does_not_expose_ax]
+en = "The native app does not expose this AX control"
+zh-Hans = "原生应用没有暴露此 AX 控件"
+note = "Sent as unavailable."
+
+[native_cli_not_found]
+en = "No native {app} CLI was found on this Mac"
+zh-Hans = "这台 Mac 上未找到原生 {app} CLI"
+note = "Sent as invalid."
+
+[native_composer_contains_draft_preserved]
+en = "The native composer contains a draft; it was preserved"
+zh-Hans = "原生输入框中已有草稿；已保留"
+note = "Sent as conflict."
+
+[native_files_did_not_confirm_action]
+en = "Native files did not confirm the action; refresh before retrying"
+zh-Hans = "原生文件未确认该操作；请刷新后再重试"
+note = "Sent as unknown outcome."
+
+[native_group_labels_ambiguous_no_group]
+en = "Native group labels are ambiguous; no group was changed"
+zh-Hans = "原生分组标签不明确；未更改任何分组"
+note = "Sent as conflict."
+
+[native_group_no_longer_available]
+en = "Native group is no longer available"
+zh-Hans = "原生分组已不可用"
+note = "Sent as not found."
+
+[native_menu_item_not_available]
+en = "Native menu item is not available"
+zh-Hans = "原生菜单项不可用"
+note = "Sent as unavailable."
+
+[native_message_queue_format_unavailable]
+en = "Native message queue format is unavailable"
+zh-Hans = "原生消息队列格式不可用"
+note = "Sent as unavailable."
+
+[native_organization_metadata_unavailable]
+en = "Native organization metadata is unavailable"
+zh-Hans = "原生组织元数据不可用"
+note = "Sent as unavailable."
+
+[native_organization_readback_unavailable]
+en = "Native organization readback is unavailable"
+zh-Hans = "原生组织回读不可用"
+note = "Sent as unavailable."
+
+[native_organization_unavailable_controller]
+en = "Native organization is unavailable for this controller"
+zh-Hans = "此控制器不支持原生组织"
+note = "Sent as unavailable."
+
+[native_parent_identity_cyclic_too_deep]
+en = "Native parent identity is cyclic or too deep"
+zh-Hans = "原生父级标识存在循环或层级过深"
+note = "Sent as unavailable."
+
+[native_parent_provider_differs]
+en = "Native parent provider differs"
+zh-Hans = "原生父级提供方不同"
+note = "Sent as unavailable."
+
+[native_prompt_completion_unavailable]
+en = "Native prompt completion is unavailable"
+zh-Hans = "原生 prompt 补全不可用"
+note = "Sent as unavailable."
+
+[native_provider_store_not_utf_8]
+en = "Native provider store is not UTF-8"
+zh-Hans = "原生提供方存储不是 UTF-8 编码"
+note = "Sent as unavailable."
+
+[native_provider_store_unavailable]
+en = "Native provider store unavailable"
+zh-Hans = "原生提供方存储不可用"
+note = "Sent as unavailable."
+
+[native_question_diagnostics_unavailable]
+en = "Native question diagnostics unavailable"
+zh-Hans = "原生问题诊断不可用"
+note = "Sent as unavailable."
+
+[native_removal_dialog_does_not_promise]
+en = "Native removal dialog does not promise to preserve conversations and files"
+zh-Hans = "原生移除对话框没有承诺保留对话和文件"
+note = "Sent as conflict."
+
+[native_section_no_longer_available_account]
+en = "Native section is no longer available in this account"
+zh-Hans = "此原生分区在该账户中已不可用"
+note = "Sent as conflict."
+
+[native_server_queue_exceeds_read_limit]
+en = "Native server queue exceeds the read limit"
+zh-Hans = "原生服务器队列超出读取上限"
+note = "Sent as unavailable."
+
+[native_server_queue_format_unavailable]
+en = "Native server queue format is unavailable"
+zh-Hans = "原生服务器队列格式不可用"
+note = "Sent as unavailable."
+
+[native_sidebar_does_not_identify_selected]
+en = "The native sidebar does not identify the selected UUID row"
+zh-Hans = "原生侧边栏没有标识所选的 UUID 行"
+note = "Sent as unavailable."
+
+[native_sidebar_exposes_no_uuid_row]
+en = "The native sidebar exposes no UUID row"
+zh-Hans = "原生侧边栏没有暴露 UUID 行"
+note = "Sent as unavailable."
+
+[nested_disclosure_already_borrowed]
+en = "a nested disclosure is already borrowed"
+zh-Hans = "嵌套展开项已被占用"
+note = "Sent as conflict."
+
+[nested_session_relationship_list_could_not]
+en = "nested session relationship or list could not be verified after expansion"
+zh-Hans = "展开后无法验证嵌套会话关系或列表"
+note = "Sent as unavailable."
+
+[new_window_identity_ambiguous]
+en = "New window identity is ambiguous"
+zh-Hans = "新窗口的标识不明确"
+note = "Sent as conflict."
+
+[no_accessibility_controller_open_conversation]
+en = "no Accessibility controller: open this conversation from the desktop chat list"
+zh-Hans = "没有辅助功能控制器：请从桌面对话列表打开此对话"
+note = "Sent as unavailable."
+
+[no_accessibility_controller_open_session_desktop]
+en = "no Accessibility controller: open this session in its desktop app and grant Accessibility access"
+zh-Hans = "没有辅助功能控制器：请在其桌面应用中打开此会话，并授予辅助功能权限"
+note = "Sent as unavailable."
+
+[no_background_route]
+en = "{provider} has no safe background route; nothing was submitted"
+zh-Hans = "{provider} 没有安全的后台通道；未提交任何内容"
+note = "Sent as conflict."
+
+[no_controller_session]
+en = "no controller for this session"
+zh-Hans = "此会话没有控制器"
+note = "Sent as conflict."
+
+[no_history_reader]
+en = "{provider} sessions have no history reader"
+zh-Hans = "{provider} 会话没有历史记录读取器"
+note = "Sent as unavailable."
+
+[no_native_navigation_label]
+en = "No native navigation label"
+zh-Hans = "没有原生导航标签"
+note = "Sent as unavailable."
+
+[no_nested_disclosure_available]
+en = "no nested disclosure available"
+zh-Hans = "没有可用的嵌套展开项"
+note = "Sent as unavailable."
+
+[no_owned_desktop_snapshot_nested_navigation]
+en = "no owned desktop snapshot for nested navigation"
+zh-Hans = "没有用于嵌套导航的自有桌面快照"
+note = "Sent as unavailable."
+
+[no_picker]
+en = "The app exposes no {kind} picker in this session"
+zh-Hans = "此会话中应用没有暴露 {kind} 选择器"
+note = "Sent as unavailable."
+
+[no_recents_group]
+en = "No Recents group"
+zh-Hans = "没有“最近”分组"
+note = "Sent as unavailable."
+
+[no_unique_native_row_beside_title]
+en = "No unique native row beside the title popup"
+zh-Hans = "标题弹出菜单旁没有唯一的原生行"
+note = "Sent as unavailable."
+
+[no_unique_recents_grouping_control]
+en = "No unique Recents grouping control"
+zh-Hans = "没有唯一的“最近”分组控件"
+note = "Sent as unavailable."
+
+[no_unique_removal_confirmation]
+en = "No unique removal confirmation"
+zh-Hans = "没有唯一的移除确认"
+note = "Sent as unavailable."
+
+[no_unique_section_dialog]
+en = "No unique section dialog"
+zh-Hans = "没有唯一的分区对话框"
+note = "Sent as unavailable."
+
+[not_provider_desktop_app]
+en = "the process is not the {provider} desktop app"
+zh-Hans = "该进程不是 {provider} 桌面应用"
+note = "Sent as invalid."
+
+[not_sent_because]
+en = "{why}; nothing was sent"
+zh-Hans = "{why}；未发送任何内容"
+note = "Sent as unavailable."
+
+[not_sent_earlier_send_did_reach]
+en = "Not sent: the earlier send did reach the provider after all; check the conversation before sending again"
+zh-Hans = "未发送：之前的发送最终已到达提供方；再次发送前请检查对话"
+note = "Sent as conflict."
+
+[observation_over_budget]
+en = "{name}: observation exceeded its preparation budget; nothing was written or sent"
+zh-Hans = "{name}：观察超出了准备时限；未写入或发送任何内容"
+note = "Sent as unavailable."
+
+[open_dsh_app_muster_plugin]
+en = "Open DSH App with the Muster plugin"
+zh-Hans = "请打开带 Muster 插件的 DSH App"
+note = "Sent as unavailable."
+
+[open_local_claude_account_before_managing]
+en = "Open this local Claude account before managing its sections"
+zh-Hans = "管理分区前请先打开此本地 Claude 账户"
+note = "Sent as unavailable."
+
+[option_no_longer_offered]
+en = "This option is no longer offered"
+zh-Hans = "该选项已不再提供"
+note = "Sent as invalid."
+
+[option_not_offered]
+en = "Option was not offered"
+zh-Hans = "未提供该选项"
+note = "Sent as invalid."
+
+[option_not_offered_2]
+en = "This option is not offered"
+zh-Hans = "未提供该选项"
+note = "Sent as invalid."
+
+[orca_already_recorded_original_message]
+en = "Orca already recorded the original message"
+zh-Hans = "Orca 已记录原始消息"
+note = "Sent as conflict."
+
+[orca_already_took_send_waiting_record]
+en = "Orca already took this send; waiting for its record of the message. It is not sent again"
+zh-Hans = "Orca 已接收此次发送；正在等待它记录该消息。不会再次发送"
+note = "Sent as unknown outcome."
+
+[orca_already_typed_original_message]
+en = "Orca already typed the original message"
+zh-Hans = "Orca 已输入原始消息"
+note = "Sent as conflict."
+
+[orca_answer_launch_cannot_read]
+en = "Orca's answer to the launch cannot be read"
+zh-Hans = "无法读取 Orca 对启动的回应"
+note = "Sent as unknown outcome."
+
+[orca_approval_takes_no_text]
+en = "An Orca approval takes no text"
+zh-Hans = "Orca 批准不带文本"
+note = "Sent as invalid."
+
+[orca_created_chat_without_naming]
+en = "Orca created a chat without naming it"
+zh-Hans = "Orca 创建了对话但没有给出名称"
+note = "Sent as unknown outcome."
+
+[orca_did_not_say_whether_message]
+en = "Orca did not say whether the message was deleted"
+zh-Hans = "Orca 没有说明消息是否已删除"
+note = "Sent as unknown outcome."
+
+[orca_did_not_say_whether_turn]
+en = "Orca did not say whether the turn was stopped"
+zh-Hans = "Orca 没有说明这一轮是否已停止"
+note = "Sent as unknown outcome."
+
+[orca_does_not_know_what_became]
+en = "Orca does not know what became of the request"
+zh-Hans = "Orca 不知道该请求的结果"
+note = "Sent as unknown outcome."
+
+[orca_does_not_offer_agent_workspace]
+en = "Orca does not offer this agent in the workspace; nothing was created"
+zh-Hans = "Orca 在此工作区中不提供该 agent；未创建任何内容"
+note = "Sent as unavailable."
+
+[orca_failed]
+en = "Orca: {why}"
+zh-Hans = "Orca：{why}"
+same = true
+note = "Sent as unavailable / unknown outcome."
+
+[orca_found_no_installed_agent_start]
+en = "Orca found no installed agent to start"
+zh-Hans = "Orca 没有找到可启动的已安装 agent"
+note = "Sent as unavailable."
+
+[orca_group_room_takes_no_requests]
+en = "an Orca group room takes no requests"
+zh-Hans = "Orca 群组聊天室不接受请求"
+note = "Sent as invalid."
+
+[orca_had_no_running_turn_stop]
+en = "Orca had no running turn to stop by the time it was asked"
+zh-Hans = "被询问时 Orca 已没有可停止的运行中轮次"
+note = "Sent as conflict."
+
+[orca_has_no_workspace_at_directory]
+en = "Orca has no workspace at this directory; nothing was created"
+zh-Hans = "Orca 在此目录没有工作区；未创建任何内容"
+note = "Sent as unavailable."
+
+[orca_has_not_seen_agent_terminal]
+en = "Orca has not seen the agent in the terminal start on the message; it is not sent again"
+zh-Hans = "Orca 尚未看到 terminal 中的 agent 开始处理该消息；不会再次发送"
+note = "Sent as unknown outcome."
+
+[orca_identity_version]
+en = "Orca's agent identity record is version {version}; this build reads version {verified}"
+zh-Hans = "Orca 的 agent 身份记录为版本 {version}；此版本读取的是版本 {verified}"
+note = "Sent as unavailable."
+
+[orca_launch_unconfirmed]
+en = "Orca did not confirm the launch ({error}); it is not sent again"
+zh-Hans = "Orca 未确认启动（{error}）；不会再次发送"
+note = "Sent as unknown outcome."
+
+[orca_list_installed_agents_cannot_read]
+en = "Orca's list of installed agents cannot be read"
+zh-Hans = "无法读取 Orca 的已安装 agent 列表"
+note = "Sent as invalid."
+
+[orca_message_must_hold_text_at]
+en = "an Orca message must hold text and at most 256 KiB of it"
+zh-Hans = "Orca 消息必须包含文本，且不超过 256 KiB"
+note = "Sent as invalid."
+
+[orca_model_choices_have_shape_build]
+en = "Orca's model choices have a shape this build does not read"
+zh-Hans = "Orca 的模型选项格式是此版本无法读取的"
+note = "Sent as unavailable."
+
+[orca_named_no_workspace_directory]
+en = "Orca named no workspace for this directory"
+zh-Hans = "Orca 没有为此目录指定工作区"
+note = "Sent as invalid."
+
+[orca_no_longer_held_message_queue]
+en = "Orca no longer held this message in its queue"
+zh-Hans = "Orca 的队列中已不再有这条消息"
+note = "Sent as conflict."
+
+[orca_not_created]
+en = "Orca: {why}; nothing was created"
+zh-Hans = "Orca：{why}；未创建任何内容"
+note = "Sent as unavailable."
+
+[orca_not_installed_no_standalone_native]
+en = "Orca is not installed, or no standalone native codex CLI was found for it"
+zh-Hans = "未安装 Orca，或未找到供其使用的独立原生 codex CLI"
+note = "Sent as invalid."
+
+[orca_not_ready]
+en = "Orca is not ready"
+zh-Hans = "Orca 尚未就绪"
+note = "Sent as unavailable."
+
+[orca_not_running_mac_orca_version]
+en = "Orca is not running on this Mac, or this Orca version is not verified"
+zh-Hans = "Orca 未在这台 Mac 上运行，或此 Orca 版本未经验证"
+note = "Sent as unavailable."
+
+[orca_not_sent]
+en = "Orca: {why}; nothing was sent"
+zh-Hans = "Orca：{why}；未发送任何内容"
+note = "Sent as unavailable."
+
+[orca_off_recorded_unknown]
+en = "Orca: its control through Muster is turned off on this Mac; whether it recorded the message cannot be asked, so the send stays held"
+zh-Hans = "Orca：这台 Mac 已关闭通过 Muster 的控制；无法询问它是否已记录该消息，因此发送保持挂起"
+note = "Sent as unavailable."
+
+[orca_off_typed_unknown]
+en = "Orca: its control through Muster is turned off on this Mac; whether it typed the message cannot be asked, so the send stays held"
+zh-Hans = "Orca：这台 Mac 已关闭通过 Muster 的控制；无法询问它是否已输入该消息，因此发送保持挂起"
+note = "Sent as unavailable."
+
+[orca_opened_terminal_agent_instead_chat]
+en = "Orca opened a terminal agent instead of a chat"
+zh-Hans = "Orca 打开了 terminal agent 而不是对话"
+note = "Sent as unknown outcome."
+
+[orca_question_takes_one_four_answers]
+en = "an Orca question takes one to four answers"
+zh-Hans = "Orca 问题需要一到四个答案"
+note = "Sent as invalid."
+
+[orca_refused_unchanged]
+en = "Orca refused ({code}): {message}; nothing was changed"
+zh-Hans = "Orca 拒绝了（{code}）：{message}；未做任何更改"
+note = "Sent as unavailable."
+
+[orca_refused_unknown]
+en = "Orca refused ({code}): {message}; whether anything changed is not known"
+zh-Hans = "Orca 拒绝了（{code}）：{message}；不知道是否有内容被更改"
+note = "Sent as unknown outcome."
+
+[orca_route_codex_only]
+en = "The Orca route is for Codex only"
+zh-Hans = "Orca 通道只用于 Codex"
+note = "Sent as invalid."
+
+[orca_runtime_file_cannot_read]
+en = "Orca's runtime file cannot be read"
+zh-Hans = "无法读取 Orca 的运行时文件"
+note = "Sent as unavailable."
+
+[orca_runtime_file_names_socket_outside]
+en = "Orca's runtime file names a socket outside its data directory"
+zh-Hans = "Orca 的运行时文件指向其数据目录之外的套接字"
+note = "Sent as unavailable."
+
+[orca_send_record_unreadable]
+en = "Orca's record of earlier sends cannot be read ({error}); nothing was sent"
+zh-Hans = "无法读取 Orca 之前发送的记录（{error}）；未发送任何内容"
+note = "Sent as unavailable."
+
+[orca_sent_reply_build_cannot_read]
+en = "Orca sent a reply this build cannot read"
+zh-Hans = "Orca 发送了此版本无法读取的回复"
+note = "Sent as invalid."
+
+[orca_set_start_new_workspaces_without]
+en = "Orca is set to start new workspaces without an agent"
+zh-Hans = "Orca 设置为新建工作区时不启动 agent"
+note = "Sent as unavailable."
+
+[orca_shows_no_running_turn_stop]
+en = "Orca shows no running turn to stop"
+zh-Hans = "Orca 显示没有可停止的运行中轮次"
+note = "Sent as unavailable."
+
+[orca_store_version]
+en = "Orca's session store is version {version}; this build was verified up to version {verified}"
+zh-Hans = "Orca 的会话存储为版本 {version}；此版本只验证到版本 {verified}"
+note = "Sent as unavailable."
+
+[orca_took_message_but_send_released]
+en = "Orca took the message, but its send was released here meanwhile"
+zh-Hans = "Orca 已接收该消息，但其发送在此期间已在这里被释放"
+note = "Sent as unknown outcome."
+
+[orca_took_record_failed]
+en = "Orca took the message, but recording that failed ({error}); it is not sent again"
+zh-Hans = "Orca 已接收该消息，但记录失败（{error}）；不会再次发送"
+note = "Sent as unknown outcome."
+
+[orca_typed_record_failed]
+en = "Orca typed the message, but recording that failed ({error}); it is not sent again"
+zh-Hans = "Orca 已输入该消息，但记录失败（{error}）；不会再次发送"
+note = "Sent as unknown outcome."
+
+[orca_unchanged]
+en = "Orca: {error}; nothing was changed"
+zh-Hans = "Orca：{error}；未做任何更改"
+note = "Sent as unavailable."
+
+[orca_version_cannot_hold_message_while]
+en = "This Orca version cannot hold a message while a turn runs; nothing was sent"
+zh-Hans = "此 Orca 版本不能在轮次运行时暂存消息；未发送任何内容"
+note = "Sent as unavailable."
+
+[orca_version_missing]
+en = "this Orca version does not offer {missing}"
+zh-Hans = "此 Orca 版本不提供 {missing}"
+note = "Sent as unavailable."
+
+[orca_version_unverified]
+en = "this Orca version is not verified ({why})"
+zh-Hans = "此 Orca 版本未经验证（{why}）"
+note = "Sent as unavailable."
+
+[orca_workspace_lookup_refused]
+en = "Orca refused to look the workspace up ({code}); nothing was created"
+zh-Hans = "Orca 拒绝查找工作区（{code}）；未创建任何内容"
+note = "Sent as unavailable."
+
+[orca_workspace_named_absolute_directory]
+en = "an Orca workspace is named by an absolute directory"
+zh-Hans = "Orca 工作区以绝对路径目录命名"
+note = "Sent as invalid."
+
+[original_app_send_already_accepted]
+en = "The original App send was already accepted"
+zh-Hans = "原始 App 发送已被接受"
+note = "Sent as conflict."
+
+[original_dsh_app_store_unavailable]
+en = "Original DSH App store is unavailable"
+zh-Hans = "原始 DSH App 存储不可用"
+note = "Sent as unavailable."
+
+[path_escapes_session_directory]
+en = "path escapes the session directory"
+zh-Hans = "路径超出了会话目录"
+note = "Sent as invalid."
+
+[path_not_worktree]
+en = "{path} exists and is not a worktree of this repository"
+zh-Hans = "{path} 已存在，且不是此仓库的 worktree"
+note = "Sent as conflict."
+
+[permission_mode_auto_applies_claude_sessions]
+en = "Permission mode auto applies to Claude sessions only"
+zh-Hans = "权限模式 auto 只适用于 Claude 会话"
+note = "Sent as invalid."
+
+[permission_mode_must_default_auto]
+en = "Permission mode must be default or auto"
+zh-Hans = "权限模式必须是 default 或 auto"
+note = "Sent as invalid."
+
+[prompt_changed_already_answered]
+en = "Prompt changed or was already answered"
+zh-Hans = "Prompt 已变更或已被回答"
+note = "Sent as conflict."
+
+[prompt_changed_process_ended]
+en = "Prompt changed or its process ended"
+zh-Hans = "Prompt 已变更或其进程已结束"
+note = "Sent as conflict."
+
+[prompt_no_longer_actionable]
+en = "Prompt is no longer actionable"
+zh-Hans = "该 prompt 已无法操作"
+note = "Sent as conflict."
+
+[prompt_orca_empty_longer_than_orca]
+en = "a prompt for Orca is empty or longer than Orca accepts"
+zh-Hans = "发给 Orca 的 prompt 为空或超出 Orca 接受的长度"
+note = "Sent as invalid."
+
+[prompt_process_changed]
+en = "Prompt process changed"
+zh-Hans = "Prompt 进程已变更"
+note = "Sent as conflict."
+
+[prompt_resolved_concurrently]
+en = "Prompt was resolved concurrently"
+zh-Hans = "Prompt 已被同时处理"
+note = "Sent as conflict."
+
+[provider_confirmed_write_but_ledger_update]
+en = "The provider confirmed this write, but its ledger update is pending; do not resend"
+zh-Hans = "提供方已确认此次写入，但其记录尚待更新；请勿重发"
+note = "Sent as conflict."
+
+[provider_has_no_native_organization_controls]
+en = "This provider has no native organization controls"
+zh-Hans = "此提供方没有原生组织控件"
+note = "Sent as unavailable."
+
+[question_answer_focus_unproven_no_delete]
+en = "Question answer focus is unproven; no delete key sent"
+zh-Hans = "问题答案的焦点未经证实；未发送删除键"
+note = "Sent as conflict."
+
+[question_answer_selection_changed_no_delete]
+en = "Question answer selection changed; no delete key sent"
+zh-Hans = "问题答案的选择已变更；未发送删除键"
+note = "Sent as conflict."
+
+[question_answer_value_changed_no_delete]
+en = "Question answer value changed; no delete key sent"
+zh-Hans = "问题答案的值已变更；未发送删除键"
+note = "Sent as conflict."
+
+[question_cannot_answered_from_here_answer]
+en = "This question cannot be answered from here; answer it in Orca"
+zh-Hans = "无法在此回答该问题；请在 Orca 中回答"
+note = "Sent as unavailable."
+
+[question_changed]
+en = "Question changed"
+zh-Hans = "问题已变更"
+note = "Sent as invalid."
+
+[question_forms_not_supported_controller]
+en = "Question forms are not supported by this controller"
+zh-Hans = "此控制器不支持问题表单"
+note = "Sent as unavailable."
+
+[question_selection_unavailable_did_not_settle]
+en = "Question selection is unavailable or did not settle; no delete key sent"
+zh-Hans = "问题选择不可用或未稳定；未发送删除键"
+note = "Sent as conflict."
+
+[question_submit_focus_changed_no_activation]
+en = "The question submit focus changed; no activation key sent"
+zh-Hans = "问题的提交焦点已变更；未发送激活键"
+note = "Sent as conflict."
+
+[question_submit_focus_did_not_settle]
+en = "Question Submit focus did not settle in time; no activation key sent"
+zh-Hans = "问题的提交焦点未及时稳定；未发送激活键"
+note = "Sent as conflict."
+
+[questions_were_already_answered]
+en = "Questions were already answered"
+zh-Hans = "问题已被回答"
+note = "Sent as conflict."
+
+[queued_message_cannot_deleted]
+en = "This queued message cannot be deleted"
+zh-Hans = "无法删除这条排队消息"
+note = "Sent as conflict."
+
+[queued_message_cannot_sent_now]
+en = "This queued message cannot be sent now"
+zh-Hans = "现在无法发送这条排队消息"
+note = "Sent as conflict."
+
+[queued_message_changed_already_sent]
+en = "This queued message changed or was already sent"
+zh-Hans = "这条排队消息已变更或已发送"
+note = "Sent as not found."
+
+[queued_messages_unavailable_controller]
+en = "Queued messages are unavailable for this controller"
+zh-Hans = "此控制器不支持排队消息"
+note = "Sent as unavailable."
+
+[reply_does_not_match_prompt]
+en = "Reply does not match this prompt"
+zh-Hans = "回复与此 prompt 不匹配"
+note = "Sent as invalid."
+
+[request_field_holds_non_integer_number]
+en = "a request field holds a non-integer number"
+zh-Hans = "请求字段包含非整数数字"
+note = "Sent as invalid."
+
+[request_larger_than_orca_accepts]
+en = "the request is larger than Orca accepts"
+zh-Hans = "请求超出 Orca 接受的大小"
+note = "Sent as invalid."
+
+[search_busy_try_again_shortly]
+en = "Search is busy; try again shortly"
+zh-Hans = "搜索正忙；请稍后再试"
+note = "Sent as unavailable."
+
+[search_needs_1_1024_bytes_text]
+en = "Search needs 1–1024 bytes of text"
+zh-Hans = "搜索需要 1–1024 字节的文本"
+note = "Sent as invalid."
+
+[search_worker_stopped]
+en = "Search worker stopped"
+zh-Hans = "搜索进程已停止"
+note = "Sent as unavailable."
+
+[section_name_already_exists_native_source]
+en = "A section with this name already exists on this native source"
+zh-Hans = "此原生来源中已存在同名分区"
+note = "Sent as conflict."
+
+[section_name_changed_before_creation]
+en = "Section name changed before creation"
+zh-Hans = "创建前分区名称已变更"
+note = "Sent as conflict."
+
+[select_option_enter_answer]
+en = "Select an option or enter an answer"
+zh-Hans = "请选择一个选项或输入答案"
+note = "Sent as invalid."
+
+[selected_desktop_window_changed_operation]
+en = "The selected desktop window changed; operation stopped"
+zh-Hans = "所选的桌面窗口已变更；操作已停止"
+note = "Sent as conflict."
+
+[selected_session_changed_unobservable]
+en = "selected session changed or is unobservable"
+zh-Hans = "所选会话已变更或无法观察"
+note = "Sent as conflict."
+
+[send_receipt_unobservable]
+en = "Cannot observe send receipt; nothing sent: {e}"
+zh-Hans = "无法观察发送回执；未发送：{e}"
+note = "Sent as unavailable."
+
+[session_has_no_working_directory]
+en = "the session has no working directory"
+zh-Hans = "该会话没有工作目录"
+note = "Sent as unavailable."
+
+[session_navigation_budget_expired_before_os]
+en = "session navigation budget expired before OS action"
+zh-Hans = "会话导航时限在系统操作前已用完"
+note = "Sent as unavailable."
+
+[session_not_unique]
+en = "cannot uniquely select the session ({candidates} matches; complete={complete})"
+zh-Hans = "无法唯一选中该会话（{candidates} 个匹配；complete={complete}）"
+note = "Sent as unavailable."
+
+[session_runs_orca_terminal_answer_there]
+en = "This session runs in an Orca terminal; answer it there"
+zh-Hans = "此会话在 Orca terminal 中运行；请在那里回答"
+note = "Sent as unavailable."
+
+[session_runs_orca_terminal_stop_there]
+en = "This session runs in an Orca terminal; stop it there"
+zh-Hans = "此会话在 Orca terminal 中运行；请在那里停止"
+note = "Sent as unavailable."
+
+[session_source_changed_while_opening_history]
+en = "Session source changed while opening history"
+zh-Hans = "打开历史记录时会话来源已变更"
+note = "Sent as conflict."
+
+[session_source_changed_while_reading_indexed]
+en = "Session source changed while reading indexed history"
+zh-Hans = "读取已索引的历史记录时会话来源已变更"
+note = "Sent as conflict."
+
+[side_answer_empty_too_long_try]
+en = "The side answer was empty or too long; try a narrower question"
+zh-Hans = "旁问的回答为空或过长；请缩小问题范围"
+note = "Sent as unavailable."
+
+[side_chat_full_start_another_from]
+en = "This side chat is full; start another from its parent"
+zh-Hans = "此旁聊已满；请从其父会话开始一个新的旁聊"
+note = "Sent as conflict."
+
+[side_chat_requires_local_codex_claude]
+en = "Side chat requires a local Codex or Claude Code conversation"
+zh-Hans = "旁聊需要本地的 Codex 或 Claude Code 对话"
+note = "Sent as unavailable."
+
+[side_chat_source]
+en = "Side chat source"
+zh-Hans = "旁聊来源"
+note = "Sent as not found."
+
+[side_history_unavailable]
+en = "Side history unavailable"
+zh-Hans = "旁聊历史不可用"
+note = "Sent as unavailable."
+
+[side_question_follow_up_history_exceeds]
+en = "Side question or follow-up history exceeds its limit"
+zh-Hans = "旁问或后续追问的历史超出上限"
+note = "Sent as invalid."
+
+[source_session_unavailable_archived]
+en = "Source session is unavailable or archived"
+zh-Hans = "来源会话不可用或已归档"
+note = "Sent as conflict."
+
+[subagent_transcripts_read_only_use_parent]
+en = "Subagent transcripts are read-only; use the parent session"
+zh-Hans = "Subagent 的对话记录是只读的；请使用父会话"
+note = "Sent as unavailable."
+
+[too_many_options_one_answer]
+en = "too many options in one answer"
+zh-Hans = "一个答案中的选项过多"
+note = "Sent as invalid."
+
+[two_side_questions_already_running]
+en = "Two side questions are already running"
+zh-Hans = "已有两个旁问正在进行"
+note = "Sent as conflict."
+
+[unexpected_native_section_target]
+en = "Unexpected native section target"
+zh-Hans = "意外的原生分区目标"
+note = "Sent as invalid."
+
+[unexpected_question_end]
+en = "Unexpected question on End"
+zh-Hans = "结束时出现意外的问题"
+note = "Sent as invalid."
+
+[unknown_answer_option]
+en = "Unknown answer option"
+zh-Hans = "未知的答案选项"
+note = "Sent as invalid."
+
+[unknown_organization_action]
+en = "Unknown organization action"
+zh-Hans = "未知的组织操作"
+note = "Sent as invalid."
+
+[unknown_queue_provider]
+en = "Unknown queue provider"
+zh-Hans = "未知的队列提供方"
+note = "Sent as invalid."
+
+[unknown_side_chat_operation]
+en = "Unknown side chat operation"
+zh-Hans = "未知的旁聊操作"
+note = "Sent as invalid."
+
+[unsupported_app_plugin_contract]
+en = "Unsupported App plugin contract"
+zh-Hans = "不支持的 App 插件契约"
+note = "Sent as unavailable."
+
+[unsupported_cli_agent]
+en = "Unsupported CLI agent"
+zh-Hans = "不支持的 CLI agent"
+note = "Sent as invalid."
+
+[unsupported_native_queued_input]
+en = "Unsupported native queued input"
+zh-Hans = "不支持的原生排队输入"
+note = "Sent as unavailable."
+
+[update_dsh_desktop_profile_muster_plugin]
+en = "Update the DSH desktop profile's Muster plugin"
+zh-Hans = "请更新 DSH 桌面配置文件中的 Muster 插件"
+note = "Sent as unavailable."
+
+[use_pin_unpin_pinned_group]
+en = "Use Pin/Unpin for the pinned group"
+zh-Hans = "请对置顶分组使用置顶/取消置顶"
+note = "Sent as invalid."
+
+[use_side_chat_action_conversation]
+en = "Use the side chat action for this conversation"
+zh-Hans = "请对此对话使用旁聊操作"
+note = "Sent as unavailable."
+
+[user_input_during_foreground_handoff]
+en = "User input during foreground handoff"
+zh-Hans = "前台交接期间有用户输入"
+note = "Sent as conflict."
+
+[wait_current_turn_answer_prompt_interrupt]
+en = "Wait for the current turn, answer its prompt, or interrupt it"
+zh-Hans = "请等待当前轮次、回答其 prompt 或中断它"
+note = "Sent as conflict."
+
+[waiting_app_send_receipt_no_replay]
+en = "Waiting for the App's send receipt; no replay"
+zh-Hans = "正在等待 App 的发送回执；不会重放"
+note = "Sent as unknown outcome."
+
+[waiting_orca_receipt_message_not_sent]
+en = "Waiting for Orca's receipt of the message; it is not sent again"
+zh-Hans = "正在等待 Orca 对该消息的回执；不会再次发送"
+note = "Sent as unknown outcome."
+
+[waiting_orca_record_message_not_sent]
+en = "Waiting for Orca's record of the message; it is not sent again"
+zh-Hans = "正在等待 Orca 记录该消息；不会再次发送"
+note = "Sent as unknown outcome."
+
+[worktree_names_1_64_za_z0]
+en = "Worktree names are 1-64 of [A-Za-z0-9._-] and do not start with . or -"
+zh-Hans = "worktree 名称为 1–64 个 [A-Za-z0-9._-] 字符，且不能以 . 或 - 开头"
+note = "Sent as invalid."
+
+[worktree_needs_directory_inside_git_repository]
+en = "A worktree needs a directory inside a Git repository"
+zh-Hans = "worktree 需要 Git 仓库内的目录"
+note = "Sent as invalid."
+
+[worktree_path_must_utf_8]
+en = "Worktree path must be UTF-8"
+zh-Hans = "worktree 路径必须是 UTF-8 编码"
+note = "Sent as invalid."
+
+[earlier_write_unconfirmed]
+en = "Not sent: the earlier {earlier} to this session has no provider receipt yet. Check the conversation in the desktop app; Muster will not resend it automatically."
+zh-Hans = "未发送：之前发往此会话的 {earlier} 还没有提供方回执。请在桌面应用中检查对话；Muster 不会自动重发。"
+note = "Sent as conflict (an unconfirmed earlier write)."
+
+[previous_app_send_unconfirmed]
+en = "The previous App send is still unconfirmed"
+zh-Hans = "之前的 App 发送仍未确认"
+note = "Sent as conflict (an unconfirmed earlier write)."
+
+[previous_orca_send_unconfirmed]
+en = "The previous Orca send is still unconfirmed"
+zh-Hans = "之前的 Orca 发送仍未确认"
+note = "Sent as conflict (an unconfirmed earlier write)."
+
+[previous_orca_terminal_message_unconfirmed]
+en = "The previous message to the Orca terminal is still unconfirmed"
+zh-Hans = "之前发往 Orca terminal 的消息仍未确认"
+note = "Sent as conflict (an unconfirmed earlier write)."

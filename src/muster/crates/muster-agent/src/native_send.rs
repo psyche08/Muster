@@ -63,12 +63,12 @@ pub fn completion_baseline<'a>(
         {
             Ok(value)
         }
-        Some(_) => Err(crate::Error::Conflict(
-            "The native composer contains a draft; it was preserved".into(),
-        )),
-        None => Err(crate::Error::Unavailable(
-            "Cannot read the native draft".into(),
-        )),
+        Some(_) => Err(crate::Error::Conflict(crate::display!(
+            agent_errors::NATIVE_COMPOSER_CONTAINS_DRAFT_PRESERVED
+        ))),
+        None => Err(crate::Error::Unavailable(crate::display!(
+            agent_errors::CANNOT_READ_NATIVE_DRAFT
+        ))),
     }
 }
 
@@ -516,9 +516,9 @@ pub fn admit_question_delete(
 ) -> Result<(), crate::Error> {
     admit_question_editor(expected, &proof)?;
     if proof.selected_range != Some((0, expected.encode_utf16().count())) {
-        return Err(crate::Error::Conflict(
-            "Question answer selection changed; no delete key sent".into(),
-        ));
+        return Err(crate::Error::Conflict(crate::display!(
+            agent_errors::QUESTION_ANSWER_SELECTION_CHANGED_NO_DELETE
+        )));
     }
     Ok(())
 }
@@ -528,9 +528,9 @@ fn admit_question_editor(
     proof: &QuestionDeleteProof<'_>,
 ) -> Result<(), crate::Error> {
     if expected.is_empty() || !proof.value_settable || proof.value != Some(expected) {
-        return Err(crate::Error::Conflict(
-            "Question answer value changed; no delete key sent".into(),
-        ));
+        return Err(crate::Error::Conflict(crate::display!(
+            agent_errors::QUESTION_ANSWER_VALUE_CHANGED_NO_DELETE
+        )));
     }
     crate::questions::admit_focused_submit(
         proof.enabled,
@@ -539,7 +539,9 @@ fn admit_question_editor(
         proof.same_focused_window,
     )
     .map_err(|_| {
-        crate::Error::Conflict("Question answer focus is unproven; no delete key sent".into())
+        crate::Error::Conflict(crate::display!(
+            agent_errors::QUESTION_ANSWER_FOCUS_UNPROVEN_NO_DELETE
+        ))
     })
 }
 
@@ -559,9 +561,9 @@ pub fn poll_question_selection(
     if elapsed >= QUESTION_SELECTION_DEADLINE
         || !before.is_some_and(|(start, count)| start <= length && count <= length - start)
     {
-        return Err(crate::Error::Conflict(
-            "Question selection is unavailable or did not settle; no delete key sent".into(),
-        ));
+        return Err(crate::Error::Conflict(crate::display!(
+            agent_errors::QUESTION_SELECTION_UNAVAILABLE_DID_NOT_SETTLE
+        )));
     }
     if proof.selected_range == Some((0, length)) {
         admit_question_delete(expected, proof)?;
@@ -570,9 +572,9 @@ pub fn poll_question_selection(
     if proof.selected_range == before {
         return Ok(false);
     }
-    Err(crate::Error::Conflict(
-        "Question answer selection changed; no delete key sent".into(),
-    ))
+    Err(crate::Error::Conflict(crate::display!(
+        agent_errors::QUESTION_ANSWER_SELECTION_CHANGED_NO_DELETE
+    )))
 }
 
 #[cfg(test)]

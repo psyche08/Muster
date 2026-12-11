@@ -127,7 +127,7 @@ pub(super) async fn run(
             let result = unlock.take().unwrap().finish().await;
             if let Err(error) = result {
                 log::warn!("Locked Use OS authorization: {error}");
-                outcome.get_or_insert_with(|| Err(Error::Unavailable(error)));
+                outcome.get_or_insert_with(|| Err(Error::Unavailable(error.into())));
                 gate.stop(StopReason::ObservationLost, Instant::now());
             }
         }
@@ -174,9 +174,9 @@ pub(super) async fn run(
             if s.failed && !release_pending && gate.phase() != Phase::Relocking {
                 log::warn!("Locked Use: watchdog stopped; refusing authorization/execution");
                 outcome.get_or_insert_with(|| {
-                    Err(Error::Unavailable(
-                        "Locked Use display watchdog stopped before completion".into(),
-                    ))
+                    Err(Error::Unavailable(muster_agent::display!(
+                        daemon_errors::LOCKED_USE_DISPLAY_WATCHDOG_STOPPED_BEFORE
+                    )))
                 });
                 gate.stop(StopReason::WatchdogLost, Instant::now());
             }
@@ -277,7 +277,9 @@ pub(super) async fn run(
                     reply,
                 } => {
                     let result = if terminal.is_none() || &nonce != challenge.nonce() {
-                        Err(Error::Conflict("not this terminal session".into()))
+                        Err(Error::Conflict(muster_agent::display!(
+                            daemon_errors::NOT_TERMINAL_SESSION
+                        )))
                     } else {
                         gate.renewal(p, Instant::now())
                             .map(|next| {
@@ -318,7 +320,7 @@ pub(super) async fn run(
                                     };
                                     log::warn!("Locked Use: watchdog extension failed: {why}");
                                     gate.stop(StopReason::WatchdogLost, Instant::now());
-                                    Err(Error::Unavailable(why))
+                                    Err(Error::Unavailable(why.into()))
                                 }
                             }
                         }
@@ -383,7 +385,7 @@ pub(super) async fn run(
                             guard = Some(g);
                         }
                         Err(error) => {
-                            outcome = Some(Err(Error::Unavailable(error)));
+                            outcome = Some(Err(Error::Unavailable(error.into())));
                             gate.stop(StopReason::WatchdogLost, Instant::now());
                         }
                     }
@@ -594,8 +596,9 @@ pub(super) async fn run(
                     g.lock();
                 }
                 if outcome.is_none() && !stopped.iter().any(|s| s.reply.is_none()) {
-                    outcome = Some(Err(Error::Unavailable(format!(
-                        "Locked Use stopped: {reason:?}"
+                    outcome = Some(Err(Error::Unavailable(muster_agent::display!(
+                        daemon_errors::LOCKED_USE_STOPPED,
+                        reason = format!("{:?}", reason)
                     ))));
                 }
             }
@@ -613,13 +616,17 @@ pub(super) async fn run(
                             completed.push((q.reply, Ok(not_started("Locked Use ended"))))
                         }
                         Command::Execute { reply, .. } | Command::Unattended { reply } => {
-                            let _ = reply.send(Err(Error::Conflict("Locked Use ended".into())));
+                            let _ = reply.send(Err(Error::Conflict(muster_agent::display!(
+                                daemon_errors::LOCKED_USE_ENDED
+                            ))));
                         }
                         Command::Consume { reply, .. } => {
                             let _ = reply.send(None);
                         }
                         Command::Renew { reply, .. } | Command::Extend { reply, .. } => {
-                            let _ = reply.send(Err(Error::Conflict("Locked Use ended".into())));
+                            let _ = reply.send(Err(Error::Conflict(muster_agent::display!(
+                                daemon_errors::LOCKED_USE_ENDED
+                            ))));
                         }
                         _ => {}
                     }
@@ -646,7 +653,7 @@ pub(super) async fn run(
                 stop_unlock(&mut unlock).await;
                 if let Some(g) = guard.as_mut() {
                     if let Err(e) = g.release() {
-                        outcome.get_or_insert_with(|| Err(Error::Unavailable(e)));
+                        outcome.get_or_insert_with(|| Err(Error::Unavailable(e.into())));
                         log::warn!("Locked Use: display guard release failed");
                     } else {
                         log::info!("Locked Use: display guard released after gate cleanup");
@@ -654,9 +661,9 @@ pub(super) async fn run(
                 }
                 if let Some(reply) = pending.take() {
                     let _ = reply.send(outcome.unwrap_or_else(|| {
-                        Err(Error::Unavailable(
-                            "Locked Use ended before execution".into(),
-                        ))
+                        Err(Error::Unavailable(muster_agent::display!(
+                            daemon_errors::LOCKED_USE_ENDED_BEFORE_EXECUTION
+                        )))
                     }));
                 }
                 for (reply, result) in completed {
@@ -674,7 +681,9 @@ pub(super) async fn run(
             action_delivery = None;
             let result = match action.take().unwrap().await {
                 Ok(result) => result,
-                Err(e) => Ok(unknown_result(format!("operation outcome unknown: {e}"))),
+                Err(e) => Ok(unknown_result(
+                    format!("operation outcome unknown: {e}").into(),
+                )),
             };
             log::info!("Locked Use: one provider operation finished; waiting for queue drain");
             if let Some(reply) = action_reply.take() {
@@ -772,7 +781,7 @@ pub(super) async fn run(
                 let _ = pending
                     .take()
                     .unwrap()
-                    .send(Err(Error::Unavailable(error.to_string())));
+                    .send(Err(Error::Unavailable(error.to_string().into())));
             }
         }
     }
@@ -807,10 +816,13 @@ pub(super) fn resolve_stopped(
                 "Locked Use: operation stopped by {:?} after a possible submission; outcome unknown",
                 s.reason
             );
-            Ok(unknown_result(format!(
-                "Locked Use stopped during execution: {:?}; check before retrying",
-                s.reason
-            )))
+            Ok(unknown_result(
+                format!(
+                    "Locked Use stopped during execution: {:?}; check before retrying",
+                    s.reason
+                )
+                .into(),
+            ))
         };
         match s.reply {
             Some(reply) => completed.push((reply, result)),
@@ -903,13 +915,13 @@ pub(super) fn start_action(
                     }
                     tokio::select! {
                         biased;
-                        _ = cancelled => Err(Error::Unavailable("native operation cancelled".into())),
+                        _ = cancelled => Err(Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_OPERATION_CANCELLED))),
                         result = crate::handler::locked_operation(&daemon, req) => result,
                     }
                 })
                 .await
                 .map_err(|error| {
-                    Error::Unavailable(format!("native operation worker failed: {error}"))
+                    Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_WORKER_FAILED, error = error))
                 })?
             }))
             .await
@@ -966,7 +978,7 @@ pub(super) fn start_compact(
                     muster_agent::control_guard::check()?;
                     tokio::select! {
                         biased;
-                        _ = cancelled => Err(Error::Unavailable("native operation cancelled".into())),
+                        _ = cancelled => Err(Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_OPERATION_CANCELLED))),
                         result = crate::idle_compact::compact(&daemon, &session) => match result {
                             Ok(()) => Ok(Resp::OpResult(v1::OpResult {
                                 status: v1::op_result::Status::Applied as i32,
@@ -979,7 +991,7 @@ pub(super) fn start_compact(
                 })
                 .await
                 .map_err(|error| {
-                    Error::Unavailable(format!("native operation worker failed: {error}"))
+                    Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_WORKER_FAILED, error = error))
                 })?
             }))
             .await
@@ -1040,13 +1052,13 @@ pub(super) fn start_scheduled(
                     muster_agent::control_guard::check()?;
                     tokio::select! {
                         biased;
-                        _ = cancelled => Err(Error::Unavailable("native operation cancelled".into())),
+                        _ = cancelled => Err(Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_OPERATION_CANCELLED))),
                         result = job.perform(&daemon, crate::scheduler::IN_LEASE_RECEIPT, true) => result,
                     }
                 })
                 .await
                 .map_err(|error| {
-                    Error::Unavailable(format!("native operation worker failed: {error}"))
+                    Error::Unavailable(muster_agent::display!(daemon_errors::NATIVE_WORKER_FAILED, error = error))
                 })?
             }))
             .await
