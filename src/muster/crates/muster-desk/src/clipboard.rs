@@ -45,11 +45,14 @@
 //! - the sender exports to a peer only while [`SendGate::allows`]: this Mac
 //!   takes part and is neither locked nor covered, it shares with the peer
 //!   (`authorize(peer, Desk(Clipboard))`, ADR 0455), the peer declared
-//!   [`Features::CLIP`] and the peer's latest `Status` is `AVAILABLE`;
+//!   [`Features::CLIP`], and the peer's latest `Status` is `AVAILABLE` and
+//!   grants this Mac the clipboard (it shares back), and over a relayed
+//!   path also admits over one;
 //! - the receiver checks its [`Fence`] at the header, before any chunk is
 //!   buffered, and again at every chunk: `authorize(peer, Desk(Clipboard))`,
-//!   its own `run.active`, `ClipHeader.epoch == run.epoch`, and a peer whose
-//!   last `Status` is not paused or stopped. A fence that fails ends the
+//!   its own `run.active`, `ClipHeader.epoch == run.epoch`, a path that is
+//!   not relayed unless this Mac allows relaying, and a peer whose last
+//!   `Status` is not paused or stopped. A fence that fails ends the
 //!   transfer and drops what was buffered.
 //!
 //! Pause, the chord, a received `run.active = false` and the interruption
@@ -773,13 +776,19 @@ pub struct Fence<'a> {
     pub run: Run,
     /// The peer's last `Status` on this Mac's link to it, if one came.
     pub peer: Option<&'a PeerStatus>,
+    /// The clip came over PeerLink on a relayed path, or one not known to
+    /// be direct; a desk lane is never relayed (ADR 0452, ADR 0455).
+    pub relayed: bool,
+    /// This Mac's `allow_relay`.
+    pub allow_relay: bool,
 }
 
 impl Fence<'_> {
     /// Whether a transfer under the sender's `epoch` may go on: refused
     /// with [`Reason::Stopped`] while this Mac's desk is stopped,
     /// [`Reason::StaleEpoch`] for another run's clip,
-    /// [`Reason::NotGranted`] without the right, and [`Reason::Paused`] or
+    /// [`Reason::NotGranted`] without the right, [`Reason::RelayPath`] over
+    /// a relayed path this Mac does not allow, and [`Reason::Paused`] or
     /// [`Reason::Stopped`] while the peer says it is paused or stopped.
     pub fn check(&self, epoch: Epoch) -> Result<(), Reason> {
         if !self.run.active {
@@ -790,6 +799,9 @@ impl Fence<'_> {
         }
         if !self.authorized {
             return Err(Reason::NotGranted);
+        }
+        if self.relayed && !self.allow_relay {
+            return Err(Reason::RelayPath);
         }
         if let Some(peer) = self.peer {
             for reason in [Reason::Paused, Reason::Stopped] {
@@ -944,10 +956,17 @@ pub struct SendGate<'a> {
     pub peer_features: Features,
     /// The peer's latest `Status`, if one came.
     pub peer: Option<&'a PeerStatus>,
+    /// This Mac's link to the peer is on PeerLink over a relayed path, or
+    /// one not known to be direct; a desk lane is never relayed (ADR 0452).
+    pub relayed: bool,
 }
 
 impl SendGate<'_> {
-    /// Whether this Mac may send a copy to the peer now.
+    /// Whether this Mac may send a copy to the peer now. The peer must
+    /// share back (ADR 0455): its `Status` grants this Mac the clipboard,
+    /// which a Mac that does not share with this one, or an older Mac whose
+    /// own clipboard right is off, does not, and whose fence would refuse
+    /// the clip. Over a relayed path the peer must also admit over one.
     pub fn allows(&self) -> bool {
         self.enabled
             && self.run_active
@@ -956,9 +975,11 @@ impl SendGate<'_> {
             && !self.covered
             && self.granted
             && self.peer_features.has(Features::CLIP)
-            && self
-                .peer
-                .is_some_and(|peer| peer.availability == Availability::Available)
+            && self.peer.is_some_and(|peer| {
+                peer.availability == Availability::Available
+                    && peer.rights.clipboard
+                    && (!self.relayed || peer.rights.relay)
+            })
     }
 }
 

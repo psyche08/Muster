@@ -25,7 +25,8 @@
 //! part and is neither locked nor covered, it shares with the peer
 //! (`authorize(peer, Desk(Clipboard))`), the peer declared
 //! [`Features::CLIP`] in its `Hello` reply, and the peer's latest `Status`
-//! is `AVAILABLE`. Each transfer is its own stream: `Hello{CLIP}` with the
+//! is `AVAILABLE` and grants this Mac the clipboard (it shares back), and
+//! over a relayed PeerLink path admits over one (ADR 0455). Each transfer is its own stream: `Hello{CLIP}` with the
 //! link's nonce, the `ClipHeader` naming this Mac's run epoch, then the
 //! chunks, then the end of the stream. Per peer one transfer is in flight
 //! and one copy waits behind it; a newer copy replaces the waiting one
@@ -38,11 +39,13 @@
 //! declared `CLIP`. At the `ClipHeader`, before any chunk is buffered, and
 //! again at every chunk and every tick, the [`FenceFacts`] are checked:
 //! `authorize(peer, Desk(Clipboard))`, this Mac's own `run.active`, the
-//! header's epoch against this Mac's run epoch, and the peer's last
-//! `Status` not paused or stopped. A refusal resets the stream and drops
-//! what it held. A complete clip is written to the pasteboard with the
-//! remote marker, latest first, so it is never sent on (no echo). One clip
-//! stream per link is received at a time; a newer one replaces it.
+//! header's epoch against this Mac's run epoch, a stream on a lane or a
+//! direct PeerLink path unless this Mac allows relaying (ADR 0455), and the
+//! peer's last `Status` not paused or stopped. A refusal resets the stream
+//! and drops what it held. A complete clip is written to the pasteboard
+//! with the remote marker, latest first, so it is never sent on (no echo).
+//! One clip stream per link is received at a time; a newer one replaces
+//! it.
 //!
 //! The engine never waits on a clip: a transfer is encoded and written on
 //! its own task, the pasteboard is written on another, and the engine only
@@ -263,14 +266,23 @@ pub(crate) struct FenceFacts {
     pub run: Run,
     /// The peer's last `Status` on this Mac's link to it.
     pub peer: Option<PeerStatus>,
+    /// This Mac's PeerLink path to the peer is relayed, or not known to be
+    /// direct.
+    pub relayed: bool,
+    /// This Mac's `allow_relay`.
+    pub allow_relay: bool,
 }
 
 impl FenceFacts {
-    fn fence(&self) -> Fence<'_> {
+    /// The fence for a stream on a desk lane (`lane`, never relayed) or on
+    /// PeerLink (ADR 0455).
+    fn fence(&self, lane: bool) -> Fence<'_> {
         Fence {
             authorized: self.authorized,
             run: self.run,
             peer: self.peer.as_ref(),
+            relayed: !lane && self.relayed,
+            allow_relay: self.allow_relay,
         }
     }
 }
@@ -292,6 +304,9 @@ pub struct ClipView {
     /// Clip streams other Macs opened to this Mac since the service
     /// started, bound or not.
     pub streams_in: u64,
+    /// Transfers this Mac started since the service started, each on its
+    /// own clip stream.
+    pub streams_out: u64,
     /// Transfers each peer took from this Mac.
     pub delivered: BTreeMap<DeviceId, u64>,
     /// Transfers each peer refused or dropped.
@@ -363,6 +378,8 @@ struct Transfer {
 struct Inbound {
     peer: DeviceId,
     link: u64,
+    /// Its link is on a desk lane, not PeerLink.
+    lane: bool,
     receiver: Receiver,
     send: SendStream,
     reader: AbortHandle,
@@ -411,6 +428,7 @@ impl Applier {
 #[derive(Clone, Debug, Default)]
 struct Stats {
     streams_in: u64,
+    streams_out: u64,
     delivered: BTreeMap<DeviceId, u64>,
     refused_by: BTreeMap<DeviceId, u64>,
     received: u64,
@@ -685,6 +703,7 @@ impl Clipboard {
         node: &Arc<Node>,
     ) {
         self.next_transfer += 1;
+        self.stats.streams_out += 1;
         let id = self.next_transfer;
         let cancel = CancellationToken::new();
         tokio::spawn(send(
@@ -773,7 +792,7 @@ impl Clipboard {
     /// starts reading it. A newer transfer on the link replaces an older
     /// one. Without a running helper there is nowhere to write a clip, and
     /// the stream is refused before anything is read.
-    pub(crate) fn bind(&mut self, link: u64, peer: DeviceId, stream: Stream) {
+    pub(crate) fn bind(&mut self, link: u64, peer: DeviceId, lane: bool, stream: Stream) {
         if !self.running() {
             log::info!("desk: refused a clip from {}: not sharing", peer.short());
             stream.reset(CLIP_REFUSED_CODE);
@@ -799,6 +818,7 @@ impl Clipboard {
             Inbound {
                 peer,
                 link,
+                lane,
                 receiver: Receiver::new(),
                 send,
                 reader: task.abort_handle(),
@@ -833,7 +853,7 @@ impl Clipboard {
         let running = self.running();
         let inbound = self.inbound.get_mut(&stream)?;
         inbound.heard = Instant::now();
-        let fence = facts.fence();
+        let fence = facts.fence(inbound.lane);
         let result = match frame {
             // Nowhere to write a clip: nothing is buffered for it.
             _ if !running => Err(ClipError::Refused(Reason::AdapterDown)),
@@ -906,7 +926,7 @@ impl Clipboard {
                 let refused = inbound.receiver.transfer().is_some_and(|header| {
                     facts
                         .get(&inbound.peer)
-                        .is_none_or(|f| f.fence().check(header.epoch).is_err())
+                        .is_none_or(|f| f.fence(inbound.lane).check(header.epoch).is_err())
                 });
                 (idle || refused).then_some((*id, refused))
             })
@@ -1007,6 +1027,7 @@ impl Clipboard {
             receiving: self.inbound.len(),
             buffered: self.inbound.values().map(|i| i.receiver.buffered()).sum(),
             streams_in: self.stats.streams_in,
+            streams_out: self.stats.streams_out,
             delivered: self.stats.delivered.clone(),
             refused_by: self.stats.refused_by.clone(),
             received: self.stats.received,

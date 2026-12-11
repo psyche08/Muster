@@ -70,6 +70,13 @@ pub(crate) fn entry(policy: &LocalPolicy, peer: &DeviceId) -> bool {
     policy.desk.grants.contains_key(peer)
 }
 
+/// Whether this Mac's owner added `peer` and shares with it (ADR 0455). A
+/// Mac whose share is off keeps its entry, colour and place, but this Mac
+/// does not move onto it, as it does not let it in.
+pub(crate) fn shared(policy: &LocalPolicy, peer: &DeviceId) -> bool {
+    policy.desk.shared_with(peer)
+}
+
 /// This Mac as authorization sees it, with the run register's `active`
 /// as the desk engine holds it.
 fn target_state(daemon: &Daemon, locked: bool, run_active: bool) -> TargetState {

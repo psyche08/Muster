@@ -429,6 +429,8 @@ pub(crate) struct Engine {
     next_request: u64,
     last_local: Option<u64>,
     admit_delay: Duration,
+    /// Peers whose PeerLink path a test reads as relayed.
+    relayed: BTreeSet<DeviceId>,
     delayed: Vec<(Instant, u64, F)>,
     last_end: Option<EndCause>,
     last_revoke: Option<Reason>,
@@ -583,6 +585,7 @@ impl Engine {
             next_request: 0,
             last_local: None,
             admit_delay: Duration::ZERO,
+            relayed: BTreeSet::new(),
             delayed: Vec::new(),
             last_end: None,
             last_revoke: None,
@@ -1016,8 +1019,8 @@ impl Engine {
     fn bind_clip(&mut self, id: u64, stream: Stream) {
         match self.links.get(&id) {
             Some(link) if link.features.has(Features::CLIP) => {
-                let peer = link.peer;
-                self.clip.bind(id, peer, stream);
+                let (peer, lane) = (link.peer, link.carrier.on_lane());
+                self.clip.bind(id, peer, lane, stream);
             }
             _ => stream.reset(UNBOUND_CODE),
         }
@@ -2084,7 +2087,7 @@ impl Engine {
             link_current,
             candidate,
             entry,
-            path: policy::path(daemon, &peer),
+            path: self.path(daemon, &peer),
             allow_relay,
             lane_required,
             on_lane,
@@ -3227,12 +3230,14 @@ impl Engine {
                 .filter(|d| policy::roster_candidate(roster.state(), &self.me, d).is_ok())
                 .collect()
         };
+        // Only a Mac this Mac shares with counts (ADR 0455): one whose share
+        // is off is a wall from the next crossing, as it cannot come here.
         let entries: BTreeSet<DeviceId> = {
             let policy = daemon.policy().read().unwrap();
             devices
                 .iter()
                 .copied()
-                .filter(|d| policy::entry(&policy, d))
+                .filter(|d| policy::shared(&policy, d))
                 .collect()
         };
         let admitted = match self.source {
@@ -3254,7 +3259,7 @@ impl Engine {
                 let relay_ok = !linked_out
                     || outbound.is_some_and(|l| l.carrier.on_lane())
                     || status.as_ref().is_none_or(|s| s.rights.relay)
-                    || policy::path(daemon, device) == Path::Direct;
+                    || self.path(daemon, device) == Path::Direct;
                 PeerFacts {
                     device: *device,
                     entry: entries.contains(device),
@@ -3724,6 +3729,14 @@ impl Engine {
                 self.clip.set_chunk_delay(delay);
                 let _ = reply.send(());
             }
+            Command::Relayed(peer, on, reply) => {
+                if on {
+                    self.relayed.insert(peer);
+                } else {
+                    self.relayed.remove(&peer);
+                }
+                let _ = reply.send(());
+            }
             Command::IdleVisitor(by, reply) => {
                 if let Some(input) = self.visitor_input.as_mut() {
                     input.aged += by;
@@ -4144,7 +4157,7 @@ impl Engine {
                     }),
                     accepts_placement: status.is_some_and(|s| s.accepts_placement),
                     path: if outbound.is_some() || inbound.is_some() {
-                        path(policy::path(daemon, &peer))
+                        path(self.path(daemon, &peer))
                     } else {
                         v1::DeskPath::Unknown
                     } as i32,
@@ -4233,7 +4246,7 @@ impl Engine {
                 .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
                 self.diagnostics.report_carried(
-                    |peer| path(policy::path(daemon, peer)),
+                    |peer| path(self.path(daemon, peer)),
                     |peer, direction| self.carrier_name(peer, direction),
                 )
             }),
@@ -4410,8 +4423,9 @@ impl Engine {
 
     /// The sender's half of the gate for each peer this Mac has a link to
     /// (§6.3): this Mac takes part and is neither locked nor covered, it
-    /// shares with the peer (ADR 0455), and the peer declared CLIP and last
-    /// said it is `AVAILABLE`.
+    /// shares with the peer, and the peer declared CLIP and last said it is
+    /// `AVAILABLE` and shares back; over a relayed PeerLink path the peer
+    /// also admits over one (ADR 0455).
     fn clip_routes(&self, daemon: &Arc<Daemon>, locked: bool) -> HashMap<DeviceId, Route> {
         let run_active = self.replica.run().active();
         let covered = super::covered(daemon);
@@ -4439,6 +4453,7 @@ impl Engine {
                 granted: policy::clipboard(daemon, peer, locked, run_active),
                 peer_features: link.features,
                 peer: state.status.as_ref(),
+                relayed: !link.carrier.on_lane() && self.path(daemon, peer) != Path::Direct,
             };
             routes.insert(
                 *peer,
@@ -4453,13 +4468,26 @@ impl Engine {
         routes
     }
 
-    /// The receiver's half of the gate for `peer` (§6.3).
+    /// The receiver's half of the gate for `peer` (§6.3). Whether its
+    /// stream came over a lane is the stream's own (ADR 0455).
     fn fence_facts(&self, daemon: &Arc<Daemon>, peer: &DeviceId, locked: bool) -> FenceFacts {
         let run = *self.replica.run().run();
         FenceFacts {
             authorized: policy::clipboard(daemon, peer, locked, run.active),
             run,
             peer: self.peers.get(peer).and_then(|state| state.status.clone()),
+            relayed: self.path(daemon, peer) != Path::Direct,
+            allow_relay: daemon.policy().read().unwrap().desk.allow_relay,
+        }
+    }
+
+    /// This Mac's PeerLink path to `peer` (§14 item 9), or a relayed one
+    /// while a test says so.
+    fn path(&self, daemon: &Daemon, peer: &DeviceId) -> Path {
+        if self.relayed.contains(peer) {
+            Path::Relay
+        } else {
+            policy::path(daemon, peer)
         }
     }
 }

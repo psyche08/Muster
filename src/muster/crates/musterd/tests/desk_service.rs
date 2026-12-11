@@ -5295,6 +5295,334 @@ async fn no_clip_stream_without_feature_bit() {
 }
 
 // ---------------------------------------------------------------------------
+// One share right per Mac (ADR 0455)
+// ---------------------------------------------------------------------------
+
+/// The rights another Mac's last `Status` gave this Mac, as `DeskStatus`
+/// shows them.
+async fn rights_from(mac: &Mac, peer: DeviceId) -> Option<v1::DeskRights> {
+    status(mac)
+        .await
+        .peers
+        .into_iter()
+        .find(|p| p.device_id == peer.to_hex())
+        .and_then(|p| p.rights_for_you)
+}
+
+async fn rights_until(
+    what: &str,
+    mac: &Mac,
+    peer: DeviceId,
+    check: impl Fn(&v1::DeskRights) -> bool,
+) -> v1::DeskRights {
+    let started = Instant::now();
+    loop {
+        if let Some(rights) = rights_from(mac, peer).await.filter(|r| check(r)) {
+            return rights;
+        }
+        assert!(started.elapsed() < PATIENCE, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Turning one Mac's share off stops both directions (owner decision U-c):
+/// on Mac-A, "Share with Mac-B" off keeps Mac-B out, walls Mac-B in Mac-A's
+/// own capture, and stops the clipboard both ways, while Mac-B still shares
+/// with Mac-A. Mac-A's `Status` to Mac-B grants keyboard and mouse and the
+/// clipboard together. Turning it on again needs no new invite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn share_off_for_one_mac_stops_both_ways() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share_clipboard(a, &[b.id()]).await;
+    share_clipboard(b, &[a.id()]).await;
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    clip_ready("Mac-A sharing its clipboard", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
+    let rights = rights_until("Mac-A's rights on Mac-B", b, a.id(), |r| r.input).await;
+    assert!(
+        rights.input && rights.clipboard && !rights.displays,
+        "{rights:?}"
+    );
+    until("Mac-B a destination for Mac-A", &a_desk, |s| {
+        open(s, b.id())
+    })
+    .await;
+    until("Mac-A a destination for Mac-B", &b_desk, |s| {
+        open(s, a.id())
+    })
+    .await;
+    board_a.copy_text("before, from Mac-A");
+    wait("Mac-A's copy on Mac-B", || {
+        board_b.text().as_deref() == Some("before, from Mac-A")
+    })
+    .await;
+    board_b.copy_text("before, from Mac-B");
+    wait("Mac-B's copy on Mac-A", || {
+        board_a.text().as_deref() == Some("before, from Mac-B")
+    })
+    .await;
+
+    // Mac-A's owner stops sharing with Mac-B; Mac-B changes nothing.
+    let changed = owner(a, Op::SetRights(grant(b.id(), false))).await.unwrap();
+    let entry = changed.policy.unwrap().grants;
+    assert_eq!(entry, [grant(b.id(), false)]);
+    // Mac-B to Mac-A: Mac-A's Status grants Mac-B nothing, Mac-B's capture
+    // walls Mac-A, and Mac-A refuses Mac-B's Enter.
+    let rights = rights_until("Mac-A's rights for Mac-B gone", b, a.id(), |r| !r.input).await;
+    assert!(!rights.clipboard, "{rights:?}");
+    until("Mac-A walled for Mac-B", &b_desk, |s| !open(s, a.id())).await;
+    let refused = b_desk.enter(a.id()).await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("NotGranted")),
+        "{refused:?}"
+    );
+    // Mac-A to Mac-B: Mac-A's own capture walls Mac-B, though Mac-B still
+    // lets Mac-A in.
+    assert!(
+        rights_from(a, b.id())
+            .await
+            .is_some_and(|r| r.input && r.clipboard)
+    );
+    until("Mac-B walled for Mac-A", &a_desk, |s| !open(s, b.id())).await;
+    // The clipboard, both ways: Mac-A shares with no Mac, so its helper
+    // ends, and Mac-B reads no copy, since Mac-A does not share back.
+    until("Mac-A's helper stopped", &a_desk, |s| !s.clip.helper).await;
+    until("Mac-B reading no copy", &b_desk, |s| !s.clip.reading).await;
+    let (sent_a, sent_b) = (
+        a_desk.snapshot().await.clip.streams_out,
+        b_desk.snapshot().await.clip.streams_out,
+    );
+    board_a.copy_text("while off, from Mac-A");
+    board_b.copy_text("while off, from Mac-B");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(board_b.text().as_deref(), Some("while off, from Mac-B"));
+    assert_eq!(board_a.text().as_deref(), Some("while off, from Mac-A"));
+    assert_eq!(a_desk.snapshot().await.clip.streams_out, sent_a);
+    assert_eq!(b_desk.snapshot().await.clip.streams_out, sent_b);
+
+    // On again: both ways, with no new invite.
+    owner(a, Op::SetRights(grant(b.id(), true))).await.unwrap();
+    assert!(status(b).await.invites.is_empty());
+    rights_until("Mac-A's rights for Mac-B back", b, a.id(), |r| {
+        r.input && r.clipboard
+    })
+    .await;
+    until("Mac-B a destination again", &a_desk, |s| open(s, b.id())).await;
+    until("Mac-A a destination again", &b_desk, |s| open(s, a.id())).await;
+    clip_ready("Mac-A sharing again", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing again", &b_desk, &board_b, &[a.id()]).await;
+    board_b.copy_text("after, from Mac-B");
+    wait("Mac-B's copy on Mac-A again", || {
+        board_a.text().as_deref() == Some("after, from Mac-B")
+    })
+    .await;
+    board_a.copy_text("after, from Mac-A");
+    wait("Mac-A's copy on Mac-B again", || {
+        board_b.text().as_deref() == Some("after, from Mac-A")
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Between Add and Allow no clip goes anywhere (ADR 0455): Mac-A shares
+/// with Mac-B, whose `Status` grants Mac-A no clipboard until Mac-B's owner
+/// allows it, so Mac-A reads no copy and opens no clip stream that Mac-B's
+/// fence would refuse. Once allowed, copies cross both ways.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn clipboard_waits_until_the_peer_shares_back() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share(b, true);
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    share_clipboard(a, &[b.id()]).await;
+    let started = Instant::now();
+    while status(b).await.invites.is_empty() {
+        assert!(
+            started.elapsed() < PATIENCE,
+            "timed out waiting for the invite"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    // Mac-A's helper runs, and Mac-B is available to it, but Mac-B has not
+    // shared back.
+    let waiting = until("Mac-B available, not sharing back", &a_desk, |s| {
+        s.clip.helper
+            && s.peer(&b.id())
+                .is_some_and(|p| p.clip && p.status.as_ref().is_some_and(Vec::is_empty))
+    })
+    .await;
+    assert!(!waiting.clip.reading, "{waiting:#?}");
+    assert!(rights_from(a, b.id()).await.is_some_and(|r| !r.clipboard));
+    assert!(!b_desk.snapshot().await.clip.helper);
+    board_a.copy_text("too early");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(board_b.text(), None);
+    let b_view = b_desk.snapshot().await;
+    assert_eq!(
+        (b_view.clip.streams_in, b_view.clip.refused),
+        (0, 0),
+        "{b_view:#?}"
+    );
+    assert!(a_desk.snapshot().await.clip.refused_by.is_empty());
+
+    // Mac-B's owner allows Mac-A.
+    owner(b, Op::AcceptInvite(grant(a.id(), true)))
+        .await
+        .unwrap();
+    clip_ready("Mac-A sending to Mac-B", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sending to Mac-A", &b_desk, &board_b, &[a.id()]).await;
+    board_a.copy_text("allowed, from Mac-A");
+    wait("Mac-A's copy on Mac-B", || {
+        board_b.text().as_deref() == Some("allowed, from Mac-A")
+    })
+    .await;
+    board_b.copy_text("allowed, from Mac-B");
+    wait("Mac-B's copy on Mac-A", || {
+        board_a.text().as_deref() == Some("allowed, from Mac-B")
+    })
+    .await;
+    assert!(a_desk.snapshot().await.clip.refused_by.is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The relay rule covers the clipboard (ADR 0455). The sender sends no
+/// clip over a relayed path to a Mac that does not admit over one, and the
+/// receiver refuses a clip that came over a relayed path while its own
+/// "Allow sharing over relay connections" is off, and takes it once on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn clipboard_refused_over_relay_unless_allowed() {
+    let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
+    let (a, b) = (&macs[0], &macs[1]);
+    share_clipboard(a, &[b.id()]).await;
+    share_clipboard(b, &[a.id()]).await;
+    let (board_a, board_b) = (FakePasteboard::new(), FakePasteboard::new());
+    let a_desk = clip_desk(a, "A", &board_a).await;
+    let b_desk = clip_desk(b, "B", &board_b).await;
+    paired(&a_desk, a.id(), &b_desk, b.id()).await;
+    clip_ready("Mac-A sharing its clipboard", &a_desk, &board_a, &[b.id()]).await;
+    clip_ready("Mac-B sharing its clipboard", &b_desk, &board_b, &[a.id()]).await;
+    let no_relay = v1::DeskOptions {
+        allow_relay: Some(false),
+        ..v1::DeskOptions::default()
+    };
+    owner(b, Op::SetOptions(no_relay)).await.unwrap();
+    rights_until("Mac-B admitting over no relay", a, b.id(), |r| !r.relay).await;
+
+    // The sender's half: Mac-A's path to Mac-B reads relayed, and Mac-B
+    // does not admit over one, so Mac-A reads no copy for it.
+    a_desk.relayed(b.id(), true).await;
+    until("Mac-A reading no copy", &a_desk, |s| !s.clip.reading).await;
+    let sent = a_desk.snapshot().await.clip.streams_out;
+    board_a.copy_text("over a relay");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(a_desk.snapshot().await.clip.streams_out, sent);
+    assert_ne!(board_b.text().as_deref(), Some("over a relay"));
+    a_desk.relayed(b.id(), false).await;
+
+    // The receiver's half: Mac-B's path to Mac-A reads relayed, and a clip
+    // stream from Mac-A is refused at its header.
+    b_desk.relayed(a.id(), true).await;
+    let b_view = b_desk.snapshot().await;
+    assert!(b_view.clip.helper, "{b_view:#?}");
+    let nonce = b_view
+        .peer(&a.id())
+        .and_then(|p| p.inbound_nonce)
+        .expect("Mac-A's link to Mac-B");
+    let refused = b_view.clip.refused;
+    let mut raw = Raw::clip(
+        a,
+        b.id(),
+        nonce,
+        b_view.epoch,
+        &Clip::text("relayed"),
+        false,
+    )
+    .await;
+    raw.expect_reset("a clip over a relayed path", CLIP_REFUSED_CODE)
+        .await;
+    until("Mac-B counted the refusal", &b_desk, |s| {
+        s.clip.refused == refused + 1
+    })
+    .await;
+    assert_ne!(board_b.text().as_deref(), Some("relayed"));
+
+    // Once Mac-B allows relaying, the same clip is taken.
+    let relay = v1::DeskOptions {
+        allow_relay: Some(true),
+        ..v1::DeskOptions::default()
+    };
+    owner(b, Op::SetOptions(relay)).await.unwrap();
+    let _raw = Raw::clip(
+        a,
+        b.id(),
+        nonce,
+        b_view.epoch,
+        &Clip::text("relayed"),
+        false,
+    )
+    .await;
+    wait("the relayed clip on Mac-B", || {
+        board_b.text().as_deref() == Some("relayed")
+    })
+    .await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// A policy from before ADR 0455 is read once at start (ADR 0455): each
+/// entry's share is its keyboard-and-mouse right, `send_clipboard` is
+/// dropped, the stored policy is rewritten in the new form, and the
+/// one-time notice shows until the owner dismisses it, after which a
+/// restart does not bring it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn older_policy_read_once_with_a_notice() {
+    let mut macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")])
+        .await
+        .into_iter();
+    let (a, b) = (macs.next().unwrap(), macs.next().unwrap());
+    add(&a, b.id(), true).await;
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&a.store().meta("policy").unwrap().unwrap()).unwrap();
+    let desk = &mut stored["desk"];
+    desk["send_clipboard"] = serde_json::json!(false);
+    let entry = &mut desk["grants"][b.id().to_hex()];
+    entry["clipboard"] = serde_json::json!(false);
+    entry["displays"] = serde_json::json!(false);
+    a.store()
+        .set_meta("policy", &serde_json::to_vec(&stored).unwrap())
+        .unwrap();
+
+    let a = restart(a).await;
+    let shown = status(&a).await.policy.unwrap();
+    assert!(shown.clipboard_notice, "{shown:#?}");
+    assert_eq!(shown.grants, [grant(b.id(), true)]);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&a.store().meta("policy").unwrap().unwrap()).unwrap();
+    assert!(raw["desk"].get("send_clipboard").is_none(), "{raw}");
+    assert_eq!(
+        raw["desk"]["grants"][b.id().to_hex()]["clipboard"],
+        serde_json::json!(true)
+    );
+
+    let dismissed = owner(&a, Op::DismissClipboardNotice(true)).await.unwrap();
+    assert!(!dismissed.policy.unwrap().clipboard_notice);
+    let a = restart(a).await;
+    let shown = status(&a).await.policy.unwrap();
+    assert!(!shown.clipboard_notice, "{shown:#?}");
+    assert_eq!(shown.grants, [grant(b.id(), true)]);
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+// ---------------------------------------------------------------------------
 // Live displays and placement (ADR 0451)
 // ---------------------------------------------------------------------------
 

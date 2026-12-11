@@ -135,6 +135,8 @@ fn open<'a>(run: Run) -> Fence<'a> {
         authorized: true,
         run,
         peer: None,
+        relayed: false,
+        allow_relay: false,
     }
 }
 
@@ -143,7 +145,13 @@ fn peer(availability: Availability, reasons: Vec<Reason>) -> PeerStatus {
         availability,
         reasons,
         occupancy: Occupancy::Free,
-        rights: Rights::default(),
+        // A Mac that shares with this one (ADR 0455), over a direct path.
+        rights: Rights {
+            input: true,
+            clipboard: true,
+            displays: false,
+            relay: false,
+        },
         accepts_placement: false,
     }
 }
@@ -587,6 +595,14 @@ fn header_epoch_and_run_active_fence() {
             },
             Reason::Stopped,
         ),
+        // Over a relayed path this Mac does not allow (ADR 0455).
+        (
+            Fence {
+                relayed: true,
+                ..open(run)
+            },
+            Reason::RelayPath,
+        ),
     ];
     for (fence, reason) in &cases {
         let mut receiver = Receiver::new();
@@ -616,6 +632,14 @@ fn header_epoch_and_run_active_fence() {
     let mut receiver = Receiver::new();
     let fence = Fence {
         peer: Some(&locked),
+        ..open(run)
+    };
+    assert_eq!(receiver.header(&header, &fence), Ok(()));
+    // A relayed path passes once this Mac allows relaying.
+    let mut receiver = Receiver::new();
+    let fence = Fence {
+        relayed: true,
+        allow_relay: true,
         ..open(run)
     };
     assert_eq!(receiver.header(&header, &fence), Ok(()));
@@ -667,7 +691,8 @@ fn header_epoch_and_run_active_fence() {
 
     // The sender's half: it exports only while it takes part, unlocked and
     // uncovered, sharing with the peer, to a peer that declared CLIP and
-    // whose latest Status is AVAILABLE.
+    // whose latest Status is AVAILABLE and grants this Mac the clipboard,
+    // over a relayed path only to a peer that admits over one.
     let available = peer(Availability::Available, Vec::new());
     let gate = SendGate {
         enabled: true,
@@ -678,8 +703,33 @@ fn header_epoch_and_run_active_fence() {
         granted: true,
         peer_features: Features::LOCK.with(Features::CLIP),
         peer: Some(&available),
+        relayed: false,
     };
     assert!(gate.allows());
+    // A Mac that does not share back, or an older Mac whose own clipboard
+    // right is off, reports keyboard and mouse without the clipboard.
+    let not_shared_back = PeerStatus {
+        rights: Rights {
+            clipboard: false,
+            ..available.rights
+        },
+        ..available.clone()
+    };
+    let relays = PeerStatus {
+        rights: Rights {
+            relay: true,
+            ..available.rights
+        },
+        ..available.clone()
+    };
+    assert!(
+        SendGate {
+            relayed: true,
+            peer: Some(&relays),
+            ..gate
+        }
+        .allows()
+    );
     let closed = [
         SendGate {
             enabled: false,
@@ -720,6 +770,14 @@ fn header_epoch_and_run_active_fence() {
         },
         SendGate {
             peer: Some(&locked),
+            ..gate
+        },
+        SendGate {
+            peer: Some(&not_shared_back),
+            ..gate
+        },
+        SendGate {
+            relayed: true,
             ..gate
         },
     ];

@@ -620,7 +620,7 @@ fn stored_switch_read_once() {
         .unwrap();
     let policy = store.policy().unwrap();
     assert_eq!(policy.desk.sharing, Some(false));
-    note_stored_switch(&store, &policy).unwrap();
+    note_stored_policy(&store, &policy).unwrap();
     let raw: serde_json::Value =
         serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
     assert_eq!(raw["desk"]["sharing"], serde_json::json!(false));
@@ -629,6 +629,152 @@ fn stored_switch_read_once() {
 
     let pretty = serde_json::to_vec_pretty(&policy).unwrap();
     store.set_meta("policy", &pretty).unwrap();
-    note_stored_switch(&store, &policy).unwrap();
+    note_stored_policy(&store, &policy).unwrap();
     assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
+}
+
+/// The rights builds before ADR 0455 stored are read once at start: each
+/// entry's share is its keyboard-and-mouse right, never widened;
+/// `send_clipboard` is dropped; the one-time notice is set because the
+/// clipboard now goes to and from a Mac it did not before; and the policy
+/// is stored again in the new form, which the next start does not write.
+#[test]
+fn stored_rights_merged_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+    let pairing = stored_pairing();
+    let (mac_b, mac_c) = (DeviceId([8; 32]), DeviceId([9; 32]));
+    let mut legacy = serde_json::to_value(LocalPolicy::default()).unwrap();
+    legacy["desk"]["send_clipboard"] = serde_json::json!(false);
+    legacy["desk"]["grants"] = serde_json::json!({
+        mac_b.to_hex(): {"input": true, "clipboard": false, "displays": false, "pairing": pairing},
+        mac_c.to_hex(): {"input": false, "clipboard": true, "displays": false, "pairing": pairing},
+    });
+    store
+        .set_meta("policy", &serde_json::to_vec(&legacy).unwrap())
+        .unwrap();
+    let policy = store.policy().unwrap();
+    assert!(policy.desk.grants[&mac_b].share);
+    assert!(!policy.desk.grants[&mac_c].share);
+    assert!(policy.desk.clipboard_notice);
+    note_stored_policy(&store, &policy).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+    let desk = &raw["desk"];
+    assert!(desk.get("send_clipboard").is_none(), "{raw}");
+    assert_eq!(desk["clipboard_notice"], serde_json::json!(true));
+    for (peer, share) in [(mac_b, true), (mac_c, false)] {
+        let grant = &desk["grants"][peer.to_hex()];
+        for key in ["input", "clipboard", "displays"] {
+            assert_eq!(grant[key], serde_json::json!(share), "{key}: {raw}");
+        }
+    }
+    let again = store.policy().unwrap();
+    assert_eq!(again, policy);
+
+    let pretty = serde_json::to_vec_pretty(&again).unwrap();
+    store.set_meta("policy", &pretty).unwrap();
+    note_stored_policy(&store, &again).unwrap();
+    assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
+}
+
+/// An older policy whose shared entries already sent and received the
+/// clipboard starts nothing new: it is stored in the new form without the
+/// notice. One that shares with no Mac sets none either.
+#[test]
+fn stored_rights_without_a_new_clipboard_set_no_notice() {
+    let pairing = stored_pairing();
+    let mac_b = DeviceId([8; 32]);
+    for (send_clipboard, input, clipboard) in [(true, true, true), (false, false, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+        let mut legacy = serde_json::to_value(LocalPolicy::default()).unwrap();
+        legacy["desk"]["send_clipboard"] = serde_json::json!(send_clipboard);
+        legacy["desk"]["grants"] = serde_json::json!({
+            mac_b.to_hex(): {"input": input, "clipboard": clipboard, "displays": false, "pairing": pairing},
+        });
+        store
+            .set_meta("policy", &serde_json::to_vec(&legacy).unwrap())
+            .unwrap();
+        let policy = store.policy().unwrap();
+        assert!(!policy.desk.clipboard_notice, "{legacy}");
+        note_stored_policy(&store, &policy).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+        assert!(raw["desk"].get("send_clipboard").is_none(), "{raw}");
+        assert!(raw["desk"].get("clipboard_notice").is_none(), "{raw}");
+    }
+}
+
+/// The one-time notice (ADR 0455): shown to the local app while set,
+/// cleared by `dismiss_clipboard_notice`, which writes only once; a
+/// `false` asks nothing.
+#[tokio::test]
+async fn clipboard_notice_shown_until_dismissed() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    assert!(!view(&desk(daemon), false).clipboard_notice);
+    {
+        let mut policy = daemon.policy().write().unwrap();
+        policy.desk.clipboard_notice = true;
+        daemon.store().set_policy(&policy).unwrap();
+    }
+    assert!(view(&desk(daemon), false).clipboard_notice);
+    let start = daemon.desk.generation();
+    apply(daemon, Op::DismissClipboardNotice(false)).unwrap();
+    assert!(desk(daemon).clipboard_notice);
+    assert_eq!(daemon.desk.generation(), start);
+    apply(daemon, Op::DismissClipboardNotice(true)).unwrap();
+    assert!(!desk(daemon).clipboard_notice);
+    assert!(!daemon.store().policy().unwrap().desk.clipboard_notice);
+    assert_eq!(daemon.desk.generation(), start + 1);
+    apply(daemon, Op::DismissClipboardNotice(true)).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 1);
+    daemon.shutdown().await;
+}
+
+/// An older CLI's `DeskGrant` carries its clipboard and displays rights
+/// as fields 3 and 4, now reserved: they are dropped when the request is
+/// decoded, and field 2, its keyboard-and-mouse right, is the share
+/// (ADR 0455).
+#[test]
+fn older_cli_rights_read_as_the_share() {
+    use muster_proto::Message;
+    // device_id "ab", input false, clipboard true, displays true.
+    let bytes = [0x0a, 0x02, b'a', b'b', 0x10, 0x00, 0x18, 0x01, 0x20, 0x01];
+    let grant = v1::DeskGrant::decode(&bytes[..]).unwrap();
+    assert_eq!(grant, entry_with("ab", false));
+    // input true alone.
+    let bytes = [0x0a, 0x02, b'a', b'b', 0x10, 0x01];
+    assert_eq!(
+        v1::DeskGrant::decode(&bytes[..]).unwrap(),
+        entry_with("ab", true)
+    );
+    // An older CLI's DeskOptions with send_clipboard (field 3) on changes
+    // nothing but what else it carries.
+    let bytes = [0x08, 0x01, 0x18, 0x01];
+    assert_eq!(
+        v1::DeskOptions::decode(&bytes[..]).unwrap(),
+        v1::DeskOptions {
+            follow_desk_locks: Some(true),
+            ..v1::DeskOptions::default()
+        }
+    );
+}
+
+fn entry_with(device_id: &str, share: bool) -> v1::DeskGrant {
+    v1::DeskGrant {
+        device_id: device_id.into(),
+        share,
+    }
+}
+
+/// A pairing as the policy stores it.
+fn stored_pairing() -> serde_json::Value {
+    serde_json::to_value(DesktopPairing {
+        network: muster_core::roster::EntryHash([1; 32]),
+        host: muster_core::roster::EntryHash([2; 32]),
+        viewer: muster_core::roster::EntryHash([3; 32]),
+    })
+    .unwrap()
 }

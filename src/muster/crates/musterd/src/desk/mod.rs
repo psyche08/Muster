@@ -368,43 +368,78 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
     }
 }
 
-/// Builds before ADR 0450 stored the switch as `enabled`, which started
-/// off and was written on every save. [`DeskPolicy`] reads it when the
-/// policy loads; at daemon start this logs what that reading gave, once,
-/// and stores `policy` in the new form, so the next start reads the
-/// owner's choice as stored instead.
-pub(crate) fn note_stored_switch(
+/// Reads what earlier builds stored, once at daemon start, and stores
+/// `policy` in the new form so the next start reads it as written.
+///
+/// - Builds before ADR 0450 stored the switch as `enabled`, which started
+///   off and was written on every save. [`DeskPolicy`] reads it when the
+///   policy loads; this logs what that reading gave.
+/// - Builds before ADR 0455 stored `send_clipboard` and three rights per
+///   entry. [`DeskPolicy`] reads each entry's share from its
+///   keyboard-and-mouse right and drops `send_clipboard`, and sets
+///   `clipboard_notice` when that starts the clipboard going to or from a
+///   shared Mac; this logs one line for it.
+pub(crate) fn note_stored_policy(
     store: &muster_store::Store,
     policy: &LocalPolicy,
 ) -> Result<(), Error> {
     let Some(bytes) = store.meta("policy")? else {
         return Ok(());
     };
-    let old_switch = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
+    let stored = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let Some(stored) = stored
         .as_ref()
         .and_then(|stored| stored.get("desk"))
         .and_then(serde_json::Value::as_object)
-        .is_some_and(|desk| desk.contains_key("enabled") && !desk.contains_key("sharing"));
-    if !old_switch {
+    else {
+        return Ok(());
+    };
+    let old_switch = stored.contains_key("enabled") && !stored.contains_key("sharing");
+    let old_rights = stored.contains_key("send_clipboard")
+        || stored
+            .get("grants")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|grants| grants.values().any(split_rights));
+    if !old_switch && !old_rights {
         return Ok(());
     }
     let desk = &policy.desk;
-    if let Some(reason) = &desk.stopped_reason {
+    if old_switch {
+        if let Some(reason) = &desk.stopped_reason {
+            log::info!(
+                "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
+            );
+        } else if desk.sharing == Some(false) {
+            log::info!(
+                "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
+            );
+        } else {
+            log::info!(
+                "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+            );
+        }
+    }
+    if old_rights {
+        let shared = desk.grants.values().filter(|grant| grant.share).count();
         log::info!(
-            "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
-        );
-    } else if desk.sharing == Some(false) {
-        log::info!(
-            "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
-        );
-    } else {
-        log::info!(
-            "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+            "desk: one right per Mac now, and the clipboard follows sharing (ADR 0455): {shared} of {} Macs shared{}; `muster desk sharing off` stops all of it",
+            desk.grants.len(),
+            if desk.clipboard_notice {
+                ", the clipboard newly among them"
+            } else {
+                ""
+            },
         );
     }
     store.set_policy(policy)?;
     Ok(())
+}
+
+/// A stored entry from before ADR 0455 whose clipboard or displays right
+/// differed from its keyboard-and-mouse right.
+fn split_rights(grant: &serde_json::Value) -> bool {
+    let right = |key: &str| grant.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    right("clipboard") != right("input") || right("displays") != right("input")
 }
 
 /// The status from the policy and the kv records alone: what holds whether
