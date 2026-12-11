@@ -34,7 +34,7 @@ fn mac_app_version(executable: &std::path::Path) -> Option<String> {
     }
     let bundle = CFBundle::new(CFURL::from_path(bundle_path, true)?)?;
     let info = bundle.info_dictionary();
-    let version = info.find(&CFString::new("CFBundleShortVersionString"))?;
+    let version = info.find(CFString::new("CFBundleShortVersionString"))?;
     checked_version(&version.downcast::<CFString>()?.to_string())
 }
 

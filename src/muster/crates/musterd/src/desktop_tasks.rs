@@ -144,6 +144,9 @@ mod tests {
         let work = muster_agent::control_guard::WorkQueue::default();
         let (finish, wait) = std::sync::mpsc::channel();
         let turn = work.scope(queue.enter()).await;
+        // The blocking work starts inside the scope and is awaited below,
+        // after the turn ends: yielding its handle is the point.
+        #[allow(clippy::async_yields_async)]
         let worker = work
             .scope(async {
                 muster_agent::control_guard::spawn_blocking(move || wait.recv().unwrap())

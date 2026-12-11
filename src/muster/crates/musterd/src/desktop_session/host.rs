@@ -417,6 +417,9 @@ pub(super) fn video_mode(
     }
 }
 
+// Like the crate's other platform entry points: the lock parameter differs
+// by platform, which an options struct would only move into `cfg` fields.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn start(
     executable: &Path,
     parked: Option<HostProcess>,
