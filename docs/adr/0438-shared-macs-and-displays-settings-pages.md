@@ -225,16 +225,19 @@ draws no control for it until there is a Dim all to ask about.
 - Static Swift literals, each in `Apps/Shared/Localizable.xcstrings` with
   en and zh-Hans in the commit that adds it: "Shared Macs" (共享的 Mac),
   "Displays" (显示器), "Add a Mac", "Options", "Allow sharing over relay
-  connections", its footer, "Connect over", "Release", "%@ returns your
+  connections", its footer, "Connect over", "Release" (收回控制), "%@ returns your
   keyboard and mouse to this Mac", "Permissions", and for §4 and §5
   "Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
   and "Arrangement". Everything else is Rust text and is never
   translated in Swift. zh-Hans keeps computer terms in English and uses
-  键盘和鼠标, 显示器 and 共享的 Mac.
+  键盘和鼠标, 显示器, 共享的 Mac and 收回控制. A one-line title that
+  truncates carries its full text as a tooltip.
 - The pages and their pure logic live in `Sources/MusterUI/Settings/`, so
   `swift test` covers them: `SettingsCategory`, `SettingsNavigation`,
   `SettingsActions` (what a control sends, and whether it asks first),
-  and `SharedMacsSettings.sections(_:)` (which sections show, in order).
+  `SharedMacsSettings.sections(_:)` and `DisplaysSettings.sections(_:)`
+  (which sections show, in order), `DisplayLevelSlider` (what a
+  brightness slider sends), `SharedMacsTile` and `AccessPolicyDraft`.
   The Shared Macs and Displays pages are `#if os(macOS)`; the category
   enum compiles on iOS and never shows them there.
 - Tone colours are a small mapping in that folder until ADR 0437's
@@ -336,7 +339,12 @@ See §8. Results are recorded here as each slice lands.
   `testManageSendsMenuActionOnTheDeskKey` and `testTileLaysOut`), and
   the full `swift test`; `python3 scripts/check-i18n.py` and `python3
   scripts/check-public-content.py`. The app-core half of the draft rule
-  is ADR 0436's (S16).
+  is ADR 0436's (S16). The copy pass over the new pages set the zh-Hans
+  of "Release" to 收回控制 (the product term for taking control back),
+  of the DDC/CI switch to 为此显示器使用 DDC/CI and of the relay footer to
+  …按键的时序, and gave every one-line title that truncates (a display, a
+  disconnected display, a member, a candidate, the tile) its full text as
+  a tooltip.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not

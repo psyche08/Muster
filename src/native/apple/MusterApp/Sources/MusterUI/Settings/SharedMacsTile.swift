@@ -32,6 +32,8 @@ struct SharedMacsTile: View {
             Text(Self.title(desk))
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .help(Self.title(desk))
                 .accessibilityIdentifier("settings-shared-macs-tile-title")
             Spacer(minLength: 4)
             if desk.loading {

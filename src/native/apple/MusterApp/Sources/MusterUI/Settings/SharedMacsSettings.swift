@@ -144,6 +144,7 @@ struct SharedMacsSettings: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(candidate.name).lineLimit(1).truncationMode(.tail)
+                            .help(candidate.name)
                         if !candidate.detail.isEmpty {
                             Text(candidate.detail).font(.caption).foregroundStyle(.secondary)
                         }
@@ -229,6 +230,7 @@ private struct SharedMacMemberRow: View {
             HStack(spacing: 6) {
                 Circle().fill(presence).frame(width: 8, height: 8).accessibilityHidden(true)
                 Text(member.name).font(.headline).lineLimit(1).truncationMode(.tail)
+                    .help(member.name)
                 Spacer()
                 if !member.pathLabel.isEmpty {
                     Text(member.pathLabel).font(.caption).foregroundStyle(.secondary)

@@ -72,6 +72,7 @@ struct DisplaysSettings: View {
             ForEach(monitors.disconnected, id: \.key) { display in
                 HStack(alignment: .firstTextBaseline) {
                     Text(display.title).lineLimit(1).truncationMode(.tail)
+                        .help(display.title)
                     Spacer()
                     SettingsActionRow(actions: display.actions, row: display.key, sender: actions)
                 }
@@ -106,6 +107,7 @@ private struct DisplayRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(row.title).font(.headline).lineLimit(1).truncationMode(.tail)
+                .help(row.title)
             if !row.detail.isEmpty {
                 Text(row.detail).font(.caption).foregroundStyle(.secondary)
             }

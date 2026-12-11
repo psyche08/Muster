@@ -6072,7 +6072,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "释放"
+            "value" : "收回控制"
           }
         }
       }
@@ -7214,7 +7214,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "速度较慢，且中继能看到按键的时间。"
+            "value" : "速度较慢，且中继能看到按键的时序。"
           }
         }
       }
@@ -8417,7 +8417,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此显示器使用 DDC/CI"
+            "value" : "为此显示器使用 DDC/CI"
           }
         }
       }
