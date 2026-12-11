@@ -2,8 +2,9 @@
 
 - Date: 2026-12-11
 - Status: Proposed; Settings navigation, the Shared Macs page, the
-  Displays page and the Access and Members pieces built and tested on
-  macOS; the arrangement sheet and device acceptance pending; macOS only
+  Displays page, the Access and Members pieces and the arrangement sheet
+  built and tested on macOS; the mini map on the page and device
+  acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -190,21 +191,71 @@ draws no control for it until there is a Dim all to ask about.
 
 - Settings › Shared Macs shows `layout` as a 160 pt mini map (S17's
   view), with `layout.arrange` beside it and each tile's `actions` as its
-  context menu.
-- A sheet over Settings shows `draft` while it is present. Escape, Cancel
-  and closing the sheet send `draft.cancel`.
-- The canvas fits `draft.extent` with 24 pt of padding. Tiles are drawn
-  at their `rect`, the label tile with `mac_label`, `this_mac` and
-  `pointer_here` marked, PAUSED dashed and OFFLINE hatched; `guides`
-  while a drag snaps; `issues` under the canvas in their tones.
-- A click sends `select_tile`. A drag shows the raw position and sends
-  `DragTile{key, x, y, end: false, canvas_scale}`, then `end: true` on
-  release; the inspector's X and Y fields and the arrow keys (1 point,
-  10 with Shift) send `move_tile`. A label tile's context menu offers its
-  `places`, each sent as `DeskIntent.place{device_id, side, of}`.
-- The toolbar draws `auto_arrange`, `revert`, `cancel` and `apply`, and
-  with a `conflict`, its text with `load_theirs` and `apply_mine`, all as
-  §3 buttons on `draft.key`. Return presses `apply` while it is enabled.
+  context menu. It joins the page with S17's mini map view.
+- A sheet shows `draft` while it is present and Settings › Shared Macs is
+  the page shown. It is attached to the Settings split view, so it covers
+  the whole Settings window.
+- **Closing.** Cancel and Escape send `draft.cancel` (Escape in an
+  inspector field first ends the edit; see Keyboard); Rust drops the
+  draft and the sheet goes. The sheet cannot be dismissed any other way
+  (`interactiveDismissDisabled`), and nothing else sends `cancel`. A
+  window that closes takes the sheet with it and sends nothing, so the
+  draft survives as ADR 0436 §10 says, and the sheet is back when the
+  window shows Settings › Shared Macs again. An accepted Apply closes it
+  from Rust.
+- **Canvas.** It fits `draft.extent` with 24 pt of padding, centred.
+  Tiles are drawn at their `rect` in their Mac's identity colour
+  (`color_slot`; a 1.5 pt stroke and a 14 % or 16 % fill), the label tile
+  with `mac_label` (an accent chip on `this_mac`'s) and a pointer glyph on
+  `pointer_here`, PAUSED dashed and OFFLINE hatched. A tile named by a
+  FAILED or ATTENTION issue is outlined in that tone; PLAIN issues only
+  inform. Rust's `guides` are drawn while a drag snaps, and `issues` are
+  listed under the canvas in their tones.
+- **Selecting and dragging.** A click on a tile sends `select_tile`, a
+  click on the background `select_tile("")`. A drag sends `DragTile{key,
+  x, y, end: false, canvas_scale}` as the pointer moves (an unchanged
+  position is not sent again), then `end: true` on release; a drag the
+  system cancels ends with `end: true` where it was. The drag is measured
+  in the canvas's coordinate space, which stays put, not in the tile's,
+  which moves with the tile and would halve each translation. The canvas
+  is held as it was when the drag began, so the extent Rust recomputes
+  under the drag never rescales the canvas beneath the pointer; the
+  dragged tile is drawn at the raw position and every other tile, and the
+  guides, as Rust sends them.
+- **Inspector** (200 pt): `selected_detail`, the X and Y fields
+  (`selected_x`, `selected_y`, desk points, sent as `move_tile` when a
+  field commits a changed value) and the selected tile's `a11y_position`.
+  With nothing selected the fields are empty and disabled.
+- **Keyboard.** The canvas is one stop in the window's key view loop;
+  the selection is its cursor. Inside it, Tab and Shift-Tab send
+  `select_tile` for the next or previous tile in Rust's `tiles` order
+  (the first or last with nothing selected) and leave the canvas past
+  either end. SwiftUI would order focusable tiles by position, so the
+  tiles are not focus stops themselves. Focus alone never selects: the
+  first focus a window gives on opening sends nothing. The arrow keys
+  send `move_tile` for the selected tile, 1 point or 10 with Shift.
+  Return presses `apply` while it is enabled and Escape presses `cancel`,
+  except while an inspector field is being edited: there Return commits
+  the field and Escape ends the edit, so a second Escape cancels and a
+  slip in a field never drops the draft.
+- **Placing.** A label tile's context menu offers its `places`, each sent
+  as `DeskIntent.place{device_id, side, of}` and enabled as the option
+  says; a disabled option's `disabled_reason` heads the menu.
+- **Toolbar.** The header draws `auto_arrange` and `revert`, the footer
+  `cancel` and `apply`, with `apply.disabled_reason` beside a disabled
+  Apply in readable text. With a `conflict`, a banner shows its text with
+  `load_theirs` and `apply_mine`. All are §3 buttons on `draft.key`. The
+  sheet holds its own confirmation alert, since the Settings window's
+  cannot show over a sheet; the draft's buttons carry none today.
+- **VoiceOver.** The canvas is a container labelled "Arrangement". Each
+  tile is one element labelled with Rust's `a11y_position` sentence (the
+  title when it has none), valued with `mac_label` on the label tile and
+  "Pointer is here" on `pointer_here` (one localized phrase, "Mac-B,
+  pointer is here", when both apply, so each language punctuates it),
+  marked selected, selected by its default action, and offering its
+  enabled places as custom actions. Each issue is spoken with its tone
+  first, "Error: …" for FAILED and "Warning: …" for ATTENTION, since the
+  symbol and colour that show the tone are not spoken.
 
 ### 6. Access to this device and Member permissions
 
@@ -242,7 +293,8 @@ draws no control for it until there is a Dim all to ask about.
   connections", its footer, "Connect over", "Release" (收回控制), "%@ returns your
   keyboard and mouse to this Mac", "Permissions", and for §4 and §5
   "Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
-  and "Arrangement". Everything else is Rust text and is never
+  and "Arrangement", with the inspector's "X" and "Y" and VoiceOver's
+  "Pointer is here" (排列, X, Y, 指针在这里). Everything else is Rust text and is never
   translated in Swift. zh-Hans keeps computer terms in English and uses
   键盘和鼠标, 显示器, 共享的 Mac and 收回控制. A one-line title that
   truncates carries its full text as a tooltip.
@@ -253,11 +305,17 @@ draws no control for it until there is a Dim all to ask about.
   (which sections show, in order), `DisplaysSettingsRow.parts(_:)` (what
   a display row shows), `DisplayLevelSlider` (what a brightness slider
   sends, and when its thumb follows Rust again), `SharedMacsTile` (with
-  its `accessLines(_:)`) and `AccessPolicyDraft`.
+  its `accessLines(_:)`) and `AccessPolicyDraft`, and for the sheet
+  `ArrangementCanvas` and `ArrangementDrag` (the fit and the drag in desk
+  points), `ArrangementActions` (what each edit, key and button sends,
+  and what closing does) and `ArrangementPresentation` (when the sheet
+  shows, its parts and buttons, and what VoiceOver says).
   The Shared Macs and Displays pages are `#if os(macOS)`; the category
   enum compiles on iOS and never shows them there.
 - Tone colours are a small mapping in that folder until ADR 0437's
-  `MusterTokens` lands; then the pages take the tokens.
+  `MusterTokens` lands, and so are the six identity colours of the
+  arrangement tiles (`ArrangementPalette`, menu-bar-ui §7.1); then the
+  pages take the tokens.
 
 ### 8. Slices
 
@@ -399,13 +457,63 @@ See §8. Results are recorded here as each slice lands.
   `scripts/check-adr.sh origin/main`. No new Swift literal. The
   accessibility containers are not covered by a test; VoiceOver is part
   of device acceptance. The Xcode build runs at integration.
+- S18-4, the arrangement sheet: `swift test` with the debug
+  `libmuster_ffi.a` (216 tests, among them the 32 of
+  `ArrangementSheetTests`: `testCanvasFitsTheExtentWithPadding`,
+  `testCanvasRoundTripsDeskPoints`,
+  `testDragSendsCanvasScaleAndEndsOnRelease`,
+  `testADragKeepsItsCanvasAndDrawsTheRawPosition`,
+  `testArrowKeysNudgeTheSelectedTileByOneOrTenWithShift`,
+  `testReturnPressesApplyOnlyWhileRustEnablesIt`,
+  `testInspectorSendsMoveTileOnlyOnAChange`,
+  `testToolbarButtonsSendMenuActionOnTheDraftKey`,
+  `testApplyFollowsTheViewsEnabledState`,
+  `testPlacePutsTheLabelTilesMacBesideAnother`,
+  `testPlacesAreEnabledAsTheViewSays`,
+  `testCancelAndEscapeCloseTheDraft`, `testClosingTheWindowKeepsTheDraft`,
+  `testTilesSpeakRustsAdjacencySentence`,
+  `testSpokenValueNamesTheMacAndThePointer`,
+  `testConflictBannerOffersLoadTheirsAndApplyMine`,
+  `testApplyIsDrawnAsRustEnablesIt` and
+  `testSheetLaysOutAndSendsNothing`, which hosts the sheet in an
+  `NSHostingView` at 640 × 440 and 960 × 640), `python3
+  scripts/check-i18n.py`, `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`. SwiftUI builds its accessibility
+  tree only for an assistive client, so the tests check what VoiceOver is
+  given (labels, values, places) and the parts and buttons the sheet
+  draws from, not the tree itself. The mini map on the page waits for
+  S17's mini map view.
+- S18-4 review fixes: `swift test` with the prebuilt `libmuster_ffi.a`
+  (221 tests, 37 in `ArrangementSheetTests`). Four tests
+  host views in a window and feed them AppKit events:
+  `testDraggingATileFollowsThePointer` drags Mac-B's display 80 pt in
+  10 pt steps and checks that every `DragTile` x grows by translation /
+  `canvas_scale` and the last has `end: true` (measured in the tile's own
+  space, the old gesture sent half the distance);
+  `testTabOnTheCanvasSelectsInRustsOrder` checks that the window's first
+  focus sends nothing and that Tab and Shift-Tab select in Rust's order;
+  `testEscapeInAFieldKeepsTheDraft` checks that Escape in the X field
+  ends the edit without `cancel` and a second Escape cancels (the old
+  sheet sent `cancel`); and `testSheetLaysOutAndSendsNothing` now makes
+  its window key, also with nothing selected, and checks that no text
+  field takes the first focus. `testTabWalksTheTilesInRustsOrder`,
+  `testIssuesSpeakTheirToneFirst`,
+  `testReturnAndEscapeLeaveTheButtonsWhileAFieldIsEdited` and the
+  updated `testSpokenValueNamesTheMacAndThePointer` cover the rest; the
+  Return and Escape tests press the buttons that carry those keys, as
+  the sheet does. Also `python3 scripts/check-i18n.py`, `python3
+  scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main`.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not
   built yet.
-- Pending for the coordinator: signed builds and device acceptance on
-  Mac-A and Mac-B: add Mac-B from Settings › Shared Macs and allow it on
-  Mac-B; both member rows show both directions; turning Mac-B's switch
-  off on Mac-A walls both ways; "Connect over" changes the binding only
-  when another choice is picked; every page in English and Simplified
-  Chinese.
+- Pending for the coordinator: the Xcode build, signed builds and device
+  acceptance on Mac-A and Mac-B: add Mac-B from Settings › Shared Macs
+  and allow it on Mac-B; both member rows show both directions; turning
+  Mac-B's switch off on Mac-A walls both ways; "Connect over" changes the
+  binding only when another choice is picked; Arrange… opens the sheet,
+  a drag snaps with guides, Apply is blocked while a Mac touches no
+  other, Return applies and Escape cancels, closing the window and
+  reopening Settings shows the same draft, and VoiceOver reads each
+  tile's position; every page in English and Simplified Chinese.
