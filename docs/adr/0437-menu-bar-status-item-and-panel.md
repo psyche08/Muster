@@ -592,7 +592,39 @@ Results are recorded here as each slice lands.
   scripts/check-public-content.py` and `scripts/check-adr.sh
   origin/main`. VoiceOver and Full Keyboard Access on and off stay with
   device test T5.
-- Pending for the coordinator: the Linux Swift job, signed builds, and
-  device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
-  Mac-B with one confirmation and no checkboxes, and Swift literals in
-  zh-Hans.
+- The shared work merged into the shell, and the Shared Macs section
+  plugged into the panel: `swift test`, the whole package with the
+  prebuilt FFI library and no cargo (281 tests, none failing; in addition
+  to the above, `MenuPanelLayoutTests`: Shared Macs between Sessions and
+  Displays; `SharedMacsSectionTests`: the section's controls in the
+  panel's focus order (this Mac's switch, the missing permission's
+  fixes, the map, the member rows, then Manage…), what cannot take focus
+  left out (disabled buttons, a switch that cannot change, a map whose
+  Arrange… is disabled, and everything while loading), an open
+  confirmation's Cancel and confirm after the member row or the map it
+  opened under, the switch as the initial focus when no session row
+  takes it, the section hidden while `supported` is false; through the
+  panel model, Stop Sharing asking first, kept across a desk push, sent
+  as `menu_action` with the member's key only on Confirm, focus going
+  back to the member row, and the confirmation closing when Rust drops
+  the action, the switch sending `set_enabled`, and Manage… closing the
+  panel and raising the window; and the whole panel laying out with the
+  section and an open confirmation, taller than without the section,
+  sending nothing), `python3 scripts/check-i18n.py` (the String Catalog
+  is the JSON union of both branches' keys, in the file's order),
+  `python3 scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main`.
+- Not run for the merge and the wiring: `xcodebuild` and
+  `generate-project.sh`. The full Xcode build of MusterMac is still
+  pending and runs once at integration; nothing under `Apps/` changed
+  apart from the String Catalog.
+- Platform scope: the status item, the panel, Shared Macs and Displays
+  are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
+  and their builds are a compile check only (shared protos), not feature
+  acceptance. Windows and Linux desk support is future work and is not
+  built yet.
+- Pending for the coordinator: the Linux Swift job (a compile check
+  only), the full Xcode build, signed builds, and device acceptance
+  U2-U4 and T5-T8 (desk-plan S17), including Allow on Mac-B with one
+  confirmation and no checkboxes, the S17-5 VoiceOver and Full Keyboard
+  Access checks above inside the panel, and Swift literals in zh-Hans.
