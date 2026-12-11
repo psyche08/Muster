@@ -30,7 +30,7 @@ note = "What the switch shares now."
 [concealed_note]
 en = "Items a password manager marks as concealed are never shared"
 zh-Hans = "密码管理器标记为隐藏的内容永远不会共享"
-note = "Every caption and confirmation that mentions the clipboard uses this instead of an unconditional promise."
+note = "Every caption, row detail and confirmation that says the clipboard is shared uses this instead of an unconditional promise."
 
 [pause_sharing]
 en = "Pause Sharing"
@@ -90,9 +90,9 @@ en = "Interrupted · resuming"
 zh-Hans = "已中断 · 正在恢复"
 
 [status_waiting_permission]
-en = "Waiting for {permission} permission"
-zh-Hans = "正在等待{permission}权限"
-note = "{permission} is a permission name, such as Accessibility."
+en = "Waiting for permission: {permission}"
+zh-Hans = "正在等待权限：{permission}"
+note = "{permission} is a permission row's title, such as Accessibility or Control by other Macs; the colon keeps every title grammatical."
 
 [status_unavailable]
 en = "Unavailable: {reason}"
@@ -341,8 +341,9 @@ en = "{mac} wants to share with this Mac"
 zh-Hans = "{mac} 想与这台 Mac 共享"
 
 [invite_detail]
-en = "Allowing lets {mac} use this Mac's keyboard and mouse and share the clipboard with it."
-zh-Hans = "允许后，{mac} 可以使用这台 Mac 的键盘和鼠标，并与它共享剪贴板。"
+en = "Allowing lets {mac} use this Mac's keyboard and mouse and share the clipboard with it. {note}."
+zh-Hans = "允许后，{mac} 可以使用这台 Mac 的键盘和鼠标，并与它共享剪贴板。{note}。"
+note = "{note} is concealed_note."
 
 [allow]
 en = "Allow…"
@@ -450,8 +451,9 @@ en = "Not checked yet"
 zh-Hans = "尚未检查"
 
 [perm_row_title]
-en = "{permission} is off for musterd"
-zh-Hans = "musterd 的{permission}权限未打开"
+en = "musterd needs permission: {permission}"
+zh-Hans = "musterd 需要权限：{permission}"
+note = "{permission} is a permission row's title, such as Accessibility or Control by other Macs; the colon keeps every title grammatical."
 
 [needed_accessibility]
 en = "Needed to share this keyboard and mouse"

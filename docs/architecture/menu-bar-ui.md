@@ -11,7 +11,7 @@ Part of the [Muster architecture](../ARCHITECTURE.md), §3.6.7. Section numbers 
 - Path shorthand: `MA:` = `src/native/apple/MusterApp/`, `C:` = `src/muster/crates/`, `F:` = the Flowbar repository's `Sources/Flowbar/`. Line numbers are at HEAD `d415ac43` unless marked `origin/main` (`b9f876c4` when written; `origin/main` is now `6f4a3db5`, so each slice re-anchors its citations).
 - Clean room: this document treats input capture and injection as "an OS adapter that captures and injects input" (D1). Its contract is `DESK_INPUT_SPEC.md`, which this document does not describe.
 - **ADR numbers.** D8 says new ADRs start at 0417, and the owner reserved **0421–0441** for this work (S1 = 0421 … S21 = 0441, `desk-plan.md` §0.2). 0417 is merged on `origin/main`; 0418–0420 were held by local branches, so the block starts at 0421 (desk-plan §3.1). The UI work is delivered as slices **S15–S19, ADR 0435–0439**: S15 (menu bar summary and ambient feed), S16 (desk and monitors projections), S17 (status item and panel), S18 (Settings pages and the arrangement sheet) and S19 (login launch). A merged ADR keeps its number, and a branch ADR moves to a later one.
-- **Naming.** In code the feature areas are `Desk*` and `Monitors*`. `Monitors` replaces the trust-first proposal's earlier `screens` name, which reads as the existing `Screen` navigation enum (`app.proto` `enum Screen`, Swift typealias `MA:Sources/MusterCore/MusterCore.swift:7-11`). In the UI they are **Keyboard and mouse** (键盘和鼠标) and **Displays** (显示器). The UI never says "Universal Control" (Apple's product name) or 桌面 (which means "desktop" in macOS Chinese). The set of Macs is "your Macs" / "shared Macs" (共享的 Mac).
+- **Naming.** In code the feature areas are `Desk*` and `Monitors*`. `Monitors` replaces the trust-first proposal's earlier `screens` name, which reads as the existing `Screen` navigation enum (`app.proto` `enum Screen`, Swift typealias `MA:Sources/MusterCore/MusterCore.swift:7-11`). In the UI they are **Shared Macs** (共享的 Mac; the panel section and the Settings page, ADR 0436 and ADR 0455 U-d) and **Displays** (显示器). The UI never says "Universal Control" (Apple's product name) or 桌面 (which means "desktop" in macOS Chinese). The set of Macs is "your Macs" / "shared Macs" (共享的 Mac).
 
 ---
 
@@ -25,7 +25,7 @@ Muster.app gets a menu bar item next to its Dock icon and main window (D4). Clic
 2. **Where are my keyboard and mouse?** This Mac's sharing switch, a small map of the shared Macs with the pointer's location, and each Mac's access in one line.
 3. **Are my displays as I left them?** Brightness per display, Dim all / Restore across Macs with results per Mac, and reconnect for disconnected displays.
 
-The panel is an AppKit `NSStatusItem` that opens a non-activating `NSPanel` hosting SwiftUI. Every row, state, order, tone, action and announcement is a typed Rust projection (`MenuBarView`, `DeskView`, `MonitorsView`). Swift draws them and adapts OS lifecycle. Sharing and brightness run in musterd and its helpers (desk-and-displays §3). Quitting the app therefore never leaves a Mac half shared, and software dimming survives a quit. Grants are made only on the Mac they open (D5). The arrangement editor is a resizable sheet in Settings › Keyboard and mouse. Applying an arrangement never pauses sharing.
+The panel is an AppKit `NSStatusItem` that opens a non-activating `NSPanel` hosting SwiftUI. Every row, state, order, tone, action and announcement is a typed Rust projection (`MenuBarView`, `DeskView`, `MonitorsView`). Swift draws them and adapts OS lifecycle. Sharing and brightness run in musterd and its helpers (desk-and-displays §3). Quitting the app therefore never leaves a Mac half shared, and software dimming survives a quit. Grants are made only on the Mac they open (D5). The arrangement editor is a resizable sheet in Settings › Shared Macs. Applying an arrangement never pauses sharing.
 
 ### 1.2 Principles
 
@@ -182,7 +182,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 | 0 | **Header** (fixed, not scrolled) | — | always | 16 pt `MusterMark` (full colour) · "Muster" (`sessionTitle`) · Rust `summary` line (`secondary`, `textSecondary`) · trailing "Open" button (⌘O). |
 | 1 | **Needs attention** | per row (`scope_label`, e.g. "This Mac", "Mac-B") | `attention` non-empty | 16 pt glyph box (by `AttentionKind`) · title (`control`, `textPrimary`) · detail (`caption`, tone colour for FAILED and ATTENTION, else `textSecondary`) · up to 2 inline buttons from `actions` (role-styled) · optional inline Allow form (§4.3). Rust caps it at 3 rows, then an `attention_more` row ("2 more in Muster", which opens the main window). |
 | 2 | **Sessions** | "All devices" | always (empty state below) | glyph by `MenuSessionKind` · title, one line, truncated at the tail · trailing `TurnProgressLabel` for WORKING only · second line `origin_label` (client once, then device: ADR 0366) and `hint`. NEEDS_* rows come first, then WORKING. At most 4, then `sessions_more`. Then one `offline_hosts` row per offline host that had such sessions ("Mac-A is offline · 2 sessions unconfirmed", ADR 0366 Consequences). |
-| 3 | **Keyboard and mouse** | "This Mac" on the switch; "Shared Macs" on the map and rows | `desk.supported` | header with a trailing switch (`desk.enabled`) · status line (glyph + `status` in tone colour) · optional `detail` line · optional `release_hint` line · 56 pt mini map (tiles, the pointer's location, a source → target arrow while input streams) · up to 4 member rows (presence dot · name · `summary` line in tone colour) · "N more" row. |
+| 3 | **Shared Macs** | "This Mac" on the switch; "Shared Macs" on the map and rows | `desk.supported` | header with a trailing switch (`desk.enabled`) · status line (glyph + `status` in tone colour) · optional `detail` line · optional `release_hint` line · 56 pt mini map (tiles, the pointer's location, a source → target arrow while input streams) · up to 4 member rows (presence dot · name · `summary` line in tone colour) · "N more" row. |
 | 4 | **Displays** | "This Mac" or "This Mac and N Macs" (Rust `scope_label`) | `monitors.supported` | one group per Mac: this Mac expanded, others collapsed ("Mac-B · 2 displays"). A row is: 16 pt glyph (built-in or external) · name · slider or blocked text · percent (`caption`, monospaced digits) · state glyph (pending, deferred, failed) · "…" menu. Then a "Disconnected" sub-list with Reconnect. Then the Dim all / Restore row and the outcome strip. |
 | 5 | **Devices** | "All devices" | always | 16 pt kind glyph · name ("(this Mac)" from Rust) · presence text. Rust order (ADR 0389). At most 6, then "All devices…". |
 | 6 | **Footer** (fixed, not scrolled) | — | always | "Settings…" (⌘,) · "Quit Muster" (⌘Q), with Rust caption `quit_caption` when sharing will continue · ⌥ changes Quit to "Pause Sharing and Quit" (§4.12). |
@@ -190,7 +190,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 **Why this order.**
 - Attention comes first because it is the reason to open the panel.
 - Sessions come next (D4 lists them first).
-- Keyboard and mouse comes before Displays. Displays depends on the shared Macs (desk-wide dim), which fixes Flowbar's order.
+- Shared Macs comes before Displays. Displays depends on the shared Macs (desk-wide dim), which fixes Flowbar's order.
 - Devices comes last as reference.
 
 **Row spacing.** Rows sit 6 pt apart with a 16 pt glyph box (ADR 0106 §"Conversation content", `docs/adr/0106-deepseek-harness-session-adaptation.md:52-55`). Sections are 12 pt apart, with a hairline `separator` between them. A row's minimum height is 28 pt with one line and 40 pt with two. A whole row is a button only when it has exactly one obvious target (a session row or a device row). Otherwise only its buttons are interactive.
@@ -221,7 +221,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 |---|---|---|
 | Sessions | none need you and none are working | One `textTertiary` line: "No sessions need you". No illustration. |
 | Keyboard and mouse | off: only after this Mac's owner turned it off, since sharing is on by default (ADR 0450) | Switch off, plus "Turn on to move your pointer to your other Macs". |
-| Keyboard and mouse | on, but no Mac shared (a fresh Mac, or every added Mac's share off, ADR 0455) | "Add a Mac to share this keyboard and mouse" with "Add a Mac…", which opens Settings › Keyboard and mouse at the candidate list. No permission row and no problem badge yet (§4.10). |
+| Keyboard and mouse | on, but no Mac shared (a fresh Mac, or every added Mac's share off, ADR 0455) | "Add a Mac to share this keyboard and mouse" with "Add a Mac…", which opens Settings › Shared Macs at the candidate list. No permission row and no problem badge yet (§4.10). |
 | Keyboard and mouse | no candidates | "Your other Macs need Muster 1.7 or later" (Rust, from `services ∌ desk.v1`), or "No other Macs are paired" with "Add a Device…" (existing pairing flow). |
 | Displays | no controllable display | "Brightness can't be changed on these displays". Dim all is still offered while some Mac in the group has a display. |
 
@@ -301,8 +301,8 @@ Other targets:
 
 ### 4.2 Start, pause and resume sharing
 
-- **Switch.** The section's switch is `DeskPolicy.enabled` for **this Mac only** (desk-and-displays §5.9). It starts **On**: sharing is on by default until this Mac's owner turns it off (ADR 0450; `DeskPolicy.enabled_by_default` says no choice was made). It sends `DeskIntent.SetEnabled{enabled}`, which records the owner's choice, and Rust answers with the new mode.
-  - **Off → On.** Rust may answer NEEDS_PERMISSION, with a `PermissionRow` in the status line and in Needs attention. The switch stays **On**, so the intent is kept, and sharing starts by itself when the permission arrives. The status line reads "Waiting for Accessibility permission".
+- **Switch.** The section's switch is `DeskPolicy.enabled` for **this Mac only** (desk-and-displays §5.9). It starts **On**: sharing is on by default until this Mac's owner turns it off (ADR 0450; `DeskPolicy.enabled_by_default` says no choice was made). It sends `DeskIntent.set_enabled(b)`, which records the owner's choice, and Rust answers with the new mode.
+  - **Off → On.** Rust may answer NEEDS_PERMISSION, with a `PermissionRow` in the status line and in Needs attention. The switch stays **On**, so the intent is kept, and sharing starts by itself when the permission arrives. The status line reads "Waiting for permission: Accessibility".
   - **On → Off** is Pause. Rust revokes any visitor (reason `PAUSED`) and returns this Mac's input home. Pause also stops sending and receiving the clipboard: transfers in flight are aborted and the pasteboard helper exits (desk-and-displays §6.3). Other Macs see this Mac as paused, and its tiles can be crossed like an offline tile (desk-and-displays §5.9). Nothing else changes: grants and layout stay.
 - **Flowbar's Universal Control connected.** While the owner never chose, the switch reads off, with no action, until Universal Control is disconnected in Flowbar; then it is on again by itself (ADR 0450). After the owner chose on, the stop is sticky and the switch can be turned on once Universal Control is disconnected (ADR 0429).
 - **Interrupted.** The adapter stopped by itself, so this is a preserving pause that resumes automatically. The status line shows "Interrupted · resuming" in `TONE_PROGRESS`. After 3 interruptions in 60 s Rust sets `enabled = false` with a persisted reason. The switch turns off, an attention row explains why ("Sharing stopped after repeated interruptions"), and its action is "Turn On Again".
@@ -323,7 +323,7 @@ Other targets:
 > **ADR 0455 (2026-12-11).** One right per Mac: Add and Allow have no checkboxes, and the added or allowed Mac is shared (keyboard and mouse plus the clipboard; displays from ADR 0433). The steps below are updated to match; the app's intents and rows are ADR 0436's.
 
 **Add (on X, the Mac that grants: X's grant lets the added Mac's keyboard and mouse come in, and the clipboard go both ways).**
-1. Settings › Keyboard and mouse lists **candidates**: Rust's paired macOS desktops that advertise `desk.v1` (desk-and-displays §4.1, §5.1).
+1. Settings › Shared Macs lists **candidates**: Rust's paired macOS desktops that advertise `desk.v1` (desk-and-displays §4.1, §5.1).
 2. "Add…" opens a small confirmation, "Add Mac-B?", with no checkboxes (ADR 0455; before it, three checkboxes with defaults on, off, off).
 3. A one-line Rust caption says what sharing lets **Mac-B do with this Mac**: use its keyboard and mouse, and share the clipboard with it.
 4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type." The privacy note reads exactly "Items a password manager marks as concealed are never shared".
@@ -358,27 +358,27 @@ Other targets:
 
 ### 4.4 Grant and revoke
 
-- **Where.** Grants are edited only in Settings › Keyboard and mouse, per member, as one switch, "Share with Mac-B" (ADR 0455; before it, three switches). It ends in `DeskRequest.set_rights` with `share` on or off.
+- **Where.** Grants are edited only in Settings › Shared Macs, per member, as one switch, "Share with Mac-B" (ADR 0455; before it, three switches). It ends in `DeskRequest.set_rights` with `share` on or off.
 - **Both ways.** Turning one Mac's switch off stops both directions (ADR 0455): that Mac cannot come here, this Mac stops moving onto it (a crossing already on it comes home within the same 250 ms), and no clip goes either way. The entry, its place and its colour stay, so turning it on again needs no new invite. One-way desks are no longer possible.
 - **Revoke is immediate.** The Settings switch needs no confirmation, because turning a switch off only takes access away. Rust's ≤ 250 ms revocation applies (desk-and-displays §6.7).
 - **Fast revoke** (from the native UI proposal). The mini map's context menu on a tile, and the right-click on a member row, offer "Stop Sharing with Mac-B". Since it stops both directions and the clipboard, it asks first with an inline Confirm in the panel (a sheet in Settings); ADR 0436 owns the wording.
 - **Granting needs a deliberate act.** It happens only in the Add or Allow confirmations and in the Settings switch. The panel never has a one-click grant.
 - **The clipboard follows sharing** (ADR 0455). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0436).
 - **One-time notice.** After an upgrade that started the clipboard going to or from a shared Mac, musterd sets `DeskPolicy.clipboard_notice`. The app shows one dismissible attention row, and dismissing it sends `DeskRequest.dismiss_clipboard_notice` (ADR 0455; the row is ADR 0436's).
-- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows desk grants **read-only**, one line per member ("Mac-B: shared" or "Mac-B: not shared"), with "Manage…" deep-linking to Settings › Keyboard and mouse. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
+- **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows desk grants **read-only**, one line per member ("Mac-B: shared" or "Mac-B: not shared"), with "Manage…" deep-linking to Settings › Shared Macs. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
 - **Relay.** A member refused because the path is relayed (`RELAY_PATH`, with `allow_relay` off by default) shows "Not connected directly — sharing over a relay is off" with "Allow Over Relay…". That action opens Settings at the receiver-owned "Allow sharing over relay connections" switch, which states its cost: latency, and the relay seeing keystroke timing (desk-and-displays §14 item 15).
-- **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Keyboard and mouse › Options lands (S18), the choice is `muster desk options --interface`.
+- **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Shared Macs › Options lands (S18), the choice is `muster desk options --interface`.
 
 ### 4.5 Arrangement editor
 
-- **Where.** A resizable **sheet** on the main window, over Settings › Keyboard and mouse.
-- **Opening.** From the panel's mini map, "Arrange…" sends `DeskIntent.OpenArrangement{open: true}` and `OpenSettings{section: KEYBOARD_MOUSE}`, then raises the window. Rust creates the draft. Swift presents the sheet while `vm.desk.draft` is present, and dismissing it sends `OpenArrangement{open: false}`.
+- **Where.** A resizable **sheet** on the main window, over Settings › Shared Macs.
+- **Opening.** From the panel's mini map or a tile's context menu, "Arrange…" is the `arrange` `PanelAction` (`RAISE_MAIN_WINDOW`), sent as `menu_action`. Rust creates the draft and sets `settings_section` to `SETTINGS_SECTION_SHARED_MACS`. Swift presents the sheet while `vm.desk.draft` is present; dismissing it, or Escape, sends the draft's `cancel` action.
 - **No new `Screen`** (desk-and-displays §8.1). A sheet keeps the Settings context, the member list and the switches one step away.
 - **Size.** Minimum 640 × 440 pt, default the window's content size, resizable with the window. This fixes Flowbar's fixed 860 × 740 window with its 300 pt canvas.
 - **The draft lives in app-core,** so closing and reopening the window keeps it. Flowbar rebuilt its hosting controller and discarded the draft.
 
 **Canvas.**
-- Rust supplies every tile's rect in desk points, the extent, its `color_slot`, `this_mac`, `online` and `pointer_here`.
+- Rust supplies every tile's rect in desk points, the extent, its `color_slot`, `this_mac`, `state` (`TileState` ONLINE, PAUSED or OFFLINE) and `pointer_here` (ADR 0436 §2.3).
 - Swift scales the extent to fit the canvas with 24 pt padding. Scaling is presentation (desk-and-displays §8.3).
 - Each tile shows:
   - the display name, plus a Mac name label on the Mac's largest tile;
@@ -387,9 +387,9 @@ Other targets:
 - Offline tiles are hatched. Paused and not-sharing tiles are dashed.
 
 **Dragging.**
-- A drag sends `DeskIntent.DragTile{device_id, panel_uuid, x, y, phase: MOVE|END, canvas_scale}` in desk points.
+- A drag sends `DeskIntent.drag_tile` (`DragTile{key, x, y, end, canvas_scale}`), the tile's top-left corner in desk points; `end` is set on release.
 - During a drag Swift draws the raw drag position (presentation). Rust answers through the normal 16 ms coalesced render (`C:muster-app-core/src/lib.rs:224-277`) with snap guides and the snapped position.
-- On END the snapped position becomes the draft.
+- With `end` the snapped position becomes the draft.
 - **Snap radius** is 8 **screen** points, converted to desk points with `canvas_scale`. Flowbar used a fixed 100 desk points.
 
 **Issues.** Rust validates live, and issues appear under the canvas while dragging, not only after Apply:
@@ -401,7 +401,7 @@ Each issue is `DraftIssue{tile_keys, text, tone}` and highlights its tiles.
 
 **Inspector** (right column, 200 pt):
 - the selected tile's Mac and display;
-- X and Y fields in desk points, which send `DragTile{phase: END}`;
+- X and Y fields in desk points, which send `DeskIntent.move_tile` (`MoveTile{key, x, y}`, no snapping);
 - the Rust adjacency sentence: "Right of Mac-A · Studio Display, top edges aligned".
 
 Hint text is never greyed by `.disabled`. Flowbar greyed its own hint.
@@ -410,14 +410,14 @@ Hint text is never greyed by `.disabled`. Flowbar greyed its own hint.
 - "Auto Arrange" (Rust arranger)
 - "Revert" (back to the applied layout)
 - "Cancel" (discard and close)
-- "Apply" (primary). It is enabled by `draft.can_apply`; when disabled, Rust's reason is shown beside it.
+- "Apply" (primary): the draft's `apply` `PanelAction`. Its `enabled` and `disabled_reason` say whether an issue blocks it.
 
 **Keyboard.**
 - Tab moves between tiles in Rust order.
-- Arrow keys nudge the selected tile by 1 desk point, ⇧-arrow by 10. Each nudge is `DragTile{END}`.
+- Arrow keys nudge the selected tile by 1 desk point, ⇧-arrow by 10. Each nudge is a `MoveTile`.
 - Return applies. Esc cancels.
 
-**Conflict.** If another Mac publishes a newer layout while the draft is open, Rust shows a banner: "Mac-B changed the arrangement · Load Theirs · Apply Mine" (`DeskIntent.LoadTheirs` or `ApplyLayout{force: true}`). The layout is last-writer-wins on `(lamport, author)` (desk-and-displays §5.10), so "Apply Mine" just publishes a newer revision.
+**Conflict.** If another Mac publishes a newer layout while the draft is open, Rust shows a banner: "Mac-B changed the arrangement · Load Theirs · Apply Mine" (the draft's `load_theirs` and `apply_mine` actions; Apply Mine sends `apply_layout` with `force: true`). The layout is last-writer-wins on `(lamport, author)` (desk-and-displays §5.10), so "Apply Mine" just publishes a newer revision.
 
 **Who may edit.** Any member Mac, meaning a Mac this Mac holds an entry for; layout and run frames from other Macs are ignored (desk-and-displays §4.1). The layout is never an authorization input, and `author` in `(lamport, author)` is an unauthenticated tie-break (desk-and-displays §5.10).
 
@@ -543,17 +543,17 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 - **The chord** is Rust's `DeskView.release_chord` display text: ⌃⌥⇧X, the same as Remote (`MA:Sources/MusterCore/Input/RemoteKeys.swift:14-19`). It is the only release chord (owner decision 11; input-spec OPEN-6 resolved, Q4); ⌃⌥⌘Esc is not one. The adapter honours it while it suppresses input, even if Rust is stuck (input-spec R88). It returns input home, stops sharing on the desk without automatic resume, and **restores the desk-wide dim this Mac requested**, unless a newer dim from another Mac replaced it (input-spec R90; desk-and-displays §5.6 rule 3, §7.5). The chord acts only while this Mac is sending: on a Mac that is Home or locked it is an ordinary key press (input-spec R88), so recovery there is Restore Brightness or `muster monitors restore`.
 - **Where the hint appears:**
   1. **Panel, while SENDING or POINTING:** "Controlling Mac-B · Press ⌃⌥⇧X to return." (`release_hint`). This is on the source Mac, whose menu bar stays visible.
-  2. **Settings › Keyboard and mouse,** always, in the "Release" row.
+  2. **Settings › Shared Macs,** always, in the "Release" row.
 
   The Mac being driven shows no banner of its own (owner decision, 2026-12-10; ADR 0429 §3).
-- **Other shortcuts.** While this Mac sends, every key except the release chord goes to the Mac being driven (input-spec R88). The design makes no claim that other shortcuts stay local; Settings lists only the active release chord (`DeskView.release_chords`).
+- **Other shortcuts.** While this Mac sends, every key except the release chord goes to the Mac being driven (input-spec R88). The design makes no claim that other shortcuts stay local; Settings lists only the active release chord (`DeskView.release_chord`).
 
 ### 4.12 What Quit means
 
 - **"Quit Muster"** (panel footer, right-click menu, app menu ⌘Q) quits **the app**: the window, the panel, the status item, and Keep Awake's `caffeinate` child (ADR 0084 ties it to the app's pid).
 - **musterd keeps running.** Keyboard-and-mouse sharing, hardware brightness and **software dimming** continue. The display helper is musterd's, so software dimming survives the app (fixes Flowbar's loss of software dims on quit).
-- **The footer caption** appears when `quit_keeps_sharing` is true (sharing is enabled and at least one Mac is shared, since sharing is on by default, ADR 0450, ADR 0455): "Keyboard and mouse sharing continues" (Rust `quit_caption`).
-- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `SetEnabled{false}`, waits for Rust's acknowledgement (at most 1 s), then terminates. Like any Pause, it also stops the clipboard in both directions (§4.2).
+- **The footer caption** appears when `quit_keeps_sharing` is true (sharing is enabled and at least one Mac is shared, since sharing is on by default, ADR 0450, ADR 0455): "Sharing with your other Macs continues" (Rust `quit_caption`).
+- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `DeskIntent.pause_for_quit(id)` and terminates when `DeskView.paused_for_quit` echoes the id, or after 2 s with a logged warning (ADR 0436 §8). Like any Pause, it also stops the clipboard in both directions (§4.2).
 - **Remote capture.** The one piece of desk state tied to the app is the held Remote capture request (§4.2). It ends with the app, so quitting never leaves this Mac's edges solid.
 - **Stopping musterd** is not offered here. The existing Settings › This device restart path remains.
 - **After Quit** the status item disappears. Opening Muster from the Dock or Spotlight restores both (ADR 0185 reopen forwarding unchanged).
@@ -564,14 +564,14 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 
 ### 5.1 New Settings pages
 
-- **Settings › Keyboard and mouse** (`keyboard` SF Symbol) and **Settings › Displays** (`display.2`) are new categories in the Settings list (`NetworkScreens.swift:568-608`). They come after "This device" and before "Integrations".
+- **Settings › Shared Macs** (`keyboard` SF Symbol; `SETTINGS_SECTION_SHARED_MACS`) and **Settings › Displays** (`display.2`) are new categories in the Settings list (`NetworkScreens.swift:568-608`). They come after "This device" and before "Integrations".
 - **Visibility** is gated by `vm.desk.supported` and `vm.monitors.supported`. Rust sets these with the FileGuard gate `cfg!(target_os = "macos") && !state.embedded` (`C:muster-app-core/src/update/file_guard.rs:1061`). The pattern is the same as `FileProtectionSettings.shows` (`NetworkScreens.swift:602-608`). iOS, Android, HarmonyOS and Windows never show them.
 - **The selected category becomes Rust state.**
   - **Today.** The selection is Swift `@State private var category` (`NetworkScreens.swift:566`). Titles are already localized through `Category.title` (`:577-587`).
-  - **New.** `Intent.open_settings = 374` (`OpenSettings{section}`) navigates to `Screen.SETTINGS` and sets `ViewModel.settings_section = 373` (enum `SettingsSection`). The Settings list binds its selection to `vm.settings_section` and sends `OpenSettings` on change. `SETTINGS_SECTION_UNSPECIFIED = 0` means "no page chosen": macOS renders it as General, as `category ?? .general` does today (`:633`, `:976`); iOS renders it as the category list, and its Back button sends `OpenSettings{UNSPECIFIED}`.
+  - **New.** `Intent.open_settings = 374` (`OpenSettings{section}`) navigates to `Screen.SETTINGS` and sets `ViewModel.settings_section = 373` (`SettingsTarget{section, id}`, one-shot). The Settings list selects `section` once per `id` and sends `OpenSettings` when the person picks a category. `SETTINGS_SECTION_UNSPECIFIED = 0` means "no page chosen": macOS renders it as General, as `category ?? .general` does today (`:633`, `:976`); iOS renders it as the category list, and its Back button sends `OpenSettings{UNSPECIFIED}`.
   - **Why.** The panel, attention rows ("Fix…", "Manage…", "Allow Over Relay…") and the right-click menu must deep-link to a page in the same window. The change is for deep-linking, not localization. The existing visibility rules move unchanged. The slice also builds the iOS app (plan block X+ios), because `NetworkScreens.swift` compiles there.
 - **Access to this device** (`NetworkScreens.swift:986-998`) shows desk grants read-only, with "Manage…" (§4.4).
-- **Settings › Members.** Under each macOS member, the existing `DeviceControlTiles` row (ADR 0212, `NetworkScreens.swift:1004-1031`) gets a third tile, "Keyboard and mouse". It shows that member's Rust `summary` line and "Manage…". The private `DeviceControlTile` (`:1033`) becomes `internal` and is reused (§8).
+- **Settings › Members.** One "Shared Macs" tile beside the existing `DeviceControlTiles` (ADR 0212, `NetworkScreens.swift:1004-1031`), not one per member: it shows `DeskView.members_tile` ("Shared Macs: 2") and `DeskView.manage` ("Manage…", which opens Settings › Shared Macs). The private `DeviceControlTile` (`:1033`) becomes `internal` and is reused (§8).
 
 ### 5.2 Settings › General additions
 
@@ -629,7 +629,7 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 
 ## 6. ASCII wireframes
 
-Glyph key: `[M]` Muster mark · `◌` working (static ring; the clock ticks) · `●` presence online · `○` offline · `◐` reconnecting · `!` failed · `?` needs you · `⇄` sharing request · `▭` display · `▸`/`▾` disclosure · `↗` pointer · `( ●)` switch on · `(○ )` switch off · `[ … ]` button. All text is illustrative English; Rust supplies every non-static string.
+Glyph key: `[M]` Muster mark · `◌` working (static ring; the clock ticks) · `●` presence online · `○` offline · `◐` reconnecting · `!` failed · `?` needs you · `⇄` sharing request · `▭` display · `▸`/`▾` disclosure · `↗` pointer · `( ●)` switch on · `(○ )` switch off · `[ … ]` button. All text is illustrative English; Rust supplies every non-static string. The wireframes predate ADR 0436 and ADR 0455: where they say "Keyboard and mouse", the panel section and the Settings page are "Shared Macs", and every name and string is ADR 0436's.
 
 ### 6.1 Panel: default (nothing needs you, sharing ready)
 
@@ -791,7 +791,7 @@ Service unreachable replaces the body:
 +------------------------------------------------------------+
 ```
 
-### 6.5 Arrangement editor (sheet over Settings › Keyboard and mouse)
+### 6.5 Arrangement editor (sheet over Settings › Shared Macs)
 
 ```
 +--------------------------------------------------------------------------------------+
@@ -817,7 +817,7 @@ Service unreachable replaces the body:
   min 640 × 440 pt · resizable · tiles: identity stroke + 14%/16% fill · this Mac = accent chip
 ```
 
-### 6.6 Settings › Keyboard and mouse (the "Desk" page)
+### 6.6 Settings › Shared Macs (the "Desk" page)
 
 ADR 0455: one switch for this Mac ("Share with other Macs") and one per member ("Share with Mac-B"); no clipboard or displays switches, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. The page's new name is ADR 0436's.
 
@@ -1363,7 +1363,7 @@ Nothing else.
 | **0223** (supersedes 0222) | The Locked Use cover is a gamma table that ColorSync restores at release and macOS restores when its process dies (0223 decisions 4 and 6). Its context records that DDC resets the display link during lock, unlock and wake. The cover must win. | DEFERRED and blocked states make the quiet rules visible. Rows are blocked COVERED while a cover is up. Panel open never reads DDC. | — |
 | **0389** | Device order is Rust's. | `MenuDeviceRow` order is Rust's. | — |
 | **0342** | Codex typography tokens; listed surfaces out of scope (`0342:208-209`). | New surfaces use `ChatFont` roles only (§7.4). Out-of-scope surfaces are untouched. | — |
-| **0212** | `DeviceControlTiles` under each Mac in Settings › Members. | Adds a "Keyboard and mouse" tile with the same component (§5.1). | — |
+| **0212** | `DeviceControlTiles` under each Mac in Settings › Members. | Adds one "Shared Macs" tile (`members_tile` and Manage…) with the same component (§5.1). | — |
 | AGENTS.md | Shared Rust owns business logic; platforms stay thin. | §9.6 lists everything Swift computes. | — |
 
 ---
@@ -1457,7 +1457,7 @@ Nothing else.
 | Manual networking: host, port and shared secret | Gone. Candidates come from the paired roster (D3, D5). |
 | Layout friction: Start disabled by a draft; Apply pauses; no editing while sharing; overlap only after Apply; a fixed 100-point snap; colours shift; no "this Mac" marker; greyed hints | No Start gate. Apply never pauses. Editing works while sharing. Issues are live. Snap is 8 screen points. Colour slots are stable. There is a "This Mac" chip. Hints stay readable (§4.5–4.6). |
 | Fixed 860 × 740 window, 300 pt canvas; the draft is discarded on reopen | Resizable sheet, at least 640 × 440. The draft lives in app-core. |
-| Duplicated controls; "Open Accessibility settings" shown when granted | Grants live in Settings › Keyboard and mouse only, with a read-only mirror on the Access page. Permission rows appear only when required. |
+| Duplicated controls; "Open Accessibility settings" shown when granted | Grants live in Settings › Shared Macs only, with a read-only mirror on the Access page. Permission rows appear only when required. |
 | Passive permissions; Input Monitoring framed as "if macOS requests it" | Typed `PermissionRow`s naming the holder process, re-checked on open and on change. Input Monitoring is shown only when Rust measures it missing. |
 | Stale text and fixtures | Rust text with catalog keys. Snapshot tests come from fixture ViewModels, not from renders of an older build. |
 | No About, settings window, launch at login or icon hiding | Muster's About and Settings; Open at login (§5.5); Show in menu bar (§2.2). |

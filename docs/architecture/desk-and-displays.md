@@ -59,7 +59,7 @@ How the desk works:
 - **Run state.** Whether a Mac takes part is `DeskPolicy.enabled && run.active`. `enabled` is local. `run` is a replicated register with no authority.
 
 Muster.app (D4):
-- It gains an `NSStatusItem` with a non-activating panel. The panel renders three Rust-projected views: `MenuBarView`, `DeskView` and `MonitorsView`. The arrangement editor is a sheet over Settings › Keyboard and mouse, drawn from `DeskView.draft`; there is no new `Screen` (menu-bar-ui §4.5).
+- It gains an `NSStatusItem` with a non-activating panel. The panel renders three Rust-projected views: `MenuBarView`, `DeskView` and `MonitorsView`. The arrangement editor is a sheet over Settings › Shared Macs, drawn from `DeskView.draft`; there is no new `Screen` (menu-bar-ui §4.5).
 - `musterd` hands the app off at login (`open -n -g`, guarded so a running app or an app the person quit is never relaunched; extending ADR 0185). The app is still not a login item, so ADR 0405 is honoured, not superseded.
 - An ambient attention watch keeps the panel live while the main window is closed.
 
@@ -132,7 +132,7 @@ Cargo:
 | DisplayServices, DDC/CI, gamma scale, display (dis)connect | **`muster-panel --monitors`**, a long-lived child of musterd running on its own **main thread**. This is this design's decision: musterd's main thread serves the window server (ADR 0164). Superseded ADR 0222 (decision 5) put Locked Use's display calls in a helper for the same reason, and ADR 0223 decision 6 removed that helper. JSON lines on stdin/stdout. | A gamma table lives only as long as the process that set it (ADR 0223 decision 4), so a long-lived owner is needed. IOAV I2C runs on a serial DDC worker thread inside the helper with a per-operation deadline, and musterd pings the helper's main thread and SIGKILLs it on a miss (§7.2), so a stuck I2C call stalls neither musterd nor the helper's other displays. | none; identity `dev.linsheng.muster.panel` (`project.yml:119-121`, ADR 0128) |
 | Clipboard read and write | **`muster-panel --desk-pasteboard`**, its main thread, alive only while this Mac takes part (`enabled && run.active`, no stop reason) and this Mac shares with some Mac it added (§6.3, ADR 0455) | A stalled pasteboard owner cannot block the input path. Flowbar isolated the same risk in `F:Universal/DeskClipboardWorker.swift`. | spawned by musterd with ordinary responsibility, like the other panel modes (`locked_use.rs:111`, `blackout.rs:113`), so a pasteboard privacy prompt or grant is expected to go to musterd's responsible identity (the Muster bundle per ADR 0125/0128, or musterd's own entry if A1 shows that), not to `muster.panel`, which has no bundle id. A14 records the identity shown (§14 item 5) |
 | Lock, sleep, wake, screens and session signals; `muster_console_lock` | `musterd`: `macos/session_signals.rs` on its own run-loop thread (S7). That thread holds the IOKit power notification port and a ~250 ms timer that polls the existing `lock::session_state()` (`C:muster-platform/src/macos/lock.rs:124`) for lock, unlock, login done and on-console edges, and `CGDisplayIsAsleep` for screens asleep. Login and console changes also arrive through `notify_register_dispatch` (`kCGNotifyGUISessionUserChanged`, `kCGNotifyGUIConsoleSessionChanged`). Muster-issued locks go through the self-lock ledger (§5.8) | musterd has no sleep or wake observer today (only `Display/Blackout.m` in the helper has one). Distributed notifications and `NSWorkspace` notifications are delivered only on a main run loop (musterd's AppEvents loop) and not at all in unbundled runs, so the poll is the source of truth; an optional `com.apple.screenIsLocked`/`screenIsUnlocked` hint, if kept, runs on musterd's main thread and only stores an atomic | none |
-| Menu bar icon, panel, Settings › Keyboard and mouse and › Displays, arrangement sheet | **Muster.app**: `NSStatusItem` plus a non-activating `NSPanel`, all SwiftUI views over ViewModels | D4: presentation only | none |
+| Menu bar icon, panel, Settings › Shared Macs and › Displays, arrangement sheet | **Muster.app**: `NSStatusItem` plus a non-activating `NSPanel`, all SwiftUI views over ViewModels | D4: presentation only | none |
 | Login launch | `musterd` hands off to the app with `/usr/bin/open -n -g -a <this_app()> --args --launched-at-login` (§8.5). A plain `open` resolves to musterd's own Launch Services record (`C:muster-platform/src/macos/handoff.rs:12-16`). | `musterd` already starts at login from the system LaunchAgent (ADR 0227 §1; the app is not a login item, ADR 0405:16) and already hands requests to the app (ADR 0185, `C:muster-platform/src/macos/handoff.rs:15, 375-395`) | Launch Services launch: the app is its own responsible process |
 
 Constraints carried into every slice:
@@ -838,14 +838,14 @@ Displays are no longer a separate right (ADR 0455): from ADR 0433, every Mac thi
 
 1. On X, "Add Y" stores X's entry for Y and sends `Invite`.
 2. Y keeps the invite as **pending** if the sender is a candidate (§4.1); no entry on Y is needed. The peer comes from the connection, it is rate-limited, one invite per peer is kept (a newer one replaces it), and it expires after 24 h.
-3. Nothing is granted on Y until Y's owner approves in Y's panel or in Settings › Keyboard and mouse.
-4. Approving grants **the inviting Mac only**, shared, with no toggles (ADR 0455; D5: Macs are added one by one). Other Macs of X's component stay walls on Y until Y's owner adds them; Settings › Keyboard and mouse lists them as candidates. There is no "Allow all".
+3. Nothing is granted on Y until Y's owner approves in Y's panel or in Settings › Shared Macs.
+4. Approving grants **the inviting Mac only**, shared, with no toggles (ADR 0455; D5: Macs are added one by one). Other Macs of X's component stay walls on Y until Y's owner adds them; Settings › Shared Macs lists them as candidates. There is no "Allow all".
 5. Declining deletes the invite. Ignoring it changes nothing.
 
 ### 6.6 Writing grants
 
 - **Only `DeskRequest` writes desk grants.** All of its operations are `LocalOnly` (§4.4), and musterd binds the pairing when it stores a grant.
-- **`PolicySet` carries desk over.** `Daemon::set_policy` (`C:musterd/src/network.rs:885`) carries the stored `desk` field over unchanged, exactly as it carries over desktop grants (`:888-900`). Swift's whole-`Policy` `PolicySet` (`handler.rs:1903`) can therefore never drop or forge desk grants. The Access page shows desk entries read-only and links to Settings › Keyboard and mouse.
+- **`PolicySet` carries desk over.** `Daemon::set_policy` (`C:musterd/src/network.rs:885`) carries the stored `desk` field over unchanged, exactly as it carries over desktop grants (`:888-900`). Swift's whole-`Policy` `PolicySet` (`handler.rs:1903`) can therefore never drop or forge desk grants. The Access page shows desk entries read-only and links to Settings › Shared Macs.
 - **Every desk write** persists `LocalPolicy`, bumps the desk lease generation (like `desktop_permissions.changed()`, `network.rs:961`) and fires `daemon.changed`.
 
 ### 6.7 Revocation
@@ -1047,15 +1047,15 @@ Rechecked on 2026-12-09 at `origin/main` `6f4a3db5` and on every local and remot
 | `DeskIntent desk = 370;` | `Intent` |
 | `MonitorsIntent monitors = 371;` | `Intent` |
 | `MenuPanel menu_panel = 372;` (`{bool open; bool status_item_shown}`) | `Intent` |
-| `MenuAction menu_action = 373;` (`{row_key, action_id, rights, dont_ask}`) | `Intent` |
+| `MenuAction menu_action = 373;` (`{row_key, action_id, dont_ask}`; `rights` removed and reserved, ADR 0436) | `Intent` |
 | `OpenSettings open_settings = 374;` | `Intent` |
 | `bool set_open_at_login = 375;` | `Intent` (sent on to `DesktopAppRequest`, §8.5) |
 
-- **No new `Screen`.** Settings › Keyboard and mouse and Settings › Displays are `SettingsSection` values. The arrangement editor is a sheet driven by `DeskView.draft`.
-- **No new `Effect`.** Swift raises the main window after it sends a navigation intent (menu-bar-ui §4.1). Rust uses the existing effects: `OpenUrl` for a System Settings privacy pane (the URL chosen from `PermissionKind`, as `file_guard.rs` `settings_url()` does, so Rust also knows the pane was opened for `RESTART_REQUIRED`), and `RestartDesktop` only through app-core's existing gated restart path (`Action::Restart`, `update/network.rs:685-696`, which keeps `can_restart_desktop()` and the finish-before-restart text).
+- **No new `Screen`.** Settings › Shared Macs and Settings › Displays are `SettingsSection` values (`SETTINGS_SECTION_SHARED_MACS`, `SETTINGS_SECTION_DISPLAYS`). The arrangement editor is a sheet driven by `DeskView.draft`.
+- **One new `Effect`, `CopyText`** (ADR 0436), for a permission row's Copy Path. Swift raises the main window after it sends a navigation intent (menu-bar-ui §4.1). Otherwise Rust uses the existing effects: `OpenUrl` for a System Settings privacy pane (the URL chosen from `PermissionKind`, as `file_guard.rs` `settings_url()` does, so Rust also knows the pane was opened for `RESTART_REQUIRED`), and `RestartDesktop` only through app-core's existing gated restart path (`Action::Restart`, `update/network.rs:685-696`, which keeps `can_restart_desktop()` and the finish-before-restart text).
 - **Typed states.** Every state a shell styles or branches on is a proto enum: `Tone`, `MenuBarMode`, `MenuBarBadge`, `DeskMode`, `AccessState`, `PermissionKind`, `OutcomeCode` and the others in menu-bar-ui §9.1. Display text sits next to the enum and is never compared (ADR 0412).
 - **Codes, then text.** musterd sends `Reason`, outcome and state codes. app-core renders the text from the `muster-i18n` domains `menu`, `desk` and `monitors`.
-- **Actions** are `PanelAction{id, label, role}`, the shape of ADR 0412 slice 3, plus a typed `presentation` (`NONE`, `RAISE_MAIN_WINDOW`, `EXPAND_FORM`; field 7, menu-bar-ui §9.3). Swift never branches on `id`: an `EXPAND_FORM` action opens its inline form and is not sent; every other action is sent by id, and Swift raises the main window afterwards only when `presentation` says so. One id never means two things: `open_settings` is only a System Settings pane, and Muster's own Settings pages use `open_muster_settings`.
+- **Actions** are `PanelAction{id, label, role}`, the shape of ADR 0412 slice 3, plus a typed `presentation` (`NONE`, `RAISE_MAIN_WINDOW`; field 7, menu-bar-ui §9.3). `PRESENTATION_EXPAND_FORM` is removed and reserved (ADR 0436 §2.2): Add and Allow have nothing to choose, and ask with a `Confirm`. Swift never branches on `id`: every action is sent by id, and Swift raises the main window afterwards only when `presentation` says so. One id never means two things: `open_settings` is only a System Settings pane, and Muster's own Settings pages use `open_muster_settings`.
 
 ### 8.2 The Rust-projected menu bar summary (`update/menu_bar.rs`)
 
@@ -1088,7 +1088,7 @@ Rechecked on 2026-12-09 at `origin/main` `6f4a3db5` and on every local and remot
 | Position the `NSPanel` under the status item, resize it to content, and keep its top edge (MenuRender 9–11) | filter sessions, decide "needs you", or compute elapsed text |
 | Move a dragged tile visually during a drag, and move a slider thumb during a drag | snap, validate or commit an arrangement; decide whether a level is applied live; choose the method |
 | Send `SetLevel{commit: false}` at most every `preview_interval_ms` when `apply = CONTINUOUS`, and `commit: true` on release | write DDC or anything else to a display; read brightness |
-| Raise the main window after sending an action whose `presentation` is `RAISE_MAIN_WINDOW`; expand an `EXPAND_FORM` action's form | interpret action ids or labels; choose a System Settings URL (Rust emits `OpenUrl`) |
+| Raise the main window after sending an action whose `presentation` is `RAISE_MAIN_WINDOW`; show an action's `Confirm` inline in the panel, or as a sheet or alert in Settings | interpret action ids or labels; choose a System Settings URL (Rust emits `OpenUrl`) |
 | Keep two presentation preferences: `menuBarShown` (`@AppStorage`, reported in `MenuPanel.status_item_shown`) and Keep Awake (ADR 0084) | own any desk, grant, layout, monitor, login or attention state |
 
 ### 8.4 Ambient session feed

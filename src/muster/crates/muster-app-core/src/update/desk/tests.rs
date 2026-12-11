@@ -171,6 +171,26 @@ fn intent_desk(state: &mut State, ctx: &Ctx, op: app::desk_intent::Op) {
     );
 }
 
+/// Lets spawned tasks and expired timers run on the paused clock.
+async fn settle() {
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// The reopen timers that fired so far, without waiting.
+fn fired(rx: &mut mpsc::UnboundedReceiver<Loop>) -> Vec<u64> {
+    let mut fired = Vec::new();
+    while let Ok(next) = rx.try_recv() {
+        if let Loop::Msg(msg) = next
+            && let Msg::DeskWatchRetry { retry } = *msg
+        {
+            fired.push(retry);
+        }
+    }
+    fired
+}
+
 /// The next sharing message from the reducer's loop.
 async fn next(rx: &mut mpsc::UnboundedReceiver<Loop>) -> Msg {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
@@ -193,9 +213,12 @@ async fn next(rx: &mut mpsc::UnboundedReceiver<Loop>) -> Msg {
 
 // ------------------------------------------------------------- the watch
 
-/// R10: with no sharing service musterd answers OFF, which reads "Not
-/// running"; with a Mac added and a required permission missing it reads
-/// NEEDS_PERMISSION.
+/// R9: with no sharing service musterd answers OFF, which reads "Not
+/// running". This musterd reports permissions only from a running service
+/// (a Mac missing one runs it with ADAPTER_DOWN, which reads
+/// NEEDS_PERMISSION), so OFF always reads "Not running" today; the last
+/// part feeds a status musterd does not send, to keep R9's rule for one
+/// that reports them while OFF (ADR 0436 §5).
 #[tokio::test]
 async fn off_mode_without_service() {
     let dir = tempfile::tempdir().unwrap();
@@ -231,7 +254,8 @@ async fn off_mode_without_service() {
         );
     }
 
-    // And a permission sharing needs is missing: NEEDS_PERMISSION.
+    // Synthetic, not sent by this musterd: an OFF status that carries a
+    // missing permission sharing needs reads NEEDS_PERMISSION.
     status.permissions = Some(v1::DeskPermissions {
         accessibility: DeskAccess::Denied as i32,
         ..granted()
@@ -252,7 +276,8 @@ async fn off_mode_without_service() {
 
 /// R10: the watch reports every end; the view waits for musterd again and
 /// the watch reopens after 2 s, 4 s, then doubling up to 30 s, or at once
-/// when musterd answers DeviceInfo.
+/// when musterd answers DeviceInfo. The reopen timer runs on tokio's paused
+/// clock: nothing fires before its delay, and the retry it sends reopens.
 #[tokio::test]
 async fn desk_watch_reopens_after_daemon_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -265,10 +290,12 @@ async fn desk_watch_reopens_after_daemon_restart() {
     crate::update::msg(&mut state, &ctx, msg);
     assert!(!desk(&state).loading);
 
-    // musterd goes away: its connection closes and the watch says so.
+    // musterd goes away: its connection closes and the watch says so. From
+    // here every open fails at once, with no I/O, so the clock can stop.
     ctx.backend.local().close();
     let msg = next(&mut rx).await;
     assert!(matches!(&msg, Msg::DeskWatchEnded { epoch } if *epoch == first));
+    tokio::time::pause();
     crate::update::msg(&mut state, &ctx, msg);
     assert_eq!(state.desk.watching(), None);
     let view = desk(&state);
@@ -281,16 +308,28 @@ async fn desk_watch_reopens_after_daemon_restart() {
     crate::update::msg(&mut state, &ctx, Msg::DeskWatchEnded { epoch: first });
     assert_eq!(state.desk.reopen_in, Some(Duration::from_secs(2)));
 
-    // Each reopen that ends before a status waits longer.
-    for secs in [4, 8, 16, 30, 30] {
+    // Each reopen that ends before a status waits longer; only its timer
+    // reopens the watch.
+    for (wait, then) in [(2, 4), (4, 8), (8, 16), (16, 30), (30, 30)] {
+        let delay = Duration::from_secs(wait);
+        assert_eq!(state.desk.reopen_in, Some(delay));
+        settle().await;
+        tokio::time::advance(delay - Duration::from_millis(1)).await;
+        settle().await;
+        assert!(fired(&mut rx).is_empty(), "nothing before {wait} s");
+        // Timer deadlines round up to the next millisecond.
+        tokio::time::advance(Duration::from_millis(2)).await;
+        settle().await;
+        assert_eq!(fired(&mut rx), [state.desk.retry], "the retry at {wait} s");
         let retry = state.desk.retry;
         crate::update::msg(&mut state, &ctx, Msg::DeskWatchRetry { retry });
         let epoch = state.desk.watching().expect("the timer reopens the watch");
         let msg = next(&mut rx).await;
         assert!(matches!(&msg, Msg::DeskWatchEnded { epoch: e } if *e == epoch));
         crate::update::msg(&mut state, &ctx, msg);
-        assert_eq!(state.desk.reopen_in, Some(Duration::from_secs(secs)));
+        assert_eq!(state.desk.reopen_in, Some(Duration::from_secs(then)));
     }
+    tokio::time::resume();
 
     // The restarted musterd answers DeviceInfo: the watch opens at once.
     let dir = tempfile::tempdir().unwrap();
@@ -367,6 +406,12 @@ fn loading_view_claims_nothing() {
             switch_label: t!(desk::SWITCH_LABEL),
             switch_editable: false,
             concealed_note: t!(desk::CONCEALED_NOTE),
+            // Navigation, not a claim: the Members tile keeps Manage….
+            manage: Some(raising(panel_action(
+                MANAGE,
+                t!(desk::MANAGE),
+                ActionRole::Secondary
+            ))),
             ..Default::default()
         }
     );
@@ -726,6 +771,8 @@ async fn stopped_by_names_delivering_peer_with_via() {
         ..Default::default()
     };
 
+    // musterd answered before the stop.
+    set_status(&mut state, ready(&[("mac-b", true), ("mac-c", true)]));
     status.doc = Some(run("mac-b", "mac-b"));
     set_status(&mut state, status.clone());
     let view = desk(&state);
@@ -747,6 +794,7 @@ async fn stopped_by_names_delivering_peer_with_via() {
         .find(|r| r.kind() == AttentionKind::AttentionDeskEnded)
         .unwrap();
     assert_eq!(ended.title, desk(&state).stopped_by);
+    assert_eq!(ended.key, "desk.ended.chord.7/mac-c/e1", "keyed by the run");
     assert_eq!(ids(&ended.actions), [RESUME_DESK, DISMISS]);
     fixtures::act(&mut state, &ctx, &ended.key, RESUME_DESK);
     assert_eq!(state.desk.sent, [Op::Resume(true)]);
@@ -883,6 +931,66 @@ fn summary_picks_the_more_severe_direction() {
     assert_eq!(inbound.tone(), outbound.tone());
     assert_eq!(outbound.state(), AccessState::Active);
     assert_eq!(member.summary.as_ref().unwrap(), &outbound);
+}
+
+/// A one-way full line is never the panel's line: an offline, connecting,
+/// paused or locked Mac reads as such, not as "Mac-B can use this Mac",
+/// and this Mac being locked reads over "This Mac can use Mac-B".
+#[test]
+fn summary_never_shows_one_way_full_access() {
+    let mut state = macs();
+    let check = |state: &mut State, edit: &dyn Fn(&mut State, &mut v1::DeskStatus)| {
+        let mut status = ready(&[("mac-b", true)]);
+        edit(state, &mut status);
+        set_status(state, status);
+        let view = desk(state);
+        let member = row(&view, "mac-b");
+        let (inbound, outbound) = lines(member);
+        let summary = member.summary.clone().unwrap();
+        assert_ne!(summary.state(), AccessState::Full, "{}", summary.text);
+        (inbound, outbound, summary)
+    };
+
+    // Offline: the roster says so.
+    let (inbound, outbound, summary) = check(&mut state, &|state, _| {
+        state.network.as_mut().unwrap().members[1].presence = "offline".into();
+    });
+    assert_eq!(inbound.state(), AccessState::Full);
+    assert_eq!(outbound.state(), AccessState::Offline);
+    assert_eq!(summary, outbound);
+    assert_eq!(summary.text, t!(desk::OUT_OFFLINE, mac = "Mac-B"));
+    state.network.as_mut().unwrap().members[1].presence = "online".into();
+
+    // Connecting: linked neither way yet.
+    let (_, outbound, summary) = check(&mut state, &|_, status| {
+        let p = peer_of(status, "mac-b");
+        p.linked_in = false;
+        p.linked_out = false;
+    });
+    assert_eq!(outbound.state(), AccessState::Connecting);
+    assert_eq!(summary, outbound);
+
+    // Mac-B paused its own switch.
+    let (_, outbound, summary) = check(&mut state, &|_, status| {
+        peer_of(status, "mac-b").reasons = vec![DeskReason::Paused as i32];
+    });
+    assert_eq!(outbound.state(), AccessState::NotSharing);
+    assert_eq!(summary.text, t!(desk::OUT_PAUSED, mac = "Mac-B"));
+
+    // Mac-B is locked: the pointer only.
+    let (_, outbound, summary) = check(&mut state, &|_, status| {
+        peer_of(status, "mac-b").availability = DeskAvailability::PointerOnly as i32;
+    });
+    assert_eq!(outbound.state(), AccessState::PointerOnly);
+    assert_eq!(summary, outbound);
+
+    // This Mac is locked and Mac-B is open: the limited direction reads.
+    let (inbound, outbound, summary) = check(&mut state, &|_, status| {
+        status.reasons = vec![DeskReason::Locked as i32];
+    });
+    assert_eq!(inbound.state(), AccessState::PointerOnly);
+    assert_eq!(outbound.state(), AccessState::Full);
+    assert_eq!(summary, inbound);
 }
 
 /// Every reason a Mac reports reads as a line (menu-bar-ui §9.7).
@@ -1233,11 +1341,8 @@ async fn grant_actions_never_offer_dont_ask() {
             .unwrap()
             .offer_dont_ask
     );
-    // The member switch has no confirmation at all.
-    let view = desk(&state);
-    assert!(row(&view, "mac-b").actions.iter().all(|a| a.id != ADD));
-
-    // `dont_ask` is ignored: each still writes exactly one grant.
+    // `dont_ask` is ignored: each still writes exactly one grant, and so
+    // does the member switch, which has no confirmation at all.
     for (key, id) in [(invite.key.as_str(), ALLOW), (candidate.key.as_str(), ADD)] {
         crate::update::intent(
             &mut state,
@@ -1251,16 +1356,32 @@ async fn grant_actions_never_offer_dont_ask() {
             },
         );
     }
+    intent_desk(
+        &mut state,
+        &ctx,
+        app::desk_intent::Op::SetShare(app::DeskShare {
+            device_id: "mac-b".into(),
+            on: true,
+        }),
+    );
     fixtures::act(&mut state, &ctx, &invite.key, DECLINE);
     assert_eq!(
         state.desk.sent,
         [
             Op::AcceptInvite(grant("mac-c", true)),
             Op::AddMember(grant("mac-c", true)),
+            Op::SetRights(grant("mac-b", true)),
             Op::DeclineInvite("mac-c".into()),
         ]
     );
-    assert!(state.menu.dismissed.get(&invite.key).is_none());
+    // Nothing is remembered that would skip the next confirmation.
+    for key in [
+        invite.key.as_str(),
+        candidate.key.as_str(),
+        "desk.member.mac-b",
+    ] {
+        assert!(state.menu.dismissed.get(key).is_none(), "{key}");
+    }
 }
 
 // ------------------------------------------------------------- empty states
@@ -1686,6 +1807,141 @@ async fn dismissed_interrupted_stays_dismissed_across_reload() {
     );
 }
 
+/// ADR 0436 §7: a dismissed update row stays dismissed after a relaunch,
+/// although the first status arrives before Mac-C's DeviceInfo says it has
+/// no desk.v1; it ends once Mac-C speaks desk.v1.
+#[tokio::test]
+async fn dismissed_update_row_survives_relaunch_before_device_info() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let older = |state: &mut State| {
+        state.known_hosts.insert(
+            "mac-c".into(),
+            crate::state::KnownHost {
+                platform: "macos".into(),
+                services: Vec::new(),
+            },
+        );
+    };
+    let mut status = ready(&[("mac-c", true)]);
+    status.peers.clear();
+    let mut state = macs();
+    older(&mut state);
+    state.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    set_status(&mut state, status.clone());
+    assert_eq!(keys(&rows_now(&state)), ["desk.update.mac-c"]);
+    fixtures::act(&mut state, &ctx, "desk.update.mac-c", DISMISS);
+    assert!(rows_now(&state).is_empty());
+
+    // Another launch: musterd answers before Mac-C's DeviceInfo.
+    let mut relaunched = macs();
+    relaunched.known_hosts.remove("mac-c");
+    relaunched.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    set_status(&mut relaunched, status.clone());
+    let stored = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    assert!(stored.get("desk.update.mac-c").is_some(), "kept on disk");
+    // Sharing paused for a while does not end it either.
+    status.policy.as_mut().unwrap().enabled = false;
+    set_status(&mut relaunched, status.clone());
+    status.policy.as_mut().unwrap().enabled = true;
+    set_status(&mut relaunched, status.clone());
+    older(&mut relaunched);
+    assert!(rows_now(&relaunched).is_empty(), "still dismissed");
+
+    // Mac-C updates: the condition ends, and so does the dismissal.
+    relaunched
+        .known_hosts
+        .get_mut("mac-c")
+        .unwrap()
+        .services
+        .push(muster_proto::DESK.into());
+    set_status(&mut relaunched, status);
+    assert!(relaunched.menu.dismissed.get("desk.update.mac-c").is_none());
+}
+
+/// A relay row's dismissal waits while Mac-B is not linked (its path is
+/// not known), and ends on a direct path.
+#[tokio::test]
+async fn dismissed_relay_row_waits_for_a_known_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    let mut status = ready(&[("mac-b", true)]);
+    peer_of(&mut status, "mac-b").path = DeskPath::Relay as i32;
+    set_status(&mut state, status.clone());
+    fixtures::act(&mut state, &ctx, "desk.relay.mac-b", DISMISS);
+    assert!(rows_now(&state).is_empty());
+
+    // musterd restarted: Mac-B is not linked yet.
+    let mut unlinked = status.clone();
+    let p = peer_of(&mut unlinked, "mac-b");
+    p.linked_in = false;
+    p.linked_out = false;
+    p.path = DeskPath::Unknown as i32;
+    set_status(&mut state, unlinked);
+    set_status(&mut state, status.clone());
+    assert!(rows_now(&state).is_empty(), "still dismissed");
+
+    // A direct path ends the condition; the next relay path shows again.
+    let mut direct = status.clone();
+    peer_of(&mut direct, "mac-b").path = DeskPath::Direct as i32;
+    set_status(&mut state, direct);
+    set_status(&mut state, status);
+    assert_eq!(keys(&rows_now(&state)), ["desk.relay.mac-b"]);
+}
+
+/// A peer's chord row is keyed by the stopped run, so its dismissal holds
+/// while the watch reopens; it expires 10 minutes after this core saw the
+/// stop, and a stop already there at launch is old news (no row).
+#[tokio::test]
+async fn chord_row_keyed_by_run_across_reopen_and_relaunch() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    state.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    let mut stopped = ready(&[("mac-b", true)]);
+    stopped.mode = DeskMode::Stopped as i32;
+    stopped.doc = Some(v1::DeskDocSummary {
+        run: Some(v1::DeskRun {
+            stamp: Some(v1::DeskStamp {
+                lamport: 9,
+                author: "mac-b".into(),
+            }),
+            active: false,
+            epoch: "e2".into(),
+            reason: DeskReason::Chord as i32,
+            delivered_by: "mac-b".into(),
+        }),
+        ..Default::default()
+    });
+    set_status(&mut state, ready(&[("mac-b", true)]));
+    set_status(&mut state, stopped.clone());
+    let key = "desk.ended.chord.9/mac-b/e2";
+    assert_eq!(keys(&rows_now(&state)), [key]);
+    let (_, at) = state.desk.chord.clone().unwrap();
+    assert_eq!(attention_rows(&state, at + ENDED_FOR_MS - 1).len(), 1);
+    assert!(attention_rows(&state, at + ENDED_FOR_MS).is_empty());
+
+    // The watch ends and reopens on the same stop: same row, same time.
+    state.desk.status = None;
+    set_status(&mut state, stopped.clone());
+    assert_eq!(state.desk.chord.as_ref().unwrap().1, at);
+    fixtures::act(&mut state, &ctx, key, DISMISS);
+    state.desk.status = None;
+    set_status(&mut state, stopped.clone());
+    assert!(rows_now(&state).is_empty(), "the dismissal holds");
+
+    // A relaunch finds the desk stopped: the status line says it, no row.
+    let mut relaunched = macs();
+    relaunched.menu.dismissed = crate::update::menu_bar::Seen::load_dismissed(dir.path());
+    set_status(&mut relaunched, stopped);
+    assert_eq!(
+        desk(&relaunched).status,
+        t!(desk::STATUS_STOPPED_BY, mac = "Mac-B")
+    );
+    assert!(rows_now(&relaunched).is_empty());
+}
+
 #[tokio::test]
 async fn desk_ended_rows_per_reason() {
     let dir = tempfile::tempdir().unwrap();
@@ -1883,15 +2139,50 @@ async fn clipboard_notice_row_and_dismiss() {
     assert_eq!(state.desk.sent, [Op::DismissClipboardNotice(true)]);
 }
 
+/// Manage…, Add a Mac… and every Open Settings… raise the main window and
+/// ask for Settings › Shared Macs, writing nothing; each saves the open
+/// drafts first.
 #[tokio::test]
 async fn settings_actions_raise_the_main_window_and_save_the_draft() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = fixtures::context(dir.path()).await;
     let mut state = macs();
-    set_status(&mut state, ready(&[("mac-b", true)]));
-    for id in [MANAGE, ADD_A_MAC] {
-        fixtures::act(&mut state, &ctx, KEY, id);
+    // Nothing shared yet, Mac-B on a relay while relay is off, and Mac-C
+    // stopped sharing with this Mac.
+    let mut status = ready(&[("mac-b", false), ("mac-c", true)]);
+    peer_of(&mut status, "mac-c").path = DeskPath::Relay as i32;
+    status.end = Some(v1::DeskEnd {
+        device_id: "mac-c".into(),
+        reason: DeskReason::GrantRevoked as i32,
+        at_unix_ms: now_ms(),
+    });
+    status.policy.as_mut().unwrap().grants[1].share = false;
+    set_status(&mut state, status.clone());
+    let view = desk(&state);
+    let add = view.empty_action.as_ref().unwrap();
+    assert_eq!(add.id, ADD_A_MAC);
+    let manage = view.manage.as_ref().unwrap();
+    for action in [add, manage] {
+        assert_eq!(action.presentation(), Presentation::RaiseMainWindow);
     }
+    fixtures::act(&mut state, &ctx, KEY, MANAGE);
+    fixtures::act(&mut state, &ctx, KEY, ADD_A_MAC);
+
+    status.policy.as_mut().unwrap().grants[1].share = true;
+    set_status(&mut state, status);
+    let rows = rows_now(&state);
+    let ended = rows
+        .iter()
+        .find(|r| r.kind() == AttentionKind::AttentionDeskEnded)
+        .unwrap();
+    let relay = find_row(&rows, "desk.relay.mac-c");
+    for row in [ended, relay] {
+        let open = &row.actions[0];
+        assert_eq!(open.id, OPEN_MUSTER_SETTINGS);
+        assert_eq!(open.presentation(), Presentation::RaiseMainWindow);
+        fixtures::act(&mut state, &ctx, &row.key, OPEN_MUSTER_SETTINGS);
+    }
+    assert_eq!(state.desk.opened, [SettingsSection::SharedMacs; 4]);
     assert!(state.desk.sent.is_empty());
     for id in [OPEN_MUSTER_SETTINGS, MANAGE, ADD_A_MAC, ADD_DEVICE, ARRANGE] {
         let action = It::MenuAction(app::MenuAction {

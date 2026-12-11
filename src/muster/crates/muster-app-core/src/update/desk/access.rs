@@ -234,19 +234,23 @@ pub(super) fn outbound(f: &Facts) -> app::AccessLine {
     }
 }
 
-/// Lower is more severe.
+/// Lower is more severe. Full access (SUCCESS) ranks last: any line that
+/// limits a direction, even a PLAIN one such as "Mac-B is offline", says
+/// more than the other direction being open.
 fn severity(line: &app::AccessLine) -> u8 {
     match line.tone() {
         Tone::Failed => 0,
         Tone::Attention => 1,
         Tone::Progress => 2,
-        Tone::Success => 3,
-        Tone::Plain => 4,
+        Tone::Plain => 3,
+        Tone::Success => 4,
     }
 }
 
 /// The panel's one line: the more severe direction, outbound on a tie, and
-/// "Both ways" when both are full.
+/// "Both ways" when both are full. A one-way FULL line is never the
+/// summary: an offline, connecting, paused or locked Mac reads as such, not
+/// as "{mac} can use this Mac" (ADR 0436 §5).
 pub(super) fn summary(inbound: &app::AccessLine, outbound: &app::AccessLine) -> app::AccessLine {
     if inbound.state() == AccessState::Full && outbound.state() == AccessState::Full {
         return line(AccessState::Full, Tone::Success, t!(desk::BOTH_WAYS));

@@ -71,11 +71,11 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
-use muster_desk::admission::Conditions;
 use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::admission::{Conditions, Granted};
 use muster_desk::arrange::Side;
 use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::InventoryPanel;
@@ -2030,6 +2030,25 @@ impl Engine {
         conditions
     }
 
+    /// [`Self::conditions`] and `peer`'s grants from one reading, for a
+    /// check that weighs one against the other ([`policy::admission`]).
+    fn admission(
+        &self,
+        daemon: &Daemon,
+        run_active: bool,
+        peer: &DeviceId,
+    ) -> (Conditions, Granted) {
+        let (mut conditions, granted) = policy::admission(
+            daemon,
+            self.adapter.readiness(),
+            self.adapter.session(&self.feed),
+            run_active,
+            peer,
+        );
+        conditions.remote_host |= self.remote_host;
+        (conditions, granted)
+    }
+
     fn own_panels(&self) -> Vec<Panel> {
         self.replica
             .topology()
@@ -2072,8 +2091,7 @@ impl Engine {
         }
         state.enters.push_back(now);
         let run_active = self.replica.run().active();
-        let conditions = self.conditions(daemon, run_active);
-        let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
+        let (conditions, granted) = self.admission(daemon, run_active, &peer);
         let candidate = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
@@ -2161,8 +2179,7 @@ impl Engine {
             });
         }
         let run_active = self.replica.run().active();
-        let conditions = self.conditions(daemon, run_active);
-        let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
+        let (conditions, granted) = self.admission(daemon, run_active, &peer);
         let in_desk = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
@@ -2429,11 +2446,13 @@ impl Engine {
                     self.forced_cursor = None;
                 }
                 if !own_doing(why) {
-                    let now_ns = self.now_ns();
+                    // Wall-clock time: the app expires the row against its
+                    // own clock, and the engine's monotonic clock stops
+                    // while the Mac sleeps (ADR 0436 §3).
                     self.sent_home = Some(v1::DeskEnd {
                         device_id: target.to_hex(),
                         reason: diagnostics::reason_code(why),
-                        at_unix_ms: self.diagnostics.unix_ms(now_ns),
+                        at_unix_ms: super::now_ms(),
                     });
                 }
                 Some(Left {
@@ -3006,9 +3025,12 @@ impl Engine {
             "desk: this Mac no longer shares with {}: coming home",
             target.short()
         );
+        // This Mac's own share turned off: nothing new for the app to
+        // report. An earlier end stays: a source only entering was never
+        // admitted, and the admission of a sending one already cleared it.
+        let kept = self.sent_home.clone();
         let left = self.go_home(Reason::GrantRevoked, true);
-        // This Mac's own share turned off: nothing for the app to report.
-        self.sent_home = None;
+        self.sent_home = kept;
         if let Some(left) = left {
             if left.captured {
                 self.capture_recall(left.target, ReleaseTrigger::TakenBack);
@@ -3375,13 +3397,19 @@ impl Engine {
                 self.local_sample(sample);
             }
         }
-        let conditions = self.conditions(daemon, run_active);
-        if let Some(source) = self.seat.visitor().map(|v| v.source()) {
-            let granted = policy::grants(daemon, &source, conditions.locked(), run_active);
-            if let Some(ended) = self.seat.recheck(&conditions, granted) {
-                self.ended(ended);
+        // The visitor's grant and this Mac's conditions from one reading: a
+        // switch turned off between two readings would revoke the visit
+        // with GRANT_REVOKED instead of PAUSED.
+        let conditions = match self.seat.visitor().map(|v| v.source()) {
+            Some(source) => {
+                let (conditions, granted) = self.admission(daemon, run_active, &source);
+                if let Some(ended) = self.seat.recheck(&conditions, granted) {
+                    self.ended(ended);
+                }
+                conditions
             }
-        }
+            None => self.conditions(daemon, run_active),
+        };
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
         // A new layout revision sends `Status` again on every inbound link,
         // even unchanged: a source that this Mac refused for stale geometry

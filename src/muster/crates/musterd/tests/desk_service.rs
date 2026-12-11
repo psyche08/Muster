@@ -165,6 +165,17 @@ async fn network(members: &[(&str, &str)]) -> Vec<Mac> {
             .unwrap()
             .unwrap();
     }
+    // A join completes before every roster lists the new Mac as active, and
+    // AddMember refuses a Mac this Mac's roster does not hold yet.
+    wait("every roster lists every Mac", || {
+        macs.iter().all(|x| {
+            let roster = x.roster().read().unwrap();
+            macs.iter()
+                .filter(|y| y.id() != x.id())
+                .all(|y| roster.state().active(&y.id()).is_some())
+        })
+    })
+    .await;
     macs
 }
 
@@ -2600,7 +2611,16 @@ async fn watch_names_target_visitor_and_end() {
     let end = home.end.unwrap();
     assert_eq!(end.device_id, b.id().to_hex());
     assert_eq!(end.reason, v1::DeskReason::Released as i32);
-    assert!(end.at_unix_ms > 0);
+    // Wall-clock time, as the app judges the row's expiry by it.
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    assert!(
+        wall.abs_diff(end.at_unix_ms) < 5_000,
+        "at_unix_ms {} is not near the wall clock {wall}",
+        end.at_unix_ms
+    );
 
     a_desk.enter(b.id()).await.expect("admitted again");
     let again = watched(&mut watch, "Mac-A sending again", |s| {

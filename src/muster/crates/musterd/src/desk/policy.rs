@@ -12,7 +12,8 @@
 //!
 //! **Admission facts.** [`grants`] asks `authorize` for the two rights an
 //! `Enter` can need, on this Mac's state as it is now; [`conditions`]
-//! gathers what the seat needs about this Mac (§5.8).
+//! gathers what the seat needs about this Mac (§5.8); [`admission`] reads
+//! both at once, for a check that weighs one against the other.
 
 use muster_core::policy::{DeskRight, LocalPolicy, Permission, TargetState, authorize};
 use muster_core::roster::State;
@@ -155,23 +156,94 @@ fn remote_host(daemon: &Daemon) -> bool {
 pub(crate) fn conditions(
     daemon: &Daemon,
     adapter: ReadinessState,
-    mut session: Availability,
+    session: Availability,
     run_active: bool,
 ) -> Conditions {
-    session.set_locked_use(daemon.locked_use.active());
-    let enabled = super::shares(daemon);
-    Conditions {
-        session,
-        adapter,
-        covered: daemon.covered(),
-        blackout: daemon
-            .blackout
-            .as_ref()
-            .is_some_and(crate::blackout::Blackout::enabled),
-        remote_host: remote_host(daemon),
-        enabled,
+    let here = Here::read(daemon);
+    let policy = daemon.policy().read().unwrap();
+    here.conditions(&policy, adapter, session, run_active)
+}
+
+/// [`conditions`] and `peer`'s [`grants`] from one reading of the roster,
+/// the policy, the hold and the covers. Read apart, a switch turned off
+/// (or a cover raised) between the two readings passes the conditions and
+/// fails the grant, and the seat's recheck ends the visit with
+/// `GRANT_REVOKED` instead of `PAUSED`, which the visitor then shows as
+/// the other Mac having stopped sharing with it (ADR 0436).
+pub(crate) fn admission(
+    daemon: &Daemon,
+    adapter: ReadinessState,
+    session: Availability,
+    run_active: bool,
+    peer: &DeviceId,
+) -> (Conditions, Granted) {
+    let here = Here::read(daemon);
+    // The roster before the policy, as everywhere.
+    let roster = daemon.roster().read().unwrap();
+    let policy = daemon.policy().read().unwrap();
+    let conditions = here.conditions(&policy, adapter, session, run_active);
+    let target = TargetState {
+        locked: conditions.locked(),
+        covered: here.cover || here.locked_use || here.blackout,
+        host: Some(daemon.device_id()),
         run_active,
-        announces_placement: false,
+        held: here.held,
+    };
+    let granted = Granted::from_authorize(|right: DeskRight| {
+        authorize(
+            roster.state(),
+            peer,
+            &Permission::Desk(right),
+            &policy,
+            &target,
+        )
+        .is_allow()
+    });
+    (conditions, granted)
+}
+
+/// What the seat and `authorize` both read about this Mac outside the
+/// policy, read once and before any policy or roster lock is taken.
+struct Here {
+    cover: bool,
+    locked_use: bool,
+    blackout: bool,
+    remote_host: bool,
+    held: bool,
+}
+
+impl Here {
+    fn read(daemon: &Daemon) -> Here {
+        Here {
+            cover: daemon.covered(),
+            locked_use: daemon.locked_use.active(),
+            blackout: daemon
+                .blackout
+                .as_ref()
+                .is_some_and(crate::blackout::Blackout::enabled),
+            remote_host: remote_host(daemon),
+            held: daemon.desk.held(),
+        }
+    }
+
+    fn conditions(
+        &self,
+        policy: &LocalPolicy,
+        adapter: ReadinessState,
+        mut session: Availability,
+        run_active: bool,
+    ) -> Conditions {
+        session.set_locked_use(self.locked_use);
+        Conditions {
+            session,
+            adapter,
+            covered: self.cover,
+            blackout: self.blackout,
+            remote_host: self.remote_host,
+            enabled: policy.desk.shares(self.held),
+            run_active,
+            announces_placement: false,
+        }
     }
 }
 

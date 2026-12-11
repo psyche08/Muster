@@ -35,6 +35,8 @@ const PERMISSION: &str = "desk.permission.";
 const INVITE: &str = "desk.invite.";
 const INTERRUPTED_ROW: &str = "desk.interrupted";
 const ENDED: &str = "desk.ended.";
+/// A stop another Mac's release chord delivered, keyed by the stopped run.
+const ENDED_CHORD: &str = "desk.ended.chord.";
 const RELAY: &str = "desk.relay.";
 const UPDATE: &str = "desk.update.";
 const CLIPBOARD_NOTICE_ROW: &str = "desk.clipboard_notice";
@@ -94,12 +96,20 @@ pub(crate) struct Desk {
     notice: String,
     /// The last Pause Sharing and Quit id whose write answered OK.
     paused_for_quit: u64,
-    /// A stop another Mac's release chord delivered, and when this core
-    /// first saw it: the time of its ended row.
+    /// A stop another Mac's release chord delivered (its run, as
+    /// [`peer_chord`] names it), and when this core first saw it: the time
+    /// of its ended row; 0 for a stop already there when this core first
+    /// heard musterd, which shows no row.
     chord: Option<(String, u64)>,
+    /// Whether musterd has answered since this core started.
+    heard: bool,
     /// Every request written, for the tests.
     #[cfg(test)]
     pub sent: Vec<Op>,
+    /// Every Settings page asked for, for the tests (the navigation itself
+    /// is its own slice).
+    #[cfg(test)]
+    pub opened: Vec<SettingsSection>,
 }
 
 struct DeskWatch {
@@ -281,19 +291,61 @@ fn set_status(state: &mut State, mut status: v1::DeskStatus) {
     // Diagnostics are never projected.
     status.diagnostics = None;
     let now = now_ms();
+    let heard = std::mem::replace(&mut state.desk.heard, true);
     let seen = state.desk.chord.take();
     state.desk.chord = peer_chord(&status).map(|run| match seen {
         Some((key, at)) if key == run => (key, at),
+        // Already stopped when this core first heard musterd, as after a
+        // relaunch: old news. The status line says it; no row reappears.
+        _ if !heard => (run, 0),
         _ => (run, now),
     });
     state.desk.status = Some(status);
-    // A dismissal lasts while its row would show: the next interruption,
-    // relay path or update shows again.
+    // A dismissal lasts until its condition is known to have ended: the
+    // next interruption, relay path or update shows again. A row that does
+    // not show now only because its facts are not known yet (a Mac's
+    // services arrive with its DeviceInfo, after the first status; a path
+    // once it links), or because sharing with that Mac is off for now,
+    // keeps its dismissal.
     let live: HashSet<String> = rows(state, now).into_iter().map(|r| r.row.key).collect();
+    let held = undecided(state);
     state
         .menu
         .dismissed
-        .retain(|key| !key.starts_with(PREFIX) || live.contains(key));
+        .retain(|key| !key.starts_with(PREFIX) || live.contains(key) || held.contains(key));
+}
+
+/// The relay and update rows of added Macs whose condition may still hold
+/// although the row does not show: their dismissals stay.
+fn undecided(state: &State) -> HashSet<String> {
+    let Some(status) = &state.desk.status else {
+        return HashSet::new();
+    };
+    let policy = policy(status);
+    let mut keys = HashSet::new();
+    for grant in &policy.grants {
+        let id = grant.device_id.as_str();
+        let peer = status.peers.iter().find(|p| p.device_id == id);
+        let incompatible = peer.is_some_and(|p| p.incompatible);
+        if incompatible || speaks_desk(state, id) != Some(true) {
+            keys.insert(format!("{UPDATE}{id}"));
+        }
+        let relay_over = peer.is_some_and(|p| {
+            let linked = p.linked_out || p.linked_in;
+            let relay_allowed =
+                policy.allow_relay && p.rights_for_you.as_ref().is_some_and(|r| r.relay);
+            linked
+                && match p.path() {
+                    v1::DeskPath::Direct => true,
+                    v1::DeskPath::Relay => relay_allowed,
+                    v1::DeskPath::Unknown => false,
+                }
+        });
+        if !relay_over {
+            keys.insert(format!("{RELAY}{id}"));
+        }
+    }
+    keys
 }
 
 /// The stopped run, if another Mac's release chord stopped it: its stamp
@@ -459,6 +511,8 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
 /// Settings › Shared Macs; the shell raises the main window
 /// (`RAISE_MAIN_WINDOW`).
 fn show_settings(state: &mut State, ctx: &Ctx) {
+    #[cfg(test)]
+    state.desk.opened.push(SettingsSection::SharedMacs);
     super::open_settings(
         state,
         ctx,
@@ -693,6 +747,13 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
         concealed_note: t!(desk::CONCEALED_NOTE),
         ..Default::default()
     };
+    // Manage… only opens Settings › Shared Macs, which shows while
+    // musterd restarts, so the Members tile keeps it (ADR 0436 §2.4).
+    view.manage = Some(raising(panel_action(
+        MANAGE,
+        t!(desk::MANAGE),
+        ActionRole::Secondary,
+    )));
     let Some(status) = &state.desk.status else {
         // Until musterd answers, nothing is claimed and nothing is editable.
         view.loading = true;
@@ -758,11 +819,6 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     view.panel_members = members.len().min(PANEL_MEMBERS) as u32;
     view.members_more = super::menu_bar::more(members.len(), PANEL_MEMBERS);
     view.members_tile = t!(desk::MEMBERS_TILE, count = members.len());
-    view.manage = Some(raising(panel_action(
-        MANAGE,
-        t!(desk::MANAGE),
-        ActionRole::Secondary,
-    )));
     view.candidates = candidates(state, status);
     let (empty_text, empty_action) = empty_state(&policy, on, &members, &view.candidates);
     view.empty_text = empty_text;
@@ -1253,7 +1309,7 @@ fn rows(state: &State, now: u64) -> Vec<AttentionItem> {
     {
         push(end.at_unix_ms, row);
     }
-    if let Some((_, at)) = &state.desk.chord
+    if let Some((chord, at)) = &state.desk.chord
         && now < at.saturating_add(ENDED_FOR_MS)
         && let Some(run) = status.doc.as_ref().and_then(|doc| doc.run.as_ref())
     {
@@ -1266,7 +1322,7 @@ fn rows(state: &State, now: u64) -> Vec<AttentionItem> {
         push(
             *at,
             attention(
-                format!("{ENDED}{at}"),
+                format!("{ENDED_CHORD}{chord}"),
                 AttentionKind::AttentionDeskEnded,
                 Tone::Attention,
                 stopped_by(state, run),
@@ -1357,7 +1413,11 @@ fn rows(state: &State, now: u64) -> Vec<AttentionItem> {
                 AttentionKind::AttentionDeskInvite,
                 Tone::Attention,
                 t!(desk::INVITE_TITLE, mac = mac),
-                t!(desk::INVITE_DETAIL, mac = mac),
+                t!(
+                    desk::INVITE_DETAIL,
+                    mac = mac,
+                    note = t!(desk::CONCEALED_NOTE)
+                ),
                 mac.clone(),
                 vec![
                     allow,

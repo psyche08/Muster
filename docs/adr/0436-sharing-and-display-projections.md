@@ -555,8 +555,10 @@ message CopyText {
   `MenuBarView.supported`) and absent on phones and embedded cores. Until
   the first `DeskStatus`, and after the watch ends until musterd answers
   again, it carries only `supported`, `key`, `loading = true`,
-  `switch_label`, `switch_editable = false` and `concealed_note`; the menu
-  bar mode reads IDLE then.
+  `switch_label`, `switch_editable = false`, `concealed_note` and `manage`
+  (navigation, not a claim: the Members tile keeps Manage… while musterd
+  restarts, and `members_tile` stays empty); the menu bar mode reads IDLE
+  then.
 - `ViewModel.monitors` is present on the same cores while musterd has a
   monitors helper. An `Unavailable` answer removes it until a later watch
   succeeds. `loading` holds until `MonitorsStatus.listed`.
@@ -601,7 +603,8 @@ Row keys (`<id>` is a device id, `<uuid>` a display UUID):
 | `desk.draft` | `DeskDraftView` |
 | `desk.invite.<id>` | `ATTENTION_DESK_INVITE` |
 | `desk.interrupted` | `ATTENTION_DESK_INTERRUPTED` |
-| `desk.ended.<at_unix_ms>` | `ATTENTION_DESK_ENDED` |
+| `desk.ended.<at_unix_ms>` | `ATTENTION_DESK_ENDED` from `DeskStatus.end` |
+| `desk.ended.chord.<lamport>/<author>/<epoch>` | `ATTENTION_DESK_ENDED` for a peer's chord stop, keyed by the stopped run |
 | `desk.relay.<id>` | `ATTENTION_RELAY_BLOCKED` |
 | `desk.update.<id>` | `ATTENTION_NEEDS_UPDATE` |
 | `desk.clipboard_notice` | `ATTENTION_CLIPBOARD_NOTICE` |
@@ -717,15 +720,20 @@ message MonitorsStatus {
 - `end` is recorded when a `Sending` source comes home for any reason
   but this Mac's own doing: not `NONE` (a Leave or the capture's
   release), `PAUSED`, `STOPPED`, `SECURE_INPUT`, nor this Mac's own share
-  turned off (`leave_unshared`). It is cleared when the next crossing is
-  admitted. app-core shows `DESK_ENDED` only for `SILENCE`,
-  `GRANT_REVOKED`, `RELEASED`, `LOCAL_INPUT`, `REMOTE_CONTROLLED`,
-  `ADAPTER_DOWN`, `INTERRUPTED` and `INTERFACE_DOWN`.
+  turned off (`leave_unshared`, which also leaves an earlier `end` as it
+  was). It is cleared when the next crossing is admitted, and only then.
+  `at_unix_ms` is wall-clock time (`SystemTime`), never the engine's
+  monotonic clock, which stops while the Mac sleeps: app-core judges the
+  10-minute expiry against its own wall clock. app-core shows
+  `DESK_ENDED` only for `SILENCE`, `GRANT_REVOKED`, `RELEASED`,
+  `LOCAL_INPUT`, `REMOTE_CONTROLLED`, `ADAPTER_DOWN`, `INTERRUPTED` and
+  `INTERFACE_DOWN`.
 - These fields live in the engine's status, which the watch compares, so
   a crossing wakes every watch.
 - `muster desk status --json` gains `sending_to`, `visitor`, `end`,
-  `tiles[].name` and `permissions.holder_path`; `muster monitors` JSON
-  gains `listed`.
+  `tiles[].name` and `permissions.holder_path` (it serializes the proto).
+  `listed` is read by the app's monitors watch only: muster-cli has no
+  monitors command, so it has no CLI surface until one exists.
 
 ### 4. Watches
 
@@ -766,8 +774,11 @@ one.
   (S13 swaps in a key that names displays, with the Add, Allow and Remove
   text, in one change).
 - `concealed_note` is exactly "Items a password manager marks as
-  concealed are never shared". Every caption and Confirm that mentions
-  the clipboard uses it, never an unconditional promise.
+  concealed are never shared". Every caption, row detail and Confirm that
+  says the clipboard is shared uses it (the switch caption beside it, the
+  invite row's detail, Add and Allow), never an unconditional promise.
+  Remove and Stop Sharing say the clipboard stops, which needs no
+  caveat.
 - While `enabled_by_default` holds and `stopped_reason` is `"flowbar"`,
   the switch is not editable, with `desk.disconnect_flowbar` as the
   reason.
@@ -776,7 +787,11 @@ one.
 **Mode, status and tone.** `mode` is `DeskStatus.mode`, except that
 app-core reads NEEDS_PERMISSION itself: UNAVAILABLE with `ADAPTER_DOWN`
 while a required permission is missing, or OFF with a Mac added and a
-required permission missing.
+required permission missing. This musterd reports `permissions` only from
+a running service, and a Mac that misses a permission runs the service
+with `ADAPTER_DOWN`, so with it OFF always reads "Not running" (OFF means
+the desk service is not configured or not started); the OFF rule (R9)
+stays for a musterd that reports its permissions while OFF.
 
 | Mode | Status | Tone | Other fields |
 |---|---|---|---|
@@ -788,7 +803,7 @@ required permission missing.
 | RECEIVING_POINTER | "{mac} is moving the pointer on this locked Mac" | PROGRESS | `take_back` |
 | PAUSED | "Sharing is off", or the Flowbar hold | PLAIN | — |
 | INTERRUPTED | "Sharing stopped after repeated interruptions" | FAILED | the interrupted row |
-| NEEDS_PERMISSION | "Waiting for {permission} permission" | FAILED | `status_fix` |
+| NEEDS_PERMISSION | "Waiting for permission: {permission}" | FAILED | `status_fix` |
 | UNAVAILABLE with `INTERRUPTED` | "Interrupted · resuming" | PROGRESS | — |
 | UNAVAILABLE with `INTERFACE_DOWN` | the reason | ATTENTION | `detail`: "Not connected over {interface}" |
 | UNAVAILABLE, other | "Unavailable: {reason}" (the first reason) | ATTENTION once a Mac is shared, else PLAIN | — |
@@ -811,6 +826,7 @@ Mac's own state; the outbound line is this Mac using that Mac, from its
 |---|---|---|---|---|
 | both | `share` off (U-c) | NOT_SHARED | PLAIN | "Not shared with {mac}" on both lines |
 | both | this Mac's switch off | NOT_SHARING | PLAIN | "This Mac isn't sharing" |
+| both | OFF: no desk service runs | UNAVAILABLE | ATTENTION | "This Mac is unavailable: keyboard and mouse sharing isn't running" on both lines (`in_unavailable`) |
 | inbound | STOPPED | UNAVAILABLE | ATTENTION | "Sharing is stopped" |
 | inbound | its path is RELAY and `allow_relay` is off | RELAY_BLOCKED | ATTENTION | "Not connected directly — sharing over a relay is off" |
 | inbound | it is the visitor | ACTIVE | PROGRESS | "{mac} is using this Mac" |
@@ -829,11 +845,16 @@ Mac's own state; the outbound line is this Mac using that Mac, from its
 | outbound | it is `sending_to` | ACTIVE | PROGRESS | "Controlling {mac}" |
 | outbound | POINTER_ONLY | POINTER_ONLY | PLAIN | "{mac} is locked: the pointer only" |
 | outbound | UNAVAILABLE | UNAVAILABLE | ATTENTION | "{mac} is unavailable: {reason}" |
+| outbound | linked, availability UNKNOWN (its first `Status` has not arrived) | CONNECTING | PLAIN | "Connecting to {mac}…" |
 | outbound | available with input, without clipboard | KEYBOARD_ONLY | ATTENTION | "This Mac can use {mac}; {mac} doesn't share its clipboard and may run an older Muster" |
 | outbound | otherwise | FULL | SUCCESS | "This Mac can use {mac}" |
 
 `summary` is the more severe line by tone (FAILED, ATTENTION, PROGRESS,
-SUCCESS, PLAIN), outbound on a tie, and "Both ways" when both are FULL.
+PLAIN, SUCCESS), outbound on a tie, and "Both ways" when both are FULL.
+SUCCESS ranks last because FULL is the only SUCCESS line: a direction
+that is limited, even plainly (offline, connecting, the other Mac paused,
+a lock), says more than the other direction being open, so a one-way
+FULL line is never the summary.
 `path_label` is "Direct · {ms} ms", "Over {interface} · {ms} ms" for a
 desk lane, or "Over a relay", from the outbound or inbound link.
 
@@ -870,7 +891,9 @@ options --interface` accepts, plus the current value when it is a BSD
 name set from the CLI. `interface` is `DeskPolicy.interface`.
 
 **Members tile.** Settings › Members shows `members_tile` ("Shared Macs:
-{count}") with `manage`, whenever `supported`.
+{count}") with `manage`, whenever `supported`. While `loading`, `manage`
+is present and `members_tile` is empty: the count is not claimed until
+musterd answers.
 
 ### 6. The displays projection
 
@@ -930,7 +953,7 @@ sharing needs it, and Settings › This device keeps its own row.
 | DESK_INTERRUPTED | `desk.interrupted` | FAILED | Turn On Again, Dismiss |
 | RECONNECT_FAILED | `monitors.reconnect.<uuid>` | FAILED | Try Again, Forget |
 | DISPLAY_FAILED | `monitors.failed.<uuid>` | FAILED; ATTENTION for a software fallback | Try Again or Open Settings…, Dismiss |
-| DESK_ENDED | `desk.ended.<at>` | ATTENTION; FAILED for ADAPTER_DOWN | Resume Sharing (a peer's chord), Open Settings… (GRANT_REVOKED), Dismiss |
+| DESK_ENDED | `desk.ended.<at>`, `desk.ended.chord.<run>` | ATTENTION; FAILED for ADAPTER_DOWN | Resume Sharing (a peer's chord), Open Settings… (GRANT_REVOKED), Dismiss |
 | RELAY_BLOCKED | `desk.relay.<id>` | ATTENTION | inbound: Allow Over Relay… (Open Settings), Dismiss; outbound: Dismiss |
 | DESK_INVITE | `desk.invite.<id>` | ATTENTION | Allow… (Confirm, PRIMARY), Decline |
 | NEEDS_UPDATE | `desk.update.<id>` | ATTENTION | Dismiss |
@@ -943,14 +966,27 @@ sharing needs it, and Settings › This device keeps its own row.
 - DESK_ENDED comes from `DeskStatus.end`, or from a peer's chord stop
   (`run.active` false, reason CHORD, `delivered_by` set). It clears on
   the next crossing, Resume or dismissal, and expires 10 minutes after
-  `at_unix_ms`, judged when the view is projected.
+  `at_unix_ms`, judged when the view is projected. A chord stop carries
+  no time: its row is keyed by the stopped run (`lamport/author/epoch`),
+  so its key and its dismissal survive a reopened watch and a relaunch,
+  and it expires 10 minutes after this core first saw the stop. A stop
+  already there when this core first hears musterd (after a launch) is
+  old news: the status line says it, and no row shows.
 - RECONNECT_FAILED clears when Try Again succeeds or on Forget;
   RELAY_BLOCKED on a direct path or `allow_relay` on.
 - Order: while the service is not READY, only the S15 card. Otherwise
   FAILED rows first, then the kinds in the table's order, then newest
   first, then by key; at most 3 (`ATTENTION_CAP`).
 - Dismissals persist in `menu-dismissed.json` beside `menu-seen.json`,
-  through the same capped store.
+  through the same capped store. A dismissal lasts until its row's
+  condition is known to have ended, judged on each status: then the next
+  interruption, relay path or update shows again. A row that does not
+  show now only because its facts are not known yet, or because sharing
+  with that Mac is off for now, keeps its dismissal: `desk.update.<id>`
+  until that Mac reports `desk.v1` (its services arrive with its
+  DeviceInfo, after the first status of a launch) or leaves the list;
+  `desk.relay.<id>` until it is linked over a direct path, or relay is
+  allowed both ways, or it leaves the list.
 - Allow, Add and `set_share(true)` never set `offer_dont_ask`, and
   app-core ignores `MenuAction.dont_ask` for them (R12).
 
@@ -960,8 +996,13 @@ S15's `MenuBarView` gains no field:
 
 - `mode`: RECEIVING and RECEIVING_POINTER give RECEIVING; SENDING and
   POINTING give SENDING; otherwise IDLE.
-- `badge`: PROBLEM for a required permission row missing or DESK
-  INTERRUPTED; NEEDS_YOU for an invite.
+- `badge`: S15's rule (ADR 0435): PROBLEM for any FAILED attention row
+  that shows. From sharing these are a required permission missing,
+  DESK_INTERRUPTED and DESK_ENDED for ADAPTER_DOWN (later also the
+  displays' FAILED rows). NEEDS_YOU for an invite. A dismissed row no
+  longer counts: dismissing the interrupted row clears PROBLEM while the
+  status line still reads FAILED, as the person has seen it. Permission
+  rows offer no Dismiss.
 - `quit_keeps_sharing` and `pause_and_quit_label` ("Pause Sharing and
   Quit") hold while sharing is on; `quit_caption` reads "Sharing with
   your other Macs continues".
@@ -989,7 +1030,47 @@ no echo.
   Macs, Displays, Integrations, File protection. Shared Macs and Displays
   show while their view's `supported` holds.
 
-### 10. The arrangement draft
+### 10. The mini map and the arrangement draft
+
+**The mini map** (`DeskView.layout`, slice S16-4b):
+
+- **Tiles** come from `DeskStatus.doc.tiles` (the layout, not `applied`),
+  in that order, for this Mac and every Mac with an entry here; another
+  member's tiles are walls for this Mac and are left out. `layout` is
+  absent while no tile is left. `key` is `desk.tile.<id>/<uuid>`;
+  `rect` is the tile's `frame`; `extent` is the union of the listed
+  frames.
+- **Title:** `DeskTile.name`; an unnamed display is numbered per Mac in
+  tile order with `monitors.unnamed_built_in` or
+  `monitors.unnamed_external`.
+- **Label tile:** each Mac's largest tile by frame area, the first in
+  tile order on a tie. Only it has `label_tile` and carries `mac_label`
+  (the Mac's name; "This Mac", `menu.scope_this_mac`, on this Mac's),
+  `pointer_here`, `places` and the arrow's ends (`DeskArrow` holds tile
+  keys). `color_slot` is `DeskStatus.color_slots`, `this_mac` marks
+  this Mac's tiles.
+- **State:** OFFLINE while the Mac is offline in the roster or
+  `doc.offline` lists it (drawn from the cache). Otherwise PAUSED for
+  another Mac whose outbound line (§5) is NOT_SHARED (this Mac's share
+  for it is off) or NOT_SHARING (its switch, or this Mac's, is off), and
+  for this Mac's own tiles while its switch is off. Otherwise ONLINE.
+- **`pointer_here`:** on the label tile of `sending_to` while the mode is
+  SENDING or POINTING, otherwise on this Mac's label tile.
+- **Arrow** (`DeskLayoutView.arrow`), following `mode`: SENDING and
+  POINTING, from this Mac's label tile to `sending_to`'s; RECEIVING and
+  RECEIVING_POINTER, from the visitor's label tile to this Mac's; absent
+  otherwise, or when either Mac has no tile.
+- **`a11y_position`:** the adjacency sentence from `arrange::seam`, as in
+  the draft.
+- **Actions:** every tile has Arrange… (`arrange`, RAISE_MAIN_WINDOW;
+  disabled with "Add a Mac first" while no Mac is shared), and the tiles
+  of a Mac whose share is on also have "Stop Sharing with {mac}…"
+  (`stop_sharing`, the member's Confirm, §5). `DeskLayoutView.arrange` is
+  the same Arrange…. Placement (`places`) follows the draft's rule
+  below; outside the draft its options are enabled as `DeskIntent.place`
+  allows.
+
+**The arrangement draft** (slice S16-4b):
 
 - The draft lives in app-core (`state.desk.draft`). It survives
   Background and a closed window; `cancel_all` drops it. `arrange` opens
@@ -1064,7 +1145,7 @@ promises display control.
 | `status_held_flowbar` | Off while Universal Control is connected in Flowbar | Flowbar 连接 Universal Control 期间保持关闭 |
 | `status_interrupted` | Sharing stopped after repeated interruptions | 多次中断后已停止共享 |
 | `status_resuming` | Interrupted · resuming | 已中断 · 正在恢复 |
-| `status_waiting_permission` | Waiting for {permission} permission | 正在等待{permission}权限 |
+| `status_waiting_permission` | Waiting for permission: {permission} | 正在等待权限：{permission} |
 | `status_unavailable` | Unavailable: {reason} | 不可用：{reason} |
 | `status_stopped_by` | Stopped by {mac} | 已被 {mac} 停止 |
 | `status_stopped_via` | Stopped by {author}, via {mac} | 已被 {author} 停止（经由 {mac}） |
@@ -1123,7 +1204,7 @@ promises display control.
 | `needs_desk` | Needs Muster 1.7 or later | 需要 Muster 1.7 或更高版本 |
 | `invited_me` | {mac} added this Mac | {mac} 已添加这台 Mac |
 | `invite_title` | {mac} wants to share with this Mac | {mac} 想与这台 Mac 共享 |
-| `invite_detail` | Allowing lets {mac} use this Mac's keyboard and mouse and share the clipboard with it. | 允许后，{mac} 可以使用这台 Mac 的键盘和鼠标，并与它共享剪贴板。 |
+| `invite_detail` | Allowing lets {mac} use this Mac's keyboard and mouse and share the clipboard with it. {note}. | 允许后，{mac} 可以使用这台 Mac 的键盘和鼠标，并与它共享剪贴板。{note}。 |
 | `allow` | Allow… | 允许… |
 | `allow_title` | Allow {mac}? | 要允许 {mac} 吗？ |
 | `allow_message` | {mac} will be able to use this Mac's keyboard and mouse and share its clipboard. While this Mac is locked, {mac} can only move its pointer. {note}. | {mac} 将可以使用这台 Mac 的键盘和鼠标并共享剪贴板。这台 Mac 锁定时，{mac} 只能移动指针。{note}。 |
@@ -1149,7 +1230,7 @@ promises display control.
 | `perm_missing` | Not allowed | 未允许 |
 | `perm_restart` | Restart Muster's service to apply | 重启 Muster 服务后生效 |
 | `perm_unknown` | Not checked yet | 尚未检查 |
-| `perm_row_title` | {permission} is off for musterd | musterd 的{permission}权限未打开 |
+| `perm_row_title` | musterd needs permission: {permission} | musterd 需要权限：{permission} |
 | `needed_accessibility` | Needed to share this keyboard and mouse | 共享这套键盘和鼠标需要此权限 |
 | `needed_input_monitoring` | Needed to move this keyboard and mouse onto other Macs | 把这套键盘和鼠标移到其他 Mac 上需要此权限 |
 | `needed_post_event` | Needed for other Macs to use this Mac | 其他 Mac 使用这台 Mac 需要此权限 |
@@ -1285,10 +1366,13 @@ change to this ADR.
 3. S16-2: `app.proto` (§2), the regenerated Swift and HarmonyOS copies,
    and the Swift `copy_text` effect.
 4. S16-3: the layer edges (§11).
-5. Later commits: the watches and state (§4); the sharing projection,
-   permissions and attention rows (§5, §7); the displays projection
-   (§6); the menu bar fields, Settings navigation and the draft (§8-§10);
-   each with its text (§12) and tests.
+5. S16-4a: the watches and state (§4); the sharing projection,
+   permissions and attention rows (§5, §7); the sharing half of the menu
+   bar fields (§8); with its text (§12) and tests.
+6. S16-4b: the mini map (`DeskView.layout`) and the arrangement draft
+   (`DeskView.draft`, §10).
+7. Later commits: the displays projection (§6) and Settings navigation
+   (§9); each with its text (§12) and tests.
 
 ## Alternatives
 
@@ -1344,7 +1428,18 @@ See the slices in §13. Results are recorded here as each lands.
   the monitors test `listed_after_first_list`. One full `desk_service`
   run failed once in `two_nodes_bidirectional_input_and_pause`
   (`GRANT_REVOKED` where it expects `PAUSED` after sharing is turned
-  off, a path this slice does not touch); it passed six runs alone.
+  off); it passed six runs alone. The review found the cause, older than
+  this slice (ADR 0426, ADR 0428): the engine's tick read the owner's
+  switch for the seat's conditions and again for the visitor's grant, so
+  a switch turned off between the two readings passed the conditions,
+  failed the grant, and the recheck revoked the visit with
+  `GRANT_REVOKED`. With `DeskStatus.end` that became visible: the
+  visitor showed "{mac} stopped sharing with this Mac" with Open
+  Settings… although the other Mac only paused. The review put a 40 ms
+  delay between the two readings in a scratch copy: it failed 4 of 10
+  runs, both at S16-4a and before ADR 0455. The fix below takes both
+  from one reading, so that window is gone; it was not rerun with the
+  delay.
 - S16-2: `cargo check --workspace --all-targets`, `cargo test -p
   muster-app-core -p muster-proto`, `swift build --target MusterCore`
   and `--target MusterUI`, and `swift test` (161 tests). Both
@@ -1367,5 +1462,54 @@ See the slices in §13. Results are recorded here as each lands.
   muster-app-core with no new warning, `python3 scripts/check-i18n.py`
   and `python3 src/muster/scripts/check-layers.py`. Settings navigation
   (`OpenSettings`, `settings_section`) is a logging seam until its slice.
+- Review fixes (S16-0..4a), with these decisions:
+  - musterd: `DeskEnd.at_unix_ms` is wall-clock time (§3); `policy::
+    admission` reads the conditions and the grant from one reading of the
+    roster, the policy, the hold and the covers, at the tick's recheck,
+    the `Enter` admission and the input gates; `leave_unshared` leaves an
+    earlier `end` as it was (§3); `desk_service`'s `network()` waits until
+    every roster lists every Mac as active, as `AddMember` refused a Mac
+    one roster did not hold yet (a second, older flake).
+  - The member `summary` ranks SUCCESS last, so a one-way FULL line is
+    never the panel's line (§5).
+  - Dismissals: kept while a row's facts are not known or sharing with
+    that Mac is off for now; the chord row keyed by its run; a chord stop
+    already there at launch is old news (§7).
+  - OFF reads "Not running" with this musterd; R9's OFF rule stays for a
+    musterd that reports permissions while OFF (§5). OFF's access lines
+    and availability UNKNOWN are rows of the §5 table.
+  - The badge is S15's rule, any FAILED row that shows (§8).
+  - The loading view keeps `manage` (§2.4, §5).
+  - `status_waiting_permission` and `perm_row_title` take the permission
+    after a colon, so "Control by other Macs" reads in both languages;
+    `invite_detail` carries the concealed note (§5, §12).
+  - The mini map's rules are in §10, built in S16-4b.
+  - menu-bar-ui and desk-and-displays use ADR 0436's names: "Shared
+    Macs", the `arrange`, `apply`, `load_theirs` and `apply_mine`
+    actions, `DragTile`, `MoveTile`, `TileState`, `pause_for_quit` and
+    one Members tile; `PRESENTATION_EXPAND_FORM` is marked removed.
+
+  Checks: `cargo test -p muster-app-core -p muster-i18n -p musterd`
+  (app-core 381 passed, musterd 342, `desk_service` 102, and every
+  other test binary of the three crates passed), with the new app-core
+  tests `summary_never_shows_one_way_full_access`,
+  `dismissed_update_row_survives_relaunch_before_device_info`,
+  `dismissed_relay_row_waits_for_a_known_path` and
+  `chord_row_keyed_by_run_across_reopen_and_relaunch`, and
+  `desk_watch_reopens_after_daemon_restart` now driving the 2/4/8/16/30 s
+  backoff on paused time; `two_nodes_bidirectional_input_and_pause`,
+  `watch_names_target_visitor_and_end` and
+  `resume_only_previous_target_after_reconnect` five more times each;
+  clippy (`--no-deps --all-targets`) on muster-app-core, muster-i18n and
+  musterd with no new warning; `rustfmt --check` on the touched Rust
+  files; `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`. Not
+  covered by a test: the end kept across `leave_unshared` (it needs a
+  source entering while an end is held) and the one-reading admission
+  (it needs a delay between two readings). No Swift or proto file
+  changed.
+- Pending: S16-4b (`DeskView.layout` and `draft`; both stay absent until
+  it lands), the displays projection (§6) and Settings navigation (§9).
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).

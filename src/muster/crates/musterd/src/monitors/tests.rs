@@ -642,9 +642,6 @@ fn dimmed(at: u64) -> Entry {
     }
 }
 
-/// §7.4: the helper exits before the cover goes up, nothing is written
-/// under it, and once the cover is gone and the displays have been steady
-/// for 3 s a new helper puts the level back.
 /// The status says once the helper has listed the displays, so the app
 /// can tell "not listed yet" from "no display" (ADR 0436).
 #[tokio::test(start_paused = true)]
@@ -655,6 +652,9 @@ async fn listed_after_first_list() {
     assert!(listed.panels.is_empty());
 }
 
+/// §7.4: the helper exits before the cover goes up, nothing is written
+/// under it, and once the cover is gone and the displays have been steady
+/// for 3 s a new helper puts the level back.
 #[tokio::test(start_paused = true)]
 async fn helper_stopped_before_cover() {
     let rig = rig(vec![display(GAMMA, 2, false, false, None)]);
