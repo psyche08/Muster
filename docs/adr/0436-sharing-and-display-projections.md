@@ -1367,5 +1367,59 @@ See the slices in §13. Results are recorded here as each lands.
   muster-app-core with no new warning, `python3 scripts/check-i18n.py`
   and `python3 src/muster/scripts/check-layers.py`. Settings navigation
   (`OpenSettings`, `settings_section`) is a logging seam until its slice.
+- S16-4c, the mini map and the arrangement draft (§10 and its §12
+  text): `cargo test -p muster-app-core -p muster-i18n -p muster-ffi`,
+  with the 25 tests of `update::desk::arrangement::tests` (among them
+  `drag_snap_uses_canvas_scale`, `snap_guides_for_aligned_edges`,
+  `display_gone_blocks_apply_where_the_inventory_is_known`,
+  `a_mac_touching_no_other_blocks_apply`,
+  `conflict_offers_load_theirs_and_apply_mine`,
+  `newer_layout_conflicts_with_a_modified_draft_only`,
+  `auto_arrange_matches_the_arranger` and
+  `place_options_cover_every_side_and_mac`); clippy (`--no-deps
+  --all-targets`) on muster-app-core with no new warning, `rustfmt
+  --check` on the touched files, `python3 scripts/check-i18n.py`,
+  `python3 src/muster/scripts/check-layers.py` and `python3
+  scripts/check-public-content.py`. Where §10 is silent, this slice
+  decided:
+  - The mini map's `pointer_here` marks where this Mac's own input is:
+    the Mac in `sending_to`, else this Mac. Its arrow goes from this Mac
+    to `sending_to`, else from `visitor` to this Mac. Every mini-map tile
+    offers Arrange…; another shared Mac's tiles also offer Stop Sharing,
+    with the confirmation the member row uses. Draft tiles carry no
+    actions. A display the inventory does not name reads "Built-in
+    Display" or "Display {number}" (two keys §12 lacks).
+  - `a11y_position` names the neighbour with the longest seam, another
+    Mac's display before one of the same Mac: `{other}` is that Mac's
+    name, or the display's title for the same Mac.
+  - A tile with no `local` is "no longer connected" only when this Mac
+    holds an inventory of its Mac: this Mac itself, or a Mac another of
+    whose tiles has `local`. A Mac this Mac has no inventory of says
+    nothing, and Auto Arrange keeps its tiles at their size, as
+    musterd's re-arrange does.
+  - Besides a Mac touching no other Mac, a display the pointer cannot
+    reach (`arrange::is_connected` false while every Mac touches
+    another) is FAILED, with the new key `issue_unreachable`. Neither
+    check runs while displays overlap; the overlap is named instead.
+  - The PLAIN pointer line names `sending_to` for this Mac's input on
+    that Mac, and this Mac for a visitor's.
+  - Auto Arrange remembers the draft itself (local sizes, draft
+    positions), so it tidies what the person arranged rather than
+    returning to the layout; a display that is gone is dropped.
+  - Apply carries only `device_id`, `uuid` and `frame` per tile. While
+    an Apply is out, a newer layout neither rebases nor conflicts (its
+    own layout arrives before the answer); app-core's `Error` does not
+    keep the RPC code, so the answer comes back as `Msg::DeskApplied`
+    with a `conflict` flag. An accepted Apply closes the sheet; any
+    other refusal keeps the draft and shows the write notice.
+  - Apply is disabled with the conflict text during a conflict and
+    while an Apply is out; Revert is enabled only when modified; Revert
+    and Load Theirs both start again from the current layout, keeping
+    the selection. A rebase that finds no tiles closes the draft.
+  - `DeskIntent.place` is not sent while the draft is modified, and the
+    mini map's places are disabled then too ("Apply or revert the
+    arrangement first").
+  - Arrange… opens the draft and raises Settings › Shared Macs through
+    the same Settings seam as S16-4a.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).
