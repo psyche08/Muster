@@ -1388,7 +1388,14 @@ See the slices in §13. Results are recorded here as each lands.
     offers Arrange…; another shared Mac's tiles also offer Stop Sharing,
     with the confirmation the member row uses. Draft tiles carry no
     actions. A display the inventory does not name reads "Built-in
-    Display" or "Display {number}" (two keys §12 lacks).
+    Display" or "Display {number}", from `desk.display_built_in` and
+    `desk.display_numbered`. These deliberately repeat the text of §12's
+    `monitors.unnamed_built_in` and `monitors.unnamed_external`: those
+    keys arrive with the displays slice on a parallel branch, and adding
+    them here as well would collide in `monitors.toml`. Whichever of the
+    two branches lands second points the mini map at the monitors keys
+    and drops the desk copies. The mini map numbers a display among its
+    Mac's tiles, since a tile carries no display id.
   - `a11y_position` names the neighbour with the longest seam, another
     Mac's display before one of the same Mac: `{other}` is that Mac's
     name, or the display's title for the same Mac.
@@ -1398,9 +1405,15 @@ See the slices in §13. Results are recorded here as each lands.
     nothing, and Auto Arrange keeps its tiles at their size, as
     musterd's re-arrange does.
   - Besides a Mac touching no other Mac, a display the pointer cannot
-    reach (`arrange::is_connected` false while every Mac touches
-    another) is FAILED, with the new key `issue_unreachable`. Neither
-    check runs while displays overlap; the overlap is named instead.
+    reach (`arrange::is_connected` false) is FAILED, with the new key
+    `issue_unreachable`. That check runs only once every Mac touches
+    another; until then the Macs touching none are the reason. It judges
+    each display against the group of displays joined by seams
+    (`arrange::seam` ≥ `MINIMUM_SEAM`) with the most displays; among
+    equals, the one holding a display of this Mac, then the one first in
+    the layout. Every display outside that group is named, whichever Mac
+    it belongs to and wherever it is in the layout. Neither check runs
+    while displays overlap; the overlap is named instead.
   - The PLAIN pointer line names `sending_to` for this Mac's input on
     that Mac, and this Mac for a visitor's.
   - Auto Arrange remembers the draft itself (local sizes, draft
@@ -1412,14 +1425,64 @@ See the slices in §13. Results are recorded here as each lands.
     keep the RPC code, so the answer comes back as `Msg::DeskApplied`
     with a `conflict` flag. An accepted Apply closes the sheet; any
     other refusal keeps the draft and shows the write notice.
-  - Apply is disabled with the conflict text during a conflict and
-    while an Apply is out; Revert is enabled only when modified; Revert
-    and Load Theirs both start again from the current layout, keeping
-    the selection. A rebase that finds no tiles closes the draft.
-  - `DeskIntent.place` is not sent while the draft is modified, and the
-    mini map's places are disabled then too ("Apply or revert the
-    arrangement first").
+  - A draft that stays open over a newer layout (modified, so in
+    conflict, or with an Apply out) keeps its displays true to that
+    layout, since musterd refuses an Apply that misrepresents a Mac's
+    displays. A display the layout no longer has, of a Mac whose
+    inventory this Mac holds, loses `local`, so "no longer connected"
+    blocks Apply and Apply Mine and Auto Arrange drops it. A display the
+    layout has and the draft lacks joins the draft where the layout put
+    it, unless it is itself a display that is gone.
+  - Apply is disabled with the conflict text during a conflict, and
+    without a reason while an Apply is out or while the draft is
+    unmodified. Applying an unchanged draft would write a new revision,
+    replace the applied layer of every Mac on it and put other Macs'
+    open drafts in conflict, all for no change. Apply Mine stays enabled
+    in a conflict even when the draft matches its base again, since it
+    then restores that layout. Revert is enabled only when modified.
+    Revert and Load Theirs both start again from the current layout,
+    keeping the selection. A rebase that finds no tiles closes the
+    draft: the silent one, Revert and Load Theirs alike. Without a
+    layout (no status while musterd restarts, or no document while it
+    runs no sharing service) the draft waits as it is, and Revert and
+    Load Theirs do nothing.
+  - While an Apply is out, the draft is what was sent. Drags, moves,
+    Auto Arrange, Revert, Load Theirs and placement are ignored, and the
+    sheet shows Revert, Auto Arrange and Load Theirs disabled. So an
+    accepted Apply never closes the sheet over an edit it did not carry.
+    Selecting a tile still works.
+  - A drag whose `canvas_scale` is not a positive finite number reads it
+    as 1.0, one desk point per screen point; a shell always sends its
+    canvas's. On an axis where a drag snaps to nothing it lands on whole
+    desk points. `move_tile` keeps the value as given.
+  - `DeskIntent.place` is not sent while the draft is modified or its
+    Apply is out, and the mini map's places are disabled then too
+    ("Apply or revert the arrangement first").
   - Arrange… opens the draft and raises Settings › Shared Macs through
     the same Settings seam as S16-4a.
+- S16-4c review fixes (the reachability issue, a display that goes or
+  arrives under a modified draft, edits while an Apply is out, Apply on
+  an unchanged draft, the empty layout, and the decisions above):
+  `cargo test -p muster-app-core` (411 unit tests; 34 in
+  `update::desk::arrangement::tests`, among them the new
+  `an_isolated_mac_is_the_only_reachability_issue`,
+  `unreachable_names_what_is_cut_off_from_the_largest_group`,
+  `newer_layout_without_a_display_marks_it_gone_in_a_modified_draft`,
+  `newer_layout_with_a_new_display_adds_it_to_a_modified_draft`,
+  `single_mac_draft`, `a_layout_with_no_tiles_has_nothing_to_arrange`,
+  `edits_wait_for_the_apply_answer`,
+  `apply_answer_arrives_as_desk_applied` and
+  `only_the_conflict_code_is_a_conflict`). The in-process musterd runs
+  no sharing service and cannot answer Conflict. So
+  `apply_answer_arrives_as_desk_applied` takes its real refusal through
+  the reducer's loop and sends a conflict and an acceptance as
+  `Msg::DeskApplied` through `update::msg`, and the Conflict
+  classification (`refused_as_stale`) is unit-tested on
+  `muster_rpc::Error`. Also clippy (`--no-deps --all-targets`) on
+  muster-app-core with no new warning (the one it reports,
+  `desktop_startup.rs:511`, predates this slice), `rustfmt --check` on
+  the touched files, `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).

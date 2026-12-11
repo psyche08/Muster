@@ -245,6 +245,25 @@ fn components(frames: &[Rect]) -> Vec<usize> {
     (0..frames.len()).map(|i| root(&mut parent, i)).collect()
 }
 
+/// The group the rest of the desk is measured against: the one with the
+/// most displays; among equals, one holding a display of this Mac; then the
+/// first. Every display outside it is cut off.
+fn main_group(state: &State, tiles: &[v1::DeskTile], groups: &[usize]) -> usize {
+    let mut best: Option<(usize, bool, usize)> = None;
+    for &group in groups {
+        let members = || (0..tiles.len()).filter(move |&i| groups[i] == group);
+        let size = members().count();
+        let home = members().any(|i| state.is_self(&tiles[i].device_id));
+        let better = best.is_none_or(|(most, held, first)| {
+            (size, home) > (most, held) || ((size, home) == (most, held) && group < first)
+        });
+        if better {
+            best = Some((size, home, group));
+        }
+    }
+    best.map_or(0, |(_, _, group)| group)
+}
+
 /// Where this Mac's own input is: the label tile of the Mac it is on.
 fn pointer_mac(state: &State, status: &v1::DeskStatus, tiles: &[v1::DeskTile]) -> Option<String> {
     let on = |device: &str| tiles.iter().any(|tile| tile.device_id == device);
@@ -493,11 +512,11 @@ pub(super) fn layout(state: &State, status: &v1::DeskStatus) -> Option<app::Desk
     if tiles.is_empty() {
         return None;
     }
-    // A modified draft holds placement back: two edits of one layout.
-    let place = !state.desk.draft.as_ref().is_some_and(Draft::modified);
+    // A modified draft, or one whose Apply is out, holds placement back:
+    // two edits of one layout.
     Some(app::DeskLayoutView {
         key: LAYOUT.into(),
-        tiles: tile_views(state, status, tiles, true, place),
+        tiles: tile_views(state, status, tiles, true, may_place(state)),
         extent: Some(extent(tiles)),
         arrow: arrow(state, status, tiles),
         arrange: Some(arrange_action(&policy(status))),
@@ -528,7 +547,9 @@ pub(super) fn draft_view(state: &State, status: &v1::DeskStatus) -> Option<app::
     } else if draft.conflict {
         apply.enabled = false;
         apply.disabled_reason = conflict.clone();
-    } else if draft.applying {
+    } else if draft.applying || !modified {
+        // An unchanged draft has nothing to apply: writing it again would
+        // only replace the applied layer and conflict other Macs' drafts.
         apply.enabled = false;
     }
     let apply_mine = draft.conflict.then(|| {
@@ -541,8 +562,12 @@ pub(super) fn draft_view(state: &State, status: &v1::DeskStatus) -> Option<app::
         }
         mine
     });
+    // While an Apply is out the draft is what was sent: nothing edits it.
     let mut revert = panel_action(REVERT, t!(desk::REVERT), ActionRole::Secondary);
-    revert.enabled = modified;
+    revert.enabled = modified && !draft.applying;
+    let mut auto_arrange =
+        panel_action(AUTO_ARRANGE, t!(desk::AUTO_ARRANGE), ActionRole::Secondary);
+    auto_arrange.enabled = !draft.applying;
 
     let selected = draft.index(&draft.selected);
     let (selected_detail, selected_x, selected_y) = match selected {
@@ -563,7 +588,7 @@ pub(super) fn draft_view(state: &State, status: &v1::DeskStatus) -> Option<app::
 
     Some(app::DeskDraftView {
         key: DRAFT.into(),
-        tiles: tile_views(state, status, &draft.tiles, false, !modified),
+        tiles: tile_views(state, status, &draft.tiles, false, may_place(state)),
         extent: Some(extent(&draft.tiles)),
         guides: draft.guides.clone(),
         issues,
@@ -579,19 +604,18 @@ pub(super) fn draft_view(state: &State, status: &v1::DeskStatus) -> Option<app::
         apply: Some(apply),
         apply_mine,
         revert: Some(revert),
-        auto_arrange: Some(panel_action(
-            AUTO_ARRANGE,
-            t!(desk::AUTO_ARRANGE),
-            ActionRole::Secondary,
-        )),
+        auto_arrange: Some(auto_arrange),
         cancel: Some(panel_action(
             CANCEL,
             t!(menu::CANCEL),
             ActionRole::Secondary,
         )),
-        load_theirs: draft
-            .conflict
-            .then(|| panel_action(LOAD_THEIRS, t!(desk::LOAD_THEIRS), ActionRole::Secondary)),
+        load_theirs: draft.conflict.then(|| {
+            let mut theirs =
+                panel_action(LOAD_THEIRS, t!(desk::LOAD_THEIRS), ActionRole::Secondary);
+            theirs.enabled = !draft.applying;
+            theirs
+        }),
         conflict,
     })
 }
@@ -719,14 +743,13 @@ fn issues(state: &State, status: &v1::DeskStatus, draft: &Draft) -> Vec<app::Dra
             }
         }
     }
-    if !overlap && !arrange::is_connected(topology.panels.as_slice()) {
+    // Only once every Mac touches another: until then the Macs named above
+    // are the reason, and the groups say nothing more.
+    if isolated.is_empty() && !overlap && !arrange::is_connected(topology.panels.as_slice()) {
         let groups = components(&frames);
-        let home = tiles
-            .iter()
-            .position(|tile| state.is_self(&tile.device_id))
-            .unwrap_or(0);
-        for (i, tile) in tiles.iter().enumerate() {
-            if groups[i] != groups[home] && !isolated.contains(&tile.device_id.as_str()) {
+        let main = main_group(state, tiles, &groups);
+        for (i, group) in groups.iter().enumerate() {
+            if *group != main {
                 out.push(issue(
                     vec![keys[i].clone()],
                     Tone::Failed,
@@ -824,34 +847,59 @@ pub(super) fn arrange(state: &mut State, ctx: &Ctx) {
 
 /// A button of the arrangement sheet.
 pub(super) fn action(state: &mut State, ctx: &Ctx, id: &str) {
-    if state.desk.draft.is_none() {
+    let Some(draft) = state.desk.draft.as_ref() else {
         log::debug!("desk draft: none open for {id:?}");
         return;
-    }
+    };
+    let applying = draft.applying;
     match id {
         APPLY => apply(state, ctx, false),
         APPLY_MINE => apply(state, ctx, true),
-        REVERT | LOAD_THEIRS => {
-            let doc = state
-                .desk
-                .status
-                .as_ref()
-                .and_then(|status| status.doc.clone())
-                .unwrap_or_default();
-            if let Some(draft) = state.desk.draft.as_mut() {
-                draft.rebase(&doc);
-            }
+        // Revert and Load Theirs both start again from the current layout.
+        // While musterd restarts there is none to start from yet.
+        REVERT | LOAD_THEIRS if !applying => {
+            let Some(doc) = layout_now(state) else {
+                log::debug!("desk draft: no layout to {id} to yet");
+                return;
+            };
+            start_again(state, &doc);
         }
-        AUTO_ARRANGE => auto_arrange(state),
+        AUTO_ARRANGE if !applying => auto_arrange(state),
+        REVERT | LOAD_THEIRS | AUTO_ARRANGE => {
+            log::debug!("desk draft: {id} waits for the Apply's answer");
+        }
         CANCEL => state.desk.draft = None,
         other => log::debug!("desk draft: no action {other:?}"),
     }
 }
 
+/// The layout musterd holds now. None while musterd restarts (no status)
+/// or runs no sharing service (no document): the draft waits for one.
+fn layout_now(state: &State) -> Option<v1::DeskDocSummary> {
+    state.desk.status.as_ref()?.doc.clone()
+}
+
+/// Starts the draft again from `doc`, keeping the selection where its
+/// display is still there; a layout with no tiles leaves nothing to arrange
+/// and closes it.
+fn start_again(state: &mut State, doc: &v1::DeskDocSummary) {
+    if doc.tiles.is_empty() {
+        state.desk.draft = None;
+    } else if let Some(draft) = state.desk.draft.as_mut() {
+        draft.rebase(doc);
+    }
+}
+
+/// The draft a person may edit: open, and not waiting for an Apply's
+/// answer, so what was sent is what an accepted Apply closes.
+fn editable(state: &mut State) -> Option<&mut Draft> {
+    state.desk.draft.as_mut().filter(|draft| !draft.applying)
+}
+
 /// A drag: the tile snaps within 8 screen points of another display's
 /// edge, and `end` keeps where it landed.
 pub(super) fn drag(state: &mut State, drag: app::DragTile) {
-    let Some(draft) = state.desk.draft.as_mut() else {
+    let Some(draft) = editable(state) else {
         return;
     };
     let Some(i) = draft.index(&drag.key) else {
@@ -860,6 +908,8 @@ pub(super) fn drag(state: &mut State, drag: app::DragTile) {
     if !drag.x.is_finite() || !drag.y.is_finite() {
         return;
     }
+    // A scale that is no positive number reads as one desk point per screen
+    // point; a shell always sends its canvas's.
     let scale = if drag.canvas_scale.is_finite() && drag.canvas_scale > 0.0 {
         drag.canvas_scale
     } else {
@@ -874,7 +924,7 @@ pub(super) fn drag(state: &mut State, drag: app::DragTile) {
 
 /// The inspector's X and Y: exactly there, no snapping.
 pub(super) fn move_tile(state: &mut State, to: app::MoveTile) {
-    let Some(draft) = state.desk.draft.as_mut() else {
+    let Some(draft) = editable(state) else {
         return;
     };
     let Some(i) = draft.index(&to.key) else {
@@ -898,9 +948,14 @@ pub(super) fn select(state: &mut State, key: String) {
     }
 }
 
-/// Whether "Put … beside …" may be sent: never over a modified draft.
+/// Whether "Put … beside …" may be sent: never over a modified draft, nor
+/// while the draft's Apply is out.
 pub(super) fn may_place(state: &State) -> bool {
-    !state.desk.draft.as_ref().is_some_and(Draft::modified)
+    !state
+        .desk
+        .draft
+        .as_ref()
+        .is_some_and(|draft| draft.applying || draft.modified())
 }
 
 /// Where a dragged tile lands: within `radius` desk points of a line
@@ -990,7 +1045,7 @@ fn snap(
 /// clears overlaps, gaps, changed sizes and displays that are gone. A Mac
 /// with no inventory here keeps its tiles, as musterd's re-arrange does.
 fn auto_arrange(state: &mut State) {
-    let Some(draft) = state.desk.draft.as_ref() else {
+    let Some(draft) = state.desk.draft.as_ref().filter(|draft| !draft.applying) else {
         return;
     };
     let tiles = &draft.tiles;
@@ -1082,16 +1137,7 @@ fn apply(state: &mut State, ctx: &Ctx, force: bool) {
         let (conflict, result) = match client.call(request).await {
             Ok(Resp::Desk(status)) => (false, Ok(Box::new(status))),
             Ok(_) => (false, Err(unexpected())),
-            Err(error) => {
-                let conflict = matches!(
-                    &error,
-                    muster_rpc::Error::Remote {
-                        code: v1::error::Code::Conflict,
-                        ..
-                    }
-                );
-                (conflict, Err(error.into()))
-            }
+            Err(error) => (refused_as_stale(&error), Err(error.into())),
         };
         Msg::DeskApplied {
             draft: id,
@@ -1099,6 +1145,19 @@ fn apply(state: &mut State, ctx: &Ctx, force: bool) {
             result,
         }
     });
+}
+
+/// Whether musterd refused an Apply because the layout changed since its
+/// base: its Conflict code. app-core's `Error` does not keep the code, so it
+/// is read here, before the conversion.
+fn refused_as_stale(error: &muster_rpc::Error) -> bool {
+    matches!(
+        error,
+        muster_rpc::Error::Remote {
+            code: v1::error::Code::Conflict,
+            ..
+        }
+    )
 }
 
 /// An Apply's answer. Accepted, the sheet closes; refused because the
@@ -1138,34 +1197,67 @@ pub(in crate::update) fn applied(
     }
 }
 
-/// A new status: the draft keeps up. Each tile's inventory facts are
-/// refreshed; a newer layout replaces an unmodified draft silently and
-/// marks a modified one as in conflict. Nothing moves while an Apply is
-/// out: its own layout arrives before its answer.
+/// A new status: the draft keeps up. A newer layout replaces an unmodified
+/// draft silently (or closes it when it has no tiles) and marks a modified
+/// one as in conflict. A draft that stays keeps its displays true to the
+/// layout (see `keep_up`). Nothing moves while an Apply is out: its own
+/// layout arrives before its answer. Without a layout the draft waits.
 pub(super) fn follow(state: &mut State) {
-    let Some(status) = &state.desk.status else {
+    let Some(doc) = layout_now(state) else {
         return;
     };
+    let Some(draft) = state.desk.draft.as_ref() else {
+        return;
+    };
+    let newer = doc.layout != draft.base;
+    if newer && !draft.applying && !draft.modified() {
+        start_again(state, &doc);
+        return;
+    }
+    // The Macs whose displays this Mac knows, by the layout as it is now.
+    let known: Vec<String> = macs(&draft.tiles)
+        .into_iter()
+        .chain(macs(&doc.tiles))
+        .filter(|mac| knows_displays(state, &doc.tiles, mac))
+        .map(str::to_owned)
+        .collect();
     let Some(draft) = state.desk.draft.as_mut() else {
         return;
     };
-    let doc = status.doc.clone().unwrap_or_default();
+    keep_up(draft, &doc, &known);
+    if newer && !draft.applying {
+        draft.conflict = true;
+    }
+}
+
+/// Keeps an open draft's displays true to the layout, which musterd builds
+/// from each Mac's displays as they are, so an Apply musterd would refuse
+/// for misrepresenting a Mac is blocked here first:
+/// - a display still on the layout takes its native size, built-in flag and
+///   name from it;
+/// - one the layout no longer has, of a Mac whose displays this Mac knows
+///   (`known`), is gone: it loses its native size, so "no longer connected"
+///   blocks Apply and Auto Arrange drops it;
+/// - one the layout has and the draft lacks joins the draft where the
+///   layout put it, unless it is itself a display that is gone (Auto
+///   Arrange may have dropped it while the layout still drew it).
+fn keep_up(draft: &mut Draft, doc: &v1::DeskDocSummary, known: &[String]) {
+    let knows = |device: &str| known.iter().any(|mac| mac == device);
     for tile in &mut draft.tiles {
-        if let Some(now) = doc.tiles.iter().find(|now| same_display(now, tile)) {
-            tile.local = now.local;
-            tile.built_in = now.built_in;
-            tile.name = now.name.clone();
+        match doc.tiles.iter().find(|now| same_display(now, tile)) {
+            Some(now) => {
+                tile.local = now.local;
+                tile.built_in = now.built_in;
+                tile.name = now.name.clone();
+            }
+            None if knows(&tile.device_id) => tile.local = None,
+            None => {}
         }
     }
-    if draft.applying || doc.layout == draft.base {
-        return;
-    }
-    if draft.modified() {
-        draft.conflict = true;
-    } else if doc.tiles.is_empty() {
-        // Nothing is left to arrange.
-        state.desk.draft = None;
-    } else {
-        draft.rebase(&doc);
+    for now in &doc.tiles {
+        let gone = now.local.is_none() && knows(&now.device_id);
+        if !gone && !draft.tiles.iter().any(|tile| same_display(tile, now)) {
+            draft.tiles.push(now.clone());
+        }
     }
 }

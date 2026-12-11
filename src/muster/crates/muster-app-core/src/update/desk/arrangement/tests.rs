@@ -10,6 +10,7 @@ use muster_proto::app::desk_intent::Op as I;
 // ------------------------------------------------------------- fixtures
 
 const A1: &str = "desk.tile.mac-a/A-1";
+const A2: &str = "desk.tile.mac-a/A-2";
 const B1: &str = "desk.tile.mac-b/B-1";
 const B2: &str = "desk.tile.mac-b/B-2";
 const C1: &str = "desk.tile.mac-c/C-1";
@@ -330,9 +331,13 @@ async fn arrange_opens_the_draft_from_the_layout() {
         (apply.id.as_str(), apply.role()),
         (APPLY, ActionRole::Primary)
     );
-    assert!(apply.enabled);
+    assert!(!apply.enabled, "nothing to apply");
+    assert!(apply.disabled_reason.is_empty());
     assert!(!view.revert.as_ref().unwrap().enabled, "nothing to revert");
-    assert_eq!(view.auto_arrange.as_ref().unwrap().id, AUTO_ARRANGE);
+    let auto = view.auto_arrange.as_ref().unwrap();
+    assert!(auto.id == AUTO_ARRANGE && auto.enabled);
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY);
+    assert!(state.desk.sent.is_empty(), "an unchanged draft is not sent");
     let cancel = view.cancel.as_ref().unwrap();
     assert_eq!(
         (cancel.id.as_str(), cancel.label.clone()),
@@ -351,6 +356,7 @@ async fn arrange_opens_the_draft_from_the_layout() {
     assert_eq!(at(&sheet(&state), C1), (4072.0, 40.0));
     assert!(sheet(&state).modified);
     assert!(sheet(&state).revert.unwrap().enabled);
+    assert!(sheet(&state).apply.unwrap().enabled);
 
     fixtures::act(&mut state, &ctx, DRAFT, CANCEL);
     assert!(state.desk.draft.is_none());
@@ -589,11 +595,84 @@ fn a_mac_touching_no_other_blocks_apply() {
     assert!(!view.apply.unwrap().enabled);
 }
 
+/// While a Mac touches no other Mac only that is named: the Macs that still
+/// touch each other are not cut off, even when the Mac alone is this one.
+#[test]
+fn an_isolated_mac_is_the_only_reachability_issue() {
+    let mut state = drafting(arranged());
+    move_to(&mut state, A1, -2000.0, 0.0);
+    let view = sheet(&state);
+    assert_eq!(
+        texts(&view),
+        [(Tone::Failed, t!(desk::ISSUE_ISOLATED, mac = "Mac-A"))]
+    );
+    assert_eq!(view.issues[0].tile_keys, [A1]);
+    assert!(!view.apply.unwrap().enabled);
+}
+
+/// A display is cut off from the largest group of displays, whichever Mac
+/// it belongs to and wherever it is in the layout.
+#[test]
+fn unreachable_names_what_is_cut_off_from_the_largest_group() {
+    // Mac-A's second display sits below Mac-B's: Mac-A still touches Mac-B
+    // when its first display is dragged away, and that display is the one
+    // the pointer cannot reach.
+    let mut status = arranged();
+    tiles_of(&mut status).push(tile(
+        "mac-a",
+        "A-2",
+        "Pro Display XDR",
+        1512.0,
+        1440.0,
+        1512.0,
+        982.0,
+    ));
+    let mut state = drafting(status);
+    assert!(sheet(&state).issues.is_empty());
+    move_to(&mut state, A1, -2000.0, 0.0);
+    let view = sheet(&state);
+    assert_eq!(
+        texts(&view),
+        [(
+            Tone::Failed,
+            t!(desk::ISSUE_UNREACHABLE, display = "Built-in Retina Display")
+        )]
+    );
+    assert_eq!(view.issues[0].tile_keys, [A1]);
+    assert!(!view.apply.unwrap().enabled);
+
+    // Two groups of two: the one holding this Mac's display is the desk.
+    let mut status = arranged();
+    tiles_of(&mut status).push(tile("mac-b", "B-2", "", 10000.0, 1080.0, 1920.0, 1080.0));
+    let mut state = drafting(status);
+    move_to(&mut state, C1, 10000.0, 0.0);
+    let view = sheet(&state);
+    assert_eq!(
+        texts(&view),
+        [
+            (
+                Tone::Failed,
+                t!(desk::ISSUE_UNREACHABLE, display = "LG UltraFine")
+            ),
+            (
+                Tone::Failed,
+                t!(
+                    desk::ISSUE_UNREACHABLE,
+                    display = t!(desk::DISPLAY_NUMBERED, number = 2)
+                )
+            ),
+        ]
+    );
+    let keys: Vec<_> = view.issues.iter().map(|i| i.tile_keys.clone()).collect();
+    assert_eq!(keys, [[C1], [B2]]);
+}
+
 #[test]
 fn offline_mac_warns_without_blocking() {
     let mut status = arranged();
     status.doc.as_mut().unwrap().offline = vec!["mac-c".into()];
-    let state = drafting(status);
+    let mut state = drafting(status);
+    move_to(&mut state, C1, 4072.0, 10.0);
     let view = sheet(&state);
     assert_eq!(
         texts(&view),
@@ -814,6 +893,340 @@ async fn revert_returns_to_the_current_layout() {
     assert!(!view.modified);
     assert_eq!(at(&view, C1), (4072.0, 0.0));
     assert_eq!(view.selected, C1);
+}
+
+/// musterd re-arranges when a display goes away and publishes a layout
+/// without it. A modified draft is then in conflict, and the display is gone
+/// from it too, so Apply Mine is blocked here rather than refused by musterd
+/// for misrepresenting Mac-B.
+#[tokio::test]
+async fn newer_layout_without_a_display_marks_it_gone_in_a_modified_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut status = arranged();
+    tiles_of(&mut status).push(tile("mac-b", "B-2", "", 1512.0, 1440.0, 1920.0, 1080.0));
+    let mut state = drafting(status.clone());
+    move_to(&mut state, C1, 4072.0, 20.0);
+    let mut theirs = status.clone();
+    theirs.doc.as_mut().unwrap().layout = Some(stamp(4, "mac-b"));
+    tiles_of(&mut theirs).retain(|t| t.uuid != "B-2");
+    set_status(&mut state, theirs.clone());
+    let view = sheet(&state);
+    assert_eq!(view.conflict, t!(desk::CONFLICT, mac = "Mac-B"));
+    assert_eq!(
+        texts(&view),
+        [(
+            Tone::Failed,
+            t!(
+                desk::ISSUE_UNKNOWN,
+                display = t!(desk::DISPLAY_NUMBERED, number = 2)
+            )
+        )]
+    );
+    assert_eq!(view.issues[0].tile_keys, [B2]);
+    let mine = view.apply_mine.unwrap();
+    assert!(!mine.enabled);
+    assert_eq!(mine.disabled_reason, t!(desk::APPLY_BLOCKED));
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY_MINE);
+    assert!(state.desk.sent.is_empty());
+
+    // Auto Arrange drops it, and it stays dropped as statuses arrive.
+    fixtures::act(&mut state, &ctx, DRAFT, AUTO_ARRANGE);
+    set_status(&mut state, theirs);
+    let view = sheet(&state);
+    assert!(view.tiles.iter().all(|t| t.key != B2));
+    assert!(view.issues.is_empty(), "{:?}", texts(&view));
+    assert!(view.apply_mine.unwrap().enabled);
+
+    // A Mac this Mac holds no inventory of says nothing of what is gone.
+    let mut status = arranged();
+    tiles_of(&mut status)[2].local = None;
+    let mut state = drafting(status.clone());
+    move_to(&mut state, B1, 1512.0, 20.0);
+    let mut theirs = status;
+    theirs.doc.as_mut().unwrap().layout = Some(stamp(4, "mac-b"));
+    tiles_of(&mut theirs).retain(|t| t.uuid != "C-1");
+    set_status(&mut state, theirs);
+    let view = sheet(&state);
+    assert!(!view.conflict.is_empty());
+    assert!(view.issues.is_empty(), "{:?}", texts(&view));
+}
+
+/// A display that arrives while the draft is modified joins it where
+/// musterd's layout put it, so Apply Mine sends every display Mac-B has.
+#[tokio::test]
+async fn newer_layout_with_a_new_display_adds_it_to_a_modified_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = drafting(arranged());
+    move_to(&mut state, C1, 4072.0, 20.0);
+    let mut theirs = arranged();
+    theirs.doc.as_mut().unwrap().layout = Some(stamp(4, "mac-b"));
+    tiles_of(&mut theirs).push(tile("mac-b", "B-2", "", 1512.0, 1440.0, 1920.0, 1080.0));
+    set_status(&mut state, theirs.clone());
+    let view = sheet(&state);
+    assert_eq!(view.conflict, t!(desk::CONFLICT, mac = "Mac-B"));
+    assert_eq!(
+        find(&view.tiles, B2).rect,
+        Some(r(1512.0, 1440.0, 1920.0, 1080.0))
+    );
+    assert_eq!(at(&view, C1), (4072.0, 20.0), "the draft keeps its edits");
+    assert!(view.issues.is_empty(), "{:?}", texts(&view));
+    // The same layout again adds nothing more.
+    set_status(&mut state, theirs);
+    let view = sheet(&state);
+    assert_eq!(view.tiles.len(), 4);
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY_MINE);
+    assert_eq!(
+        state.desk.sent,
+        [apply_op(&view, Some(stamp(3, "mac-b")), true)]
+    );
+}
+
+/// A layout of this Mac's displays alone: the draft opens, with no other
+/// Mac to touch or to be placed beside and no crossing to draw.
+#[tokio::test]
+async fn single_mac_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut status = ready(&[("mac-b", true)]);
+    // This Mac's input is on Mac-B, which has no display on the layout.
+    status.mode = DeskMode::Sending as i32;
+    status.sending_to = "mac-b".into();
+    status.doc = Some(v1::DeskDocSummary {
+        layout: Some(stamp(1, "mac-a")),
+        tiles: vec![
+            tile(
+                "mac-a",
+                "A-1",
+                "Built-in Retina Display",
+                0.0,
+                0.0,
+                1512.0,
+                982.0,
+            ),
+            tile(
+                "mac-a",
+                "A-2",
+                "Pro Display XDR",
+                1512.0,
+                0.0,
+                3008.0,
+                1692.0,
+            ),
+        ],
+        ..Default::default()
+    });
+    let mut state = macs();
+    set_status(&mut state, status);
+    assert!(map(&state).arrow.is_none());
+    fixtures::act(&mut state, &ctx, LAYOUT, ARRANGE);
+    let view = sheet(&state);
+    assert!(view.issues.is_empty(), "{:?}", texts(&view));
+    assert!(view.tiles.iter().all(|t| t.places.is_empty()));
+    assert!(find(&view.tiles, A2).label_tile && find(&view.tiles, A2).pointer_here);
+
+    move_to(&mut state, A2, 1512.0, 100.0);
+    let view = sheet(&state);
+    assert!(view.issues.is_empty(), "{:?}", texts(&view));
+    assert!(view.apply.as_ref().unwrap().enabled);
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY);
+    assert_eq!(
+        state.desk.sent,
+        [apply_op(&view, Some(stamp(1, "mac-a")), false)]
+    );
+}
+
+/// A layout with no tiles has nothing to arrange: Arrange… opens nothing,
+/// a newer one closes an unmodified draft, and Load Theirs or Revert over a
+/// modified one finds nothing to start again from and closes it.
+#[tokio::test]
+async fn a_layout_with_no_tiles_has_nothing_to_arrange() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut empty = arranged();
+    tiles_of(&mut empty).clear();
+    let mut state = macs();
+    set_status(&mut state, empty.clone());
+    assert!(!open(&mut state));
+    fixtures::act(&mut state, &ctx, LAYOUT, ARRANGE);
+    assert!(state.desk.draft.is_none() && desk(&state).draft.is_none());
+
+    empty.doc.as_mut().unwrap().layout = Some(stamp(4, "mac-b"));
+    let mut state = drafting(arranged());
+    set_status(&mut state, empty.clone());
+    assert!(state.desk.draft.is_none(), "an unmodified draft closes");
+
+    for id in [LOAD_THEIRS, REVERT] {
+        let mut state = drafting(arranged());
+        move_to(&mut state, C1, 4072.0, 20.0);
+        set_status(&mut state, empty.clone());
+        let view = sheet(&state);
+        assert_eq!(view.conflict, t!(desk::CONFLICT, mac = "Mac-B"));
+        // This Mac's own display is no longer on the layout.
+        assert!(texts(&view).contains(&(
+            Tone::Failed,
+            t!(desk::ISSUE_UNKNOWN, display = "Built-in Retina Display")
+        )));
+        fixtures::act(&mut state, &ctx, DRAFT, id);
+        assert!(state.desk.draft.is_none(), "{id}");
+    }
+
+    // While musterd restarts, or runs no sharing service, there is no
+    // layout yet: Revert and Load Theirs wait, and so does the draft.
+    let mut state = drafting(arranged());
+    move_to(&mut state, C1, 4072.0, 20.0);
+    state.desk.status = None;
+    fixtures::act(&mut state, &ctx, DRAFT, REVERT);
+    let mut off = arranged();
+    off.mode = DeskMode::Off as i32;
+    off.doc = None;
+    set_status(&mut state, off);
+    fixtures::act(&mut state, &ctx, DRAFT, LOAD_THEIRS);
+    fixtures::act(&mut state, &ctx, DRAFT, REVERT);
+    let draft = state.desk.draft.as_ref().unwrap();
+    assert!(draft.modified() && !draft.conflict);
+    assert_eq!(draft.base, Some(stamp(3, "mac-b")));
+    assert!(draft.tiles.iter().all(|tile| tile.local.is_some()));
+    assert!(sheet(&state).issues.is_empty());
+}
+
+/// While an Apply is out the draft is what was sent: drags, moves, Auto
+/// Arrange, Revert and placement wait for musterd's answer.
+#[tokio::test]
+async fn edits_wait_for_the_apply_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = drafting(arranged());
+    move_to(&mut state, C1, 4072.0, 20.0);
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY);
+    let view = sheet(&state);
+    assert!(!view.apply.unwrap().enabled);
+    assert!(!view.revert.unwrap().enabled);
+    assert!(!view.auto_arrange.unwrap().enabled);
+    assert!(find(&view.tiles, B1).places.iter().all(|p| !p.enabled));
+
+    move_to(&mut state, C1, 4072.0, 40.0);
+    drag_to(&mut state, C1, 4072.0, 60.0, 1.0, true);
+    fixtures::act(&mut state, &ctx, DRAFT, AUTO_ARRANGE);
+    fixtures::act(&mut state, &ctx, DRAFT, REVERT);
+    let place = v1::DeskPlace {
+        device_id: "mac-c".into(),
+        side: DeskSide::Left as i32,
+        of: "mac-a".into(),
+    };
+    intent_desk(&mut state, &ctx, I::Place(place));
+    assert_eq!(at(&sheet(&state), C1), (4072.0, 20.0));
+    assert_eq!(state.desk.sent.len(), 1, "only the Apply");
+    // Selecting changes nothing that was sent.
+    select(&mut state, B1.into());
+    assert_eq!(sheet(&state).selected, B1);
+
+    // Refused: the draft is the person's again.
+    let id = state.desk.draft.as_ref().unwrap().id;
+    applied(
+        &mut state,
+        id,
+        false,
+        Err(Error::Unavailable("busy".into())),
+    );
+    move_to(&mut state, C1, 4072.0, 40.0);
+    let view = sheet(&state);
+    assert_eq!(at(&view, C1), (4072.0, 40.0));
+    assert!(view.revert.unwrap().enabled && view.auto_arrange.unwrap().enabled);
+}
+
+/// The next `Msg::DeskApplied` from the reducer's loop.
+async fn applied_answer(rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::Loop>) -> Msg {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let next = tokio::time::timeout_at(deadline, rx.recv())
+            .await
+            .expect("the Apply's answer arrives")
+            .expect("the loop stays open");
+        if let crate::Loop::Msg(msg) = next
+            && matches!(*msg, Msg::DeskApplied { .. })
+        {
+            return *msg;
+        }
+    }
+}
+
+/// The Apply's answer comes back through the reducer's loop as
+/// `Msg::DeskApplied`. The in-process musterd runs no sharing service and
+/// refuses, not as a conflict: the notice says why and the draft stays. A
+/// conflict and an acceptance take the same route.
+#[tokio::test]
+async fn apply_answer_arrives_as_desk_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, mut rx) = fixtures::context_and_loop(dir.path()).await;
+    let mut state = drafting(arranged());
+    move_to(&mut state, C1, 4072.0, 20.0);
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY);
+    let id = state.desk.draft.as_ref().unwrap().id;
+    let msg = applied_answer(&mut rx).await;
+    let Msg::DeskApplied {
+        draft,
+        conflict,
+        result,
+    } = &msg
+    else {
+        unreachable!()
+    };
+    assert_eq!(*draft, id);
+    assert!(!conflict);
+    let shown = result.as_ref().unwrap_err().shown();
+    crate::update::msg(&mut state, &ctx, msg);
+    let view = desk(&state);
+    assert_eq!(view.notice, t!(desk::WRITE_FAILED, error = shown));
+    let draft = view.draft.unwrap();
+    assert!(draft.modified && draft.conflict.is_empty());
+    assert!(draft.apply.unwrap().enabled);
+
+    // Refused because Mac-C's newer layout arrived while it was out.
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY);
+    let mut theirs = arranged();
+    theirs.doc.as_mut().unwrap().layout = Some(stamp(4, "mac-c"));
+    set_status(&mut state, theirs.clone());
+    assert!(sheet(&state).conflict.is_empty(), "not while it is out");
+    crate::update::msg(
+        &mut state,
+        &ctx,
+        Msg::DeskApplied {
+            draft: id,
+            conflict: true,
+            result: Err(Error::Rpc("the layout changed".into())),
+        },
+    );
+    assert_eq!(sheet(&state).conflict, t!(desk::CONFLICT, mac = "Mac-C"));
+
+    // Accepted: the sheet closes.
+    fixtures::act(&mut state, &ctx, DRAFT, APPLY_MINE);
+    crate::update::msg(
+        &mut state,
+        &ctx,
+        Msg::DeskApplied {
+            draft: id,
+            conflict: false,
+            result: Ok(Box::new(theirs)),
+        },
+    );
+    assert!(state.desk.draft.is_none());
+}
+
+/// Only musterd's Conflict code reads as a conflict.
+#[test]
+fn only_the_conflict_code_is_a_conflict() {
+    let remote = |code| muster_rpc::Error::Remote {
+        code,
+        message: "refused".into(),
+        text: None,
+    };
+    assert!(refused_as_stale(&remote(v1::error::Code::Conflict)));
+    for code in [v1::error::Code::Invalid, v1::error::Code::Unavailable] {
+        assert!(!refused_as_stale(&remote(code)), "{code:?}");
+    }
+    assert!(!refused_as_stale(&muster_rpc::Error::Closed));
 }
 
 /// Auto Arrange previews the daemon's arranger over the same Macs, starting
