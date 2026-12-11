@@ -972,8 +972,9 @@ struct SettingsView: View {
                 Divider()
                 settingsDetail(navigation.shown(in: visibleCategories))
             }
-            // The arrangement sheet over Shared Macs while the draft is open
-            // (ADR 0438 §5).
+            // The arrangement sheet over Shared Macs while the draft is open.
+            // Arrange… on the page asks Rust for the draft and the page, so
+            // the sheet follows Rust's answer (ADR 0438 §5).
             .arrangementSheet(vm.desk, on: navigation.shown(in: visibleCategories), send: { [core] in core.send($0) })
             #else
             if let category = navigation.pushed(in: visibleCategories) {

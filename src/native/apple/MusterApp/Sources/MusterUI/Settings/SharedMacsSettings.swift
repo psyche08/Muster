@@ -2,9 +2,9 @@
 import MusterCore
 import SwiftUI
 
-/// Settings › Shared Macs (ADR 0438 §2): this Mac's one share switch, every
-/// added Mac with its one share right, the Macs that can be added, the
-/// options and the permissions. It draws `DeskView` as Rust projects it and
+/// Settings › Shared Macs (ADR 0438 §2): this Mac's one share switch,
+/// Arrange…, every added Mac with its one share right, the Macs that can be
+/// added, the options and the permissions. It draws `DeskView` as Rust projects it and
 /// sends what the person does; every string but the section titles is Rust's.
 struct SharedMacsSettings: View {
     let desk: Muster_App_DeskView
@@ -13,6 +13,7 @@ struct SharedMacsSettings: View {
     /// The page's sections, in order.
     enum Part: Hashable {
         case thisMac
+        case arrangement
         case members
         case candidates
         case options
@@ -25,12 +26,22 @@ struct SharedMacsSettings: View {
     /// release chord wait for musterd's answer.
     static func sections(_ desk: Muster_App_DeskView) -> [Part] {
         var parts: [Part] = [.thisMac]
+        if arrange(desk) != nil { parts.append(.arrangement) }
         if !desk.members.isEmpty { parts.append(.members) }
         if !desk.candidates.isEmpty { parts.append(.candidates) }
         if !desk.loading { parts.append(.options) }
         if !desk.loading && !desk.releaseChord.isEmpty { parts.append(.release) }
         if !desk.permissions.isEmpty { parts.append(.permissions) }
         return parts
+    }
+
+    /// Arrange… (ADR 0438 §5): `layout.arrange` while Rust projects a
+    /// layout, nil otherwise. Pressing it sends `menu_action` on
+    /// `layout.key`; Rust opens the draft and points Settings at Shared
+    /// Macs, and the sheet shows over the page while the draft is open
+    /// (`ArrangementPresentation`).
+    static func arrange(_ desk: Muster_App_DeskView) -> Muster_App_PanelAction? {
+        desk.hasLayout && desk.layout.hasArrange ? desk.layout.arrange : nil
     }
 
     /// What the chosen "Connect over" option says under the picker, such as
@@ -55,6 +66,7 @@ struct SharedMacsSettings: View {
         ForEach(Self.sections(desk), id: \.self) { part in
             switch part {
             case .thisMac: thisMac
+            case .arrangement: arrangement
             case .members: members
             case .candidates: candidates
             case .options: options
@@ -122,6 +134,22 @@ struct SharedMacsSettings: View {
         } footer: {
             if !desk.concealedNote.isEmpty {
                 Text(desk.concealedNote)
+            }
+        }
+    }
+
+    // MARK: Arrangement
+
+    /// Arrange…, trailing; S17's mini map joins it here (ADR 0438 §5).
+    @ViewBuilder
+    private var arrangement: some View {
+        if let arrange = Self.arrange(desk) {
+            Section {
+                HStack {
+                    Spacer()
+                    SettingsActionButton(action: arrange, row: desk.layout.key, actions: actions)
+                        .accessibilityIdentifier("settings-shared-macs-arrange")
+                }
             }
         }
     }

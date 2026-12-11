@@ -1,5 +1,6 @@
-// Settings › Shared Macs (ADR 0438 §2, §3): which sections show, what each
-// control sends, and that a confirmed button asks before it sends.
+// Settings › Shared Macs (ADR 0438 §2, §3, §5): which sections show, what
+// each control sends, that a confirmed button asks before it sends, and that
+// Arrange… brings the arrangement sheet over the page through Rust.
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -30,8 +31,48 @@ final class SharedMacsSettingsTests: XCTestCase {
         Muster_App_AccessLine.with { $0.state = state; $0.tone = tone; $0.text = text }
     }
 
-    /// A view as app-core projects it with two added Macs, one candidate and
-    /// a missing permission.
+    /// The mini map's layout with Arrange…, as app-core projects it while a
+    /// Mac is shared.
+    private func layout(arrange enabled: Bool = true) -> Muster_App_DeskLayoutView {
+        Muster_App_DeskLayoutView.with {
+            $0.key = "desk.layout"
+            $0.tiles = [Muster_App_DeskTileView.with {
+                $0.key = "desk.tile.a/a1"
+                $0.deviceID = "a"
+                $0.uuid = "a1"
+                $0.rect = Muster_V1_DeskRect.with { $0.width = 2560; $0.height = 1440 }
+                $0.title = "Studio Display"
+                $0.macLabel = "This Mac"
+                $0.thisMac = true
+                $0.labelTile = true
+            }]
+            $0.extent = Muster_V1_DeskRect.with { $0.width = 2560; $0.height = 1440 }
+            $0.arrange = Muster_App_PanelAction.with {
+                $0.id = "arrange"
+                $0.label = "Arrange…"
+                $0.role = .secondary
+                $0.enabled = enabled
+                $0.disabledReason = enabled ? "" : "Add a Mac first"
+                $0.presentation = .raiseMainWindow
+            }
+        }
+    }
+
+    /// The arrangement draft Rust opens after Arrange….
+    private func draft() -> Muster_App_DeskDraftView {
+        Muster_App_DeskDraftView.with {
+            $0.key = "desk.draft"
+            $0.tiles = layout().tiles
+            $0.extent = layout().extent
+            $0.apply = action("apply", "Apply", role: .primary, enabled: false)
+            $0.cancel = action("cancel", "Cancel")
+            $0.revert = action("revert", "Revert", enabled: false)
+            $0.autoArrange = action("auto_arrange", "Auto Arrange")
+        }
+    }
+
+    /// A view as app-core projects it with two added Macs, one candidate, a
+    /// missing permission and the layout.
     private func sharing() -> Muster_App_DeskView {
         let remove = Muster_App_Confirm.with {
             $0.title = "Remove Mac-B?"
@@ -83,6 +124,7 @@ final class SharedMacsSettingsTests: XCTestCase {
                 },
             ]
             $0.panelMembers = 2
+            $0.layout = layout()
             $0.candidates = [Muster_App_DeskCandidateRow.with {
                 $0.key = "desk.candidate.c"
                 $0.deviceID = "c"
@@ -136,7 +178,7 @@ final class SharedMacsSettingsTests: XCTestCase {
 
     func testSectionsInOrder() {
         XCTAssertEqual(SharedMacsSettings.sections(sharing()),
-                       [.thisMac, .members, .candidates, .options, .release, .permissions])
+                       [.thisMac, .arrangement, .members, .candidates, .options, .release, .permissions])
     }
 
     func testLoadingShowsOnlyThisMac() {
@@ -148,7 +190,63 @@ final class SharedMacsSettingsTests: XCTestCase {
         desk.members = []
         desk.candidates = []
         desk.permissions = []
-        XCTAssertEqual(SharedMacsSettings.sections(desk), [.thisMac, .options, .release])
+        XCTAssertEqual(SharedMacsSettings.sections(desk), [.thisMac, .arrangement, .options, .release])
+    }
+
+    // MARK: Arrange…
+
+    func testArrangeShowsOnlyWhileRustProjectsItsLayout() {
+        var desk = sharing()
+        XCTAssertEqual(SharedMacsSettings.arrange(desk)?.id, "arrange")
+        // Disabled ("Add a Mac first") it still shows, with its reason.
+        desk.layout = layout(arrange: false)
+        XCTAssertEqual(SharedMacsSettings.arrange(desk)?.disabledReason, "Add a Mac first")
+        XCTAssertTrue(SharedMacsSettings.sections(desk).contains(.arrangement))
+        desk.layout.clearArrange()
+        XCTAssertNil(SharedMacsSettings.arrange(desk))
+        XCTAssertFalse(SharedMacsSettings.sections(desk).contains(.arrangement))
+        desk.clearLayout()
+        XCTAssertNil(SharedMacsSettings.arrange(desk))
+        XCTAssertFalse(SharedMacsSettings.sections(desk).contains(.arrangement))
+    }
+
+    func testArrangeSendsMenuActionOnTheLayoutKey() throws {
+        let recorder = Recorder()
+        let desk = sharing()
+        let arrange = try XCTUnwrap(SharedMacsSettings.arrange(desk))
+        recorder.actions.press(arrange, row: desk.layout.key)
+        XCTAssertTrue(recorder.shown.isEmpty)
+        XCTAssertEqual(recorder.sent, [.menuAction(Muster_App_MenuAction.with {
+            $0.rowKey = "desk.layout"
+            $0.actionID = "arrange"
+        })])
+        recorder.sent = []
+        recorder.actions.press(try XCTUnwrap(SharedMacsSettings.arrange(Muster_App_DeskView.with {
+            $0.layout = layout(arrange: false)
+        })), row: "desk.layout")
+        XCTAssertTrue(recorder.sent.isEmpty, "a disabled Arrange… sends nothing")
+    }
+
+    /// Rust answers Arrange… with the draft and a new target on Shared
+    /// Macs; the page Swift shows follows the target and the sheet shows
+    /// over it, from any page.
+    func testRustsAnswerToArrangeShowsTheSheetOverSharedMacs() {
+        let visible: [SettingsCategory] = [.general, .sharedMacs, .displays]
+        var navigation = SettingsNavigation()
+        navigation.apply(Muster_App_SettingsTarget.with { $0.section = .displays; $0.id = 1 })
+        var desk = sharing()
+        XCTAssertFalse(ArrangementPresentation.shows(desk, on: navigation.shown(in: visible)))
+
+        desk.draft = draft()
+        // The draft alone does not cover another page.
+        XCTAssertFalse(ArrangementPresentation.shows(desk, on: navigation.shown(in: visible)))
+        navigation.apply(Muster_App_SettingsTarget.with { $0.section = .sharedMacs; $0.id = 2 })
+        XCTAssertEqual(navigation.shown(in: visible), .sharedMacs)
+        XCTAssertTrue(ArrangementPresentation.shows(desk, on: navigation.shown(in: visible)))
+
+        // Cancel, Escape or an accepted Apply: Rust drops the draft.
+        desk.clearDraft()
+        XCTAssertFalse(ArrangementPresentation.shows(desk, on: navigation.shown(in: visible)))
     }
 
     // MARK: What controls send
@@ -295,6 +393,85 @@ final class SharedMacsSettingsTests: XCTestCase {
         let full = height(sharing())
         XCTAssertGreaterThan(waiting, 0)
         XCTAssertGreaterThan(full, waiting)
+    }
+
+    /// app-core as far as Arrange… needs it: what Swift sent, the view and
+    /// the page Rust holds.
+    @MainActor
+    private final class Core: ObservableObject {
+        @Published var desk: Muster_App_DeskView
+        @Published var navigation = SettingsNavigation()
+        var sent: [Intent.OneOf_It] = []
+        lazy var actions = SettingsActions(send: { self.sent.append($0) }, present: { _ in })
+
+        init(_ desk: Muster_App_DeskView) {
+            self.desk = desk
+        }
+    }
+
+    /// The Settings detail as `SettingsView` wires it on a Mac: the page
+    /// Rust holds, with the arrangement sheet attached over it.
+    private struct SettingsHarness: View {
+        static let visible: [SettingsCategory] = [.general, .sharedMacs]
+        @ObservedObject var core: Core
+
+        var body: some View {
+            let page = core.navigation.shown(in: Self.visible)
+            Form {
+                if page == .sharedMacs {
+                    SharedMacsSettings(desk: core.desk, actions: core.actions)
+                }
+            }
+            .formStyle(.grouped)
+            .arrangementSheet(core.desk, on: page, send: { core.sent.append($0) })
+        }
+    }
+
+    /// Arrange… on the page sends its intent; Rust's answer (the draft and
+    /// Shared Macs) puts the sheet over the window, sending nothing more;
+    /// and the sheet goes when Rust drops the draft.
+    @MainActor
+    func testArrangeBringsTheSheetOverThePageAndRustClosesIt() throws {
+        _ = NSApplication.shared
+        let core = Core(sharing())
+        core.navigation.apply(Muster_App_SettingsTarget.with { $0.section = .sharedMacs; $0.id = 1 })
+        let host = NSHostingView(rootView: SettingsHarness(core: core))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 740), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            window.orderOut(nil)
+            window.close()
+        }
+        func pump(until done: () -> Bool) {
+            let deadline = Date(timeIntervalSinceNow: 2)
+            repeat {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+            } while !done() && Date() < deadline
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertTrue(core.sent.isEmpty, "showing the page sends nothing")
+
+        let arrange = try XCTUnwrap(SharedMacsSettings.arrange(core.desk))
+        core.actions.press(arrange, row: core.desk.layout.key)
+        XCTAssertEqual(core.sent, [.menuAction(Muster_App_MenuAction.with {
+            $0.rowKey = "desk.layout"
+            $0.actionID = "arrange"
+        })])
+
+        core.desk.draft = draft()
+        core.navigation.apply(Muster_App_SettingsTarget.with { $0.section = .sharedMacs; $0.id = 2 })
+        pump { window.attachedSheet != nil }
+        XCTAssertNotNil(window.attachedSheet, "the sheet is over the Settings window")
+        XCTAssertEqual(core.sent.count, 1, "showing the sheet sends nothing: \(core.sent)")
+
+        core.desk.clearDraft()
+        pump { window.attachedSheet == nil }
+        XCTAssertNil(window.attachedSheet, "Rust's dropped draft closes the sheet")
+        XCTAssertEqual(core.sent.count, 1, "closing the sheet sends nothing: \(core.sent)")
     }
 }
 #endif

@@ -96,7 +96,11 @@ order:
    - `notice` in `notice_tone`;
    - `empty_text` with `empty_action`;
    - a progress indicator while `loading`.
-2. **Shared Macs**, every `members` row (not only `panel_members`): the
+2. **Arrange…** (no header), while `layout` carries `arrange`: the
+   button, trailing, sent as `menu_action` on `layout.key` (§3), disabled
+   with its reason ("Add a Mac first") while no Mac is shared. Rust
+   answers with the draft and Shared Macs, and the sheet shows (§5).
+3. **Shared Macs**, every `members` row (not only `panel_members`): the
    presence dot, `name`, `path_label`, the `inbound` and `outbound`
    lines in their tones, one switch labelled `share_label` bound to
    `share` that sends `DeskIntent.set_share{device_id, on}`, and the
@@ -104,10 +108,10 @@ order:
    turning it off only takes access away, and turning it on is the
    deliberate act ADR 0436 §5 names. Both lines are drawn as Rust sends
    them, so a Mac that is not shared reads "Not shared with {mac}" twice.
-3. **Add a Mac**, every `candidates` row: `name`, `detail` and its `add`
+4. **Add a Mac**, every `candidates` row: `name`, `detail` and its `add`
    action ("Add…", with its Confirm, disabled with its reason without
    `desk.v1`).
-4. **Options**, once `loading` is false:
+5. **Options**, once `loading` is false:
    - "Allow sharing over relay connections", bound to `allow_relay`,
      sending `DeskIntent.set_allow_relay`, with the static footer
      "Slower, and the relay can see keystroke timing.";
@@ -116,9 +120,9 @@ order:
      choice's `detail` ("Prefers Thunderbolt") under it. It sends
      `DeskIntent.set_interface(value)` only when the value changes: every
      write forgets what a pair learned (ADR 0452).
-5. **Release**, once `loading` is false: "{release_chord} returns your
+6. **Release**, once `loading` is false: "{release_chord} returns your
    keyboard and mouse to this Mac".
-6. **Permissions**, every `permissions` row: `title`, `state_text`, an
+7. **Permissions**, every `permissions` row: `title`, `state_text`, an
    SF Symbol for `state`, `needed_for`; while the state is not GRANTED,
    `holder_name`, `holder_path` (selectable) and `instruction`; then the
    row's `fixes` (Request Access, Open System Settings, Restart, Copy
@@ -127,8 +131,8 @@ order:
 
 Not drawn: a clipboard switch, per-right switches, one-way access, and
 "Lock this Mac when a shared Mac locks". `follow_desk_locks` is S10's
-and ADR 0436 projects no field for it. The mini map and Arrange… join the
-page with the arrangement sheet (§5).
+and ADR 0436 projects no field for it. The mini map joins the Arrange…
+section with S17's mini map view (§5).
 
 ### 3. Buttons and confirmations
 
@@ -189,9 +193,14 @@ draws no control for it until there is a Dim all to ask about.
 
 ### 5. The arrangement sheet and the mini map
 
-- Settings › Shared Macs shows `layout` as a 160 pt mini map (S17's
-  view), with `layout.arrange` beside it and each tile's `actions` as its
-  context menu. It joins the page with S17's mini map view.
+- **Opening.** Settings › Shared Macs shows `layout.arrange` (Arrange…)
+  in its own section after This Mac (§2), sent as `menu_action` on
+  `layout.key`. Rust opens the draft and sets a new `settings_section` on
+  Shared Macs, so the page follows the target (§1) and the sheet shows
+  over it, whichever page was shown; the panel's Arrange… and a tile's
+  context menu reach the same draft the same way. The 160 pt mini map of
+  `layout` (S17's view), with each tile's `actions` as its context menu,
+  joins that section with S17's mini map view.
 - A sheet shows `draft` while it is present and Settings › Shared Macs is
   the page shown. It is attached to the Settings split view, so it covers
   the whole Settings window.
@@ -302,7 +311,8 @@ draws no control for it until there is a Dim all to ask about.
   `swift test` covers them: `SettingsCategory`, `SettingsNavigation`,
   `SettingsActions` (what a control sends, and whether it asks first),
   `SharedMacsSettings.sections(_:)` and `DisplaysSettings.sections(_:)`
-  (which sections show, in order), `DisplaysSettingsRow.parts(_:)` (what
+  (which sections show, in order), `SharedMacsSettings.arrange(_:)`
+  (whether Arrange… shows), `DisplaysSettingsRow.parts(_:)` (what
   a display row shows), `DisplayLevelSlider` (what a brightness slider
   sends, and when its thumb follows Rust again), `SharedMacsTile` (with
   its `accessLines(_:)`) and `AccessPolicyDraft`, and for the sheet
