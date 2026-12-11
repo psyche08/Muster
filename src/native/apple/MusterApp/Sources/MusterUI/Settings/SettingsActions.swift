@@ -52,6 +52,19 @@ struct SettingsActions {
         desk(.setInterface(value))
     }
 
+    /// A brightness slider's preview or commit (ADR 0438 §4).
+    func setLevel(_ level: Muster_App_SetLevel) {
+        monitors(.setLevel(level))
+    }
+
+    /// "Use DDC/CI for this display".
+    func setDdc(_ row: Muster_App_MonitorRow, enabled: Bool) {
+        monitors(.setDdc(Muster_App_SetDdc.with {
+            $0.key = row.key
+            $0.enabled = enabled
+        }))
+    }
+
     /// The page to show, sent by a sidebar choice (ADR 0436 §9).
     func open(_ section: Muster_App_SettingsSection) {
         send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
@@ -59,6 +72,10 @@ struct SettingsActions {
 
     private func desk(_ op: Muster_App_DeskIntent.OneOf_Op) {
         send(.desk(Muster_App_DeskIntent.with { $0.op = op }))
+    }
+
+    private func monitors(_ op: Muster_App_MonitorsIntent.OneOf_Op) {
+        send(.monitors(Muster_App_MonitorsIntent.with { $0.op = op }))
     }
 
     private func menuAction(row: String, action: Muster_App_PanelAction) {

@@ -1,8 +1,8 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; Settings navigation and the Shared Macs page built
-  and tested on macOS; the Displays page, the arrangement sheet, the
+- Status: Proposed; Settings navigation, the Shared Macs page and the
+  Displays page built and tested on macOS; the arrangement sheet, the
   Access and Members pieces and device acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
@@ -158,8 +158,11 @@ This Mac's displays only (`MonitorsView`), until ADR 0433:
   `has_target`, else `applied_percent`. A CONTINUOUS row sends
   `MonitorsIntent.set_level{key, percent, commit: false}` no faster than
   `preview_interval_ms` while dragging; every row sends `commit: true` on
-  release, and each keyboard or accessibility step of 5 % is a commit. A
-  row with a `block` shows `state_text` and its slider is disabled.
+  release, a change without a drag (a key press) is a commit at once, and
+  each accessibility step of 5 % is a commit. The thumb keeps the value
+  the person chose until Rust's next row, so it does not jump back before
+  the target echoes. A row with a `block` shows `state_text` in place of
+  the percent and its slider is disabled.
   "Control" shows `method_text` and `state_text` in `tone`. "Use DDC/CI
   for this display" shows while `ddc_available`, bound to `ddc_enabled`,
   and sends `MonitorsIntent.set_ddc`. The row's `actions` (Disconnect…,
@@ -169,8 +172,10 @@ This Mac's displays only (`MonitorsView`), until ADR 0433:
 - `notice` in `notice_tone`.
 
 Dim all, Restore, the outcome strip, "Ask before dimming" and "Who can
-change these displays" wait for ADR 0433. Until this page's slice lands,
-the Displays category shows the rows read-only.
+change these displays" wait for ADR 0433. musterd already stores "Ask
+before dimming" (`monitors.ask_before_dim`, ADR 0432), but `MonitorsView`
+projects no field for it and `MonitorsIntent` has no op, so the page
+draws no control for it until there is a Dim all to ask about.
 
 ### 5. The arrangement sheet and the mini map
 
@@ -302,6 +307,19 @@ See §8. Results are recorded here as each slice lands.
   `testPermissionTone` and `testPageLaysOut`, which hosts the page at
   560 pt in an `NSHostingView`), `python3 scripts/check-i18n.py` and
   `python3 scripts/check-public-content.py`.
+- S18-3, the Displays page: `swift test` with the debug
+  `libmuster_ffi.a` (the 19 of `DisplaysSettingsTests`, among them
+  `testSectionsInOrder`,
+  `testContinuousRowPreviewsNoFasterThanItsIntervalThenCommitsOnRelease`,
+  `testOnReleaseRowSendsNothingWhileDraggedAndOneCommit`,
+  `testChangeWithoutADragCommitsAtOnce`,
+  `testAccessibilityStepsFivePercentAndCommitsEachStep`,
+  `testThumbHoldsTheReleasedValueUntilRustsNextRow`,
+  `testBlockedRowSendsNothing`, `testDdcSwitchSendsSetDdc`,
+  `testDisconnectAsksFirstAndSendsOnlyOnConfirm`,
+  `testReconnectAndForgetSendTheDisconnectedRowsKey` and
+  `testPageLaysOut`), `python3 scripts/check-i18n.py` and `python3
+  scripts/check-public-content.py`.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not

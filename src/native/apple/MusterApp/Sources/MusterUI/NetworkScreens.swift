@@ -933,7 +933,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var displaysSettings: some View {
         #if os(macOS)
-        DisplaysSettings(monitors: vm.monitors)
+        DisplaysSettings(monitors: vm.monitors, actions: actions)
         #endif
     }
 
