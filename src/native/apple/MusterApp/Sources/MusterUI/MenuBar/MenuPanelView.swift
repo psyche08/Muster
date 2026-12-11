@@ -203,7 +203,7 @@ struct PanelBodyView: View {
                 }
             case .displays:
                 if let monitors = model.monitors {
-                    DisplaysSlot(view: monitors, focus: focus)
+                    MonitorsPanelSection(view: monitors, focus: focus, send: model.send)
                 }
             case .devices:
                 DevicesSection(menuBar: menuBar, focus: focus)
@@ -496,16 +496,6 @@ struct MoreRow: View {
         .focused(focus, equals: target)
         .onKeyPress(.return) { open(); return .handled }
         .id(target)
-    }
-}
-
-/// The Displays section's place: S17-6 draws it.
-struct DisplaysSlot: View {
-    let view: Muster_App_MonitorsView
-    var focus: FocusState<PanelFocusID?>.Binding
-
-    var body: some View {
-        EmptyView()
     }
 }
 

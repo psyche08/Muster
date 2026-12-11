@@ -1,9 +1,9 @@
 # ADR 0437: Draw the menu bar status item and panel in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; S17-0 to S17-4 built (start-up, windows, tokens,
-  glyphs, the status item and the panel shell with Pause Sharing and
-  Quit), the Shared Macs section (S17-5), Displays (S17-6), coordinator
+- Status: Proposed; S17-0 to S17-4 and S17-6 built (start-up, windows,
+  tokens, glyphs, the status item, the panel shell with Pause Sharing and
+  Quit, and Displays), the Shared Macs section (S17-5), coordinator
   checks and device acceptance pending
 - Related:
   - [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (desk and
@@ -434,6 +434,21 @@ Results are recorded here as each slice lands.
   for S17-5. The token lint, the Settings › General rows (Show Muster in
   the menu bar and the Keep Awake mirror) and the right-click menu's ⌥
   item remain open.
+- S17-6: `swift test` (`PreviewThrottleTests`: the newest value held
+  until the interval passes; `BrightnessControlTests`: CONTINUOUS
+  previews at least `preview_interval_ms` apart and one commit on
+  release, ON_RELEASE sending only the commit, ±5 % steps committed from
+  the thumb and stopping at the ends, blocked and level-less rows sending
+  nothing, the thumb on the target while pending and on the verified
+  level after a failure, and the trailing text, state line, pending glyph
+  and spoken value per write state and block; `MonitorsPanelModelTests`:
+  Disconnect… confirmed inline and kept across a displays push, dropped
+  when the display goes, Reconnect and Forget sent with the disconnected
+  key, levels sent as `MonitorsIntent.set_level`, and the last display's
+  disabled Disconnect… sending nothing), check-i18n and
+  check-public-content. A row's PRIMARY action (Try Again) sits under its
+  state line; the others are behind "…". The panel draws no Dim all or
+  Restore (S13).
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on
   Mac-B with one confirmation and no checkboxes, and Swift literals in
