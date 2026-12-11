@@ -1,0 +1,453 @@
+// The panel's Shared Macs section (ADR 0437 §7): its elements and reading
+// order, what every control sends through the panel's slot, where the
+// panel's inline confirmation can open, and that the panel has no
+// one-click grant.
+#if os(macOS)
+import AppKit
+import MusterCore
+import SwiftUI
+import XCTest
+@testable import MusterUI
+
+/// What the section and the mini map asked of the panel.
+@MainActor
+final class SharedMacsRecorder {
+    struct Pressed: Equatable {
+        var id: String
+        var rowKey: String
+    }
+
+    var pressed: [Pressed] = []
+    var desk: [Muster_App_DeskIntent.OneOf_Op] = []
+
+    var send: SharedMacsSend {
+        SharedMacsSend(press: { self.pressed.append(Pressed(id: $0.id, rowKey: $1)) },
+                       desk: { self.desk.append($0) },
+                       confirmation: { _, _ in AnyView(EmptyView()) })
+    }
+}
+
+/// Lays a view out in an offscreen window at the panel's content width,
+/// then hands over its hosting view.
+@MainActor
+func withHostedPanelContent<Content: View>(_ content: Content, width: CGFloat = 336,
+                                           _ body: (NSHostingView<AnyView>) -> Void) {
+    let host = NSHostingView(rootView: AnyView(content.frame(width: width)))
+    host.frame = NSRect(origin: .zero, size: host.fittingSize)
+    let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    defer { window.close() }
+    body(host)
+}
+
+@MainActor
+final class SharedMacsSectionTests: XCTestCase {
+    private typealias Pressed = SharedMacsRecorder.Pressed
+
+    // MARK: Fixtures, shaped as app-core projects them (ADR 0436 §5, §7, §10)
+
+    static func action(_ id: String, _ label: String, role: Muster_App_ActionRole = .secondary,
+                       confirm: Muster_App_Confirm? = nil, enabled: Bool = true,
+                       presentation: Muster_App_Presentation = .none) -> Muster_App_PanelAction {
+        Muster_App_PanelAction.with {
+            $0.id = id
+            $0.label = label
+            $0.role = role
+            $0.enabled = enabled
+            $0.presentation = presentation
+            if let confirm { $0.confirm = confirm }
+        }
+    }
+
+    static func confirm(_ title: String, _ message: String, _ label: String) -> Muster_App_Confirm {
+        Muster_App_Confirm.with {
+            $0.title = title
+            $0.message = message
+            $0.confirmLabel = label
+            $0.cancelLabel = "Cancel"
+        }
+    }
+
+    static func line(_ state: Muster_App_AccessState, _ tone: Muster_App_Tone, _ text: String) -> Muster_App_AccessLine {
+        Muster_App_AccessLine.with { $0.state = state; $0.tone = tone; $0.text = text }
+    }
+
+    static func stopSharing(_ mac: String) -> Muster_App_PanelAction {
+        action("stop_sharing", "Stop Sharing with \(mac)…", confirm: confirm(
+            "Stop sharing with \(mac)?",
+            "\(mac) will stop using this Mac's keyboard and mouse, this Mac will stop moving onto \(mac), "
+                + "and the clipboard will stop going either way. \(mac) stays in Shared Macs.",
+            "Stop Sharing"))
+    }
+
+    static func member(_ id: String, _ name: String, share: Bool, presence: Muster_App_Presence = .online,
+                       summary: Muster_App_AccessLine) -> Muster_App_DeskMemberRow {
+        Muster_App_DeskMemberRow.with {
+            $0.key = "desk.member.\(id)"
+            $0.deviceID = id
+            $0.name = name
+            $0.presence = presence
+            $0.colorSlot = 1
+            $0.share = share
+            $0.shareLabel = "Share with \(name)"
+            $0.summary = summary
+            $0.menuActions = share ? [stopSharing(name)] : []
+        }
+    }
+
+    static func tile(_ device: String, _ uuid: String, _ rect: (Double, Double, Double, Double), title: String,
+                     mac: String = "", slot: UInt32 = 0, thisMac: Bool = false,
+                     state: Muster_App_TileState = .online, pointer: Bool = false, position: String,
+                     actions: [Muster_App_PanelAction] = []) -> Muster_App_DeskTileView {
+        Muster_App_DeskTileView.with {
+            $0.key = "desk.tile.\(device)/\(uuid)"
+            $0.deviceID = device
+            $0.uuid = uuid
+            $0.rect = Muster_V1_DeskRect.with { $0.x = rect.0; $0.y = rect.1; $0.width = rect.2; $0.height = rect.3 }
+            $0.title = title
+            $0.macLabel = mac
+            $0.labelTile = !mac.isEmpty
+            $0.colorSlot = slot
+            $0.thisMac = thisMac
+            $0.state = state
+            $0.pointerHere = pointer
+            $0.a11YPosition = position
+            $0.actions = actions
+        }
+    }
+
+    static let arrange = action("arrange", "Arrange…", presentation: .raiseMainWindow)
+
+    /// This Mac (A) controls Mac-B; Mac-C is offline; Mac-D is not shared.
+    static func layout() -> Muster_App_DeskLayoutView {
+        Muster_App_DeskLayoutView.with {
+            $0.key = "desk.layout"
+            $0.tiles = [
+                tile("a", "1", (0, 0, 1512, 982), title: "Built-in Display", mac: "This Mac", thisMac: true,
+                     position: "Built-in Display is left of Mac-B", actions: [arrange]),
+                tile("b", "2", (1512, 0, 2560, 1440), title: "Studio Display", mac: "Mac-B", slot: 1,
+                     pointer: true, position: "Studio Display is right of This Mac",
+                     actions: [arrange, stopSharing("Mac-B")]),
+                tile("c", "3", (-1920, 0, 1920, 1080), title: "Display 1", mac: "Mac-C", slot: 2, state: .offline,
+                     position: "Display 1 is left of This Mac", actions: [arrange, stopSharing("Mac-C")]),
+                tile("d", "4", (0, -1080, 1920, 1080), title: "Display 1", mac: "Mac-D", slot: 3, state: .paused,
+                     position: "Display 1 is above This Mac", actions: [arrange]),
+            ]
+            $0.extent = Muster_V1_DeskRect.with { $0.x = -1920; $0.y = -1080; $0.width = 5992; $0.height = 2520 }
+            $0.arrow = Muster_App_DeskArrow.with { $0.fromTile = "desk.tile.a/1"; $0.toTile = "desk.tile.b/2" }
+            $0.arrange = arrange
+        }
+    }
+
+    /// A sharing Mac controlling Mac-B, with a missing permission and five
+    /// members of which the panel shows four.
+    static func sharing() -> Muster_App_DeskView {
+        Muster_App_DeskView.with {
+            $0.supported = true
+            $0.key = "desk"
+            $0.mode = .sending
+            $0.tone = .progress
+            $0.status = "Controlling Mac-B"
+            $0.enabled = true
+            $0.switchLabel = "Share with other Macs"
+            $0.switchCaption = "Keyboard and mouse, and the clipboard"
+            $0.switchEditable = true
+            $0.switchAction = action("pause_sharing", "Pause Sharing")
+            $0.concealedNote = "Items a password manager marks as concealed are never shared"
+            $0.sendingTo = "Mac-B"
+            $0.releaseHint = "Press ⌃⌥⇧X to return"
+            $0.releaseChord = "⌃⌥⇧X"
+            $0.members = [
+                member("b", "Mac-B", share: true, summary: line(.active, .progress, "Controlling Mac-B")),
+                member("e", "Mac-E", share: true, summary: line(.full, .success, "Both ways")),
+                member("f", "Mac-F", share: true, presence: .reconnecting,
+                       summary: line(.waiting, .attention, "Waiting for Mac-F to allow")),
+                member("d", "Mac-D", share: false, summary: line(.notShared, .plain, "Not shared with Mac-D")),
+                member("c", "Mac-C", share: true, presence: .offline, summary: line(.offline, .plain, "Mac-C is offline")),
+            ]
+            $0.panelMembers = 4
+            $0.membersMore = Muster_App_More.with { $0.count = 1; $0.label = "1 more in Muster" }
+            $0.permissions = [
+                Muster_App_PermissionRow.with {
+                    $0.key = "desk.permission.accessibility"
+                    $0.kind = .accessibility
+                    $0.state = .granted
+                    $0.title = "Accessibility"
+                    $0.stateText = "Allowed"
+                    $0.neededFor = "Needed to share this keyboard and mouse"
+                    $0.holderName = "musterd"
+                    $0.holderPath = "/Applications/Muster.app/Contents/MacOS/musterd"
+                    $0.instruction = "In System Settings, turn on musterd."
+                    $0.required = true
+                    $0.fixes = [action("open_settings", "Open System Settings", role: .primary),
+                                action("copy_path", "Copy Path")]
+                },
+                Muster_App_PermissionRow.with {
+                    $0.key = "desk.permission.post_event"
+                    $0.kind = .postEvent
+                    $0.state = .missing
+                    $0.title = "Control by other Macs"
+                    $0.stateText = "Not allowed"
+                    $0.neededFor = "Needed for other Macs to use this Mac"
+                    $0.holderName = "musterd"
+                    $0.holderPath = "/Applications/Muster.app/Contents/MacOS/musterd"
+                    $0.instruction = "In System Settings, turn on musterd. If it isn't listed, click ＋ and add the program above."
+                    $0.required = true
+                    $0.fixes = [action("request", "Request Access", role: .primary),
+                                action("open_settings", "Open System Settings"),
+                                action("copy_path", "Copy Path")]
+                },
+            ]
+            $0.layout = layout()
+            $0.manage = action("manage", "Manage…", presentation: .raiseMainWindow)
+        }
+    }
+
+    /// The view before musterd answers (ADR 0436 §2.4).
+    static func loading() -> Muster_App_DeskView {
+        Muster_App_DeskView.with {
+            $0.supported = true
+            $0.key = "desk"
+            $0.loading = true
+            $0.switchLabel = "Share with other Macs"
+            $0.switchEditable = false
+            $0.concealedNote = "Items a password manager marks as concealed are never shared"
+            $0.manage = action("manage", "Manage…", presentation: .raiseMainWindow)
+        }
+    }
+
+    // MARK: Structure
+
+    func testElementsInOrder() {
+        let ids = SharedMacsSection.elements(Self.sharing()).map(\.id)
+        XCTAssertEqual(ids, [
+            "header", "caption", "note", "status", "release",
+            "permission/desk.permission.accessibility", "permission/desk.permission.post_event",
+            "map",
+            "member/desk.member.b", "member/desk.member.e", "member/desk.member.f", "member/desk.member.d",
+            "more",
+        ])
+    }
+
+    /// While loading, the header shows the switch's label but no switch, so
+    /// it never claims Off (ADR 0436 §2.4).
+    func testLoadingShowsTheHeaderAndNoSwitchValue() {
+        XCTAssertEqual(SharedMacsSection.elements(Self.loading()).map(\.id), ["header", "note"])
+        XCTAssertFalse(SharedMacsSection.showsSwitch(Self.loading()))
+        XCTAssertTrue(SharedMacsSection.showsSwitch(Self.sharing()))
+        XCTAssertEqual(SharedMacsSection.accessibilityOrder(Self.loading()), [
+            SharedMacsSection.heading, "Share with other Macs",
+            "Items a password manager marks as concealed are never shared",
+        ])
+    }
+
+    /// The panel shows `members[..panel_members]` in Rust's order, then the
+    /// remainder's row, which opens Settings through `manage`.
+    func testPanelShowsOnlyItsMembersThenMore() {
+        let elements = SharedMacsSection.elements(Self.sharing())
+        let names = elements.compactMap { element -> String? in
+            if case .member(let row) = element { return row.name }
+            return nil
+        }
+        XCTAssertEqual(names, ["Mac-B", "Mac-E", "Mac-F", "Mac-D"])
+        guard case .more(let more, let manage)? = elements.last else { return XCTFail("no more row") }
+        XCTAssertEqual(more.label, "1 more in Muster")
+        XCTAssertEqual(manage?.label, "Manage…")
+
+        var desk = Self.sharing()
+        desk.clearMembersMore()
+        XCTAssertFalse(SharedMacsSection.elements(desk).map(\.id).contains("more"))
+    }
+
+    /// The status line carries Fix… beside it; Take Back and Resume follow
+    /// the hints; the empty text carries its action; a notice shows last.
+    func testStatusFixTakeBackResumeEmptyAndNotice() {
+        var desk = Self.sharing()
+        desk.mode = .needsPermission
+        desk.tone = .failed
+        desk.status = "Waiting for permission: Control by other Macs"
+        desk.statusFix = Self.action("fix", "Fix…")
+        desk.releaseHint = ""
+        desk.detail = "Typing stays on this Mac while a password field is focused"
+        desk.takeBack = Self.action("take_back", "Take Back")
+        desk.resume = Self.action("resume_desk", "Resume Sharing")
+        desk.emptyText = "Add a Mac to share this keyboard and mouse"
+        desk.emptyAction = Self.action("add_a_mac", "Add a Mac…", presentation: .raiseMainWindow)
+        desk.notice = "Couldn't change sharing: refused"
+        desk.noticeTone = .failed
+        let elements = SharedMacsSection.elements(desk)
+        XCTAssertEqual(Array(elements.map(\.id).prefix(8)),
+                       ["header", "caption", "note", "status", "detail", "buttons", "empty", "notice"])
+        XCTAssertEqual(elements[3], .status("Waiting for permission: Control by other Macs", .failed,
+                                            fix: Self.action("fix", "Fix…")))
+        XCTAssertEqual(elements[5], .buttons([Self.action("take_back", "Take Back"),
+                                              Self.action("resume_desk", "Resume Sharing")]))
+    }
+
+    // MARK: Accessibility
+
+    func testAccessibilityOrderIncludesTheMapSentencesAndPresence() {
+        XCTAssertEqual(SharedMacsSection.accessibilityOrder(Self.sharing()), [
+            // The heading reads its scope; the switch reads Rust's label.
+            String(localized: "Shared Macs") + ", " + String(localized: "This Mac"),
+            "Share with other Macs",
+            "Keyboard and mouse, and the clipboard",
+            "Items a password manager marks as concealed are never shared",
+            "Controlling Mac-B",
+            "Press ⌃⌥⇧X to return",
+            // A granted permission keeps one line; a missing one reads whole.
+            "Accessibility, Allowed",
+            "Control by other Macs, Not allowed",
+            "Needed for other Macs to use this Mac",
+            "musterd",
+            "/Applications/Muster.app/Contents/MacOS/musterd",
+            "In System Settings, turn on musterd. If it isn't listed, click ＋ and add the program above.",
+            "Request Access", "Open System Settings", "Copy Path",
+            // The mini map, then each tile's adjacency sentence in Rust's order.
+            "Arrangement of shared Macs",
+            "Built-in Display is left of Mac-B",
+            "Studio Display is right of This Mac",
+            "Display 1 is left of This Mac",
+            "Display 1 is above This Mac",
+            // Each member as one element: name, its one line and its presence.
+            "Mac-B, Controlling Mac-B, " + String(localized: "Online"),
+            "Mac-E, Both ways, " + String(localized: "Online"),
+            "Mac-F, Waiting for Mac-F to allow, " + String(localized: "Reconnecting"),
+            "Mac-D, Not shared with Mac-D, " + String(localized: "Online"),
+            "1 more in Muster",
+        ])
+    }
+
+    func testPresenceIsSpoken() {
+        XCTAssertEqual(SharedMacsSection.presenceText(.offline), String(localized: "Offline"))
+        XCTAssertEqual(SharedMacsSection.presenceText(.unknown), "")
+        var row = Self.sharing().members[0]
+        row.presence = .unknown
+        XCTAssertEqual(SharedMacsSection.memberLabel(row), "Mac-B, Controlling Mac-B")
+    }
+
+    /// A required permission that is missing is a problem; one that no
+    /// enabled feature needs is plain (menu-bar-ui §4.10).
+    func testPermissionToneAndExpansion() {
+        var row = Self.sharing().permissions[1]
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .failed)
+        XCTAssertTrue(SharedMacsSection.permissionExpanded(row))
+        row.state = .restartRequired
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .attention)
+        XCTAssertTrue(SharedMacsSection.permissionExpanded(row))
+        row.required = false
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .plain)
+        row.state = .missing
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .plain)
+        row.state = .granted
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .success)
+        XCTAssertFalse(SharedMacsSection.permissionExpanded(row))
+        row.state = .unknown
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .plain)
+    }
+
+    // MARK: What the controls send
+
+    func testThisMacSwitchSendsSetEnabled() {
+        let recorder = SharedMacsRecorder()
+        let section = SharedMacsSection(view: Self.sharing(), send: recorder.send)
+        section.switchToggled(false)
+        section.switchToggled(true)
+        XCTAssertEqual(recorder.desk, [.setEnabled(false), .setEnabled(true)])
+        XCTAssertTrue(recorder.pressed.isEmpty)
+    }
+
+    /// Every button goes through the panel's press with the key of the
+    /// message that carries it; the panel then confirms, sends and applies
+    /// the presentation.
+    func testButtonsGoThroughThePanelsPress() {
+        let recorder = SharedMacsRecorder()
+        let desk = Self.sharing()
+        let section = SharedMacsSection(view: desk, send: recorder.send)
+        section.pressed(desk.switchAction, rowKey: desk.key)
+        section.pressed(desk.manage, rowKey: desk.key)
+        let row = desk.permissions[1]
+        for fix in row.fixes { section.pressed(fix, rowKey: row.key) }
+        XCTAssertEqual(recorder.pressed, [
+            Pressed(id: "pause_sharing", rowKey: "desk"), Pressed(id: "manage", rowKey: "desk"),
+            Pressed(id: "request", rowKey: "desk.permission.post_event"),
+            Pressed(id: "open_settings", rowKey: "desk.permission.post_event"),
+            Pressed(id: "copy_path", rowKey: "desk.permission.post_event"),
+        ])
+        XCTAssertTrue(recorder.desk.isEmpty)
+    }
+
+    /// The panel's inline confirmation can open under the element that
+    /// offers the action, with the key it is sent with: a tile's under the
+    /// map, a member's under its row.
+    func testConfirmationSlotsFollowTheElements() {
+        let desk = Self.sharing()
+        let slots = Dictionary(uniqueKeysWithValues: SharedMacsSection.elements(desk).map {
+            ($0.id, SharedMacsSection.confirmationSlots($0, in: desk))
+        })
+        XCTAssertEqual(slots["header"], [.init(rowKey: "desk", actions: [desk.switchAction])])
+        XCTAssertEqual(slots["status"], [])
+        XCTAssertEqual(slots["caption"], [])
+        XCTAssertEqual(slots["permission/desk.permission.post_event"],
+                       [.init(rowKey: "desk.permission.post_event", actions: desk.permissions[1].fixes)])
+        XCTAssertEqual(slots["map"]?.map(\.rowKey),
+                       ["desk.layout", "desk.tile.a/1", "desk.tile.b/2", "desk.tile.c/3", "desk.tile.d/4"])
+        XCTAssertEqual(slots["member/desk.member.b"],
+                       [.init(rowKey: "desk.member.b", actions: [Self.stopSharing("Mac-B")])])
+        XCTAssertEqual(slots["member/desk.member.d"], [], "nothing to stop on a Mac that is not shared")
+        XCTAssertEqual(slots["more"], [.init(rowKey: "desk", actions: [desk.manage])])
+    }
+
+    // MARK: Members
+
+    /// A member row has no switch: it never sends `set_share`, so the panel
+    /// has no one-click grant. Stop Sharing goes through the panel's press,
+    /// which asks with Rust's Confirm first.
+    func testMemberRowStopsSharingOnlyThroughThePanelsPress() {
+        let recorder = SharedMacsRecorder()
+        let desk = Self.sharing()
+        let member = desk.members[0]
+        let section = SharedMacsSection(view: desk, send: recorder.send)
+        XCTAssertEqual(SharedMacsSection.memberMenu(member).map(\.label), ["Stop Sharing with Mac-B…"])
+        XCTAssertTrue(SharedMacsSection.memberMenu(member)[0].hasConfirm)
+        section.pressed(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
+        XCTAssertEqual(recorder.pressed, [Pressed(id: "stop_sharing", rowKey: "desk.member.b")])
+        XCTAssertTrue(recorder.desk.isEmpty, "a member row never sends set_share")
+        XCTAssertEqual(SharedMacsSection.accessibilityLabels(.member(member), in: desk),
+                       ["Mac-B, Controlling Mac-B, " + String(localized: "Online")])
+    }
+
+    /// A disabled menu action shows disabled on right-click and is left out
+    /// of the accessibility actions.
+    func testMemberAccessibilityActionsAreTheEnabledOnes() {
+        var member = Self.sharing().members[0]
+        member.menuActions[0].enabled = false
+        XCTAssertEqual(SharedMacsSection.memberMenu(member).count, 1)
+        XCTAssertTrue(SharedMacsSection.memberAccessibilityActions(member).isEmpty)
+    }
+
+    // MARK: Layout
+
+    /// The section lays out at the panel's content width in every state, a
+    /// full one taller than a loading one, and laying it out sends nothing.
+    func testSectionLaysOutAndSendsNothing() {
+        func height(_ desk: Muster_App_DeskView) -> CGFloat {
+            let recorder = SharedMacsRecorder()
+            var height: CGFloat = 0
+            withHostedPanelContent(SharedMacsSection(view: desk, send: recorder.send)) { host in
+                XCTAssertTrue(recorder.pressed.isEmpty, "laying out sends nothing")
+                XCTAssertTrue(recorder.desk.isEmpty)
+                XCTAssertEqual(host.fittingSize.width, 336, accuracy: 1)
+                height = host.fittingSize.height
+            }
+            return height
+        }
+        let waiting = height(Self.loading())
+        let full = height(Self.sharing())
+        XCTAssertGreaterThan(waiting, 0)
+        XCTAssertGreaterThan(full, waiting + SharedMacsMiniMap.height)
+    }
+}
+#endif

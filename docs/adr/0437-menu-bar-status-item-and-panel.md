@@ -246,27 +246,69 @@
   or popover: a second window over a non-activating panel would take key
   focus or fall under the outside-click rule. Settings (ADR 0438) shows the
   same `Confirm` as a dialog.
+  - The panel model owns the one open confirmation. Opening or closing the
+    panel clears it, so a half-finished grant or Stop Sharing never
+    reappears on the next open. Sections keep no confirmation state of
+    their own: they draw the panel's confirmation slot under the element
+    that offers the action.
+  - When a confirmation opens, VoiceOver focus moves to its title
+    (`@AccessibilityFocusState`) and the title is announced; keyboard focus
+    moves to Cancel after one run-loop turn, since focus set on the first
+    frame is often dropped on macOS. A VoiceOver user who presses Stop
+    Sharing or Allow… hears that a confirmation opened.
 - **Shared Macs** (title "Shared Macs" / "共享的 Mac", a static literal):
-  - the header switch is `DeskView.enabled`, labelled by `switch_label`,
-    sending `DeskIntent.set_enabled`, disabled with
-    `switch_disabled_reason` while `!switch_editable`; `switch_caption`
-    and `concealed_note` below it;
+  - the slot: the panel draws `SharedMacsSection(view: DeskView, send:
+    SharedMacsSend)`. `SharedMacsSend` has three members and no defaults,
+    so a host cannot drop a confirmation or a presentation: `press(action,
+    rowKey)` is the panel's own press (asks first on a `Confirm`, otherwise
+    sends `menu_action` and applies the presentation, closing the panel on
+    `RAISE_MAIN_WINDOW`); `desk(op)` sends a typed `DeskIntent`; and
+    `confirmation(rowKey, actions)` is the panel's inline confirmation
+    slot. `SharedMacsSection.takesFocus` is true: the switch is the panel's
+    `sharedMacs` focus target. When the section joins the panel shell, its
+    `SharedMacsButton` gives way to `PanelActionButtons`, so the panel has
+    one button style;
+  - the header row reads "Shared Macs, This Mac" as one heading
+    (title and scope, menu-bar-ui §11.1), with this Mac's switch at its
+    trailing edge: `DeskView.enabled`, labelled by `switch_label`, sending
+    `DeskIntent.set_enabled`, disabled with `switch_disabled_reason` while
+    `!switch_editable`. While `loading`, the view makes no claim about
+    `enabled` (ADR 0436 §2.4), so the header shows `switch_label` with a
+    progress indicator and no switch. `switch_caption` and
+    `concealed_note` are below it;
   - the status line (`status` in its `tone`), `detail` and `release_hint`;
     `status_fix`, `take_back`, `resume` and `empty_text` with
     `empty_action` as buttons; `notice` in `notice_tone`;
   - the `permissions` rows: `title`, `state_text`, `needed_for`,
     `holder_name`, `holder_path` with its `copy_path` fix (the
-    `CopyText` effect), `instruction` and `fixes`. No Screen Recording row:
-    Settings › This device keeps it;
+    `CopyText` effect), `instruction` and `fixes`; a GRANTED row keeps
+    only its title and state. `PermissionRow` has no tone, so the glyph
+    follows `required`: a missing required permission is FAILED, one that
+    needs a restart ATTENTION, and one that no enabled feature needs PLAIN,
+    never a problem (menu-bar-ui §4.10). No Screen Recording row: Settings ›
+    This device keeps it;
   - the 56 pt mini map from `layout`: tiles by `TileState` (ONLINE;
-    PAUSED dashed; OFFLINE hatched), the identity colour of `color_slot`,
-    the pointer glyph on `pointer_here`, the `arrow`, each tile an
-    accessibility element named by `a11y_position`; its context menu is the
-    tile's `actions` (Arrange…, Stop Sharing with {mac}…), and a click
-    sends `layout.arrange`;
-  - `members[..panel_members]`: presence, name and `summary` in its tone,
-    with `menu_actions` ("Stop Sharing with {mac}…", confirmed inline) on
-    right-click; then `members_more`;
+    PAUSED dashed; OFFLINE hatched), filled with `MusterTokens.tileFill`
+    of `color_slot` (the fill the contrast tests check) and stroked in its
+    identity colour, the pointer glyph on `pointer_here`, the `arrow`,
+    inside a container read as "Arrangement of shared Macs". Each tile is
+    an accessibility element named by `a11y_position`, with "Pointer is
+    here" as its value on `pointer_here`; its context menu is the tile's
+    `actions` (Arrange…, Stop Sharing with {mac}…, confirmed inline under
+    the map), and the enabled ones are its accessibility actions. A click,
+    Return or Space on the focused map (it takes keyboard focus while
+    Arrange… is enabled), and the container's default accessibility action
+    send `layout.arrange`. A map with no room to scale into draws no tile;
+  - `members[..panel_members]`: presence dot, name and `summary` in its
+    tone, read as one element, "name, summary, presence" (menu-bar-ui
+    §11.1). `DeskMemberRow` carries the presence enum only, so the words
+    "Online", "Reconnecting" and "Offline" are catalog literals. Its
+    `menu_actions` ("Stop Sharing with {mac}…", confirmed inline) are on
+    right-click, and the enabled ones are its accessibility actions. A
+    member row has no switch: grants are edited only in Settings › Shared
+    Macs (ADR 0436 §2.7, menu-bar-ui §4.4), so the panel has no one-click
+    grant and words no confirmation of its own;
+  - then `members_more`, which sends `manage` (Settings › Shared Macs);
   - no clipboard control and no per-right line anywhere.
 - **Displays** (this Mac only, ADR 0436 §6): the group's rows with
   `title`, `state_text` and a slider that follows `apply` (CONTINUOUS rows
@@ -288,7 +330,11 @@
   share switch never gates them.
 - **Attention rows** are generic: title, detail, scope label and actions.
   "Allow…" on a `DESK_INVITE` row is a Confirm with no checkboxes; the
-  `ATTENTION_CLIPBOARD_NOTICE` row's Dismiss is a plain action.
+  `ATTENTION_CLIPBOARD_NOTICE` row's Dismiss is a plain action. The
+  sharing rows arrive in `MenuBarView.attention` and show in Needs
+  attention only; the Shared Macs section does not repeat them. The
+  panel's one attention row draws every kind, with a glyph by
+  `AttentionKind`; there is no sharing-specific attention row.
 - **Footer.** Settings… (⌘,), Quit Muster (⌘Q) and `quit_caption` while
   `quit_keeps_sharing`. ⌥, tracked by a local `flagsChanged` monitor while
   the panel is open, turns Quit into `pause_and_quit_label`.
@@ -471,6 +517,33 @@ Results are recorded here as each slice lands.
   nothing and left out of the body) for S17-5. The token lint, the
   Settings › General rows (Show Muster in the menu bar and the Keep Awake
   mirror) and the right-click menu's ⌥ item remain open (§11, item 8).
+- S17-5, the Shared Macs section (`SharedMacsSection`,
+  `SharedMacsMiniMap`, `SharedMacsSend`), after review: `swift test`
+  with the prebuilt FFI library (`SharedMacsSectionTests`: the elements
+  and the reading order, the heading with its scope, each member's
+  presence and the mini map's sentences included, while loading (the
+  switch's label and no Off value) and sharing, `panel_members` then
+  More, the switch sending `set_enabled`, every button, the right-click
+  Stop Sharing included, going through the panel's press with its
+  carrier's key, the confirmation slots under the element that offers
+  the action, a member row never sending `set_share`, disabled menu
+  actions left out of the accessibility actions, the permission tone
+  following `required`; `SharedMacsMiniMapTests`: the desk fitted into
+  56 pt with its aspect, no tile and no arrow without room, tiny tiles
+  staying finite, tile styles, the fill drawn equal to
+  `MusterTokens.tileFill` in light and dark, the arrow both ways and
+  absent, the tile sentences and pointer value, activating the map
+  sending Arrange… and doing nothing while it is disabled or missing, the
+  tile menu sending with the tile key; both suites laying out without
+  sending), `python3 scripts/check-i18n.py` with the new String Catalog
+  keys, `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`.
+- Device checks for S17-5, since SwiftUI builds no accessibility tree
+  under `swift test`: with VoiceOver, the heading reads "Shared Macs, This
+  Mac", a member row reads its presence, the map's default action opens
+  Arrange…, and an inline confirmation moves VoiceOver to its title; with
+  Full Keyboard Access, Return on the focused map opens Arrange…, and
+  closing the panel with a confirmation open leaves none on the next open.
 - S17-6: `swift test` (`PreviewThrottleTests`: the newest value held
   until the interval passes; `BrightnessControlTests`: CONTINUOUS
   previews at least `preview_interval_ms` apart and one commit on
