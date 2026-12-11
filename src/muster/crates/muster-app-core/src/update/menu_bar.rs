@@ -384,6 +384,8 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
         state.menu.focus_id += 1;
         // The person is looking: a host that refused is asked again.
         state.menu_watches.retain(|_, watch| !watch.refused);
+        // And this Mac's displays are read again (ADR 0436 §4).
+        super::monitors::list_on_open(state, ctx);
     }
     state.menu.panel_open = panel.open;
     state.menu.status_item_shown = panel.status_item_shown;
@@ -394,9 +396,14 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::MenuAction) {
     if !state.menu.supported {
         return;
     }
-    // Sharing's rows and buttons are the desk module's (ADR 0436 §2.5).
+    // Sharing's and displays' rows and buttons are their modules' (ADR 0436
+    // §2.5).
     if super::desk::owns(&action.row_key) {
         super::desk::action(state, ctx, &action.row_key, &action.action_id);
+        return;
+    }
+    if super::monitors::owns(&action.row_key) {
+        super::monitors::action(state, ctx, &action.row_key, &action.action_id);
         return;
     }
     match action.action_id.as_str() {
@@ -614,6 +621,7 @@ fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::Me
         return Vec::new();
     }
     let mut rows = super::desk::attention_rows(state, now);
+    rows.extend(super::monitors::attention_rows(state));
     rows.sort_by(|a, b| {
         let order = |item: &AttentionItem| {
             (

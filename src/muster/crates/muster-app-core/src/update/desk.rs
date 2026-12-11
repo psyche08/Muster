@@ -250,7 +250,7 @@ pub(super) fn daemon_answered(state: &mut State, ctx: &Ctx) {
     open_watch(state, ctx);
 }
 
-fn backoff(failures: u32) -> Duration {
+pub(super) fn backoff(failures: u32) -> Duration {
     Duration::from_secs(2u64 << failures.min(4)).min(REOPEN_CAP)
 }
 
