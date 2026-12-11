@@ -63,7 +63,7 @@ musterd          → secure-surface, browser, web, core, net, proto, store, rpc,
 muster-acp       → agent, proto, rpc
 muster-cli       → core (desktop app names), proto, rpc, paths, browser, acp
 muster-vnet     → core, net, store (Windows network-only process)
-muster-app-core  → agent, proto, rpc, musterd, terminal, core, net, fileguard, i18n
+muster-app-core  → local, agent, proto, rpc, musterd, terminal, core, net, fileguard, i18n, desk, monitors
 muster-ffi       → app-core, paths, terminal, i18n
 muster-fileguard → (none)                     muster-fileguard-ffi → fileguard (the system extension's C ABI)
 ```

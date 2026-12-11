@@ -19,6 +19,10 @@ muster-core = { path = "../muster-core" }
 muster-net = { path = "../muster-net" }
 muster-fileguard = { path = "../muster-fileguard" }
 muster-i18n = { path = "../muster-i18n" }
+# The draft's arrangement rules and the displays' detail line and apply
+# mode (ADR 0436).
+muster-desk = { path = "../muster-desk" }
+muster-monitors = { path = "../muster-monitors" }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }

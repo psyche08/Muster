@@ -1338,5 +1338,22 @@ See the slices in §13. Results are recorded here as each lands.
 
 - S16-0: `scripts/check-adr.sh origin/main` and
   `python3 scripts/check-public-content.py`.
+- S16-1: `cargo test -p muster-proto -p muster-cli -p musterd`, with
+  the new `desk_service` test `watch_names_target_visitor_and_end` and
+  the monitors test `listed_after_first_list`. One full `desk_service`
+  run failed once in `two_nodes_bidirectional_input_and_pause`
+  (`GRANT_REVOKED` where it expects `PAUSED` after sharing is turned
+  off, a path this slice does not touch); it passed six runs alone.
+- S16-2: `cargo check --workspace --all-targets`, `cargo test -p
+  muster-app-core -p muster-proto`, `swift build --target MusterCore`
+  and `--target MusterUI`, and `swift test` (161 tests). Both
+  generators leave no diff when rerun. In Rust, `ViewModel.desk` is
+  boxed (`muster-proto/build.rs`): inline, the 3 KB `DeskView`
+  overflowed the stack of app-core's `flow` test.
+- S16-3: `python3 src/muster/scripts/check-layers.py`, `cargo check
+  --workspace --all-targets`, clippy (`--no-deps --all-targets`) on
+  musterd, muster-cli, muster-proto and muster-app-core with no new
+  warning, `python3 scripts/check-i18n.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).
