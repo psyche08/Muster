@@ -9,6 +9,7 @@ use std::{
 };
 mod bridge;
 mod browse;
+mod guest_shell;
 mod host_state;
 mod image;
 mod installation;
@@ -102,6 +103,7 @@ pub struct Manager {
     app_session_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     bridge: tokio::sync::Mutex<Option<bridge::Bridge>>,
     daemon_seen: std::sync::Mutex<Option<DaemonSeen>>,
+    guest_shell: tokio::sync::Mutex<guest_shell::State>,
     last_error: std::sync::Mutex<String>,
     // Tests supply the host Multica CLI so installation can be exercised
     // without touching an operator's ~/.local/bin.
@@ -111,10 +113,17 @@ pub struct Manager {
     #[cfg(test)]
     disk_tools: Option<PathBuf>,
 }
-/// Every `container exec` leaves about 70 KiB in Apple's per-container
-/// runtime helper until the container stops (ADR 0456), so a daemon seen
-/// running is probed again only after this long or a container restart.
+/// Every `container exec` leaves about 75 KB in Apple's per-container runtime
+/// helper until the container stops (ADR 0456). Without a guest shell, a daemon
+/// seen running is probed again only after this long or a container restart,
+/// and a guest shell that failed is not reopened sooner.
 const DAEMON_RECHECK: Duration = Duration::from_secs(300);
+/// Whether the guest Multica daemon runs. Multica 0.3.57 can run its daemon
+/// without writing /root/.multica/daemon.pid, so the pid file is only one
+/// signal. Fall back to the guest process table and match the executable name,
+/// not this probe's own shell command line. One line, so the guest shell can
+/// carry it.
+const DAEMON_PROBE: &str = r#"p=$(cat /root/.multica/daemon.pid 2>/dev/null) || true; case $p in ''|*[!0-9]*) ;; *) tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q 'multica.*daemon' && exit 0 ;; esac; for d in /proc/[0-9]*; do case "$(readlink $d/exe 2>/dev/null)" in */multica) exit 0 ;; esac; done; exit 1"#;
 /// The last exec probe that found the guest Multica daemon running.
 struct DaemonSeen {
     container: String,
@@ -143,6 +152,7 @@ impl Manager {
             browse_gate: tokio::sync::Semaphore::new(2),
             bridge: tokio::sync::Mutex::new(None),
             daemon_seen: std::sync::Mutex::new(None),
+            guest_shell: Default::default(),
             last_error: std::sync::Mutex::new(String::new()),
             #[cfg(test)]
             host_cli_candidates: None,
@@ -512,27 +522,28 @@ impl Manager {
         let running = row
             .as_ref()
             .is_some_and(|r| r["status"]["state"] == "running");
+        let current = row.as_ref().map(incarnation).unwrap_or_default();
         let installed = if running {
-            self.command(
-                &[
-                    "exec",
-                    &c.container_name,
-                    "test",
-                    "-x",
-                    "/usr/local/bin/multica",
-                ],
-                5,
-            )
-            .await
-            .is_ok()
+            const INSTALLED: &str = "test -x /usr/local/bin/multica";
+            match self.shell(&c, current, INSTALLED, &[], 5).await {
+                Some(test) => test.is_ok(),
+                None => self
+                    .command(&["exec", &c.container_name, "sh", "-c", INSTALLED], 5)
+                    .await
+                    .is_ok(),
+            }
         } else {
             row.is_some() && c.installed
         };
         let installed = installed && (!c.managed || c.installed);
-        let daemon = running && installed && daemon_running(self, &c).await;
+        let daemon = running
+            && installed
+            && match self.shell(&c, current, DAEMON_PROBE, &[], 5).await {
+                Some(probe) => probe.is_ok(),
+                None => daemon_running(self, &c).await,
+            };
         if running && installed {
             // Status always probes; its answer refreshes supervision's evidence.
-            let current = row.as_ref().map(incarnation).unwrap_or_default();
             self.note_daemon(&c, current, daemon);
         }
         // A saved root whose installed container still mounts another path needs
@@ -726,12 +737,14 @@ impl Manager {
                 current = incarnation(&row).to_owned();
             }
         }
-        // The container state above is read every pass without an exec; the
-        // guest daemon is probed by exec only when its evidence is stale.
-        if self.daemon_seen_recently(c, &current) {
-            return Ok(());
-        }
-        let running = daemon_running(self, c).await;
+        // The container state above is read every pass without an exec. The
+        // daemon is probed through the guest shell every pass; without one, by
+        // a one-shot exec only when the evidence is stale.
+        let running = match self.shell(c, &current, DAEMON_PROBE, &[], 5).await {
+            Some(probe) => probe.is_ok(),
+            None if self.daemon_seen_recently(c, &current) => return Ok(()),
+            None => daemon_running(self, c).await,
+        };
         // A daemon this pass starts is confirmed by the next pass's probe.
         self.note_daemon(c, &current, running);
         if !running {
@@ -1018,25 +1031,10 @@ fn workspaces(c: &Config) -> String {
         root.clone()
     }
 }
+/// [`DAEMON_PROBE`] in a one-shot exec, bounded by `run`.
 async fn daemon_running(manager: &Manager, c: &Config) -> bool {
-    // Multica 0.3.57 can run its daemon without writing
-    // /root/.multica/daemon.pid, so the pid file is only one signal. Fall back
-    // to the guest process table and match the executable name, not this
-    // probe's own shell command line, with the whole check bounded by `run`.
     manager
-        .command(
-            &[
-                "exec",
-                &c.container_name,
-                "sh",
-                "-c",
-                r#"p=$(cat /root/.multica/daemon.pid 2>/dev/null) || true
-case $p in ''|*[!0-9]*) ;; *) tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q 'multica.*daemon' && exit 0 ;; esac
-for d in /proc/[0-9]*; do case "$(readlink $d/exe 2>/dev/null)" in */multica) exit 0 ;; esac; done
-exit 1"#,
-            ],
-            5,
-        )
+        .command(&["exec", &c.container_name, "sh", "-c", DAEMON_PROBE], 5)
         .await
         .is_ok()
 }
@@ -1567,6 +1565,19 @@ list)
 system) touch "$root/runtime" ;;
 start) touch "$root/running" ;;
 exec)
+  if [ "$2" = -i ]; then
+    # A guest shell: answer each request as the guest would, and record it.
+    test ! -f "$root/no-shell" || exit 1
+    while IFS= read -r s && IFS= read -r n; do
+      while [ "$n" -gt 0 ]; do IFS= read -r a; n=$((n-1)); done
+      printf '%s\n' "$s" >> "$root/shell-calls"
+      case $s in
+        *daemon.pid*) if [ -f "$root/daemon" ]; then echo 'done 0'; else echo 'done 1'; fi ;;
+        *) echo 'done 0' ;;
+      esac
+    done
+    exit 0
+  fi
   case "$*" in
     *'multica daemon start'*) touch "$root/daemon" ;;
     *'/proc/'*) test -f "$root/daemon" ;;
@@ -1625,70 +1636,110 @@ esac
         assert!(manager.last_error.lock().unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn supervision_probes_a_seen_daemon_again_only_after_a_while_or_a_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut manager = Manager::new(dir.path());
-        manager.executable = Some(supervised_container(dir.path()));
+    /// A running container with a known start time and a running daemon,
+    /// supervised by keep-alive.
+    fn supervised_start(dir: &Path) -> Manager {
+        let mut manager = Manager::new(dir);
+        manager.executable = Some(supervised_container(dir));
         for state in ["runtime", "running", "daemon"] {
-            std::fs::write(dir.path().join(state), "").unwrap();
+            std::fs::write(dir.join(state), "").unwrap();
         }
-        std::fs::write(dir.path().join("boot"), "2026-01-01T00:00:00Z").unwrap();
+        std::fs::write(dir.join("boot"), "2026-01-01T00:00:00Z").unwrap();
         manager
             .save(&Config {
                 container_name: "mlt".into(),
-                data_dir: dir.path().join("work").to_string_lossy().into_owned(),
+                data_dir: dir.join("work").to_string_lossy().into_owned(),
                 keep_alive: true,
                 ..Default::default()
             })
             .unwrap();
-        let count = |needle: &str| {
-            std::fs::read_to_string(dir.path().join("calls"))
-                .unwrap()
-                .lines()
-                .filter(|s| s.contains(needle))
-                .count()
-        };
-        // The probe spans several lines; only its first names the pid file.
+        manager
+    }
+
+    fn count(dir: &Path, file: &str, needle: &str) -> usize {
+        std::fs::read_to_string(dir.join(file))
+            .unwrap_or_default()
+            .lines()
+            .filter(|s| s.contains(needle))
+            .count()
+    }
+
+    #[tokio::test]
+    async fn supervision_probes_through_one_guest_shell_per_container_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = supervised_start(dir.path());
         let pass = || manager.maintain(Path::new("unused.sock"));
-        pass().await;
-        assert_eq!(count("daemon.pid"), 1);
-        for _ in 0..100 {
+        for _ in 0..101 {
             pass().await;
         }
+        let calls = |needle| count(dir.path(), "calls", needle);
+        let probes = || count(dir.path(), "shell-calls", "daemon.pid");
         assert_eq!(
-            count("list "),
+            calls("list "),
             101,
             "the container is still watched every pass"
         );
-        assert_eq!(count("exec "), 1, "a seen daemon is not probed every pass");
+        assert_eq!(calls("exec "), 1, "one exec opened the shell");
+        assert_eq!(calls("exec -i mlt sh -c "), 1);
+        assert_eq!(probes(), 101, "the daemon is probed every pass");
         assert_eq!(
-            count("config get"),
+            calls("config get"),
             0,
             "supervision never reads the guest's URLs"
         );
-        // A daemon that exits inside the same container waits for the recheck.
+        // A daemon that exits is started on the next pass.
         std::fs::remove_file(dir.path().join("daemon")).unwrap();
         pass().await;
-        assert_eq!(count("exec "), 1);
-        manager.daemon_seen.lock().unwrap().as_mut().unwrap().at -= DAEMON_RECHECK;
-        pass().await;
-        assert_eq!(count("daemon.pid"), 2);
-        assert_eq!(count("multica daemon start"), 1);
+        assert_eq!(calls("multica daemon start"), 1);
         assert!(dir.path().join("daemon").exists());
         pass().await;
-        assert_eq!(
-            count("daemon.pid"),
-            3,
-            "a daemon this pass started is confirmed"
-        );
+        assert_eq!(probes(), 103);
+        assert_eq!(calls("exec "), 2, "only the start was a one-shot exec");
+        // A restarted container gets a new shell.
+        std::fs::write(dir.path().join("boot"), "2026-01-01T00:05:00Z").unwrap();
         pass().await;
-        assert_eq!(count("daemon.pid"), 3);
+        assert_eq!(calls("exec -i mlt sh -c "), 2);
+        assert_eq!(probes(), 104);
+        assert!(manager.last_error.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn without_a_guest_shell_a_seen_daemon_is_probed_at_most_every_five_minutes() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("no-shell"), "").unwrap();
+        let manager = supervised_start(dir.path());
+        // The probe spans several lines; only its first names the pid file.
+        let probes = || count(dir.path(), "calls", "daemon.pid");
+        let pass = || manager.maintain(Path::new("unused.sock"));
+        pass().await;
+        assert_eq!(probes(), 1);
+        for _ in 0..100 {
+            pass().await;
+        }
+        assert_eq!(count(dir.path(), "calls", "list "), 101);
+        assert_eq!(probes(), 1, "a seen daemon is not probed every pass");
+        assert_eq!(
+            count(dir.path(), "calls", "exec -i"),
+            1,
+            "a shell that failed is not reopened every pass"
+        );
+        // A daemon that exits inside the same start waits for the recheck.
+        std::fs::remove_file(dir.path().join("daemon")).unwrap();
+        pass().await;
+        assert_eq!(probes(), 1);
+        manager.daemon_seen.lock().unwrap().as_mut().unwrap().at -= DAEMON_RECHECK;
+        pass().await;
+        assert_eq!(probes(), 2);
+        assert_eq!(count(dir.path(), "calls", "multica daemon start"), 1);
+        assert!(dir.path().join("daemon").exists());
+        pass().await;
+        assert_eq!(probes(), 3, "a daemon this pass started is confirmed");
+        pass().await;
+        assert_eq!(probes(), 3);
         // A restarted container is probed at once.
         std::fs::write(dir.path().join("boot"), "2026-01-01T00:05:00Z").unwrap();
         pass().await;
-        assert_eq!(count("daemon.pid"), 4);
-        assert_eq!(count("multica daemon start"), 1);
+        assert_eq!(probes(), 4);
         assert!(manager.last_error.lock().unwrap().is_empty());
     }
 

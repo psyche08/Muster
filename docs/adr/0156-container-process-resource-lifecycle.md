@@ -160,6 +160,7 @@ This section adds evidence. On 2026-11-28 the operator's Homebrew formula moved
 to Apple container 1.7.1 from the unpatched upstream bottle and published it in
 place of the rebuilt runtime. On 2026-12-11 the Multica container's host
 runtime had grown to a 950 MB footprint two days after its last start, at about
-75 KB per exec again. The patch still applies to the 1.7.1 source. [ADR
-0456](0456-multica-keep-alive-exec-budget.md) supersedes this ADR's 15-second
-daemon health probe and records the measurements.
+75 KB per exec again. The patch still applies to the 1.7.1 source.
+[ADR 0456](0456-multica-supervision-through-one-guest-shell.md) moves
+supervision's probes into one guest shell per container start and records the
+measurements.
