@@ -2,8 +2,12 @@
 
 See [ADR 0156](../../../../docs/adr/0156-container-process-resource-lifecycle.md).
 This is an operator-applied infrastructure patch, not an automatic runtime
-upgrade. It applies only to Apple container tag `1.6.1`, commit
-`aa8d76b44a834eee3ebf6a0bc577e376f65f6361` (Apache-2.0).
+upgrade. It was made for Apple container tag `1.6.1`, commit
+`aa8d76b44a834eee3ebf6a0bc577e376f65f6361` (Apache-2.0). It also applies to the
+`1.7.1` source archive (`Package.swift` at an offset), which has not been built
+or tested with it; see [ADR 0456](../../../../docs/adr/0456-multica-keep-alive-exec-budget.md).
+An upgrade that installs an unpatched runtime brings back about 75 KB of
+retained host memory per exec.
 
 The patch releases exited `LinuxProcess` objects, their RPC clients, completed
 monitor tasks and callbacks, and resumes then releases live wait continuations.

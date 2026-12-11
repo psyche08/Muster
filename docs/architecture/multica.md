@@ -37,9 +37,14 @@ pull, stop or rollback**: those remain manual operator steps documented in
 
 [ADR 0156](../adr/0156-container-process-resource-lifecycle.md) bounds successful
 wrapper reconciliation to five minutes, with immediate invalidation on container
-incarnation, bridge/configuration or provider changes. Daemon health/recovery
-keeps its 15-second cadence. New managed containers use `--init`; existing
-containers and the separately patched Apple runtime need an operator migration.
+incarnation, bridge/configuration or provider changes. New managed containers
+use `--init`; existing containers and the separately patched Apple runtime need
+an operator migration. [ADR 0456](../adr/0456-multica-keep-alive-exec-budget.md)
+keeps reading container state every 15 seconds but probes the guest daemon by
+exec only when that evidence is stale: at most every five minutes within one
+container start, at once after a restart, a failed probe or a Settings action.
+Both wrappers are reconciled in one exec, because each exec leaks in Apple's
+unpatched runtime helper until its container stops.
 
 [ADR 0374](../adr/0374-multica-runtime-routing.md) lets the owner map each
 provider to a runtime: the automatic policy above (the default), the

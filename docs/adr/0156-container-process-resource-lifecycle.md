@@ -153,3 +153,13 @@ Existing-container migration (README procedure, with one deviation):
   lock, and neither was arranged. The rollback image is now the container's
   base image, so it must be kept while the container exists. For rollback,
   recreate the container from that image without `--init`.
+
+## Evidence (2026-12-11): the patched runtime was replaced
+
+This section adds evidence. On 2026-11-28 the operator's Homebrew formula moved
+to Apple container 1.7.1 from the unpatched upstream bottle and published it in
+place of the rebuilt runtime. On 2026-12-11 the Multica container's host
+runtime had grown to a 950 MB footprint two days after its last start, at about
+75 KB per exec again. The patch still applies to the 1.7.1 source. [ADR
+0456](0456-multica-keep-alive-exec-budget.md) supersedes this ADR's 15-second
+daemon health probe and records the measurements.

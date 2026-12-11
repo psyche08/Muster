@@ -472,6 +472,11 @@ async fn remove_legacy_alias(manager: &Manager, c: &Config) -> Result<(), Error>
     Ok(())
 }
 
+/// Installs changed wrappers and removes ours for unavailable providers, all
+/// in one guest process: Apple's runtime helper keeps about 70 KiB for every
+/// exec until the container stops (ADR 0456).
+const RECONCILE_WRAPPERS: &str = r#"set -eu; while [ $# -gt 0 ]; do case $1 in install) cmp -s "$2" "$3" || install -m 0755 "$2" "$3"; shift 3 ;; remove) if [ -f "$2" ] && grep -q '^# Muster runtime bridge$' "$2"; then rm -- "$2"; fi; shift 2 ;; *) exit 2 ;; esac; done"#;
+
 async fn refresh_wrappers(
     manager: &Manager,
     c: &Config,
@@ -483,14 +488,16 @@ async fn refresh_wrappers(
     } else {
         root.to_path_buf()
     };
+    let mut steps: Vec<String> = Vec::new();
     for (provider, dest) in ["codex", "claude"].into_iter().zip(destinations) {
         let command = if provider == "claude" {
             "muster-native-claude"
         } else {
             "codex"
         };
+        let guest = format!("/usr/local/bin/{command}");
         if *dest == Destination::Unavailable {
-            manager.command(&["exec",&c.container_name,"sh","-c","if [ -f \"$1\" ] && grep -q '^# Muster runtime bridge$' \"$1\"; then rm -- \"$1\"; fi","remove",&format!("/usr/local/bin/{command}")],10).await?;
+            steps.extend(["remove".into(), guest]);
             continue;
         }
         let version = match dest {
@@ -514,22 +521,25 @@ async fn refresh_wrappers(
             &root.join(format!("version-{provider}")),
             version.trim().as_bytes(),
         )?;
-        manager
-            .command(
-                &[
-                    "exec",
-                    &c.container_name,
-                    "sh",
-                    "-c",
-                    "cmp -s \"$1\" \"$2\" || install -m 0755 \"$1\" \"$2\"",
-                    "install",
-                    &shared.join(format!("runtime-{provider}")).to_string_lossy(),
-                    &format!("/usr/local/bin/{command}"),
-                ],
-                10,
-            )
-            .await?;
+        steps.extend([
+            "install".into(),
+            shared
+                .join(format!("runtime-{provider}"))
+                .to_string_lossy()
+                .into_owned(),
+            guest,
+        ]);
     }
+    let mut args = vec![
+        "exec",
+        &c.container_name,
+        "sh",
+        "-c",
+        RECONCILE_WRAPPERS,
+        "reconcile",
+    ];
+    args.extend(steps.iter().map(String::as_str));
+    manager.command(&args, 10).await?;
     Ok(())
 }
 
@@ -2311,22 +2321,22 @@ mod tests {
         reconcile_wrappers(&manager, &c, "boot-a", &available, &mut bridge)
             .await
             .unwrap();
-        assert_eq!(count(), 2);
+        assert_eq!(count(), 1, "both wrappers share one exec");
         for _ in 0..100 {
             reconcile_wrappers(&manager, &c, "boot-a", &available, &mut bridge)
                 .await
                 .unwrap();
         }
-        assert_eq!(count(), 2, "unchanged maintenance must not exec");
+        assert_eq!(count(), 1, "unchanged maintenance must not exec");
         reconcile_wrappers(&manager, &c, "boot-b", &available, &mut bridge)
             .await
             .unwrap();
-        assert_eq!(count(), 4, "same gateway after restart still reprovisions");
+        assert_eq!(count(), 2, "same gateway after restart still reprovisions");
         let unavailable = [Destination::Unavailable, Destination::Desktop];
         reconcile_wrappers(&manager, &c, "boot-b", &unavailable, &mut bridge)
             .await
             .unwrap();
-        assert_eq!(count(), 6, "provider removal invalidates the cache");
+        assert_eq!(count(), 3, "provider removal invalidates the cache");
         bridge.wrappers.as_mut().unwrap().at -= WRAPPER_RECHECK;
         std::fs::write(dir.path().join("fail"), "").unwrap();
         assert!(
@@ -2341,14 +2351,14 @@ mod tests {
             .unwrap();
         assert_eq!(
             count(),
-            9,
+            5,
             "failed reconciliation retries without waiting five minutes"
         );
         bridge.wrappers.as_mut().unwrap().at -= WRAPPER_RECHECK;
         reconcile_wrappers(&manager, &c, "boot-b", &unavailable, &mut bridge)
             .await
             .unwrap();
-        assert_eq!(count(), 11, "bounded drift repair");
+        assert_eq!(count(), 6, "bounded drift repair");
         for _ in 0..2 {
             reconcile_wrappers(&manager, &c, "", &available, &mut bridge)
                 .await
@@ -2356,7 +2366,7 @@ mod tests {
         }
         assert_eq!(
             count(),
-            15,
+            8,
             "unknown incarnation cannot reuse provisioning evidence"
         );
         let mut changed = c.clone();
@@ -2364,7 +2374,63 @@ mod tests {
         reconcile_wrappers(&manager, &changed, "boot-b", &available, &mut bridge)
             .await
             .unwrap();
-        assert_eq!(count(), 17);
+        assert_eq!(count(), 9);
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        let last = calls.lines().last().unwrap();
+        assert!(
+            last.contains("install") && last.ends_with("/usr/local/bin/muster-native-claude"),
+            "{last}"
+        );
         bridge.task.abort();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn one_guest_process_installs_changed_wrappers_and_removes_only_ours() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("runtime-codex");
+        let codex = dir.path().join("codex");
+        let ours = dir.path().join("muster-native-claude");
+        let theirs = dir.path().join("other-claude");
+        std::fs::write(&shared, "#!/bin/sh\n# Muster runtime bridge\n").unwrap();
+        std::fs::write(&ours, "#!/bin/sh\n# Muster runtime bridge\n").unwrap();
+        std::fs::write(&theirs, "#!/bin/sh\necho not ours\n").unwrap();
+        let reconcile = |steps: Vec<&Path>, verbs: &[&str]| {
+            let mut args = vec![
+                "-c".to_string(),
+                RECONCILE_WRAPPERS.into(),
+                "reconcile".into(),
+            ];
+            let mut paths = steps.into_iter();
+            for verb in verbs {
+                args.push((*verb).into());
+                let count = if *verb == "install" { 2 } else { 1 };
+                for _ in 0..count {
+                    args.push(paths.next().unwrap().to_string_lossy().into_owned());
+                }
+            }
+            std::process::Command::new("sh")
+                .args(&args)
+                .status()
+                .unwrap()
+        };
+        let status = reconcile(
+            vec![&shared, &codex, &ours, &theirs],
+            &["install", "remove", "remove"],
+        );
+        assert!(status.success());
+        assert_eq!(
+            std::fs::read(&codex).unwrap(),
+            std::fs::read(&shared).unwrap()
+        );
+        assert!(
+            !ours.exists(),
+            "our wrapper for an unavailable provider is removed"
+        );
+        assert!(theirs.exists(), "a program we did not write stays");
+        // A failed install fails the whole exec, so the cache is not filled.
+        let missing = dir.path().join("missing");
+        let blocked = dir.path().join("no-such-dir/codex");
+        assert!(!reconcile(vec![&missing, &blocked], &["install"]).success());
     }
 }

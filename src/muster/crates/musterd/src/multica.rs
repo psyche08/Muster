@@ -101,6 +101,7 @@ pub struct Manager {
     browse_gate: tokio::sync::Semaphore,
     app_session_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     bridge: tokio::sync::Mutex<Option<bridge::Bridge>>,
+    daemon_seen: std::sync::Mutex<Option<DaemonSeen>>,
     last_error: std::sync::Mutex<String>,
     // Tests supply the host Multica CLI so installation can be exercised
     // without touching an operator's ~/.local/bin.
@@ -109,6 +110,20 @@ pub struct Manager {
     // Tests supply hdiutil and mount_apfs stand-ins for the data-image mount.
     #[cfg(test)]
     disk_tools: Option<PathBuf>,
+}
+/// Every `container exec` leaves about 70 KiB in Apple's per-container
+/// runtime helper until the container stops (ADR 0456), so a daemon seen
+/// running is probed again only after this long or a container restart.
+const DAEMON_RECHECK: Duration = Duration::from_secs(300);
+/// The last exec probe that found the guest Multica daemon running.
+struct DaemonSeen {
+    container: String,
+    incarnation: String,
+    at: std::time::Instant,
+}
+/// The container's start time, which changes with every restart.
+fn incarnation(row: &serde_json::Value) -> &str {
+    row["status"]["startedDate"].as_str().unwrap_or_default()
 }
 impl Drop for Manager {
     fn drop(&mut self) {
@@ -127,6 +142,7 @@ impl Manager {
             app_session_gate: Default::default(),
             browse_gate: tokio::sync::Semaphore::new(2),
             bridge: tokio::sync::Mutex::new(None),
+            daemon_seen: std::sync::Mutex::new(None),
             last_error: std::sync::Mutex::new(String::new()),
             #[cfg(test)]
             host_cli_candidates: None,
@@ -193,38 +209,10 @@ impl Manager {
         c.set_route(&r.provider, &route);
         self.save(&c)
     }
-    async fn observed(&self, mut c: Config) -> Result<(Config, Option<serde_json::Value>), Error> {
-        let list = self
-            .command(&["list", "--all", "--format", "json"], 10)
-            .await?;
-        let rows: Vec<serde_json::Value> = serde_json::from_slice(&list).map_err(|_| {
-            Error::Unavailable(muster_agent::display!(
-                daemon_errors::COULD_NOT_DECODE_APPLE_CONTAINER_INVENTORY
-            ))
-        })?;
-        let row = rows
-            .iter()
-            .find(|r| r["id"].as_str() == Some(c.container_name.as_str()))
-            .or_else(|| {
-                if !self.path.exists() {
-                    rows.iter().find(|r| r["id"] == "mlt")
-                } else {
-                    None
-                }
-            })
-            .cloned();
-        if let Some(row) = &row {
-            c.container_name = row["id"].as_str().unwrap_or_default().into();
-            if !self.path.exists() {
-                if let Some(mount) = row["configuration"]["mounts"]
-                    .as_array()
-                    .and_then(|m| m.iter().find(|m| m["source"] == m["destination"]))
-                {
-                    c.data_dir = mount["source"].as_str().unwrap_or(&c.data_dir).to_owned();
-                    c.mount_dir = c.data_dir.clone();
-                }
-            }
-        }
+    /// The saved configuration resolved against the container inventory and
+    /// the guest's Multica URLs, for status and Settings.
+    async fn observed(&self, c: Config) -> Result<(Config, Option<serde_json::Value>), Error> {
+        let (mut c, row) = self.listed(c).await?;
         if row
             .as_ref()
             .is_some_and(|r| r["status"]["state"] == "running")
@@ -256,6 +244,43 @@ impl Manager {
                     && valid_https(value.trim())
                 {
                     c.server_url = value.trim().into();
+                }
+            }
+        }
+        Ok((c, row))
+    }
+    /// The container inventory alone. Supervision reads only this every pass:
+    /// `container list` costs Apple's runtime helper nothing, an exec does
+    /// (ADR 0456).
+    async fn listed(&self, mut c: Config) -> Result<(Config, Option<serde_json::Value>), Error> {
+        let list = self
+            .command(&["list", "--all", "--format", "json"], 10)
+            .await?;
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&list).map_err(|_| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::COULD_NOT_DECODE_APPLE_CONTAINER_INVENTORY
+            ))
+        })?;
+        let row = rows
+            .iter()
+            .find(|r| r["id"].as_str() == Some(c.container_name.as_str()))
+            .or_else(|| {
+                if !self.path.exists() {
+                    rows.iter().find(|r| r["id"] == "mlt")
+                } else {
+                    None
+                }
+            })
+            .cloned();
+        if let Some(row) = &row {
+            c.container_name = row["id"].as_str().unwrap_or_default().into();
+            if !self.path.exists() {
+                if let Some(mount) = row["configuration"]["mounts"]
+                    .as_array()
+                    .and_then(|m| m.iter().find(|m| m["source"] == m["destination"]))
+                {
+                    c.data_dir = mount["source"].as_str().unwrap_or(&c.data_dir).to_owned();
+                    c.mount_dir = c.data_dir.clone();
                 }
             }
         }
@@ -347,6 +372,8 @@ impl Manager {
     ) -> Result<v1::MulticaStatus, Error> {
         *self.last_error.lock().unwrap() = String::new();
         if action != v1::multica_request::Action::Check {
+            // A settings change or install probes the daemon again at once.
+            *self.daemon_seen.lock().unwrap() = None;
             let current = self.load()?;
             // Install/opt-in may start Apple's runtime. A read-only CHECK never does.
             let (old, row) = match self.observed(current.clone()).await {
@@ -503,6 +530,11 @@ impl Manager {
         };
         let installed = installed && (!c.managed || c.installed);
         let daemon = running && installed && daemon_running(self, &c).await;
+        if running && installed {
+            // Status always probes; its answer refreshes supervision's evidence.
+            let current = row.as_ref().map(incarnation).unwrap_or_default();
+            self.note_daemon(&c, current, daemon);
+        }
         // A saved root whose installed container still mounts another path needs
         // the attended offline migration before Settings may accept it.
         let migration_required =
@@ -576,6 +608,32 @@ impl Manager {
             log::warn!("Multica task credential cleanup failed: {error}");
         }
     }
+    /// Whether an exec probe found the daemon running in this incarnation of
+    /// the container within [`DAEMON_RECHECK`]. An unknown incarnation never
+    /// reuses evidence, so a restart cannot hide behind it.
+    fn daemon_seen_recently(&self, c: &Config, incarnation: &str) -> bool {
+        !incarnation.is_empty()
+            && self
+                .daemon_seen
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|seen| {
+                    seen.container == c.container_name
+                        && seen.incarnation == incarnation
+                        && seen.at.elapsed() < DAEMON_RECHECK
+                })
+    }
+    /// Record a probe result: only a running daemon in a known incarnation is
+    /// remembered; anything else forgets earlier evidence.
+    fn note_daemon(&self, c: &Config, incarnation: &str, running: bool) {
+        *self.daemon_seen.lock().unwrap() =
+            (running && !incarnation.is_empty()).then(|| DaemonSeen {
+                container: c.container_name.clone(),
+                incarnation: incarnation.into(),
+                at: std::time::Instant::now(),
+            });
+    }
     async fn guest_version(&self, c: &Config) -> String {
         self.command(&["exec", &c.container_name, "multica", "--version"], 5)
             .await
@@ -606,7 +664,7 @@ impl Manager {
             .unwrap_or_default();
     }
     async fn reconcile_runtime(&self, c: &Config, socket: &Path) -> Result<(), Error> {
-        let (_, row) = self.observed(c.clone()).await?;
+        let (_, row) = self.listed(c.clone()).await?;
         let Some(row) = row else { return Ok(()) };
         if row["status"]["state"] != "running" {
             return Ok(());
@@ -631,23 +689,16 @@ impl Manager {
                     daemon_errors::CONTAINER_BRIDGE_ADDRESS_UNAVAILABLE
                 ))
             })?;
-        bridge::ensure(
-            self,
-            c,
-            socket,
-            gateway,
-            row["status"]["startedDate"].as_str().unwrap_or_default(),
-        )
-        .await
+        bridge::ensure(self, c, socket, gateway, incarnation(row)).await
     }
     async fn ensure(&self, c: &Config, socket: &Path) -> Result<(), Error> {
-        let (_, row) = match self.observed(c.clone()).await {
-            Ok(observed) => observed,
+        let (_, row) = match self.listed(c.clone()).await {
+            Ok(listed) => listed,
             Err(error) => {
                 self.command(&["system", "start"], 60)
                     .await
                     .map_err(|_| error)?;
-                self.observed(c.clone()).await?
+                self.listed(c.clone()).await?
             }
         };
         let row = row.ok_or_else(|| {
@@ -655,21 +706,35 @@ impl Manager {
                 daemon_errors::MULTICA_CONTAINER_MISSING_USE_INSTALL
             ))
         })?;
-        if row["status"]["state"] != "running" {
+        // A container this pass starts has no daemon evidence yet.
+        let started = row["status"]["state"] != "running";
+        if started {
             image::prepare(self, c).await?;
             host_state::plain_mount_sources(&shared_roots(c), mount_sources(&row))?;
             self.command(&["start", &c.container_name], 60).await?;
         }
+        let mut current = if started { "" } else { incarnation(&row) }.to_owned();
         if c.managed || c.runtime_bridge {
-            let (_, row) = self.observed(c.clone()).await?;
+            let (_, row) = self.listed(c.clone()).await?;
             let row = row.ok_or_else(|| {
                 Error::Unavailable(muster_agent::display!(
                     daemon_errors::MULTICA_CONTAINER_MISSING_USE_INSTALL
                 ))
             })?;
             self.ensure_bridge(c, socket, &row).await?;
+            if !started {
+                current = incarnation(&row).to_owned();
+            }
         }
-        if !daemon_running(self, c).await {
+        // The container state above is read every pass without an exec; the
+        // guest daemon is probed by exec only when its evidence is stale.
+        if self.daemon_seen_recently(c, &current) {
+            return Ok(());
+        }
+        let running = daemon_running(self, c).await;
+        // A daemon this pass starts is confirmed by the next pass's probe.
+        self.note_daemon(c, &current, running);
+        if !running {
             let args = daemon_start_args(c);
             self.command(&args.iter().map(String::as_str).collect::<Vec<_>>(), 30)
                 .await?;
@@ -1496,7 +1561,8 @@ list)
   test -f "$root/runtime" || exit 1
   state=stopped
   test ! -f "$root/running" || state=running
-  printf '[{"id":"mlt","status":{"state":"%s"}}]' "$state"
+  boot=$(cat "$root/boot" 2>/dev/null || true)
+  printf '[{"id":"mlt","status":{"state":"%s","startedDate":"%s"}}]' "$state" "$boot"
   ;;
 system) touch "$root/runtime" ;;
 start) touch "$root/running" ;;
@@ -1556,6 +1622,73 @@ esac
         std::fs::remove_file(dir.path().join("daemon")).unwrap();
         manager.maintain(Path::new("unused.sock")).await;
         assert!(dir.path().join("daemon").exists());
+        assert!(manager.last_error.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn supervision_probes_a_seen_daemon_again_only_after_a_while_or_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manager = Manager::new(dir.path());
+        manager.executable = Some(supervised_container(dir.path()));
+        for state in ["runtime", "running", "daemon"] {
+            std::fs::write(dir.path().join(state), "").unwrap();
+        }
+        std::fs::write(dir.path().join("boot"), "2026-01-01T00:00:00Z").unwrap();
+        manager
+            .save(&Config {
+                container_name: "mlt".into(),
+                data_dir: dir.path().join("work").to_string_lossy().into_owned(),
+                keep_alive: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let count = |needle: &str| {
+            std::fs::read_to_string(dir.path().join("calls"))
+                .unwrap()
+                .lines()
+                .filter(|s| s.contains(needle))
+                .count()
+        };
+        // The probe spans several lines; only its first names the pid file.
+        let pass = || manager.maintain(Path::new("unused.sock"));
+        pass().await;
+        assert_eq!(count("daemon.pid"), 1);
+        for _ in 0..100 {
+            pass().await;
+        }
+        assert_eq!(
+            count("list "),
+            101,
+            "the container is still watched every pass"
+        );
+        assert_eq!(count("exec "), 1, "a seen daemon is not probed every pass");
+        assert_eq!(
+            count("config get"),
+            0,
+            "supervision never reads the guest's URLs"
+        );
+        // A daemon that exits inside the same container waits for the recheck.
+        std::fs::remove_file(dir.path().join("daemon")).unwrap();
+        pass().await;
+        assert_eq!(count("exec "), 1);
+        manager.daemon_seen.lock().unwrap().as_mut().unwrap().at -= DAEMON_RECHECK;
+        pass().await;
+        assert_eq!(count("daemon.pid"), 2);
+        assert_eq!(count("multica daemon start"), 1);
+        assert!(dir.path().join("daemon").exists());
+        pass().await;
+        assert_eq!(
+            count("daemon.pid"),
+            3,
+            "a daemon this pass started is confirmed"
+        );
+        pass().await;
+        assert_eq!(count("daemon.pid"), 3);
+        // A restarted container is probed at once.
+        std::fs::write(dir.path().join("boot"), "2026-01-01T00:05:00Z").unwrap();
+        pass().await;
+        assert_eq!(count("daemon.pid"), 4);
+        assert_eq!(count("multica daemon start"), 1);
         assert!(manager.last_error.lock().unwrap().is_empty());
     }
 
