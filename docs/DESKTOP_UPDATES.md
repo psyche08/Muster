@@ -77,6 +77,9 @@ but stopped iTerm2 remains a distinct observation.
 - macOS stops its user launchd service before bundle replacement; on failure
   it restores the service. Velopack waits for the UI to exit, replaces the
   bundle and relaunches. Startup re-registers musterd when necessary.
+- A failed check, download, install start or install is shown in Settings
+  and also written to `app.log` as one warning line, so the hourly
+  unattended checks leave a record (ADR 0458).
 
 ## Phone update reminder (ADR 0417, ADR 0419)
 
