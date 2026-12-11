@@ -484,6 +484,9 @@ pub struct State {
     /// This Mac's displays (ADR 0436): the monitors watch on this Mac's
     /// daemon and what it last said. Like `desk`, only `cancel_all` ends it.
     pub monitors: crate::update::monitors::Monitors,
+    /// The Settings page last asked for (ADR 0436 §9): one-shot, its id
+    /// grows with each `OpenSettings`. Absent until the first.
+    pub settings_section: Option<app::SettingsTarget>,
     pub agents_pending: HashSet<String>,
     pub multica: v1::MulticaStatus,
     pub multica_page: v1::MulticaPage,
@@ -643,6 +646,7 @@ impl State {
             menu_epoch: 0,
             desk: Default::default(),
             monitors: Default::default(),
+            settings_section: None,
             agents_pending: HashSet::new(),
             multica: v1::MulticaStatus::default(),
             multica_page: v1::MulticaPage::default(),

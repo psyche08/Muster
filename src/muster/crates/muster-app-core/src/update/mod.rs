@@ -52,6 +52,7 @@ mod operations;
 mod remote_type;
 pub(crate) mod report;
 mod send_recovery;
+mod settings;
 mod shell;
 mod side_chat;
 mod terminals;
@@ -66,6 +67,7 @@ use desktop_chats::*;
 use files::*;
 use network::*;
 use operations::*;
+use settings::open as open_settings;
 use shell::*;
 pub use shell::{effect_result, lifecycle};
 use terminals::*;
@@ -486,14 +488,6 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
     ctx.shell
         .on_effect(id, &app::Effect { ef: Some(ef) }.encode_to_vec());
     id
-}
-
-/// Shows a Settings page (ADR 0436 §9). Navigation and
-/// `ViewModel.settings_section` land with the Settings slice; until then
-/// the shell raises the main window (`RAISE_MAIN_WINDOW`) and the core
-/// keeps its screen.
-pub(super) fn open_settings(_state: &mut State, _ctx: &Ctx, open: app::OpenSettings) {
-    log::debug!("settings: {:?}", open.section());
 }
 
 pub fn init(state: &mut State, ctx: &Ctx) {
