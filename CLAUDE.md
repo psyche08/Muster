@@ -3,6 +3,20 @@
 Follow [AGENTS.md](AGENTS.md) for repository architecture, development,
 validation, commit, and security requirements.
 
+## Mac releases use Velopack
+
+- Every Mac package published to the OTA download site
+  (`Muster-osx-arm64-Portable.zip`) or attached to a GitHub release
+  (`Muster-<version>-macos-arm64.zip`) must be the Velopack portable that
+  `src/muster/deploy/desktop/package-macos.sh` builds with `vpk pack`, from
+  the same run as the published `-full.nupkg` and signed feed.
+- Never publish a plain Xcode build, an `install-mac.sh` bundle or a
+  `ditto` copy of one. It has no `Contents/MacOS/UpdateMac` or `sq.version`,
+  so it cannot update itself: every automatic check fails with "not
+  properly installed" (ADR 0457).
+- Before publishing, check that the zip contains `UpdateMac` and
+  `Contents/Resources/sq.version` with the package version.
+
 ## Language
 
 - Write pull request titles and descriptions in English.
