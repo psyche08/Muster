@@ -1,36 +1,31 @@
 // The menu bar panel's Shared Macs section (ADR 0437 §7, menu-bar-ui §3.1,
-// §4.2-§4.4, §4.10 and §11.1), drawn from Rust's DeskView alone: this
-// Mac's switch with its status and Fix… line, Take Back and Resume, the
-// permission rows, the mini map and the members. Rust orders, caps and words
-// everything; Swift branches only on enums, presence and `enabled`, and
-// never reads an action's id. The panel shell shows it while
-// `desk.supported` holds.
+// §4.2-§4.4, §4.10 and §11.1), drawn from Rust's DeskView alone: the header
+// with this Mac's switch at its trailing edge, the status and Fix… line,
+// Take Back and Resume, the permission rows, the mini map and the members.
+// Rust orders, caps and words everything; Swift branches only on enums,
+// presence and `enabled`, and never reads an action's id. Member rows carry
+// no switch: a grant is edited only in Settings, and the panel offers Rust's
+// "Stop Sharing with {mac}…" (ADR 0436 §2.7). The panel shell shows the
+// section while `desk.supported` holds, through `SharedMacsSend`.
 #if os(macOS)
 import MusterCore
 import SwiftUI
 
 struct SharedMacsSection: View {
     let view: Muster_App_DeskView
-    let actions: SharedMacsActions
-    @State private var pending: SharedMacsPending?
+    let send: SharedMacsSend
 
-    /// `send` delivers an intent to the core; `present` does what a sent
-    /// action's presentation asks, such as raising the main window and
-    /// closing the panel for RAISE_MAIN_WINDOW.
-    init(view: Muster_App_DeskView, send: @escaping (Intent) -> Void,
-         present: @escaping (Muster_App_Presentation) -> Void = { _ in }) {
-        self.view = view
-        self.actions = SharedMacsActions(send: send, present: present)
-    }
+    /// The section has a control the keyboard reaches first: this Mac's
+    /// switch (the panel's `sharedMacs` focus target).
+    static let takesFocus = true
 
     // MARK: Structure
 
     /// One piece of the section, in the order it is drawn and read.
     enum Element: Equatable {
-        /// "Shared Macs", the section header.
-        case title
-        /// "Share with other Macs" (`enabled`, `switch_label`).
-        case thisMacSwitch
+        /// "Shared Macs", scoped to this Mac, with "Share with other Macs"
+        /// (`enabled`, `switch_label`) at its trailing edge.
+        case header
         case caption(String)
         case concealedNote(String)
         /// The status line in its tone, with `status_fix` (Fix…) beside it.
@@ -47,11 +42,9 @@ struct SharedMacsSection: View {
         /// `members_more`, which opens Settings › Shared Macs through `manage`.
         case more(Muster_App_More, manage: Muster_App_PanelAction?)
 
-        /// Where an inline confirmation asked by this element shows.
         var id: String {
             switch self {
-            case .title: "title"
-            case .thisMacSwitch: "switch"
+            case .header: "header"
             case .caption: "caption"
             case .concealedNote: "note"
             case .status: "status"
@@ -68,10 +61,10 @@ struct SharedMacsSection: View {
         }
     }
 
-    /// The section's elements in order. While musterd has not answered, only
-    /// the switch and its notes (ADR 0436 §2.4).
+    /// The section's elements in order. While musterd has not answered,
+    /// only the header and the notes (ADR 0436 §2.4).
     static func elements(_ view: Muster_App_DeskView) -> [Element] {
-        var out: [Element] = [.title, .thisMacSwitch]
+        var out: [Element] = [.header]
         if !view.switchCaption.isEmpty { out.append(.caption(view.switchCaption)) }
         if !view.concealedNote.isEmpty { out.append(.concealedNote(view.concealedNote)) }
         if view.loading { return out }
@@ -95,11 +88,40 @@ struct SharedMacsSection: View {
         return out
     }
 
-    /// What VoiceOver reads for an element, element by element, in order.
-    static func accessibilityLabels(_ element: Element) -> [String] {
+    /// Where the panel's inline confirmation can open under an element: the
+    /// row key and the actions the element offers under it. The map offers
+    /// Arrange… and each tile's menu, so a tile's Stop Sharing asks under
+    /// the map.
+    static func confirmationSlots(_ element: Element, in view: Muster_App_DeskView) -> [SharedMacsConfirmationSlot] {
+        let slots: [SharedMacsConfirmationSlot]
         switch element {
-        case .title: [String(localized: "Shared Macs")]
-        case .thisMacSwitch: []
+        case .header:
+            slots = [.init(rowKey: view.key, actions: view.hasSwitchAction ? [view.switchAction] : [])]
+        case .status(_, _, let fix):
+            slots = [.init(rowKey: view.key, actions: [fix].compactMap { $0 })]
+        case .buttons(let actions):
+            slots = [.init(rowKey: view.key, actions: actions)]
+        case .empty(_, let action):
+            slots = [.init(rowKey: view.key, actions: [action].compactMap { $0 })]
+        case .permission(let row):
+            slots = [.init(rowKey: row.key, actions: row.fixes)]
+        case .map(let layout):
+            slots = [.init(rowKey: layout.key, actions: layout.hasArrange ? [layout.arrange] : [])]
+                + layout.tiles.map { .init(rowKey: $0.key, actions: $0.actions) }
+        case .member(let row):
+            slots = [.init(rowKey: row.key, actions: row.menuActions)]
+        case .more(_, let manage):
+            slots = [.init(rowKey: view.key, actions: [manage].compactMap { $0 })]
+        case .caption, .concealedNote, .detail, .releaseHint, .notice:
+            slots = []
+        }
+        return slots.filter { !$0.actions.isEmpty }
+    }
+
+    /// What VoiceOver reads for an element, in order.
+    static func accessibilityLabels(_ element: Element, in view: Muster_App_DeskView) -> [String] {
+        switch element {
+        case .header: [heading, view.switchLabel]
         case .caption(let text), .concealedNote(let text), .detail(let text), .releaseHint(let text),
              .notice(let text, _):
             [text]
@@ -108,23 +130,56 @@ struct SharedMacsSection: View {
         case .empty(let text, let action): [text].filter { !$0.isEmpty } + [action?.label].compactMap { $0 }
         case .permission(let row): permissionLabels(row)
         case .map(let layout): SharedMacsMiniMap.accessibilityLabels(layout)
-        case .member(let row): [memberLabel(row), row.shareLabel]
+        case .member(let row): [memberLabel(row)]
         case .more(let more, _): [more.label]
         }
     }
 
     /// The whole section's reading order.
     static func accessibilityOrder(_ view: Muster_App_DeskView) -> [String] {
-        elements(view).flatMap { element -> [String] in
-            if case .thisMacSwitch = element { return [view.switchLabel] }
-            return accessibilityLabels(element)
+        elements(view).flatMap { accessibilityLabels($0, in: view) }
+    }
+
+    /// The section heading as spoken: its title and its scope (menu-bar-ui
+    /// §11.1), "Shared Macs, This Mac".
+    static var heading: String {
+        [String(localized: "Shared Macs"), String(localized: "This Mac")].joined(separator: ", ")
+    }
+
+    /// Whether the header draws this Mac's switch. While musterd has not
+    /// answered, the view makes no claim about `enabled` (ADR 0436 §2.4), so
+    /// the switch's label shows with a progress indicator instead of an Off
+    /// switch.
+    static func showsSwitch(_ view: Muster_App_DeskView) -> Bool {
+        !view.loading
+    }
+
+    /// A member row reads its name, its one access line and its presence.
+    static func memberLabel(_ row: Muster_App_DeskMemberRow) -> String {
+        let summary = row.hasSummary ? row.summary.text : String()
+        return [row.name, summary, presenceText(row.presence)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// The presence the dot shows, in words. `DeskMemberRow` carries the
+    /// enum only.
+    static func presenceText(_ presence: Muster_App_Presence) -> String {
+        switch presence {
+        case .online: String(localized: "Online")
+        case .reconnecting: String(localized: "Reconnecting")
+        case .offline: String(localized: "Offline")
+        case .unknown, .UNRECOGNIZED: String()
         }
     }
 
-    /// A member row reads its name and its one access line.
-    static func memberLabel(_ row: Muster_App_DeskMemberRow) -> String {
-        let summary = row.hasSummary ? row.summary.text : String()
-        return [row.name, summary].filter { !$0.isEmpty }.joined(separator: ", ")
+    /// A member's right-click menu: Rust's `menu_actions`, a disabled one
+    /// shown disabled.
+    static func memberMenu(_ row: Muster_App_DeskMemberRow) -> [Muster_App_PanelAction] {
+        row.menuActions
+    }
+
+    /// A member's accessibility actions: only the enabled ones.
+    static func memberAccessibilityActions(_ row: Muster_App_DeskMemberRow) -> [Muster_App_PanelAction] {
+        row.menuActions.filter(\.enabled)
     }
 
     /// A permission is shown whole until it is granted; a granted one keeps
@@ -133,12 +188,14 @@ struct SharedMacsSection: View {
         row.state != .granted
     }
 
-    /// A permission's tone: missing while sharing needs it is FAILED.
+    /// A permission's tone. `PermissionRow` has no tone of its own, so this
+    /// follows `required`: a permission that no enabled feature needs is
+    /// never shown as a problem (menu-bar-ui §4.10).
     static func permissionTone(_ row: Muster_App_PermissionRow) -> Muster_App_Tone {
         switch row.state {
-        case .missing: row.required ? .failed : .attention
-        case .restartRequired: .attention
         case .granted: .success
+        case .missing: row.required ? .failed : .plain
+        case .restartRequired: row.required ? .attention : .plain
         case .unknown, .UNRECOGNIZED: .plain
         }
     }
@@ -151,41 +208,40 @@ struct SharedMacsSection: View {
         return labels
     }
 
+    // MARK: Handlers the view calls
+
+    /// "Share with other Macs" turned on or off.
+    @MainActor
+    func switchToggled(_ on: Bool) {
+        send.desk(.setEnabled(on))
+    }
+
+    /// Any button, menu item or accessibility action of the section, with
+    /// the key of the message that carries it, through the panel's press.
+    @MainActor
+    func pressed(_ action: Muster_App_PanelAction, rowKey: String) {
+        send.press(action, rowKey)
+    }
+
     // MARK: Drawing
 
     var body: some View {
-        let elements = Self.elements(view)
         VStack(alignment: .leading, spacing: MusterSpace.s) {
-            ForEach(elements, id: \.id) { element in
+            ForEach(Self.elements(view), id: \.id) { element in
                 draw(element)
-                if let pending, pending.anchor == element.id {
-                    SharedMacsConfirmView(
-                        pending: pending,
-                        cancel: { self.pending = nil },
-                        confirm: {
-                            self.pending = nil
-                            actions.confirm(pending)
-                        })
+                ForEach(Self.confirmationSlots(element, in: view), id: \.rowKey) { slot in
+                    send.confirmation(slot.rowKey, slot.actions)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: elements.map(\.id)) { _, ids in
-            // A row that left takes its question with it.
-            if let anchor = pending?.anchor, !ids.contains(anchor) { pending = nil }
-        }
     }
 
     @ViewBuilder
     private func draw(_ element: Element) -> some View {
         switch element {
-        case .title:
-            Text("Shared Macs")
-                .chatFont(.caption.weight(.semibold))
-                .foregroundStyle(MusterTokens.color(.textSecondary))
-                .accessibilityAddTraits(.isHeader)
-        case .thisMacSwitch:
-            thisMacSwitch
+        case .header:
+            header
         case .caption(let text):
             Text(text).chatFont(.caption).foregroundStyle(MusterTokens.color(.textSecondary))
         case .concealedNote(let text):
@@ -201,7 +257,7 @@ struct SharedMacsSection: View {
                     .foregroundStyle(sharedMacsToneColor(tone))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let fix {
-                    SharedMacsButton(action: fix) { ask(fix, row: view.key, anchor: element.id) }
+                    SharedMacsButton(action: fix) { pressed(fix, rowKey: view.key) }
                 }
             }
         case .detail(let text):
@@ -209,52 +265,100 @@ struct SharedMacsSection: View {
         case .releaseHint(let text):
             Text(text).chatFont(.caption).foregroundStyle(MusterTokens.color(.textSecondary))
         case .buttons(let buttons):
-            SharedMacsButtonRow(actions: buttons) { ask($0, row: view.key, anchor: element.id) }
+            SharedMacsButtonRow(actions: buttons) { pressed($0, rowKey: view.key) }
         case .empty(let text, let action):
             VStack(alignment: .leading, spacing: MusterSpace.xs) {
                 if !text.isEmpty {
                     Text(text).chatFont(.caption).foregroundStyle(MusterTokens.color(.textTertiary))
                 }
                 if let action {
-                    SharedMacsButton(action: action) { ask(action, row: view.key, anchor: element.id) }
+                    SharedMacsButton(action: action) { pressed(action, rowKey: view.key) }
                 }
             }
         case .notice(let text, let tone):
             Text(text).chatFont(.caption).foregroundStyle(sharedMacsToneColor(tone))
         case .permission(let row):
-            permission(row, anchor: element.id)
+            permission(row)
         case .map(let layout):
-            SharedMacsMiniMap(layout: layout, press: { action, row in ask(action, row: row, anchor: element.id) })
+            SharedMacsMiniMap(layout: layout, press: send.press)
         case .member(let row):
-            member(row, anchor: element.id)
+            member(row)
         case .more(let more, let manage):
-            moreRow(more, manage: manage, anchor: element.id)
+            moreRow(more, manage: manage)
         }
     }
 
-    private var thisMacSwitch: some View {
-        Toggle(isOn: Binding(get: { view.enabled }, set: { actions.setEnabled($0) })) {
-            Text(view.switchLabel)
-                .chatFont(.control)
-                .foregroundStyle(MusterTokens.color(.textPrimary))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .toggleStyle(.switch)
-        .controlSize(.small)
-        .disabled(!view.switchEditable)
-        .help(view.switchEditable ? String() : view.switchDisabledReason)
-        .accessibilityHint(view.switchEditable ? String() : view.switchDisabledReason)
-        .contextMenu {
-            // Pause Sharing or Resume Sharing, as Rust words it.
-            if view.hasSwitchAction {
-                let action = view.switchAction
-                Button(action.label) { ask(action, row: view.key, anchor: "switch") }
-                    .disabled(!action.enabled)
+    /// The heading at the leading edge and this Mac's switch at the
+    /// trailing edge; the switch moves under the heading when both do not
+    /// fit on one line.
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: MusterSpace.m) {
+                heading
+                Spacer(minLength: MusterSpace.m)
+                thisMacSwitch
+            }
+            VStack(alignment: .leading, spacing: MusterSpace.xs) {
+                heading
+                thisMacSwitch
             }
         }
     }
 
-    private func permission(_ row: Muster_App_PermissionRow, anchor: String) -> some View {
+    private var heading: some View {
+        HStack(alignment: .firstTextBaseline, spacing: MusterSpace.s) {
+            Text("Shared Macs")
+                .chatFont(.caption.weight(.semibold))
+                .foregroundStyle(MusterTokens.color(.textSecondary))
+            Text("This Mac")
+                .chatFont(.badge)
+                .foregroundStyle(MusterTokens.color(.textTertiary))
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(Self.heading))
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var thisMacSwitch: some View {
+        if Self.showsSwitch(view) {
+            Toggle(isOn: Binding(get: { view.enabled }, set: { switchToggled($0) })) {
+                Text(view.switchLabel)
+                    .chatFont(.control)
+                    .foregroundStyle(MusterTokens.color(.textPrimary))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(!view.switchEditable)
+            .help(view.switchEditable ? String() : view.switchDisabledReason)
+            .accessibilityHint(view.switchEditable ? String() : view.switchDisabledReason)
+            .contextMenu {
+                // Pause Sharing or Resume Sharing, as Rust words it.
+                if view.hasSwitchAction {
+                    let action = view.switchAction
+                    Button(action.label) { pressed(action, rowKey: view.key) }
+                        .disabled(!action.enabled)
+                }
+            }
+        } else {
+            HStack(spacing: MusterSpace.s) {
+                Text(view.switchLabel)
+                    .chatFont(.control)
+                    .foregroundStyle(MusterTokens.color(.textSecondary))
+                    .lineLimit(1)
+                    .fixedSize()
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func permission(_ row: Muster_App_PermissionRow) -> some View {
         let tone = Self.permissionTone(row)
         return VStack(alignment: .leading, spacing: MusterSpace.xs) {
             HStack(alignment: .firstTextBaseline, spacing: MusterSpace.s) {
@@ -293,16 +397,18 @@ struct SharedMacsSection: View {
                 }
                 .padding(.leading, MusterIcon.inline + MusterSpace.s)
                 if !row.fixes.isEmpty {
-                    SharedMacsButtonRow(actions: row.fixes) { ask($0, row: row.key, anchor: anchor) }
+                    SharedMacsButtonRow(actions: row.fixes) { pressed($0, rowKey: row.key) }
                         .padding(.leading, MusterIcon.inline + MusterSpace.s)
                 }
             }
         }
     }
 
-    private func member(_ row: Muster_App_DeskMemberRow, anchor: String) -> some View {
-        let menu = row.menuActions
-        return HStack(alignment: .center, spacing: MusterSpace.m) {
+    /// Presence, name and summary, read as one element. No switch: Stop
+    /// Sharing with {mac}… is on right-click and among the accessibility
+    /// actions, and asks first.
+    private func member(_ row: Muster_App_DeskMemberRow) -> some View {
+        HStack(alignment: .center, spacing: MusterSpace.m) {
             Circle()
                 .fill(MusterTokens.color(Self.presenceRole(row.presence)))
                 .frame(width: MusterSpace.s, height: MusterSpace.s)
@@ -314,35 +420,28 @@ struct SharedMacsSection: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(Self.memberLabel(row)))
-            .accessibilityActions {
-                ForEach(Array(menu.enumerated()), id: \.offset) { _, action in
-                    Button(action.label) { ask(action, row: row.key, anchor: anchor) }
-                }
-            }
-            Toggle(row.shareLabel, isOn: Binding(
-                get: { row.share },
-                set: { on in pending = actions.setShare(row, on: on, in: view, anchor: anchor) }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .help(row.shareLabel)
         }
         .frame(minHeight: 28)
         .contentShape(Rectangle())
         .contextMenu {
-            ForEach(Array(menu.enumerated()), id: \.offset) { _, action in
-                Button(action.label) { ask(action, row: row.key, anchor: anchor) }
+            ForEach(Array(Self.memberMenu(row).enumerated()), id: \.offset) { _, action in
+                Button(action.label) { pressed(action, rowKey: row.key) }
                     .disabled(!action.enabled)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(Self.memberLabel(row)))
+        .accessibilityActions {
+            ForEach(Array(Self.memberAccessibilityActions(row).enumerated()), id: \.offset) { _, action in
+                Button(action.label) { pressed(action, rowKey: row.key) }
             }
         }
     }
 
     @ViewBuilder
-    private func moreRow(_ more: Muster_App_More, manage: Muster_App_PanelAction?, anchor: String) -> some View {
+    private func moreRow(_ more: Muster_App_More, manage: Muster_App_PanelAction?) -> some View {
         if let manage {
-            Button { ask(manage, row: view.key, anchor: anchor) } label: {
+            Button { pressed(manage, rowKey: view.key) } label: {
                 Text(more.label).chatFont(.caption).foregroundStyle(MusterTokens.color(.accent))
             }
             .buttonStyle(.plain)
@@ -350,11 +449,6 @@ struct SharedMacsSection: View {
         } else {
             Text(more.label).chatFont(.caption).foregroundStyle(MusterTokens.color(.textSecondary))
         }
-    }
-
-    /// Presses a button: it sends, or its confirmation expands under `anchor`.
-    private func ask(_ action: Muster_App_PanelAction, row: String, anchor: String) {
-        pending = actions.press(action, row: row, anchor: anchor)
     }
 
     // MARK: Glyphs
@@ -370,7 +464,7 @@ struct SharedMacsSection: View {
         }
     }
 
-    /// The presence dot's colour.
+    /// The presence dot's colour; `presenceText` says the same.
     static func presenceRole(_ presence: Muster_App_Presence) -> MusterColorRole {
         switch presence {
         case .online: .success

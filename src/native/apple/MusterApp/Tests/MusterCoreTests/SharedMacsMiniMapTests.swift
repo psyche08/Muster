@@ -1,8 +1,7 @@
 // The panel's mini map (ADR 0437 §7, ADR 0436 §10): fitting the desk into
-// 56 pt, tile styles, the pointer and the arrow, the accessibility
-// sentences, the tile context menu and the click that opens the
-// arrangement; and the sharing attention rows, whose Allow is never one
-// click.
+// 56 pt, tile styles and fills, the pointer and the arrow, the
+// accessibility sentences, the tile menus and the activation that opens
+// the arrangement.
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -10,19 +9,10 @@ import SwiftUI
 import XCTest
 @testable import MusterUI
 
+@MainActor
 final class SharedMacsMiniMapTests: XCTestCase {
     private typealias Fixture = SharedMacsSectionTests
-
-    private final class Recorder {
-        var sent: [Intent.OneOf_It] = []
-        var presented: [Muster_App_Presentation] = []
-        lazy var actions = SharedMacsActions(send: { self.sent.append($0.it!) },
-                                             present: { self.presented.append($0) })
-    }
-
-    private func menuAction(_ row: String, _ id: String) -> Intent.OneOf_It {
-        .menuAction(Muster_App_MenuAction.with { $0.rowKey = row; $0.actionID = id })
-    }
+    private typealias Pressed = SharedMacsRecorder.Pressed
 
     // MARK: Geometry
 
@@ -74,6 +64,26 @@ final class SharedMacsMiniMapTests: XCTestCase {
         XCTAssertNil(SharedMacsMiniMap.arrow(layout, frames: frames))
     }
 
+    /// A map with no room draws no tile and no arrow, and a tile too small
+    /// for the gap is not inset into an infinite rectangle.
+    func testNoRoomDrawsNothingAndTinyTilesStayFinite() {
+        let layout = Fixture.layout()
+        XCTAssertEqual(SharedMacsMiniMap.frames(layout, in: .zero), [])
+        XCTAssertEqual(SharedMacsMiniMap.frames(layout, in: CGSize(width: 8, height: 56)), [])
+        XCTAssertNil(SharedMacsMiniMap.arrow(layout, frames: []))
+        var far = layout
+        far.extent = Muster_V1_DeskRect.with { $0.x = -1920; $0.y = -1080; $0.width = 5_000_000; $0.height = 2520 }
+        let frames = SharedMacsMiniMap.frames(far, in: CGSize(width: 336, height: 56))
+        XCTAssertEqual(frames.count, 4)
+        for frame in frames {
+            XCTAssertFalse(frame.isNull)
+            XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite), "\(frame)")
+        }
+        if let arrow = SharedMacsMiniMap.arrow(far, frames: frames) {
+            XCTAssertTrue([arrow.from.x, arrow.from.y, arrow.to.x, arrow.to.y].allSatisfy(\.isFinite))
+        }
+    }
+
     // MARK: Tiles
 
     /// ONLINE is solid, PAUSED dashed, OFFLINE hatched; the pointer glyph
@@ -107,151 +117,73 @@ final class SharedMacsMiniMapTests: XCTestCase {
         XCTAssertEqual(SharedMacsMiniMap.tileLabel(tiles[2]), "Display 1")
     }
 
-    /// A click on the map sends Arrange… with the layout's key and raises
-    /// the main window, where Rust opens Settings › Shared Macs with the
-    /// arrangement; a disabled Arrange… does nothing.
-    func testClickSendsArrangeAndRaisesTheWindow() {
-        let recorder = Recorder()
+    /// The fill drawn is the token the contrast tests check, in every
+    /// appearance AppKit can draw in.
+    func testTileFillIsTheToken() throws {
+        for (name, appearance) in [(NSAppearance.Name.aqua, MusterAppearance.light), (.darkAqua, .dark)] {
+            let drawing = try XCTUnwrap(NSAppearance(named: name))
+            for slot in UInt32(0)..<6 {
+                let expected = MusterTokens.tileFill(slot: slot, appearance)
+                var drawn: NSColor?
+                drawing.performAsCurrentDrawingAppearance {
+                    drawn = SharedMacsMiniMap.tileFill(slot).usingColorSpace(.sRGB)
+                }
+                let color = try XCTUnwrap(drawn)
+                XCTAssertEqual(color.redComponent, expected.red, accuracy: 0.002)
+                XCTAssertEqual(color.greenComponent, expected.green, accuracy: 0.002)
+                XCTAssertEqual(color.blueComponent, expected.blue, accuracy: 0.002)
+                XCTAssertEqual(color.alphaComponent, 1, accuracy: 0.002)
+            }
+        }
+    }
+
+    // MARK: What the map sends
+
+    /// Activating the map (a click, Return or Space, or the container's
+    /// accessibility action) sends Arrange… with the layout's key; the
+    /// panel's press raises the window. A disabled or missing Arrange… does
+    /// nothing.
+    func testActivatingSendsArrange() {
+        let recorder = SharedMacsRecorder()
         var layout = Fixture.layout()
-        XCTAssertNil(recorder.actions.press(layout.arrange, row: layout.key, anchor: "map"))
-        XCTAssertEqual(recorder.sent, [menuAction("desk.layout", "arrange")])
-        XCTAssertEqual(recorder.presented, [.raiseMainWindow])
+        SharedMacsMiniMap(layout: layout, press: recorder.send.press).activate()
+        XCTAssertEqual(recorder.pressed, [Pressed(id: "arrange", rowKey: "desk.layout")])
+        XCTAssertTrue(SharedMacsMiniMap.canArrange(layout))
 
         layout.arrange.enabled = false
         layout.arrange.disabledReason = "Add a Mac first"
-        recorder.actions.press(layout.arrange, row: layout.key, anchor: "map")
-        XCTAssertEqual(recorder.sent.count, 1)
+        SharedMacsMiniMap(layout: layout, press: recorder.send.press).activate()
+        layout.clearArrange()
+        SharedMacsMiniMap(layout: layout, press: recorder.send.press).activate()
+        XCTAssertEqual(recorder.pressed.count, 1)
+        XCTAssertFalse(SharedMacsMiniMap.canArrange(layout))
     }
 
-    /// The tile context menu's Stop Sharing with Mac-B… asks inline under
-    /// the map, then goes back with the tile's key.
-    func testTileStopSharingAsksThenSendsWithTheTileKey() throws {
-        let recorder = Recorder()
-        let tile = Fixture.layout().tiles[1]
-        XCTAssertEqual(tile.actions.map(\.label), ["Arrange…", "Stop Sharing with Mac-B…"])
-        let pending = try XCTUnwrap(recorder.actions.press(tile.actions[1], row: tile.key, anchor: "map"))
-        XCTAssertTrue(recorder.sent.isEmpty)
-        XCTAssertEqual(pending.anchor, "map")
-        XCTAssertEqual(pending.title, "Stop sharing with Mac-B?")
-        recorder.actions.confirm(pending)
-        XCTAssertEqual(recorder.sent, [menuAction("desk.tile.b/2", "stop_sharing")])
+    /// A tile's menu items go back with the tile's own key; a disabled one
+    /// shows disabled and is not an accessibility action.
+    func testTileMenuSendsWithTheTileKey() {
+        let recorder = SharedMacsRecorder()
+        var tile = Fixture.layout().tiles[1]
+        let map = SharedMacsMiniMap(layout: Fixture.layout(), press: recorder.send.press)
+        XCTAssertEqual(SharedMacsMiniMap.menu(tile).map(\.label), ["Arrange…", "Stop Sharing with Mac-B…"])
+        for action in SharedMacsMiniMap.menu(tile) { map.pressTile(action, tile) }
+        XCTAssertEqual(recorder.pressed, [Pressed(id: "arrange", rowKey: "desk.tile.b/2"),
+                                          Pressed(id: "stop_sharing", rowKey: "desk.tile.b/2")])
 
-        recorder.actions.press(tile.actions[0], row: tile.key, anchor: "map")
-        XCTAssertEqual(recorder.sent.last, menuAction("desk.tile.b/2", "arrange"))
-        XCTAssertEqual(recorder.presented.last, .raiseMainWindow)
-    }
-
-    // MARK: Attention rows
-
-    private func invite() -> Muster_App_MenuAttentionRow {
-        Muster_App_MenuAttentionRow.with {
-            $0.key = "desk.invite.b"
-            $0.kind = .attentionDeskInvite
-            $0.tone = .attention
-            $0.title = "Mac-B wants to share with this Mac"
-            $0.detail = "Allowing lets Mac-B use this Mac's keyboard and mouse and share the clipboard with it. "
-                + "Items a password manager marks as concealed are never shared."
-            $0.scopeLabel = "Mac-B"
-            $0.actions = [
-                Fixture.action("allow", "Allow…", role: .primary, confirm: Fixture.confirm(
-                    "Allow Mac-B?",
-                    "Mac-B will be able to use this Mac's keyboard and mouse and share its clipboard. "
-                        + "While this Mac is locked, Mac-B can only move its pointer. "
-                        + "Items a password manager marks as concealed are never shared.",
-                    "Allow")),
-                Fixture.action("decline", "Decline"),
-            ]
-        }
-    }
-
-    private func clipboardNotice() -> Muster_App_MenuAttentionRow {
-        Muster_App_MenuAttentionRow.with {
-            $0.key = "desk.clipboard_notice"
-            $0.kind = .attentionClipboardNotice
-            $0.tone = .attention
-            $0.title = "The clipboard is now shared along with keyboard and mouse"
-            $0.detail = "Items a password manager marks as concealed are never shared"
-            $0.scopeLabel = "This Mac"
-            $0.actions = [Fixture.action("dismiss", "Dismiss")]
-        }
-    }
-
-    /// Allow… expands Rust's confirmation with no checkbox and sends only on
-    /// Allow, never with `dont_ask`; Decline sends at once.
-    func testInviteAllowIsNeverOneClick() throws {
-        let recorder = Recorder()
-        let row = invite()
-        let pending = try XCTUnwrap(recorder.actions.press(row.actions[0], row: row.key, anchor: row.key))
-        XCTAssertTrue(recorder.sent.isEmpty, "a grant is never one click")
-        XCTAssertEqual(pending.title, "Allow Mac-B?")
-        XCTAssertEqual(pending.confirmLabel, "Allow")
-        XCTAssertEqual(pending.cancelLabel, "Cancel")
-        recorder.actions.confirm(pending)
-        guard case .menuAction(let sent)? = recorder.sent.first else { return XCTFail("no menu_action") }
-        XCTAssertEqual(sent.rowKey, "desk.invite.b")
-        XCTAssertEqual(sent.actionID, "allow")
-        XCTAssertFalse(sent.dontAsk)
-
-        XCTAssertNil(recorder.actions.press(row.actions[1], row: row.key, anchor: row.key))
-        XCTAssertEqual(recorder.sent.last, menuAction("desk.invite.b", "decline"))
-    }
-
-    /// Even a Confirm that offers "don't ask again" sends without it.
-    func testAllowNeverSendsDontAsk() throws {
-        let recorder = Recorder()
-        var allow = invite().actions[0]
-        allow.confirm.offerDontAsk = true
-        let pending = try XCTUnwrap(recorder.actions.press(allow, row: "desk.invite.b", anchor: "desk.invite.b"))
-        recorder.actions.confirm(pending)
-        guard case .menuAction(let sent)? = recorder.sent.first else { return XCTFail("no menu_action") }
-        XCTAssertFalse(sent.dontAsk)
-    }
-
-    /// The clipboard notice's Dismiss is a plain action: one click clears it.
-    func testClipboardNoticeDismissSendsAtOnce() {
-        let recorder = Recorder()
-        let row = clipboardNotice()
-        XCTAssertNil(recorder.actions.press(row.actions[0], row: row.key, anchor: row.key))
-        XCTAssertEqual(recorder.sent, [menuAction("desk.clipboard_notice", "dismiss")])
-    }
-
-    func testAttentionRowAccessibility() {
-        XCTAssertEqual(SharedMacsAttentionRow.accessibilityLabels(invite()), [
-            "Mac-B wants to share with this Mac, Allowing lets Mac-B use this Mac's keyboard and mouse and share "
-                + "the clipboard with it. Items a password manager marks as concealed are never shared., Mac-B",
-            "Allow…", "Decline",
-        ])
-        XCTAssertEqual(SharedMacsAttentionRow.accessibilityLabels(clipboardNotice()), [
-            "The clipboard is now shared along with keyboard and mouse, "
-                + "Items a password manager marks as concealed are never shared, This Mac",
-            "Dismiss",
-        ])
-        XCTAssertNotEqual(SharedMacsAttentionRow.symbol(.attentionDeskInvite),
-                          SharedMacsAttentionRow.symbol(.attentionClipboardNotice))
+        tile.actions[1].enabled = false
+        XCTAssertEqual(SharedMacsMiniMap.menu(tile).count, 2)
+        XCTAssertEqual(SharedMacsMiniMap.accessibilityActions(tile).map(\.label), ["Arrange…"])
     }
 
     // MARK: Layout
 
-    @MainActor
-    func testMapAndRowsLayOutAndSendNothing() {
-        let recorder = Recorder()
-        let content = VStack(spacing: 6) {
-            SharedMacsMiniMap(layout: Fixture.layout()) { action, row in
-                recorder.actions.press(action, row: row, anchor: "map")
-            }
-            SharedMacsAttentionRow(row: invite(), send: { recorder.sent.append($0.it!) })
-            SharedMacsAttentionRow(row: clipboardNotice(), send: { recorder.sent.append($0.it!) })
+    /// The map lays out at the panel's width, 56 pt tall, without sending.
+    func testMapLaysOutAndSendsNothing() {
+        let recorder = SharedMacsRecorder()
+        withHostedPanelContent(SharedMacsMiniMap(layout: Fixture.layout(), press: recorder.send.press)) { host in
+            XCTAssertTrue(recorder.pressed.isEmpty, "laying out sends nothing")
+            XCTAssertEqual(host.fittingSize.height, SharedMacsMiniMap.height, accuracy: 0.5)
         }
-        .frame(width: 336)
-        let host = NSHostingView(rootView: content)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        defer { window.close() }
-        XCTAssertTrue(recorder.sent.isEmpty)
-        XCTAssertGreaterThan(host.fittingSize.height, SharedMacsMiniMap.height)
     }
 }
 #endif

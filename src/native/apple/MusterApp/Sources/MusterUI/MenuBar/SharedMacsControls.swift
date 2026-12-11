@@ -1,7 +1,8 @@
-// The buttons and the inline confirmation of the panel's Shared Macs
-// section (ADR 0437 §7). A button is styled only by its role and drawn with
-// the design tokens; a confirmation expands in place, with focus on Cancel,
-// because the non-activating panel opens no sheet, alert or popover.
+// The buttons of the panel's Shared Macs section (ADR 0437 §7). A button
+// is styled only by its role and drawn with the design tokens. The inline
+// confirmation is the panel's own (SharedMacsSend.confirmation). When the
+// section joins the panel shell, these give way to its PanelActionButton,
+// so the panel keeps one button style.
 #if os(macOS)
 import MusterCore
 import SwiftUI
@@ -68,45 +69,6 @@ struct SharedMacsButtonStyle: ButtonStyle {
                 .strokeBorder(MusterTokens.color(.separator), lineWidth: role == .primary ? 0 : 1))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
             .contentShape(RoundedRectangle(cornerRadius: MusterRadius.m))
-    }
-}
-
-/// A confirmation expanded in place: Rust's title and message, then Cancel
-/// and the confirm button. Esc cancels it before it closes the panel.
-struct SharedMacsConfirmView: View {
-    let pending: SharedMacsPending
-    let cancel: () -> Void
-    let confirm: () -> Void
-    @FocusState private var cancelFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: MusterSpace.xs) {
-            Text(pending.title)
-                .chatFont(.control.weight(.semibold))
-                .foregroundStyle(MusterTokens.color(.textPrimary))
-                .accessibilityAddTraits(.isHeader)
-            ForEach(Array(pending.message.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .chatFont(.caption)
-                    .foregroundStyle(MusterTokens.color(.textSecondary))
-            }
-            HStack(spacing: MusterSpace.s) {
-                Spacer(minLength: 0)
-                Button(pending.cancelLabel, action: cancel)
-                    .buttonStyle(SharedMacsButtonStyle(role: .secondary))
-                    .keyboardShortcut(.cancelAction)
-                    .focused($cancelFocused)
-                Button(pending.confirmLabel, action: confirm)
-                    .buttonStyle(SharedMacsButtonStyle(role: pending.destructive ? .destructive : .primary))
-            }
-            .padding(.top, MusterSpace.xxs)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(MusterSpace.m)
-        .background(RoundedRectangle(cornerRadius: MusterRadius.m).fill(MusterTokens.color(.surface)))
-        .overlay(RoundedRectangle(cornerRadius: MusterRadius.m).strokeBorder(MusterTokens.color(.separator)))
-        .accessibilityElement(children: .contain)
-        .onAppear { cancelFocused = true }
     }
 }
 

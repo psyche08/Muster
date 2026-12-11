@@ -5,9 +5,12 @@
 // and hatched while OFFLINE; the pointer glyph sits on the label tile with
 // `pointer_here`, and an arrow runs from the source to the target while
 // input crosses. Each tile is an accessibility element named by Rust's
-// adjacency sentence, with its context menu as actions. A click sends
-// Arrange…, which opens the arrangement in Settings.
+// adjacency sentence, with its enabled context menu actions as
+// accessibility actions. A click, Return or Space on the focused map, and
+// the container's default accessibility action send Arrange…, which opens
+// the arrangement in Settings.
 #if os(macOS)
+import AppKit
 import MusterCore
 import SwiftUI
 
@@ -21,8 +24,9 @@ struct SharedMacsMiniMap: View {
     static let minLabelWidth: CGFloat = 36
 
     let layout: Muster_App_DeskLayoutView
-    /// Sends an action with the key of the message that carries it.
-    let press: (Muster_App_PanelAction, String) -> Void
+    /// The panel's press, with the key of the message that carries the
+    /// action (`SharedMacsSend.press`).
+    let press: @MainActor (Muster_App_PanelAction, String) -> Void
 
     // MARK: Pure parts
 
@@ -50,33 +54,64 @@ struct SharedMacsMiniMap: View {
 
     /// Each tile's frame in a map of `size`: desk points scaled to fit
     /// inside the padding, aspect kept, centred. Desk y grows downward, as
-    /// SwiftUI's does.
+    /// SwiftUI's does. Touching tiles are inset by the gap when they are
+    /// larger than it. Empty when nothing can be drawn: no desk area, or a
+    /// map too small to scale into (NSHostingView's zero-size passes).
     static func frames(_ layout: Muster_App_DeskLayoutView, in size: CGSize) -> [CGRect] {
         let bounds = bounds(layout)
+        guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else { return [] }
         let room = CGSize(width: max(size.width - 2 * padding, 0), height: max(size.height - 2 * padding, 0))
-        guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else {
-            return layout.tiles.map { _ in .zero }
-        }
         let scale = min(room.width / bounds.width, room.height / bounds.height)
+        guard scale > 0, scale.isFinite else { return [] }
         let origin = CGPoint(x: (size.width - bounds.width * scale) / 2,
                              y: (size.height - bounds.height * scale) / 2)
         return layout.tiles.map { tile in
             let r = rect(tile)
-            return CGRect(x: origin.x + (r.minX - bounds.minX) * scale,
-                          y: origin.y + (r.minY - bounds.minY) * scale,
-                          width: r.width * scale, height: r.height * scale)
-                .insetBy(dx: gap / 2, dy: gap / 2)
+            let frame = CGRect(x: origin.x + (r.minX - bounds.minX) * scale,
+                               y: origin.y + (r.minY - bounds.minY) * scale,
+                               width: r.width * scale, height: r.height * scale)
+            return frame.width > gap && frame.height > gap ? frame.insetBy(dx: gap / 2, dy: gap / 2) : frame
         }
     }
 
     /// The arrow's ends, from the source label tile's centre to the
-    /// target's; nil while no input crosses or a tile is missing.
+    /// target's; nil while no input crosses, a tile is missing or an end is
+    /// not a finite point.
     static func arrow(_ layout: Muster_App_DeskLayoutView, frames: [CGRect]) -> (from: CGPoint, to: CGPoint)? {
         guard layout.hasArrow,
               let from = layout.tiles.firstIndex(where: { $0.key == layout.arrow.fromTile }),
               let to = layout.tiles.firstIndex(where: { $0.key == layout.arrow.toTile }),
               from != to, frames.indices.contains(from), frames.indices.contains(to) else { return nil }
-        return (CGPoint(x: frames[from].midX, y: frames[from].midY), CGPoint(x: frames[to].midX, y: frames[to].midY))
+        let ends = (CGPoint(x: frames[from].midX, y: frames[from].midY), CGPoint(x: frames[to].midX, y: frames[to].midY))
+        guard [ends.0.x, ends.0.y, ends.1.x, ends.1.y].allSatisfy(\.isFinite) else { return nil }
+        return ends
+    }
+
+    /// A tile's fill: its identity colour over `surface` at
+    /// `MusterTokens.tileFillOpacity`, resolved in the appearance it is drawn
+    /// in, so the fill drawn is the one the contrast tests check.
+    static func tileFill(_ slot: UInt32) -> NSColor {
+        NSColor(name: NSColor.Name("muster.tileFill.\(slot)")) { appearance in
+            let rgb = MusterTokens.tileFill(slot: slot, MusterAppearance(appearance))
+            return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: rgb.alpha)
+        }
+    }
+
+    /// A tile's context menu: Rust's actions, a disabled one shown
+    /// disabled.
+    static func menu(_ tile: Muster_App_DeskTileView) -> [Muster_App_PanelAction] {
+        tile.actions
+    }
+
+    /// A tile's accessibility actions: only the enabled ones.
+    static func accessibilityActions(_ tile: Muster_App_DeskTileView) -> [Muster_App_PanelAction] {
+        tile.actions.filter(\.enabled)
+    }
+
+    /// The map opens the arrangement only while Rust offers Arrange…
+    /// enabled.
+    static func canArrange(_ layout: Muster_App_DeskLayoutView) -> Bool {
+        layout.hasArrange && layout.arrange.enabled
     }
 
     /// A tile's accessibility label: Rust's adjacency sentence, or the
@@ -99,14 +134,33 @@ struct SharedMacsMiniMap: View {
         CGRect(x: tile.rect.x, y: tile.rect.y, width: tile.rect.width, height: tile.rect.height)
     }
 
+    // MARK: Handlers the view calls
+
+    /// A click on the map, Return or Space on it while focused, or the
+    /// container's default accessibility action: Arrange….
+    @MainActor
+    func activate() {
+        guard Self.canArrange(layout) else { return }
+        press(layout.arrange, layout.key)
+    }
+
+    /// A tile's context menu item or accessibility action, sent with the
+    /// tile's own key.
+    @MainActor
+    func pressTile(_ action: Muster_App_PanelAction, _ tile: Muster_App_DeskTileView) {
+        press(action, tile.key)
+    }
+
     // MARK: Drawing
 
     var body: some View {
         GeometryReader { proxy in
             let frames = Self.frames(layout, in: proxy.size)
             ZStack(alignment: .topLeading) {
-                ForEach(Array(layout.tiles.enumerated()), id: \.element.key) { index, tile in
-                    tileView(tile, frame: frames[index])
+                if frames.count == layout.tiles.count {
+                    ForEach(Array(layout.tiles.enumerated()), id: \.element.key) { index, tile in
+                        tileView(tile, frame: frames[index])
+                    }
                 }
                 if let arrow = Self.arrow(layout, frames: frames) {
                     SharedMacsArrow(from: arrow.from, to: arrow.to)
@@ -121,11 +175,17 @@ struct SharedMacsMiniMap: View {
         .frame(height: Self.height)
         .background(RoundedRectangle(cornerRadius: MusterRadius.m).fill(MusterTokens.color(.wash)))
         .contentShape(RoundedRectangle(cornerRadius: MusterRadius.m))
-        .onTapGesture { arrange() }
+        .onTapGesture { activate() }
+        .focusable(Self.canArrange(layout))
+        .onKeyPress(keys: [.return, .space]) { _ in
+            activate()
+            return .handled
+        }
         .help(layout.hasArrange ? (layout.arrange.enabled ? layout.arrange.label : layout.arrange.disabledReason)
             : String())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Arrangement of shared Macs"))
+        .accessibilityAction { activate() }
     }
 
     private func tileView(_ tile: Muster_App_DeskTileView, frame: CGRect) -> some View {
@@ -133,8 +193,7 @@ struct SharedMacsMiniMap: View {
         let shape = RoundedRectangle(cornerRadius: min(MusterRadius.s, frame.height / 4))
         let identity = MusterTokens.color(style.identity)
         return ZStack(alignment: .topTrailing) {
-            shape.fill(MusterTokens.color(.surface))
-            shape.fill(identity.opacity(0.15))
+            shape.fill(Color(nsColor: Self.tileFill(tile.colorSlot)))
             if style.hatched {
                 SharedMacsHatch().stroke(identity.opacity(0.5), lineWidth: 1).clipShape(shape)
             }
@@ -149,7 +208,7 @@ struct SharedMacsMiniMap: View {
             }
             if style.pointer {
                 Image(systemName: "cursorarrow")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: MusterIcon.mapPointer, weight: .semibold))
                     .foregroundStyle(MusterTokens.color(.textPrimary))
                     .padding(MusterSpace.xxs)
             }
@@ -157,8 +216,8 @@ struct SharedMacsMiniMap: View {
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
         .contextMenu {
-            ForEach(Array(tile.actions.enumerated()), id: \.offset) { _, action in
-                Button(action.label) { press(action, tile.key) }
+            ForEach(Array(Self.menu(tile).enumerated()), id: \.offset) { _, action in
+                Button(action.label) { pressTile(action, tile) }
                     .disabled(!action.enabled)
             }
         }
@@ -166,17 +225,10 @@ struct SharedMacsMiniMap: View {
         .accessibilityLabel(Text(Self.tileLabel(tile)))
         .accessibilityValue(Text(Self.tileValue(tile)))
         .accessibilityActions {
-            ForEach(Array(tile.actions.enumerated()), id: \.offset) { _, action in
-                if action.enabled {
-                    Button(action.label) { press(action, tile.key) }
-                }
+            ForEach(Array(Self.accessibilityActions(tile).enumerated()), id: \.offset) { _, action in
+                Button(action.label) { pressTile(action, tile) }
             }
         }
-    }
-
-    private func arrange() {
-        guard layout.hasArrange else { return }
-        press(layout.arrange, layout.key)
     }
 }
 

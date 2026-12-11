@@ -302,5 +302,7 @@ public enum MusterIcon {
     public static let menuBar: CGFloat = 18
     /// The smallest target of any control in the panel.
     public static let minHit: CGFloat = 24
+    /// The pointer glyph on a 56 pt mini map tile.
+    public static let mapPointer: CGFloat = 9
 }
 #endif
