@@ -1,7 +1,9 @@
 # ADR 0437: Draw the menu bar status item and panel in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; design only, nothing built yet
+- Status: Proposed; S17-0 to S17-3 built (start-up, windows, tokens,
+  glyphs and the status item), the panel (S17-4 to S17-6), coordinator
+  checks and device acceptance pending
 - Related:
   - [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (desk and
     displays design, slice S17 of its plan);
@@ -174,13 +176,16 @@
   - Open Muster;
   - Settings… (enabled once the core started);
   - Rust's `DeskView.switch_action` label (Pause Sharing or Resume
-    Sharing), only while `desk.supported` and the action is present,
-    enabled as Rust says, with `disabled_reason` as its tooltip; it sends
+    Sharing), only while `desk.supported` and the action is present
+    without a `confirm` (an action that asks first stays in the panel,
+    which confirms inline), enabled as Rust says, with `disabled_reason`
+    as its tooltip; it sends
     `MenuAction{row_key: desk.key, action_id: id}`, and its presentation
     applies;
   - Quit Muster (`NSApp.terminate`), which leaves musterd and sharing
     running; holding ⌥ shows "Pause Sharing and Quit"
-    (`pause_and_quit_label`, §8) while that label is not empty.
+    (`pause_and_quit_label`, §8) while that label is not empty. The ⌥
+    item comes with §8 in S17-5.
 - AppKit text uses `String(localized:)`, so the String Catalog and
   check-i18n see it (§9).
 
@@ -388,6 +393,14 @@ Results are recorded here as each slice lands.
   a sheet or another scene's window, a window is opened only when none
   exists, Settings before the core still shows the window, and only
   `RAISE_MAIN_WINDOW` raises it), the regenerated Xcode project, and the
+  unsigned MusterMac build.
+- S17-3: `swift test` (`StatusItemTests`: the three pre-core states in
+  the main window's order, the gate winning over a failed start, Rust's
+  mode, badge and label after, dimming while the service is not ready,
+  the glyph, tooltip and accessibility label drawn on a button, the item
+  following the model into the gate with no repeated state, and the
+  right-click menu before the core and with Rust's switch action, held,
+  enabled or asking first), check-i18n with the new String Catalog keys, and the
   unsigned MusterMac build.
 - Pending for the coordinator: the Linux Swift job, signed builds, and
   device acceptance U2-U4 and T5-T8 (desk-plan S17), including Allow on

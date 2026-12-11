@@ -4298,6 +4298,22 @@
         }
       }
     },
+    "Muster is starting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster is starting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 正在启动"
+          }
+        }
+      }
+    },
     "Muster may not use the microphone. Allow it in Settings › Privacy & Security › Microphone." : {
       "localizations" : {
         "en" : {
@@ -4406,6 +4422,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Muster 要把后台服务 musterd 的登录 agent 写入 /Library/LaunchAgents。"
+          }
+        }
+      }
+    },
+    "Muster's service needs setup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster's service needs setup"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 的服务需要设置"
           }
         }
       }
@@ -5066,6 +5098,22 @@
         }
       }
     },
+    "Open Muster" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Muster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Muster"
+          }
+        }
+      }
+    },
     "Open in %@" : {
       "localizations" : {
         "en" : {
@@ -5718,6 +5766,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "问题"
+          }
+        }
+      }
+    },
+    "Quit Muster" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Muster"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 Muster"
           }
         }
       }

@@ -107,6 +107,12 @@ public final class MusterCore: MusterShell {
         send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
     }
 
+    /// Whether the menu bar panel is open and the status item shown
+    /// (ADR 0435); app-core stores both from every report.
+    public func menuPanel(open: Bool, statusItemShown: Bool) {
+        send(.menuPanel(Muster_App_MenuPanel.with { $0.open = open; $0.statusItemShown = statusItemShown }))
+    }
+
     /// A menu bar button, by the key of the message that carries it and
     /// the action's id, both sent back unread (ADR 0436 §2.5).
     public func menuAction(rowKey: String, actionID: String, dontAsk: Bool = false) {
