@@ -177,23 +177,28 @@ internal static class HistoryImageTests
         many.HasNewer = false;
         jump.Display(many, plain);
         int LastY() => plain.GetPositionFromCharIndex(plain.TextLength - 1).Y;
+        // An unfocused Edit control ignores EM_SCROLLCARET while it hides its selection, so
+        // ScrollToCaret cannot stand in for the reader scrolling back. Scroll it the way its bar does.
+        void ReadFromTop(int selected)
+        {
+            plain.Select(0, selected);
+            Scroll(plain.Handle, 0x0115, 6, 0); // WM_VSCROLL, SB_TOP
+        }
         Check(requests == 2 && !jump.Visible && LastY() >= 0 && LastY() < plain.ClientSize.Height,
             "Latest plain-text page did not land at its last line");
-        plain.Select(0, 4);
-        plain.ScrollToCaret();
+        ReadFromTop(4);
+        Check(LastY() >= plain.ClientSize.Height, "Plain-text reader did not scroll back from its last line");
         jump.UpdateAvailability();
         jump.PerformClick();
         plain.Lines = plain.Lines.Skip(180).ToArray();
-        plain.Select(0, 0);
-        plain.ScrollToCaret();
+        ReadFromTop(0);
         jump.Display(many, plain);
         Check(requests == 3 && !jump.Visible && LastY() >= 0 && LastY() < plain.ClientSize.Height,
             "A shorter latest projection lost the viewport after a local jump");
         many.HasNewer = true;
         jump.Display(many, plain);
         jump.PerformClick();
-        plain.Select(0, 4);
-        plain.ScrollToCaret();
+        ReadFromTop(4);
         jump.Display(next, plain);
         Check(requests == 4 && jump.Visible && plain.SelectionStart == 0 && LastY() >= plain.ClientSize.Height,
             "A pending jump scrolled the new device's transcript");
