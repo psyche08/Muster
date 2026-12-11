@@ -1,0 +1,281 @@
+# ADR 0438: The Shared Macs and Displays Settings pages in Swift
+
+- Date: 2026-12-11
+- Status: Proposed; nothing built yet
+- Related:
+  - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
+    contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
+    `MonitorsIntent`, `SettingsSection`, `SettingsTarget`,
+    `OpenSettings`). Every name below is its generated name.
+  - ADR 0437 (S17): the menu bar status item and panel, built at the same
+    time; it owns the window presenter, the status glyphs and the design
+    tokens.
+  - [ADR 0455](0455-one-sharing-switch.md): one switch for this Mac and
+    one share right per added Mac.
+  - [ADR 0426](0426-receiver-owned-desk-grants.md): receiver-owned
+    grants; [ADR 0451](0451-live-display-inventory-and-adjustable-mac-placement.md):
+    placement; [ADR 0452](0452-desk-lanes-bound-to-an-interface.md): the
+    interface a desk binds; [ADR 0432](0432-display-brightness-monitors-helper.md)
+    and [ADR 0434](0434-display-disconnect-and-reconnect.md): this Mac's
+    displays; [ADR 0412](0412-display-strings-in-english-and-chinese.md):
+    text.
+  - [desk-plan](../architecture/desk-plan.md) S18;
+    [menu-bar-ui](../architecture/menu-bar-ui.md) §4.3-§4.6, §4.10, §5.1
+    and §6.5-§6.7.
+
+## Context
+
+ADR 0436 projects sharing and this Mac's displays in app-core and freezes
+the fields Swift reads. Settings still knows nothing of them:
+
+- The Settings page is Swift state. `SettingsView` keeps a private
+  `Category` enum and `@State var category`, so nothing outside Settings
+  can open a page. The panel's "Manage…", "Fix…", "Allow Over Relay…" and
+  "Arrange…" need to land on a page, and ADR 0436 §9 made the page Rust
+  state: `ViewModel.settings_section` is a one-shot `SettingsTarget{section,
+  id}`, and `Intent.open_settings` asks for a page.
+- There is no page for sharing or for displays. Their only controls are
+  `muster desk` and `muster monitors`.
+- An earlier sketch of this slice (menu-bar-ui §9.3, and a design written
+  before ADR 0436 froze) named the page "Keyboard and mouse"
+  (`KEYBOARD_MOUSE`), sent `DeskIntent.act`, three rights per Mac, a
+  "Send this Mac's clipboard" option and a "Lock this Mac when a shared
+  Mac locks" option. ADR 0455 and ADR 0436 replaced all of these; this ADR
+  is written against the generated names only.
+- The owner asked for an interface picker in Settings (ADR 0436 §5,
+  "The interface picker"): Automatic, which prefers Thunderbolt,
+  Thunderbolt, Wi-Fi, Ethernet and PeerLink.
+
+## Decision
+
+### 1. Navigation
+
+- The sidebar's categories move out of `SettingsView` into an internal
+  `SettingsCategory`, in this order: General, Member permissions, Access
+  to this device, Network, This device, **Shared Macs**, **Displays**,
+  Integrations, File protection (ADR 0436 §9). Each case maps one to one
+  onto a `SettingsSection` (`sharing` is `ACCESS`, `device` is
+  `THIS_DEVICE`, `sharedMacs` is `SHARED_MACS`). The existing visibility
+  rules stay; Shared Macs shows while `vm.desk.supported` and Displays
+  while `vm.monitors.supported`, never by platform or text.
+- Rust is the source of the page. A pure `SettingsNavigation` holds the
+  page Swift shows and the last `SettingsTarget.id` it applied:
+  - each new `settings_section.id` selects its section once;
+  - a sidebar choice selects at once and sends `OpenSettings{section}`,
+    whose echo selects the same page again;
+  - on iOS, Back sends `OpenSettings{UNSPECIFIED}`.
+- `UNSPECIFIED`, or a section whose category is hidden, shows General on
+  macOS and the category list on iOS.
+- A Settings view that appears applies the current target, so Settings
+  reopens on the page last shown. Every choice went through Rust, so this
+  is the page Rust holds; no reset is needed when the screen leaves
+  Settings (ADR 0436 §9).
+- Raising the window is not Settings' job. The panel's actions that open
+  a page carry `RAISE_MAIN_WINDOW`, and S17's window presenter raises the
+  main window after sending them (ADR 0437); this view only applies the
+  target. Inside Settings the person already acts in the main window, so
+  a page never raises anything.
+
+### 2. Settings › Shared Macs
+
+The page title, the sidebar category and the member list's header are
+"Shared Macs" / "共享的 Mac" (ADR 0455 U-d), a static Swift literal in the
+String Catalog. The page draws `DeskView` and nothing else, in this
+order:
+
+1. **This Mac** (no header):
+   - the switch, labelled `switch_label`, bound to `enabled`, sending
+     `DeskIntent.set_enabled`; disabled while `!switch_editable` or
+     `loading`, with `switch_disabled_reason` under it;
+   - `switch_caption` and `concealed_note`;
+   - `status` in its tone's colour, `detail`, and `status_fix`;
+   - `release_hint`, then `take_back` and `resume` while present;
+   - `notice` in `notice_tone`;
+   - `empty_text` with `empty_action`;
+   - a progress indicator while `loading`.
+2. **Shared Macs**, every `members` row (not only `panel_members`): the
+   presence dot, `name`, `path_label`, the `inbound` and `outbound`
+   lines in their tones, one switch labelled `share_label` bound to
+   `share` that sends `DeskIntent.set_share{device_id, on}`, and the
+   row's `actions` ("Remove from Shared Macs…"). The switch asks nothing:
+   turning it off only takes access away, and turning it on is the
+   deliberate act ADR 0436 §5 names. Both lines are drawn as Rust sends
+   them, so a Mac that is not shared reads "Not shared with {mac}" twice.
+3. **Add a Mac**, every `candidates` row: `name`, `detail` and its `add`
+   action ("Add…", with its Confirm, disabled with its reason without
+   `desk.v1`).
+4. **Options**, once `loading` is false:
+   - "Allow sharing over relay connections", bound to `allow_relay`,
+     sending `DeskIntent.set_allow_relay`, with the static footer
+     "Slower, and the relay can see keystroke timing.";
+   - "Connect over" (U-f), a picker over `interface_options` (each
+     `DeskChoice.label`), selecting `interface`, with the selected
+     choice's `detail` ("Prefers Thunderbolt") under it. It sends
+     `DeskIntent.set_interface(value)` only when the value changes: every
+     write forgets what a pair learned (ADR 0452).
+5. **Release**, once `loading` is false: "{release_chord} returns your
+   keyboard and mouse to this Mac".
+6. **Permissions**, every `permissions` row: `title`, `state_text`, an
+   SF Symbol for `state`, `needed_for`; while the state is not GRANTED,
+   `holder_name`, `holder_path` (selectable) and `instruction`; then the
+   row's `fixes` (Request Access, Open System Settings, Restart, Copy
+   Path). A required row that is not granted takes the FAILED colour.
+   There is no Screen Recording row: Settings › This device keeps its own.
+
+Not drawn: a clipboard switch, per-right switches, one-way access, and
+"Lock this Mac when a shared Mac locks". `follow_desk_locks` is S10's
+and ADR 0436 projects no field for it. The mini map and Arrange… join the
+page with the arrangement sheet (§5).
+
+### 3. Buttons and confirmations
+
+- Every `PanelAction` is a button labelled `label`, styled by `role`
+  (PRIMARY prominent, DESTRUCTIVE with the destructive role, SECONDARY
+  plain), enabled by `enabled`, with `disabled_reason` as its tooltip and
+  accessibility hint. Pressing it sends `Intent.menu_action{row_key, id}`
+  with the `key` of the message that carries it (`DeskView.key` for the
+  view's own buttons). Swift never reads the id.
+- A `PanelAction` with a `confirm` shows an **alert**, never inline:
+  `title`, `message`, a cancel button labelled `cancel_label` and a
+  confirm button labelled `confirm_label`, with the destructive role for
+  DESTRUCTIVE actions. Only the confirm button sends. One alert serves
+  every page, held by `SettingsView`.
+- Settings never offers "don't ask again". `offer_dont_ask` is never set
+  for Add, Allow or a share (ADR 0436 R12), and Settings sends
+  `dont_ask = false` for every action.
+- `presentation` is ignored in Settings (see §1).
+
+### 4. Settings › Displays
+
+This Mac's displays only (`MonitorsView`), until ADR 0433:
+
+- a progress indicator while `loading`; `empty_text` once listed;
+- one section per `MonitorGroup`, headed by `title` and `summary`;
+- each `MonitorRow`: `title`, `detail`; a "Brightness" slider labelled
+  `a11y_label` while `has_level`, showing `target_percent` while
+  `has_target`, else `applied_percent`. A CONTINUOUS row sends
+  `MonitorsIntent.set_level{key, percent, commit: false}` no faster than
+  `preview_interval_ms` while dragging; every row sends `commit: true` on
+  release, and each keyboard or accessibility step of 5 % is a commit. A
+  row with a `block` shows `state_text` and its slider is disabled.
+  "Control" shows `method_text` and `state_text` in `tone`. "Use DDC/CI
+  for this display" shows while `ddc_available`, bound to `ddc_enabled`,
+  and sends `MonitorsIntent.set_ddc`. The row's `actions` (Disconnect…,
+  Refresh, Try Again) are buttons as in §3;
+- "Disconnected": each `DisconnectedMonitor` with its actions (Reconnect,
+  Forget);
+- `notice` in `notice_tone`.
+
+Dim all, Restore, the outcome strip, "Ask before dimming" and "Who can
+change these displays" wait for ADR 0433. Until this page's slice lands,
+the Displays category shows the rows read-only.
+
+### 5. The arrangement sheet and the mini map
+
+- Settings › Shared Macs shows `layout` as a 160 pt mini map (S17's
+  view), with `layout.arrange` beside it and each tile's `actions` as its
+  context menu.
+- A sheet over Settings shows `draft` while it is present. Escape, Cancel
+  and closing the sheet send `draft.cancel`.
+- The canvas fits `draft.extent` with 24 pt of padding. Tiles are drawn
+  at their `rect`, the label tile with `mac_label`, `this_mac` and
+  `pointer_here` marked, PAUSED dashed and OFFLINE hatched; `guides`
+  while a drag snaps; `issues` under the canvas in their tones.
+- A click sends `select_tile`. A drag shows the raw position and sends
+  `DragTile{key, x, y, end: false, canvas_scale}`, then `end: true` on
+  release; the inspector's X and Y fields and the arrow keys (1 point,
+  10 with Shift) send `move_tile`. A label tile's context menu offers its
+  `places`, each sent as `DeskIntent.place{device_id, side, of}`.
+- The toolbar draws `auto_arrange`, `revert`, `cancel` and `apply`, and
+  with a `conflict`, its text with `load_theirs` and `apply_mine`, all as
+  §3 buttons on `draft.key`. Return presses `apply` while it is enabled.
+
+### 6. Access to this device and Member permissions
+
+- **Member permissions** shows one "Shared Macs" tile while
+  `vm.desk.supported`: `members_tile` (empty while loading) and `manage`
+  ("Manage…"), which sends `menu_action` and opens Settings › Shared
+  Macs through Rust.
+- **Access to this device** shows the same line and Manage…, not a per-Mac
+  mirror: ADR 0436 projects no read-only access text, and Swift does not
+  compose one.
+- The Access page's `Policy` draft ignores `desk` when it resets on a new
+  policy and when it decides whether Save is enabled, matching app-core's
+  `Msg::Policy` rule (ADR 0436 §4). musterd carries `Policy.desk` over
+  from its own state, so a Save never undoes a share change.
+- The Accessibility row on Settings › This device reads "Enable musterd":
+  musterd holds that grant. The Screen Recording row keeps "Enable Muster",
+  since the bundle holds it
+  ([ADR 0125](0125-screen-recording-is-the-bundles-and-only-a-restart-takes-it.md)).
+
+### 7. Text and code layout
+
+- Static Swift literals, each in `Apps/Shared/Localizable.xcstrings` with
+  en and zh-Hans in the commit that adds it: "Shared Macs" (共享的 Mac),
+  "Displays" (显示器), "Add a Mac", "Options", "Allow sharing over relay
+  connections", its footer, "Connect over", "Release", "%@ returns your
+  keyboard and mouse to this Mac", "Permissions", and for §4 and §5
+  "Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
+  and "Arrangement". Everything else is Rust text and is never
+  translated in Swift. zh-Hans keeps computer terms in English and uses
+  键盘和鼠标, 显示器 and 共享的 Mac.
+- The pages and their pure logic live in `Sources/MusterUI/Settings/`, so
+  `swift test` covers them: `SettingsCategory`, `SettingsNavigation`,
+  `SettingsActions` (what a control sends, and whether it asks first),
+  and `SharedMacsSettings.sections(_:)` (which sections show, in order).
+  The Shared Macs and Displays pages are `#if os(macOS)`; the category
+  enum compiles on iOS and never shows them there.
+- Tone colours are a small mapping in that folder until ADR 0437's
+  `MusterTokens` lands; then the pages take the tokens.
+
+### 8. Slices
+
+1. S18-0: this ADR.
+2. S18-1: navigation (§1), with the Displays category drawing its rows
+   read-only.
+3. S18-2: the Shared Macs page (§2, §3).
+4. S18-3: the Displays page (§4).
+5. S18-4: the mini map on the page and the arrangement sheet (§5).
+6. S18-5: the Access page, the Members tile, the Access draft and the
+   copy fix (§6).
+
+## Alternatives
+
+- **Keep the selection in Swift and add a deep-link call.** Two sources
+  for one page; the id-based target already tells a new request from an
+  old value.
+- **Reset the target when the screen leaves Settings.** ADR 0436 chose a
+  one-shot id instead; reopening on the page last shown is what a person
+  expects from a settings window.
+- **Confirmations as a sheet or `confirmationDialog`.** An alert carries
+  Rust's title, message and two labels with nothing to lay out, and it is
+  modal to the window as a sheet would be.
+- **One line per Mac when both access lines read the same.** That is
+  Swift deciding which access text matters; ADR 0436 decides it.
+- **A per-Mac access mirror on the Access page.** It needs text ADR 0436
+  does not project; the count and Manage… say where sharing is edited.
+- **Name the page "Keyboard and mouse".** The owner chose "Shared Macs"
+  (ADR 0455 U-d); the page also governs the clipboard, and displays once
+  ADR 0433 lands.
+
+## Consequences
+
+- The panel's buttons and attention rows open the right Settings page,
+  and Settings remembers its page across visits.
+- Every sharing control the person needs is on one page, with one switch
+  for this Mac and one per Mac, and nothing on it can widen a grant
+  without a deliberate act.
+- The iOS Settings list compiles the new categories but never shows them.
+- The tone mapping is temporary and moves to ADR 0437's tokens.
+
+## Verification
+
+See §8. Results are recorded here as each slice lands.
+
+- S18-0: `scripts/check-adr.sh origin/main` and
+  `python3 scripts/check-public-content.py`.
+- Pending for the coordinator: Android, Windows, HarmonyOS and Linux
+  builds, signed builds, and device acceptance: on Mac-A, add Mac-B from
+  Settings › Shared Macs and allow it on Mac-B; both member rows show both
+  directions; turning Mac-B's switch off on Mac-A walls both ways; every
+  page in English and Simplified Chinese.
