@@ -183,7 +183,7 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     let a1 = find(&view.tiles, A1);
     assert!(a1.this_mac && a1.label_tile && a1.pointer_here);
     assert_eq!(a1.title, "Built-in Retina Display");
-    assert_eq!(a1.mac_label, "Mac-A");
+    assert_eq!(a1.mac_label, t!(menu::SCOPE_THIS_MAC));
     assert_eq!(a1.color_slot, 1);
     assert_eq!(a1.rect, Some(r(0.0, 0.0, 1512.0, 982.0)));
     let b1 = find(&view.tiles, B1);
@@ -192,7 +192,7 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     // The smaller display carries no label; an unnamed one is numbered.
     let b2 = find(&view.tiles, B2);
     assert!(!b2.label_tile && b2.mac_label.is_empty() && b2.places.is_empty());
-    assert_eq!(b2.title, t!(desk::DISPLAY_NUMBERED, number = 2));
+    assert_eq!(b2.title, t!(monitors::UNNAMED_EXTERNAL, number = 2));
     for tile in &view.tiles {
         assert_eq!(tile.state(), TileState::Online, "{}", tile.key);
     }
@@ -207,14 +207,26 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     assert_eq!(find(&view.tiles, A1).state(), TileState::Online);
     status.doc.as_mut().unwrap().offline.clear();
     status.policy.as_mut().unwrap().grants[0].share = true;
+    // The roster's word is enough for offline (ADR 0436 §10).
+    state.network.as_mut().unwrap().members[1].presence = "offline".into();
+    set_status(&mut state, status.clone());
+    assert_eq!(find(&map(&state).tiles, B1).state(), TileState::Offline);
+    state.network.as_mut().unwrap().members[1].presence = "online".into();
+    // Mac-C paused its sharing: only its tiles are dashed.
     status.peers[1].reasons = vec![DeskReason::Paused as i32];
-    status.policy.as_mut().unwrap().enabled = false;
     set_status(&mut state, status.clone());
     let view = map(&state);
     assert_eq!(find(&view.tiles, C1).state(), TileState::Paused);
-    assert_eq!(find(&view.tiles, A1).state(), TileState::Paused);
+    assert_eq!(find(&view.tiles, A1).state(), TileState::Online);
     assert_eq!(find(&view.tiles, B1).state(), TileState::Online);
+    // This Mac's switch off: every Mac's outbound line reads NOT_SHARING,
+    // so every tile is dashed, this Mac's too.
     status.peers[1].reasons.clear();
+    status.policy.as_mut().unwrap().enabled = false;
+    set_status(&mut state, status.clone());
+    for tile in &map(&state).tiles {
+        assert_eq!(tile.state(), TileState::Paused, "{}", tile.key);
+    }
     status.policy.as_mut().unwrap().enabled = true;
 
     // This Mac's input on Mac-B: the pointer is there, the arrow points
@@ -277,10 +289,63 @@ async fn tile_context_menu_offers_arrange_and_stop_sharing() {
     set_status(&mut state, status);
     assert_eq!(ids(&find(&map(&state).tiles, B1).actions), [ARRANGE]);
 
-    // Clicking a tile opens the arrangement.
+    // Clicking a tile opens the arrangement, over Settings › Shared Macs.
+    state.screen = Screen::Agents;
     fixtures::act(&mut state, &ctx, C1, ARRANGE);
     assert!(state.desk.draft.is_some());
     assert_eq!(sheet(&state).key, DRAFT);
+    assert_eq!(state.screen, Screen::Settings);
+    let target = crate::render::view_model(&state)
+        .settings_section
+        .expect("Settings › Shared Macs asked for");
+    assert_eq!(
+        (target.section(), target.id),
+        (app::SettingsSection::SharedMacs, 1)
+    );
+    // Arrange… on the mini map asks again: a new id, the same page.
+    fixtures::act(&mut state, &ctx, LAYOUT, ARRANGE);
+    let target = state.settings_section.unwrap();
+    assert_eq!(
+        (target.section(), target.id),
+        (app::SettingsSection::SharedMacs, 2)
+    );
+}
+
+/// The mini map shows this Mac and the Macs with an entry here; another
+/// Mac on the layout is a wall for this Mac and is left out of it, while
+/// the draft, which Apply sends whole, keeps it.
+#[tokio::test]
+async fn mini_map_leaves_out_macs_without_an_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    let mut status = arranged();
+    tiles_of(&mut status).push(tile(
+        "mac-d",
+        "D-1",
+        "Mac-D Display",
+        5992.0,
+        0.0,
+        1920.0,
+        1080.0,
+    ));
+    set_status(&mut state, status);
+    let view = map(&state);
+    let keys: Vec<_> = view.tiles.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(keys, [A1, B1, C1]);
+    assert_eq!(view.extent, Some(r(0.0, 0.0, 5992.0, 1440.0)));
+    for tile in view.tiles.iter().filter(|t| t.label_tile) {
+        assert!(
+            tile.places.iter().all(|p| p.of != "mac-d"),
+            "no place beside a Mac without an entry"
+        );
+    }
+
+    fixtures::act(&mut state, &ctx, LAYOUT, ARRANGE);
+    let draft = sheet(&state);
+    let drawn = find(&draft.tiles, "desk.tile.mac-d/D-1");
+    assert_eq!(drawn.state(), TileState::Paused, "not shared from here");
+    assert_eq!(draft.tiles.len(), 4);
 }
 
 #[tokio::test]
@@ -542,7 +607,7 @@ fn display_gone_blocks_apply_where_the_inventory_is_known() {
             Tone::Failed,
             t!(
                 desk::ISSUE_UNKNOWN,
-                display = t!(desk::DISPLAY_NUMBERED, number = 2)
+                display = t!(monitors::UNNAMED_EXTERNAL, number = 2)
             )
         )]
     );
@@ -587,7 +652,7 @@ fn a_mac_touching_no_other_blocks_apply() {
             Tone::Failed,
             t!(
                 desk::ISSUE_UNREACHABLE,
-                display = t!(desk::DISPLAY_NUMBERED, number = 2)
+                display = t!(monitors::UNNAMED_EXTERNAL, number = 2)
             )
         )]
     );
@@ -658,7 +723,7 @@ fn unreachable_names_what_is_cut_off_from_the_largest_group() {
                 Tone::Failed,
                 t!(
                     desk::ISSUE_UNREACHABLE,
-                    display = t!(desk::DISPLAY_NUMBERED, number = 2)
+                    display = t!(monitors::UNNAMED_EXTERNAL, number = 2)
                 )
             ),
         ]
@@ -919,7 +984,7 @@ async fn newer_layout_without_a_display_marks_it_gone_in_a_modified_draft() {
             Tone::Failed,
             t!(
                 desk::ISSUE_UNKNOWN,
-                display = t!(desk::DISPLAY_NUMBERED, number = 2)
+                display = t!(monitors::UNNAMED_EXTERNAL, number = 2)
             )
         )]
     );
@@ -1390,7 +1455,7 @@ fn a11y_position_names_the_neighbour() {
         sentence(B2),
         t!(
             desk::A11Y_BELOW,
-            display = t!(desk::DISPLAY_NUMBERED, number = 2),
+            display = t!(monitors::UNNAMED_EXTERNAL, number = 2),
             other = "Studio Display"
         )
     );
@@ -1417,7 +1482,7 @@ fn unnamed_built_in_display_reads_built_in() {
     set_status(&mut state, status);
     assert_eq!(
         find(&map(&state).tiles, A1).title,
-        t!(desk::DISPLAY_BUILT_IN)
+        t!(monitors::UNNAMED_BUILT_IN)
     );
 }
 

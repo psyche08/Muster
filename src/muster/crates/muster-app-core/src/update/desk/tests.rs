@@ -2182,7 +2182,12 @@ async fn settings_actions_raise_the_main_window_and_save_the_draft() {
         assert_eq!(open.presentation(), Presentation::RaiseMainWindow);
         fixtures::act(&mut state, &ctx, &row.key, OPEN_MUSTER_SETTINGS);
     }
-    assert_eq!(state.desk.opened, [SettingsSection::SharedMacs; 4]);
+    let target = state.settings_section.expect("Settings asked for");
+    assert_eq!(
+        (target.section(), target.id),
+        (SettingsSection::SharedMacs, 4)
+    );
+    assert_eq!(state.screen, Screen::Settings);
     assert!(state.desk.sent.is_empty());
     for id in [OPEN_MUSTER_SETTINGS, MANAGE, ADD_A_MAC, ADD_DEVICE, ARRANGE] {
         let action = It::MenuAction(app::MenuAction {

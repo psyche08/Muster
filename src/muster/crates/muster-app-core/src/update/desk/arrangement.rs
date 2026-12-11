@@ -20,7 +20,7 @@ mod tests;
 use muster_core::DeviceId;
 use muster_desk::arrange::{self, MINIMUM_SEAM, Peer};
 use muster_desk::{GeometryError, Panel, Rect, Topology};
-use muster_proto::app::TileState;
+use muster_proto::app::{AccessState, TileState};
 use muster_proto::v1::DeskSide;
 
 use super::*;
@@ -166,8 +166,10 @@ fn label_of(tiles: &[v1::DeskTile], device: &str) -> Option<usize> {
     best.map(|(i, _)| i)
 }
 
-/// Each tile's display name; one the inventory does not name is "Built-in
-/// Display" or numbered among its Mac's displays.
+/// Each tile's display name; one the inventory does not name reads as the
+/// Displays page reads it (ADR 0436 §6): "Built-in Display", or numbered
+/// among its Mac's external displays in tile order, since a tile carries no
+/// display id.
 fn titles(tiles: &[v1::DeskTile]) -> Vec<String> {
     tiles
         .iter()
@@ -177,13 +179,13 @@ fn titles(tiles: &[v1::DeskTile]) -> Vec<String> {
             if !name.is_empty() {
                 name.to_owned()
             } else if tile.built_in {
-                t!(desk::DISPLAY_BUILT_IN)
+                t!(monitors::UNNAMED_BUILT_IN)
             } else {
                 let number = tiles[..=i]
                     .iter()
-                    .filter(|t| t.device_id == tile.device_id)
+                    .filter(|t| t.device_id == tile.device_id && !t.built_in)
                     .count();
-                t!(desk::DISPLAY_NUMBERED, number = number)
+                t!(monitors::UNNAMED_EXTERNAL, number = number)
             }
         })
         .collect()
@@ -292,6 +294,11 @@ fn shared(policy: &v1::DeskPolicy, device: &str) -> bool {
         .any(|grant| grant.device_id == device && shares_with(grant))
 }
 
+/// How a Mac's tiles are drawn (ADR 0436 §10): OFFLINE while the roster or
+/// the layout says it is offline; PAUSED while its outbound line (§5) reads
+/// NOT_SHARED or NOT_SHARING, and for this Mac's own while its switch is
+/// off; otherwise ONLINE. A Mac with no entry here, drawn only in the draft,
+/// is PAUSED: this Mac does not share with it.
 fn tile_state(
     state: &State,
     status: &v1::DeskStatus,
@@ -308,18 +315,14 @@ fn tile_state(
     let offline = status
         .doc
         .as_ref()
-        .is_some_and(|doc| doc.offline.iter().any(|d| d == device));
+        .is_some_and(|doc| doc.offline.iter().any(|d| d == device))
+        || presence(state, device) == Presence::Offline;
     if offline {
         return TileState::Offline;
     }
-    let paused = status
-        .peers
-        .iter()
-        .any(|peer| peer.device_id == device && peer.reasons().any(|r| r == DeskReason::Paused));
-    if shared(policy, device) && !paused {
-        TileState::Online
-    } else {
-        TileState::Paused
+    match outbound_state(state, status, device) {
+        None | Some(AccessState::NotShared | AccessState::NotSharing) => TileState::Paused,
+        Some(_) => TileState::Online,
     }
 }
 
@@ -448,7 +451,12 @@ fn tile_views(
                 uuid: tile.uuid.clone(),
                 rect: Some(desk_rect(&frame(tile))),
                 title: titles[i].clone(),
-                mac_label: if label { mac } else { String::new() },
+                // "This Mac" on this Mac's own label tile.
+                mac_label: match (label, this_mac) {
+                    (false, _) => String::new(),
+                    (true, true) => t!(menu::SCOPE_THIS_MAC),
+                    (true, false) => mac,
+                },
                 color_slot: status.color_slots.get(device).copied().unwrap_or_default(),
                 this_mac,
                 state: tile_state(state, status, &policy, device) as i32,
@@ -506,9 +514,23 @@ fn arrow(state: &State, status: &v1::DeskStatus, tiles: &[v1::DeskTile]) -> Opti
 
 // ------------------------------------------------------------- the views
 
-/// The mini map: musterd's layout; absent with no tile.
+/// The mini map: musterd's layout, for this Mac and every Mac with an entry
+/// here (another Mac's displays are walls for this Mac and are left out);
+/// absent with no tile left.
 pub(super) fn layout(state: &State, status: &v1::DeskStatus) -> Option<app::DeskLayoutView> {
-    let tiles = &status.doc.as_ref()?.tiles;
+    let policy = policy(status);
+    let tiles: Vec<v1::DeskTile> = status
+        .doc
+        .as_ref()?
+        .tiles
+        .iter()
+        .filter(|tile| {
+            state.is_self(&tile.device_id)
+                || policy.grants.iter().any(|g| g.device_id == tile.device_id)
+        })
+        .cloned()
+        .collect();
+    let tiles = tiles.as_slice();
     if tiles.is_empty() {
         return None;
     }
@@ -519,7 +541,7 @@ pub(super) fn layout(state: &State, status: &v1::DeskStatus) -> Option<app::Desk
         tiles: tile_views(state, status, tiles, true, may_place(state)),
         extent: Some(extent(tiles)),
         arrow: arrow(state, status, tiles),
-        arrange: Some(arrange_action(&policy(status))),
+        arrange: Some(arrange_action(&policy)),
     })
 }
 

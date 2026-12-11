@@ -1040,9 +1040,10 @@ no echo.
   absent while no tile is left. `key` is `desk.tile.<id>/<uuid>`;
   `rect` is the tile's `frame`; `extent` is the union of the listed
   frames.
-- **Title:** `DeskTile.name`; an unnamed display is numbered per Mac in
-  tile order with `monitors.unnamed_built_in` or
-  `monitors.unnamed_external`.
+- **Title:** `DeskTile.name`; an unnamed display reads
+  `monitors.unnamed_built_in`, or `monitors.unnamed_external` numbered
+  among its Mac's external tiles in tile order, as the Displays page
+  numbers external displays (§6).
 - **Label tile:** each Mac's largest tile by frame area, the first in
   tile order on a tie. Only it has `label_tile` and carries `mac_label`
   (the Mac's name; "This Mac", `menu.scope_this_mac`, on this Mac's),
@@ -1257,6 +1258,7 @@ promises display control.
 | `issue_size` | {display} is now {width} × {height} | {display} 现在是 {width} × {height} |
 | `issue_unknown` | {display} is no longer connected | {display} 已不再连接 |
 | `issue_isolated` | {mac} doesn't touch any other Mac | {mac} 未与任何其他 Mac 相邻 |
+| `issue_unreachable` | The pointer can't reach {display} from the other displays | 指针无法从其他显示器到达 {display} |
 | `issue_offline` | {mac} is offline; its displays may have changed | {mac} 离线；它的显示器可能已变化 |
 | `issue_pointer` | The pointer is on {mac} now; the new edges apply to your next move. | 指针现在在 {mac} 上；新的边缘从下一次移动开始生效。 |
 | `apply_blocked` | Fix the issues above first | 请先解决上面的问题 |
@@ -1711,5 +1713,37 @@ See the slices in §13. Results are recorded here as each lands.
   the touched files, `python3 scripts/check-i18n.py`, `python3
   src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
   origin/main` and `python3 scripts/check-public-content.py`.
+- Integration of S16: the displays projection and Settings navigation,
+  then S16-4b, merged onto S16-0..4a and its review fixes. Both slices
+  branched before that review rewrote §10, so the integration brings the
+  mini map to §10 as written and joins the parts:
+  - Settings navigation: the desk's test-only record of asked-for pages
+    is gone. Manage…, Add a Mac…, Open Settings… on the ended rows,
+    Allow Over Relay… and Arrange… on the mini map and on a tile all go
+    through `settings::open`: the one-shot `settings_section` and the
+    Settings screen. A tile click opens the draft over Settings › Shared
+    Macs.
+  - Titles: the mini map and the draft read `monitors.unnamed_built_in`
+    and `monitors.unnamed_external`, and number an unnamed external
+    display among its Mac's external tiles, as the Displays page numbers
+    external displays (§6, §10); S16-4b's `desk.display_built_in` and
+    `desk.display_numbered` copies are dropped, as S16-4b planned.
+  - Tiles: the mini map leaves out the displays of a Mac with no entry
+    here; the draft keeps them, since Apply sends the whole layout, and
+    draws them PAUSED. OFFLINE also follows the roster, and PAUSED follows
+    the outbound line (§5): this Mac's switch off dashes every tile, which
+    S16-4b drew ONLINE for another Mac. This Mac's label tile reads "This
+    Mac" (`menu.scope_this_mac`).
+  - §12 lists S16-4b's `issue_unreachable`.
+
+  Checks: `cargo test -p muster-app-core -p muster-i18n -p muster-ffi`
+  (app-core 447 unit tests), with the new
+  `update::desk::arrangement::tests::mini_map_leaves_out_macs_without_an_entry`
+  and, changed, `mini_map_tiles_state_pointer_and_arrow`,
+  `tile_context_menu_offers_arrange_and_stop_sharing` and
+  `update::desk::tests::settings_actions_raise_the_main_window_and_save_the_draft`;
+  `rustfmt --check` on the touched files. Each merge compiled and passed
+  `cargo test -p muster-app-core -p muster-i18n -p muster-ffi` on its
+  own.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).

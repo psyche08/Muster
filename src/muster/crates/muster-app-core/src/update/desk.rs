@@ -23,7 +23,7 @@ use super::menu_bar::{AttentionItem, DISMISS, RESTART_SERVICE};
 use super::*;
 use crate::state::Watch;
 use muster_proto::app::{
-    ActionRole, AttentionKind, MenuBarMode, PermissionState, Presence, Presentation,
+    AccessState, ActionRole, AttentionKind, MenuBarMode, PermissionState, Presence, Presentation,
     SettingsSection, Tone,
 };
 use muster_proto::v1::{DeskMode, DeskReason, desk_request::Op};
@@ -114,10 +114,6 @@ pub(crate) struct Desk {
     /// Every request written, for the tests.
     #[cfg(test)]
     pub sent: Vec<Op>,
-    /// Every Settings page asked for, for the tests (the navigation itself
-    /// is its own slice).
-    #[cfg(test)]
-    pub opened: Vec<SettingsSection>,
 }
 
 struct DeskWatch {
@@ -543,11 +539,10 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
     }
 }
 
-/// Settings › Shared Macs; the shell raises the main window
+/// Settings › Shared Macs (ADR 0436 §9): the one-shot `settings_section`
+/// and the Settings screen; the shell raises the main window
 /// (`RAISE_MAIN_WINDOW`).
 fn show_settings(state: &mut State, ctx: &Ctx) {
-    #[cfg(test)]
-    state.desk.opened.push(SettingsSection::SharedMacs);
     super::open_settings(
         state,
         ctx,
@@ -1112,22 +1107,7 @@ fn member(
     let presence = presence(state, id);
     let peer = status.peers.iter().find(|p| p.device_id == id);
     let share = shares_with(grant);
-    let facts = access::Facts {
-        mac: &mac,
-        share,
-        enabled: policy.enabled,
-        running: status.mode() != DeskMode::Off,
-        stopped: status.mode() == DeskMode::Stopped,
-        allow_relay: policy.allow_relay,
-        visitor: status.visitor == id,
-        sending_to: status.sending_to == id,
-        locked: has_reason(status, DeskReason::Locked),
-        first_reason: seat_reasons(status).next(),
-        offline: presence == Presence::Offline,
-        speaks_desk: speaks_desk(state, id),
-        peer,
-        interface: bound_interface(status, peer),
-    };
+    let facts = facts(state, status, policy, grant, &mac);
     let inbound = access::inbound(&facts);
     let outbound = access::outbound(&facts);
     let summary = access::summary(&inbound, &outbound);
@@ -1158,6 +1138,43 @@ fn member(
         },
         name: mac,
     }
+}
+
+/// What a member's access lines are read from (§5).
+fn facts<'a>(
+    state: &State,
+    status: &'a v1::DeskStatus,
+    policy: &v1::DeskPolicy,
+    grant: &v1::DeskGrant,
+    mac: &'a str,
+) -> access::Facts<'a> {
+    let id = grant.device_id.as_str();
+    let peer = status.peers.iter().find(|p| p.device_id == id);
+    access::Facts {
+        mac,
+        share: shares_with(grant),
+        enabled: policy.enabled,
+        running: status.mode() != DeskMode::Off,
+        stopped: status.mode() == DeskMode::Stopped,
+        allow_relay: policy.allow_relay,
+        visitor: status.visitor == id,
+        sending_to: status.sending_to == id,
+        locked: has_reason(status, DeskReason::Locked),
+        first_reason: seat_reasons(status).next(),
+        offline: presence(state, id) == Presence::Offline,
+        speaks_desk: speaks_desk(state, id),
+        peer,
+        interface: bound_interface(status, peer),
+    }
+}
+
+/// The outbound line (§5) of the Mac `device`, this Mac using it; `None`
+/// for a Mac with no entry here. The mini map draws its tiles from it.
+fn outbound_state(state: &State, status: &v1::DeskStatus, device: &str) -> Option<AccessState> {
+    let policy = policy(status);
+    let grant = policy.grants.iter().find(|g| g.device_id == device)?;
+    let mac = name(state, device);
+    Some(access::outbound(&facts(state, status, &policy, grant, &mac)).state())
 }
 
 /// "Stop Sharing with {mac}…": it stops both directions and the clipboard,

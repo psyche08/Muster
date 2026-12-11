@@ -522,16 +522,6 @@ en = "Add a Mac first"
 zh-Hans = "请先添加一台 Mac"
 note = "Why Arrange… is disabled: no Mac is shared."
 
-[display_built_in]
-en = "Built-in Display"
-zh-Hans = "内建显示器"
-note = "A built-in display the inventory does not name."
-
-[display_numbered]
-en = "Display {number}"
-zh-Hans = "显示器 {number}"
-note = "A display the inventory does not name; {number} counts its Mac's displays from 1."
-
 [apply]
 en = "Apply"
 zh-Hans = "应用"
