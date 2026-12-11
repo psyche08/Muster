@@ -602,7 +602,6 @@ fn service_row(state: &State, service: ServiceState) -> Option<app::MenuAttentio
         detail,
         scope_label: t!(menu::SCOPE_THIS_MAC),
         actions,
-        allow: None,
     })
 }
 

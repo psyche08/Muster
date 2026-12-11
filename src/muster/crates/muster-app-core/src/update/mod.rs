@@ -554,6 +554,9 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::AppUpdateAction(a) => app_update::action(state, ctx, a),
         It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
+        // Sharing, displays and Settings navigation land in the later S16
+        // commits (ADR 0436 §13); until then the core ignores them.
+        It::Desk(_) | It::Monitors(_) | It::OpenSettings(_) => {}
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),

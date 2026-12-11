@@ -380,6 +380,11 @@ public final class MusterModel: ObservableObject {
             } else {
                 core.answer(effect: id, ok: false, error: "bad url")
             }
+        case .copyText(let copy):
+            // The menu bar and Settings copy a path or a diagnostic line
+            // (ADR 0436).
+            copyToPasteboard(copy.text)
+            core.answer(effect: id, ok: true)
         case .none:
             core.answer(effect: id, ok: false, error: "unknown effect")
         }

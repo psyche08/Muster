@@ -195,6 +195,9 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         vision: Some(state.vision.clone()),
         file_guard: crate::update::file_guard::view(state),
         menu_bar: crate::update::menu_bar::view(state),
+        desk: None,
+        monitors: None,
+        settings_section: None,
         report: crate::update::report::view(state),
         voice_input: Some(state.voice_input.clone()),
         selected_device_has_services: service_devices

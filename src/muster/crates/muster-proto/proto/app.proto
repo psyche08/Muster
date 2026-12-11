@@ -125,6 +125,11 @@ message Intent {
     // The menu bar panel on a macOS desktop (ADR 0435); ignored elsewhere.
     MenuPanel menu_panel = 372;
     MenuAction menu_action = 373;
+    // Sharing and this Mac's displays on a macOS desktop (ADR 0436);
+    // ignored elsewhere.
+    DeskIntent desk = 370;
+    MonitorsIntent monitors = 371;
+    OpenSettings open_settings = 374;
   }
 }
 
@@ -697,6 +702,7 @@ message Effect {
     FinishDesktopUpdate finish_desktop_update = 13;
     ActivateNetwork activate_network = 14;
     SendDiagnostic send_diagnostic = 15;
+    CopyText copy_text = 16; // macOS: the menu bar and Settings (ADR 0436)
 
     FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
   }
@@ -925,6 +931,11 @@ message ViewModel {
   // The menu bar summary (ADR 0435): macOS desktops only, absent on phones
   // and in embedded cores.
   MenuBarView menu_bar = 372;
+  // Sharing and this Mac's displays (ADR 0436): macOS desktops only.
+  DeskView desk = 370;
+  MonitorsView monitors = 371;
+  // A one-shot request to show a Settings page (ADR 0436).
+  SettingsTarget settings_section = 373;
 }
 
 // What the selected device's page offers, decided by Shared Rust from the
@@ -1391,7 +1402,9 @@ enum ActionRole {
   ACTION_ROLE_DESTRUCTIVE = 2;
 }
 
-// A confirmation the panel shows as a sheet before it sends the action.
+// A confirmation shown before the action is sent: inline in the panel,
+// which never takes key focus for a sheet; a sheet or an alert in Settings
+// (ADR 0436).
 message Confirm {
   string title = 1;
   string message = 2;
@@ -1405,7 +1418,9 @@ message Confirm {
 enum Presentation {
   PRESENTATION_NONE = 0;
   PRESENTATION_RAISE_MAIN_WINDOW = 1; // send, then raise the main window
-  PRESENTATION_EXPAND_FORM = 2;       // expand the row's form locally; send nothing
+  // The three-rights Allow form, removed by ADR 0436.
+  reserved 2;
+  reserved "PRESENTATION_EXPAND_FORM";
 }
 
 // One button: the shell shows `label`, styles it by `role` and sends `id`
@@ -1500,6 +1515,7 @@ enum AttentionKind {
   ATTENTION_SERVICE = 8;                      // drawn as the setup card, not as a row
   ATTENTION_RELAY_BLOCKED = 9;
   ATTENTION_NEEDS_UPDATE = 10;
+  ATTENTION_CLIPBOARD_NOTICE = 11;            // ADR 0455's one-time notice (ADR 0436)
 }
 
 message MenuAttentionRow {
@@ -1510,28 +1526,10 @@ message MenuAttentionRow {
   string detail = 5;
   string scope_label = 6;
   repeated PanelAction actions = 7;           // at least one; at most one PRIMARY
-  AllowForm allow = 8;                        // DESK_INVITE only
-}
-
-enum DeskRightCode {
-  DESK_RIGHT_UNSPECIFIED = 0;
-  DESK_RIGHT_INPUT = 1;
-  DESK_RIGHT_CLIPBOARD = 2;
-  DESK_RIGHT_DISPLAYS = 3;
-}
-
-message RightOption {
-  DeskRightCode right = 1;
-  string label = 2;
-  string explanation = 3;
-  bool on = 4;
-}
-
-message AllowForm {
-  repeated RightOption rights = 1;
-  string note = 2;
-  PanelAction allow = 3;
-  PanelAction cancel = 4;
+  // The three-rights Allow form: Allow is a Confirm with no checkboxes
+  // (ADR 0455, ADR 0436).
+  reserved 8;
+  reserved "allow";
 }
 
 enum MenuSessionKind {
@@ -1586,11 +1584,391 @@ message MenuPanel {
   bool status_item_shown = 2;
 }
 
-// Intent.menu_action: a PanelAction's id for the row `row_key`. A session
-// row sends "open" to open its conversation in the main window.
+// Intent.menu_action: any PanelAction, from the panel or Settings: its id,
+// for the `key` of the message that carries it (ADR 0436). A session row
+// sends "open" to open its conversation in the main window.
 message MenuAction {
   string row_key = 1;
   string action_id = 2;
-  repeated RightOption rights = 3;
-  bool dont_ask = 4;
+  // The three rights an Allow form chose (ADR 0436).
+  reserved 3;
+  reserved "rights";
+  bool dont_ask = 4;  // S13's Dim all; ignored for every grant
+}
+
+// ------------------------------------------------ sharing and displays
+//
+// Sharing between Macs and this Mac's displays on a macOS desktop
+// (ADR 0436). One switch shares keyboard and mouse and the clipboard with
+// every shared Mac, and each added Mac has one share right (ADR 0455).
+// Every message that carries PanelActions carries the `key` they are sent
+// back with: a button sends Intent.menu_action{row_key: key, action_id:
+// id}. Controls that carry a value send DeskIntent or MonitorsIntent.
+// Shells never compose a key and never read an id.
+
+// One direction of sharing with one Mac.
+enum AccessState {
+  ACCESS_STATE_NONE = 0;
+  ACCESS_STATE_FULL = 1;           // keyboard, mouse and the clipboard can cross
+  ACCESS_STATE_POINTER_ONLY = 2;   // the receiving Mac is locked: the pointer only
+  ACCESS_STATE_WAITING = 3;        // the other Mac has not shared with this Mac
+  ACCESS_STATE_NOT_SHARING = 4;    // a Mac's switch is off, this one's or the other's
+  ACCESS_STATE_UNAVAILABLE = 5;    // the text names the reason
+  ACCESS_STATE_NEEDS_UPDATE = 6;   // the other Mac has no desk.v1
+  ACCESS_STATE_RELAY_BLOCKED = 7;  // only a relayed path, and relay is not allowed
+  ACCESS_STATE_OFFLINE = 8;
+  ACCESS_STATE_NOT_SHARED = 9;     // this Mac's share right for it is off: both ways
+  ACCESS_STATE_KEYBOARD_ONLY = 10; // no clipboard from it: it may run an older Muster
+  ACCESS_STATE_ACTIVE = 11;        // in use now
+  ACCESS_STATE_CONNECTING = 12;
+}
+
+message AccessLine {
+  AccessState state = 1;
+  Tone tone = 2;
+  string text = 3;
+}
+
+// The panel and Settings view of sharing (ViewModel.desk).
+message DeskView {
+  bool supported = 1;                  // true whenever present
+  string key = 2;                      // "desk": the row key of this message's actions
+  bool loading = 3;                    // musterd has not answered the watch yet
+  muster.v1.DeskMode mode = 4;         // app-core sets NEEDS_PERMISSION itself
+  Tone tone = 5;
+  string status = 6;
+  string detail = 7;                   // Secure Input, the interface that is down
+  PanelAction status_fix = 8;          // "Fix…" beside the status line
+  bool enabled = 9;                    // "Share with other Macs" (DeskPolicy.enabled)
+  string switch_label = 10;
+  string switch_caption = 11;          // what the switch shares now
+  bool switch_editable = 12;
+  string switch_disabled_reason = 13;
+  PanelAction switch_action = 14;      // right-click: Pause Sharing or Resume Sharing
+  string concealed_note = 15;
+  string sending_to = 16;              // the Mac this Mac's input is on; "" at home
+  string visitor = 17;                 // the Mac using this Mac; "" for none
+  string release_hint = 18;            // SENDING and POINTING only
+  string release_chord = 19;           // "⌃⌥⇧X"
+  PanelAction take_back = 20;          // RECEIVING and RECEIVING_POINTER only
+  PanelAction resume = 21;             // STOPPED with the switch on
+  string stopped_by = 22;
+  repeated DeskMemberRow members = 23; // every added Mac, in Rust's order
+  uint32 panel_members = 24;           // how many of them the panel shows (at most 4)
+  More members_more = 25;              // the panel's remainder
+  repeated DeskCandidateRow candidates = 26;
+  repeated PermissionRow permissions = 27;
+  DeskLayoutView layout = 28;          // the mini map; absent with no tile
+  DeskDraftView draft = 29;            // present while the arrangement sheet is open
+  bool allow_relay = 30;               // "Allow sharing over relay connections"
+  string interface = 31;               // the selected DeskChoice.value
+  repeated DeskChoice interface_options = 32;  // "Connect over" (ADR 0452)
+  string empty_text = 33;
+  PanelAction empty_action = 34;
+  string notice = 35;                  // the last refused write, until the next success
+  Tone notice_tone = 36;
+  uint64 paused_for_quit = 37;         // a DeskIntent.pause_for_quit id, once it answered OK
+  string members_tile = 38;            // Settings › Members: "Shared Macs: 2"
+  PanelAction manage = 39;             // Manage…: Settings › Shared Macs
+}
+
+// A value a picker offers.
+message DeskChoice {
+  string value = 1;                    // sent back unchanged
+  string label = 2;
+  string detail = 3;                   // "Prefers Thunderbolt"; "" for none
+}
+
+// One added Mac.
+message DeskMemberRow {
+  string key = 1;                      // "desk.member.<device id>"
+  string device_id = 2;
+  string name = 3;
+  Presence presence = 4;
+  uint32 color_slot = 5;
+  bool share = 6;                      // this Mac's one right for it (DeskGrant.share)
+  string share_label = 7;              // "Share with Mac-B"
+  AccessLine inbound = 8;              // it, onto this Mac
+  AccessLine outbound = 9;             // this Mac, onto it
+  AccessLine summary = 10;             // the panel's one line
+  string path_label = 11;              // "Direct · 2 ms", "Over a relay"; "" when not linked
+  repeated PanelAction actions = 12;   // Settings: Remove… (Confirm, DESTRUCTIVE)
+  repeated PanelAction menu_actions = 13;  // right-click: Stop Sharing with Mac-B… (Confirm)
+}
+
+// A paired Mac that can be added.
+message DeskCandidateRow {
+  string key = 1;                      // "desk.candidate.<device id>"
+  string device_id = 2;
+  string name = 3;
+  string detail = 4;                   // "Mac-B added this Mac", "Needs Muster 1.7 or later"
+  bool invited_me = 5;
+  PanelAction add = 6;                 // Add… with a Confirm; disabled without desk.v1
+}
+
+// How a tile is drawn.
+enum TileState {
+  TILE_STATE_ONLINE = 0;
+  TILE_STATE_PAUSED = 1;               // that Mac is not sharing, or not shared: dashed
+  TILE_STATE_OFFLINE = 2;              // shown from the cache: hatched
+}
+
+// One side of one Mac another Mac can be put on (ADR 0451).
+message DeskPlaceOption {
+  muster.v1.DeskSide side = 1;
+  string of = 2;                       // the other Mac's device id
+  string label = 3;                    // "Right of Mac-A"
+  bool enabled = 4;
+  string disabled_reason = 5;
+}
+
+// One display on the mini map or in the arrangement draft.
+message DeskTileView {
+  string key = 1;                      // "desk.tile.<device id>/<display uuid>"
+  string device_id = 2;
+  string uuid = 3;
+  muster.v1.DeskRect rect = 4;         // desk points
+  string title = 5;                    // the display's name
+  string mac_label = 6;                // the Mac's name, on its label tile
+  uint32 color_slot = 7;
+  bool this_mac = 8;
+  TileState state = 9;
+  bool pointer_here = 10;              // the pointer is on this Mac now (its label tile)
+  string a11y_position = 11;           // an adjacency sentence
+  bool label_tile = 12;                // the tile that carries its Mac's label
+  repeated PanelAction actions = 13;   // context menu: Arrange…, Stop Sharing with Mac-B…
+  repeated DeskPlaceOption places = 14;  // label tile only; sent as DeskIntent.place
+}
+
+// The pointer's crossing on the mini map, between two label tiles.
+message DeskArrow {
+  string from_tile = 1;
+  string to_tile = 2;
+}
+
+message DeskLayoutView {
+  string key = 1;                      // "desk.layout"
+  repeated DeskTileView tiles = 2;
+  muster.v1.DeskRect extent = 3;       // the union of the tiles
+  DeskArrow arrow = 4;                 // absent while no input crosses
+  PanelAction arrange = 5;             // Arrange… (RAISE_MAIN_WINDOW)
+}
+
+// A guide drawn while a dragged tile snaps, in desk points.
+message SnapGuide {
+  bool vertical = 1;
+  double at = 2;
+  double from = 3;
+  double to = 4;
+}
+
+message DraftIssue {
+  repeated string tile_keys = 1;
+  Tone tone = 2;                       // FAILED blocks Apply; ATTENTION and PLAIN do not
+  string text = 3;
+}
+
+// The arrangement sheet over Settings › Shared Macs.
+message DeskDraftView {
+  string key = 1;                      // "desk.draft"
+  repeated DeskTileView tiles = 2;
+  muster.v1.DeskRect extent = 3;
+  repeated SnapGuide guides = 4;       // while a drag snaps
+  repeated DraftIssue issues = 5;
+  string selected = 6;                 // a tile key; "" for none
+  string selected_detail = 7;          // "Studio Display · Mac-B · 2560 × 1440"
+  double selected_x = 8;               // the inspector, in desk points
+  double selected_y = 9;
+  bool modified = 10;
+  PanelAction apply = 11;              // disabled, with the reason, while an issue blocks
+  PanelAction apply_mine = 12;         // present with a conflict
+  PanelAction revert = 13;
+  PanelAction auto_arrange = 14;
+  PanelAction cancel = 15;             // closes the sheet; Escape sends it too
+  string conflict = 16;                // "Mac-C changed the arrangement"; "" for none
+  PanelAction load_theirs = 17;        // present with a conflict
+}
+
+enum PermissionKind {
+  PERMISSION_KIND_UNSPECIFIED = 0;
+  PERMISSION_KIND_ACCESSIBILITY = 1;
+  PERMISSION_KIND_INPUT_MONITORING = 2;
+  PERMISSION_KIND_POST_EVENT = 3;
+}
+
+enum PermissionState {
+  PERMISSION_STATE_UNKNOWN = 0;
+  PERMISSION_STATE_GRANTED = 1;
+  PERMISSION_STATE_MISSING = 2;
+  PERMISSION_STATE_RESTART_REQUIRED = 3;
+}
+
+// One permission musterd needs to share this keyboard and mouse.
+message PermissionRow {
+  string key = 1;                      // "desk.permission.<kind>"
+  PermissionKind kind = 2;
+  PermissionState state = 3;
+  string title = 4;                    // "Accessibility"
+  string state_text = 5;
+  string needed_for = 6;
+  string holder_name = 7;              // "musterd": the program System Settings lists
+  string holder_path = 8;              // its path, for ＋ in System Settings
+  string instruction = 9;
+  bool required = 10;                  // sharing is on and a Mac is shared
+  repeated PanelAction fixes = 11;     // request, open_settings, restart_service, copy_path
+}
+
+enum ApplyMode {
+  APPLY_MODE_ON_RELEASE = 0;           // one COMMIT when the slider is released
+  APPLY_MODE_CONTINUOUS = 1;           // previews while dragging, then a COMMIT
+}
+
+enum DisplayBlock {
+  DISPLAY_BLOCK_NONE = 0;
+  DISPLAY_BLOCK_LOCKED = 1;
+  DISPLAY_BLOCK_COVERED = 2;
+  DISPLAY_BLOCK_ASLEEP = 3;
+  DISPLAY_BLOCK_NO_CONTROL = 4;
+}
+
+// One display's brightness.
+message MonitorRow {
+  string key = 1;                      // "monitors.<display uuid>"
+  string uuid = 2;
+  string title = 3;
+  string detail = 4;                   // "External · 27-inch · 2560 × 1440 · 60 Hz"
+  bool built_in = 5;
+  muster.v1.MonitorMethod method = 6;
+  string method_text = 7;              // the Control line
+  ApplyMode apply = 8;
+  uint32 preview_interval_ms = 9;      // CONTINUOUS: previews no faster than this
+  bool has_level = 10;
+  uint32 applied_percent = 11;         // the last verified level
+  bool has_target = 12;
+  uint32 target_percent = 13;          // the level waiting or in flight
+  muster.v1.MonitorWrite write = 14;
+  DisplayBlock block = 15;
+  Tone tone = 16;
+  string state_text = 17;
+  bool ddc_available = 18;
+  bool ddc_enabled = 19;               // "Use DDC/CI for this display"
+  repeated PanelAction actions = 20;   // Disconnect… (Confirm), Refresh, Try Again
+  string a11y_label = 21;              // "Studio Display brightness"
+}
+
+message MonitorGroup {
+  string key = 1;                      // "monitors.group.<device id>"
+  string device_id = 2;
+  string title = 3;                    // "This Mac"
+  bool this_mac = 4;
+  bool expanded = 5;
+  Presence presence = 6;
+  string summary = 7;                  // "2 displays"
+  repeated MonitorRow rows = 8;
+}
+
+message DisconnectedMonitor {
+  string key = 1;                      // "monitors.disconnected.<display uuid>"
+  string uuid = 2;
+  string title = 3;
+  repeated PanelAction actions = 4;    // Reconnect, Forget
+}
+
+// This Mac's displays (ViewModel.monitors). Remote groups, Dim all and
+// Restore are ADR 0433's and take the next free numbers.
+message MonitorsView {
+  bool supported = 1;                  // true whenever present
+  bool loading = 2;                    // the displays are not listed yet
+  string scope_label = 3;              // "This Mac"
+  repeated MonitorGroup groups = 4;    // this Mac's only, until ADR 0433
+  repeated DisconnectedMonitor disconnected = 5;
+  string notice = 6;
+  Tone notice_tone = 7;
+  string empty_text = 8;               // set only once listed
+}
+
+// A Settings page. UNSPECIFIED is no choice: macOS shows General, iOS the
+// list.
+enum SettingsSection {
+  SETTINGS_SECTION_UNSPECIFIED = 0;
+  SETTINGS_SECTION_GENERAL = 1;
+  SETTINGS_SECTION_MEMBERS = 2;
+  SETTINGS_SECTION_ACCESS = 3;
+  SETTINGS_SECTION_NETWORK = 4;
+  SETTINGS_SECTION_THIS_DEVICE = 5;
+  SETTINGS_SECTION_SHARED_MACS = 6;
+  SETTINGS_SECTION_DISPLAYS = 7;
+  SETTINGS_SECTION_INTEGRATIONS = 8;
+  SETTINGS_SECTION_FILE_PROTECTION = 9;
+}
+
+// A one-shot request to show a Settings page (ViewModel.settings_section).
+message SettingsTarget {
+  SettingsSection section = 1;
+  uint64 id = 2;                       // grows with each OpenSettings: apply once per id
+}
+
+// Intent.open_settings: the page to show, also sent by a sidebar choice.
+message OpenSettings {
+  SettingsSection section = 1;
+}
+
+// Sharing controls that carry a value (Intent.desk). Buttons are
+// PanelActions sent as Intent.menu_action.
+message DeskIntent {
+  oneof op {
+    bool set_enabled = 1;              // "Share with other Macs"
+    DeskShare set_share = 2;           // "Share with {mac}"
+    bool set_allow_relay = 3;
+    string set_interface = 4;          // a DeskChoice.value
+    DragTile drag_tile = 5;
+    string select_tile = 6;            // a tile key; "" clears
+    MoveTile move_tile = 7;            // the inspector's X and Y
+    muster.v1.DeskPlace place = 8;     // a DeskPlaceOption, applied at once (ADR 0451)
+    uint64 pause_for_quit = 9;         // Pause Sharing and Quit; echoed in DeskView.paused_for_quit
+  }
+}
+
+message DeskShare {
+  string device_id = 1;
+  bool on = 2;
+}
+
+// A dragged tile's top-left corner in desk points; `end` on release.
+message DragTile {
+  string key = 1;
+  double x = 2;
+  double y = 3;
+  bool end = 4;
+  double canvas_scale = 5;             // canvas points per desk point
+}
+
+message MoveTile {
+  string key = 1;
+  double x = 2;
+  double y = 3;
+}
+
+// Display controls that carry a value (Intent.monitors).
+message MonitorsIntent {
+  oneof op {
+    SetLevel set_level = 1;
+    SetDdc set_ddc = 2;
+  }
+}
+
+message SetLevel {
+  string key = 1;                      // a MonitorRow key
+  uint32 percent = 2;
+  bool commit = 3;                     // false: a preview, CONTINUOUS rows only
+}
+
+message SetDdc {
+  string key = 1;
+  bool enabled = 2;
+}
+
+// Effect.copy_text: put the text on this Mac's clipboard.
+message CopyText {
+  string text = 1;
 }
