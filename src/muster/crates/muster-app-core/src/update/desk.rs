@@ -260,7 +260,7 @@ pub(super) fn daemon_answered(state: &mut State, ctx: &Ctx) {
     open_watch(state, ctx);
 }
 
-fn backoff(failures: u32) -> Duration {
+pub(super) fn backoff(failures: u32) -> Duration {
     Duration::from_secs(2u64 << failures.min(4)).min(REOPEN_CAP)
 }
 
@@ -736,8 +736,15 @@ fn confirm(title: String, message: String, confirm_label: String) -> Option<app:
     })
 }
 
+/// Whether the core shows the sharing view: a macOS desktop core. `view` is
+/// `Some` exactly when this holds; Settings navigation asks this instead of
+/// building the view.
+pub(crate) fn shown(state: &State) -> bool {
+    state.menu.supported
+}
+
 pub(crate) fn view(state: &State) -> Option<app::DeskView> {
-    if !state.menu.supported {
+    if !shown(state) {
         return None;
     }
     let mut view = app::DeskView {

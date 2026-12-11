@@ -43,6 +43,7 @@ pub(crate) mod file_guard;
 mod files;
 pub(crate) mod manual_locked_use;
 pub(crate) mod menu_bar;
+pub(crate) mod monitors;
 pub(crate) mod multica;
 pub(crate) mod native_create;
 mod network;
@@ -51,6 +52,7 @@ mod operations;
 mod remote_type;
 pub(crate) mod report;
 mod send_recovery;
+mod settings;
 mod shell;
 mod side_chat;
 mod terminals;
@@ -65,6 +67,7 @@ use desktop_chats::*;
 use files::*;
 use network::*;
 use operations::*;
+use settings::open as open_settings;
 use shell::*;
 pub use shell::{effect_result, lifecycle};
 use terminals::*;
@@ -253,6 +256,27 @@ pub enum Msg {
         op: &'static str,
         quit: u64,
         result: Result<Box<v1::DeskStatus>, Error>,
+    },
+    /// This Mac's displays from the monitors watch `epoch` (ADR 0436).
+    Monitors {
+        epoch: u64,
+        status: Box<v1::MonitorsStatus>,
+    },
+    /// The monitors watch `epoch` ended, however it ended; `unavailable`
+    /// when musterd controls no display brightness.
+    MonitorsWatchEnded {
+        epoch: u64,
+        unavailable: bool,
+    },
+    /// Time to reopen the monitors watch, if `retry` is still the pending one.
+    MonitorsWatchRetry {
+        retry: u64,
+    },
+    /// A monitors request's answer, for the display `uuid` ("" for none).
+    MonitorsAnswer {
+        op: &'static str,
+        uuid: String,
+        result: Result<Box<v1::MonitorsStatus>, Error>,
     },
     /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
@@ -466,14 +490,6 @@ fn effect(state: &mut State, ctx: &Ctx, kind: EffectKind, ef: app::effect::Ef) -
     id
 }
 
-/// Shows a Settings page (ADR 0436 §9). Navigation and
-/// `ViewModel.settings_section` land with the Settings slice; until then
-/// the shell raises the main window (`RAISE_MAIN_WINDOW`) and the core
-/// keeps its screen.
-pub(super) fn open_settings(_state: &mut State, _ctx: &Ctx, open: app::OpenSettings) {
-    log::debug!("settings: {:?}", open.section());
-}
-
 pub fn init(state: &mut State, ctx: &Ctx) {
     activate_network(state, ctx);
     load_basics(state, ctx);
@@ -584,9 +600,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
         It::Desk(d) => desk::intent(state, ctx, d),
         It::OpenSettings(o) => open_settings(state, ctx, o),
-        // Displays land in a later S16 commit (ADR 0436 §13); until then the
-        // core ignores them.
-        It::Monitors(_) => {}
+        It::Monitors(m) => monitors::intent(state, ctx, m),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -797,6 +811,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             network::msg_info(state, ctx, result);
             if answered {
                 desk::daemon_answered(state, ctx);
+                monitors::daemon_answered(state, ctx);
             }
         }
         Msg::Network(status) => {
@@ -1022,6 +1037,12 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::DeskWatchEnded { epoch } => desk::watch_ended(state, ctx, epoch),
         Msg::DeskWatchRetry { retry } => desk::retry(state, ctx, retry),
         Msg::DeskAnswer { op, quit, result } => desk::msg_answer(state, op, quit, result),
+        Msg::Monitors { epoch, status } => monitors::msg_status(state, epoch, *status),
+        Msg::MonitorsWatchEnded { epoch, unavailable } => {
+            monitors::watch_ended(state, ctx, epoch, unavailable)
+        }
+        Msg::MonitorsWatchRetry { retry } => monitors::retry(state, ctx, retry),
+        Msg::MonitorsAnswer { op, uuid, result } => monitors::msg_answer(state, op, uuid, result),
         Msg::Chat {
             token,
             device,

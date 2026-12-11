@@ -1,9 +1,9 @@
 # ADR 0436: Sharing and display projections in app-core
 
 - Date: 2026-12-11
-- Status: Proposed; the contract is frozen, and the daemon prerequisites
-  and app-core's sharing projection are built and tested on macOS; the
-  displays projection, Settings navigation, the shells and device
+- Status: Proposed; the contract is frozen, and the daemon prerequisites,
+  app-core's sharing and displays projections and Settings navigation are
+  built and tested on macOS; the arrangement draft, the shells and device
   acceptance pending
 - Related:
   - [ADR 0412](0412-display-strings-in-english-and-chinese.md): text as
@@ -1509,7 +1509,92 @@ See the slices in §13. Results are recorded here as each lands.
   source entering while an end is held) and the one-reading admission
   (it needs a delay between two readings). No Swift or proto file
   changed.
+- The displays projection and Settings navigation (§13 item 7; §4 for
+  monitors, §6, the display rows of §7, §9 and the Members tile, with the
+  `monitors.toml` text of §12): `cargo test -p muster-app-core -p
+  muster-i18n -p muster-ffi`, with `update::monitors::tests` (among them
+  `monitors_watch_reopens_after_daemon_restart`,
+  `unavailable_daemon_hides_section`,
+  `loading_until_listed_never_shows_empty_text`,
+  `preview_only_for_continuous_rows`,
+  `failed_write_keeps_applied_percent_and_clears_target`,
+  `disconnect_reasons_and_confirm`,
+  `reconnect_failure_row_with_retry_and_forget`,
+  `display_failed_row_only_when_panel_closed`,
+  `share_switch_never_gates_display_controls` and
+  `no_dim_restore_or_remote_groups_before_s13`) and
+  `update::settings::tests` (among them
+  `open_settings_navigates_and_sets_one_shot_id`,
+  `unsupported_section_falls_back_to_unspecified`,
+  `panel_actions_open_their_settings_pages` and
+  `members_tile_counts_added_macs_and_manage_opens_shared_macs`); clippy
+  (`--no-deps --all-targets`) on muster-app-core with no new warning,
+  `rustfmt --check` on the touched files, `python3
+  scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`
+  and `python3 scripts/check-public-content.py`. Decisions where this ADR
+  was silent, taken in its spirit:
+  - The module is `update/monitors.rs` and S15's `notice()` moved into it
+    (SETTLED 23, m5). `Msg::MonitorsWatchEnded` also carries
+    `unavailable`: only musterd's answer that it controls no display
+    brightness (Unavailable, named
+    `daemon_errors.device_does_not_control_display_brightness`) removes
+    the view; any other end shows it loading. Either way the watch
+    reopens with the §4 backoff.
+  - A request's answer older than the stored status (`rev`) is not
+    applied, so out-of-order preview answers never move a slider back.
+    A refused preview or the panel's own list read sets no `notice`; a
+    refused request outranks Flowbar's notice, whose tone is ATTENTION.
+  - `MonitorPanel` carries no display ID, so an unnamed external display
+    is numbered by its place among this Mac's external displays, online
+    ones first, then disconnected ones.
+  - The group is present only with a listed display; its summary counts
+    the listed displays. `empty_text` is set once listed when no display
+    can be changed (none listed, or every method NONE).
+  - A block outranks the write state: it sets `state_text` (tone PLAIN)
+    and hides Try Again. PENDING and DEFERRED read tone PROGRESS.
+    `preview_interval_ms` is 0 for ON_RELEASE rows. Try Again is labelled
+    with `common.retry`, as §12 reuses it.
+  - Buttons on `monitors…` rows are sent only while the row offers them
+    enabled, so Disconnect on the last display is never asked.
+  - DISPLAY_FAILED is one row per display: a write that failed while the
+    panel was closed (FAILED; Try Again, Dismiss) outranks a software
+    fallback (ATTENTION; Open Settings…, Dismiss). A dismissal hides only
+    a row that began before it, so a failure after a dismissed fallback
+    still shows; like the desk rows, a `monitors.` dismissal is dropped
+    once its row ends. A failure seen on the open panel's row gets no
+    row of its own.
+  - A dismissal outlives a relaunch (§7) although musterd sends no time
+    for a condition: musterd keeps running while Muster.app quits, so a
+    condition in the first status a launch hears may be one an earlier
+    launch saw. It begins no later than the dismissal stored for its row,
+    which keeps that row hidden while the condition lasts. Only the first
+    status of a launch does this; a later one, including one after the
+    watch reopens, starts a condition when it is first seen, so the rule
+    above holds within a launch.
+  - RECONNECT_FAILED carries the error as its detail when the request
+    failed outright, and ends once the display is no longer listed as
+    disconnected (it came back, or was forgotten).
+  - `members_tile` follows §2.4: empty while the sharing view is
+    loading; `manage` stays (the S16-0..4a review fix). Shared Macs falls
+    back to UNSPECIFIED when `DeskView` is absent, Displays when
+    `MonitorsView` is.
+- Displays review fixes: a dismissed DISPLAY_FAILED row no longer comes
+  back after a relaunch (the decision above), with the new test
+  `update::monitors::tests::dismissed_display_rows_stay_dismissed_across_relaunch`,
+  which fails without the fix; and `OpenSettings` asks the new
+  `desk::shown` instead of building the whole `DeskView`. The review
+  proposed taking the stored dismissal for every condition first seen;
+  that would also hide a failure that follows a dismissed fallback
+  within one launch (it fails `software_fallback_text_and_attention_row`),
+  so only the first status of a launch does it. Checks: `cargo test -p
+  muster-app-core` (408 unit tests and every integration test pass),
+  clippy (`--no-deps --all-targets`) on muster-app-core with no new
+  warning (the one left, `desktop_startup.rs:511`, is on `main`),
+  `rustfmt --check` on the touched files, `python3
+  scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`,
+  `scripts/check-adr.sh origin/main` and `python3
+  scripts/check-public-content.py`.
 - Pending: S16-4b (`DeskView.layout` and `draft`; both stay absent until
-  it lands), the displays projection (§6) and Settings navigation (§9).
+  it lands).
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance (through S17 and S18).
