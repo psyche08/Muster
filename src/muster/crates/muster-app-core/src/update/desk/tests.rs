@@ -60,7 +60,7 @@ async fn recording(dir: &Path) -> (Ctx, Arc<Recorder>) {
 }
 
 /// Mac-A's desktop core; Mac-B and Mac-C are Macs that speak `desk.v1`.
-fn macs() -> State {
+pub(super) fn macs() -> State {
     let mut state = fixtures::desktop();
     for id in ["mac-b", "mac-c"] {
         state.known_hosts.insert(
@@ -75,7 +75,7 @@ fn macs() -> State {
 }
 
 /// A peer that is linked both ways, available, and grants everything.
-fn peer(id: &str) -> v1::DeskPeerStatus {
+pub(super) fn peer(id: &str) -> v1::DeskPeerStatus {
     v1::DeskPeerStatus {
         device_id: id.into(),
         entry: true,
@@ -95,7 +95,7 @@ fn peer(id: &str) -> v1::DeskPeerStatus {
 }
 
 /// Sharing on, READY, with these entries; every entry's Mac is linked.
-fn ready(grants: &[(&str, bool)]) -> v1::DeskStatus {
+pub(super) fn ready(grants: &[(&str, bool)]) -> v1::DeskStatus {
     v1::DeskStatus {
         policy: Some(v1::DeskPolicy {
             enabled: true,
@@ -121,7 +121,7 @@ fn granted() -> v1::DeskPermissions {
     }
 }
 
-fn desk(state: &State) -> app::DeskView {
+pub(super) fn desk(state: &State) -> app::DeskView {
     view(state).expect("a macOS desktop core has a desk view")
 }
 
@@ -157,11 +157,11 @@ fn keys(rows: &[app::MenuAttentionRow]) -> Vec<&str> {
     rows.iter().map(|r| r.key.as_str()).collect()
 }
 
-fn ids(actions: &[app::PanelAction]) -> Vec<&str> {
+pub(super) fn ids(actions: &[app::PanelAction]) -> Vec<&str> {
     actions.iter().map(|a| a.id.as_str()).collect()
 }
 
-fn intent_desk(state: &mut State, ctx: &Ctx, op: app::desk_intent::Op) {
+pub(super) fn intent_desk(state: &mut State, ctx: &Ctx, op: app::desk_intent::Op) {
     crate::update::intent(
         state,
         ctx,
