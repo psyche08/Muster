@@ -1745,5 +1745,27 @@ See the slices in §13. Results are recorded here as each lands.
   `rustfmt --check` on the touched files. Each merge compiled and passed
   `cargo test -p muster-app-core -p muster-i18n -p muster-ffi` on its
   own.
-- Pending for the coordinator: Android, Windows, HarmonyOS and Linux
+- S16 end checks, on the integrated branch: `cargo check --workspace
+  --all-targets`; clippy (`--no-deps --all-targets`) on muster-app-core,
+  muster-ffi, muster-i18n, musterd, muster-proto and muster-cli with
+  only the known warnings (musterd `build_info.rs:37`,
+  `desktop_session/host.rs:420`, `service_access.rs:152`,
+  `desktop_tasks.rs:149` and `tests/access.rs:718/722/723`; app-core
+  `desktop_startup.rs:511`, which is on `main`); `rustfmt --check` on the
+  29 Rust files changed since ADR 0455's review (`cf750031`); `cargo test
+  -p muster-app-core -p muster-i18n -p muster-ffi -p muster-desk -p
+  muster-core -p muster-proto -p muster-cli` (app-core 447 unit tests,
+  muster-desk 202, muster-core 42, muster-proto 29, muster-cli 18, and
+  every other test binary of these crates passed); `cargo test -p musterd
+  --lib` (342) and `cargo test -p musterd --test desk_service` twice (102
+  each); both `gen-protos.sh` scripts leave no diff; `cargo build -p
+  muster-ffi`, then `swift build` and `swift test` in
+  `src/native/apple/MusterApp` linked against that library (161 tests);
+  `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`. Nothing
+  failed, so the end checks changed no code.
+- Pending for the coordinator: the Android, Windows (the C# build of
+  `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
+  `muster.js` and `muster.d.ts` are not built here), Linux and iOS
   builds, signed builds, and device acceptance (through S17 and S18).
