@@ -715,12 +715,10 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
     }))
     .await
     .unwrap();
-    assert_eq!(
-        sessions(&remote, "codex-cli").await.unwrap(),
-        [orca_id.clone()]
-    );
-    assert_eq!(sessions(&remote, "orca").await.unwrap(), [orca_id.clone()]);
-    assert_eq!(sessions(&remote, "").await.unwrap(), [orca_id.clone()]);
+    let only_orca = std::slice::from_ref(&orca_id);
+    assert_eq!(sessions(&remote, "codex-cli").await.unwrap(), only_orca);
+    assert_eq!(sessions(&remote, "orca").await.unwrap(), only_orca);
+    assert_eq!(sessions(&remote, "").await.unwrap(), only_orca);
     assert!(matches!(read(&orca_id).await, Ok(Resp::AgentMessages(_))));
     let create_cli = |agent: &str| {
         remote.call(Req::OrcaCreate(v1::OrcaCreateRequest {

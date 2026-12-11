@@ -508,13 +508,15 @@ mod tests {
         let late = path.clone();
         let listener = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(5)).await;
-            listening(late)
+            // Its accept loop runs on as its own task; dropping the handle
+            // does not stop it.
+            drop(listening(late));
         });
         let startup = Coordinator::default()
             .check_with(&path, true, false, |_| Ok(healthy()), limits())
             .await
             .unwrap();
-        let _listener = listener.await.unwrap();
+        listener.await.unwrap();
         assert_eq!(startup, Startup::Ready);
     }
 
