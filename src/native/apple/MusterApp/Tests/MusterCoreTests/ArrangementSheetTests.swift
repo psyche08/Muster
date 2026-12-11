@@ -303,20 +303,57 @@ final class ArrangementSheetTests: XCTestCase {
         XCTAssertNil(ArrangementNudge(KeyEquivalent.tab))
     }
 
+    /// The button a key presses, pressed as `SettingsActionButton` does.
+    private func pressKey(_ shortcut: ArrangementButton.Shortcut, in view: Muster_App_DeskDraftView,
+                          editingField: Bool = false, _ recorder: Recorder) {
+        for button in ArrangementPresentation.buttons(view, editingField: editingField) where button.shortcut == shortcut {
+            recorder.settings.press(button.action, row: view.key)
+        }
+    }
+
     func testReturnPressesApplyOnlyWhileRustEnablesIt() {
         let recorder = Recorder()
         var view = draft()
-        recorder.actions.returnKey(view)
+        pressKey(.defaultAction, in: view, recorder)
         XCTAssertTrue(recorder.sent.isEmpty, "a blocked Apply is not pressed")
 
         view.issues = []
         view.apply = action("apply", "Apply", role: .primary)
-        recorder.actions.returnKey(view)
+        pressKey(.defaultAction, in: view, recorder)
         XCTAssertEqual(recorder.sent, [menuAction("apply")])
 
         // While an inspector field is edited, Return commits the field.
-        XCTAssertTrue(ArrangementPresentation.returnApplies(editingField: false))
-        XCTAssertFalse(ArrangementPresentation.returnApplies(editingField: true))
+        recorder.sent = []
+        pressKey(.defaultAction, in: view, editingField: true, recorder)
+        XCTAssertTrue(recorder.sent.isEmpty)
+        XCTAssertTrue(ArrangementPresentation.shortcutsPress(editingField: false))
+        XCTAssertFalse(ArrangementPresentation.shortcutsPress(editingField: true))
+    }
+
+    func testTabWalksTheTilesInRustsOrder() {
+        var view = draft()
+        // Rust's order is a1, a2, b1, c1; reading the canvas by position
+        // would go a1, b1, a2.
+        view.selected = ""
+        var walked: [String] = []
+        while let next = ArrangementPresentation.tabStop(from: view.selected, in: view, backward: false) {
+            walked.append(next)
+            view.selected = next
+        }
+        XCTAssertEqual(walked, ["desk.tile.a/a1", "desk.tile.a/a2", "desk.tile.b/b1", "desk.tile.c/c1"])
+        var back: [String] = []
+        while let previous = ArrangementPresentation.tabStop(from: view.selected, in: view, backward: true) {
+            back.append(previous)
+            view.selected = previous
+        }
+        XCTAssertEqual(back, ["desk.tile.b/b1", "desk.tile.a/a2", "desk.tile.a/a1"])
+        // Shift-Tab with nothing selected starts from the last tile; an
+        // empty draft has no stop.
+        XCTAssertEqual(ArrangementPresentation.tabStop(from: "", in: draft(), backward: true), "desk.tile.c/c1")
+        XCTAssertNil(ArrangementPresentation.tabStop(from: "", in: Muster_App_DeskDraftView(), backward: false))
+        XCTAssertTrue(ArrangementTab.backward(.tab, shift: true))
+        XCTAssertTrue(ArrangementTab.backward(ArrangementTab.backTab, shift: false))
+        XCTAssertFalse(ArrangementTab.backward(.tab, shift: false))
     }
 
     // MARK: Intents
@@ -353,28 +390,28 @@ final class ArrangementSheetTests: XCTestCase {
     func testToolbarButtonsSendMenuActionOnTheDraftKey() {
         let recorder = Recorder()
         let view = conflicted()
-        for button in [view.autoArrange, view.revert, view.loadTheirs, view.applyMine] {
-            recorder.actions.press(button, in: view)
+        for button in ArrangementPresentation.buttons(view, editingField: false) {
+            recorder.settings.press(button.action, row: view.key)
         }
-        recorder.actions.close(.cancel, view)
         XCTAssertTrue(recorder.shown.isEmpty)
+        // Apply waits for the conflict, so it sends nothing.
         XCTAssertEqual(recorder.sent, ["auto_arrange", "revert", "load_theirs", "apply_mine", "cancel"].map(menuAction))
     }
 
     func testApplyFollowsTheViewsEnabledState() {
         let recorder = Recorder()
         var view = draft()
-        recorder.actions.press(view.apply, in: view)
+        recorder.settings.press(view.apply, row: view.key)
         XCTAssertTrue(recorder.sent.isEmpty, "Rust blocked Apply: nothing is sent")
 
         view.apply = action("apply", "Apply", role: .primary)
-        recorder.actions.press(view.apply, in: view)
+        recorder.settings.press(view.apply, row: view.key)
         XCTAssertEqual(recorder.sent, [menuAction("apply")])
 
         // Revert of an unmodified draft is disabled too.
         let clean = draft(modified: false)
         recorder.sent = []
-        recorder.actions.press(clean.revert, in: clean)
+        recorder.settings.press(clean.revert, row: clean.key)
         XCTAssertTrue(recorder.sent.isEmpty)
     }
 
@@ -433,20 +470,27 @@ final class ArrangementSheetTests: XCTestCase {
 
     func testCancelAndEscapeCloseTheDraft() {
         let recorder = Recorder()
-        recorder.actions.close(.cancel, draft())
+        pressKey(.cancelAction, in: draft(), recorder)
         XCTAssertEqual(recorder.sent, [menuAction("cancel")])
+        // Escape in a field only ends the edit: the draft is kept.
+        recorder.sent = []
+        pressKey(.cancelAction, in: draft(), editingField: true, recorder)
+        XCTAssertTrue(recorder.sent.isEmpty)
     }
 
     func testClosingTheWindowKeepsTheDraft() {
-        let recorder = Recorder()
         let desk = Muster_App_DeskView.with {
             $0.supported = true
             $0.key = "desk"
             $0.draft = draft()
         }
-        recorder.actions.close(.window, desk.draft)
-        XCTAssertTrue(recorder.sent.isEmpty, "the draft survives a closed window")
-        XCTAssertTrue(ArrangementPresentation.shows(desk, on: .sharedMacs), "and the sheet is back with the window")
+        // The sheet's binding has no way to send: a closing window that sets
+        // it false changes nothing, so the draft survives.
+        let presented = ArrangementPresentation.presented(desk, on: .sharedMacs)
+        XCTAssertTrue(presented.wrappedValue)
+        presented.wrappedValue = false
+        XCTAssertTrue(presented.wrappedValue, "the sheet is back with the window")
+        XCTAssertFalse(ArrangementPresentation.presented(desk, on: .displays).wrappedValue)
     }
 
     // MARK: Accessibility and drawing
@@ -468,8 +512,21 @@ final class ArrangementSheetTests: XCTestCase {
         let view = draft()
         XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[0]), "This Mac")
         XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[1]), "")
-        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[2]),
-                       "Mac-B, " + String(localized: "Pointer is here"))
+        // One localized sentence, so each language punctuates it.
+        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[2]), String(localized: "Mac-B, pointer is here"))
+        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[2]), "Mac-B, pointer is here")
+        var alone = view.tiles[1]
+        alone.pointerHere = true
+        XCTAssertEqual(ArrangementPresentation.spokenValue(alone), String(localized: "Pointer is here"))
+    }
+
+    func testIssuesSpeakTheirToneFirst() {
+        let issues = draft().issues
+        XCTAssertEqual(issues.map(ArrangementPresentation.spokenIssue), [
+            "Error: Mac-C doesn't touch any other Mac",
+            "Warning: Mac-C is offline; its displays may have changed",
+            "The pointer is on Mac-B now; the new edges apply to your next move.",
+        ])
     }
 
     func testIssuesOutlineTheirTilesInTheWorstTone() {
@@ -507,18 +564,11 @@ final class ArrangementSheetTests: XCTestCase {
         XCTAssertEqual(buttons.map(\.action), [view.autoArrange, view.revert, view.cancel, view.apply])
         // Escape is Cancel and Return is Apply.
         XCTAssertEqual(buttons.map(\.shortcut), [.none, .none, .cancelAction, .defaultAction])
-        // Pressing Cancel is closing the draft.
-        let pressed = Recorder()
-        pressed.actions.press(buttons[2].action, in: view)
-        let closed = Recorder()
-        closed.actions.close(.cancel, view)
-        XCTAssertEqual(pressed.sent, closed.sent)
     }
 
-    func testReturnLeavesApplyWhileAFieldIsEdited() {
+    func testReturnAndEscapeLeaveTheButtonsWhileAFieldIsEdited() {
         let buttons = ArrangementPresentation.buttons(draft(), editingField: true)
-        XCTAssertEqual(buttons.first(where: { $0.id == "arrangement-apply" })?.shortcut, ArrangementButton.Shortcut.none)
-        XCTAssertEqual(buttons.first(where: { $0.id == "arrangement-cancel" })?.shortcut, .cancelAction)
+        XCTAssertEqual(buttons.map(\.shortcut), Array(repeating: ArrangementButton.Shortcut.none, count: 4))
     }
 
     func testConflictBannerOffersLoadTheirsAndApplyMine() {
@@ -554,27 +604,201 @@ final class ArrangementSheetTests: XCTestCase {
     }
 
     /// The sheet lays out in a window at its minimum size and at a larger
-    /// one, with and without a conflict, and laying out sends nothing.
+    /// one, with and without a conflict or a selection, and neither laying
+    /// out nor the focus the window gives when it becomes key sends
+    /// anything.
     @MainActor
     func testSheetLaysOutAndSendsNothing() {
         let minimum = ArrangementSheet.minimumSize
-        for view in [draft(), conflicted(), draft(modified: false)] {
+        var unselected = draft()
+        unselected.selected = ""
+        for view in [draft(), conflicted(), draft(modified: false), unselected] {
             for size in [minimum, CGSize(width: 960, height: 640)] {
                 let recorder = Recorder()
-                let host = NSHostingView(rootView: ArrangementSheet(draft: view, send: { recorder.sent.append($0) }))
-                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
-                                      backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false
-                window.contentView = host
-                host.frame = NSRect(origin: .zero, size: size)
-                host.layoutSubtreeIfNeeded()
-                XCTAssertGreaterThanOrEqual(host.fittingSize.width, minimum.width - 1)
-                XCTAssertGreaterThanOrEqual(host.fittingSize.height, minimum.height - 1)
-                XCTAssertTrue(recorder.sent.isEmpty, "laying out sends nothing")
+                let host = Host(ArrangementSheet(draft: view, send: { recorder.sent.append($0) }), size: size)
+                XCTAssertGreaterThanOrEqual(host.view.fittingSize.width, minimum.width - 1)
+                XCTAssertGreaterThanOrEqual(host.view.fittingSize.height, minimum.height - 1)
+                XCTAssertTrue(recorder.sent.isEmpty, "laying out and taking focus send nothing: \(recorder.sent)")
                 XCTAssertTrue(recorder.shown.isEmpty)
-                window.close()
+                // No field takes the first focus, so Return presses Apply.
+                XCTAssertFalse(host.window.firstResponder is NSText, "\(String(describing: host.window.firstResponder))")
+                host.close()
             }
         }
+    }
+
+    /// A draft that takes `select_tile` as app-core does, so the canvas
+    /// redraws with the selection.
+    @MainActor
+    private final class Model: ObservableObject {
+        @Published var draft: Muster_App_DeskDraftView
+        var sent: [Intent.OneOf_It] = []
+
+        init(_ draft: Muster_App_DeskDraftView) { self.draft = draft }
+
+        func send(_ intent: Intent.OneOf_It) {
+            sent.append(intent)
+            if case .desk(let desk) = intent, case .selectTile(let key) = desk.op { draft.selected = key }
+        }
+
+        var drags: [Muster_App_DragTile] {
+            sent.compactMap { if case .desk(let desk) = $0, case .dragTile(let drag) = desk.op { drag } else { nil } }
+        }
+
+        var selections: [String] {
+            sent.compactMap { if case .desk(let desk) = $0, case .selectTile(let key) = desk.op { key } else { nil } }
+        }
+    }
+
+    private struct CanvasHarness: View {
+        @ObservedObject var model: Model
+
+        var body: some View {
+            ArrangementCanvasView(draft: model.draft,
+                                  actions: ArrangementActions(settings: SettingsActions(send: model.send, present: { _ in })))
+        }
+    }
+
+    private struct SheetHarness: View {
+        @ObservedObject var model: Model
+
+        var body: some View {
+            ArrangementSheet(draft: model.draft, send: model.send)
+        }
+    }
+
+    /// A hosting view that takes the click that would otherwise only make
+    /// its window key: the test process is never the active app, and
+    /// activating it would take the keyboard from the user.
+    private final class ClickThroughView<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    /// A view in a window made key, fed AppKit events as a user would give
+    /// them.
+    @MainActor
+    private final class Host {
+        let window: NSWindow
+        let view: NSView
+
+        init(_ root: some View, size: CGSize) {
+            _ = NSApplication.shared
+            view = ClickThroughView(rootView: root)
+            window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            view.frame = NSRect(origin: .zero, size: size)
+            view.layoutSubtreeIfNeeded()
+            window.makeKeyAndOrderFront(nil)
+            pump(0.1)
+        }
+
+        func pump(_ seconds: TimeInterval = 0.03) {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+        }
+
+        /// A point in the view's top-left coordinates, in the window's.
+        private func location(_ point: CGPoint) -> NSPoint {
+            view.convert(view.isFlipped ? point : NSPoint(x: point.x, y: view.bounds.height - point.y), to: nil)
+        }
+
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) {
+            let event = NSEvent.mouseEvent(with: type, location: location(point), modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                           clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
+            NSApp.sendEvent(event)
+            pump()
+        }
+
+        func key(_ code: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil,
+                                             characters: characters, charactersIgnoringModifiers: characters,
+                                             isARepeat: false, keyCode: code)!
+                NSApp.sendEvent(event)
+            }
+            pump()
+        }
+
+        func close() {
+            window.orderOut(nil)
+            window.close()
+        }
+    }
+
+    /// A real drag follows the pointer: the canvas is 840 × 356 so the
+    /// 7920 × 3080 extent fits at 0.1 with its corner at (24, 24), and
+    /// Mac-B's display, at desk (2560, 0), is drawn at (280, 24, 256, 144).
+    /// Each 10 pt the pointer moves is 100 desk points.
+    @MainActor
+    func testDraggingATileFollowsThePointer() {
+        let model = Model(draft())
+        let host = Host(CanvasHarness(model: model), size: CGSize(width: 840, height: 356))
+        defer { host.close() }
+        let start = CGPoint(x: 408, y: 96)
+        host.mouse(.leftMouseDown, at: start)
+        for step in 1...8 {
+            host.mouse(.leftMouseDragged, at: CGPoint(x: start.x + CGFloat(10 * step), y: start.y))
+        }
+        host.mouse(.leftMouseUp, at: CGPoint(x: start.x + 80, y: start.y))
+
+        let drags = model.drags
+        XCTAssertFalse(drags.isEmpty, "no drag was sent: \(model.sent)")
+        guard let last = drags.last else { return }
+        XCTAssertTrue(drags.allSatisfy { $0.key == "desk.tile.b/b1" })
+        XCTAssertTrue(drags.allSatisfy { abs($0.canvasScale - 0.1) < 1e-9 })
+        XCTAssertTrue(drags.allSatisfy { abs($0.y) < 1e-6 }, "\(drags.map(\.y))")
+        XCTAssertEqual(drags.dropLast().map(\.x), (1...8).map { 2560 + 100 * Double($0) }, "x grows by translation / canvas_scale")
+        XCTAssertFalse(drags.dropLast().contains(where: \.end))
+        XCTAssertTrue(last.end)
+        XCTAssertEqual(last.x, 3360, accuracy: 1e-6)
+    }
+
+    /// The canvas takes the window's first focus and selects nothing for
+    /// it; Tab and Shift-Tab then select the tiles in Rust's order, not by
+    /// position, and stop past either end. A click on the background
+    /// clears and keeps the focus.
+    @MainActor
+    func testTabOnTheCanvasSelectsInRustsOrder() {
+        var view = draft()
+        view.selected = ""
+        let model = Model(view)
+        let host = Host(CanvasHarness(model: model), size: CGSize(width: 840, height: 356))
+        defer { host.close() }
+        XCTAssertTrue(model.sent.isEmpty, "focus alone selects nothing: \(model.sent)")
+        for _ in 0..<4 { host.key(48, "\t") }
+        for _ in 0..<4 { host.key(48, "\u{19}", .shift) }
+        XCTAssertEqual(model.selections, ["desk.tile.a/a1", "desk.tile.a/a2", "desk.tile.b/b1", "desk.tile.c/c1",
+                                          "desk.tile.b/b1", "desk.tile.a/a2", "desk.tile.a/a1"])
+        host.mouse(.leftMouseDown, at: CGPoint(x: 8, y: 8))
+        host.mouse(.leftMouseUp, at: CGPoint(x: 8, y: 8))
+        host.key(48, "\t")
+        XCTAssertEqual(model.selections.suffix(2), ["", "desk.tile.a/a1"])
+    }
+
+    /// Escape in an inspector field ends the edit and keeps the draft; the
+    /// next Escape cancels.
+    @MainActor
+    func testEscapeInAFieldKeepsTheDraft() throws {
+        let model = Model(draft())
+        let host = Host(SheetHarness(model: model), size: CGSize(width: 760, height: 540))
+        defer { host.close() }
+        func fields(_ view: NSView) -> [NSTextField] {
+            view.subviews.flatMap { ($0 as? NSTextField).map { [$0] } ?? fields($0) }
+        }
+        let x = try XCTUnwrap(fields(host.view).first(where: { $0.isEditable && $0.stringValue == "2560" }))
+        XCTAssertTrue(host.window.makeFirstResponder(x))
+        host.pump()
+        XCTAssertTrue(host.window.firstResponder is NSText, "the X field is edited")
+        host.key(53, "\u{1b}")
+        XCTAssertFalse(model.sent.contains(menuAction("cancel")), "\(model.sent)")
+        XCTAssertFalse(host.window.firstResponder is NSText, "Escape ended the edit")
+        host.key(53, "\u{1b}")
+        XCTAssertEqual(model.sent.last, menuAction("cancel"))
     }
 }
 #endif

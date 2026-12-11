@@ -1,6 +1,6 @@
 #if os(macOS)
-import Foundation
 import MusterCore
+import SwiftUI
 
 /// What the arrangement sheet sends (ADR 0438 §5). Edits to the draft are
 /// typed `DeskIntent`s that app-core keeps in its draft; the toolbar's
@@ -10,7 +10,7 @@ import MusterCore
 struct ArrangementActions {
     let settings: SettingsActions
 
-    /// A click on a tile, or a tile reached with Tab; "" clears.
+    /// A click on a tile, or Tab and Shift-Tab on the canvas; "" clears.
     func select(_ key: String) {
         desk(.selectTile(key))
     }
@@ -50,42 +50,9 @@ struct ArrangementActions {
         }))
     }
 
-    /// A toolbar button: Auto Arrange, Revert, Apply, Apply Mine, Load
-    /// Theirs or Cancel, on the draft's key.
-    func press(_ action: Muster_App_PanelAction, in draft: Muster_App_DeskDraftView) {
-        settings.press(action, row: draft.key)
-    }
-
-    /// Return: Apply, while Rust enables it.
-    func returnKey(_ draft: Muster_App_DeskDraftView) {
-        guard draft.hasApply else { return }
-        press(draft.apply, in: draft)
-    }
-
-    /// How the sheet was closed. Cancel and Escape close the draft; a
-    /// window that closes keeps it, so the sheet is back when the window
-    /// is (ADR 0436 §10).
-    func close(_ how: ArrangementClose, _ draft: Muster_App_DeskDraftView) {
-        switch how {
-        case .cancel:
-            guard draft.hasCancel else { return }
-            press(draft.cancel, in: draft)
-        case .window:
-            break
-        }
-    }
-
     private func desk(_ op: Muster_App_DeskIntent.OneOf_Op) {
         settings.send(.desk(Muster_App_DeskIntent.with { $0.op = op }))
     }
-}
-
-/// How the arrangement sheet goes away.
-enum ArrangementClose {
-    /// The Cancel button, or Escape.
-    case cancel
-    /// The window closed under the sheet.
-    case window
 }
 
 /// When the arrangement sheet shows (ADR 0438 §5): over Settings › Shared
@@ -94,6 +61,14 @@ enum ArrangementClose {
 enum ArrangementPresentation {
     static func shows(_ desk: Muster_App_DeskView, on page: SettingsCategory) -> Bool {
         desk.hasDraft && page == .sharedMacs
+    }
+
+    /// The sheet's `isPresented`. Cancel, Escape and an accepted Apply
+    /// close it from Rust; a window that closes takes the sheet with it and
+    /// sends nothing, so the draft is kept and the sheet is back with the
+    /// window (ADR 0436 §10).
+    static func presented(_ desk: Muster_App_DeskView, on page: SettingsCategory) -> Binding<Bool> {
+        Binding(get: { shows(desk, on: page) }, set: { _ in })
     }
 
     /// The tone a tile is outlined in: the most severe issue naming it.
@@ -110,10 +85,22 @@ enum ArrangementPresentation {
         tile.labelTile ? tile.places : []
     }
 
-    /// Whether Return presses Apply: not while an inspector field is being
-    /// edited, where Return commits the field.
-    static func returnApplies(editingField: Bool) -> Bool {
+    /// Whether Return presses Apply and Escape presses Cancel: not while an
+    /// inspector field is being edited, where Return commits the field and
+    /// Escape ends the edit, so a slip in a field never drops the draft.
+    static func shortcutsPress(editingField: Bool) -> Bool {
         !editingField
+    }
+
+    /// The tile Tab (or Shift-Tab, `backward`) selects from `selected`:
+    /// the next (or previous) tile in Rust's order, the first (or last)
+    /// with nothing selected, and nil past either end, where focus leaves
+    /// the canvas.
+    static func tabStop(from selected: String, in draft: Muster_App_DeskDraftView, backward: Bool) -> String? {
+        let keys = draft.tiles.map(\.key)
+        guard let at = keys.firstIndex(of: selected) else { return backward ? keys.last : keys.first }
+        let next = backward ? at - 1 : at + 1
+        return keys.indices.contains(next) ? keys[next] : nil
     }
 
     /// The sheet's parts, top to bottom: the conflict banner while another
@@ -129,8 +116,9 @@ enum ArrangementPresentation {
 
     /// The sheet's buttons in drawing order: Auto Arrange and Revert in the
     /// header, Load Theirs and Apply Mine in the conflict banner, Cancel
-    /// (Escape) and Apply (Return) in the footer. Each is the draft's own
-    /// `PanelAction`, enabled as Rust says.
+    /// (Escape) and Apply (Return) in the footer, without their keys while
+    /// a field is edited. Each is the draft's own `PanelAction`, enabled as
+    /// Rust says.
     static func buttons(_ draft: Muster_App_DeskDraftView, editingField: Bool) -> [ArrangementButton] {
         var buttons: [ArrangementButton] = []
         func add(_ present: Bool, _ action: Muster_App_PanelAction, _ id: String, _ bar: ArrangementButton.Bar,
@@ -143,9 +131,9 @@ enum ArrangementPresentation {
             add(draft.hasLoadTheirs, draft.loadTheirs, "arrangement-load-theirs", .conflict)
             add(draft.hasApplyMine, draft.applyMine, "arrangement-apply-mine", .conflict)
         }
-        add(draft.hasCancel, draft.cancel, "arrangement-cancel", .footer, .cancelAction)
-        add(draft.hasApply, draft.apply, "arrangement-apply", .footer,
-            returnApplies(editingField: editingField) ? .defaultAction : .none)
+        let keys = shortcutsPress(editingField: editingField)
+        add(draft.hasCancel, draft.cancel, "arrangement-cancel", .footer, keys ? .cancelAction : .none)
+        add(draft.hasApply, draft.apply, "arrangement-apply", .footer, keys ? .defaultAction : .none)
         return buttons
     }
 

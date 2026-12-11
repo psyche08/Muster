@@ -181,7 +181,8 @@ the Displays category shows the rows read-only.
 - A sheet shows `draft` while it is present and Settings › Shared Macs is
   the page shown. It is attached to the Settings split view, so it covers
   the whole Settings window.
-- **Closing.** Cancel and Escape send `draft.cancel`; Rust drops the
+- **Closing.** Cancel and Escape send `draft.cancel` (Escape in an
+  inspector field first ends the edit; see Keyboard); Rust drops the
   draft and the sheet goes. The sheet cannot be dismissed any other way
   (`interactiveDismissDisabled`), and nothing else sends `cancel`. A
   window that closes takes the sheet with it and sends nothing, so the
@@ -200,7 +201,9 @@ the Displays category shows the rows read-only.
   click on the background `select_tile("")`. A drag sends `DragTile{key,
   x, y, end: false, canvas_scale}` as the pointer moves (an unchanged
   position is not sent again), then `end: true` on release; a drag the
-  system cancels ends with `end: true` where it was. The canvas
+  system cancels ends with `end: true` where it was. The drag is measured
+  in the canvas's coordinate space, which stays put, not in the tile's,
+  which moves with the tile and would halve each translation. The canvas
   is held as it was when the drag began, so the extent Rust recomputes
   under the drag never rescales the canvas beneath the pointer; the
   dragged tile is drawn at the raw position and every other tile, and the
@@ -209,11 +212,18 @@ the Displays category shows the rows read-only.
   (`selected_x`, `selected_y`, desk points, sent as `move_tile` when a
   field commits a changed value) and the selected tile's `a11y_position`.
   With nothing selected the fields are empty and disabled.
-- **Keyboard.** Tab walks the tiles in Rust's order and selects each it
-  reaches; the arrow keys send `move_tile` for the selected tile, 1 point
-  or 10 with Shift. Return presses `apply` while it is enabled, except
-  while an inspector field is being edited, where Return commits the
-  field. Escape presses `cancel`.
+- **Keyboard.** The canvas is one stop in the window's key view loop;
+  the selection is its cursor. Inside it, Tab and Shift-Tab send
+  `select_tile` for the next or previous tile in Rust's `tiles` order
+  (the first or last with nothing selected) and leave the canvas past
+  either end. SwiftUI would order focusable tiles by position, so the
+  tiles are not focus stops themselves. Focus alone never selects: the
+  first focus a window gives on opening sends nothing. The arrow keys
+  send `move_tile` for the selected tile, 1 point or 10 with Shift.
+  Return presses `apply` while it is enabled and Escape presses `cancel`,
+  except while an inspector field is being edited: there Return commits
+  the field and Escape ends the edit, so a second Escape cancels and a
+  slip in a field never drops the draft.
 - **Placing.** A label tile's context menu offers its `places`, each sent
   as `DeskIntent.place{device_id, side, of}` and enabled as the option
   says; a disabled option's `disabled_reason` heads the menu.
@@ -226,8 +236,12 @@ the Displays category shows the rows read-only.
 - **VoiceOver.** The canvas is a container labelled "Arrangement". Each
   tile is one element labelled with Rust's `a11y_position` sentence (the
   title when it has none), valued with `mac_label` on the label tile and
-  "Pointer is here" on `pointer_here`, marked selected, selected by its
-  default action, and offering its enabled places as custom actions.
+  "Pointer is here" on `pointer_here` (one localized phrase, "Mac-B,
+  pointer is here", when both apply, so each language punctuates it),
+  marked selected, selected by its default action, and offering its
+  enabled places as custom actions. Each issue is spoken with its tone
+  first, "Error: …" for FAILED and "Warning: …" for ATTENTION, since the
+  symbol and colour that show the tone are not spoken.
 
 ### 6. Access to this device and Member permissions
 
@@ -372,6 +386,27 @@ See §8. Results are recorded here as each slice lands.
   given (labels, values, places) and the parts and buttons the sheet
   draws from, not the tree itself. The mini map on the page waits for
   S17's mini map view.
+- S18-4 review fixes: `swift test` with the prebuilt `libmuster_ffi.a`
+  (221 tests, 37 in `ArrangementSheetTests`). Four tests
+  host views in a window and feed them AppKit events:
+  `testDraggingATileFollowsThePointer` drags Mac-B's display 80 pt in
+  10 pt steps and checks that every `DragTile` x grows by translation /
+  `canvas_scale` and the last has `end: true` (measured in the tile's own
+  space, the old gesture sent half the distance);
+  `testTabOnTheCanvasSelectsInRustsOrder` checks that the window's first
+  focus sends nothing and that Tab and Shift-Tab select in Rust's order;
+  `testEscapeInAFieldKeepsTheDraft` checks that Escape in the X field
+  ends the edit without `cancel` and a second Escape cancels (the old
+  sheet sent `cancel`); and `testSheetLaysOutAndSendsNothing` now makes
+  its window key, also with nothing selected, and checks that no text
+  field takes the first focus. `testTabWalksTheTilesInRustsOrder`,
+  `testIssuesSpeakTheirToneFirst`,
+  `testReturnAndEscapeLeaveTheButtonsWhileAFieldIsEdited` and the
+  updated `testSpokenValueNamesTheMacAndThePointer` cover the rest; the
+  Return and Escape tests press the buttons that carry those keys, as
+  the sheet does. Also `python3 scripts/check-i18n.py`, `python3
+  scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main`.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there. Windows and Linux Settings pages are future work, not

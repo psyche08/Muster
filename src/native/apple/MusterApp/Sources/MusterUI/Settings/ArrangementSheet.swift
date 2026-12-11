@@ -17,7 +17,7 @@ struct ArrangementSheet: View {
     /// show over a sheet. The draft's buttons carry none today.
     @State private var confirmation: SettingsConfirmation?
     /// The inspector field being edited; Return commits it rather than
-    /// pressing Apply.
+    /// pressing Apply, and Escape ends the edit rather than pressing Cancel.
     @FocusState private var field: ArrangementField?
 
     static let minimumSize = CGSize(width: 640, height: 440)
@@ -115,7 +115,7 @@ struct ArrangementSheet: View {
 
     /// One bar's buttons: Rust's label, role and `enabled`, sent as
     /// `menu_action` on the draft's key, with Return on Apply and Escape on
-    /// Cancel.
+    /// Cancel while no field is edited.
     private func bar(_ bar: ArrangementButton.Bar, of buttons: [ArrangementButton]) -> some View {
         ForEach(buttons.filter { $0.bar == bar }, id: \.id) { button in
             SettingsActionButton(action: button.action, row: draft.key, actions: settings)
@@ -175,6 +175,9 @@ struct ArrangementSheet: View {
             .textFieldStyle(.roundedBorder)
             .monospacedDigit()
             .focused($field, equals: which)
+            // Escape leaves the field; with Cancel's key held back while it
+            // is edited, a second Escape cancels.
+            .onExitCommand { field = nil }
             .accessibilityIdentifier("arrangement-\(which)")
         }
     }
@@ -204,7 +207,8 @@ struct ArrangementSheet: View {
                     Text(issue.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(ArrangementPresentation.spokenIssue(issue)))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -264,12 +268,26 @@ extension ArrangementPresentation {
     }
 
     /// VoiceOver's value for a tile: its Mac's name on the label tile, and
-    /// whether the pointer is there.
+    /// whether the pointer is there, joined as the language punctuates.
     static func spokenValue(_ tile: Muster_App_DeskTileView) -> String {
-        var parts: [String] = []
-        if tile.labelTile && !tile.macLabel.isEmpty { parts.append(tile.macLabel) }
-        if tile.pointerHere { parts.append(String(localized: "Pointer is here")) }
-        return parts.joined(separator: ", ")
+        let mac = tile.labelTile ? tile.macLabel : ""
+        switch (mac.isEmpty, tile.pointerHere) {
+        case (false, true): return String(localized: "\(mac), pointer is here")
+        case (false, false): return mac
+        case (true, true): return String(localized: "Pointer is here")
+        case (true, false): return ""
+        }
+    }
+
+    /// What VoiceOver says for an issue: its tone first, since the symbol
+    /// and colour that show it are not spoken, so an error that blocks
+    /// Apply never sounds like a note.
+    static func spokenIssue(_ issue: Muster_App_DraftIssue) -> String {
+        switch issue.tone {
+        case .failed: String(localized: "Error: \(issue.text)")
+        case .attention: String(localized: "Warning: \(issue.text)")
+        case .plain, .progress, .success, .UNRECOGNIZED: issue.text
+        }
     }
 }
 
@@ -280,6 +298,18 @@ extension ArrangementButton.Shortcut {
         case .defaultAction: .defaultAction
         case .cancelAction: .cancelAction
         }
+    }
+}
+
+/// Tab and Shift-Tab on the canvas.
+enum ArrangementTab {
+    /// AppKit reports Shift-Tab as Tab with Shift, or as the back-tab
+    /// character.
+    static let backTab = KeyEquivalent("\u{19}")
+    static let keys: Set<KeyEquivalent> = [.tab, backTab]
+
+    static func backward(_ key: KeyEquivalent, shift: Bool) -> Bool {
+        shift || key == backTab
     }
 }
 
@@ -299,22 +329,28 @@ extension ArrangementNudge {
 
 /// The canvas: every draft tile at its rect, fitted with 24 pt of padding.
 /// A click selects, a drag moves (raw while it moves, Rust's snap on
-/// release), Tab walks the tiles in Rust's order and the arrow keys nudge
-/// the selected one. A Mac's label tile offers its places in a context menu
-/// and as VoiceOver actions.
+/// release), Tab and Shift-Tab walk the tiles in Rust's order and the arrow
+/// keys nudge the selected one. A Mac's label tile offers its places in a
+/// context menu and as VoiceOver actions.
 struct ArrangementCanvasView: View {
     let draft: Muster_App_DeskDraftView
     let actions: ArrangementActions
+
+    /// The space drags are measured in. It is the canvas's, which stays put
+    /// while the dragged tile moves; the tile's own space moves under the
+    /// pointer and would halve every translation.
+    static let space = "arrangement-canvas"
 
     @State private var drag: ArrangementDrag?
     /// Whether a drag gesture is under way; it falls back by itself when
     /// the system cancels the gesture without ending it.
     @GestureState private var dragging = false
-    /// The tile with keyboard focus; Tab walks the tiles in Rust's order.
-    @FocusState private var focused: String?
-    /// The tile the sheet last asked Rust to select, so a click that also
-    /// moves focus selects once.
-    @State private var asked: String?
+    /// Whether the canvas has keyboard focus. The canvas is one stop in the
+    /// window's key view loop: Tab and Shift-Tab inside it select the tiles
+    /// in Rust's order (the selection is the canvas's cursor) and leave it
+    /// past either end. Focus alone never selects, so the focus a window
+    /// gives on opening sends nothing.
+    @FocusState private var focused: Bool
 
     var body: some View {
         GeometryReader { geometry in
@@ -323,28 +359,30 @@ struct ArrangementCanvasView: View {
                 Rectangle()
                     .fill(Color.secondary.opacity(0.08))
                     .contentShape(Rectangle())
-                    .onTapGesture {
-                        focused = nil
-                        select("")
-                    }
+                    .onTapGesture { choose("") }
                     .accessibilityHidden(true)
                 ForEach(draft.tiles, id: \.key) { tile in
                     tileView(tile, canvas: canvas)
                 }
                 guides(canvas)
             }
+            .coordinateSpace(.named(Self.space))
         }
         .clipped()
+        .focusable()
+        .focused($focused)
+        .onKeyPress(keys: ArrangementTab.keys, phases: [.down, .repeat]) { press in
+            let backward = ArrangementTab.backward(press.key, shift: press.modifiers.contains(.shift))
+            guard let key = ArrangementPresentation.tabStop(from: draft.selected, in: draft, backward: backward)
+            else { return .ignored }
+            actions.select(key)
+            return .handled
+        }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
             guard let direction = ArrangementNudge(press.key), !draft.selected.isEmpty else { return .ignored }
             actions.nudge(draft, direction, shift: press.modifiers.contains(.shift))
             return .handled
         }
-        .onChange(of: focused) { _, key in
-            // Tab reached a tile: select it, as a click does.
-            if let key, key != draft.selected, key != asked { select(key) }
-        }
-        .onChange(of: draft.selected) { _, _ in asked = nil }
         .onChange(of: dragging) { _, now in
             // A drag the system cancelled ends where it was, so Rust keeps
             // that position and drops its guides.
@@ -366,17 +404,14 @@ struct ArrangementCanvasView: View {
                                issue: ArrangementPresentation.issueTone(tile.key, in: draft))
             .frame(width: max(rect.width, 1), height: max(rect.height, 1))
             .contentShape(Rectangle())
-            .focusable()
-            .focused($focused, equals: tile.key)
             .onTapGesture { choose(tile.key) }
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 2, coordinateSpace: .named(Self.space))
                     .updating($dragging) { _, state, _ in state = true }
                     .onChanged { value in
                         var moving = drag.flatMap { $0.key == tile.key ? $0 : nil }
                             ?? ArrangementDrag(tile: tile, canvas: canvas)
                         let first = drag?.key != tile.key
-                        if first { asked = tile.key }
                         if moving.move(by: value.translation) || first {
                             actions.drag(moving, end: false)
                         }
@@ -388,7 +423,7 @@ struct ArrangementCanvasView: View {
                         moving.move(by: value.translation)
                         actions.drag(moving, end: true)
                         drag = nil
-                        focused = tile.key
+                        focused = true
                     }
             )
             .contextMenu {
@@ -417,15 +452,11 @@ struct ArrangementCanvasView: View {
             .position(x: rect.midX, y: rect.midY)
     }
 
-    /// A click on a tile, or VoiceOver's press: select it and give it focus.
+    /// A click on a tile or the background (""), or VoiceOver's press:
+    /// select it and give the canvas focus, so the keys act on it.
     private func choose(_ key: String) {
-        select(key)
-        focused = key
-    }
-
-    private func select(_ key: String) {
-        asked = key
         actions.select(key)
+        focused = true
     }
 
     /// Rust's snap guides of the drag in progress.
@@ -546,20 +577,11 @@ extension View {
     /// Shows the arrangement sheet over Settings › Shared Macs while the
     /// draft is open (ADR 0438 §5). Only Rust closes it, by dropping the
     /// draft after Cancel, Escape or an accepted Apply. A window that
-    /// closes takes the sheet with it and sends nothing
-    /// (`ArrangementClose.window`), so the draft is kept and the sheet is
-    /// back when the window is (ADR 0436 §10).
+    /// closes takes the sheet with it and sends nothing, so the draft is
+    /// kept and the sheet is back when the window is (ADR 0436 §10).
     func arrangementSheet(_ desk: Muster_App_DeskView, on page: SettingsCategory,
                           send: @escaping (Intent.OneOf_It) -> Void) -> some View {
-        sheet(isPresented: Binding(
-            get: { ArrangementPresentation.shows(desk, on: page) },
-            set: { shown in
-                if !shown {
-                    ArrangementActions(settings: SettingsActions(send: send, present: { _ in }))
-                        .close(.window, desk.draft)
-                }
-            }
-        )) {
+        sheet(isPresented: ArrangementPresentation.presented(desk, on: page)) {
             ArrangementSheet(draft: desk.draft, send: send)
         }
     }
