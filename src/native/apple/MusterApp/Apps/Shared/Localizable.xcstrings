@@ -2363,6 +2363,22 @@
         }
       }
     },
+    "Displays" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Displays"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示器"
+          }
+        }
+      }
+    },
     "Do anything" : {
       "localizations" : {
         "en" : {
@@ -6908,6 +6924,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需要设置"
+          }
+        }
+      }
+    },
+    "Shared Macs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared Macs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享的 Mac"
           }
         }
       }

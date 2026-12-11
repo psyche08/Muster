@@ -1,7 +1,8 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; nothing built yet
+- Status: Proposed; Settings navigation built and tested on macOS; the
+  pages, other platforms and device acceptance pending
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -274,6 +275,16 @@ See §8. Results are recorded here as each slice lands.
 
 - S18-0: `scripts/check-adr.sh origin/main` and
   `python3 scripts/check-public-content.py`.
+- S18-1, navigation: `swift test` with the debug `libmuster_ffi.a` (169
+  tests, among them the 8 of `SettingsNavigationTests`:
+  `testSharedMacsAndDisplaysSitAfterThisDeviceAndBeforeIntegrations`,
+  `testNewPagesShowOnlyWhileTheirViewsAreSupported`,
+  `testTargetAppliesOncePerID`,
+  `testSidebarChoiceIsSentAndItsEchoKeepsThePage`,
+  `testUnspecifiedOrHiddenShowsGeneralOnAMacAndTheListOnAPhone` and
+  `testAViewThatAppearsReopensOnThePageRustHolds`), and `python3
+  scripts/check-i18n.py`. The Shared Macs category shows only the status
+  line until S18-2.
 - Pending for the coordinator: Android, Windows, HarmonyOS and Linux
   builds, signed builds, and device acceptance: on Mac-A, add Mac-B from
   Settings › Shared Macs and allow it on Mac-B; both member rows show both
