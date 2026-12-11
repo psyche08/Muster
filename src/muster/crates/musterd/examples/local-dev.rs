@@ -1,6 +1,6 @@
 //! Local development daemon. Its parent owns stdin and closes it to stop.
 use std::io::{BufRead, Write};
-use std::net::{Ipv4Addr,SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use muster_core::SoftSigner;
