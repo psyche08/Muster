@@ -781,15 +781,45 @@ impl Daemon {
             .iter()
             .any(|s| matches!(s, Scope::MulticaView | Scope::MulticaControl));
         let desktop = parsed.iter().any(Scope::is_desktop);
-        if !multica && !desktop {
+        let snapshot = self.roster().read().unwrap().state().clone();
+        // Some clients echo the current role on every scope edit. Keep
+        // that edit compatible and bind the comparison to this snapshot.
+        let requested = match role {
+            "admin" => Some(Role::Admin),
+            "member" => Some(Role::Member),
+            _ => None,
+        };
+        let mut effective = role;
+        if let Some(requested) = requested
+            && let Ok(id) = DeviceId::from_hex(device_id)
+            && let Some(member) = snapshot.active(&id)
+        {
+            if member.record.role == requested {
+                effective = "";
+            } else if !snapshot.can_set_role(id, requested) {
+                return Err(Error::Conflict(muster_agent::display!(
+                    daemon_errors::PAIRED_ADMIN_LIMIT
+                )));
+            }
+        }
+        let activate = !effective.is_empty() && !snapshot.paired_admins;
+        if !multica && !desktop && role.is_empty() {
             return self.set_scopes(device_id, scopes, role);
         }
-        let snapshot = self.roster().read().unwrap().state().clone();
         let checks = async {
             for member in snapshot.active_members() {
                 let peer = member.record.device_id;
                 if peer == self.device_id() {
                     continue;
+                }
+                if activate {
+                    muster_net::scope_compat::probe_paired_admins(&self.node(), peer)
+                        .await
+                        .map_err(|_| {
+                            Error::Unavailable(muster_agent::display!(
+                                daemon_errors::PAIRED_ADMIN_UPGRADE
+                            ))
+                        })?;
                 }
                 if desktop {
                     muster_net::scope_compat::probe_desktop(&self.node(), peer)
@@ -820,7 +850,7 @@ impl Daemon {
                     daemon_errors::MEMBERS_ONLINE_AND_UPGRADED
                 ))
             })??;
-        self.set_scopes_inner(device_id, scopes, role, Some(&snapshot))
+        self.set_scopes_inner(device_id, scopes, effective, Some(&snapshot))
     }
 
     pub fn set_scopes(

@@ -66,6 +66,8 @@ pub enum ChatKey {
     New,
     /// The app's own conversation id (from its URL).
     Id(String),
+    /// ChatGPT desktop work conversation, never matched by title.
+    Dot(String),
     /// Only a title is exposed; unique titles select, renames are followed
     /// while the conversation is watched.
     Title(String),
@@ -75,6 +77,7 @@ pub enum ChatKey {
 pub fn session_id(app: ChatApp, key: &ChatKey) -> String {
     match key {
         ChatKey::New => format!("{}new", app.prefix()),
+        ChatKey::Dot(id) => format!("{}dot:{}", app.prefix(), id.to_ascii_lowercase()),
         ChatKey::Id(id) => {
             let clean: String = id
                 .chars()
@@ -105,4 +108,16 @@ pub fn app_of(session: &str) -> Option<ChatApp> {
 
 pub fn is_new_session(session: &str) -> bool {
     app_of(session).is_some_and(|app| session == new_session_id(app))
+}
+
+pub const DOTS_PROVIDER: &str = "chatgpt-dots";
+
+pub fn dot_id(session: &str) -> Option<&str> {
+    session
+        .strip_prefix("codex-chat-dot:")
+        .filter(|id| crate::viewer::is_uuid(id))
+}
+
+pub fn is_dot(row: &muster_proto::v1::AgentSession) -> bool {
+    row.provider == "codex" && row.mode == "chat" && dot_id(&row.id).is_some()
 }

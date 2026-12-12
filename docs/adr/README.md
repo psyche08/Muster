@@ -576,3 +576,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0464](0464-release-1-7-1.md) | Accepted, released | Publish 1.7.1 with Apple build 215 on GitHub, OTA and internal TestFlight |
 | [0465](0465-claude-question-page-readiness.md) | Accepted, installed acceptance pending | Match Claude's recommendation badge and verify each question page after navigation |
 | [0466](0466-release-1-7-2.md) | Accepted, released | Publish 1.7.2 with Windows and Android downloads |
+| [0467](0467-paired-administrators.md) | Accepted, device acceptance pending | Bound network administration to one phone and one desktop |
+| [0468](0468-app-rpc.md) | Accepted, device acceptance pending | Use application RPC for Orca and DeepSeek Harness |
+| [0469](0469-chatgpt-dots.md) | Accepted, device acceptance pending | Group ChatGPT Dots above Agent sessions |

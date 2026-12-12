@@ -44,6 +44,7 @@ impl AgentService {
                 sides,
                 metadata_generation: 0,
                 sections: Default::default(),
+                rpc: HashMap::new(),
                 catalog: HashMap::new(),
                 open: HashMap::new(),
                 controllers: HashMap::new(),

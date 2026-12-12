@@ -107,6 +107,23 @@ pub(super) fn url_path(url: &str) -> Option<&str> {
 
 /// Claude: /chat/<uuid>, /new. ChatGPT: /c/<id> (also behind a `#`).
 pub fn key_from_url(app: ChatApp, url: &str) -> Option<ChatKey> {
+    if app == ChatApp::ChatGpt
+        && let Some(rest) = url
+            .strip_prefix("app://-/")
+            .or_else(|| url.strip_prefix("https://chatgpt.com/"))
+    {
+        let path = rest.strip_prefix("#/").unwrap_or(rest);
+        if let Some(rest) = path.strip_prefix("dots/") {
+            let id = rest.split(['?', '#']).next()?;
+            return crate::viewer::is_uuid(id).then(|| ChatKey::Dot(id.to_ascii_lowercase()));
+        }
+        if let Some(query) = path.strip_prefix("dots?") {
+            let mut ids = query.split('&').filter_map(|s| s.strip_prefix("id="));
+            let id = ids.next()?;
+            return (ids.next().is_none() && crate::viewer::is_uuid(id))
+                .then(|| ChatKey::Dot(id.to_ascii_lowercase()));
+        }
+    }
     let rule = app.controls().url;
     if rule
         .new

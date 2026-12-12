@@ -31,6 +31,35 @@ pub use tree::*;
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn dot_routes_are_exact_and_disjoint_from_ordinary_chats() {
+        let id = "12345678-1234-4123-8123-123456789abc";
+        let app = ChatApp::ChatGpt;
+        let key = ChatKey::Dot(id.into());
+        for url in [
+            format!("app://-/dots/{id}"),
+            format!("https://chatgpt.com/dots?id={id}"),
+            format!("app://-/#/dots/{id}?message_id=abc"),
+        ] {
+            assert_eq!(key_from_url(app, &url), Some(key.clone()));
+            assert_ne!(key_from_url(ChatApp::Claude, &url), Some(key.clone()));
+        }
+        for url in [
+            "app://-/dots/home",
+            "app://-/dots/import",
+            &format!("https://example.invalid/dots/{id}"),
+            &format!("app://-/dots/{id}/extra"),
+            &format!("https://chatgpt.com/dots?id={id}&id={id}"),
+        ] {
+            assert!(key_from_url(app, url).is_none());
+        }
+        assert_ne!(
+            session_id(app, &key),
+            session_id(app, &ChatKey::Id(id.into()))
+        );
+        assert_eq!(dot_id(&session_id(app, &key)), Some(id));
+    }
+
     use super::*;
     use crate::model::Role;
 

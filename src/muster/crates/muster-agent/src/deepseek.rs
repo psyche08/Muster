@@ -1,14 +1,5 @@
-//! DeepSeek Harness (bundle com.deepseek.dsh) sessions, read only.
-//!
-//! The app keeps one append-only event log per session under `~/.dsh`
-//! (`DSH_HOME`): `sessions/--<project>--/<session id>/session.v4.jsonl.zstd`,
-//! a stream of Zstandard frames, one per flush; a log kept uncompressed is
-//! `session.v4.jsonl`. Its first record is the session's header (id, cwd,
-//! parent). The one JSONL engine reads the events over the profile's record
-//! grammar (`profiles/deepseek.toml`) and the hooks here. The app also keeps
-//! the titles it shows (`storages/session_projcache`) and the sessions it
-//! archived (`storages/workspace.json`). Nothing here writes to the app or
-//! drives it: its profile records no controls.
+//! DeepSeek Harness sessions are read through the desktop plugin (ADR 0468).
+//! The event grammar and hooks also support offline format fixtures.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -32,6 +23,9 @@ pub static DRIVER: Driver = Driver;
 impl crate::provider::AppDriver for Driver {
     /// Not all of the home: its profiles hold installed packages.
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        if !config.offline_app_fixtures {
+            return Vec::new();
+        }
         let Some(home) = &config.deepseek_home else {
             return Vec::new();
         };
@@ -62,6 +56,9 @@ impl crate::provider::AppDriver for Driver {
         rows: &mut Vec<Discovered>,
         _state: &mut ScanState,
     ) {
+        if !config.offline_app_fixtures {
+            return;
+        }
         let Some(home) = &config.deepseek_home else {
             return;
         };
@@ -103,6 +100,9 @@ impl crate::provider::AppDriver for Driver {
     }
 
     fn sections(&self, config: &crate::AgentConfig) -> Option<crate::sections::Read> {
+        if !config.offline_app_fixtures {
+            return None;
+        }
         crate::sections::deepseek_sections(config)
     }
 
@@ -219,7 +219,7 @@ impl Hooks for DeepseekHooks {
 pub fn home() -> Option<PathBuf> {
     let records = crate::deepseek::PROVIDER.profile().records?;
     let home = crate::jsonl::home(records)?;
-    home.join("sessions").is_dir().then_some(home)
+    home.is_dir().then_some(home)
 }
 
 /// Every session log under `home`.
@@ -277,7 +277,7 @@ pub(crate) fn scan_paths(home: &Path, paths: &[PathBuf]) -> Vec<Discovered> {
 /// A session's id as the app writes it: `session-<uuid>` for a session a
 /// person started, a bare `<uuid>` for a subagent's (its directory carries
 /// the same name).
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     is_uuid(id.strip_prefix("session-").unwrap_or(id))
 }
 

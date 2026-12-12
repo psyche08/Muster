@@ -110,7 +110,7 @@ enum Command {
     /// terminals are device-level switches; chats:<provider> (chatgpt,
     /// claude) and agents:<provider> (codex, claude, deepseek, orca-ide) count only
     /// under their switch. Also locked.control, browser.view, browser.control,
-    /// net:<proto>/<port>, network.admin
+    /// net:<proto>/<port>. Use --role admin to grant one mobile or desktop seat.
     Scopes {
         device: String,
         scopes: Vec<String>,

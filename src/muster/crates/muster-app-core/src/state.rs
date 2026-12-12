@@ -452,6 +452,7 @@ pub struct State {
     /// The open problem report (ADR 0391).
     pub report: Option<crate::update::report::ReportState>,
     pub agents_epoch: u64,
+    pub dot_open_epoch: u64,
     pub agents_search_epoch: u64,
     pub agents_search: Option<Watch>,
     pub agents_search_sessions: Vec<v1::AgentSession>,
@@ -628,6 +629,7 @@ impl State {
             new_session: Default::default(),
             report: None,
             agents_epoch: 0,
+            dot_open_epoch: 0,
             agents_search_epoch: 0,
             agents_search: None,
             agents_search_sessions: Vec::new(),

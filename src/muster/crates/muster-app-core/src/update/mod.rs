@@ -321,6 +321,16 @@ pub enum Msg {
         load: u64,
         result: Result<PickedHost, Error>,
     },
+    Dots {
+        epoch: u64,
+        device: String,
+        rows: Vec<v1::AgentSession>,
+    },
+    DotOpened {
+        view: u64,
+        device: String,
+        result: Box<Result<v1::AgentSession, Error>>,
+    },
     DesktopChatOpened {
         view: u64,
         device: String,
@@ -1030,6 +1040,34 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             group,
             result,
         } => catalog::more_result(state, ctx, epoch, device, display, group, result),
+        Msg::Dots {
+            epoch,
+            device,
+            rows,
+        } => {
+            if epoch == state.agents_epoch && !state.offline(&device) {
+                state
+                    .agents
+                    .sessions
+                    .retain(|s| s.device_id != device || !muster_agent::desktop_chat::is_dot(s));
+                state.agents.sessions.extend(rows);
+            }
+        }
+        Msg::DotOpened {
+            view,
+            device,
+            result,
+        } => {
+            if view == state.dot_open_epoch
+                && state.workspace() == Screen::Agents
+                && state.target() == device
+            {
+                match *result {
+                    Ok(session) => agents::show_chat(state, ctx, device, session),
+                    Err(error) => state.toast(error.to_string(), true),
+                }
+            }
+        }
         Msg::Agents {
             epoch,
             device,

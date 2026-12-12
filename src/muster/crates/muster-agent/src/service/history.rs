@@ -19,16 +19,28 @@ impl AgentService {
             }
         };
         let _opening = opening.lock().await;
-        let discovered = {
+        let (discovered, rpc) = {
             let mut inner = self.inner.lock().unwrap();
+            let remote = inner.rpc.contains_key(id);
+            if remote
+                && !inner.watching.contains_key(id)
+                && inner
+                    .open
+                    .get(id)
+                    .is_some_and(|o| o.last_used.elapsed() > Duration::from_secs(2))
+            {
+                inner.open.remove(id);
+            }
             if let Some(open) = inner.open.get_mut(id) {
                 open.last_used = Instant::now();
                 drop(inner);
-                self.poll_transcripts(vec![id.to_owned()]);
+                if !remote {
+                    self.poll_transcripts(vec![id.to_owned()]);
+                }
                 return Ok(());
             }
             match inner.catalog.get(id) {
-                Some(d) => d.clone(),
+                Some(d) => (d.clone(), inner.rpc.get(id).cloned()),
                 None => {
                     return Err(Error::NotFound(crate::display!(
                         daemon_errors::SESSION_MISSING,
@@ -55,7 +67,9 @@ impl AgentService {
             // A store of the app's own shape is read by its driver's
             // viewer; a JSONL source by the engine over its grammar and
             // hooks.
-            let mut viewer: Box<dyn Viewer> = if codex_history::is(&discovered) {
+            let mut viewer: Box<dyn Viewer> = if let Some(reader) = rpc {
+                app_rpc::viewer(discovered, reader)
+            } else if codex_history::is(&discovered) {
                 Box::new(codex_history::History::new(discovered))
             } else if let Some(viewer) = discovered.provider.driver().viewer(&discovered) {
                 viewer

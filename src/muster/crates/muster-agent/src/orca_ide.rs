@@ -2,17 +2,9 @@
 //! session namespace: that name is Muster's own CLI runtime (ADR 0322), and
 //! nothing in this module emits or accepts an `orca:` session id.
 //!
-//! Orca keeps its chat sessions in a SQLite store and offers a local
-//! runtime RPC. [`store`] and [`journal`] read the store, read-only, and
-//! work while the app is closed. [`rpc`] is the control route: the request
-//! grammar, the method allowlist, the version gate and a verified
-//! connection. The RPC stays off until its switch is on; the readers do not
-//! depend on it. [`create`] reads the answers a session creation needs.
-//! [`source`] turns the store into the service's catalog rows and history.
-//! [`live`] is the link the daemon reads while the app runs and the
-//! controller of each chat; the driver builds it only while the switch is
-//! on. [`launch_env`] reads where Orca keeps the state of the Claude Code it
-//! starts in its terminals (ADR 0462).
+//! Desktop sessions use the verified runtime for catalog, history, state
+//! and control (ADR 0468). The store readers support compatibility tests.
+//! The native Codex and Claude Code CLIs have independent providers.
 
 use std::path::PathBuf;
 
@@ -42,7 +34,7 @@ pub struct Settings {
     pub home: Option<PathBuf>,
     /// The switch of the control route. Turning it on is the owner's
     /// decision to let Muster use Orca's local credential (ADR 0340,
-    /// section 14); the read-only source does not depend on it.
+    /// section 14). The same switch now covers the app's reads.
     pub control: Switch,
 }
 
@@ -96,6 +88,9 @@ impl crate::provider::AppDriver for Driver {
     /// The store and its WAL sit directly in the data directory; nothing
     /// below it is read.
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
+        if !config.offline_app_fixtures {
+            return Vec::new();
+        }
         config
             .orca
             .home
@@ -119,6 +114,9 @@ impl crate::provider::AppDriver for Driver {
         rows: &mut Vec<Discovered>,
         _state: &mut ScanState,
     ) {
+        if !config.offline_app_fixtures {
+            return;
+        }
         let Some(home) = &config.orca.home else {
             return;
         };
@@ -178,7 +176,16 @@ impl crate::provider::AppDriver for Driver {
         config: &crate::AgentConfig,
     ) -> Option<std::sync::Arc<dyn crate::app_link::AppLink>> {
         let home = config.orca.home.clone()?;
-        Some(live::Bridge::new(home, config.orca.control.clone()))
+        Some(live::Bridge::configured(
+            home,
+            config.orca.control.clone(),
+            config.offline_app_fixtures,
+            config
+                .side_chat_db
+                .as_ref()
+                .and_then(|path| path.parent())
+                .map(|root| root.join("orca-operations")),
+        ))
     }
 
     fn route(&self) -> crate::route::Route {

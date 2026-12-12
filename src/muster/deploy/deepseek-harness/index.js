@@ -33,7 +33,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 export const name = 'muster-dsh-bridge'
-export const inject = ['agents', 'sessionController', 'sessionQuery']
+export const inject = ['agents', 'sessionController', 'sessionQuery', 'workspaceRegistry']
 
 /** The wire protocol; Muster refuses a bridge that speaks another. */
 export const PROTOCOL = 1
@@ -77,6 +77,7 @@ export class Bridge {
     this.questions = new Map()
     /** When Muster last asked anything: only a present Muster is waited for. */
     this.lastSeen = -Infinity
+    this.titles = new Map()
   }
 
   present(now = Date.now()) {
@@ -85,7 +86,9 @@ export class Bridge {
 
   contract() {
     return { version: CONTROL_VERSION, domain: 'app', provider: 'deepseek',
-      epoch: this.epoch, capabilities: [...CAPABILITIES, ...(this.desktopHost && this.ctx.sessionQuery?.observeSession &&
+      epoch: this.epoch, capabilities: [...CAPABILITIES,
+        ...(this.desktopHost && this.ctx.sessionQuery?.listSessions && this.ctx.sessionQuery?.readSession
+          ? ['session.list.v1', 'session.history.v1'] : []), ...(this.desktopHost && this.ctx.sessionQuery?.observeSession &&
         this.ctx.sessionController?.create && this.ctx.sessionController?.resolveAgent
         ? ['task.create.v1', 'task.resume.v1', 'task.inspect.v1'] : [])] }
   }
@@ -151,6 +154,7 @@ export class Bridge {
     if (request === null || typeof request !== 'object' || Array.isArray(request)) {
       throw new Error('request must be an object')
     }
+    if (request.op?.startsWith('session.') && !request.control) throw new Error('session read requires an App operation binding')
     this.validateControl(request)
     this.lastSeen = Date.now()
     switch (request.op) {
@@ -160,6 +164,59 @@ export class Bridge {
         return this.taskSession(request)
       case 'prompt.lookup':
         return this.lookup(request.sessionId, request.requestId)
+      case 'session.list.v1': {
+        if (request.control.sessionId !== 'catalog') throw new Error('invalid catalog binding')
+        const rows = await this.ctx.sessionQuery.listSessions()
+        // Resolve titles on the existing host. Avoid repeatedly folding cold logs
+        // during the one-second state refresh.
+        const ids = new Set(rows.map(row => row.header.id))
+        for (const id of this.titles.keys()) if (!ids.has(id)) this.titles.delete(id)
+        const now = Date.now()
+        const missing = rows.filter(({header}) => (this.titles.get(header.id)?.expires ?? 0) <= now)
+          .slice(0, 32).map(row => row.header.id)
+        if (missing.length && this.ctx.sessionQuery.readTitleSnapshots) {
+          const titles = await this.ctx.sessionQuery.readTitleSnapshots(missing)
+          for (const result of titles) {
+            if (result.status !== 'fulfilled' || !missing.includes(result.value.session.id)) continue
+            const title = result.value.title
+            this.titles.set(result.value.session.id, {title: title?.title, updatedAt: title?.updatedAt, expires: now + 60000})
+          }
+        }
+        const sessions = rows.map(({header}) => {
+          const {id, createdAt, cwd, parentSession, origin} = header
+          const {title, updatedAt} = this.titles.get(id) ?? {}
+          return {id, createdAt, cwd, parentSession, origin, title, updatedAt}
+        })
+        if (Buffer.byteLength(JSON.stringify(sessions)) > 3 << 20) throw new Error('catalog too large')
+        const registry = this.ctx.workspaceRegistry
+        const workspaces = registry?.list().map(({id, title, path, sessionIds}) => ({id, title, path, sessionIds})) ?? []
+        const workspace = {
+          global: {workspaceIds: workspaces.map(w => w.id), archivedSessionIds: registry?.archivedSessionIds ?? [],
+            pinnedSessionIds: registry?.pinnedSessionIds ?? []},
+          tables: {workspaces: Object.fromEntries(workspaces.map(w => [w.id, w]))}
+        }
+        return {epoch: this.epoch, sessions, workspace}
+      }
+      case 'session.history.v1': {
+        const {sessionId, offset, total} = request
+        if (!sessionId || !Number.isSafeInteger(offset) || offset < 0) throw new Error('invalid history cursor')
+        const snapshot = await this.ctx.sessionQuery.readSession(sessionId)
+        if (snapshot.session.id !== sessionId || offset > snapshot.events.length ||
+            (offset && (!Number.isSafeInteger(total) || total > snapshot.events.length || offset >= total))) {
+          throw new Error('session history changed')
+        }
+        // Keep an append-only prefix stable as the running session advances.
+        const end = offset ? total : snapshot.events.length
+        const events = []
+        let bytes = 0
+        for (let i = offset; i < end && events.length < 1024; i++) {
+          bytes += Buffer.byteLength(JSON.stringify(snapshot.events[i])) + 1
+          if (bytes > 3 << 20) break
+          events.push(snapshot.events[i])
+        }
+        if (!events.length && offset < end) throw new Error('history item too large')
+        return {epoch: this.epoch, sessionId, offset, total: end, events}
+      }
       case 'state':
         return this.state()
       case 'prompt': {

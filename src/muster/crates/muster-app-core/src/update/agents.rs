@@ -212,6 +212,7 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
     state.agent_catalog_pending.clear();
     state.agent_catalog_pages.clear();
     state.agents_epoch += 1;
+    state.dot_open_epoch += 1;
     let epoch = state.agents_epoch;
     // An offline Mac is neither asked nor shown (its cache stays on disk);
     // it is listed again once presence says it is back.
@@ -253,6 +254,14 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
         );
         let (watch, token) = state.new_watch();
         state.catalog_watches.insert(device.clone(), watch);
+        watch_dots(
+            ctx,
+            epoch,
+            device.clone(),
+            name.clone(),
+            self_id.clone(),
+            token.clone(),
+        );
         let host = device.clone();
         spawn_catalog_watch(
             ctx,
@@ -276,6 +285,58 @@ pub(super) fn load_catalog(state: &mut State, ctx: &Ctx) {
             },
         );
     }
+}
+
+// Keep Dots independent so a host without ChatGPT cannot delay the main list.
+fn watch_dots(
+    ctx: &Ctx,
+    epoch: u64,
+    device: String,
+    name: String,
+    local: String,
+    token: CancellationToken,
+) {
+    let backend = ctx.backend.clone();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        loop {
+            let request = async {
+                let client = backend.client_for(&device, &local).await?;
+                unary(
+                    &client,
+                    Req::AgentList(v1::AgentListRequest {
+                        provider: muster_agent::desktop_chat::DOTS_PROVIDER.into(),
+                        ..Default::default()
+                    }),
+                )
+                .await
+            };
+            let result = tokio::select! {
+                _=token.cancelled()=>return,
+                result=tokio::time::timeout(Duration::from_secs(5),request)=>result,
+            };
+            let mut rows = match result {
+                Ok(Ok(Resp::AgentSessions(page))) => page.sessions,
+                _ => vec![],
+            };
+            rows.retain(muster_agent::desktop_chat::is_dot);
+            for row in &mut rows {
+                row.device_id = device.clone();
+                row.device_name = name.clone();
+            }
+            if tx
+                .send(loop_message(Msg::Dots {
+                    epoch,
+                    device: device.clone(),
+                    rows,
+                }))
+                .is_err()
+            {
+                return;
+            }
+            tokio::select! {_=token.cancelled()=>return,_=tokio::time::sleep(Duration::from_secs(20))=>{}}
+        }
+    });
 }
 
 /// What one catalog watch reports: a page of the host's sessions (or why
@@ -470,6 +531,44 @@ pub(super) fn open_agent(state: &mut State, ctx: &Ctx, session_id: String) {
             id: session_id.clone(),
             ..Default::default()
         });
+    if muster_agent::desktop_chat::is_dot(&session) {
+        state.dot_open_epoch += 1;
+        let view = state.dot_open_epoch;
+        let tx = ctx.tx.clone();
+        let epoch = state.chat_call_epoch;
+        spawn(ctx, async move {
+            let result = protected_chat_call(
+                tx,
+                epoch,
+                device.clone(),
+                session.provider.clone(),
+                Req::AgentChatOpen(v1::AgentChatOpenRequest {
+                    provider: session.provider.clone(),
+                    chat: session.id.clone(),
+                    ..Default::default()
+                }),
+            )
+            .await;
+            let result = match result {
+                Ok(Resp::AgentSession(mut opened))
+                    if opened.id == session.id && muster_agent::desktop_chat::is_dot(&opened) =>
+                {
+                    opened.device_id = device.clone();
+                    opened.device_name = session.device_name;
+                    Ok(opened)
+                }
+                Err(err) => Err(err),
+                _ => Err(unexpected()),
+            };
+            Msg::DotOpened {
+                view,
+                device,
+                result: Box::new(result),
+            }
+        });
+        return;
+    }
+    state.dot_open_epoch += 1;
     show_chat(state, ctx, device, session);
 }
 
@@ -1632,8 +1731,15 @@ pub(super) fn msg_agents(
             // Catalog notices from older peers describe optional native metadata.
             // Keep them silent; transport and mutation failures have separate paths.
 
-            state.agents.sessions.retain(|s| s.device_id != device);
-            state.agents.sessions.extend(sessions);
+            state
+                .agents
+                .sessions
+                .retain(|s| s.device_id != device || muster_agent::desktop_chat::is_dot(s));
+            state.agents.sessions.extend(
+                sessions
+                    .into_iter()
+                    .filter(|s| !muster_agent::desktop_chat::is_dot(s)),
+            );
             state.agents.sessions.sort_by(|a, b| {
                 b.updated_unix
                     .cmp(&a.updated_unix)

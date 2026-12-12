@@ -140,9 +140,12 @@ fn scan(
             page.sessions.push(session);
             continue;
         }
-        let Some(d) = discovered
-            .filter(|d| !d.archived && !d.hidden && d.provider.profile().records.is_some())
-        else {
+        let Some(d) = discovered.filter(|d| {
+            !crate::app_rpc::is(d)
+                && !d.archived
+                && !d.hidden
+                && d.provider.profile().records.is_some()
+        }) else {
             partial = true;
             continue;
         };

@@ -67,12 +67,12 @@ pub(super) struct PendingPrompt {
     confirmation: Option<crate::control_guard::Confirmation>,
 }
 
-fn bare(id: &str) -> &str {
+pub(super) fn bare(id: &str) -> &str {
     id.strip_prefix(ORCA_SESSION).unwrap_or(id)
 }
 
 /// What Orca's hook state says a terminal agent does.
-fn state_of(state: &str) -> SessionState {
+pub(super) fn state_of(state: &str) -> SessionState {
     match state {
         "working" => SessionState::Running,
         "waiting" | "blocked" => SessionState::WaitingApproval,
@@ -116,19 +116,31 @@ fn read(
     link: &rpc::Link,
     home: &Path,
     known: &dyn Fn(&str, Agent) -> bool,
+    listed: Option<&Value>,
 ) -> Option<HashMap<String, Hosted>> {
+    let rows = match listed {
+        // Both providers must observe the same agent.list snapshot.
+        Some(result) => rows(result),
+        // Offline chat fixtures exercise terminal RPC independently.
+        None => {
+            if !identity::path(home).is_file() {
+                return Some(HashMap::new());
+            }
+            let request = Request::agent_list(None).ok()?;
+            let result = link
+                .call(&Launch(link.process()), &request, TIMEOUT)
+                .inspect_err(|error| log::debug!(target: "agent", "Orca's agents: {error}"))
+                .ok()?;
+            rows(&result)
+        }
+    };
+    if rows.is_empty() {
+        return Some(HashMap::new());
+    }
     let db = identity::path(home);
-    // Orca writes the record when it first identifies an agent: without it
-    // no terminal agent is anyone's conversation yet.
     if !db.is_file() {
         return Some(HashMap::new());
     }
-    let request = Request::agent_list(None).ok()?;
-    let result = link
-        .call(&Launch(link.process()), &request, TIMEOUT)
-        .inspect_err(|error| log::debug!(target: "agent", "Orca's agents: {error}"))
-        .ok()?;
-    let rows = rows(&result);
     let ids: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
     let links = identity::links(&db, &ids)
         .inspect_err(|error| log::debug!(target: "agent", "Orca's agent identities: {error}"))
@@ -171,11 +183,12 @@ pub(super) fn refresh(
     bridge: &Arc<Bridge>,
     link: &rpc::Link,
     at: &Serving,
+    listed: Option<&Value>,
     send: &dyn Fn(&str, ControllerEvent),
 ) {
     let known =
         |session: &str, of: Agent| agent.session_provider(session).as_deref() == Some(of.as_str());
-    let Some(found) = read(link, &bridge.home, &known) else {
+    let Some(found) = read(link, &bridge.home, &known, listed) else {
         return;
     };
     let previous = std::mem::replace(

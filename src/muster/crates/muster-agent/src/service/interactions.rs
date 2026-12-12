@@ -8,6 +8,21 @@ impl AgentService {
         let Some(discovered) = discovered.filter(|d| !d.hidden) else {
             return Ok(Vec::new());
         };
+        if app_rpc::is(&discovered) && discovered.provider == orca_ide::PROVIDER {
+            let Some(bridge) = self
+                .links
+                .iter()
+                .find(|(p, _)| *p == discovered.provider)
+                .and_then(|(_, l)| l.clone().as_any().downcast::<orca_ide::live::Bridge>().ok())
+            else {
+                return Ok(vec![]);
+            };
+            return Ok(bridge
+                .cards(session)?
+                .into_iter()
+                .map(|(_, row)| row)
+                .collect());
+        }
         let driver = discovered.provider.driver();
         let mut messages = driver.queued(
             &self.config,
@@ -42,7 +57,15 @@ impl AgentService {
         if !self.watched() {
             return;
         }
-        let ids: Vec<_> = self.inner.lock().unwrap().open.keys().cloned().collect();
+        let ids: Vec<_> = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .open
+                .keys()
+                .filter(|id| !inner.rpc.contains_key(*id) || inner.watching.contains_key(*id))
+                .cloned()
+                .collect()
+        };
         for session in ids {
             let Ok(messages) = self.queued_messages(&session) else {
                 continue;

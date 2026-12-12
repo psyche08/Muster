@@ -52,6 +52,17 @@ impl AgentService {
     }
 
     /// Reads only the desktop app's catalog database, never credentials or transcripts.
+    pub fn local_dots(&self) -> Result<Vec<muster_proto::v1::AgentSession>, Error> {
+        let home = self.config.codex_home.as_ref().ok_or_else(|| {
+            Error::Unavailable(crate::display!(
+                agent_errors::CHATGPT_CATALOG_HOME_UNAVAILABLE
+            ))
+        })?;
+        let mut source = self.chatgpt_catalog.lock().unwrap();
+        source.read_home(home)?;
+        Ok(source.dots.clone())
+    }
+
     pub fn local_chatgpt_catalog(&self) -> Result<muster_proto::v1::AgentChatCatalog, Error> {
         let home = self.config.codex_home.as_ref().ok_or_else(|| {
             Error::Unavailable(crate::display!(
@@ -84,7 +95,9 @@ impl AgentService {
             let titled: Vec<&String> = inner
                 .chats
                 .iter()
-                .filter(|(_, e)| e.app == app && &e.title == title)
+                .filter(|(_, e)| {
+                    e.app == app && !matches!(e.key, ChatKey::Dot(_)) && &e.title == title
+                })
                 .map(|(id, _)| id)
                 .collect();
             if let [only] = titled.as_slice() {

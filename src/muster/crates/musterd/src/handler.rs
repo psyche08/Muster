@@ -155,6 +155,12 @@ fn access_for(req: &Req) -> Access {
             provider: Some(r.provider.clone()),
             control: true,
         }),
+        Req::AgentList(r) if r.provider == muster_agent::desktop_chat::DOTS_PROVIDER => {
+            Access::Need(Permission::Agent {
+                provider: Some("codex".into()),
+                control: false,
+            })
+        }
         Req::AgentList(r) if r.provider.is_empty() => agents(false),
         Req::AgentList(r) => Access::Need(Permission::Agent {
             provider: Some(r.provider.clone()),
@@ -662,6 +668,11 @@ fn authorize_request(
                 daemon_errors::ONLY_ADMIN_CAN_INVITE
             )));
         }
+        if matches!(access, Access::Need(Permission::NetworkAdmin)) && !member.is_admin() {
+            return Err(Error::Unauthorized(muster_agent::display!(
+                daemon_errors::PAIRED_ADMIN_ONLY
+            )));
+        }
         // Browser CDP works while the screen stays locked, and never turns into
         // an unlock lease. `locked.control` admits it on its own (ADR 0120).
         if matches!(request, Req::BrowserCall(_)) && daemon.platform().locked() {
@@ -680,6 +691,26 @@ fn authorize_request(
                 )));
             }
         }
+    }
+    let dot = match request {
+        Req::AgentList(r) => r.provider == muster_agent::desktop_chat::DOTS_PROVIDER,
+        Req::AgentChatOpen(r) => muster_agent::desktop_chat::dot_id(&r.chat).is_some(),
+        _ if matches!(access, Access::AgentSession { .. } | Access::AgentReceipt) => {
+            let (session, _) = session_provider(daemon, request)?;
+            muster_agent::desktop_chat::dot_id(&session).is_some()
+        }
+        _ => false,
+    };
+    if dot {
+        admit(
+            daemon,
+            ctx,
+            &peer,
+            request,
+            &Permission::Chat {
+                provider: Some("chatgpt".into()),
+            },
+        )?;
     }
     if let Some(agent) = tmux_agent(request) {
         let session = agent_of(daemon)?.session(agent).ok_or_else(|| {
@@ -2406,6 +2437,22 @@ async fn dispatch(
                 },
             )
             .await?
+        }
+        Req::AgentList(r) if r.provider == muster_agent::desktop_chat::DOTS_PROVIDER => {
+            let agent = agent_of(daemon)?.clone();
+            let sessions = tokio::task::spawn_blocking(move || agent.local_dots())
+                .await
+                .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+            authorize_request(
+                daemon,
+                ctx,
+                &Req::AgentList(r.clone()),
+                &access_for(&Req::AgentList(r)),
+            )?;
+            Resp::AgentSessions(v1::AgentSessionPage {
+                sessions,
+                ..Default::default()
+            })
         }
         Req::AgentList(r) => {
             let agent = agent_of(daemon)?;

@@ -724,6 +724,20 @@ fn scope_policy_and_member_revocation_apply_to_active_window() {
                 None
             }
             3 => {
+                // A target can be removed only with another administrator left.
+                let promotion = Author {
+                    roster: &f.roster,
+                    signer: &f.admin,
+                }
+                .update(
+                    f.peer,
+                    DeviceUpdate {
+                        role: Some(muster_core::Role::Admin),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                f.roster.insert(promotion).unwrap();
                 f.remove(f.admin.public_key().device_id());
                 None
             }

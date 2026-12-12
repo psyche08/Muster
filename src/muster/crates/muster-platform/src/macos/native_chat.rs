@@ -222,6 +222,7 @@ mod tests {
         let conversation = chat::conversation(app, &tree);
         let key = match conversation.as_ref().map(|c| &c.key) {
             Some(ChatKey::New) => "new",
+            Some(ChatKey::Dot(_)) => "dot",
             Some(ChatKey::Id(_)) => "id",
             Some(ChatKey::Title(_)) => "title",
             None => "none",

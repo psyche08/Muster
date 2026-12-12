@@ -1443,6 +1443,21 @@ en = "All active members must support desktop permissions"
 zh-Hans = "所有活跃成员都必须支持桌面权限"
 note = "Sent as unavailable."
 
+[paired_admin_limit]
+en = "Keep at least one administrator. Only one mobile device and one desktop can be administrators."
+zh-Hans = "请至少保留一名管理员。移动端和桌面端各限一名管理员。"
+note = "Sent as conflict."
+
+[paired_admin_upgrade]
+en = "Before changing network roles for the first time, bring all paired devices online with dual administrator support."
+zh-Hans = "首次更改网络角色前，请让所有配对设备升级到支持双管理员的版本并保持在线。"
+note = "Sent as unavailable."
+
+[paired_admin_only]
+en = "Only a network administrator can manage membership."
+zh-Hans = "只有网络管理员可以管理成员。"
+note = "Sent as unauthorized."
+
 [all_paired_devices_must_online_support]
 en = "All paired devices must be online and support network access modes"
 zh-Hans = "所有已配对设备都必须在线，并支持网络访问模式"
