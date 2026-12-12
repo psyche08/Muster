@@ -135,8 +135,11 @@ order:
    - "Connect over" (U-f), a picker over `interface_options` (each
      `DeskChoice.label`), selecting `interface`, with the selected
      choice's `detail` ("Prefers Thunderbolt") under it. It sends
-     `DeskIntent.set_interface(value)` only when the value changes: every
-     write forgets what a pair learned (ADR 0452).
+     `DeskIntent.set_interface(value)` for every selection, as chosen.
+     app-core alone drops a choice that changes nothing, since every
+     write forgets what a pair learned (ADR 0452, ADR 0436 §5); the page
+     used to drop it too, against a projected value that can lag behind
+     the status app-core checks.
 6. **Release**, while `release_line` is set (musterd has answered):
    `release_line`, Rust's sentence ("⌃⌥⇧X returns your keyboard and mouse
    to this Mac", ADR 0436 §2.7); Swift composes no sentence around
@@ -341,10 +344,13 @@ page is where it is changed (ADR 0436 §6).
   and "Arrangement", with the inspector's "X" and "Y" (排列, X, Y).
   "Pointer is here" and "%@, pointer is here" were literals here and are
   now Rust's `a11y_value`; they were removed from the String Catalog.
-  Everything else is Rust text and is never
-  translated in Swift. zh-Hans keeps computer terms in English and uses
-  键盘和鼠标, 显示器, 共享的 Mac and 收回控制. A one-line title that
-  truncates carries its full text as a tooltip.
+  Everything else is Rust text and is never translated in Swift, apart
+  from the two kinds of catalog format ADR 0436 §2.7 allows around Rust
+  values: the spoken list join "%@, %@" ("%@，%@"), and the spoken tone
+  of an arrangement issue, "Error: %@" and "Warning: %@" (§5), which
+  VoiceOver reads in place of the symbol. zh-Hans keeps computer terms
+  in English and uses 键盘和鼠标, 显示器, 共享的 Mac and 收回控制. A
+  one-line title that truncates carries its full text as a tooltip.
 - The pages and their pure logic live in `Sources/MusterUI/Settings/`, so
   `swift test` covers them: `SettingsCategory`, `SettingsNavigation`,
   `SettingsActions` (what a control sends, and whether it asks first),
@@ -634,7 +640,17 @@ See §8. Results are recorded here as each slice lands.
   `DisplaysSettingsTests.testAskBeforeDimSendsItsIntent`,
   `ArrangementSheetTests.testSpokenValueIsRusts` and the sheet laid out
   with the hint; `python3 scripts/check-i18n.py`. `xcodebuild` was not
-  run.
+  run. Three tests named above were dropped here, not kept:
+  `testShareSwitchSendsSetShareWithoutAsking` (S18-2) asserted the
+  one-click grant the gaps removed and is replaced by
+  `testShareSwitchAsksBeforeSharingAndStopsAtOnce`; `testPermissionTone`
+  (S18-2) and its joined successor `testPermissionToneIsThePanels`
+  checked a tone Swift derived, which is now Rust's `PermissionRow.tone`,
+  asserted in app-core
+  (`update::desk::tests::needs_permission_mode_from_adapter_down_and_missing_grant`
+  and `fresh_mac_has_no_permission_row_or_problem_badge`), while
+  `SharedMacsSectionTests.testPermissionExpansion` keeps the panel's
+  expansion rule.
 - The Xcode build after the gaps branch (`5512401f`) was merged into
   the joined desk branch, the same run as ADR 0437's: the regenerated
   project matched the committed one apart from XcodeGen 2.49's
@@ -650,6 +666,20 @@ See §8. Results are recorded here as each slice lands.
   the full `swift test` passed (389 tests, 0 failures). The share
   switch's alert, "Ask before dimming", the loading text, the
   inspector's hint and Rust's tile values thus build in the app target.
+- Final review findings on the desk branch (`db2f5074`), 2026-12-12:
+  "Connect over" sends every selection (`SettingsActions.setInterface`
+  lost its `from:` check), leaving the same-value and empty-value rule to
+  app-core's `changes_interface` (§2 item 5);
+  `testInterfaceIsSentOnlyOnARealChange` (S18-2) is replaced by
+  `SharedMacsSettingsTests.testInterfacePickerSendsEverySelection`. §7
+  records the two catalog formats Swift puts around Rust values (the
+  spoken join and an issue's spoken tone, ADR 0436 §2.7), and the gaps
+  entry above names the three tests it dropped and their successors.
+  Checks: the full `swift test` (390 tests, 0 failures), the Xcode builds
+  recorded in ADR 0437 (MusterMac through the link of the `Muster`
+  executable, and the iOS compile check of MusterUI), `python3
+  scripts/check-i18n.py`, `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there, and no acceptance is planned for them. Windows and

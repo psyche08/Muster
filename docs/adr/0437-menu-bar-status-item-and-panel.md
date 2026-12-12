@@ -4,7 +4,9 @@
 - Status: Proposed; S17-0 to S17-6 built (start-up, windows, tokens,
   glyphs, the status item, the panel shell with Pause Sharing and Quit,
   Shared Macs and Displays) and joined with ADR 0438's Settings pages;
-  coordinator checks and device acceptance pending
+  §11 item 8 (the token lint, the Settings › General rows and the
+  right-click menu's ⌥ item) open; coordinator checks and device
+  acceptance pending
 - Related:
   - [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (desk and
     displays design, slice S17 of its plan);
@@ -110,7 +112,7 @@
     `StatusItemController`;
   - `WindowPresenter` (which also sends an action, then presents it) and
     `WindowOpenerBridge`;
-  - later: `PanelFrame`, `MenuPanelWindow`, `MenuPanelController`,
+  - `PanelFrame`, `MenuPanelWindow`, `MenuPanelController`,
     `MenuPanelModel`, the panel views, `PreviewThrottle` and
     `PauseAndQuit`.
 - `Apps/macOS` keeps only `@main` and `MusterAppDelegate`.
@@ -131,9 +133,10 @@
 - No asset-catalog colour: `swift test` has no catalog, so tests and the
   app read the same values. The app's `AccentColor` stays the tint of
   system controls.
-- `MusterPrimaryButtonStyle` and the directory-scoped token lint
-  (menu-bar-ui §7.6) come with the panel (S17-4), the first code that
-  draws with tokens.
+- `MusterPrimaryButtonStyle` came with the panel (S17-4), the first code
+  that draws with tokens. The directory-scoped token lint (menu-bar-ui
+  §7.6, `scripts/check-design-tokens.py`) is not built: it is open
+  (§11, item 8).
 
 ### 5. Status glyphs
 
@@ -188,10 +191,10 @@
     as its tooltip; it sends
     `MenuAction{row_key: desk.key, action_id: id}`, and its presentation
     applies;
-  - Quit Muster (`NSApp.terminate`), which leaves musterd and sharing
-    running; holding ⌥ shows "Pause Sharing and Quit"
-    (`pause_and_quit_label`, §8) while that label is not empty. The ⌥
-    item comes with §8 in S17-5.
+  - Quit Muster (`NSApp.terminate`), which always leaves musterd and
+    sharing running. The menu has no ⌥ "Pause Sharing and Quit" item yet:
+    it is open (§11, item 8). Until it lands, only the panel footer's
+    Quit, and ⌥⌘Q while the panel is open, pause sharing first (§8).
 - AppKit text uses `String(localized:)`, so the String Catalog and
   check-i18n see it (§9).
 
@@ -244,7 +247,8 @@
   inline confirmation in its row: Rust's `title` and `message`, then
   `cancel_label` and `confirm_label`. Opening it moves focus to Cancel,
   and closing it (Cancel, the confirm button, Esc) moves focus back to
-  the row; Esc cancels the confirmation before it closes the panel. It
+  the row, or in Shared Macs to the control that opened it (below); Esc
+  cancels the confirmation before it closes the panel. It
   draws the action as Rust sends it now, and closes when Rust drops the
   row, the action, its `confirm` or its `enabled`. The panel opens no sheet, alert
   or popover: a second window over a non-activating panel would take key
@@ -275,11 +279,17 @@
     panel's focus order: this Mac's switch, the map and each member row as
     `sharedMacs(key)`, Rust's buttons as `action(row_key, id)`, then an
     open confirmation's Cancel and confirm after the element it opened
-    under. The switch is the initial focus when no session row takes it,
-    and a closing confirmation gives focus back to the switch, the map or
-    the member row that carries its key. A member's switch has its own
-    focus id (`PanelFocusID.memberShare`, by the member's key), so focus
-    stays on it while Rust swaps the action under it;
+    under. The switch is the initial focus when no session row takes it.
+    A closing confirmation gives focus back to what opened it, chosen
+    when it opens (`PanelLayout.returnFocus`, kept in `PanelPending`): a
+    member's switch for the action the switch presses, the map for a
+    tile's Stop Sharing (a tile is not a focus stop), otherwise the
+    switch or member row that carries its key, otherwise the button
+    itself (a permission's fix). The choice stands while it is still
+    drawn, so the map gets focus back even when Rust drops the tile. A
+    member's switch has its own focus id (`PanelFocusID.memberShare`, by
+    the member's key), so focus stays on it while Rust swaps the action
+    under it;
   - the header row reads "Shared Macs, This Mac" as one heading
     (title and scope, menu-bar-ui §11.1), with this Mac's switch at its
     trailing edge: `DeskView.enabled`, labelled by `switch_label`, sending
@@ -372,9 +382,11 @@
   accident); Return and Space press a focused button. When Rust sends
   `FIRST_ATTENTION`, focus starts on the first attention row's PRIMARY
   action, or on the row when it has none.
-- **Accessibility.** A `ChatTurnProgress` overload of `TurnProgress.title`
-  gives a WORKING row its spoken phrase, since `TurnProgressLabel` is
-  hidden from VoiceOver. `focus` and `announce` apply once per id.
+- **Accessibility.** `TurnProgress.parts` gives a WORKING row's spoken
+  label its tokens and clock, since `TurnProgressLabel` is hidden from
+  VoiceOver. Every label Swift speaks from several of Rust's fields joins
+  them with `PanelSpeech.join` (§9). `focus` and `announce` apply once
+  per id.
 
 ### 8. Pause Sharing and Quit
 
@@ -399,6 +411,12 @@
   "打开 Muster", "Quit Muster" / "退出 Muster", "Shared Macs" /
   "共享的 Mac" and "Displays" / "显示器". Existing keys are reused:
   "Muster could not start", "Settings…", "Muster" (not translated).
+- Spoken labels Swift puts together from several of Rust's fields
+  (headings with their scope, rows, a member's name, summary and
+  presence, a display's percent and state) join them with
+  `PanelSpeech.join`, through the String Catalog's "%@, %@" / "%@，%@",
+  the punctuation of Rust's `desk.a11y_join` (ADR 0436 §2.7), never a
+  literal ", ".
 - Text from Rust view fields is already localized and is never translated
   again in Swift. The words the first panel drew as literals, "Online",
   "Reconnecting", "Offline", "Pointer is here", "%@, pointer is here" and
@@ -720,6 +738,52 @@ Results are recorded here as each slice lands.
   member share switch, Rust's presence, value and loading text and the
   String Catalog without the removed literals therefore build in the app
   target too, not only in the package.
+- Final review findings on the desk branch (`db2f5074`), 2026-12-12:
+  - focus after a confirmation in Shared Macs: `PanelLayout.returnFocus`
+    picks, when the confirmation opens, where focus goes back (the
+    member's switch for the action it presses, the map for a tile's,
+    otherwise the carrier of the key, otherwise the button itself), and
+    `PanelPending.returnFocus` keeps it while it is still drawn. A tile's
+    Stop Sharing used to give focus to nothing, since tiles are not
+    focus stops, and a member's Share gave it to the row instead of the
+    switch;
+  - spoken labels the panel puts together (`PanelSpeech`, the Shared
+    Macs heading, member and permission labels, a display's spoken
+    value) join their parts through `PanelSpeech.join` and the String
+    Catalog's "%@, %@" / "%@，%@" instead of a literal ", " (§9);
+    `TurnProgress.parts` replaces the `separator:` parameter of
+    `TurnProgress.title`;
+  - §3 no longer calls the built panel files "later"; §4 and §6 say the
+    token lint and the right-click menu's ⌥ item are open, as §11 item 8
+    does, and the Status line and README row name item 8. Right-clicking
+    Quit Muster always leaves sharing running; only the panel footer's
+    ⌥ Quit (and ⌥⌘Q in the panel) pauses first.
+
+  Checks: `cargo build -p muster-ffi` under the build lock, then `swift
+  build` and the full `swift test` with that library (390 tests, 0
+  failures; new:
+  `SharedMacsSectionTests.testClosingConfirmationGivesFocusBackToWhatOpenedIt`,
+  which covers Cancel, Esc and Confirm on a tile's Stop Sharing going
+  back to the map, a member's Share going back to its switch, the row's
+  own Stop Sharing going back to the row, and the map still getting
+  focus when Rust drops the tile;
+  `MenuPanelModelTests.testInlineConfirmSendsOnlyWhenConfirmed` now also
+  checks the chosen return target). The String Catalog gained
+  "%@, %@", so the Xcode build ran under the build lock: `xcodebuild
+  -scheme MusterMac -configuration Debug CODE_SIGNING_ALLOWED=NO`,
+  linked against the debug `libmuster_ffi.a` and with
+  `MUSTER_CARGO_TARGET_DIR` set to an empty folder, recompiled the 35
+  changed Swift steps incrementally (the derived data's `Build` folder
+  was kept this time), compiled the String Catalogs and linked
+  `Muster.debug.dylib` and the `Muster` executable with no Swift warning
+  and no `error:` line, then stopped, as expected, at "Bundle musterd
+  and muster" (no release musterd); the iOS compile check of MusterUI
+  for 'generic/platform=iOS Simulator' succeeded with no Swift warning.
+  No file under `Apps/` was added or removed, so the project needs no
+  regeneration. `python3 scripts/check-i18n.py`, `python3
+  scripts/check-public-content.py` and `scripts/check-adr.sh
+  origin/main` passed. Still unverified: the on-screen focus move back
+  to the map or the switch (a device check, T5).
 - Platform scope: the status item, the panel, Shared Macs and Displays
   are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
   and their builds are a compile check only (shared protos), not feature

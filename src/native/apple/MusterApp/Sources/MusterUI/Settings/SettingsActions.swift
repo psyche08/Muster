@@ -51,10 +51,10 @@ struct SettingsActions {
         desk(.setAllowRelay(allow))
     }
 
-    /// "Connect over": sent only on a real change, since every write forgets
-    /// what a pair learned (ADR 0452).
-    func setInterface(_ value: String, from current: String) {
-        guard !value.isEmpty, value != current else { return }
+    /// "Connect over": every selection, as chosen. app-core writes only a
+    /// real change, since every write forgets what a pair learned (ADR
+    /// 0452, ADR 0436 §5), so the rule has one home.
+    func setInterface(_ value: String) {
         desk(.setInterface(value))
     }
 

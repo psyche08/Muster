@@ -66,14 +66,18 @@ enum TurnProgress {
     }
 
     /// The same reading after a title a row carries apart from its
-    /// progress: the menu bar's WORKING session rows, whose
-    /// `TurnProgressLabel` VoiceOver skips (ADR 0437 §7). Spoken lists join
-    /// with ", ".
-    static func title(_ title: String, progress: Muster_App_ChatTurnProgress, now: Date,
-                      separator: String = separator) -> String {
+    /// progress.
+    static func title(_ title: String, progress: Muster_App_ChatTurnProgress, now: Date) -> String {
+        ([title] + parts(progress, now: now)).filter { !$0.isEmpty }.joined(separator: separator)
+    }
+
+    /// The token label and the clock, leaving out what Rust does not know:
+    /// what the menu bar's WORKING session rows speak, since VoiceOver
+    /// skips their `TurnProgressLabel` (ADR 0437 §7).
+    static func parts(_ progress: Muster_App_ChatTurnProgress, now: Date) -> [String] {
         let started = progress.startedUnix
         let clock = started > 0 ? self.clock(Int64(now.timeIntervalSince1970) - Int64(started)) : ""
-        return [title, progress.tokensLabel, clock].filter { !$0.isEmpty }.joined(separator: separator)
+        return [progress.tokensLabel, clock].filter { !$0.isEmpty }
     }
 }
 #endif

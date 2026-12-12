@@ -211,7 +211,7 @@ struct SharedMacsSettings: View {
             if !desk.interfaceOptions.isEmpty {
                 Picker(selection: Binding(
                     get: { desk.interface },
-                    set: { actions.setInterface($0, from: desk.interface) }
+                    set: { actions.setInterface($0) }
                 )) {
                     ForEach(desk.interfaceOptions, id: \.value) { choice in
                         Text(choice.label).tag(choice.value)

@@ -351,6 +351,43 @@ async fn tile_context_menu_offers_arrange_and_stop_sharing() {
     );
 }
 
+/// A tile's Stop Sharing is written only while the map still offers it: a
+/// confirmation left open after the Mac was removed or stopped sharing,
+/// or one sent for this Mac's own tile, writes nothing.
+#[tokio::test]
+async fn stale_tile_stop_sharing_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    set_status(&mut state, arranged());
+    assert_eq!(
+        ids(&find(&map(&state).tiles, C1).actions),
+        [ARRANGE, STOP_SHARING]
+    );
+
+    // Mac-C's entry goes while its confirmation is open.
+    let mut removed = arranged();
+    removed
+        .policy
+        .as_mut()
+        .unwrap()
+        .grants
+        .retain(|g| g.device_id != "mac-c");
+    set_status(&mut state, removed);
+    assert!(map(&state).tiles.iter().all(|t| t.key != C1));
+    fixtures::act(&mut state, &ctx, C1, STOP_SHARING);
+
+    // Mac-B stops being shared; its tile stays and offers Arrange… only.
+    let mut unshared = arranged();
+    unshared.policy.as_mut().unwrap().grants[0].share = false;
+    set_status(&mut state, unshared);
+    fixtures::act(&mut state, &ctx, B1, STOP_SHARING);
+
+    // This Mac's tile never offers it.
+    fixtures::act(&mut state, &ctx, A1, STOP_SHARING);
+    assert!(state.desk.sent.is_empty(), "{:?}", state.desk.sent);
+}
+
 /// The mini map shows this Mac and the Macs with an entry here; another
 /// Mac on the layout is a wall for this Mac and is left out of it, while
 /// the draft, which Apply sends whole, keeps it.

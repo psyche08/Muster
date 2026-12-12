@@ -360,13 +360,16 @@ final class SharedMacsSettingsTests: XCTestCase {
         ])
     }
 
-    func testInterfaceIsSentOnlyOnARealChange() {
+    /// Every selection is sent as chosen, the selected value too: app-core
+    /// alone drops a choice that changes nothing (ADR 0436 §5).
+    func testInterfacePickerSendsEverySelection() {
         let recorder = Recorder()
-        recorder.actions.setInterface("auto", from: "auto")
-        recorder.actions.setInterface("", from: "auto")
-        XCTAssertTrue(recorder.sent.isEmpty)
-        recorder.actions.setInterface("thunderbolt", from: "auto")
-        XCTAssertEqual(recorder.sent, [.desk(Muster_App_DeskIntent.with { $0.op = .setInterface("thunderbolt") })])
+        recorder.actions.setInterface("auto")
+        recorder.actions.setInterface("thunderbolt")
+        XCTAssertEqual(recorder.sent, [
+            .desk(Muster_App_DeskIntent.with { $0.op = .setInterface("auto") }),
+            .desk(Muster_App_DeskIntent.with { $0.op = .setInterface("thunderbolt") }),
+        ])
     }
 
     func testInterfacePickerOffersEveryChoiceAndShowsTheChosenDetail() {

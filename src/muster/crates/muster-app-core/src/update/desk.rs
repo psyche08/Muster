@@ -557,7 +557,9 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
     } else if let Some(tile) = row_key.strip_prefix(TILE) {
         let device = tile.split('/').next().unwrap_or_default();
         match id {
-            STOP_SHARING if !device.is_empty() => {
+            // Only while the map still offers it: a confirmation kept open
+            // in the panel or an alert in Settings can outlive the tile.
+            STOP_SHARING if !device.is_empty() && tile_offers(state, row_key, id) => {
                 write(state, ctx, Op::SetRights(grant(device, false)), 0)
             }
             ARRANGE => arrangement::arrange(state, ctx),
@@ -603,6 +605,19 @@ fn switch_offers(state: &State, device: &str, id: &str) -> bool {
             .find(|g| g.device_id == device)
             .is_some_and(|g| (id == SHARE_OFF) == shares_with(g))
     })
+}
+
+/// Whether the mini map's tile `row_key` offers the enabled action `id`
+/// now. This Mac's own tiles and the tiles of a Mac whose entry went offer
+/// no Stop Sharing.
+fn tile_offers(state: &State, row_key: &str, id: &str) -> bool {
+    view(state)
+        .and_then(|view| view.layout)
+        .is_some_and(|layout| {
+            layout.tiles.iter().any(|tile| {
+                tile.key == row_key && tile.actions.iter().any(|a| a.id == id && a.enabled)
+            })
+        })
 }
 
 /// Settings › Shared Macs (ADR 0436 §9): the one-shot `settings_section`

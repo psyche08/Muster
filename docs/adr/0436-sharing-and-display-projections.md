@@ -4,7 +4,10 @@
 - Status: Proposed; the contract is frozen, and the daemon prerequisites,
   app-core's sharing and displays projections, the mini map, the
   arrangement draft and Settings navigation are built and tested on
-  macOS; the shells and device acceptance pending
+  macOS; the shells are drawn by ADR 0437 (the panel) and ADR 0438 (the
+  Settings pages), joined and checked with `swift test` and an unsigned
+  Xcode build; the compile checks of the other platforms (shared protos),
+  signed builds and device acceptance pending
 - Related:
   - [ADR 0412](0412-display-strings-in-english-and-chinese.md): text as
     catalog keys rendered in Rust.
@@ -723,15 +726,32 @@ page title "Shared Macs" / "共享的 Mac" (U-d), "Displays", "Add a Mac",
 "Options", "Connect over", "Allow sharing over relay connections" and its
 footer "Slower, and the relay can see keystroke timing.", "Release",
 "Permissions", "Brightness", "Control", "Use DDC/CI for this display",
-"Disconnected" and "Arrangement". None of them carries a value. Everything
-else is Rust text: Swift composes no sentence around a Rust value, so the
-Release section's line is `release_line`, not a Swift format string
-around `release_chord`. The words the Swift slices first drew as
-literals are Rust's too: presence ("Online", "Reconnecting", "Offline")
-is `presence_text`, a tile's spoken value ("Pointer is here" and its
-state) is `a11y_value`, the loading lines are `loading_text`, the
+"Disconnected" and "Arrangement", the inspector's "X" and "Y", the
+panel section's scope "This Mac" beside its title and the mini map's
+container label "Arrangement of shared Macs". None of them carries a
+value. Everything else is Rust text: Swift composes no sentence around a
+Rust value, so the Release section's line is `release_line`, not a Swift
+format string around `release_chord`. The words the Swift slices first
+drew as literals are Rust's too: presence ("Online", "Reconnecting",
+"Offline") is `presence_text`, a tile's spoken value ("Pointer is here"
+and its state) is `a11y_value`, the loading lines are `loading_text`, the
 inspector's empty line is `select_hint`, and a permission's colour is
 `tone`.
+
+Two catalog formats take Rust values, for VoiceOver only, and make no
+sentence of them:
+
+- "%@, %@" / "%@，%@" joins the parts of a label Swift speaks (a heading
+  and its scope, a member row's name, summary and presence, a display's
+  percent and state) with the punctuation `desk.a11y_join` uses, so each
+  language punctuates its own lists. It adds no word.
+- "Error: %@" / "错误：%@" and "Warning: %@" / "警告：%@" put an
+  arrangement issue's tone before its text. They are the spoken form of
+  the symbol Swift draws for the tone (`DraftIssue` shows FAILED and
+  ATTENTION by symbol and colour, which VoiceOver does not read), so an
+  error that blocks Apply never sounds like a note. They are the one
+  exception to the rule that Swift adds no word to Rust text; the
+  issue's text on screen has no such prefix (menu-bar-ui §3.4).
 
 ### 3. Daemon prerequisites (`muster.proto`, S16-1)
 
@@ -2056,6 +2076,49 @@ See the slices in §13. Results are recorded here as each lands.
   the linker's note on the size of the `__eh_frame` section
   (`linker_messages`), here for the debug `muster-ffi` library and the
   app-core and `muster-ffi` test binaries, not a code warning.
+- Final review findings on the desk branch (`db2f5074`), 2026-12-12:
+  - a map tile's Stop Sharing is written only while the projection still
+    offers it, enabled, on that tile (`tile_offers`, the pattern of
+    `addable` and `switch_offers`). A confirmation that outlives its tile
+    (the Mac was removed or is no longer shared) or one sent for this
+    Mac's own tile writes nothing, so the shell shows no FAILED notice
+    for something the person could no longer see. It only ever removed
+    access, so no grant was at risk. New:
+    `update::desk::arrangement::tests::stale_tile_stop_sharing_writes_nothing`;
+    `update::desk::tests::remove_and_stop_sharing_confirm_and_write` no
+    longer expects a write for a tile key the map does not draw;
+  - "Connect over": Settings now sends every selection and app-core's
+    `changes_interface` is the rule's one home (ADR 0438 §2); the Swift
+    copy compared against the projected `interface`, which can lag
+    behind the status app-core checks;
+  - §2.7 lists the remaining static literals ("X", "Y", "This Mac",
+    "Arrangement of shared Macs") and the two catalog formats Swift puts
+    around Rust values: the spoken list join "%@, %@" / "%@，%@" (the
+    punctuation of `desk.a11y_join`, replacing literal ", " joins in the
+    panel's spoken labels) and the spoken tone of an arrangement issue,
+    "Error: %@" / "Warning: %@", recorded as an exception for VoiceOver
+    in menu-bar-ui §3.4;
+  - the Status line and the README row say the shells are drawn (ADR
+    0437, ADR 0438); desk-plan S16 to S18 now match ADRs 0436 to 0438
+    ("Ask before dimming" allocated and drawn, `SharedMacsTile` with
+    `DeviceControlTile` kept private, the `Settings/` files, the real
+    test classes, the token lint and the Settings › General rows open,
+    and the lint's scope naming `Settings/`, where the pages live);
+    menu-bar-ui quotes the lock rule as the catalog words it, draws the
+    Shared Macs page's access lines and "Connect over" as built, and says
+    the right-click menu's ⌥ item is open.
+
+  Checks, each cargo run under the build lock after cleaning the
+  workspace crates: `cargo test -p muster-app-core` (453 unit tests, 1
+  ignored as before, and every integration test binary passed), clippy
+  (`--no-deps --all-targets`) on muster-app-core with no warning,
+  `rustfmt --edition 2024 --check` on the three touched Rust files,
+  `cargo build -p muster-ffi`, then `swift build` and the full `swift
+  test` linked against it (390 tests, 0 failures), the Xcode builds
+  recorded in ADR 0437, `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`. No proto
+  changed, so `gen-protos.sh` was not rerun.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS

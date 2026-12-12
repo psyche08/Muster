@@ -210,7 +210,7 @@ public enum MonitorRowText {
         case .pending, .deferred, .failed: state = row.stateText
         case .idle, .stale, .UNRECOGNIZED: state = ""
         }
-        return [percent(shown, locale: locale), state].filter { !$0.isEmpty }.joined(separator: ", ")
+        return PanelSpeech.join([percent(shown, locale: locale), state])
     }
 }
 #endif

@@ -601,6 +601,51 @@ final class SharedMacsSectionTests: XCTestCase {
         XCTAssertEqual(recorder.events, [.menuAction("desk.member.b", "share_off")])
     }
 
+    /// A closing confirmation gives focus back to what opened it (ADR 0437
+    /// §7): a tile's Stop Sharing to the map, a member's Share to its
+    /// switch, the member's right-click Stop Sharing to its row, whether
+    /// it closes by Cancel, Esc or Confirm, and the map still when Rust
+    /// drops the tile meanwhile.
+    func testClosingConfirmationGivesFocusBackToWhatOpenedIt() throws {
+        let recorder = PanelRecorder()
+        let model = recorder.model()
+        var desk = Self.sharing()
+        model.update(menuBar: PanelFixtures.menuBar(attention: [], sessions: [], focus: .none), desk: desk, monitors: nil)
+        let tile = try XCTUnwrap(desk.layout.tiles.first { $0.key == "desk.tile.b/2" })
+        let tileStop = try XCTUnwrap(tile.actions.first { $0.hasConfirm })
+
+        model.press(tileStop, rowKey: tile.key)
+        XCTAssertEqual(model.focusRequest?.target, .confirmCancel)
+        model.cancelPending()
+        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "Cancel goes back to the map")
+        model.press(tileStop, rowKey: tile.key)
+        XCTAssertTrue(model.escape())
+        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "so does Esc")
+        model.press(tileStop, rowKey: tile.key)
+        model.confirmPending()
+        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "and Confirm")
+        XCTAssertEqual(recorder.events, [.menuAction("desk.tile.b/2", "stop_sharing")])
+
+        let notShared = desk.members[3]
+        model.press(notShared.shareAction, rowKey: notShared.key)
+        model.cancelPending()
+        XCTAssertEqual(model.focusRequest?.target, .memberShare("desk.member.d"), "Share goes back to the switch")
+        model.press(notShared.shareAction, rowKey: notShared.key)
+        XCTAssertTrue(model.escape())
+        XCTAssertEqual(model.focusRequest?.target, .memberShare("desk.member.d"))
+
+        let member = desk.members[0]
+        model.press(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
+        model.cancelPending()
+        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.member.b"), "the row's own menu goes back to the row")
+
+        model.press(tileStop, rowKey: tile.key)
+        desk.layout.tiles.removeAll { $0.key == tile.key }
+        model.update(menuBar: model.menuBar, desk: desk, monitors: nil)
+        XCTAssertNil(model.pending, "the tile went, and its confirmation with it")
+        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "focus still lands on the map")
+    }
+
     /// The whole panel lays out with the section and an open confirmation
     /// in it, taller than without the section, and laying out sends
     /// nothing and keeps the confirmation.

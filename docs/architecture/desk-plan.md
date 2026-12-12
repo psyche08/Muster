@@ -572,12 +572,12 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
     - the mini map (tile state, pointer, arrow, context menu) and the arrangement draft, using `muster-desk` arrange; ADR 0451 placement;
     - the interface picker (ADR 0452), relay, `release_chord`, `take_back` and `resume`;
     - the Members tile with "Manage…".
-  - **Monitors projection.** `MonitorsView` for this Mac: apply modes, write states, blocks, the Settings detail line (`MonitorRow.detail`), the DDC switch, Disconnect (with its Confirm and the last-display reason), Reconnect, Forget, Refresh, Try Again and the Flowbar brightness-sync notice.
+  - **Monitors projection.** `MonitorsView` for this Mac: apply modes, write states, blocks, the Settings detail line (`MonitorRow.detail`), the DDC switch, Disconnect (with its Confirm and the last-display reason), Reconnect, Forget, Refresh, Try Again, the Flowbar brightness-sync notice, and "Ask before dimming" (`ask_before_dim`, `ask_before_dim_label`), musterd's existing stored setting.
   - **Actions.** Every button is a `PanelAction` sent as `menu_action{row_key, action_id}`; controls with a value use `DeskIntent` and `MonitorsIntent` (ADR 0436 §2.5). `PanelAction.presentation` is `RAISE_MAIN_WINDOW` on actions that open Muster's own Settings (`OpenSettings{section}`). Add, Allow, Remove, Stop Sharing and Disconnect carry a `Confirm`; a grant never offers "don't ask". `open_settings` on a permission row emits the existing `OpenUrl` effect with the pane for its `PermissionKind`; `restart_service` goes through the existing gated restart path; `copy_path` emits `CopyText`.
   - **Attention rows** for sharing and displays, including the one-time clipboard notice (ADR 0455). Dismissals persist in `menu-dismissed.json`.
   - **Pause Sharing and Quit.** `DeskIntent.pause_for_quit(id)`; the view echoes the id once `set_enabled(false)` answers OK.
   - **Text.** The i18n domains `desk` and `monitors`, and three `menu` keys. Count plurals use two keys chosen in Rust, following `timeline.toml` (menu-bar-ui §11.4).
-- **Not in S16.** No field is allocated for S10's `remote_capture` and `remote_capture_allowed`, nor for S13's remote groups, Dim all, Restore, "Ask before dimming" and outcome roll-up. There is no clipboard switch: `send_clipboard` is gone (ADR 0455).
+- **Not in S16.** No field is allocated for S10's `remote_capture` and `remote_capture_allowed`, nor for S13's remote groups, Dim all, Restore and outcome roll-up. "Ask before dimming" was first left to S13 too; ADR 0436 allocates it (`MonitorsView.ask_before_dim = 10`, `ask_before_dim_label = 11`, `MonitorsIntent.set_ask_before_dim = 3`), since the setting already exists in musterd, though nothing dims yet (ADR 0436 §6). There is no clipboard switch: `send_clipboard` is gone (ADR 0455).
 - **Files:**
   - `muster.proto`; `C:musterd/src/desk/{engine.rs, service.rs, mod.rs}`, `C:musterd/src/monitors/mod.rs`, the `C:muster-cli/src/desk.rs` literals, `C:musterd/tests/desk_service.rs`;
   - `app.proto`, the generated Swift and HarmonyOS copies, and `MA:Sources/MusterUI/MusterModel.swift` (the `copy_text` effect);
@@ -602,37 +602,37 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - **Pre-core states.** While `core == nil` the status item shows one of three Swift-decided states: Starting (dimmed, "Muster is starting"), Needs setup (`gate != nil`; dimmed with the PROBLEM badge) or Could not start (`startError != nil`; dimmed with the PROBLEM badge). In the last two a click opens the main window, which hosts `DesktopGateView` and the retry view; in Starting a click shows a minimal panel (menu-bar-ui §2.1).
   - **The panel.** A non-activating `NSPanel` hosts the SwiftUI panel. Its `NSHostingView` has `sizingOptions = []`; `MenuPanelController` reads the content's fitting height and applies it through the pure `PanelFrame` function (keeps the top edge, ignores differences under 0.5 pt, clamps to `min(visibleFrame.height − 96, 720)`). The panel follows menu-bar-ui §3–§4: sections, rows, the mini map, focus and announcements, against the ADR 0436 contract (the outcome strip is S13's).
   - **Testable parts live in MusterUI** (`#if os(macOS)`): `MenuBar/StatusGlyphs.swift` (the mode × badge table and the compositor of the 12 template images) and `MenuBar/PanelFrame.swift`. The mark, mode-marker and badge template PDFs are plain package resources (`Sources/MusterUI/Resources/StatusGlyphs/*.pdf`, `.process` in `Package.swift`, loaded through `Bundle.module`), not an asset catalog, because command-line SwiftPM does not compile `.xcassets`. `StatusItemController`, `MenuPanelController` and `WindowPresenter` also live in `MenuBar/` (ADR 0437 §3); `Apps/macOS` keeps only `@main` and `MusterAppDelegate`, which calls `MusterModel.startOnce()`.
-  - **Tokens.** `MusterTokens` (its AppKit appearance lookup under `#if os(macOS)`, with a `UITraitCollection` arm for iOS), `MusterPrimaryButtonStyle` (accent fill, `onAccent` label, token pairs for pressed and disabled), and `scripts/check-design-tokens.py`, scoped by directory to `MusterUI/MenuBar/`, `Desk/`, `Monitors/` and `DesignSystem/`, rejecting `.borderedProminent` there too (menu-bar-ui §7.6).
+  - **Tokens.** `MusterTokens` (its AppKit appearance lookup under `#if os(macOS)`, with a `UITraitCollection` arm for iOS) and `MusterPrimaryButtonStyle` (accent fill, `onAccent` label, token pairs for pressed and disabled) are built. `scripts/check-design-tokens.py`, scoped by directory to `MusterUI/MenuBar/`, `Monitors/`, `Settings/` and `DesignSystem/` and rejecting `.borderedProminent` there too (menu-bar-ui §7.6), is open (ADR 0437 §11, item 8).
   - **Windows.** `WindowGroup(id: "main")` stays. `WindowPresenter.showMain()` first looks for an existing main window (including a minimized one: deminiaturize, then `makeKeyAndOrderFront`), calls the captured `openWindow(id: "main")` from `WindowOpenerBridge` only when none exists, then activates. File › New Window is removed (`CommandGroup(replacing: .newItem)`, as `MusterDev/main.swift:77` does; owner decision 12), so the app has one main window.
   - **Accessibility.** `TurnProgressLabel` is `accessibilityHidden`; the session row's label adds a progress phrase (tokens, then a clock Swift computes at render time) through a new `ChatTurnProgress` overload of `TurnProgress.title`.
-  - **The icon setting.** "Show Muster in the menu bar" in Settings › General: `@AppStorage("menuBarShown")`, reported in `MenuPanel.status_item_shown`.
-  - **Keep Awake mirror.** "Keep Awake" and "Keep Screen On" toggles in Settings › General reuse the existing catalog keys and call `Caffeinate.shared.apply()` on change, as `KeepAwakeCommands` does (`KeepAwake.swift:68-75`), gated `#if os(macOS)`. Keep Awake stays in the app menu (ADR 0084).
+  - **The icon setting** (open, ADR 0437 §11 item 8). "Show Muster in the menu bar" in Settings › General: `@AppStorage("menuBarShown")`, reported in `MenuPanel.status_item_shown`.
+  - **Keep Awake mirror** (open, ADR 0437 §11 item 8). "Keep Awake" and "Keep Screen On" toggles in Settings › General reuse the existing catalog keys and call `Caffeinate.shared.apply()` on change, as `KeepAwakeCommands` does (`KeepAwake.swift:68-75`), gated `#if os(macOS)`. Keep Awake stays in the app menu (ADR 0084).
+  - **The right-click menu's ⌥ "Pause Sharing and Quit"** is open too (ADR 0437 §11 item 8): the menu's Quit always leaves sharing running, and the panel footer's ⌥ Quit pauses first.
   - **Remote capture** is not part of S17: the Remote viewer's capture report lands with S10, which allocates its own field and intent (ADR 0436).
 - **Files:**
   - `MA:Apps/macOS/{MusterMacApp.swift, MusterAppDelegate.swift}`; run `scripts/generate-project.sh` and commit the project diff;
-  - `MA:Sources/MusterUI/MenuBar/*` (panel views, controllers, `WindowPresenter.swift`, `StatusGlyphs.swift`, `PanelFrame.swift`), `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` (also drawn on Settings › Shared Macs), `MA:Sources/MusterUI/Monitors/MonitorRowView.swift`, `MA:Sources/MusterUI/Resources/StatusGlyphs/*.pdf` with `MA:scripts/generate-status-glyphs.py`, `MA:Package.swift` (resources);
+  - `MA:Sources/MusterUI/MenuBar/*` (panel views, controllers, `WindowPresenter.swift`, `StatusGlyphs.swift`, `PanelFrame.swift`, `SharedMacsSection.swift`), `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` (also drawn on Settings › Shared Macs), `MA:Sources/MusterUI/Monitors/{MonitorsPanelSection.swift, BrightnessControl.swift}`, `MA:Sources/MusterUI/Resources/StatusGlyphs/*.pdf` with `MA:scripts/generate-status-glyphs.py`, `MA:Package.swift` (resources);
   - `MA:Sources/MusterUI/DesignSystem/{MusterTokens.swift, MusterPrimaryButtonStyle.swift}`, the file that holds `TurnProgress.title(_:now:)` (a `ChatTurnProgress` overload beside it);
-  - `MA:Sources/MusterUI/NetworkScreens.swift` (the General page body, `generalSettings` at `:681`) and `MA:Sources/MusterUI/SettingsGeneral.swift`;
-  - `scripts/check-design-tokens.py`;
+  - open with ADR 0437 §11 item 8: `MA:Sources/MusterUI/NetworkScreens.swift` (the General page body, `generalSettings` at `:681`) and `MA:Sources/MusterUI/SettingsGeneral.swift`, and `scripts/check-design-tokens.py`;
   - `Apps/Shared/Localizable.xcstrings` (including "Muster's service needs setup" and "Muster could not start");
   - tests in `MA:Tests/MusterCoreTests/`.
 
   New UI files are gated `#if os(macOS)`.
-- **Flowbar tests ported:**
-  - MR 1, 4 and 6 (Swift halves: `MenuPanelSnapshotTests.*`), MR 3 (`StatusIconTests.everyModeAndBadgeGlyphExistsAndDiffers`), MR 7 (Swift only: `MusterTokensTests` plus every tone in the snapshot fixtures), MR 8 (`MenuPanelSnapshotTests.wholePanelLaysOutTopToBottom`: a lower height bound and the §3.1 order);
-  - MR 9–11 (`PanelFrameTests.resizeKeepsTopEdge`, `.subPointDifferenceDoesNotResize`, `MenuPanelControllerTests.oversizedPanelShrinksToContentKeepingTopEdge`, plus `PanelFrameTests.clampsToVisibleFrame`);
-  - new: `MusterTokensTests`, `MenuPanelSnapshotTests`, `MenuPanelAccessibilityTests` (including a WORKING row's label carrying the tokens and clock text and a NEEDS_* row's label carrying neither), `PanelActionButtonsTests` (style depends only on `role`; PRIMARY's pair is (`onAccent`, `accent`); Swift never branches on `id`), `StatusItemPreCoreTests`, `KeepAwakeMirrorTests`.
-- **N:** `swift build --target MusterUI`; `python3 scripts/check-design-tokens.py`.
+- **Flowbar tests ported.** Structural tests replace snapshots: under `swift test`, `NSHostingView` exposes no SwiftUI accessibility tree, so the section order, the focus and VoiceOver order and the spoken text are tested through the pure `PanelLayout`, the sections' element lists and their labels (ADR 0437 Verification):
+  - MR 1, 4 and 6 (Swift halves: `MenuPanelLayoutTests`, `SharedMacsSectionTests`, `MonitorsPanelModelTests`), MR 3 (`StatusGlyphsTests.testEveryModeAndBadgeGlyphExistsAndDiffers`), MR 7 (Swift only: `MusterTokensTests`), MR 8 (`MenuPanelLayoutTests.testSectionsKeepTheirFixedOrder`, and the whole panel laid out in `SharedMacsSectionTests.testThePanelLaysOutWithTheSection`);
+  - MR 9–11 (`PanelFrameTests.testResizeKeepsTheTopEdge`, `.testSubPointDifferenceDoesNotResize`, `.testClampsToTheVisibleFrameWithEightPointMargins`, and `MenuPanelControllerTests.testOpenPanelShrinksAndGrowsToItsContentKeepingTheTopEdge`);
+  - new: `MenuPanelModelTests`, `MenuPanelSpeechTests` (a WORKING row's label carrying the tokens and clock text and a NEEDS_* row's label carrying neither; `testButtonStyleFollowsOnlyTheRole`: style depends only on `role`, PRIMARY's pair is (`onAccent`, `accent`), Swift never branches on `id`), `PauseAndQuitTests`, `StatusItemTests` (the pre-core states and the right-click menu), `WindowPresenterTests`, `PreviewThrottleTests`, `BrightnessControlTests` and `SharedMacsMiniMapTests`. A Keep Awake mirror test comes with the General rows (open).
+- **N:** `swift build --target MusterUI`.
 - **Full:**
-  - C, plus `python3 scripts/check-design-tokens.py`;
-  - G with filter `MusterTokensTests|StatusIconTests|PanelFrameTests|MenuPanel|PanelActionButtonsTests|StatusItemPreCoreTests|KeepAwakeMirrorTests`, then the full `swift test`;
-  - X+ios (with project regeneration); L+swift.
+  - C (the token lint is open, ADR 0437 §11 item 8);
+  - G with filter `MusterTokensTests|StatusGlyphsTests|StatusItemTests|PanelFrameTests|MenuPanel|PauseAndQuitTests|SharedMacs|BrightnessControlTests|MonitorsPanelModelTests`, then the full `swift test`;
+  - X+ios (with project regeneration); L+swift (compile checks only, ADR 0437 Verification).
 - **Unverified without devices:**
   - key focus of the non-activating panel over full-screen Spaces;
   - notch overflow;
   - glyph legibility at 1×;
   - VoiceOver order;
-  - Swift-literal Chinese: `swift test` has no String Catalog, so `MenuPanelSnapshotTests` check zh-Hans for Rust text only; Swift literals in zh-Hans are checked on devices (T8, U3).
+  - Swift-literal Chinese: `swift test` has no String Catalog, so the tests check zh-Hans for Rust text only; Swift literals in zh-Hans are checked on devices (T8, U3).
 - **Device acceptance:**
   - U2, U3 and U4; T5, T6 (no window, minimized, already open: exactly one main window each time), T7 and T8;
   - panel run of A2's Allow on Mac-B: one confirmation with no checkboxes, after which keyboard and mouse and the clipboard are shared both ways (ADR 0455);
@@ -649,25 +649,25 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
     - Options: relay, and "Connect over", the interface picker (ADR 0452). Lock together is S10's; there is no clipboard switch;
     - Release: the release chord, ⌃⌥⇧X;
     - permission rows (no Screen Recording row).
-  - **Displays page:** per-display rows with the detail line (kind, size, main, resolution, refresh), the "Use DDC/CI" switch, disconnected displays and the Flowbar brightness-sync notice. "Ask before dimming" is S13's.
+  - **Displays page:** per-display rows with the detail line (kind, size, main, resolution, refresh), the "Use DDC/CI" switch, disconnected displays, the Flowbar brightness-sync notice, and "Ask before dimming", bound to musterd's stored setting (ADR 0438 §4). Dim all and Restore are S13's.
   - **The arrangement sheet:** canvas, drag, inspector, issues and the conflict banner (menu-bar-ui §4.5–4.6).
   - **The Access page mirror.** Grants are shown read-only with "Manage…" (HEAD `:986-998`).
-  - **Members tile.** "Shared Macs: {count}" with "Manage…" (`DeskView.members_tile`, `manage`; HEAD `:1004-1033`); `DeviceControlTile` becomes internal.
+  - **Members tile.** "Shared Macs: {count}" with "Manage…" (`DeskView.members_tile`, `manage`; HEAD `:1004-1033`), drawn by `SharedMacsTile` like ADR 0212's `DeviceControlTile` but with a button, so `DeviceControlTile` stays private (ADR 0438 §6).
   - **Copy fix.** "Enable musterd" replaces the existing text (HEAD `:895`).
 - **Files:**
   - `MA:Sources/MusterUI/NetworkScreens.swift` (an existing surface, outside the token lint);
-  - `MA:Sources/MusterUI/Desk/{DeskSettingsView.swift, ArrangementSheet.swift}` and `MA:Sources/MusterUI/Monitors/MonitorsSettingsView.swift` (inside the lint);
+  - `MA:Sources/MusterUI/Settings/` (ADR 0438 §7): `SettingsCategory.swift`, `SettingsActions.swift`, `SettingsActionButton.swift`, `SharedMacsSettings.swift`, `SharedMacsTile.swift`, `DisplaysSettings.swift`, `DisplayLevelSlider.swift`, `AccessPolicyDraft.swift`, and for the sheet `ArrangementSheet.swift`, `ArrangementCanvas.swift` and `ArrangementActions.swift` (inside the token lint once it exists);
   - `Localizable.xcstrings`;
-  - tests: `ArrangementCanvasTests` (pure scaling) and Settings snapshot tests.
+  - tests: `SettingsNavigationTests`, `SharedMacsSettingsTests`, `DisplaysSettingsTests`, `AccessAndMembersSettingsTests` and `ArrangementSheetTests` (the canvas fit and the drag in desk points, what each edit, key and button sends, and what VoiceOver says), with the pages laid out in an `NSHostingView` rather than snapshot tests.
 - **Flowbar tests ported:** none. The arranger logic was ported in S5 and its projection in S16.
 - **N:** `swift build --target MusterUI`.
-- **Full:** C + `check-design-tokens.py`; G (filter `Arrangement|Settings`, then the full suite); X+ios; L+swift.
+- **Full:** C (the token lint is open, ADR 0437 §11 item 8); G (filter `Arrangement|Settings`, then the full suite); X+ios; L+swift (compile checks only).
 - **Unverified without devices:** drag feel and sheet sizing on small displays.
 - **Device acceptance:**
   - **S18-1.** On Mac-A, add Mac-B in Settings. On Mac-B, allow it from the panel. Both member rows show both directions.
   - **S18-2.** While Mac-A drives Mac-B, rearrange and apply on Mac-C. The pointer stays where it is, and the new edges apply from the next crossing (desk-and-displays §5.10).
   - **S18-3.** Open a stale Access page draft, change a grant in Shared Macs, then save the Access page. The grant change survives (desk-and-displays §6.6).
-  - **S18-4.** Check every page in English and Simplified Chinese, on macOS and in the iOS Settings list.
+  - **S18-4.** Check every page in English and Simplified Chinese on macOS. iOS shows neither page (Universal Control is macOS only), so its Settings list is a compile check only.
 
 ### S19 · ADR 0439 · Open Muster at login · open
 

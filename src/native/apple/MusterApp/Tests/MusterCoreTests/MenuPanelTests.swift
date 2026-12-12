@@ -246,7 +246,8 @@ final class MenuPanelModelTests: XCTestCase {
         model.update(menuBar: PanelFixtures.menuBar(), desk: nil, monitors: nil)
         let allow = PanelFixtures.invite.actions[0]
         model.press(allow, rowKey: PanelFixtures.invite.key)
-        XCTAssertEqual(model.pending, PanelPending(rowKey: "desk.invite.mac-c", action: allow))
+        XCTAssertEqual(model.pending, PanelPending(rowKey: "desk.invite.mac-c", action: allow,
+                                                   returnFocus: .attention("desk.invite.mac-c")))
         XCTAssertEqual(model.focusRequest?.target, .confirmCancel, "focus goes to Cancel")
         XCTAssertEqual(recorder.events, [])
         model.cancelPending()

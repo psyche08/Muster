@@ -266,9 +266,19 @@ struct InlineConfirmText: Equatable {
 
 /// Spoken text the panel puts together from Rust's fields.
 enum PanelSpeech {
+    /// Spoken parts as one list, the empty ones left out, punctuated as
+    /// the language punctuates a list: "Mac-B, Offline" in English,
+    /// "Mac-B，离线" in Chinese. The String Catalog's "%@, %@" is Swift's
+    /// copy of Rust's `desk.a11y_join` (ADR 0436 §2.7, §10).
+    static func join(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.reduce("") { list, item in
+            list.isEmpty ? item : String(localized: "\(list), \(item)")
+        }
+    }
+
     /// "Sessions, All devices".
     static func heading(_ title: String, scope: String) -> String {
-        [title, scope].filter { !$0.isEmpty }.joined(separator: ", ")
+        join([title, scope])
     }
 
     /// A session row: its title, origin and hint, and on a WORKING row
@@ -276,19 +286,18 @@ enum PanelSpeech {
     /// Codex · Mac-B, Working, 3.4k tokens, 4:12". NEEDS_* rows have no
     /// progress.
     static func session(_ row: Muster_App_MenuSessionRow, now: Date) -> String {
-        let title = [row.title, row.originLabel, row.hint].filter { !$0.isEmpty }.joined(separator: ", ")
-        guard row.hasProgress else { return title }
-        return TurnProgress.title(title, progress: row.progress, now: now, separator: ", ")
+        let progress = row.hasProgress ? TurnProgress.parts(row.progress, now: now) : []
+        return join([row.title, row.originLabel, row.hint] + progress)
     }
 
     /// An attention row: title, detail and scope.
     static func attention(_ row: Muster_App_MenuAttentionRow) -> String {
-        [row.title, row.detail, row.scopeLabel].filter { !$0.isEmpty }.joined(separator: ", ")
+        join([row.title, row.detail, row.scopeLabel])
     }
 
     /// A device row: name and presence.
     static func device(_ row: Muster_App_MenuDeviceRow) -> String {
-        [row.name, row.presenceText].filter { !$0.isEmpty }.joined(separator: ", ")
+        join([row.name, row.presenceText])
     }
 }
 #endif

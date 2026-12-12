@@ -1451,12 +1451,13 @@ async fn remove_and_stop_sharing_confirm_and_write() {
     assert!(!confirm.message.to_lowercase().contains("display"));
 
     fixtures::act(&mut state, &ctx, &member.key, STOP_SHARING);
+    // No layout, so no tile offers Stop Sharing (the map's own test sends
+    // one through a drawn tile).
     fixtures::act(&mut state, &ctx, "desk.tile.mac-b/ABC-123", STOP_SHARING);
     fixtures::act(&mut state, &ctx, &member.key, REMOVE);
     assert_eq!(
         state.desk.sent,
         [
-            Op::SetRights(grant("mac-b", false)),
             Op::SetRights(grant("mac-b", false)),
             Op::RemoveMember("mac-b".into()),
         ]

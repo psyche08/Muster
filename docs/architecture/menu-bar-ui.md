@@ -241,7 +241,8 @@ The row names the process that holds the grant (musterd, not "Muster", `DesktopS
 
 ### 3.4 Copy rules
 
-- Sentence case. Name the Mac and the outcome. No "Error:" prefix.
+- Sentence case. Name the Mac and the outcome. No "Error:" prefix in shown text.
+- One spoken exception (ADR 0436 §2.7): VoiceOver reads an arrangement issue's tone before its text, "Error: …" for FAILED and "Warning: …" for ATTENTION, because the symbol and colour that show the tone on screen are not spoken.
 - Text says what happened and what to do, in that order. For example: "Mac-C is locked. Its displays will be restored when it unlocks."
 
 ### 3.5 Height and scrolling
@@ -326,7 +327,7 @@ Other targets:
 1. Settings › Shared Macs lists **candidates**: Rust's paired macOS desktops that advertise `desk.v1` (desk-and-displays §4.1, §5.1).
 2. "Add…" opens a small confirmation, "Add Mac-B?", with no checkboxes (ADR 0455; before it, three checkboxes with defaults on, off, off).
 3. A one-line Rust caption says what sharing lets **Mac-B do with this Mac**: use its keyboard and mouse, and share the clipboard with it.
-4. The fixed note reads: "While this Mac is locked, Mac-B can only move its pointer, never type." The privacy note reads exactly "Items a password manager marks as concealed are never shared".
+4. The fixed note, part of Rust's `add_message`, reads: "While this Mac is locked, Mac-B can only move its pointer." The privacy note reads exactly "Items a password manager marks as concealed are never shared".
 5. "Add" ends in `DeskRequest.add_member` with `share` on.
 
 **What Y sees.** X sends Y an `Invite` frame. Y accepts invites only from candidates (paired macOS desktops that advertise `desk.v1`), with no entry needed, and keeps one pending per peer: a newer one replaces it, at most 1 per minute, expiring after 24 h (desk-and-displays §4.1, §4.7, §6.5). While Y shares and until Y's owner allows X, Y is a wall for X: X's pointer stops at Y's edge, and X's row reads "Waiting for Mac-B to allow" (below). X sends Y no `Enter` meanwhile: Y's `Status` to X carries no input right (desk-and-displays §5.1, ADR 0449). While Y's sharing is off, Y is not a wall but paused: X crosses Y's tiles like an offline tile and sends Y no `Enter` (desk-and-displays §5.8), and X's row reads "Mac-B isn't sharing" (§4.2). A paused Y reports no input right whatever it granted, so X cannot tell yet whether Y allows it. On Y the panel shows an attention row of kind `DESK_INVITE`:
@@ -553,7 +554,7 @@ Every permission is a typed `PermissionRow{kind, state, holder, holder_path, nee
 - **"Quit Muster"** (panel footer, right-click menu, app menu ⌘Q) quits **the app**: the window, the panel, the status item, and Keep Awake's `caffeinate` child (ADR 0084 ties it to the app's pid).
 - **musterd keeps running.** Keyboard-and-mouse sharing, hardware brightness and **software dimming** continue. The display helper is musterd's, so software dimming survives the app (fixes Flowbar's loss of software dims on quit).
 - **The footer caption** appears when `quit_keeps_sharing` is true (sharing is enabled and at least one Mac is shared, since sharing is on by default, ADR 0450, ADR 0455): "Sharing with your other Macs continues" (Rust `quit_caption`).
-- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `DeskIntent.pause_for_quit(id)` and terminates when `DeskView.paused_for_quit` echoes the id, or after 2 s with a logged warning (ADR 0436 §8). Like any Pause, it also stops the clipboard in both directions (§4.2).
+- **Holding ⌥** turns the item into **"Pause Sharing and Quit"** (from the spatial UI proposal). It sends `DeskIntent.pause_for_quit(id)` and terminates when `DeskView.paused_for_quit` echoes the id, or after 2 s with a logged warning (ADR 0436 §8). Like any Pause, it also stops the clipboard in both directions (§4.2). It is built in the panel footer (and ⌥⌘Q while the panel is open); the right-click menu's ⌥ item is open (ADR 0437 §11 item 8), so Quit there always leaves sharing running.
 - **Remote capture.** The one piece of desk state tied to the app is the held Remote capture request (§4.2). It ends with the app, so quitting never leaves this Mac's edges solid.
 - **Stopping musterd** is not offered here. The existing Settings › This device restart path remains.
 - **After Quit** the status item disappears. Opening Muster from the Dock or Spotlight restores both (ADR 0185 reopen forwarding unchanged).
@@ -837,14 +838,15 @@ ADR 0455: one switch for this Mac ("Share with other Macs") and one per member (
 | File protection               |                                   [Arrange…]       |
 |                               |                                                    |
 |                               | Shared Macs                                        |
-|                               | ● Mac-B                                            |
-|                               |   Both ways                                        |
-|                               |   Share with Mac-B ( ●)    Direct · 2 ms           |
+|                               | ● Mac-B                          Direct · 2 ms     |
+|                               |   Mac-B can use this Mac                           |
+|                               |   This Mac can use Mac-B                           |
+|                               |   Share with Mac-B                        ( ●)     |
 |                               |                         [Remove from Shared Macs…] |
 |                               | ● Mac-C                                            |
-|                               |   Mac-C → this Mac: shared                         |
-|                               |   This Mac → Mac-C: waiting for Mac-C to allow     |
-|                               |   Share with Mac-C ( ●)                            |
+|                               |   Mac-C can use this Mac                           |
+|                               |   Waiting for Mac-C to allow                       |
+|                               |   Share with Mac-C                        ( ●)     |
 |                               |                                                    |
 |                               | Add a Mac                                          |
 |                               |   MacBook Air added this Mac          [Add…]       |
@@ -854,6 +856,8 @@ ADR 0455: one switch for this Mac ("Share with other Macs") and one per member (
 |                               | Options                                            |
 |                               |   Allow sharing over relay connections     (○ )    |
 |                               |   Slower, and the relay can see keystroke timing.  |
+|                               |   Connect over               [Automatic       ⌄]   |
+|                               |   Prefers Thunderbolt                              |
 |                               |                                                    |
 |                               | Release                                            |
 |                               |   ⌃⌥⇧X returns your keyboard and mouse to this Mac |
@@ -865,7 +869,7 @@ ADR 0455: one switch for this Mac ("Share with other Macs") and one per member (
 +-------------------------------+----------------------------------------------------+
 ```
 
-The section headers "Add a Mac", "Options", "Release" and "Permissions", the relay switch's label and its footer are static Swift literals (ADR 0436 §2.7). Every other line is Rust text: the Release line is `DeskView.release_line`, never a Swift sentence around `release_chord`. "Lock this Mac when a shared Mac locks" is S10's (ADR 0430); ADR 0436 projects no field for it, so the page does not draw it yet.
+The section headers "Add a Mac", "Options", "Release" and "Permissions", the relay switch's label and its footer, and the picker's label "Connect over" are static Swift literals (ADR 0436 §2.7). Each member shows its `inbound` and `outbound` access lines as Rust words them (ADR 0438 §2). Every other line is Rust text: the Release line is `DeskView.release_line`, never a Swift sentence around `release_chord`. "Lock this Mac when a shared Mac locks" is S10's (ADR 0430); ADR 0436 projects no field for it, so the page does not draw it yet.
 
 ### 6.7 Settings › Displays
 
@@ -1056,7 +1060,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
   - It asserts that every `Muster_App_Tone` case maps to a foreground that appears in `textPairs` against `panel`, `surface` and its wash.
   - It asserts that identity slots never equal a status role's value.
   - It asserts that every `ActionRole`'s (label, fill) pair, including PRIMARY's (`onAccent`, `accent`), is in `textPairs`.
-- **`scripts/check-design-tokens.py`** runs next to `check-i18n.py` (`scripts/check-i18n.py` on `origin/main`). Its scope is the folders `MA:Sources/MusterUI/MenuBar/`, `Desk/`, `Monitors/` and `DesignSystem/`, plus any new top-level file listed by exact name. It matches by directory, not by filename prefix, so the existing `Desktop*.swift` files, which use `.secondary` and `.red`, stay out of scope. In scope it rejects:
+- **`scripts/check-design-tokens.py`** runs next to `check-i18n.py` (`scripts/check-i18n.py` on `origin/main`). It is not built yet (ADR 0437 §11 item 8). Its scope is the folders `MA:Sources/MusterUI/MenuBar/`, `Settings/` (where ADR 0438 put the Shared Macs and Displays pages; there is no `Desk/` folder), `Monitors/` and `DesignSystem/`, plus any new top-level file listed by exact name. It matches by directory, not by filename prefix, so the existing `Desktop*.swift` files, which use `.secondary` and `.red`, stay out of scope. In scope it rejects:
   - `Color(red:`, `Color(hex`, `Color(.sRGB`;
   - `.orange`, `.green`, `.red`, `.blue`, `.yellow`, `.gray`, `.secondary` as foreground styles;
   - `Color("` (asset lookups);

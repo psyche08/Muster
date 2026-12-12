@@ -204,7 +204,7 @@ struct SharedMacsSection: View {
     /// The section heading as spoken: its title and its scope (menu-bar-ui
     /// §11.1), "Shared Macs, This Mac".
     static var heading: String {
-        [String(localized: "Shared Macs"), String(localized: "This Mac")].joined(separator: ", ")
+        PanelSpeech.join([String(localized: "Shared Macs"), String(localized: "This Mac")])
     }
 
     /// Whether the header draws this Mac's switch. While musterd has not
@@ -219,7 +219,7 @@ struct SharedMacsSection: View {
     /// in Rust's words.
     static func memberLabel(_ row: Muster_App_DeskMemberRow) -> String {
         let summary = row.hasSummary ? row.summary.text : String()
-        return [row.name, summary, row.presenceText].filter { !$0.isEmpty }.joined(separator: ", ")
+        return PanelSpeech.join([row.name, summary, row.presenceText])
     }
 
     /// The member's "Share with {mac}" switch: Rust's `share_action`, which
@@ -248,7 +248,7 @@ struct SharedMacsSection: View {
     }
 
     static func permissionLabels(_ row: Muster_App_PermissionRow) -> [String] {
-        var labels = [[row.title, row.stateText].filter { !$0.isEmpty }.joined(separator: ", ")]
+        var labels = [PanelSpeech.join([row.title, row.stateText])]
         guard permissionExpanded(row) else { return labels }
         labels += [row.neededFor, row.holderName, row.holderPath, row.instruction].filter { !$0.isEmpty }
         labels += row.fixes.map(\.label)
