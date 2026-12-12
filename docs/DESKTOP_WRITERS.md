@@ -1,7 +1,7 @@
 # Desktop session writers
 
-See [ADR 0476](adr/0476-desktop-writer.md). Results below are specific to
-the tested desktop builds. A session listing alone confers no write access.
+See [ADR 0476](adr/0476-desktop-writer.md) and [ADR 0477](adr/0477-claude-desktop-peer.md).
+Results below are specific to the tested desktop builds. A session listing alone confers no write access.
 
 ## ChatGPT Code on macOS
 
@@ -54,7 +54,7 @@ the network or export account state to a viewer.
 Muster can send a prompt to the original, idle Claude Desktop Code worker
 from a paired viewer. This uses an unofficial local peer protocol
 ([ADR 0477](adr/0477-claude-desktop-peer.md)). Select the existing session
-and send normally. No new Claude login, session resume, hook, or global
+and send normally. No new Claude login, session resume, hook or global
 Claude setting is required. Keep Claude Desktop and the session open.
 
 The worker receives a peer message from **Muster**. Claude can decline
