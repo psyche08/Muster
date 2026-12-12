@@ -727,7 +727,13 @@ fn discover(
                 archived,
                 hidden: head.hidden,
                 parent_id: head.parent_id.clone(),
-                relation: if head.hidden { "subagent" } else { "" },
+                relation: if head.hidden {
+                    "subagent"
+                } else if head.attached && head.parent_id.is_some() {
+                    "sidechat"
+                } else {
+                    ""
+                },
                 custom_title: false,
                 meta: SessionMeta {
                     title,
@@ -810,6 +816,9 @@ struct Head {
     id: Option<String>,
     cwd: Option<PathBuf>,
     hidden: bool,
+    /// A side chat the parent attached (`attached_thread`): the app lists
+    /// it under its parent, never as a row of its own (ADR 0461).
+    attached: bool,
     owned_by_muster: bool,
     parent_id: Option<String>,
     first_prompt: Option<String>,
@@ -843,8 +852,11 @@ impl Head {
                         head.id = Some(id.to_ascii_lowercase());
                     }
                     head.hidden = is_subagent(payload);
-                    head.parent_id =
-                        subagent_parent(payload).filter(|id| Some(id) != head.id.as_ref());
+                    let attached = attached_parent(payload).filter(|_| !head.hidden);
+                    head.attached = attached.is_some();
+                    head.parent_id = subagent_parent(payload)
+                        .or(attached)
+                        .filter(|id| Some(id) != head.id.as_ref());
                 }
                 "turn_context" => after_turn_context = true,
                 "response_item"
@@ -913,12 +925,43 @@ fn registry_heads(home: &Path) -> HashMap<String, Head> {
                     .map(|text| title_from(&text)),
                 launch: crate::launch::codex(originator.as_deref(), source.as_deref()),
                 id: Some(id.clone()),
+                attached: false,
             };
             out.insert(id, head);
+        }
+        // Older registries have no side-chat column; their rows keep no
+        // parent rather than losing every head.
+        if let Ok(mut query) = db.prepare(
+            "SELECT id, attached_thread_parent_id FROM threads
+             WHERE attached_thread_parent_id IS NOT NULL LIMIT 20000",
+        ) {
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                let (id, parent): (String, String) = (row.get(0)?, row.get(1)?);
+                let (id, parent) = (id.to_ascii_lowercase(), parent.to_ascii_lowercase());
+                if !is_uuid(&parent) || parent == id {
+                    continue;
+                }
+                if let Some(head) = out.get_mut(&id).filter(|head| !head.hidden) {
+                    head.attached = true;
+                    head.parent_id = Some(parent);
+                }
+            }
         }
         Ok(out)
     };
     read().unwrap_or_default()
+}
+
+/// The thread a side chat was attached to. Codex Desktop forks its parent
+/// for a side conversation and marks the fork `attached_thread`; the
+/// registry records the same link as `attached_thread_parent_id`.
+fn attached_parent(payload: &Value) -> Option<String> {
+    (payload["attached_thread"] == true)
+        .then(|| payload["forked_from_id"].as_str())
+        .flatten()
+        .filter(|id| is_uuid(id))
+        .map(str::to_ascii_lowercase)
 }
 
 /// Forks alone are ordinary sessions. Only provider-declared subagents may

@@ -20,7 +20,7 @@ pub fn retain_while_locked(
     locked
         && process == crate::controller::ProcessState::Running
         && accessibility
-        && profile.controls().permission_card_prefix.is_some()
+        && !profile.controls().permission_card_prefixes.is_empty()
         && interaction.is_some_and(|i| i.kind == "approval")
 }
 
@@ -51,11 +51,21 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         .enumerate()
         .filter_map(|(i, node)| {
             (controls
-                .permission_card_prefix
-                .is_some_and(|prefix| node.label().starts_with(prefix))
+                .permission_card_prefixes
+                .iter()
+                .any(|prefix| node.label().starts_with(prefix))
                 && matches!(node.role.as_str(), "AXGroup" | "AXUnknown" | "AXDialog")
                 && path(tree, i).is_some())
             .then_some(i)
+        })
+        .collect();
+    // A named group inside a card is part of that card, not a second one.
+    let cards: Vec<_> = cards
+        .iter()
+        .copied()
+        .filter(|&card| {
+            path(tree, card)
+                .is_some_and(|ancestry| !ancestry[1..].iter().any(|outer| cards.contains(outer)))
         })
         .collect();
     // Never combine decisions from two commands or a sidebar quick-action copy.
@@ -251,6 +261,70 @@ mod tests {
         );
         tree.nodes[1].subrole = "AXLandmarkComplementary".into();
         assert!(observe(&crate::profile::CODEX_APP, &tree).is_none());
+    }
+
+    /// Claude's computer-use access card (ADR 0461) is a group named for
+    /// the request, with an inner group for its heading; its allow buttons
+    /// carry scope words rather than "Allow once".
+    fn computer_use_fixture(allow: &str) -> AxTree {
+        let mut tree = AxTree {
+            complete: true,
+            nodes: vec![AxNode {
+                role: "AXWebArea".into(),
+                ..Default::default()
+            }],
+        };
+        for (role, label, parent) in [
+            ("AXGroup", "Claude wants to use Example on your computer", 0),
+            ("AXGroup", "Claude wants to use Example on your computer", 1),
+            ("AXStaticText", "Claude wants to use Example", 2),
+            ("AXStaticText", "To open the example window", 2),
+            ("AXButton", "Deny", 1),
+            ("AXButton", allow, 1),
+        ] {
+            tree.nodes.push(AxNode {
+                role: role.into(),
+                title: label.into(),
+                parent: Some(parent),
+                enabled: true,
+                ..Default::default()
+            });
+        }
+        tree
+    }
+
+    #[test]
+    fn computer_use_access_card_is_named_and_offers_its_allow_buttons() {
+        for allow in [
+            "Allow for this session",
+            "Allow session",
+            "Always allow",
+            "Allow for all tasks",
+        ] {
+            let card = observe(&CLAUDE_APP, &computer_use_fixture(allow)).unwrap();
+            assert!(card.named, "{allow}");
+            assert_eq!(card.options, vec![5, 6], "{allow}");
+            assert!(card.prompt.contains("Claude wants to use Example"));
+            assert!(card.prompt.contains("To open the example window"));
+            assert!(!card.prompt.contains(allow));
+        }
+        // Codex never shows this card; its profile does not name it.
+        assert!(
+            !observe(&crate::profile::CODEX_APP, &computer_use_fixture("Deny"))
+                .is_some_and(|card| card.named)
+        );
+    }
+
+    #[test]
+    fn two_sibling_cards_stay_ambiguous_even_with_nested_names() {
+        let mut tree = computer_use_fixture("Allow for this session");
+        let copy: Vec<_> = tree.nodes[1..].to_vec();
+        let base = tree.nodes.len();
+        for mut node in copy {
+            node.parent = node.parent.map(|p| if p == 0 { 0 } else { p - 1 + base });
+            tree.nodes.push(node);
+        }
+        assert!(observe(&CLAUDE_APP, &tree).is_none());
     }
 
     #[test]

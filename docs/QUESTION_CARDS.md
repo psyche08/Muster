@@ -152,6 +152,12 @@ cards retain their separate option-based protocol.
 - **A missing Next fails at once.** A non-final page of a paged card with no
   enabled Next fails with "The question's Next button is not available",
   rather than waiting 3 s for a page that cannot appear.
+- **Claude steps back with its pager (ADR 0461).** The current card has
+  no Back button: its header pager holds "Previous question", "N of M" and
+  "Next question", and its footer holds Skip and a confirm button labelled
+  Next (Submit on the last page). `back` finds "Previous question";
+  command labels are read in order, so `next` resolves to the footer's
+  "Next" before the pager's "Next question".
 - **The `why=` warning now appears.** ADR 0114's summary was unreachable,
   because an earlier step check returned first. It is now logged on every
   timeout exit of the controls wait.

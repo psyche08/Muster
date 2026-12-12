@@ -257,7 +257,8 @@ struct ControlsSection {
     approve: SelectorSpec,
     #[serde(default)]
     approval_scope: Option<String>,
-    permission_card_prefix: Option<String>,
+    #[serde(default)]
+    permission_card_prefixes: Vec<String>,
     #[serde(default)]
     composer_scope: Option<String>,
     #[serde(default)]
@@ -902,11 +903,13 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         {
             at.fail("transcript_regions must not contain an empty name");
         }
-        let permission_card_prefix = match &spec.permission_card_prefix {
-            Some(prefix) if !prefix.trim().is_empty() => format!("Some({prefix:?})"),
-            Some(_) => at.fail("permission_card_prefix must not be empty"),
-            None => "None".into(),
-        };
+        if spec
+            .permission_card_prefixes
+            .iter()
+            .any(|prefix| prefix.trim().is_empty())
+        {
+            at.fail("permission_card_prefixes must not contain an empty prefix");
+        }
         let approval_scope = match spec.approval_scope.as_deref() {
             None | Some("web-area") => "ApprovalScope::WebArea",
             Some("main-conversation") => "ApprovalScope::MainConversation",
@@ -943,10 +946,11 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         };
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefix: {permission_card_prefix},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
+            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefixes: {},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
             list(&spec.auxiliary_regions),
             list(&spec.transcript_regions),
             list(&spec.placeholders),
+            list(&spec.permission_card_prefixes),
         );
     }
 

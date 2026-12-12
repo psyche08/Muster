@@ -263,6 +263,41 @@ mod tests {
     }
 
     #[test]
+    fn claude_conversations_in_orcas_own_config_folder_are_listed_beside_the_hosts() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut cfg = config(temp.path());
+        let orca = temp.path().join("orca-claude");
+        cfg.orca_claude_home = Some(orca.clone());
+        let own = cfg.claude_home.as_ref().unwrap().join("projects");
+        let a = own.join("alpha/11111111-1111-4111-8111-111111111111.jsonl");
+        let b = orca.join("projects/beta/22222222-2222-4222-8222-222222222222.jsonl");
+        claude_file(&a, "host");
+        claude_file(&b, "orca");
+        let mut sources = Sources::default();
+        let rows = sources.update(&cfg, &Changes::full());
+        let mut found: Vec<_> = rows.iter().map(|r| r.path.clone()).collect();
+        found.sort();
+        assert_eq!(found, vec![a.clone(), b.clone()]);
+        assert!(cfg.in_orca_claude_home(&b));
+        assert!(!cfg.in_orca_claude_home(&a));
+
+        // A change in Orca's folder is relevant and rescans only that file.
+        let c = orca.join("projects/beta/33333333-3333-4333-8333-333333333333.jsonl");
+        claude_file(&c, "orca new");
+        let mut changed = change(&c);
+        changed.retain_relevant(&cfg);
+        assert!(!changed.is_empty());
+        let rows = sources.update(&cfg, &changed);
+        assert_eq!(rows.len(), 3);
+        assert!(change(&orca.join("projects")).watch_root_changed(&cfg));
+
+        // The same folder as the host's own is scanned once.
+        cfg.orca_claude_home = cfg.claude_home.clone();
+        let rows = Sources::default().update(&cfg, &Changes::full());
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
     fn deleting_a_claude_duplicate_recovers_the_other_project_source() {
         let temp = tempfile::tempdir().unwrap();
         let cfg = config(temp.path());
