@@ -202,8 +202,9 @@ other Macs depend on the guest shell.
 - Runtime installation (2026-12-12): the operator's package built the patched
   helper on its own Mac (five tests passed) and staged and signed it with the
   operator's Developer ID the evening before. The nightly maintenance swapped
-  it in at 02:36 with an interruption of the Multica container of a few
-  seconds; the container, its Multica daemon (0.3.75) and its mounts came back,
+  it in at 02:36; the Multica container was down for under 15 seconds (the
+  formula sync before the cutover finished at 02:36:08, the container started
+  again at 02:36:25), and the container, its Multica daemon (0.3.75) and its mounts came back,
   and the running helper carries the Developer ID and the bottle's identifier.
   Ten hours later, under the previous daemon's keep-alive (about 2,500 execs),
   its footprint was 7.4 MB, the same as just after a start. Two runs of 200
