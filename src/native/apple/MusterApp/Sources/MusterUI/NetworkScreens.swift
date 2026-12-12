@@ -568,9 +568,12 @@ struct SettingsView: View {
     /// A button's Rust confirmation, shown as an alert (ADR 0438 §3).
     @State private var confirmation: SettingsConfirmation?
 
+    /// Raises the main window for a sent button that asks it (ADR 0437 §2).
+    @Environment(\.presentAction) private var presentAction
+
     /// What the Settings pages send.
     private var actions: SettingsActions {
-        SettingsActions(send: { [core] in core.send($0) }, present: { confirmation = $0 })
+        SettingsActions(send: { [core] in core.send($0) }, present: { confirmation = $0 }, raise: presentAction)
     }
 
     private var visibleCategories: [SettingsCategory] { SettingsCategory.visible(vm) }

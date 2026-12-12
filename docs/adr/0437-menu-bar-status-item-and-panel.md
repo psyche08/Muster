@@ -1,10 +1,10 @@
 # ADR 0437: Draw the menu bar status item and panel in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; S17-0 to S17-4 and S17-6 built (start-up, windows,
-  tokens, glyphs, the status item, the panel shell with Pause Sharing and
-  Quit, and Displays), the Shared Macs section (S17-5), coordinator
-  checks and device acceptance pending
+- Status: Proposed; S17-0 to S17-6 built (start-up, windows, tokens,
+  glyphs, the status item, the panel shell with Pause Sharing and Quit,
+  Shared Macs and Displays) and joined with ADR 0438's Settings pages;
+  coordinator checks and device acceptance pending
 - Related:
   - [ADR 0421](0421-desk-displays-and-menu-bar-design.md) (desk and
     displays design, slice S17 of its plan);
@@ -96,6 +96,11 @@
   `presentation` is `RAISE_MAIN_WINDOW` use it: `perform(_:rowKey:)` sends
   the action first, as `Intent.menu_action`, and `present(_:)` raises the
   window after. Swift never reads the action's id.
+- The Settings pages (ADR 0438) follow the same rule: Muster.app hands
+  `present(_:)` to the main window's views (`View.windowPresenter(_:)`,
+  read as `EnvironmentValues.presentAction`), and a Settings button
+  presents after it is sent. Rust's `settings_section` then picks the
+  page.
 
 ### 3. Where the code lives
 
@@ -292,7 +297,9 @@
     needs a restart ATTENTION, and one that no enabled feature needs PLAIN,
     never a problem (menu-bar-ui §4.10). No Screen Recording row: Settings ›
     This device keeps it;
-  - the 56 pt mini map from `layout`: tiles by `TileState` (ONLINE;
+  - the 56 pt mini map from `layout` (`SharedMacsMiniMap`; Settings ›
+    Shared Macs draws the same view 160 pt tall, ADR 0438 §5): tiles by
+    `TileState` (ONLINE;
     PAUSED dashed; OFFLINE hatched), filled with `MusterTokens.tileFill`
     of `color_slot` (the fill the contrast tests check) and stroked in its
     identity colour, the pointer glyph on `pointer_here`, the `arrow`,

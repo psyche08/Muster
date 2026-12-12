@@ -84,22 +84,6 @@
         }
       }
     },
-    "%@ returns your keyboard and mouse to this Mac" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ returns your keyboard and mouse to this Mac"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按 %@ 可让键盘和鼠标回到这台 Mac"
-          }
-        }
-      }
-    },
     "%@ wants to join" : {
       "localizations" : {
         "en" : {

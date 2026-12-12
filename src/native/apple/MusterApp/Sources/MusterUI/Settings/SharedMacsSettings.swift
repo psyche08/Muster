@@ -2,10 +2,11 @@
 import MusterCore
 import SwiftUI
 
-/// Settings › Shared Macs (ADR 0438 §2): this Mac's one share switch,
-/// Arrange…, every added Mac with its one share right, the Macs that can be
-/// added, the options and the permissions. It draws `DeskView` as Rust projects it and
-/// sends what the person does; every string but the section titles is Rust's.
+/// Settings › Shared Macs (ADR 0438 §2): this Mac's one share switch, the
+/// mini map with Arrange…, every added Mac with its one share right, the
+/// Macs that can be added, the options and the permissions. It draws
+/// `DeskView` as Rust projects it and sends what the person does; every
+/// string but the section titles is Rust's.
 struct SharedMacsSettings: View {
     let desk: Muster_App_DeskView
     let actions: SettingsActions
@@ -23,14 +24,14 @@ struct SharedMacsSettings: View {
 
     /// Which sections show for a view (ADR 0438 §2). While the view is
     /// loading it carries only the switch's label, so the options and the
-    /// release chord wait for musterd's answer.
+    /// release line wait for musterd's answer.
     static func sections(_ desk: Muster_App_DeskView) -> [Part] {
         var parts: [Part] = [.thisMac]
         if arrange(desk) != nil { parts.append(.arrangement) }
         if !desk.members.isEmpty { parts.append(.members) }
         if !desk.candidates.isEmpty { parts.append(.candidates) }
         if !desk.loading { parts.append(.options) }
-        if !desk.loading && !desk.releaseChord.isEmpty { parts.append(.release) }
+        if !desk.loading && !desk.releaseLine.isEmpty { parts.append(.release) }
         if !desk.permissions.isEmpty { parts.append(.permissions) }
         return parts
     }
@@ -44,22 +45,15 @@ struct SharedMacsSettings: View {
         desk.hasLayout && desk.layout.hasArrange ? desk.layout.arrange : nil
     }
 
+    /// The mini map shows while Rust projects a tile.
+    static func drawsMap(_ desk: Muster_App_DeskView) -> Bool {
+        desk.hasLayout && !desk.layout.tiles.isEmpty
+    }
+
     /// What the chosen "Connect over" option says under the picker, such as
     /// "Prefers Thunderbolt"; "" for none.
     static func interfaceDetail(_ desk: Muster_App_DeskView) -> String {
         desk.interfaceOptions.first(where: { $0.value == desk.interface })?.detail ?? ""
-    }
-
-    /// A permission's colour: a required grant that is missing is a
-    /// failure, any other missing grant or a pending restart needs
-    /// attention, and a granted one succeeded.
-    static func tone(_ row: Muster_App_PermissionRow) -> Muster_App_Tone {
-        switch row.state {
-        case .granted: .success
-        case .missing: row.required ? .failed : .attention
-        case .restartRequired: .attention
-        case .unknown, .UNRECOGNIZED: .plain
-        }
     }
 
     var body: some View {
@@ -100,7 +94,7 @@ struct SharedMacsSettings: View {
             }
             if !desk.status.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(desk.status).foregroundStyle(SettingsTone.color(desk.tone))
+                    Text(desk.status).foregroundStyle(MusterTokens.foreground(desk.tone))
                         .accessibilityIdentifier("settings-shared-macs-status")
                     Spacer()
                     if desk.hasStatusFix {
@@ -119,7 +113,7 @@ struct SharedMacsSettings: View {
                 SettingsActionRow(actions: now, row: desk.key, sender: actions)
             }
             if !desk.notice.isEmpty {
-                Text(desk.notice).foregroundStyle(SettingsTone.color(desk.noticeTone))
+                Text(desk.notice).foregroundStyle(MusterTokens.foreground(desk.noticeTone))
                     .accessibilityIdentifier("settings-shared-macs-notice")
             }
             if !desk.emptyText.isEmpty {
@@ -140,11 +134,19 @@ struct SharedMacsSettings: View {
 
     // MARK: Arrangement
 
-    /// Arrange…, trailing; S17's mini map joins it here (ADR 0438 §5).
+    /// The 160 pt mini map, the panel's view, then Arrange…, trailing
+    /// (ADR 0438 §5). A click on the map, or Return on it, is Arrange…; a
+    /// tile's context menu offers Rust's actions (Arrange… and Stop Sharing
+    /// with the Mac), asked first through an alert when Rust confirms.
     @ViewBuilder
     private var arrangement: some View {
         if let arrange = Self.arrange(desk) {
             Section {
+                if Self.drawsMap(desk) {
+                    SharedMacsMiniMap(layout: desk.layout, press: { actions.press($0, row: $1) },
+                                      height: SharedMacsMiniMap.settingsHeight)
+                        .accessibilityIdentifier("settings-shared-macs-map")
+                }
                 HStack {
                     Spacer()
                     SettingsActionButton(action: arrange, row: desk.layout.key, actions: actions)
@@ -226,9 +228,10 @@ struct SharedMacsSettings: View {
         }
     }
 
+    /// Rust's sentence around the chord (`release_line`), never a Swift one.
     private var release: some View {
         Section {
-            Text("\(desk.releaseChord) returns your keyboard and mouse to this Mac")
+            Text(desk.releaseLine)
         } header: {
             Text("Release")
         }
@@ -256,7 +259,8 @@ private struct SharedMacMemberRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Circle().fill(presence).frame(width: 8, height: 8).accessibilityHidden(true)
+                Circle().fill(MusterTokens.color(SharedMacsSection.presenceRole(member.presence)))
+                    .frame(width: 8, height: 8).accessibilityHidden(true)
                 Text(member.name).font(.headline).lineLimit(1).truncationMode(.tail)
                     .help(member.name)
                 Spacer()
@@ -265,10 +269,10 @@ private struct SharedMacMemberRow: View {
                 }
             }
             if member.hasInbound {
-                Text(member.inbound.text).font(.callout).foregroundStyle(SettingsTone.color(member.inbound.tone))
+                Text(member.inbound.text).font(.callout).foregroundStyle(MusterTokens.foreground(member.inbound.tone))
             }
             if member.hasOutbound {
-                Text(member.outbound.text).font(.callout).foregroundStyle(SettingsTone.color(member.outbound.tone))
+                Text(member.outbound.text).font(.callout).foregroundStyle(MusterTokens.foreground(member.outbound.tone))
             }
             Toggle(member.shareLabel, isOn: Binding(get: { member.share }, set: { actions.setShare(member, on: $0) }))
                 .toggleStyle(.switch)
@@ -282,14 +286,6 @@ private struct SharedMacMemberRow: View {
         }
         .padding(.vertical, 4)
     }
-
-    private var presence: Color {
-        switch member.presence {
-        case .online: .green
-        case .reconnecting: .orange
-        case .offline, .unknown, .UNRECOGNIZED: .secondary
-        }
-    }
 }
 
 /// One permission musterd needs: its state, what it is for, which program
@@ -299,7 +295,8 @@ private struct SharedMacsPermissionRow: View {
     let actions: SettingsActions
 
     var body: some View {
-        let color = SettingsTone.color(SharedMacsSettings.tone(row))
+        // The panel's rule, so a permission reads the same in both.
+        let color = MusterTokens.foreground(SharedMacsSection.permissionTone(row))
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)

@@ -195,6 +195,12 @@ public enum MusterTokens {
         }
     }
 
+    /// A Rust tone's text colour, the same in the panel and on the Settings
+    /// pages.
+    public static func foreground(_ tone: Muster_App_Tone) -> Color {
+        color(Self.tone(tone).foreground)
+    }
+
     /// The identity role of a Mac's colour slot (`color_slot`).
     public static func identity(_ slot: UInt32) -> MusterColorRole {
         let roles: [MusterColorRole] = [.identity0, .identity1, .identity2, .identity3, .identity4, .identity5]

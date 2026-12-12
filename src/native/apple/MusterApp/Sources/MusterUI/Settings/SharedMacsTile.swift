@@ -58,7 +58,7 @@ struct SharedMacsTile: View {
                             .help(line.name)
                             .layoutPriority(1)
                         Spacer(minLength: 8)
-                        Text(line.text).foregroundStyle(SettingsTone.color(line.tone))
+                        Text(line.text).foregroundStyle(MusterTokens.foreground(line.tone))
                             .multilineTextAlignment(.trailing)
                     }
                     .font(.callout)

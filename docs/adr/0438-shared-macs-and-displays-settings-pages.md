@@ -1,11 +1,11 @@
 # ADR 0438: The Shared Macs and Displays Settings pages in Swift
 
 - Date: 2026-12-11
-- Status: Proposed; Settings navigation, the Shared Macs page with
-  Arrange…, the Displays page, the Access and Members pieces and the
-  arrangement sheet built and tested with `swift test` on macOS; the
-  mini map on the page, the Xcode build and device acceptance pending;
-  macOS only
+- Status: Proposed; Settings navigation, the Shared Macs page with its
+  mini map and Arrange…, the Displays page, the Access and Members pieces
+  and the arrangement sheet built, joined with ADR 0437's panel and
+  tested with `swift test` on macOS; the Xcode build and device
+  acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
     contract this ADR draws (`DeskView`, `MonitorsView`, `DeskIntent`,
@@ -76,9 +76,15 @@ the fields Swift reads. Settings still knows nothing of them:
   Settings (ADR 0436 §9).
 - Raising the window is not Settings' job. The panel's actions that open
   a page carry `RAISE_MAIN_WINDOW`, and S17's window presenter raises the
-  main window after sending them (ADR 0437); this view only applies the
-  target. Inside Settings the person already acts in the main window, so
-  a page never raises anything.
+  main window after sending them (ADR 0437 §2); Settings… (⌘,, the panel
+  footer and the status item's menu) goes through
+  `WindowPresenter.showSettings`, which keeps the page last shown. This
+  view only applies the target. A Settings button follows the same rule
+  as the panel's: after it is sent, its `presentation` goes to the
+  presenter, which Muster.app hands to the main window's views
+  (`View.windowPresenter(_:)`, `EnvironmentValues.presentAction`). Inside
+  Settings that window is already in front, so it changes nothing there;
+  MusterDev and the phone hand in nothing.
 
 ### 2. Settings › Shared Macs
 
@@ -97,10 +103,12 @@ order:
    - `notice` in `notice_tone`;
    - `empty_text` with `empty_action`;
    - a progress indicator while `loading`.
-2. **Arrange…** (no header), while `layout` carries `arrange`: the
-   button, trailing, sent as `menu_action` on `layout.key` (§3), disabled
-   with its reason ("Add a Mac first") while no Mac is shared. Rust
-   answers with the draft and Shared Macs, and the sheet shows (§5).
+2. **The mini map and Arrange…** (no header), while `layout` carries
+   `arrange`: ADR 0437's mini map view (`SharedMacsMiniMap`) 160 pt tall
+   while `layout` has a tile (§5), then the button, trailing, sent as
+   `menu_action` on `layout.key` (§3), disabled with its reason ("Add a
+   Mac first") while no Mac is shared. Rust answers with the draft and
+   Shared Macs, and the sheet shows (§5).
 3. **Shared Macs**, every `members` row (not only `panel_members`): the
    presence dot, `name`, `path_label`, the `inbound` and `outbound`
    lines in their tones, one switch labelled `share_label` bound to
@@ -121,19 +129,23 @@ order:
      choice's `detail` ("Prefers Thunderbolt") under it. It sends
      `DeskIntent.set_interface(value)` only when the value changes: every
      write forgets what a pair learned (ADR 0452).
-6. **Release**, once `loading` is false: "{release_chord} returns your
-   keyboard and mouse to this Mac".
+6. **Release**, while `release_line` is set (musterd has answered):
+   `release_line`, Rust's sentence ("⌃⌥⇧X returns your keyboard and mouse
+   to this Mac", ADR 0436 §2.7); Swift composes no sentence around
+   `release_chord`.
 7. **Permissions**, every `permissions` row: `title`, `state_text`, an
    SF Symbol for `state`, `needed_for`; while the state is not GRANTED,
    `holder_name`, `holder_path` (selectable) and `instruction`; then the
    row's `fixes` (Request Access, Open System Settings, Restart, Copy
-   Path). A required row that is not granted takes the FAILED colour.
-   There is no Screen Recording row: Settings › This device keeps its own.
+   Path). The colour is the panel's (`SharedMacsSection.permissionTone`):
+   a missing required row is FAILED, a required one waiting for a restart
+   ATTENTION, and a row no enabled feature needs stays plain
+   (menu-bar-ui §4.10). There is no Screen Recording row: Settings › This
+   device keeps its own.
 
 Not drawn: a clipboard switch, per-right switches, one-way access, and
 "Lock this Mac when a shared Mac locks". `follow_desk_locks` is S10's
-and ADR 0436 projects no field for it. The mini map joins the Arrange…
-section with S17's mini map view (§5).
+and ADR 0436 projects no field for it.
 
 ### 3. Buttons and confirmations
 
@@ -199,9 +211,15 @@ draws no control for it until there is a Dim all to ask about.
   `layout.key`. Rust opens the draft and sets a new `settings_section` on
   Shared Macs, so the page follows the target (§1) and the sheet shows
   over it, whichever page was shown; the panel's Arrange… and a tile's
-  context menu reach the same draft the same way. The 160 pt mini map of
-  `layout` (S17's view), with each tile's `actions` as its context menu,
-  joins that section with S17's mini map view.
+  context menu reach the same draft the same way. The section draws the
+  160 pt mini map of `layout` above Arrange…: the panel's
+  `SharedMacsMiniMap` with a `height`, so the tiles, the pointer glyph,
+  the arrow and the sentences VoiceOver reads are one view. A click on
+  it, or Return or Space while it has focus, sends Arrange…; each tile's
+  `actions` (Arrange… and "Stop Sharing with {mac}…") are its context
+  menu and accessibility actions, sent through the page's
+  `SettingsActions`, so Stop Sharing asks first with Rust's Confirm as
+  an alert (§3).
 - A sheet shows `draft` while it is present and Settings › Shared Macs is
   the page shown. It is attached to the Settings split view, so it covers
   the whole Settings window.
@@ -300,8 +318,8 @@ draws no control for it until there is a Dim all to ask about.
 - Static Swift literals, each in `Apps/Shared/Localizable.xcstrings` with
   en and zh-Hans in the commit that adds it: "Shared Macs" (共享的 Mac),
   "Displays" (显示器), "Add a Mac", "Options", "Allow sharing over relay
-  connections", its footer, "Connect over", "Release" (收回控制), "%@ returns your
-  keyboard and mouse to this Mac", "Permissions", and for §4 and §5
+  connections", its footer, "Connect over", "Release" (收回控制),
+  "Permissions", and for §4 and §5
   "Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
   and "Arrangement", with the inspector's "X" and "Y" and VoiceOver's
   "Pointer is here" (排列, X, Y, 指针在这里). Everything else is Rust text and is never
@@ -323,10 +341,17 @@ draws no control for it until there is a Dim all to ask about.
   shows, its parts and buttons, and what VoiceOver says).
   The Shared Macs and Displays pages are `#if os(macOS)`; the category
   enum compiles on iOS and never shows them there.
-- Tone colours are a small mapping in that folder until ADR 0437's
-  `MusterTokens` lands, and so are the six identity colours of the
-  arrangement tiles (`ArrangementPalette`, menu-bar-ui §7.1); then the
-  pages take the tokens.
+- Colours are ADR 0437's `MusterTokens`: a Rust tone's text colour is
+  `MusterTokens.foreground(_:)`, the same helper the panel uses, and the
+  arrangement tiles take the identity roles and tile opacities
+  (menu-bar-ui §7.1). The sheet keeps its tiles translucent, so a tile
+  dragged over another shows both. The offline hatch is the panel's
+  `SharedMacsHatch`, a tile's spoken label is the mini map's
+  `SharedMacsMiniMap.tileLabel(_:)`, and the slider's preview interval is
+  the panel's `PreviewThrottle`, whose held value the page drops instead
+  of flushing. The slider takes the panel's `BrightnessControl` rule for
+  whether a row takes input, its 5 % step and the `SetLevel` it builds;
+  only the thumb's hold after a release stays the page's own.
 
 ### 8. Slices
 
@@ -379,7 +404,8 @@ draws no control for it until there is a Dim all to ask about.
   displays page (Universal Control does not apply there); the iOS Settings
   list compiles the new categories but never shows them. Windows and Linux
   pages are future work, not built yet.
-- The tone mapping is temporary and moves to ADR 0437's tokens.
+- The pages and the panel share one set of tokens, one permission tone
+  and one mini map, so a change to one changes both.
 
 ## Verification
 

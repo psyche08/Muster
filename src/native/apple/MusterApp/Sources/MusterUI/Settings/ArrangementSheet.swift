@@ -84,7 +84,7 @@ struct ArrangementSheet: View {
     private func conflict(_ buttons: [ArrangementButton]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(SettingsTone.color(.attention))
+                .foregroundStyle(MusterTokens.foreground(.attention))
                 .accessibilityHidden(true)
             Text(draft.conflict)
                 .fixedSize(horizontal: false, vertical: true)
@@ -94,7 +94,7 @@ struct ArrangementSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(SettingsTone.color(.attention).opacity(0.12))
+        .background(MusterTokens.color(.attentionWash))
     }
 
     private func footer(_ buttons: [ArrangementButton]) -> some View {
@@ -202,7 +202,7 @@ struct ArrangementSheet: View {
             ForEach(Array(draft.issues.enumerated()), id: \.offset) { _, issue in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: ArrangementPresentation.symbol(issue.tone))
-                        .foregroundStyle(SettingsTone.color(issue.tone))
+                        .foregroundStyle(MusterTokens.foreground(issue.tone))
                         .accessibilityHidden(true)
                     Text(issue.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -259,12 +259,6 @@ extension ArrangementPresentation {
         case .attention: "exclamationmark.triangle.fill"
         case .plain, .progress, .success, .UNRECOGNIZED: "info.circle"
         }
-    }
-
-    /// What VoiceOver says for a tile: Rust's adjacency sentence ("Studio
-    /// Display is right of Mac-A"), or the display's name without one.
-    static func spokenLabel(_ tile: Muster_App_DeskTileView) -> String {
-        tile.a11YPosition.isEmpty ? tile.title : tile.a11YPosition
     }
 
     /// VoiceOver's value for a tile: its Mac's name on the label tile, and
@@ -437,7 +431,8 @@ struct ArrangementCanvasView: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(ArrangementPresentation.spokenLabel(tile)))
+            // Rust's adjacency sentence, as the mini map's tiles say it.
+            .accessibilityLabel(Text(SharedMacsMiniMap.tileLabel(tile)))
             .accessibilityValue(Text(ArrangementPresentation.spokenValue(tile)))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { choose(tile.key) }
@@ -484,16 +479,20 @@ struct ArrangementTile: View {
     let issue: Muster_App_Tone?
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let color = ArrangementPalette.identity(tile.colorSlot)
+        let color = MusterTokens.color(MusterTokens.identity(tile.colorSlot))
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        let appearance = MusterAppearance(dark: scheme == .dark, increasedContrast: contrast == .increased)
         ZStack {
-            shape.fill(color.opacity(scheme == .dark ? 0.16 : 0.14))
+            // Translucent, unlike the mini map's tiles, so a tile dragged
+            // over another shows both.
+            shape.fill(color.opacity(MusterTokens.tileFillOpacity(appearance)))
             if tile.state == .offline {
-                ArrangementHatch().stroke(color.opacity(0.45), lineWidth: 1).clipShape(shape)
+                SharedMacsHatch(spacing: 6).stroke(color.opacity(0.45), lineWidth: 1).clipShape(shape)
             }
-            shape.strokeBorder(issue.map(SettingsTone.color) ?? color,
+            shape.strokeBorder(issue.map(MusterTokens.foreground) ?? color,
                                style: StrokeStyle(lineWidth: issue == nil ? 1.5 : 2.5,
                                                   dash: tile.state == .paused ? [5, 3] : []))
             labels
@@ -529,47 +528,6 @@ struct ArrangementTile: View {
         }
         .minimumScaleFactor(0.5)
         .padding(4)
-    }
-}
-
-/// Diagonal lines over an offline tile.
-struct ArrangementHatch: Shape {
-    var spacing: CGFloat = 6
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        var x = rect.minX - rect.height
-        while x < rect.maxX {
-            path.move(to: CGPoint(x: x, y: rect.maxY))
-            path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-            x += spacing
-        }
-        return path
-    }
-}
-
-/// The six identity colours a Mac's `color_slot` picks (menu-bar-ui §7.1),
-/// in light and dark. They mark whose display a tile is and never a
-/// status. ADR 0437's design tokens replace this table when they land.
-enum ArrangementPalette {
-    static let light: [UInt32] = [0x3F4BA8, 0x0B6B6B, 0x7A3B82, 0x5A6620, 0x5B6573, 0xA03A6A]
-    static let dark: [UInt32] = [0x9BA6FF, 0x5CCFCF, 0xD59BE0, 0xB9C76A, 0xAEB8C6, 0xF28FBF]
-
-    /// A slot's colour as 0xRRGGBB; slots past the sixth wrap.
-    static func rgb(_ slot: UInt32, dark: Bool) -> UInt32 {
-        let table = dark ? Self.dark : light
-        return table[Int(slot % UInt32(table.count))]
-    }
-
-    static func identity(_ slot: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let rgb = rgb(slot, dark: dark)
-            return NSColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255,
-                           green: CGFloat((rgb >> 8) & 0xFF) / 255,
-                           blue: CGFloat(rgb & 0xFF) / 255,
-                           alpha: 1)
-        })
     }
 }
 

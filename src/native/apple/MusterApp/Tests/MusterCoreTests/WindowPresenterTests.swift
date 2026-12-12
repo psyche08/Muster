@@ -80,5 +80,17 @@ final class WindowPresenterTests: XCTestCase {
         presenter.perform(action, rowKey: "desk")
         XCTAssertEqual(record().activations, 1, "no core: nothing sent, nothing raised")
     }
+
+    /// The Settings pages get the same rule through the environment
+    /// (`presentAction`): RAISE_MAIN_WINDOW raises, NONE does nothing.
+    func testSettingsPresentActionIsThePresenters() {
+        let (presenter, record) = makePresenter()
+        let present = presenter.presentAction
+        present(.none)
+        XCTAssertEqual(record().activations, 0)
+        present(.raiseMainWindow)
+        XCTAssertEqual(record().opened, ["main"])
+        XCTAssertEqual(record().activations, 1)
+    }
 }
 #endif

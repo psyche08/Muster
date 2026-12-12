@@ -81,6 +81,15 @@ public final class WindowPresenter {
         }
     }
 
+    /// `present(_:)` for the Settings pages' buttons
+    /// (`EnvironmentValues.presentAction`). SwiftUI calls it from a button's
+    /// action, on the main actor.
+    public var presentAction: (Muster_App_Presentation) -> Void {
+        { [weak self] presentation in
+            MainActor.assumeIsolated { self?.present(presentation) }
+        }
+    }
+
     /// What `showMain` asks of a window.
     struct WindowFacts: Equatable {
         /// SwiftUI starts it with the scene's id.
@@ -112,6 +121,15 @@ public final class WindowPresenter {
             window.identifier.hasPrefix(mainWindowID) && !window.isAuxiliary
                 && (window.isVisible || window.isMiniaturized)
         }
+    }
+}
+
+extension View {
+    /// Hands the presenter to the main window's views, so a Settings button
+    /// whose presentation is RAISE_MAIN_WINDOW raises the window as the
+    /// panel's buttons do.
+    public func windowPresenter(_ presenter: WindowPresenter) -> some View {
+        environment(\.presentAction, presenter.presentAction)
     }
 }
 

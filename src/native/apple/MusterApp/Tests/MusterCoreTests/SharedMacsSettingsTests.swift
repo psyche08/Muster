@@ -1,5 +1,6 @@
 // Settings › Shared Macs (ADR 0438 §2, §3, §5): which sections show, what
-// each control sends, that a confirmed button asks before it sends, and that
+// each control sends, that a confirmed button asks before it sends and
+// presents after, that the panel's mini map sends through the page, and that
 // Arrange… brings the arrangement sheet over the page through Rust.
 #if os(macOS)
 import AppKit
@@ -98,6 +99,7 @@ final class SharedMacsSettingsTests: XCTestCase {
             $0.switchEditable = true
             $0.concealedNote = "Items a password manager marks as concealed are never shared"
             $0.releaseChord = "⌃⌥⇧X"
+            $0.releaseLine = "⌃⌥⇧X returns your keyboard and mouse to this Mac"
             $0.members = [
                 Muster_App_DeskMemberRow.with {
                     $0.key = "desk.member.b"
@@ -191,6 +193,54 @@ final class SharedMacsSettingsTests: XCTestCase {
         desk.candidates = []
         desk.permissions = []
         XCTAssertEqual(SharedMacsSettings.sections(desk), [.thisMac, .arrangement, .options, .release])
+    }
+
+    /// The Release line is Rust's sentence (ADR 0436 §2.7); without one,
+    /// as before musterd answers, the section waits even with the chord
+    /// known.
+    func testReleaseShowsRustsLine() {
+        var desk = sharing()
+        XCTAssertTrue(SharedMacsSettings.sections(desk).contains(.release))
+        desk.releaseLine = ""
+        XCTAssertFalse(SharedMacsSettings.sections(desk).contains(.release))
+    }
+
+    // MARK: The mini map
+
+    @MainActor
+    func testMiniMapDrawsWhileRustProjectsATile() {
+        var desk = sharing()
+        XCTAssertTrue(SharedMacsSettings.drawsMap(desk))
+        desk.layout.tiles = []
+        XCTAssertFalse(SharedMacsSettings.drawsMap(desk))
+        desk.clearLayout()
+        XCTAssertFalse(SharedMacsSettings.drawsMap(desk))
+    }
+
+    /// The page's map is the panel's view at 160 pt, sending through the
+    /// page: a click is Arrange… on the layout's key, and a tile's Stop
+    /// Sharing asks through the page's alert first, then goes with the
+    /// tile's key.
+    @MainActor
+    func testMiniMapSendsThroughThePage() throws {
+        func menuAction(_ row: String, _ id: String) -> Intent.OneOf_It {
+            .menuAction(Muster_App_MenuAction.with { $0.rowKey = row; $0.actionID = id })
+        }
+        let recorder = Recorder()
+        let layout = SharedMacsSectionTests.layout()
+        let map = SharedMacsMiniMap(layout: layout, press: { recorder.actions.press($0, row: $1) },
+                                    height: SharedMacsMiniMap.settingsHeight)
+        map.activate()
+        XCTAssertEqual(recorder.sent, [menuAction("desk.layout", "arrange")])
+
+        let tile = layout.tiles[1]
+        XCTAssertEqual(SharedMacsMiniMap.menu(tile).map(\.label), ["Arrange…", "Stop Sharing with Mac-B…"])
+        let stop = try XCTUnwrap(tile.actions.first { $0.hasConfirm })
+        map.pressTile(stop, tile)
+        XCTAssertEqual(recorder.sent.count, 1, "Stop Sharing asks first")
+        let confirmation = try XCTUnwrap(recorder.shown.first)
+        recorder.actions.confirm(confirmation)
+        XCTAssertEqual(recorder.sent.last, menuAction("desk.tile.b/2", stop.id))
     }
 
     // MARK: Arrange…
@@ -346,6 +396,36 @@ final class SharedMacsSettingsTests: XCTestCase {
         XCTAssertEqual(confirmation.confirmLabel, "Go")
     }
 
+    /// A sent button does what its presentation asks, as the panel's do: a
+    /// confirmed one only once confirmed, and a disabled one never.
+    func testSentButtonPresentsAfterSending() throws {
+        var log: [String] = []
+        var asked: SettingsConfirmation?
+        let actions = SettingsActions(send: { _ in log.append("send") }, present: { asked = $0 },
+                                      raise: { log.append($0 == .raiseMainWindow ? "raise" : "none") })
+        var manage = action("manage", "Manage…")
+        manage.presentation = .raiseMainWindow
+        actions.press(manage, row: "desk")
+        XCTAssertEqual(log, ["send", "raise"])
+
+        log = []
+        actions.press(action("copy_path", "Copy Path"), row: "desk.permission.accessibility")
+        XCTAssertEqual(log, ["send", "none"])
+
+        log = []
+        var asking = manage
+        asking.confirm = Muster_App_Confirm.with { $0.title = "Open Settings?" }
+        actions.press(asking, row: "desk")
+        XCTAssertEqual(log, [], "nothing goes before the confirmation")
+        actions.confirm(try XCTUnwrap(asked))
+        XCTAssertEqual(log, ["send", "raise"])
+
+        log = []
+        manage.enabled = false
+        actions.press(manage, row: "desk")
+        XCTAssertEqual(log, [])
+    }
+
     func testSidebarChoiceSendsOpenSettings() {
         let recorder = Recorder()
         recorder.actions.open(.sharedMacs)
@@ -354,17 +434,15 @@ final class SharedMacsSettingsTests: XCTestCase {
 
     // MARK: Colours
 
-    func testPermissionTone() {
+    /// A permission reads in the panel's tone (`SharedMacsSection
+    /// .permissionTone`): missing and required is a failure, and one no
+    /// enabled feature needs is never shown as a problem.
+    @MainActor
+    func testPermissionToneIsThePanels() {
         var row = sharing().permissions[0]
-        XCTAssertEqual(SharedMacsSettings.tone(row), .failed)
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .failed)
         row.required = false
-        XCTAssertEqual(SharedMacsSettings.tone(row), .attention)
-        row.state = .restartRequired
-        XCTAssertEqual(SharedMacsSettings.tone(row), .attention)
-        row.state = .granted
-        XCTAssertEqual(SharedMacsSettings.tone(row), .success)
-        row.state = .unknown
-        XCTAssertEqual(SharedMacsSettings.tone(row), .plain)
+        XCTAssertEqual(SharedMacsSection.permissionTone(row), .plain)
     }
 
     // MARK: Layout

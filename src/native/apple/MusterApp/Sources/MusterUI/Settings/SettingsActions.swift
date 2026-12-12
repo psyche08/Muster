@@ -1,15 +1,21 @@
 #if canImport(SwiftUI)
 import Foundation
 import MusterCore
+import SwiftUI
 
 /// What a Settings control sends (ADR 0438 §2, §3). A control that carries
 /// a value sends its typed intent; a button sends `menu_action` with the key
-/// of the message that carries it, at once or after its confirmation. Swift
-/// never reads an action's id: it only sends it back.
+/// of the message that carries it, at once or after its confirmation, then
+/// does what its `presentation` asks, as the panel does. Swift never reads
+/// an action's id: it only sends it back.
 struct SettingsActions {
     let send: (Intent.OneOf_It) -> Void
     /// Shows a confirmation; only its confirm button sends.
     let present: (SettingsConfirmation) -> Void
+    /// What a sent button's `presentation` asks of the windows: Muster.app's
+    /// `WindowPresenter` (`EnvironmentValues.presentAction`), nothing where
+    /// no app hands one in.
+    var raise: (Muster_App_Presentation) -> Void = { _ in }
 
     /// A button. A disabled one sends nothing; one with a Confirm asks first.
     func press(_ action: Muster_App_PanelAction, row: String) {
@@ -83,6 +89,23 @@ struct SettingsActions {
             $0.rowKey = row
             $0.actionID = action.id
         }))
+        raise(action.presentation)
+    }
+}
+
+private struct PresentActionKey: EnvironmentKey {
+    static let defaultValue: (Muster_App_Presentation) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    /// What a sent action's `presentation` asks of the windows. Muster.app
+    /// hands in its `WindowPresenter.present(_:)` (ADR 0437 §2), so a
+    /// Settings button that opens a page raises the main window the way the
+    /// panel's and the status menu's do; MusterDev and the phone hand in
+    /// nothing.
+    public var presentAction: (Muster_App_Presentation) -> Void {
+        get { self[PresentActionKey.self] }
+        set { self[PresentActionKey.self] = newValue }
     }
 }
 

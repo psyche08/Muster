@@ -97,7 +97,7 @@ struct DisplaysSettings: View {
     private var notice: some View {
         Section {
             if !monitors.notice.isEmpty {
-                Text(monitors.notice).foregroundStyle(SettingsTone.color(monitors.noticeTone))
+                Text(monitors.notice).foregroundStyle(MusterTokens.foreground(monitors.noticeTone))
                     .accessibilityIdentifier("settings-displays-notice")
             }
             if !monitors.emptyText.isEmpty {
@@ -166,7 +166,7 @@ struct DisplaysSettingsRow: View {
                 }
             }
             if parts.contains(.state) {
-                Text(row.stateText).font(.caption).foregroundStyle(SettingsTone.color(row.tone))
+                Text(row.stateText).font(.caption).foregroundStyle(MusterTokens.foreground(row.tone))
                     .accessibilityIdentifier("settings-\(row.key)-state")
             }
             if parts.contains(.ddc) {

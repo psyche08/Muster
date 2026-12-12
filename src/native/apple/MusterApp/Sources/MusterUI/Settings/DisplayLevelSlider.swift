@@ -19,8 +19,8 @@ import MusterCore
 /// at the latest `holdLimit` after the choice: a row that never echoes the
 /// level never leaves the thumb on it.
 struct DisplayLevelSlider: Equatable {
-    /// An accessibility step, in percent.
-    static let step = 5
+    /// An accessibility step, in percent: the panel's.
+    static let step = BrightnessControl.step
     /// How long a chosen level outlasts a Rust that does not echo it.
     static let holdLimit: TimeInterval = 2
 
@@ -34,8 +34,10 @@ struct DisplayLevelSlider: Equatable {
     private(set) var dragging = false
     /// Whether the thumb moved during this drag.
     private var moved = false
-    /// When this drag last previewed.
-    private var lastPreview: Date?
+    /// This drag's previews, no faster than the row's interval: the panel's
+    /// throttle, whose held value the page never flushes (a preview offered
+    /// too soon is dropped; the release commits).
+    private var previews = PreviewThrottle(interval: 0)
 
     /// The level Rust shows: the one waiting or in flight, else the last
     /// verified one.
@@ -44,9 +46,9 @@ struct DisplayLevelSlider: Equatable {
     }
 
     /// Whether the slider takes input: the row has a level and nothing
-    /// blocks it (locked, covered, asleep, no control).
+    /// blocks it (locked, covered, asleep, no control). The panel's rule.
     static func adjustable(_ row: Muster_App_MonitorRow) -> Bool {
-        row.hasLevel_p && row.block == .none
+        BrightnessControl.adjustable(row)
     }
 
     /// The percent the thumb shows.
@@ -58,7 +60,7 @@ struct DisplayLevelSlider: Equatable {
     mutating func begin() {
         dragging = true
         moved = false
-        lastPreview = nil
+        previews.reset()
         chosenAt = nil
     }
 
@@ -76,9 +78,8 @@ struct DisplayLevelSlider: Equatable {
         }
         moved = true
         guard row.apply == .continuous else { return nil }
-        let interval = TimeInterval(row.previewIntervalMs) / 1000
-        if let last = lastPreview, now.timeIntervalSince(last) < interval { return nil }
-        lastPreview = now
+        previews.interval = TimeInterval(row.previewIntervalMs) / 1000
+        guard previews.offer(percent, at: now.timeIntervalSinceReferenceDate) != nil else { return nil }
         return Self.level(row, percent, commit: false)
     }
 
@@ -88,7 +89,7 @@ struct DisplayLevelSlider: Equatable {
     mutating func end(row: Muster_App_MonitorRow, now: Date = Date()) -> Muster_App_SetLevel? {
         guard dragging else { return nil }
         dragging = false
-        lastPreview = nil
+        previews.reset()
         guard moved, Self.adjustable(row), let percent = held else {
             release()
             return nil
@@ -140,12 +141,9 @@ struct DisplayLevelSlider: Equatable {
         return UInt32(min(100, max(0, value.rounded())))
     }
 
+    /// The `SetLevel` the panel's slider sends for the same choice.
     private static func level(_ row: Muster_App_MonitorRow, _ percent: UInt32, commit: Bool) -> Muster_App_SetLevel {
-        Muster_App_SetLevel.with {
-            $0.key = row.key
-            $0.percent = percent
-            $0.commit = commit
-        }
+        BrightnessControl.level(row, percent, commit: commit)
     }
 }
 #endif

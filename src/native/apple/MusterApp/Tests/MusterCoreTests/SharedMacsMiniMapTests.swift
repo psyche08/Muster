@@ -1,7 +1,7 @@
-// The panel's mini map (ADR 0437 §7, ADR 0436 §10): fitting the desk into
-// 56 pt, tile styles and fills, the pointer and the arrow, the
-// accessibility sentences, the tile menus and the activation that opens
-// the arrangement.
+// The mini map (ADR 0437 §7, ADR 0438 §5, ADR 0436 §10): fitting the desk
+// into 56 pt in the panel and 160 pt in Settings, tile styles and fills,
+// the pointer and the arrow, the accessibility sentences, the tile menus
+// and the activation that opens the arrangement.
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -184,6 +184,22 @@ final class SharedMacsMiniMapTests: XCTestCase {
             XCTAssertTrue(recorder.pressed.isEmpty, "laying out sends nothing")
             XCTAssertEqual(host.fittingSize.height, SharedMacsMiniMap.height, accuracy: 0.5)
         }
+    }
+
+    /// Settings › Shared Macs draws the same view 160 pt tall, the desk
+    /// fitted into it.
+    func testMapLaysOutAtTheSettingsHeight() {
+        let recorder = SharedMacsRecorder()
+        let map = SharedMacsMiniMap(layout: Fixture.layout(), press: recorder.send.press,
+                                    height: SharedMacsMiniMap.settingsHeight)
+        withHostedPanelContent(map, width: 520) { host in
+            XCTAssertTrue(recorder.pressed.isEmpty, "laying out sends nothing")
+            XCTAssertEqual(host.fittingSize.height, SharedMacsMiniMap.settingsHeight, accuracy: 0.5)
+        }
+        let size = CGSize(width: 520, height: SharedMacsMiniMap.settingsHeight)
+        let union = SharedMacsMiniMap.frames(Fixture.layout(), in: size).reduce(CGRect.null) { $0.union($1) }
+        // 5992 × 2520 desk points into 512 × 152: the height binds.
+        XCTAssertEqual(union.height + SharedMacsMiniMap.gap, 152, accuracy: 0.01)
     }
 }
 #endif

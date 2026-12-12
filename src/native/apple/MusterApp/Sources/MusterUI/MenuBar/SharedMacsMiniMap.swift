@@ -1,5 +1,6 @@
-// The panel's 56 pt mini map of the shared Macs' displays (ADR 0437 §7,
-// ADR 0436 §10, menu-bar-ui §3.1 and §11.1). Tiles come from Rust's
+// The mini map of the shared Macs' displays: 56 pt in the panel, 160 pt on
+// Settings › Shared Macs (ADR 0437 §7, ADR 0438 §5, ADR 0436 §10,
+// menu-bar-ui §3.1, §6.6 and §11.1). Tiles come from Rust's
 // DeskLayoutView in its order: filled with the Mac's identity colour,
 // dashed while PAUSED (that Mac or this one is not sharing, or not shared)
 // and hatched while OFFLINE; the pointer glyph sits on the label tile with
@@ -15,7 +16,10 @@ import MusterCore
 import SwiftUI
 
 struct SharedMacsMiniMap: View {
+    /// The panel's map.
     static let height: CGFloat = 56
+    /// The map on Settings › Shared Macs.
+    static let settingsHeight: CGFloat = 160
     /// Space kept around the tiles inside the map.
     static let padding: CGFloat = MusterSpace.xs
     /// Space between two touching tiles, so each reads as its own display.
@@ -28,8 +32,11 @@ struct SharedMacsMiniMap: View {
     /// is `.sharedMacs(layout.key)` while Arrange… is enabled.
     var focus: FocusState<PanelFocusID?>.Binding?
     /// The panel's press, with the key of the message that carries the
-    /// action (`SharedMacsSend.press`).
+    /// action (`SharedMacsSend.press` in the panel, `SettingsActions.press`
+    /// in Settings).
     let press: @MainActor (Muster_App_PanelAction, String) -> Void
+    /// How tall the map is drawn.
+    var height: CGFloat = SharedMacsMiniMap.height
 
     // MARK: Pure parts
 
@@ -175,7 +182,7 @@ struct SharedMacsMiniMap: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        .frame(height: Self.height)
+        .frame(height: height)
         .background(RoundedRectangle(cornerRadius: MusterRadius.m).fill(MusterTokens.color(.wash)))
         .contentShape(RoundedRectangle(cornerRadius: MusterRadius.m))
         .onTapGesture { activate() }

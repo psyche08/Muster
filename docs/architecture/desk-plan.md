@@ -610,7 +610,7 @@ xcodebuild -project src/native/apple/MusterApp/Muster.xcodeproj -scheme MusterMa
   - **Remote capture** is not part of S17: the Remote viewer's capture report lands with S10, which allocates its own field and intent (ADR 0436).
 - **Files:**
   - `MA:Apps/macOS/{MusterMacApp.swift, MusterAppDelegate.swift}`; run `scripts/generate-project.sh` and commit the project diff;
-  - `MA:Sources/MusterUI/MenuBar/*` (panel views, controllers, `WindowPresenter.swift`, `StatusGlyphs.swift`, `PanelFrame.swift`), `MA:Sources/MusterUI/Desk/DeskMiniMap.swift`, `MA:Sources/MusterUI/Monitors/MonitorRowView.swift`, `MA:Sources/MusterUI/Resources/StatusGlyphs/*.pdf` with `MA:scripts/generate-status-glyphs.py`, `MA:Package.swift` (resources);
+  - `MA:Sources/MusterUI/MenuBar/*` (panel views, controllers, `WindowPresenter.swift`, `StatusGlyphs.swift`, `PanelFrame.swift`), `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` (also drawn on Settings › Shared Macs), `MA:Sources/MusterUI/Monitors/MonitorRowView.swift`, `MA:Sources/MusterUI/Resources/StatusGlyphs/*.pdf` with `MA:scripts/generate-status-glyphs.py`, `MA:Package.swift` (resources);
   - `MA:Sources/MusterUI/DesignSystem/{MusterTokens.swift, MusterPrimaryButtonStyle.swift}`, the file that holds `TurnProgress.title(_:now:)` (a `ChatTurnProgress` overload beside it);
   - `MA:Sources/MusterUI/NetworkScreens.swift` (the General page body, `generalSettings` at `:681`) and `MA:Sources/MusterUI/SettingsGeneral.swift`;
   - `scripts/check-design-tokens.py`;

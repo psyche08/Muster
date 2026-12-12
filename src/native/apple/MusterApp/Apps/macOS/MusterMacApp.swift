@@ -22,6 +22,7 @@ struct MusterMacApp: App {
     var body: some Scene {
         WindowGroup("Muster", id: WindowPresenter.mainWindowID) {
             MusterRootView(model: delegate.model)
+                .windowPresenter(delegate.presenter)
                 .tint(Color("AccentColor"))
                 .frame(minWidth: 720, minHeight: 480)
                 // The delegate started the core at launch; this finds it done.

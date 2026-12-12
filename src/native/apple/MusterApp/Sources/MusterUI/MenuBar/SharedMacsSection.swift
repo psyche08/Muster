@@ -307,11 +307,11 @@ struct SharedMacsSection: View {
             HStack(alignment: .firstTextBaseline, spacing: MusterSpace.s) {
                 Image(systemName: Self.statusSymbol(tone))
                     .font(.system(size: MusterIcon.inline))
-                    .foregroundStyle(sharedMacsToneColor(tone))
+                    .foregroundStyle(MusterTokens.foreground(tone))
                     .accessibilityHidden(true)
                 Text(text)
                     .chatFont(.secondary)
-                    .foregroundStyle(sharedMacsToneColor(tone))
+                    .foregroundStyle(MusterTokens.foreground(tone))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let fix {
                     button(fix, rowKey: view.key)
@@ -333,7 +333,7 @@ struct SharedMacsSection: View {
                 }
             }
         case .notice(let text, let tone):
-            Text(text).chatFont(.caption).foregroundStyle(sharedMacsToneColor(tone))
+            Text(text).chatFont(.caption).foregroundStyle(MusterTokens.foreground(tone))
         case .permission(let row):
             permission(row)
         case .map(let layout):
@@ -435,11 +435,11 @@ struct SharedMacsSection: View {
             HStack(alignment: .firstTextBaseline, spacing: MusterSpace.s) {
                 Image(systemName: Self.statusSymbol(tone))
                     .font(.system(size: MusterIcon.inline))
-                    .foregroundStyle(sharedMacsToneColor(tone))
+                    .foregroundStyle(MusterTokens.foreground(tone))
                     .accessibilityHidden(true)
                 Text(row.title).chatFont(.control).foregroundStyle(MusterTokens.color(.textPrimary))
                 Spacer(minLength: MusterSpace.s)
-                Text(row.stateText).chatFont(.caption).foregroundStyle(sharedMacsToneColor(tone))
+                Text(row.stateText).chatFont(.caption).foregroundStyle(MusterTokens.foreground(tone))
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(Self.permissionLabels(row)[0]))
@@ -487,7 +487,7 @@ struct SharedMacsSection: View {
             VStack(alignment: .leading, spacing: MusterSpace.xxs) {
                 Text(row.name).chatFont(.control).foregroundStyle(MusterTokens.color(.textPrimary))
                 if row.hasSummary, !row.summary.text.isEmpty {
-                    Text(row.summary.text).chatFont(.caption).foregroundStyle(sharedMacsToneColor(row.summary.tone))
+                    Text(row.summary.text).chatFont(.caption).foregroundStyle(MusterTokens.foreground(row.summary.tone))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -552,10 +552,5 @@ struct SharedMacsSection: View {
         case .offline, .unknown, .UNRECOGNIZED: .neutral
         }
     }
-}
-
-/// A Rust tone's foreground as a SwiftUI colour.
-func sharedMacsToneColor(_ tone: Muster_App_Tone) -> Color {
-    MusterTokens.color(MusterTokens.tone(tone).foreground)
 }
 #endif

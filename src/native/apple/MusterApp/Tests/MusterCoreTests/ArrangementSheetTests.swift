@@ -495,9 +495,11 @@ final class ArrangementSheetTests: XCTestCase {
 
     // MARK: Accessibility and drawing
 
+    /// The sheet's tiles say what the mini map's say.
+    @MainActor
     func testTilesSpeakRustsAdjacencySentence() {
         let view = draft()
-        XCTAssertEqual(view.tiles.map(ArrangementPresentation.spokenLabel), [
+        XCTAssertEqual(view.tiles.map(SharedMacsMiniMap.tileLabel), [
             "Studio Display is left of Mac-B",
             "Built-in Display is below Studio Display",
             "LG UltraFine is right of Mac-A",
@@ -505,7 +507,7 @@ final class ArrangementSheetTests: XCTestCase {
         ])
         var unplaced = view.tiles[1]
         unplaced.a11YPosition = ""
-        XCTAssertEqual(ArrangementPresentation.spokenLabel(unplaced), "Built-in Display")
+        XCTAssertEqual(SharedMacsMiniMap.tileLabel(unplaced), "Built-in Display")
     }
 
     func testSpokenValueNamesTheMacAndThePointer() {
@@ -542,10 +544,11 @@ final class ArrangementSheetTests: XCTestCase {
         XCTAssertEqual(ArrangementPresentation.symbol(.plain), "info.circle")
     }
 
+    /// The sheet draws a Mac in the panel's identity colour for its slot.
     func testIdentitySlotsWrapAfterSix() {
-        XCTAssertEqual(ArrangementPalette.rgb(0, dark: false), 0x3F4BA8)
-        XCTAssertEqual(ArrangementPalette.rgb(1, dark: true), 0x5CCFCF)
-        XCTAssertEqual(ArrangementPalette.rgb(7, dark: false), ArrangementPalette.rgb(1, dark: false))
+        XCTAssertEqual(MusterTokens.value(MusterTokens.identity(0)).light.hex, 0x3F4BA8)
+        XCTAssertEqual(MusterTokens.value(MusterTokens.identity(1)).dark.hex, 0x5CCFCF)
+        XCTAssertEqual(MusterTokens.identity(7), MusterTokens.identity(1))
     }
 
     // MARK: Structure
