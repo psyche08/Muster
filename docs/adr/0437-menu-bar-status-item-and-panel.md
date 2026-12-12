@@ -697,6 +697,29 @@ Results are recorded here as each slice lands.
   "Checking sharing…", and tiles valued by `a11y_value`; `python3
   scripts/check-i18n.py`. `xcodebuild` was not run, and nothing under
   `Apps/` changed apart from the String Catalog.
+- The Xcode build after the gaps branch (`5512401f`) was merged into
+  the joined desk branch: `scripts/generate-project.sh` (XcodeGen
+  2.49.0) again left `project.pbxproj` and the MusterMac scheme as
+  committed, since the gaps added no file under `Apps/`; it only added
+  XcodeGen 2.49's `buildArchitectures` attribute to three other schemes,
+  which was left out as before. With the derived data's `Build` folder
+  removed first, `xcodebuild -scheme MusterMac -configuration Debug
+  CODE_SIGNING_ALLOWED=NO`, under the build lock, linked against the
+  merged branch's debug `libmuster_ffi.a` (`OTHER_LDFLAGS`) and with
+  `MUSTER_CARGO_TARGET_DIR` set to an empty folder so that no release
+  musterd could be bundled: all 402 Swift compile steps (MusterCore,
+  MusterUI, the app target and its packages), the String Catalogs and
+  the links of `Muster.debug.dylib` and the `Muster` executable
+  succeeded, with no Swift warning and no `error:` line. The build then
+  stopped, as expected, at "Bundle musterd and muster", so "Embed
+  source-built desktop engines" did not run. The iOS compile check,
+  `xcodebuild -scheme MusterUI -destination 'generic/platform=iOS
+  Simulator' CODE_SIGNING_ALLOWED=NO`, succeeded with no Swift warning
+  (MusterCore and MusterUI for arm64 and x86_64). `swift build` and the
+  full `swift test` with the same library: 389 tests, 0 failures. The
+  member share switch, Rust's presence, value and loading text and the
+  String Catalog without the removed literals therefore build in the app
+  target too, not only in the package.
 - Platform scope: the status item, the panel, Shared Macs and Displays
   are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
   and their builds are a compile check only (shared protos), not feature

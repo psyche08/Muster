@@ -2034,6 +2034,28 @@ See the slices in §13. Results are recorded here as each lands.
   src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
   origin/main` and `python3 scripts/check-public-content.py`.
   `xcodebuild` was not run.
+- The gaps branch (`5512401f`) merged into the joined desk branch
+  (`0973e54b`), which already had `main` at `957ea9f6`; only the three
+  ADRs' Verification lists conflicted, and both sides were kept. On the
+  merge, each cargo run under the build lock after cleaning the
+  workspace crates this branch changes: both `gen-protos.sh` scripts
+  with no diff; `cargo check --workspace --all-targets` with no warning;
+  `cargo test -p muster-app-core -p muster-i18n -p muster-ffi`
+  (app-core 452 unit tests, 1 ignored as before, and every other test
+  binary of the three crates passed); `cargo test -p musterd --test
+  desk_service` (102); clippy (`--no-deps --all-targets`) on
+  muster-app-core with no warning (the `desktop_startup.rs:511` warning
+  the gaps branch saw is gone with ADR 0459); `rustfmt --edition 2024
+  --check` on the seven Rust files the merge brought in; `cargo build -p
+  muster-ffi`, then `swift build` and the full `swift test` linked
+  against it (389 tests, 0 failures); the Xcode builds recorded in ADR
+  0437 and ADR 0438; `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`. Nothing
+  failed, so the merge changed no code. Cargo's only message is again
+  the linker's note on the size of the `__eh_frame` section
+  (`linker_messages`), here for the debug `muster-ffi` library and the
+  app-core and `muster-ffi` test binaries, not a code warning.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS

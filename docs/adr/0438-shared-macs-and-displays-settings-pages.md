@@ -635,6 +635,21 @@ See §8. Results are recorded here as each slice lands.
   `ArrangementSheetTests.testSpokenValueIsRusts` and the sheet laid out
   with the hint; `python3 scripts/check-i18n.py`. `xcodebuild` was not
   run.
+- The Xcode build after the gaps branch (`5512401f`) was merged into
+  the joined desk branch, the same run as ADR 0437's: the regenerated
+  project matched the committed one apart from XcodeGen 2.49's
+  `buildArchitectures` attribute, which was left out; from an emptied
+  `Build` folder, `xcodebuild -scheme MusterMac -configuration Debug
+  CODE_SIGNING_ALLOWED=NO`, under the build lock and linked against the
+  merged branch's debug `libmuster_ffi.a`, compiled all 402 Swift steps
+  and linked `Muster.debug.dylib` and the `Muster` executable with no
+  Swift warning and no `error:` line, then stopped, as expected, at
+  "Bundle musterd and muster" (no release musterd; "Embed source-built
+  desktop engines" did not run); the iOS compile check of MusterUI for
+  'generic/platform=iOS Simulator' succeeded with no Swift warning; and
+  the full `swift test` passed (389 tests, 0 failures). The share
+  switch's alert, "Ask before dimming", the loading text, the
+  inspector's hint and Rust's tile values thus build in the app target.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there, and no acceptance is planned for them. Windows and
