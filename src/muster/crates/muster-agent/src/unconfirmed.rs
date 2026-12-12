@@ -66,6 +66,8 @@ pub enum Evidence {
     Admission,
     /// A working composer accepted its verified draft and returned to Stop.
     ComposerQueue,
+    /// A matching app-server turn response on the verified owner connection.
+    AppServer,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -137,11 +139,20 @@ impl WriteGuard {
     /// Record the observed UI receipt only for the press that produced it.
     /// Reuse normal ledger settlement, retaining the evidence if persistence fails.
     pub fn confirm_working_queue(&self, origin: &Origin) -> bool {
+        self.confirm_origin(origin, Evidence::ComposerQueue)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn confirm_app_server(&self, origin: &Origin) -> bool {
+        self.confirm_origin(origin, Evidence::AppServer)
+    }
+
+    fn confirm_origin(&self, origin: &Origin, evidence: Evidence) -> bool {
         let mut state = self.state.lock().unwrap();
         if let Some(pending) = &mut state.pending
             && pending.origin == *origin
         {
-            pending.evidence.get_or_insert(Evidence::ComposerQueue);
+            pending.evidence.get_or_insert(evidence);
             reconcile(&mut state);
         }
         state.confirmed.as_deref() == Some(origin.token().as_str())

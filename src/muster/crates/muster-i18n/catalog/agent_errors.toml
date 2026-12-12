@@ -1816,3 +1816,13 @@ zh-Hans = "Codex 暂时无法恢复会话。已保留原会话，未发送任何
 [codex_history_missing]
 en = "Codex could not resume the saved conversation because its history is missing. Nothing was sent."
 zh-Hans = "Codex 未找到原会话的历史记录，无法恢复。未发送任何内容。"
+
+[codex_owner_changed]
+en = "The desktop session changed or needs an answer. Refresh it before sending."
+zh-Hans = "桌面会话状态已变化或正在等待答复。请刷新后再发送。"
+note = "A loaded owner can no longer accept this operation."
+
+[codex_owner_unconfirmed]
+en = "The desktop app has not confirmed this send. Check the original conversation before retrying."
+zh-Hans = "桌面应用尚未确认发送结果。重试前请检查原会话。"
+note = "A shared desktop write may have reached the owner."
