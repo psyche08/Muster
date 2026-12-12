@@ -68,3 +68,35 @@ zh-Hans = "实时更新已停止：{error}"
 [questions_answered]
 en = "Questions answered: {count}. Check the result in the original conversation."
 zh-Hans = "已执行 {count} 道题的答题操作，请在原会话确认结果。"
+
+[handoff_save]
+en = "Share draft text and reading position with {device} for 10 minutes"
+zh-Hans = "将草稿文字和阅读位置交给 {device}，10 分钟内可领取"
+
+[handoff_receive]
+en = "Receive draft and reading position from {device}"
+zh-Hans = "接收 {device} 的草稿和阅读位置"
+
+[handoff_size]
+en = "Share up to 64 KiB of text or a reading position."
+zh-Hans = "请选择有阅读记录的会话或输入不超过 64 KiB 的草稿。"
+
+[handoff_unavailable]
+en = "Handoff unavailable. Check both devices’ access and whether a handoff is waiting."
+zh-Hans = "暂时无法交接，请检查两端权限及是否有待接收的内容。"
+
+[handoff_nonempty]
+en = "Keep or clear your current draft before receiving another."
+zh-Hans = "当前已有草稿，请先保存到其他位置或清空后再接收。"
+
+[handoff_saved]
+en = "Ready to receive in this conversation on the other device for 10 minutes."
+zh-Hans = "已暂存，10 分钟内可在另一台设备的同一会话中接收。"
+
+[handoff_received]
+en = "Handoff received. Review the draft before sending."
+zh-Hans = "已接收，请核对草稿后再发送。"
+
+[handoff_missing_page]
+en = "Draft received. The original reading page is not loaded here."
+zh-Hans = "已接收草稿，原阅读位置所在的历史页尚未加载。"

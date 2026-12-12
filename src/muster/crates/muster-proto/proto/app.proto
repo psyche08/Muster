@@ -84,6 +84,7 @@ message Intent {
     AgentRespond agent_respond = 33;
     AgentInterrupt agent_interrupt = 34;
     AgentLoadEarlier agent_load_earlier = 36;
+    AgentHandoff agent_handoff = 349;
     OpenDesktopChats open_desktop_chats = 37;
     DesktopChatOpen desktop_chat_open = 38;
     ChatOptionsLoad chat_options_load = 39;
@@ -477,6 +478,11 @@ message AgentSend {
   // ChatView.unconfirmed.token: the user checked the Mac and the earlier
   // send never arrived. Releases it, then sends this.
   string release_unconfirmed = 4;
+}
+message AgentHandoff {
+  enum Action { UNSPECIFIED = 0; SAVE = 1; RECEIVE = 2; }
+  Action action = 1;
+  string peer = 2;
 }
 // Rust issues the opaque key; a shell only reports edits to that composer.
 message ChatDraft {
@@ -1127,6 +1133,11 @@ message ChatView {
   // A choice can be made now (can_choose_model and the model is not fixed).
   bool model_editable = 47;
   ComposerVoiceView voice = 48;
+  string handoff_peer = 49;
+  string handoff_save = 50;
+  string handoff_receive = 51;
+  bool handoff_busy = 52;
+  string handoff_previous_revision = 53;
 }
 
 // Voice input in the composer (ADR 0377). The shell records; Rust sends the

@@ -302,6 +302,94 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
         }
         out.insert(0, section);
     }
+    if !searching {
+        // Shortcuts are projections of current authorized rows. Their own
+        // keys cannot be used to organize the underlying source or family.
+        let mut candidates: Vec<_> = all
+            .values()
+            .copied()
+            .filter(|s| {
+                !is_dot(s)
+                    && muster_agent::catalog::listed(s)
+                    && !state.offline(&s.device_id)
+                    && !s.read_only
+                    && !s.id.is_empty()
+                    && (state.agents.device_id.is_empty()
+                        || state.agents.device_id == "*"
+                        || s.device_id == state.agents.device_id)
+            })
+            .collect();
+        sort(&mut candidates);
+        let last = candidates
+            .iter()
+            .copied()
+            .filter(|s| s.state == "idle" && s.last_turn_unix > 0)
+            .max_by_key(|s| s.last_turn_unix);
+        let waiting = candidates
+            .iter()
+            .copied()
+            .filter(|s| s.state == "waiting_approval");
+        let active = candidates
+            .iter()
+            .copied()
+            .filter(|s| s.state == "running")
+            .take(6);
+        let ongoing: Vec<_> = active.collect();
+        let recent = if ongoing.is_empty() { last } else { None };
+        for (key, kind, title, list) in [
+            (
+                "catalog:continue",
+                "continue",
+                k::sessions::CONTINUE_WORK,
+                ongoing.into_iter().chain(recent).collect::<Vec<_>>(),
+            ),
+            (
+                "catalog:waiting",
+                "waiting",
+                k::sessions::NEEDS_ANSWER,
+                waiting.collect(),
+            ),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            let expanded = *state.agent_disclosures.get(key).unwrap_or(&true);
+            let mut section = AgentCatalogSection {
+                key: key.into(),
+                kind: kind.into(),
+                title: muster_i18n::text(title).into(),
+                count: list.len() as u32,
+                expanded,
+                ..Default::default()
+            };
+            if expanded {
+                section.rows = list
+                    .into_iter()
+                    .map(|s| {
+                        let (activity, hint) = list_activity(
+                            s,
+                            false,
+                            crate::render::host_resumes_exited(state, &s.device_id),
+                        );
+                        AgentCatalogRow {
+                            key: format!("{key}:{}", row_key(s)),
+                            session: Some(s.clone()),
+                            source_label: if s.device_name.is_empty() {
+                                s.device_id.clone()
+                            } else {
+                                s.device_name.clone()
+                            },
+                            launch_label: client_label(s).into(),
+                            activity: activity.into(),
+                            activity_hint: hint.into(),
+                            ..Default::default()
+                        }
+                    })
+                    .collect();
+            }
+            out.insert(0, section);
+        }
+    }
     out
 }
 /// How the session was started (ADR 0212), as the provider recorded it.
@@ -555,6 +643,47 @@ mod projection_tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn continuity_preserves_targets_and_skips_search_and_read_only_rows() {
+        let mut state = State::new(false, Some("one".into()));
+        state.agents.device_id = "*".into();
+        let mut waiting = session("same", "", "one");
+        waiting.state = "waiting_approval".into();
+        let mut active = session("same", "", "two");
+        active.state = "running".into();
+        let mut idle = session("last", "", "two");
+        idle.state = "idle".into();
+        idle.last_turn_unix = 42;
+        let mut blocked = session("blocked", "", "two");
+        blocked.state = "waiting_approval".into();
+        blocked.read_only = true;
+        let rows = [waiting, active, idle, blocked];
+        let sections = project(&state, &rows);
+        assert_eq!(sections[0].kind, "waiting");
+        assert_eq!(sections[0].count, 1);
+        assert_eq!(sections[0].rows[0].session.as_ref(), Some(&rows[0]));
+        assert_eq!(sections[1].kind, "continue");
+        assert_eq!(sections[1].rows[0].session.as_ref(), Some(&rows[1]));
+        assert_eq!(recent(&sections).rows.len(), 4);
+        let mut keys = HashSet::new();
+        assert!(
+            sections
+                .iter()
+                .flat_map(|g| &g.rows)
+                .all(|r| keys.insert(&r.key))
+        );
+        state
+            .agent_disclosures
+            .insert(sections[0].key.clone(), false);
+        assert!(project(&state, &rows)[0].rows.is_empty());
+        assert_eq!(
+            project(&state, &rows[2..])[0].rows[0].session.as_ref(),
+            Some(&rows[2])
+        );
+        state.agents.query = "same".into();
+        assert_eq!(project(&state, &rows).len(), 1);
+    }
+
     #[test]
     fn dots_stay_above_ordinary_sessions_without_spending_a_provider_slot() {
         let mut state = State::new(false, Some("host".into()));

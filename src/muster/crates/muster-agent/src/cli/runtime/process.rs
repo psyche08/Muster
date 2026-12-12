@@ -4,9 +4,49 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{oneshot, watch};
 
+// Keep provider error fields private to this exchange. They may contain local paths.
+enum Reply {
+    Value(Value),
+    Refusal(Value),
+}
+impl Reply {
+    fn result(self) -> Result<Value, Error> {
+        match self {
+            Self::Value(v) => Ok(v),
+            Self::Refusal(_) => Err(Error::Conflict(crate::display!(
+                agent_errors::CLI_AGENT_REFUSED_REQUEST
+            ))),
+        }
+    }
+
+    /// None is positive evidence for one exact unsaved thread (ADR 0475).
+    fn resumed(self, thread: &str) -> Result<Option<Value>, Error> {
+        let Self::Refusal(error) = self else {
+            return self.result().map(Some);
+        };
+        if error["code"].as_i64() == Some(-32600)
+            && let Some(message) = error["message"].as_str()
+        {
+            if !thread.is_empty()
+                && message.strip_prefix("no rollout found for thread id ") == Some(thread)
+            {
+                return Ok(None);
+            }
+            if message.contains("already has an active writer") {
+                return Err(Error::Conflict(crate::display!(
+                    agent_errors::CODEX_OTHER_WRITER
+                )));
+            }
+        }
+        Err(Error::Conflict(crate::display!(
+            agent_errors::CODEX_RESUME_REFUSED
+        )))
+    }
+}
+
 pub(super) struct Process {
     stdin: tokio::sync::Mutex<tokio::process::ChildStdin>,
-    waiting: Mutex<HashMap<String, oneshot::Sender<Result<Value, Error>>>>,
+    waiting: Mutex<HashMap<String, oneshot::Sender<Reply>>>,
     next: AtomicU64,
     stop: watch::Sender<bool>,
     pub dead: AtomicBool,
@@ -140,9 +180,8 @@ impl Process {
             }
             if let Some(p) = weak.upgrade() {
                 p.dead.store(true, Ordering::Release);
-                for (_, sender) in p.waiting.lock().unwrap().drain() {
-                    let _ = sender.send(Err(unknown()));
-                }
+                // Dropping the senders wakes every pending exchange with unknown().
+                p.waiting.lock().unwrap().clear();
                 if let Some(runtime) = owner.upgrade() {
                     runtime.exited(&session, &p.generation);
                 }
@@ -208,11 +247,9 @@ impl Process {
             && let Some(sender) = self.waiting.lock().unwrap().remove(&key)
         {
             let _ = sender.send(if failed {
-                Err(Error::Conflict(crate::display!(
-                    agent_errors::CLI_AGENT_REFUSED_REQUEST
-                )))
+                Reply::Refusal(frame["error"].clone())
             } else {
-                Ok(value)
+                Reply::Value(value)
             });
             true
         } else {
@@ -242,7 +279,8 @@ impl Process {
     }
     pub async fn exchange(&self, key: String, frame: Value) -> Result<Value, Error> {
         self.exchange_within(key, frame, Duration::from_secs(30))
-            .await
+            .await?
+            .result()
     }
     /// [`Self::request`] answered within `limit` rather than 30 seconds.
     pub async fn request_within(
@@ -251,6 +289,14 @@ impl Process {
         params: Value,
         limit: Duration,
     ) -> Result<Value, Error> {
+        self.rpc(method, params, limit).await?.result()
+    }
+    pub(super) async fn resume(&self, params: Value, thread: &str) -> Result<Option<Value>, Error> {
+        self.rpc("thread/resume", params, Duration::from_secs(30))
+            .await?
+            .resumed(thread)
+    }
+    async fn rpc(&self, method: &str, params: Value, limit: Duration) -> Result<Reply, Error> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let frame = if self.claude {
             json!({"type":"control_request","request_id":id.to_string(),"request":params})
@@ -264,7 +310,7 @@ impl Process {
         key: String,
         frame: Value,
         limit: Duration,
-    ) -> Result<Value, Error> {
+    ) -> Result<Reply, Error> {
         let (sender, receiver) = oneshot::channel();
         self.waiting.lock().unwrap().insert(key.clone(), sender);
         let result = async {
@@ -272,7 +318,7 @@ impl Process {
             tokio::time::timeout(limit, receiver)
                 .await
                 .map_err(|_| unknown())?
-                .map_err(|_| unknown())?
+                .map_err(|_| unknown())
         }
         .await;
         self.waiting.lock().unwrap().remove(&key);

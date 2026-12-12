@@ -71,13 +71,7 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Er
             s.generation,
             hex::encode(p["requestId"].to_string())
         );
-        if let Some(item) = rt.items(&s.id)?.iter().find(|i| i["itemId"] == key) {
-            let mut body = item["body"].clone();
-            if body["resolution"]["state"] == "pending" {
-                body["resolution"]["state"] = json!("cancelled");
-                rt.item(&s.id, &key, body)?;
-            }
-        }
+        rt.cancel_request(&s.id, Some(&key), p["threadId"].as_str())?;
         return Ok(None);
     }
     // A child's subagent notifications must not change its root turn or prompts.
@@ -103,11 +97,25 @@ fn codex_request(
         s.generation,
         hex::encode(f["id"].to_string())
     );
+    // An RPC ID belongs to this process generation. Re-delivery after a
+    // viewer switch must neither revise an identical card nor resurrect a
+    // consumed one. A distinct turn may reuse an ID after it has settled.
+    let previous = rt.item_body(&s.id, &key)?;
     let refuse = |text: String, reply: Value| -> Result<Option<Value>, Error> {
         rt.item(&s.id, &key, status(&text))?;
         Ok(Some(reply))
     };
     let mut body = json!({"resolution":{"state":"pending","selectedOptionId":null},"generation":s.generation,"request":f["id"],"method":method});
+    for field in ["threadId", "turnId", "itemId"] {
+        body[field] = p[field].clone();
+    }
+    if let Some(old) = &previous
+        && old["resolution"]["state"].is_string()
+        && old["resolution"]["state"] != "pending"
+        && (old["turnId"] == p["turnId"] || p["turnId"].is_null() || p["turnId"] != s.turn)
+    {
+        return Ok(None);
+    }
     match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
             body["kind"] = json!("approval");
@@ -217,6 +225,15 @@ fn codex_request(
                 body[field] = json!(format!("Subagent: {text}"));
             }
         }
+    }
+    if let Some(old) = previous
+        && old["resolution"]["state"] == "pending"
+    {
+        if old != body {
+            // Conflicting use of a live callback ID cannot be disambiguated.
+            return Err(unavailable("Codex reused an outstanding request ID"));
+        }
+        return Ok(None);
     }
     rt.item(&s.id, &key, body).map(|()| None)
 }
@@ -2159,6 +2176,25 @@ mod tests {
         let (messages, _) = rows(&rt, &id);
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].text, "Turn: completed");
+    }
+    #[test]
+    fn switching_viewers_preserves_card_identity_and_terminal_state() {
+        let (_journal, _cwd, rt, id) = codex_session();
+        let card = request(
+            7,
+            "item/commandExecution/requestApproval",
+            json!({"turnId":"t1","itemId":"item","command":"echo fixture"}),
+        );
+        send(&rt, &id, card.clone());
+        let (_, pending) = rows(&rt, &id);
+        assert_eq!(pending.len(), 1);
+        send(&rt, &id, card.clone());
+        let resolved = |thread: &str| json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":7}});
+        send(&rt, &id, resolved("different"));
+        assert_eq!(rows(&rt, &id).1, pending);
+        send(&rt, &id, resolved("thread-1"));
+        send(&rt, &id, card);
+        assert!(rows(&rt, &id).1.is_empty());
     }
     #[test]
     fn codex_requests_are_answered_or_refused() {

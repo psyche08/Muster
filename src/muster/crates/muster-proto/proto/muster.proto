@@ -219,6 +219,7 @@ message Request {
     // Local owner only: the Input Monitoring prompt, asked by musterd for
     // itself (ADR 0429). Answers DeviceInfo.
     DeviceRequestInputMonitoringRequest device_request_input_monitoring = 348;
+    AgentHandoffRequest agent_handoff = 349;
   }
 }
 
@@ -359,6 +360,7 @@ message Response {
     AgentDispatchStatus agent_dispatch = 81;
     DeskStatus desk = 346;
     MonitorsStatus monitors = 347;
+    AgentHandoff agent_handoff = 349;
   }
 }
 
@@ -2497,4 +2499,16 @@ message AgentDispatchStatus {
   uint32 locked_last_hour = 9;  // locked leases reserved in the last hour
   uint32 records = 10;          // operations on record
   uint32 unknown = 11;          // of which unknown: never replayed
+}
+
+// Explicit, single-use transfer on the session host. No agent mutation.
+message AgentHandoffRequest {
+  string session = 1;
+  string provider = 2;
+  string peer = 3; // full device ID of the other administrator
+  AgentHandoff save = 4; // absent to receive
+}
+message AgentHandoff {
+  string text = 1;
+  string anchor = 2; // last visible message of the reading page
 }

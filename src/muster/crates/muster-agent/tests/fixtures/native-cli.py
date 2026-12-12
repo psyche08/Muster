@@ -7,6 +7,7 @@ from pathlib import Path
 
 claude = '--print' in sys.argv
 question = False
+callback = 98
 def flag(name, default):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 # Model catalogs in each CLI's own shape (ADR 0377).
@@ -110,7 +111,10 @@ for line in sys.stdin:
             assert f['params']['sandbox'] == 'workspace-write'
             # Like Codex, a thread is saved only with its first turn.
             if method == 'thread/resume' and not saved.exists():
-                emit({'id':f['id'],'error':{'code':-32600,'message':'no rollout found for thread id thread-1'}})
+                refusal = Path('resume-refusal.json')
+                error = json.loads(refusal.read_text()) if refusal.exists() else {
+                    'code':-32600,'message':'no rollout found for thread id thread-1'}
+                emit({'id':f['id'],'error':error})
                 continue
             emit({'id':f['id'],'result':{'thread':{'id':'thread-1'},'model':'model-a','reasoningEffort':'low'}})
         elif method == 'model/list':
@@ -118,6 +122,7 @@ for line in sys.stdin:
         elif method == 'config/read':
             emit({'id':f['id'],'result':{'config':{'model':'model-a','model_reasoning_effort':'low'},'origins':{}}})
         elif method == 'turn/start':
+            callback += 1
             saved.touch()
             question = 'question' in str(f)
             if 'lost receipt' in str(f):
@@ -125,9 +130,9 @@ for line in sys.stdin:
             emit({'method':'turn/started','params':{'threadId':'thread-1','turn':{'id':'turn-1','status':'inProgress'}}})
             emit({'id':f['id'],'result':{'turn':{'id':'turn-1'}}})
             if question:
-                emit({'id':99,'method':'item/tool/requestUserInput','params':{'threadId':'thread-1','turnId':'turn-1','questions':[{'id':'0','question':'Choose mode','header':'Mode','isOther':True,'options':[{'label':'Safe','description':'default'}]}]}})
+                emit({'id':callback,'method':'item/tool/requestUserInput','params':{'threadId':'thread-1','turnId':'turn-1','questions':[{'id':'0','question':'Choose mode','header':'Mode','isOther':True,'options':[{'label':'Safe','description':'default'}]}]}})
             else:
-                emit({'id':99,'method':'item/commandExecution/requestApproval','params':{'threadId':'thread-1','turnId':'turn-1','itemId':'command-1','command':'echo requested','availableDecisions':['accept','decline']}})
+                emit({'id':callback,'method':'item/commandExecution/requestApproval','params':{'threadId':'thread-1','turnId':'turn-1','itemId':'command-1','command':'echo requested','availableDecisions':['accept','decline']}})
         elif method == 'thread/sample':
             # The composer prediction on the loaded thread (ADR 0413). Its
             # usage report is Muster's request, never the user's turn.
@@ -140,10 +145,10 @@ for line in sys.stdin:
         elif method == 'turn/interrupt':
             emit({'id':f['id'],'result':{}})
             emit({'method':'turn/completed','params':{'threadId':'thread-1','turn':{'id':'turn-1','status':'interrupted'}}})
-        elif f.get('id') == 99 and 'result' in f:
+        elif f.get('id') == callback and 'result' in f:
             if question:
                 assert f['result']['answers'] == {'0': {'answers': ['Safe']}}
             else:
                 assert f['result']['decision'] in ('accept','decline')
-            emit({'method':'serverRequest/resolved','params':{'threadId':'thread-1','requestId':99}})
+            emit({'method':'serverRequest/resolved','params':{'threadId':'thread-1','requestId':callback}})
             end()

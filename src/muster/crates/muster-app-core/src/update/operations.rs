@@ -606,6 +606,15 @@ pub(super) fn msg_op_done(
                 message: r.message.clone(),
             })
         }
+        Ok(r)
+            if what == "send"
+                && same_origin
+                && r.status == v1::op_result::Status::Unknown as i32 =>
+        {
+            response_origin.as_ref().and_then(|(session, tag)| {
+                super::send_recovery::checking(state, ctx, &device, session, tag)
+            })
+        }
         _ => None,
     };
     if let Some(chat) = &mut state.chat {
@@ -693,6 +702,7 @@ pub(super) fn msg_op_done(
                     state.toast(format!("{what}: {}", r.message), true)
                 }
                 v1::op_result::Status::Rejected => {}
+                v1::op_result::Status::Unknown if unconfirmed.is_some() => {}
                 v1::op_result::Status::Unknown => state.toast(
                     if r.message.is_empty() {
                         t!(operations::OUTCOME_UNKNOWN, what = what)

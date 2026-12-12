@@ -76,6 +76,9 @@ pub struct Chat {
     pub loading: bool,
     pub load_error: String,
     pub watch: Option<Watch>,
+    pub handoff: Option<u64>,
+    pub handoff_previous_revision: String,
+    pub handoff_anchor: Option<String>,
     /// Desktop chats: the model / effort choices, once read from the Mac.
     pub options: Option<v1::AgentChatOptions>,
     pub options_busy: bool,
@@ -216,6 +219,17 @@ impl Chat {
             .flatten()
             .map(|m| m.id.clone());
         self.content_revision = next_content_revision();
+    }
+    pub(crate) fn restore_reading_page(&mut self, anchor: &str) -> bool {
+        if anchor.is_empty() {
+            return true;
+        }
+        let Some(index) = self.messages.iter().position(|m| m.id == anchor) else {
+            return false;
+        };
+        let end = index + 1;
+        self.show_history(self.turns_before(end), end);
+        true
     }
     pub(crate) fn advance_history(&mut self, latest: bool) {
         if latest {

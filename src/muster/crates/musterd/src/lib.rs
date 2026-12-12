@@ -14,6 +14,7 @@ mod composer_suggestion;
 #[cfg(target_os = "macos")]
 pub mod ghostty;
 pub mod handler;
+mod handoff;
 pub mod l4forwarder;
 pub mod locked_use;
 pub mod log_upload;
@@ -404,6 +405,7 @@ pub struct Daemon {
     #[cfg(target_os = "macos")]
     navigation_returns: navigation_restore::Returns,
     pub(crate) desktop_tasks: desktop_tasks::DesktopTasks,
+    pub(crate) handoffs: handoff::Transfers,
     pub(crate) agent_operations: crate::agent_bridge::ProviderQueues,
 }
 
@@ -708,6 +710,7 @@ impl Daemon {
             #[cfg(target_os = "macos")]
             navigation_returns: Default::default(),
             desktop_tasks: Default::default(),
+            handoffs: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
         });
         if let Some(first) = &desktop_first {

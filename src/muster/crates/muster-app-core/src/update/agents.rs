@@ -299,9 +299,21 @@ fn watch_dots(
     let backend = ctx.backend.clone();
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
+        let mut supported = false;
         loop {
             let request = async {
                 let client = backend.client_for(&device, &local).await?;
+                if !supported {
+                    let Resp::DeviceInfo(info) =
+                        unary(&client, Req::DeviceInfo(v1::DeviceInfoRequest {})).await?
+                    else {
+                        return Ok(Resp::Ack(v1::Ack {}));
+                    };
+                    if !info.services.iter().any(|s| s == "agent.chat.dots.v1") {
+                        return Ok(Resp::Ack(v1::Ack {}));
+                    }
+                    supported = true;
+                }
                 unary(
                     &client,
                     Req::AgentList(v1::AgentListRequest {
@@ -315,6 +327,7 @@ fn watch_dots(
                 _=token.cancelled()=>return,
                 result=tokio::time::timeout(Duration::from_secs(5),request)=>result,
             };
+            let unsupported = matches!(result, Ok(Ok(Resp::Ack(_))));
             let mut rows = match result {
                 Ok(Ok(Resp::AgentSessions(page))) => page.sessions,
                 _ => vec![],
@@ -332,6 +345,9 @@ fn watch_dots(
                 }))
                 .is_err()
             {
+                return;
+            }
+            if unsupported {
                 return;
             }
             tokio::select! {_=token.cancelled()=>return,_=tokio::time::sleep(Duration::from_secs(20))=>{}}
@@ -626,6 +642,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         loading: true,
         load_error: String::new(),
         watch: None,
+        handoff: None,
+        handoff_previous_revision: String::new(),
+        handoff_anchor: None,
         options: None,
         options_busy: false,
         options_error: String::new(),
@@ -848,6 +867,7 @@ fn watch_agent_traced(
     match &mut state.chat {
         Some(chat) if chat.device == device && chat.session.id == session_id => {
             chat.load_trace = Some(trace.clone());
+            chat.handoff_anchor = None;
             chat.watch = Some(watch);
             chat.approval_refresh_attempted = false;
             chat.approval_refresh_pending = false;
@@ -1426,7 +1446,8 @@ pub(super) fn intent_agent_load_earlier(state: &mut State, ctx: &Ctx, load: app:
         chat.advance_history(load.latest);
         return;
     }
-    if chat.reveal_history(load.all) && (!load.all || !chat.has_earlier) {
+    let anchor = chat.handoff_anchor.clone();
+    if anchor.is_none() && chat.reveal_history(load.all) && (!load.all || !chat.has_earlier) {
         return;
     }
     if !chat.has_earlier {
@@ -1511,8 +1532,13 @@ pub(super) fn intent_agent_load_earlier(state: &mut State, ctx: &Ctx, load: app:
                 }
                 cache.put_while(key, &page, || !token.is_cancelled());
                 let next = page.messages.first().map(|m| m.id.clone());
+                // A remote marker must never cause an unbounded history
+                // read. Stop on the matching page or at eight older pages.
+                let reached = anchor.as_ref().is_some_and(|id| {
+                    chunks.len() >= 7 || page.messages.iter().any(|m| m.id == *id)
+                });
                 chunks.push(page.messages);
-                if !load.all || !page.has_more {
+                if reached || !load.all || !page.has_more {
                     return Ok((
                         chunks.into_iter().rev().flatten().collect(),
                         page.has_more,
@@ -1802,6 +1828,7 @@ pub(super) fn msg_chat(
         .as_ref()
         .err()
         .map(|error| chat_failure(state, &device, error));
+    let park = !earlier && result.is_err() && state.offline(&device);
     let Some(chat) = &mut state.chat else { return };
     if chat.device != device || chat.session.id != session {
         return;
@@ -1823,7 +1850,9 @@ pub(super) fn msg_chat(
                         .filter(|m| !messages_ids.contains(&m.id)),
                 );
                 chat.messages = merged;
-                chat.show_earlier(end);
+                if chat.handoff_anchor.is_none() {
+                    chat.show_earlier(end);
+                }
                 chat.has_earlier = has_more;
             } else {
                 // Earlier pages may finish while catch-up is in flight.
@@ -1870,12 +1899,25 @@ pub(super) fn msg_chat(
             }
         }
         Err(_) => {
+            // A failed live subscription and an explicit offline verdict
+            // together are enough to park this worker. Keep the chat and
+            // its draft. Presence return and foreground both rewatch.
+            if park {
+                token.cancel();
+            }
             let failure = failure.unwrap_or_default();
             chat.load_error = if earlier {
                 t!(agents::RETRY_EARLIER, failure = failure)
             } else {
                 t!(agents::RECONNECTING, failure = failure)
             };
+        }
+    }
+    if earlier && let Some(anchor) = chat.handoff_anchor.take() {
+        if chat.restore_reading_page(&anchor) {
+            state.toast(t!(agents::HANDOFF_RECEIVED), false);
+        } else {
+            state.toast(t!(agents::HANDOFF_MISSING_PAGE), true);
         }
     }
     super::admitted::settle(state);
@@ -1906,6 +1948,7 @@ pub(super) fn rewatch_returned_member(state: &mut State, ctx: &Ctx, returned: &[
         .as_ref()
         .is_some_and(|chat| !chat.load_error.is_empty() && returned.contains(&chat.device));
     if waiting
+        && (state.foreground || !state.embedded)
         && state.on_path(Screen::Chat)
         && let Some((device, session)) = state.chat_target()
     {

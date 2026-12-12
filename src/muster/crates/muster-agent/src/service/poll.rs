@@ -3,6 +3,15 @@
 use crate::service::watch::watch_homes;
 use crate::*;
 
+// An unavailable directory needs discovery, but rebuilding every healthy
+// watcher on every fallback scan creates unnecessary work. Root changes
+// bypass this delay, including replacement of an existing directory.
+fn watch_retry_interval(scan: Duration, failures: u32) -> Duration {
+    scan.saturating_mul(1 << failures.min(6))
+        .min(Duration::from_secs(300))
+        .max(scan)
+}
+
 impl AgentService {
     /// Live content progresses independently of one bounded discovery worker.
     /// Healthy watchers replace periodic full scans with path invalidations.
@@ -16,6 +25,8 @@ impl AgentService {
     ) {
         let mut scan = Some(Box::pin(self.refresh_sources(discovery::Changes::full())));
         let mut last_scan = Instant::now();
+        let mut last_watch = last_scan;
+        let mut failed_watches = 0u32;
         let mut dirty = discovery::Changes::default();
         let mut followup: Option<(Instant, discovery::Changes)> = None;
         loop {
@@ -44,6 +55,8 @@ impl AgentService {
                     let changes = std::mem::take(&mut *pending.lock().unwrap());
                     if changes.full || changes.watch_root_changed(&self.config) {
                         (watcher, complete) = watch_homes(&self.config, keep.clone(), pending.clone());
+                        last_watch = Instant::now();
+                        failed_watches = 0;
                     }
                     if !changes.is_empty() {
                         let (_, later) = followup.get_or_insert_with(|| (Instant::now(), discovery::Changes::default()));
@@ -68,7 +81,12 @@ impl AgentService {
             }
             if !complete && last_scan.elapsed() >= self.config.rescan {
                 dirty.merge(discovery::Changes::full());
-                (watcher, complete) = watch_homes(&self.config, keep.clone(), pending.clone());
+                if last_watch.elapsed() >= watch_retry_interval(self.config.rescan, failed_watches)
+                {
+                    (watcher, complete) = watch_homes(&self.config, keep.clone(), pending.clone());
+                    last_watch = Instant::now();
+                    failed_watches = failed_watches.saturating_add(1);
+                }
             }
             if !dirty.is_empty()
                 && last_scan.elapsed() >= Duration::from_millis(500).min(self.config.rescan)
@@ -243,5 +261,17 @@ impl AgentService {
                 self.want_prediction(&id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+
+    #[test]
+    fn watcher_retry_is_bounded_independently_of_fallback_discovery() {
+        let delays = [0, 1, 2, 3, 4, 5, 6, u32::MAX]
+            .map(|n| watch_retry_interval(Duration::from_secs(5), n).as_secs());
+        assert_eq!(delays, [5, 10, 20, 40, 80, 160, 300, 300]);
     }
 }

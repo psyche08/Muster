@@ -2,6 +2,21 @@ import XCTest
 @testable import MusterCore
 
 final class ComposerDraftSourceTests: XCTestCase {
+    func testHandoffCapturesOnlyTheRegisteredEditorAndAddressedPeer() throws {
+        let source = ComposerDraftSource()
+        _ = source.register {
+            .with { $0.key = "session"; $0.text = "not submitted"; $0.revision = "edit" }
+        }
+        let intent = Intent.with { $0.agentHandoff = .with { $0.action = .save; $0.peer = "peer" } }
+        let captured = try Intent(serializedBytes: source.attaching(to: intent).serializedData())
+        let action = captured.composerAction
+        XCTAssertEqual(action.draft.key, "session")
+        XCTAssertEqual(action.draft.text, "not submitted")
+        XCTAssertEqual(action.action.agentHandoff.peer, "peer")
+        XCTAssertEqual(action.action.agentHandoff.action, .save)
+        XCTAssertEqual(action.action, intent)
+    }
+
     func testEditsStayLocalUntilAnActionCapturesTheLatestBuffer() throws {
         let source = ComposerDraftSource()
         var text = "", reads = 0

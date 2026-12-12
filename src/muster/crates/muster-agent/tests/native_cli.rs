@@ -1244,3 +1244,84 @@ async fn a_watched_cli_session_gets_the_clis_own_suggestion() {
         runtime.shutdown();
     }
 }
+
+/// ADR 0475: two event subscribers and repeated snapshot reads use one
+/// host journal. The test provider records every frame it receives.
+#[tokio::test]
+async fn thirty_viewer_switches_and_racing_answers_use_one_codex_turn() {
+    let journal = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+    let (events, _) = tokio::sync::broadcast::channel(512);
+    let source = Source::new(runtime, events.clone());
+    let id = source
+        .create(
+            cwd.path().to_str().unwrap(),
+            "codex",
+            "create",
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    source.watch(std::slice::from_ref(&id));
+    source
+        .operation(&id, "send", Action::Send("question".into()))
+        .await
+        .unwrap();
+    let prompt = wait_prompt(&source, &id).await;
+    let mut first = events.subscribe();
+    for _ in 0..30 {
+        let second = events.subscribe();
+        drop(first);
+        source.watch(&[]);
+        source.watch(std::slice::from_ref(&id));
+        let page = source
+            .history(&AgentMessagesRequest {
+                session: id.clone(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.messages.iter().filter(|m| m.role == "user").count(), 1);
+        assert_eq!(source.pending(&id), [prompt.clone()]);
+        first = second;
+    }
+    let mut second = events.subscribe();
+    let reply = || Action::Answers {
+        interaction: prompt.id.clone(),
+        answers: vec![muster_proto::v1::QuestionAnswer {
+            question_id: prompt.questions[0].id.clone(),
+            option_ids: vec!["0".into()],
+            text: String::new(),
+        }],
+    };
+    let (a, b) = tokio::join!(
+        source.operation(&id, "a", reply()),
+        source.operation(&id, "b", reply())
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    wait_turn(&source, &id, "Turn: completed").await;
+    for rx in [&mut first, &mut second] {
+        let mut resolved = 0;
+        while let Ok(event) = rx.try_recv() {
+            if matches!(event, muster_agent::Event::InteractionResolved {session,interaction} if session==id && interaction==prompt.id)
+            {
+                resolved += 1;
+            }
+        }
+        assert_eq!(resolved, 1);
+    }
+    assert!(source.pending(&id).is_empty());
+    let sent = frames(cwd.path());
+    for method in ["thread/start", "turn/start"] {
+        assert_eq!(sent.iter().filter(|f| f["method"] == method).count(), 1);
+    }
+    assert!(!sent.iter().any(|f| f["method"] == "thread/resume"));
+    assert_eq!(
+        sent.iter()
+            .filter(|f| f["result"]["answers"].is_object())
+            .count(),
+        1
+    );
+    source.shutdown();
+}

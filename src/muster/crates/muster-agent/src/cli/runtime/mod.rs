@@ -333,13 +333,24 @@ impl NativeRuntime {
         Ok(items)
     }
     fn cancel_prompts(&self, id: &str) -> Result<(), Error> {
-        for item in self.items(id)? {
-            if item["body"]["resolution"]["state"] == "pending" {
-                let mut body = item["body"].clone();
-                body["resolution"]["state"] = json!("cancelled");
-                self.item(id, item["itemId"].as_str().unwrap_or_default(), body)?;
-            }
-        }
+        self.cancel_request(id, None, None)
+    }
+    // Recheck under the same lock as a viewer claiming a reply. Cancellation
+    // must never overwrite a consumed answer based on an earlier snapshot.
+    fn cancel_request(
+        &self,
+        id: &str,
+        key: Option<&str>,
+        thread: Option<&str>,
+    ) -> Result<(), Error> {
+        self.store.lock().unwrap().db.execute(
+            "UPDATE items SET body=json_set(body,'$.resolution.state','cancelled'),
+               revision=revision+1, observed=?1
+             WHERE session=?2 AND (?3 IS NULL OR id=?3)
+               AND (?4 IS NULL OR json_extract(body,'$.threadId') IS NULL OR json_extract(body,'$.threadId')=?4)
+               AND json_extract(body,'$.resolution.state')='pending'",
+            params![now() as i64,id,key,thread],
+        ).map_err(db_error)?;
         Ok(())
     }
     pub(super) fn create(
@@ -760,23 +771,22 @@ impl NativeRuntime {
             // thread's full history in one reply could pass the 8 MiB line
             // bound or the request timeout and fail every resume (ADR 0410).
             resume["excludeTurns"] = json!(true);
-            match process.request("thread/resume", resume).await {
-                Ok(reply) => (reply, true),
+            match process.resume(resume, &s.provider_id).await? {
+                Some(reply) => (reply, true),
                 // A thread that never had a turn was not saved ("no rollout
                 // found for thread id"), so it cannot be resumed. With no
                 // answer or turn journaled nothing is lost (at most the
                 // user's own message of a first turn that never ran): start
                 // a new one rather than failing every later send.
-                Err(Error::Conflict(_)) if !self.has_conversation(id)? => {
+                None if !self.has_conversation(id)? => {
                     self.update(id, |s| s.provider_id.clear())?;
                     (process.request("thread/start", params).await?, false)
                 }
-                Err(Error::Conflict(_)) => {
-                    return Err(unavailable(
-                        "Codex could not resume this session's thread; its saved history may have been removed. Start a new session",
-                    ));
+                None => {
+                    return Err(Error::Unavailable(crate::display!(
+                        agent_errors::CODEX_HISTORY_MISSING
+                    )));
                 }
-                Err(error) => return Err(error),
             }
         };
         *process.reported.lock().unwrap() = (
@@ -1705,6 +1715,70 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_writer_or_ambiguous_refusal_never_replaces_an_empty_thread() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        for (code, message, shown) in [
+            (
+                -32600,
+                "thread thread-1 already has an active writer",
+                "Another Codex instance",
+            ),
+            (
+                -32600,
+                "no rollout found for thread id thread-11",
+                "original session",
+            ),
+            (
+                -32603,
+                "no rollout found for thread id thread-1",
+                "original session",
+            ),
+            (-32600, "unexpected private detail", "original session"),
+        ] {
+            let journal = tempfile::tempdir().unwrap();
+            let cwd = tempfile::tempdir().unwrap();
+            std::fs::write(
+                cwd.path().join("resume-refusal.json"),
+                json!({"code":code,"message":message}).to_string(),
+            )
+            .unwrap();
+            let runtime = NativeRuntime::with_programs(
+                journal.path(),
+                HashMap::from([("codex".into(), fixture.clone())]),
+            )
+            .unwrap();
+            let id = runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "codex",
+                    "create",
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap();
+            runtime
+                .update(&id, |s| s.provider_id = "thread-1".into())
+                .unwrap();
+            let sent = runtime.apply(&id, "op", Action::Send("hello".into())).await;
+            assert!(
+                matches!(&sent, Err(Error::Conflict(m)) if m.contains(shown) && !m.contains(message)),
+                "{sent:?}"
+            );
+            assert_eq!(runtime.session(&id).unwrap().provider_id, "thread-1");
+            assert!(runtime.items(&id).unwrap().is_empty());
+            assert!(
+                !provider_frames(cwd.path())
+                    .iter()
+                    .any(|f| f["method"] == "turn/start" || f["method"] == "thread/start")
+            );
+            runtime.shutdown();
+        }
+    }
+
+    #[cfg(unix)]
     fn provider_frames(cwd: &Path) -> Vec<Value> {
         std::fs::read_to_string(cwd.join("provider-requests.jsonl"))
             .unwrap_or_default()

@@ -74,3 +74,7 @@ zh-Hans = "消息结果待确认，正在只读查询；不会自动重发。"
 [user_confirmed_no_receipt]
 en = "You confirmed it was delivered. It was not resent, and the provider has not confirmed it yet"
 zh-Hans = "已由用户确认送达；没有重发，尚无提供方回执"
+
+[receipt_arrived]
+en = "The host confirmed your original message was sent."
+zh-Hans = "主机已确认原消息发送成功。"
