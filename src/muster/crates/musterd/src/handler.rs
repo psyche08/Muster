@@ -3355,13 +3355,20 @@ async fn native_operation(
     let plugin = route
         .as_ref()
         .is_some_and(|r| r.route() == muster_agent::route::Route::Plugin);
-    // Fail before the operation ledger or attachment writes: missing OS
-    // permission is a setup prerequisite, not an ambiguous attempted send.
-    if !plugin && daemon.platform().accessibility() == Some(false) {
-        return Err(Error::Unavailable(muster_agent::display!(
-            daemon_errors::ACCESSIBILITY_NOT_GRANTED_RETRY,
-            daemon = daemon.name()
-        )));
+    // Peer delivery needs the desktop grant but never drives Accessibility.
+    // Resolve the writer first for sends. Keep the OS prerequisite before
+    // any native navigation, ledger or attachment writes.
+    let require_accessibility = || {
+        if daemon.platform().accessibility() == Some(false) {
+            return Err(Error::Unavailable(muster_agent::display!(
+                daemon_errors::ACCESSIBILITY_NOT_GRANTED_RETRY,
+                daemon = daemon.name()
+            )));
+        }
+        Ok(())
+    };
+    if !plugin && !matches!(&request, Req::AgentSend(_)) {
+        require_accessibility()?;
     }
     if matches!(
         request,
@@ -3417,7 +3424,7 @@ async fn native_operation(
     #[cfg(target_os = "macos")]
     let writer = if !plugin
         && matches!(&request, Req::AgentSend(_))
-        && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+        && daemon.platform().accessibility() == Some(true)
     {
         agent.desktop_writer(&session, |pid| {
             muster_platform::macos::codesign::process_satisfies(pid, &format!(
@@ -3429,9 +3436,27 @@ async fn native_operation(
         None
     };
     #[cfg(target_os = "macos")]
-    let native = !plugin && writer.is_none();
+    let peer = if !plugin
+        && writer.is_none()
+        && matches!(&request, Req::AgentSend(_))
+        && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+    {
+        agent
+            .claude_peer(
+                &session,
+                muster_platform::macos::codesign::claude_desktop_worker,
+            )
+            .await?
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let native = !plugin && writer.is_none() && peer.is_none();
     #[cfg(not(target_os = "macos"))]
     let native = !plugin;
+    if native && matches!(&request, Req::AgentSend(_)) {
+        require_accessibility()?;
+    }
     #[cfg(target_os = "macos")]
     let app = native
         .then(|| crate::agent_bridge::session_app(agent, &session))
@@ -3544,6 +3569,10 @@ async fn native_operation(
                         #[cfg(target_os = "macos")]
                         if let Some(writer) = writer {
                             return Ok(writer.send(&agent, &r.session, &text).await?);
+                        }
+                        #[cfg(target_os = "macos")]
+                        if let Some(peer) = peer {
+                            return Ok(peer.send(&agent, &r.session, &text).await?);
                         }
                         // A new desktop chat answers with the conversation it became.
                         Ok(agent.send_to(&r.session, &text).await?)

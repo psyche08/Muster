@@ -144,6 +144,13 @@ impl AgentService {
 
     /// Existing controller only: no navigation, unlock, CLI fallback or send.
     pub async fn lookup_send(&self, id: &str, operation: &str) -> Result<bool, Error> {
+        #[cfg(target_os = "macos")]
+        if let Some(guard) = self.pending_desktop_write(id) {
+            let token = operation.to_owned();
+            return crate::control_guard::spawn_blocking(move || guard.confirmed_operation(&token))
+                .await
+                .map_err(|err| Error::Unavailable(err.to_string().into()));
+        }
         let controller = self.inner.lock().unwrap().controllers.get(id).cloned();
         match controller {
             Some(controller) => controller.lookup_send(operation).await,

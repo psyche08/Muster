@@ -179,6 +179,7 @@ fn scan(
         };
         let mut input = BufReader::new(file);
         let mut parser = Reader::new(d.provider, records, hooks, d.meta.clone());
+        parser.bind_local(&d);
         let mut offset = 0;
         loop {
             if cancelled.load(Ordering::Relaxed)
