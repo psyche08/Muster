@@ -90,6 +90,142 @@ async fn claude_navigation_remains_uuid_only_across_renames_and_duplicate_titles
     );
 }
 
+fn codex_service(home: &std::path::Path) -> std::sync::Arc<AgentService> {
+    AgentService::start(AgentConfig {
+        codex_home: Some(home.into()),
+        claude_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        ..AgentConfig::default()
+    })
+}
+
+/// Codex Desktop opens a side conversation by forking the thread and
+/// attaching the fork to it; the fork carries its parent's name. It has no
+/// row in the app's list, so it must not make the parent's row unnameable
+/// (ADR 0461): every action that selects the session by its row was refused.
+#[tokio::test]
+async fn a_codex_side_chat_sharing_its_parents_name_leaves_the_parent_nameable() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = "01a2646d-2d35-7413-9dfe-dbd43726d597";
+    let side = "01a264d1-3cd2-7351-a45f-ec93f59a09a7";
+    let title = "Add a serial console to the device";
+    // Paginated threads live in the registry, as on the device.
+    let state = rusqlite::Connection::open(dir.path().join("state_5.sqlite")).unwrap();
+    state
+        .execute_batch(
+            "CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,\
+             thread_source TEXT,originator TEXT,history_mode TEXT,\
+             attached_thread_parent_id TEXT,archived INTEGER);",
+        )
+        .unwrap();
+    for (id, attached) in [(parent, None), (side, Some(parent))] {
+        state
+            .execute(
+                "INSERT INTO threads VALUES(?1,'',  '/workspace/example',10,'vscode','user',\
+                 'Codex Desktop','paginated',?2,0)",
+                rusqlite::params![id, attached],
+            )
+            .unwrap();
+    }
+    rusqlite::Connection::open(dir.path().join("thread_history_1.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,\
+             created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);",
+        )
+        .unwrap();
+    std::fs::write(
+        dir.path().join("session_index.jsonl"),
+        format!(
+            "{{\"id\":\"{parent}\",\"thread_name\":\"{title}\"}}\n\
+             {{\"id\":\"{side}\",\"thread_name\":\"{title}\"}}\n"
+        ),
+    )
+    .unwrap();
+    let service = codex_service(dir.path());
+    service.rescan().await;
+    assert_eq!(service.session(side).unwrap().relationship, "sidechat");
+    assert_eq!(
+        service.native_navigation_title(parent),
+        Some((title.into(), true))
+    );
+    assert_eq!(
+        service.codex_session_by_title(title).as_deref(),
+        Some(parent)
+    );
+    // The side chat has no row a title could find.
+    assert_eq!(
+        service.native_navigation_title(side),
+        Some((title.into(), false))
+    );
+}
+
+/// The same for a side chat known only by its rollout, whose head says it
+/// is attached. A plain fork is a session with a row of its own: sharing a
+/// name with it still leaves the title ambiguous.
+#[tokio::test]
+async fn only_an_attached_codex_fork_leaves_its_parents_title_unique() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions/2026/12/11");
+    std::fs::create_dir_all(&day).unwrap();
+    let parent = "01a2646d-2d35-7413-9dfe-dbd43726d597";
+    let side = "01a264d1-3cd2-7351-a45f-ec93f59a09a7";
+    let fork = "01a264d1-3cd2-7351-a45f-ec93f59a09a8";
+    let title = "Add a serial console to the device";
+    let rollout = |id: &str, meta: serde_json::Value| {
+        let mut payload = serde_json::json!({"id": id});
+        payload.as_object_mut().unwrap().extend(
+            meta.as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
+        std::fs::write(
+            day.join(format!("rollout-2026-12-11T12-00-00-{id}.jsonl")),
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"session_meta","payload":payload})
+            ),
+        )
+        .unwrap();
+    };
+    rollout(parent, serde_json::json!({}));
+    rollout(
+        side,
+        serde_json::json!({"forked_from_id": parent, "attached_thread": true}),
+    );
+    let index = |ids: &[&str]| {
+        std::fs::write(
+            dir.path().join("session_index.jsonl"),
+            ids.iter()
+                .map(|id| format!("{{\"id\":\"{id}\",\"thread_name\":\"{title}\"}}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
+    };
+    index(&[parent, side]);
+    let service = codex_service(dir.path());
+    service.rescan().await;
+    assert_eq!(service.session(side).unwrap().relationship, "sidechat");
+    assert_eq!(
+        service.native_navigation_title(parent),
+        Some((title.into(), true))
+    );
+
+    rollout(fork, serde_json::json!({"forked_from_id": parent}));
+    index(&[parent, side, fork]);
+    service.rescan().await;
+    assert_eq!(
+        service.native_navigation_title(parent),
+        Some((title.into(), false))
+    );
+    assert!(service.codex_session_by_title(title).is_none());
+}
+
 #[tokio::test]
 async fn native_codex_title_must_identify_one_session_even_when_another_is_newer() {
     let dir = tempfile::tempdir().unwrap();

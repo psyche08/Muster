@@ -90,7 +90,10 @@ activity_on_messages = true
 # The app can show a session per window: an operation is bound to the one
 # window that shows its session (ADR 0296).
 bound_window = true
-permission_card_prefix = "Permission request:"
+# A permission card is a group named "Permission request: …", or, for
+# computer use, by its own heading "Claude wants to use … on your
+# computer" (ADR 0461).
+permission_card_prefixes = ["Permission request:", "Claude wants to use "]
 # ProseMirror re-reads its DOM: the prompt is set as the composer's value.
 draft = "value"
 # An empty composer reports an empty value.

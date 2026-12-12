@@ -577,18 +577,26 @@ impl<E> Tree<E> {
             }
             // A disabled local command still establishes this card's boundary.
             // Never walk outward to borrow an enabled command from a neighbour.
-            let found: Vec<_> = (0..self.nodes.len())
-                .filter(|&i| {
-                    self.inside(i, root)
-                        && self.control(i, false)
-                        && labels.iter().any(|label| self.named(i, label))
-                })
-                .collect();
-            if found.len() > 1 {
-                return None;
+            // Labels are in preference order: the first that names a control
+            // here decides, and two controls of that name are ambiguous.
+            // Claude's paged card has the footer's Next and the pager's "Next
+            // question" side by side; Next is the command (ADR 0461).
+            let mut decided = None;
+            for label in labels {
+                let found: Vec<_> = (0..self.nodes.len())
+                    .filter(|&i| {
+                        self.inside(i, root) && self.control(i, false) && self.named(i, label)
+                    })
+                    .collect();
+                match found.as_slice() {
+                    [] => continue,
+                    [id] => decided = Some(Some(*id)),
+                    _ => decided = Some(None),
+                }
+                break;
             }
-            if let Some(&id) = found.first() {
-                return (!enabled_only || self.nodes[id].enabled).then_some(id);
+            if let Some(found) = decided {
+                return found.filter(|&id| !enabled_only || self.nodes[id].enabled);
             }
             parent = self.nodes[root].parent;
         }
@@ -1045,6 +1053,83 @@ mod tests {
         buttons.nodes[5].role = "AXButton".into();
         let form = buttons.form_for(&pending, &no, claude()).unwrap();
         assert!(buttons.answers_on_press(&form, claude(), &pending, &plan));
+    }
+
+    /// Claude's current paged card (its own frontend, 2026-12): a pager
+    /// in the header ("Previous question", "1 of 2", "Next question") and a
+    /// footer with Skip and Next, or Submit on the last page. There is no
+    /// Back. Before ADR 0461 the second page offered no Back, so an answer
+    /// that found the card there was refused, and the first page's Next
+    /// was ambiguous with the pager's "Next question".
+    #[test]
+    fn claude_pager_steps_back_and_the_footer_next_is_the_command() {
+        let first = question("0", "First?");
+        let mut second = question("1", "Second?");
+        second.options[0].label = "Later".into();
+        let pending = PendingInteraction {
+            questions: vec![first.clone(), second.clone()],
+            ..Default::default()
+        };
+        let page = |prompt: &str, option: &str, at_start: bool, last: &str| {
+            let mut tree = Tree {
+                nodes: vec![
+                    node(None, "AXWebArea", ""),
+                    node(Some(0), "AXGroup", ""),
+                    node(Some(1), "AXButton", "Previous question"),
+                    node(
+                        Some(1),
+                        "AXStaticText",
+                        if at_start { "1 of 2" } else { "2 of 2" },
+                    ),
+                    node(Some(1), "AXButton", "Next question"),
+                    node(Some(1), "AXStaticText", prompt),
+                    node(Some(1), "AXRadioButton", ""),
+                    node(Some(6), "AXStaticText", option),
+                    node(Some(1), "AXButton", "Skip"),
+                    node(Some(1), "AXButton", last),
+                    node(Some(0), "AXTextArea", "Prompt"),
+                ],
+            };
+            // The pager's arrow is disabled at its end.
+            tree.nodes[if at_start { 2 } else { 4 }].enabled = false;
+            tree.nodes[10].composer = true;
+            tree
+        };
+        let cards = claude();
+
+        let one = page("First?", "Yes", true, "Next");
+        let form = one.form_for(&pending, &first, cards).unwrap();
+        assert_eq!(one.visible_question(&pending, cards).unwrap().0.id, "0");
+        assert_eq!(one.command(&form, cards.next), Some(9));
+        assert_eq!(one.command(&form, cards.back), None);
+
+        // The card was left on its second page: Back is the pager's arrow,
+        // and that page has Submit but no Next.
+        let two = page("Second?", "Later", false, "Submit");
+        assert!(two.form_for(&pending, &first, cards).is_none());
+        let (visible, form) = two.visible_question(&pending, cards).unwrap();
+        assert_eq!(visible.id, "1");
+        assert_eq!(two.command(&form, cards.back), Some(2));
+        assert_eq!(two.command(&form, cards.submit), Some(9));
+        assert_eq!(two.command(&form, cards.next), None);
+
+        // A disabled footer Next is still the command: the pager's arrow
+        // never stands in for it.
+        let mut unanswered = page("First?", "Yes", true, "Next");
+        unanswered.nodes[9].enabled = false;
+        let form = unanswered.form_for(&pending, &first, cards).unwrap();
+        assert_eq!(unanswered.command(&form, cards.next), None);
+        assert_eq!(
+            unanswered.command_control(&form, cards.next, false),
+            Some(9)
+        );
+
+        // Two controls of the preferred name stay ambiguous; a later name
+        // does not break the tie.
+        let mut twice = page("First?", "Yes", true, "Next");
+        twice.nodes[8] = node(Some(1), "AXButton", "Next");
+        let form = twice.form_for(&pending, &first, cards).unwrap();
+        assert_eq!(twice.command(&form, cards.next), None);
     }
 
     #[test]

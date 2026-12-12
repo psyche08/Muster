@@ -334,8 +334,9 @@ pub struct Controls {
     /// The options of a pending permission prompt.
     pub approve: Selector,
     pub approval_scope: ApprovalScope,
-    /// Named permission group, whose text and buttons form one decision.
-    pub permission_card_prefix: Option<&'static str>,
+    /// How a named permission group's name begins: its text and buttons
+    /// form one decision. Empty: the app names no permission card.
+    pub permission_card_prefixes: &'static [&'static str],
     pub sessions: SessionList,
     /// Whether an operation on a session is bound to the one window that
     /// shows it: the app can show a session per window, and nothing is
@@ -905,7 +906,7 @@ impl Controls {
         stop: Selector::NONE,
         approve: Selector::NONE,
         approval_scope: ApprovalScope::WebArea,
-        permission_card_prefix: None,
+        permission_card_prefixes: &[],
         // Never looked at: an app without controls is not scanned.
         sessions: SessionList::Sidebar {
             landmarks: false,

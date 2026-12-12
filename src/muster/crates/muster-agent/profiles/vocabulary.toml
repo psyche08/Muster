@@ -25,6 +25,16 @@ approve = [
     "No",
     "Approve",
     "Reject",
+    # Claude's lasting grants: its computer-use card offers "Allow for this
+    # session" (short "Allow session"), a takeover is declined with "Stay in
+    # background", and an account-wide grant is "Allow for all tasks"
+    # (short "Allow all tasks") (ADR 0461).
+    "Always allow",
+    "Allow for this session",
+    "Allow session",
+    "Allow for all tasks",
+    "Allow all tasks",
+    "Stay in background",
 ]
 
 # Codex approvalRequestCard labels observed in the installed desktop bundle.
@@ -47,8 +57,12 @@ submit = [
     "提交",
     "提交回答",
 ]
+# Command labels are in preference order: the first that names a control in
+# the card decides (ADR 0461). Claude's paged card has a footer Next and a
+# pager whose arrows are "Previous question" and "Next question"; it has no
+# Back.
 next = ["Next", "Next question", "Continue", "下一步", "下一题"]
-back = ["Back", "返回", "上一题"]
+back = ["Back", "Previous question", "返回", "上一题"]
 other = [
     "Other",
     "Other…",
