@@ -244,6 +244,10 @@ pub struct Queue {
 /// on a control or the text inside it (Claude's cards).
 #[derive(Debug)]
 pub struct Questions {
+    /// First option suffix that the app renders as a separate badge.
+    pub recommended_suffix: Option<&'static str>,
+    /// Footer labels excluded from shortened names, never activated.
+    pub skip: &'static [&'static str],
     /// Known empty free-text reply hints; never sufficient without field/card evidence.
     pub editor_placeholders: &'static [&'static str],
     /// Reopen a collapsed optional question reply panel.

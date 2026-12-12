@@ -1,5 +1,10 @@
 //! Read provider question records, validate answers, and leave all writes to AX.
-use crate::{Error, model::Provider};
+use crate::{
+    Error,
+    ax_engine::question::{Form, Tree},
+    model::Provider,
+    profile::Questions,
+};
 use muster_proto::v1::{InteractionQuestion, PendingInteraction, QuestionAnswer, QuestionOption};
 use serde_json::Value;
 use std::{
@@ -624,6 +629,52 @@ pub fn poll_focused_submit(
         return Ok(false);
     }
     admission.map(|()| true)
+}
+
+/// Session navigation can finish before the renderer exposes the question.
+/// Read only until the page is unique and can either be filled or stepped
+/// back. After Back, only its exact predecessor can advance the walk.
+pub async fn wait_for_page<E>(
+    pending: &PendingInteraction,
+    cards: &Questions,
+    expected: Option<usize>,
+    mut read: impl FnMut() -> Result<Tree<E>, Error>,
+    mut refresh: impl FnMut() -> Result<(), Error>,
+) -> Result<(Tree<E>, usize, Form), Error> {
+    use std::time::Duration;
+    let step = crate::native_step::Step::new("locate question page", Duration::from_secs(3));
+    step.check()?;
+    loop {
+        let tree = read()?;
+        let page = tree.visible_question(pending, cards).and_then(|(q, form)| {
+            let index = pending.questions.iter().position(|item| item.id == q.id)?;
+            Some((index, form))
+        });
+        if let Some((index, form)) = page
+            && expected.is_none_or(|want| want == index)
+            && (index == 0 || tree.command(&form, cards.back).is_some())
+        {
+            step.check()?;
+            return Ok((tree, index, form));
+        }
+        if cards.refresh_renderer && !step.expired() {
+            step.check()?;
+            refresh()?;
+        }
+        tokio::time::sleep(step.remaining().min(Duration::from_millis(100))).await;
+        if step.expired() {
+            for (i, q) in pending.questions.iter().enumerate() {
+                let why = match tree.form_for(pending, q, cards) {
+                    Some(form) => {
+                        format!("matched back={}", tree.command(&form, cards.back).is_some())
+                    }
+                    None => tree.form_miss(pending, q, cards),
+                };
+                log::warn!("AX question page timeout: expected={expected:?} page={i} {why}");
+            }
+        }
+        step.check()?;
+    }
 }
 
 pub fn validate(

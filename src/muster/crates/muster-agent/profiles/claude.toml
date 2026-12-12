@@ -221,6 +221,9 @@ labels = [
 # Next; attributes may be Chromium's stale cache, so the renderer is asked
 # for a fresh read; a single-select card of plain buttons answers on press.
 [controls.questions]
+# AskUserQuestion displays the first recommendation as a separate badge.
+recommended_suffix = " (Recommended)"
+skip = ["Skip", "跳过"]
 # AXPress focuses Submit, Next and Back but does not activate them in current
 # Claude forms (ADR 0017, ADR 0134).
 commands_via_focused_space = true

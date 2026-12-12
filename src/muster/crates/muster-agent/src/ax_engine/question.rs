@@ -49,6 +49,43 @@ pub fn normalized(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Claude renders the first recommendation separately from the option's
+/// text. Keep the original labels for answers and older renderers.
+fn option_names<'a>(q: &'a InteractionQuestion, cards: &Questions) -> Vec<Vec<&'a str>> {
+    let mut names: Vec<_> = q
+        .options
+        .iter()
+        .map(crate::claude_cards::option_labels)
+        .collect();
+    if let Some(suffix) = cards.recommended_suffix.filter(|s| !s.is_empty()) {
+        for (option, labels) in q.options.iter().zip(&mut names) {
+            if !option.id.starts_with("action:")
+                && let Some(base) = option.label.strip_suffix(suffix)
+                && !base.trim().is_empty()
+            {
+                // A stripped label must not turn a footer command or the
+                // custom-answer row into an option.
+                let displayed = normalized(base);
+                let reserved = [
+                    cards.next,
+                    cards.back,
+                    cards.submit,
+                    cards.skip,
+                    cards.other,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|label| *label == displayed);
+                if !reserved {
+                    labels.push(base);
+                }
+                break;
+            }
+        }
+    }
+    names
+}
+
 impl<E> Tree<E> {
     /// The nodes of `capture`, a walk with `Reading::Form`, each with the
     /// element `element` gives for its index.
@@ -189,6 +226,7 @@ impl<E> Tree<E> {
         recap: Option<&str>,
     ) -> Option<Form> {
         let mut found: Option<Form> = None;
+        let names = option_names(q, cards);
         for (id, node) in self.nodes.iter().enumerate() {
             if !node.labels.iter().any(|s| labels.contains(s)) {
                 continue;
@@ -212,10 +250,14 @@ impl<E> Tree<E> {
                 let choices: Option<Vec<_>> = q
                     .options
                     .iter()
-                    .map(|o| {
-                        let mut matches: Vec<_> = crate::claude_cards::option_labels(o)
-                            .iter()
-                            .filter_map(|label| self.unique(root, label))
+                    .zip(&names)
+                    .map(|(o, names)| {
+                        let mut matches: Vec<_> = (0..self.nodes.len())
+                            .filter(|&i| {
+                                self.inside(i, root)
+                                    && self.control(i, true)
+                                    && names.iter().any(|name| self.named(i, name))
+                            })
                             .collect();
                         // Current Claude labels the dismissal with the exact
                         // proposal title; a generic prefix must never borrow
@@ -234,6 +276,15 @@ impl<E> Tree<E> {
                     .collect();
                 let editor = self.editor(root);
                 if let Some(choices) = choices {
+                    // A projected label must never bind two different answers
+                    // to one control.
+                    if choices
+                        .iter()
+                        .enumerate()
+                        .any(|(i, id)| choices[..i].contains(id))
+                    {
+                        return None;
+                    }
                     if !choices.is_empty() || editor.is_some() {
                         let other = cards
                             .other
@@ -293,7 +344,12 @@ impl<E> Tree<E> {
     /// until the climb stops at the composer or at wrap-up prose. `u/z/m`
     /// count options with one, no, or several matching enabled controls
     /// there; `+editor` marks a free-text field.
-    pub fn form_miss(&self, pending: &PendingInteraction, q: &InteractionQuestion) -> String {
+    pub fn form_miss(
+        &self,
+        pending: &PendingInteraction,
+        q: &InteractionQuestion,
+        cards: &Questions,
+    ) -> String {
         let labels = self.prompt_labels(pending, q);
         let prompt = labels[0].as_str();
         let labelled = |pred: &dyn Fn(&str) -> bool| {
@@ -307,11 +363,7 @@ impl<E> Tree<E> {
             .collect();
         let longer = labelled(&|l| l != prompt && l.contains(prompt));
         let fragments = labelled(&|l| l != prompt && l.chars().count() >= 8 && prompt.contains(l));
-        let names: Vec<Vec<&str>> = q
-            .options
-            .iter()
-            .map(crate::claude_cards::option_labels)
-            .collect();
+        let names = option_names(q, cards);
         let named = |i: usize, option: &[&str]| option.iter().any(|l| self.named(i, l));
         let options: Vec<String> = names
             .iter()
@@ -347,21 +399,14 @@ impl<E> Tree<E> {
                 }
                 let (mut unique, mut zero, mut many) = (0, 0, 0);
                 for option in &names {
-                    let mut found: Vec<usize> =
-                        option.iter().filter_map(|l| self.unique(root, l)).collect();
-                    found.sort_unstable();
-                    found.dedup();
-                    let crowded = option.iter().any(|l| {
-                        (0..self.nodes.len())
-                            .filter(|&i| {
-                                self.inside(i, root) && self.control(i, true) && self.named(i, l)
-                            })
-                            .count()
-                            > 1
-                    });
-                    match (found.len(), crowded) {
-                        (1, _) => unique += 1,
-                        (0, false) => zero += 1,
+                    let found = (0..self.nodes.len())
+                        .filter(|&i| {
+                            self.inside(i, root) && self.control(i, true) && named(i, option)
+                        })
+                        .count();
+                    match found {
+                        1 => unique += 1,
+                        0 => zero += 1,
                         _ => many += 1,
                     }
                 }
@@ -694,7 +739,7 @@ mod tests {
         };
         tree.nodes[7].composer = true;
         assert!(tree.form_for(&pending, &q, codex()).is_none());
-        let miss = tree.form_miss(&pending, &q);
+        let miss = tree.form_miss(&pending, &q, codex());
         assert!(miss.contains("prompt_exact=1"), "{miss}");
         // The nested Yes button/radio pair is ambiguous; No is unique.
         assert!(miss.contains("options=2 [2c/2e 1c/1e]"), "{miss}");
@@ -1053,6 +1098,128 @@ mod tests {
         buttons.nodes[5].role = "AXButton".into();
         let form = buttons.form_for(&pending, &no, claude()).unwrap();
         assert!(buttons.answers_on_press(&form, claude(), &pending, &plan));
+    }
+
+    #[test]
+    fn claude_recommendation_badge_preserves_the_exact_option_binding() {
+        let mut q = question("0", "Which color?");
+        q.options[0].label = "Blue (Recommended)".into();
+        q.options.push(muster_proto::v1::QuestionOption {
+            id: "1".into(),
+            label: "Green".into(),
+            ..Default::default()
+        });
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXStaticText", "Which color?"),
+                node(Some(0), "AXRadioButton", ""),
+                node(Some(2), "AXStaticText", "Blue"),
+                node(Some(2), "AXStaticText", "Recommended"),
+                node(Some(0), "AXRadioButton", "Green"),
+            ],
+        };
+        assert_eq!(tree.form(&q, claude()).unwrap().choices, [2, 5]);
+        assert!(tree.form(&q, codex()).is_none());
+        tree.nodes[3].labels[0] = "Blue (Recommended)".into();
+        assert_eq!(tree.form(&q, claude()).unwrap().choices, [2, 5]);
+        tree.nodes[3].labels[0] = "Blue sky".into();
+        assert!(tree.form(&q, claude()).is_none());
+        tree.nodes[3].labels[0] = "Blue".into();
+        tree.nodes
+            .push(node(Some(0), "AXRadioButton", "Blue (Recommended)"));
+        assert!(tree.form(&q, claude()).is_none());
+        tree.nodes.pop();
+        q.options[1].label = "Blue".into();
+        assert!(tree.form(&q, claude()).is_none());
+        q.options[1].label = "Green (Recommended)".into();
+        assert!(tree.form(&q, claude()).is_none());
+        q.options[1].label = "Green".into();
+        for footer in [
+            "Next",
+            "Skip",
+            "跳过",
+            "Previous question",
+            "Submit",
+            "Other",
+        ] {
+            q.options[0].label = format!("{footer} (Recommended)");
+            tree.nodes[2] = node(Some(0), "AXButton", footer);
+            assert!(tree.form(&q, claude()).is_none());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn paged_question_waits_for_controls_and_never_reuses_a_stale_page() {
+        use crate::questions::wait_for_page;
+        let pending = PendingInteraction {
+            questions: vec![question("0", "First?"), question("1", "Second?")],
+            ..Default::default()
+        };
+        let page = |prompt: &str, back: bool| {
+            let mut tree = Tree {
+                nodes: vec![
+                    node(None, "AXGroup", ""),
+                    node(Some(0), "AXStaticText", prompt),
+                    node(Some(0), "AXRadioButton", "Yes"),
+                    node(Some(0), "AXButton", "Previous question"),
+                ],
+            };
+            tree.nodes[3].enabled = back;
+            tree
+        };
+        let mut ambiguous = page("First?", true);
+        ambiguous
+            .nodes
+            .push(node(Some(0), "AXStaticText", "Second?"));
+        let mut frames = [
+            Tree { nodes: vec![] },
+            ambiguous,
+            page("Second?", false),
+            page("Second?", true),
+            page("Second?", true),
+            page("First?", false),
+        ]
+        .into_iter();
+        let mut reads = || Ok(frames.next().expect("no extra reads"));
+        let mut refreshes = 0;
+        let mut refresh = || {
+            refreshes += 1;
+            Ok(())
+        };
+        let (_, index, _) = wait_for_page(&pending, claude(), None, &mut reads, &mut refresh)
+            .await
+            .unwrap();
+        assert_eq!(index, 1);
+        let (_, index, _) = wait_for_page(&pending, claude(), Some(0), &mut reads, &mut refresh)
+            .await
+            .unwrap();
+        assert_eq!(index, 0);
+        assert_eq!(refreshes, 4);
+
+        let start = tokio::time::Instant::now();
+        let stale = wait_for_page(
+            &pending,
+            claude(),
+            Some(0),
+            || Ok(page("Second?", true)),
+            || Ok(()),
+        )
+        .await;
+        assert!(matches!(stale, Err(crate::Error::Unavailable(_))));
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(3));
+        let revoked = crate::control_guard::scope(
+            std::sync::Arc::new(|| false),
+            wait_for_page::<()>(
+                &pending,
+                claude(),
+                None,
+                || panic!("read after revocation"),
+                || panic!("refresh after revocation"),
+            ),
+        )
+        .await;
+        assert!(revoked.is_err());
     }
 
     /// Claude's current paged card (its own frontend, 2026-12): a pager
