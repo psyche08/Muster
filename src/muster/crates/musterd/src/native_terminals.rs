@@ -14,6 +14,11 @@ pub(crate) fn source<'a>(daemon: &'a Daemon, source: &str) -> Result<&'a Arc<Ter
     } else {
         source
     };
+    let source = match source {
+        "iterm2/tab" => "iterm2",
+        "ghostty/tab" => "ghostty",
+        _ => source,
+    };
     if source.is_empty() {
         return daemon.terminal().ok_or_else(|| {
             Error::Unavailable(muster_agent::display!(
@@ -37,7 +42,10 @@ pub(crate) fn resolve<'a>(
     id: &'a str,
 ) -> Result<(&'a Arc<Terminal>, &'a str), Error> {
     if let Some((host, raw)) = id.split_once(':')
-        && matches!(host, "iterm2" | "ghostty" | "pty" | "windows-terminal")
+        && matches!(
+            host,
+            "iterm2" | "ghostty" | "tmux" | "pty" | "windows-terminal"
+        )
     {
         if raw.is_empty() {
             return Err(Error::Invalid(muster_agent::display!(
@@ -94,9 +102,20 @@ fn snapshot(
     };
     for (source, list) in lists {
         match list {
-            Ok(list) => result
-                .sessions
-                .extend(list.iter().cloned().map(|s| qualify(s, source))),
+            Ok(list) => {
+                if !list.is_empty()
+                    && matches!(source.as_str(), "iterm2" | "ghostty")
+                    && let Some(app) = sources.iter().find(|s| s.source == *source)
+                {
+                    result.sources.push(v1::TerminalSource {
+                        source: format!("{source}/tab"),
+                        label: format!("{} · New tab", app.label),
+                    });
+                }
+                result
+                    .sessions
+                    .extend(list.iter().cloned().map(|s| qualify(s, source)));
+            }
             Err(error) => result.errors.push(format!("{source}: {error}")),
         }
     }

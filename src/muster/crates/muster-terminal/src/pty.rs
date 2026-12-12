@@ -309,6 +309,8 @@ impl PtyService {
             // SAFETY: setting close-on-exec on the master so the child does not inherit it.
             unsafe { libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) };
             let mut cmd = std::process::Command::new(command);
+            #[cfg(target_os = "linux")]
+            crate::tmux::shell_environment(&mut cmd);
             cmd.args(args).env_remove("TMUX").envs(env.iter().copied());
             if let Some(cwd) = cwd {
                 cmd.current_dir(cwd);

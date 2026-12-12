@@ -38,6 +38,21 @@ pub trait Transport: Send {
 pub struct CharDevice(std::fs::File);
 
 impl CharDevice {
+    /// Only the kernel resource manager may back the service's device key.
+    #[cfg(target_os = "linux")]
+    pub fn from_service(file: std::fs::File) -> Result<Self> {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let actual = file.metadata()?;
+        let expected = std::fs::metadata(DEVICE)?;
+        ensure!(
+            actual.file_type().is_char_device()
+                && expected.file_type().is_char_device()
+                && actual.rdev() == expected.rdev(),
+            "the service did not receive the TPM resource manager"
+        );
+        Ok(Self(file))
+    }
+
     pub fn open(path: &str) -> Result<Self> {
         match std::fs::OpenOptions::new()
             .read(true)
@@ -50,10 +65,9 @@ impl CharDevice {
                  enable it in the firmware setup (often \"TPM\", \"Security Device Support\" \
                  or \"fTPM\") and check that the kernel lists it under /sys/class/tpm"
             ),
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => bail!(
-                "cannot open {path}: {e}. Run musterd as root, or add its account to the \
-                 group that owns the device (usually \"tss\")"
-            ),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                bail!("cannot open {path}: {e}. Check the system service's OpenFile device handoff")
+            }
             Err(e) => Err(anyhow!("open {path}: {e}")),
         }
     }

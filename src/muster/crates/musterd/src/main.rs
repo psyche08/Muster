@@ -48,10 +48,10 @@ struct Args {
     /// device that serves and never acts on other devices (ADR 0404).
     #[arg(long, default_value = DEFAULT_KIND)]
     kind: String,
-    /// Bring up the vnet TUN (needs root on Linux)
-    #[arg(long, default_value_t = cfg!(any(target_os = "macos",windows)))]
+    /// Bring up the vnet TUN (needs CAP_NET_ADMIN on Linux)
+    #[arg(long, default_value_t = CONTROLLED_ONLY || cfg!(any(target_os = "macos",windows)))]
     vnet: bool,
-    /// Disable the desktop virtual interface (macOS enables it by default).
+    /// Disable the virtual interface even on platforms that enable it by default.
     #[arg(long)]
     no_vnet: bool,
     #[arg(long)]
@@ -60,7 +60,7 @@ struct Args {
     /// providers' cloud sessions with the credentials their CLIs keep here.
     #[arg(long)]
     no_cloud: bool,
-    /// Offer terminals: "auto" (Mac native apps, Windows Terminal and PTY on Windows, PTY elsewhere), "iterm2", "ghostty", "pty" or "off"
+    /// Offer terminals: "auto" (macOS native apps, Windows Terminal, PTY outside macOS, and tmux where available for non-root macOS/Linux users), "iterm2", "ghostty", "tmux", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
     /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
@@ -85,6 +85,8 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    muster_platform::signer::prepare_linux_service()?;
     #[cfg(windows)]
     {
         // Internal console modes never initialize the device daemon.
@@ -283,7 +285,22 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         ));
     }
     config.cloud = !args.no_cloud;
+    #[cfg(any(
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
+    let local_tmux = || {
+        muster_terminal::tmux::Standalone::local(&config.dir)
+            .map(muster_terminal::TerminalKind::StandaloneTmux)
+    };
     config.terminal = match args.terminal.as_str() {
+        #[cfg(any(
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        "tmux" => Some(local_tmux().ok_or_else(|| {
+            anyhow::anyhow!("tmux requires an installed executable and a non-root account")
+        })?),
         "off" => None,
         "iterm2" => Some(muster_terminal::TerminalKind::Iterm2(
             muster_terminal::TerminalConfig::default(),
@@ -295,13 +312,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         "ghostty" => Some(musterd::ghostty::ghostty()),
         #[cfg(target_os = "macos")]
         "auto" => {
-            let mut hosts = musterd::ghostty::auto().into_iter();
+            let mut hosts = musterd::ghostty::auto().into_iter().chain(local_tmux());
             let primary = hosts.next();
             config.additional_terminals = hosts.collect();
             primary
         }
         #[cfg(not(target_os = "macos"))]
         "auto" => {
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+            config.additional_terminals.extend(local_tmux());
             #[cfg(windows)]
             config
                 .additional_terminals
@@ -310,7 +329,7 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
                 muster_terminal::pty::PtyConfig::default(),
             ))
         }
-        other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, pty or off"),
+        other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, tmux, pty or off"),
     };
     config.authorized_keys = args.authorized_keys;
     config.log_upload = log_upload_url(
@@ -449,6 +468,18 @@ mod upload_tests {
         );
         assert_eq!(log_upload_url(local, false, Some("off".into()), true), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn virtual_interface_boot_default_and_opt_out() {
+    let default = Args::try_parse_from(["musterd"]).unwrap();
+    assert_eq!(
+        default.vnet,
+        CONTROLLED_ONLY || cfg!(any(target_os = "macos", windows))
+    );
+    let disabled = Args::try_parse_from(["musterd", "--no-vnet"]).unwrap();
+    assert!(disabled.no_vnet);
 }
 
 #[cfg(all(test, target_os = "macos"))]

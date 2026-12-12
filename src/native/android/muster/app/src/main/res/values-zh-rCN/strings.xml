@@ -213,7 +213,7 @@
     <string name="file_binary">二进制文件：%1$s 的二进制数据</string>
 
     <!-- Terminals -->
-    <string name="terminal_new_window">新建窗口</string>
+    <string name="terminal_new_window">新建会话</string>
     <string name="terminal_list_empty">所选设备上的 terminal 会话会显示在这里。</string>
     <string name="terminal_tap_to_type">轻点 terminal 即可输入</string>
     <string name="terminal_ended">已结束 · %1$s</string>

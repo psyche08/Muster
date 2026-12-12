@@ -52,7 +52,7 @@ export struct TerminalsView {
             SymbolGlyph($r('sys.symbol.plus')).fontSize(18).fontColor([$r('sys.color.font_primary')])
           }
           .width(36).height(36).backgroundColor(Color.Transparent).accessibilityText($r('app.string.terminal_new_window'))
-          .onClick((): void => { this.core.terminalCreate(); })
+          .enabled(!this.vm.busy).bindMenu(this.sourceMenu())
         }
         if (this.vm.terminals?.sshAvailable) {
           Button('SSH').buttonStyle(ButtonStyleMode.TEXTUAL).onClick((): void => { this.ssh = true; }) // i18n: protocol name
@@ -97,6 +97,16 @@ export struct TerminalsView {
     }
     .width('100%').height('100%')
     .bindSheet($$this.ssh, this.sshSheet(), { height: 300, title: { title: 'SSH' } }) // i18n: protocol name
+  }
+
+  @Builder
+  sourceMenu() {
+    Menu() {
+      ForEach(this.vm.terminals?.sources ?? [], (item: pb.v1.ITerminalSource): void => {
+        MenuItem({ content: item.label ?? '' })
+          .onClick((): void => { this.core.terminalCreate(item.source ?? ''); })
+      }, (item: pb.v1.ITerminalSource): string => item.source ?? '')
+    }
   }
 
   @Builder

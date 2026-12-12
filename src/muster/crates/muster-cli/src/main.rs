@@ -321,10 +321,20 @@ fn print_chat_options(o: &v1::AgentChatOptions) {
 }
 
 fn socket_path(args: &Args) -> PathBuf {
-    args.socket
+    let path = args
+        .socket
         .clone()
         .or_else(|| muster_paths::state_dir().map(|d| muster_paths::socket_path(&d)))
-        .unwrap_or_else(|| PathBuf::from("musterd.sock"))
+        .unwrap_or_else(|| PathBuf::from("musterd.sock"));
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    if args.socket.is_none()
+        && std::env::var_os("MUSTER_DIR").is_none()
+        && matches!(path.try_exists(), Ok(false))
+        && std::path::Path::new(tui::SYSTEM).exists()
+    {
+        return PathBuf::from(tui::SYSTEM);
+    }
+    path
 }
 
 fn op_id() -> String {

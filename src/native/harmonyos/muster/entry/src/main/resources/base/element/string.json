@@ -210,7 +210,7 @@
     { "name": "new_session_home", "value": "Home" },
     { "name": "new_session_use_folder", "value": "Use this folder" },
     { "name": "terminal_title", "value": "Terminal" },
-    { "name": "terminal_new_window", "value": "New window" },
+    { "name": "terminal_new_window", "value": "New session" },
     { "name": "terminal_empty", "value": "Terminal sessions on the selected devices show up here." },
     { "name": "terminal_type_here", "value": "type here" },
     { "name": "terminal_tap_to_type", "value": "tap to type" },

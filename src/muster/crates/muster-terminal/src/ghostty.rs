@@ -50,6 +50,9 @@ pub trait GhosttyOs: Send + Sync {
     fn open(&self, id: &str) -> Result<Box<dyn Surface>, Error>;
     /// A new window; its terminal's id.
     fn create(&self) -> Result<String, Error>;
+    fn create_tab(&self) -> Result<String, Error> {
+        Err(Error::Unavailable("Ghostty tabs unavailable".into()))
+    }
     fn create_command(&self, _command: &str) -> Result<String, Error> {
         Err(Error::Unavailable(
             "This Ghostty adapter does not support initial commands".into(),
@@ -167,6 +170,15 @@ impl GhosttyService {
 
     pub async fn create(&self) -> Result<TerminalSession, Error> {
         let id = self.blocking(|os| os.create()).await?;
+        Ok(TerminalSession {
+            id,
+            source: "ghostty".into(),
+            ..Default::default()
+        })
+    }
+
+    pub async fn create_tab(&self) -> Result<TerminalSession, Error> {
+        let id = self.blocking(|os| os.create_tab()).await?;
         Ok(TerminalSession {
             id,
             source: "ghostty".into(),

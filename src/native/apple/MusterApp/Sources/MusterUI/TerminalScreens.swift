@@ -119,7 +119,24 @@ struct TerminalsView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            DeviceTabs(picker: vm.devicePicker, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
+            HStack(spacing: 8) {
+                DeviceTabs(picker: vm.devicePicker, selected: vm.terminals.deviceID, select: { core.openTerminals(device: $0) }, details: { core.selectDevice($0) })
+                if vm.terminals.canCreate {
+                    Menu {
+                        ForEach(vm.terminals.sources, id: \.source) { source in
+                            Button(source.label) { core.terminalCreate(source: source.source) }
+                        }
+                    } label: {
+                        Label("New session", systemImage: "plus")
+                            .labelStyle(.titleAndIcon)
+                            .lineLimit(1)
+                    }
+                    .fixedSize()
+                    .disabled(vm.busy)
+                    .accessibilityIdentifier("terminal-new-session")
+                    .padding(.trailing, 12)
+                }
+            }
         }
         .navigationTitle("")
         #if os(iOS)
@@ -128,14 +145,6 @@ struct TerminalsView: View {
         .refreshable { core.openTerminals() }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if vm.terminals.canCreate {
-                    Menu {
-                        ForEach(vm.terminals.sources, id: \.source) { source in
-                            Button("Open in \(source.label)") { core.terminalCreate(source: source.source) }
-                        }
-                    } label: { Label("New window", systemImage: "plus.rectangle") }
-                    .disabled(vm.busy)
-                }
                 if vm.terminals.sshAvailable {
                     Button { ssh = true } label: { Label("SSH", systemImage: "lock.shield") }
                 }

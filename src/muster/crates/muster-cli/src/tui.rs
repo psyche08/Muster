@@ -12,7 +12,7 @@ use tokio::io::unix::AsyncFd;
 use tokio::signal::unix::{SignalKind, signal};
 use unicode_width::UnicodeWidthChar;
 
-const SYSTEM: &str = "/var/lib/muster/musterd.sock";
+pub(super) const SYSTEM: &str = "/var/lib/muster/musterd.sock";
 
 pub(super) fn interactive() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
@@ -340,7 +340,9 @@ pub(super) async fn run(socket: Option<PathBuf>) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from(SYSTEM));
     if let Err(e) = path.try_exists() {
         if e.kind() == io::ErrorKind::PermissionDenied && path == Path::new(SYSTEM) {
-            anyhow::bail!("Private service socket. Run sudo muster tui or specify --socket PATH");
+            anyhow::bail!(
+                "Private service socket. Sign in as the Muster service account or specify --socket PATH"
+            );
         }
         return Err(e.into());
     }

@@ -63,6 +63,10 @@ impl GhosttyOs for NativeFixture {
         assert_eq!(id, "opaque:existing");
         Ok(Box::new(Screen))
     }
+    fn create_tab(&self) -> Result<String, Error> {
+        self.allowed()?;
+        Ok("new-tab".into())
+    }
     fn create(&self) -> Result<String, Error> {
         self.allowed()?;
         let mut n = self.created.lock().unwrap();
@@ -113,8 +117,21 @@ async fn native_inventory_routes_existing_sessions_and_creation_is_deduplicated(
             .iter()
             .map(|s| s.source.as_str())
             .collect::<Vec<_>>(),
-        ["iterm2", "ghostty"]
+        ["iterm2", "ghostty", "ghostty/tab"]
     );
+    let tab = Req::TerminalCreate(v1::TerminalCreateRequest {
+        source: "ghostty/tab".into(),
+        op_id: "fixture-tab".into(),
+        ..Default::default()
+    });
+    for _ in 0..2 {
+        let Resp::TerminalSession(created) = client.call(tab.clone()).await.unwrap() else {
+            panic!()
+        };
+        assert_eq!(created.id, "ghostty:new-tab");
+        assert_eq!(created.source, "ghostty");
+    }
+    assert_eq!(*fixture.created.lock().unwrap(), 0);
     assert_eq!(list.sessions[0].id, "ghostty:opaque:existing");
     assert_eq!(list.errors.len(), 1);
     assert!(list.errors[0].starts_with("iterm2:"));

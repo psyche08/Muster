@@ -1,4 +1,4 @@
-# musterd on a Linux server: the device daemon with vnet and a PTY terminal.
+# musterd on a Linux server: the device daemon with vnet at boot, before any user login.
 # Installed by scripts/install-linux.sh; edit /etc/muster/musterd.env for
 # MUSTER_RELAY (host:port) and MUSTER_NAME.
 #
@@ -15,15 +15,21 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=-/etc/muster/musterd.env
 Environment=MUSTER_DIR=/var/lib/muster RUST_LOG=info
-ExecStart=/opt/muster/bin/musterd --dir /var/lib/muster --relay ${MUSTER_RELAY} --name ${MUSTER_NAME} --kind server --vnet --no-agent --terminal pty --authorized-keys /etc/muster/authorized_keys
+ExecStart=/opt/muster/bin/musterd --dir /var/lib/muster --relay ${MUSTER_RELAY} --name ${MUSTER_NAME} --kind server --vnet --no-agent --terminal auto
 Restart=always
 RestartSec=2
-# TUN creation and routes need CAP_NET_ADMIN; /dev/tpmrm0 is root:tss.
-User=root
+# install-linux.sh substitutes the account, pinned UID and home path.
+User=muster
+Environment=MUSTER_SERVICE_UID=unconfigured
+UMask=0077
+StateDirectory=muster
+StateDirectoryMode=0700
+OpenFile=/dev/tpmrm0:muster-tpm
+CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/muster /etc/muster
+ReadWritePaths=/@MUSTER_HOME@
 PrivateTmp=true
 
 [Install]

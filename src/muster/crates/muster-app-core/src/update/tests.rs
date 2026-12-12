@@ -2851,6 +2851,53 @@ fn authoritative_history_reset_reanchors_but_stale_results_do_not() {
 }
 
 #[test]
+fn combined_terminal_menu_binds_each_choice_to_its_host() {
+    let mut state = State::new(false, Some("local".into()));
+    state.terminals.device_id = "*".into();
+    state.network = Some(v1::NetworkStatus {
+        members: ["alpha", "bravo"]
+            .into_iter()
+            .map(|name| v1::MemberView {
+                device_id: name.into(),
+                name: name.into(),
+                kind: "desktop".into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    });
+    for host in ["bravo", "alpha"] {
+        let list = v1::TerminalSessionList {
+            sources: ["tmux", "iterm2/tab"]
+                .into_iter()
+                .map(|s| v1::TerminalSource {
+                    source: s.into(),
+                    label: s.into(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        terminals::msg_terminals(&mut state, 0, host.into(), Ok(list));
+    }
+    assert!(state.terminals.can_create);
+    assert_eq!(state.terminals.sources.len(), 4);
+    assert!(state.terminals.sources[0].label.starts_with("alpha · "));
+    assert_eq!(
+        terminals::creation_target(&state, "bravo/iterm2/tab"),
+        Some(("bravo".into(), "iterm2/tab".into()))
+    );
+    for bad in ["", "tmux", "other/tmux", "alpha/ghostty"] {
+        assert!(terminals::creation_target(&state, bad).is_none());
+    }
+    state.network.as_mut().unwrap().members[1].presence = "offline".into();
+    assert!(terminals::creation_target(&state, "bravo/tmux").is_none());
+    terminals::msg_terminals(&mut state, 0, "bravo".into(), Ok(Default::default()));
+    assert_eq!(state.terminals.sources.len(), 2);
+    terminals::msg_terminals(&mut state, 0, "alpha".into(), Ok(Default::default()));
+    assert!(!state.terminals.can_create);
+}
+
+#[test]
 fn native_inventory_preserves_partial_failures_and_rejects_late_source_choices() {
     let mut state = State::new(false, Some("local".into()));
     state.terminals.device_id = "local".into();
@@ -3179,6 +3226,21 @@ async fn native_creation_targets_the_terminal_device_and_sends_only_the_managed_
                 assert!(
                     matches!(*message, Msg::TerminalCreated { ref device, result: Ok(ref session), .. } if device == "local" && session.source == source)
                 );
+                // A second click before consuming this receipt must not create another window.
+                let pending = state.terminal_creation.as_ref().unwrap().0.clone();
+                terminals::intent_terminal_create(
+                    &mut state,
+                    &ctx,
+                    app::TerminalCreate {
+                        source: source.into(),
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(state.terminal_creation.as_ref().unwrap().0, pending);
+                // Simulate leaving the directory before delivery so the fixture
+                // stays on the original conversation without opening the stream.
+                state.terminal_creation = None;
+                msg(&mut state, &ctx, *message);
             }
             let requests = server.0.lock().unwrap();
             let last = requests.last().unwrap();

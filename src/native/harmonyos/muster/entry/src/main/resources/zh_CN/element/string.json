@@ -208,7 +208,7 @@
     { "name": "new_session_home", "value": "主目录" },
     { "name": "new_session_use_folder", "value": "使用此文件夹" },
     { "name": "terminal_title", "value": "Terminal" },
-    { "name": "terminal_new_window", "value": "新建窗口" },
+    { "name": "terminal_new_window", "value": "新建会话" },
     { "name": "terminal_empty", "value": "所选设备上的 terminal 会话会显示在这里。" },
     { "name": "terminal_type_here", "value": "在此输入" },
     { "name": "terminal_tap_to_type", "value": "轻点以输入" },

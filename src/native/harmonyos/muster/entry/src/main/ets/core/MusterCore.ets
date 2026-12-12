@@ -227,7 +227,7 @@ export class MusterCore {
   appUpdate(action: pb.app.AppUpdateAction.Action): void { this.send({ appUpdateAction: { action: action } }); }
   codeAction(action: pb.app.CodeAction.Action, id: string = ''): void { this.send({ codeAction: { action: action, id: id, autoReturn: true } }); }
   sessionTerminal(action: pb.app.SessionTerminalAction.Action): void { this.send({ sessionTerminalAction: { action: action } }); }
-  terminalCreate(profile: string = ''): void { this.send({ terminalCreate: { profile: profile } }); }
+  terminalCreate(source: string): void { this.send({ terminalCreate: { source: source } }); }
   terminalResize(cols: number, rows: number): void { this.send({ terminalResize: { cols: cols, rows: rows } }); }
   openSsh(port: number, user: string, cols: number, rows: number): void {
     this.send({ openSsh: { port: port, user: user, cols: cols, rows: rows } });
