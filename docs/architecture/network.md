@@ -62,6 +62,7 @@ Service streams, forwarding streams, and vnet datagrams share one link, one rost
 |---|---|
 | Addresses | One roster `vip` per desktop (default `192.168.13.0/24`); **route only this range**, without default-route takeover or exit nodes |
 | MTU | 1150 (`VNET_MTU`): the largest packet one DATAGRAM carries at QUIC's 1200-byte minimum path MTU, after a worst-case 50 bytes of 1-RTT and frame overhead. When quinn detects a black hole it falls back to that minimum. The former 1280 then lost full-sized packets silently, and TCP with Don't Fragment stalled. A packet that still does not fit earns its local sender an ICMP "fragmentation needed" with the size that fits |
+| Controlled-only server | Return packets for authorized incoming flows and matching echo replies only ([ADR 0471](../adr/0471-reply-only-servers.md)) |
 | Outbound | `musterd` reads TUN packets, resolves destination `vip` to DeviceId through the roster, and sends via that device's PeerLink DATAGRAM; connects on demand if no link exists |
 | Inbound | Verify source address equals the sender DeviceId's `vip` (existing per-packet anti-spoofing); then apply the signed Basic or Advanced grant and receiver-owned Network policy. Inbound service flows are rechecked; locally initiated return packets use connection tracking |
 | Names | `<device-name>.<network-domain>` resolves to `vip`. Optionally on macOS, `nethelper` writes `/etc/resolver/<domain>` pointing to `musterd`'s local DNS port (`resolver(5)` supports `port`) |

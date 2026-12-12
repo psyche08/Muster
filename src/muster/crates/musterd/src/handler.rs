@@ -313,6 +313,12 @@ impl Handler for MusterHandler {
             let Some(daemon) = daemon else {
                 return Err(muster_rpc::Error::Closed);
             };
+            if daemon.kind().controlled_only() {
+                return Err(muster_rpc::Error::Protocol(
+                    muster_agent::display!(daemon_errors::CONTROLLED_ONLY_LINUX_DEVICE_CANNOT_USE)
+                        .to_string(),
+                ));
+            }
             let peer = muster_core::DeviceId::from_hex(&target)
                 .map_err(|e| muster_rpc::Error::Protocol(format!("target: {e}")))?;
             let (send, recv) = daemon
@@ -2004,6 +2010,11 @@ async fn dispatch(
         // member decides on its own side (ARCHITECTURE §3.5, ADR 0049); this
         // side only carries bytes.
         Req::ForwardOpen(r) => {
+            if daemon.kind().controlled_only() {
+                return Err(Error::Unauthorized(muster_agent::display!(
+                    daemon_errors::CONTROLLED_ONLY_LINUX_DEVICE_CANNOT_USE
+                )));
+            }
             let peer = muster_core::DeviceId::from_hex(&r.device).map_err(|error| {
                 Error::Invalid(muster_agent::display!(
                     daemon_errors::DEVICE_ID_INVALID,

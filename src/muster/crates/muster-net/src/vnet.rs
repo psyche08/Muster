@@ -1,8 +1,8 @@
 //! The vnet (ARCHITECTURE §3.5): IPv4 packets from a TUN ride QUIC DATAGRAMs
 //! to the member that owns the destination vip. Inbound packets must come
 //! from the peer's own vip and, for a new flow, pass the same port
-//! authorization as forward streams; replies to our own flows and ICMP are
-//! let through. Desktop and server only.
+//! authorization as forward streams. Servers can only return packets for
+//! authorized inbound flows, including echo requests (ADR 0471).
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -13,6 +13,7 @@ use bytes::Bytes;
 use muster_core::DeviceId;
 use muster_core::policy::{Decision, authorize_port};
 use muster_core::scope::Proto;
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::Error;
@@ -94,13 +95,26 @@ pub struct VnetStats {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct FlowKey {
+    peer: DeviceId,
     proto: u8,
     local: (Ipv4Addr, u16),
     remote: (Ipv4Addr, u16),
 }
 
+const ECHO_TTL: Duration = Duration::from_secs(10);
+const MAX_ECHOES: usize = 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct EchoKey {
+    peer: DeviceId,
+    from: Ipv4Addr,
+    to: Ipv4Addr,
+    digest: [u8; 32],
+}
+
 #[derive(Default)]
 struct Flows {
+    echoes: HashMap<EchoKey, Instant>,
     outbound: HashMap<FlowKey, Instant>,
     inbound: HashMap<FlowKey, Instant>,
 }
@@ -114,6 +128,9 @@ pub struct Parsed {
     pub sport: u16,
     pub dport: u16,
     pub tcp_syn_only: bool,
+    whole: bool,
+    // Request (true) or reply (false), with identifier, sequence and payload.
+    echo: Option<(bool, [u8; 32])>,
 }
 
 /// ICMP "fragmentation needed" (type 3, code 4) for an IPv4 packet the link
@@ -192,7 +209,21 @@ pub fn parse(packet: &[u8]) -> Option<Parsed> {
         }
         _ => (0, 0, false),
     };
+    let whole = u16::from_be_bytes([packet[6], packet[7]]) & 0x3fff == 0
+        && match proto {
+            6 => packet.len() >= ihl + 20,
+            17 => packet.len() >= ihl + 8,
+            _ => true,
+        };
+    let echo = (whole
+        && proto == 1
+        && packet.len() >= ihl + 8
+        && matches!(packet[ihl], 0 | 8)
+        && packet[ihl + 1] == 0)
+        .then(|| (packet[ihl] == 8, Sha256::digest(&packet[ihl + 4..]).into()));
     Some(Parsed {
+        whole,
+        echo,
         proto,
         src,
         dst,
@@ -211,16 +242,83 @@ pub struct Filter {
 }
 
 impl Filter {
-    pub fn note_outbound(&self, parsed: &Parsed) {
+    // Both directions use the same check. A request may originate only
+    // from the ordinary member. Consume the matching echo exactly once.
+    fn echo(&self, peer: DeviceId, parsed: &Parsed, from_server: bool) -> bool {
+        let Some((request, digest)) = parsed.echo else {
+            return false;
+        };
+        if request == from_server {
+            return false;
+        }
+        let (from, to) = if request {
+            (parsed.src, parsed.dst)
+        } else {
+            (parsed.dst, parsed.src)
+        };
+        let key = EchoKey {
+            peer,
+            from,
+            to,
+            digest,
+        };
+        let mut flows = self.flows.lock().unwrap();
+        if !request {
+            return flows
+                .echoes
+                .remove(&key)
+                .is_some_and(|at| at.elapsed() < ECHO_TTL);
+        }
+        if flows.echoes.len() >= MAX_ECHOES {
+            flows.echoes.retain(|_, at| at.elapsed() < ECHO_TTL);
+            if flows.echoes.len() >= MAX_ECHOES {
+                return false;
+            }
+        }
+        flows.echoes.insert(key, Instant::now());
+        true
+    }
+
+    fn outbound(
+        &self,
+        state: &muster_core::roster::State,
+        me: DeviceId,
+        peer: DeviceId,
+        parsed: &Parsed,
+    ) -> bool {
+        let (Some(local), Some(remote)) = (state.active(&me), state.active(&peer)) else {
+            return false;
+        };
+        let server = local.record.kind.controlled_only();
+        let target_server = remote.record.kind.controlled_only();
+        if server && target_server {
+            return false;
+        }
+        if server || target_server {
+            if !parsed.whole {
+                return false;
+            }
+            if parsed.proto == 1 {
+                return self.echo(peer, parsed, server);
+            }
+        }
         if parsed.proto != 6 && parsed.proto != 17 {
-            return;
+            return !server;
         }
         let key = FlowKey {
+            peer,
             proto: parsed.proto,
             local: (parsed.src, parsed.sport),
             remote: (parsed.dst, parsed.dport),
         };
         let mut flows = self.flows.lock().unwrap();
+        if server {
+            return !parsed.tcp_syn_only
+                && flows
+                    .inbound
+                    .get(&key)
+                    .is_some_and(|seen| seen.elapsed() < FLOW_TTL);
+        }
         // A reply from a local service does not turn a remote-originated
         // flow into a locally authorized outbound connection.
         if parsed.tcp_syn_only {
@@ -229,11 +327,15 @@ impl Filter {
         if !flows.inbound.contains_key(&key) {
             flows.outbound.insert(key, Instant::now());
         }
+        true
     }
 
     pub fn expire(&self) {
         let mut flows = self.flows.lock().unwrap();
         let now = Instant::now();
+        flows
+            .echoes
+            .retain(|_, at| now.duration_since(*at) < ECHO_TTL);
         flows
             .outbound
             .retain(|_, t| now.duration_since(*t) < FLOW_TTL);
@@ -249,19 +351,45 @@ impl Filter {
         peer: &DeviceId,
         parsed: &Parsed,
     ) -> bool {
+        let Some(member) = state.active(peer) else {
+            return false;
+        };
+        let server = member.record.kind.controlled_only();
+        if server && parsed.tcp_syn_only {
+            return false;
+        }
+        if !parsed.whole
+            && (server
+                || state
+                    .member_by_vip(parsed.dst)
+                    .is_some_and(|m| m.record.kind.controlled_only()))
+        {
+            return false;
+        }
         match parsed.proto {
-            1 => return true,
+            1 => {
+                let local_server = state
+                    .member_by_vip(parsed.dst)
+                    .is_some_and(|m| m.record.kind.controlled_only());
+                if server && local_server {
+                    return false;
+                }
+                return (!server && !local_server) || self.echo(*peer, parsed, server);
+            }
             6 | 17 => {}
             _ => return false,
         }
         let now = Instant::now();
         let mut flows = self.flows.lock().unwrap();
         let reply_key = FlowKey {
+            peer: *peer,
             proto: parsed.proto,
             local: (parsed.dst, parsed.dport),
             remote: (parsed.src, parsed.sport),
         };
-        if let Some(seen) = flows.outbound.get_mut(&reply_key) {
+        if let Some(seen) = flows.outbound.get_mut(&reply_key)
+            && (!server || now.duration_since(*seen) < FLOW_TTL)
+        {
             *seen = now;
             return true;
         }
@@ -495,22 +623,24 @@ impl Vnet {
             let Some(parsed) = parse(packet) else {
                 continue;
             };
-            let target = self
-                .node
-                .roster()
-                .read()
-                .unwrap()
-                .state()
-                .member_by_vip(parsed.dst)
-                .map(|m| m.record.device_id);
-            let Some(target) = target else {
-                self.stats.lock().unwrap().dropped_unknown_dst += 1;
-                continue;
+            let target = {
+                let roster = self.node.roster().read().unwrap();
+                let state = roster.state();
+                let Some(member) = state.member_by_vip(parsed.dst) else {
+                    self.stats.lock().unwrap().dropped_unknown_dst += 1;
+                    continue;
+                };
+                let target = member.record.device_id;
+                let me = self.node.device_id();
+                if target == me {
+                    continue;
+                }
+                if parsed.src != self.address || !self.filter.outbound(state, me, target, &parsed) {
+                    self.stats.lock().unwrap().dropped_unauthorized += 1;
+                    continue;
+                }
+                target
             };
-            if target == self.node.device_id() {
-                continue;
-            }
-            self.filter.note_outbound(&parsed);
             let connection = match self.node.connect(target).await {
                 Ok(connection) => connection,
                 Err(error) => {
@@ -765,11 +895,16 @@ mod tests {
         };
         assert!(!Filter::default().admit(state, &closed, &peer_id, &syn(22)));
         let service_reply = parse(&ipv4(6, a, b, 22, 40000, 0x12)).unwrap();
-        filter.note_outbound(&service_reply);
+        assert!(filter.outbound(
+            state,
+            admin.public_key().device_id(),
+            peer_id,
+            &service_reply
+        ));
         assert!(!filter.admit(state, &closed, &peer_id, &ack(22)));
         // Replies to our own outbound flow are admitted regardless of grants.
         let outbound = parse(&ipv4(6, a, b, 51000, 5900, 0x02)).unwrap();
-        filter.note_outbound(&outbound);
+        assert!(filter.outbound(state, admin.public_key().device_id(), peer_id, &outbound));
         let reply = parse(&ipv4(6, b, a, 5900, 51000, 0x12)).unwrap();
         assert!(filter.admit(state, &policy, &peer_id, &reply));
         // ICMP passes; anything else does not.
@@ -788,6 +923,99 @@ mod tests {
         // A non-member gets nothing.
         let stranger = SoftSigner::generate().public_key().device_id();
         assert!(!Filter::default().admit(state, &policy, &stranger, &syn(22)));
+    }
+
+    #[test]
+    fn server_only_returns_authorized_inbound_traffic() {
+        let desktop = SoftSigner::generate();
+        let server = SoftSigner::generate();
+        let mut roster = Roster::new();
+        let mut creator = DeviceRecord::new(desktop.public_key(), "desk", DeviceKind::Desktop);
+        creator.scopes.insert(Scope::ALL_NET);
+        let genesis = Author {
+            roster: &roster,
+            signer: &desktop,
+        }
+        .genesis("lab", (Ipv4Addr::new(192, 168, 14, 0), 24), creator)
+        .unwrap();
+        roster.insert(genesis).unwrap();
+        let add = Author {
+            roster: &roster,
+            signer: &desktop,
+        }
+        .add(DeviceRecord::new(
+            server.public_key(),
+            "box",
+            DeviceKind::Server,
+        ))
+        .unwrap();
+        roster.insert(add).unwrap();
+        let state = roster.state();
+        let desk = desktop.public_key().device_id();
+        let host = server.public_key().device_id();
+        let a = state.active(&desk).unwrap().record.vip.unwrap();
+        let b = state.active(&host).unwrap().record.vip.unwrap();
+        let policy = LocalPolicy {
+            open_ports: vec![
+                PortRule {
+                    proto: Proto::Tcp,
+                    port: Some(22),
+                },
+                PortRule {
+                    proto: Proto::Udp,
+                    port: Some(22),
+                },
+            ],
+            ..LocalPolicy::default()
+        };
+        let client = Filter::default();
+        let service = Filter::default();
+        for proto in [6, 17] {
+            let request = parse(&ipv4(proto, a, b, 41000, 22, 2)).unwrap();
+            let reply = parse(&ipv4(proto, b, a, 22, 41000, 0x12)).unwrap();
+            assert!(!service.outbound(state, host, desk, &reply));
+            assert!(!client.admit(state, &policy, &host, &reply));
+            assert!(client.outbound(state, desk, host, &request));
+            assert!(service.admit(state, &policy, &desk, &request));
+            assert!(service.outbound(state, host, desk, &reply));
+            assert!(client.admit(state, &policy, &host, &reply));
+            let wrong_port = parse(&ipv4(proto, b, a, 22, 41001, 0x10)).unwrap();
+            assert!(!service.outbound(state, host, desk, &wrong_port));
+            assert!(!client.admit(state, &policy, &host, &wrong_port));
+            let mut fragment = ipv4(proto, b, a, 22, 41000, 0x10);
+            fragment[6] = 0x20;
+            assert!(!service.outbound(state, host, desk, &parse(&fragment).unwrap()));
+            if proto == 6 {
+                let syn = parse(&ipv4(proto, b, a, 22, 41000, 2)).unwrap();
+                assert!(!service.outbound(state, host, desk, &syn));
+                assert!(!client.admit(state, &policy, &host, &syn));
+            }
+            for at in service.flows.lock().unwrap().inbound.values_mut() {
+                *at -= FLOW_TTL;
+            }
+            assert!(!service.outbound(state, host, desk, &reply));
+        }
+        let request = parse(&ipv4(1, a, b, 0x0800, 0, 0)).unwrap();
+        let reverse = parse(&ipv4(1, b, a, 0x0800, 0, 0)).unwrap();
+        let reply = parse(&ipv4(1, b, a, 0, 0, 0)).unwrap();
+        assert!(!service.outbound(state, host, desk, &reverse));
+        assert!(!client.admit(state, &policy, &host, &reverse));
+        assert!(!service.outbound(state, host, desk, &reply));
+        assert!(client.outbound(state, desk, host, &request));
+        assert!(service.admit(state, &policy, &desk, &request));
+        let mut changed = ipv4(1, b, a, 0, 0, 0);
+        changed[27] = 1;
+        assert!(!service.outbound(state, host, desk, &parse(&changed).unwrap()));
+        assert!(!service.echo(host, &reply, true));
+        assert!(service.outbound(state, host, desk, &reply));
+        assert!(client.admit(state, &policy, &host, &reply));
+        assert!(!service.outbound(state, host, desk, &reply));
+        assert!(!client.admit(state, &policy, &host, &reply));
+        assert!(service.admit(state, &policy, &desk, &request));
+        for at in service.flows.lock().unwrap().echoes.values_mut() {
+            *at -= ECHO_TTL;
+        }
+        assert!(!service.outbound(state, host, desk, &reply));
     }
 
     #[test]
