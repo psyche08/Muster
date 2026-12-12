@@ -27,6 +27,21 @@ SSH connections and the managed server stay separate. A normal relaunch
 restores the original startup path. This option depends on version-specific
 desktop behavior and should be tested after an app update.
 
+Build the optional helper from the Rust workspace with
+`cargo build --locked --release -p muster-agent --bin muster-codex-desktop`.
+Use the signed binary from the host operator. A sample launch after normal
+quit, with the helper installed at the chosen absolute path, is
+
+```sh
+open -n --env "CODEX_CLI_PATH=$HOME/Library/Application Support/Muster/desktop/muster-codex-desktop" /Applications/ChatGPT.app
+```
+
+Only the runtime invocation observed on the tested desktop build opts in.
+Policy probes and other CLI commands go directly to the bundled executable.
+The launcher does not change startup items. After opening a dedicated test
+thread, check the host log for a desktop app-server acknowledgement and
+verify the matching user turn and provider reply on the original ID.
+
 Do not use a local launcher to take over a session in an already running app.
 An ordinary launch with no reachable owner uses existing native controls.
 No cross-device authorization changes. Never expose the local socket over
@@ -41,7 +56,10 @@ Tested Desktop 19.9903.1 with Claude Code 2.1.341. On one machine
 reported two idle interactive sessions. Both processes descended from
 Desktop. Both session IDs joined uniquely to the desktop registry's
 cliSessionId and to a local transcript. Only counts and identity matches
-were collected. Interactive also includes terminal sessions. Match the
+were collected. Both processes also held a same-user local socket. No
+connection was made to those sockets. Their presence alone establishes
+neither supported methods nor permission to submit. Interactive also
+includes terminal sessions. Match the
 exact local ID, unique active desktop mapping and process instance, and
 drop stale state on restart. A closed history entry may have no live PID.
 Continue using the existing read-only history adapter. Reconcile incremental

@@ -1,7 +1,7 @@
 # ADR 0476: Send through the existing desktop thread owner
 
 - Date: 2026-12-12
-- Status: Accepted, installed acceptance pending
+- Status: Accepted, paired idle-send acceptance verified
 - Related: [0475](0475-session-continuity.md), 0409, 0469, 0061, 0468
 
 ## Context
@@ -55,3 +55,28 @@ Test two clients on a local fixture with a synthetic model, owner retention,
 wrong identity, active flags, stale turns, cancellation and lost receipts.
 Check installed peers and phone separately. Record Claude discovery and
 remaining desktop prerequisites in [the integration notes](../DESKTOP_WRITERS.md).
+
+### Evidence from the pilot
+
+The agent library reported 906 passes and four ignored cases. The launcher
+regression, paired workspace preview, layer, public content and localization
+checks passed. A synthetic model with two clients on the bundled app-server
+verified that the original client observes completion after sender disconnect.
+The isolated running-turn experiment returned the expected steer ID.
+
+A signed macOS pilot at source revision 4106d31f was installed and confirmed
+from a paired viewer. ChatGPT 26.1209.22210 created two dedicated Code
+threads. Its project picker initially rejected navigation before dispatch.
+Opening the registered project's new-chat link separately for each thread
+allowed both creations. With the second thread selected, a paired Mac sent
+to the first. An installed iPhone 1.7.1 (215) then opened that exact first
+ID, showed the paired reply, sent one different marker and displayed the
+exact model reply. Both operations received app-server turn/start and
+ledger confirmations. Each marker appeared once as input and once as an
+assistant response, with no match on the second thread. Both original
+threads remained loaded and writable.
+
+This covers two idle writes on an unlocked host. Running-turn steering,
+locked-host operations and approval handoff were not tested on hardware.
+The launcher is opt-in for a single launch. No public release or phone
+application replacement was performed. Claude findings remain read-only.
