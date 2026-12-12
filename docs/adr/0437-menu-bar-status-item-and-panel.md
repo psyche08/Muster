@@ -645,13 +645,40 @@ Results are recorded here as each slice lands.
   presenter to the main window's views); no file was added or removed,
   so the project needs no regeneration. `xcodebuild` has not run on the
   joined branch yet.
+- The first full Xcode build of the joined desk branch, after `main` at
+  `957ea9f6` was merged in:
+  `scripts/generate-project.sh` (XcodeGen 2.49.0) left `project.pbxproj`
+  and the MusterMac scheme as committed, so every file under `Apps/` was
+  already in the project; it only added XcodeGen 2.49's
+  `buildArchitectures` attribute to three other schemes, which was left
+  out as in S17-2. `xcodebuild -scheme MusterMac -configuration Debug
+  CODE_SIGNING_ALLOWED=NO`, under the build lock and linked against the
+  debug `libmuster_ffi.a` (`OTHER_LDFLAGS`): every Swift compile step
+  (MusterCore, MusterUI and the app target), the String Catalogs and the
+  links of `Muster.debug.dylib` and the `Muster` executable succeeded,
+  with no Swift warning and no `error:` line. The build then stopped, as
+  expected, at the "Bundle musterd and muster" phase, because no release
+  musterd was built, so "Embed source-built desktop engines" did not
+  run. The iOS compile check, `xcodebuild -scheme MusterUI -destination
+  'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`, succeeded
+  with no Swift warning (MusterCore and MusterUI for arm64 and x86_64).
+  `swift build` and the full `swift test` with the same library: 389
+  tests, 0 failures. A first `swift test`, run while cargo was busy,
+  failed two timing-sensitive `MacConversationTests` scroll tests
+  (`testEarlierResponseDuringLiveScrollKeepsOriginalRowInPlace` and
+  `testTrackpadHistoryResponsesPreserveAnchorAcrossPages`), which this
+  work does not touch; they passed alone and in the full rerun on an
+  idle machine.
 - Platform scope: the status item, the panel, Shared Macs and Displays
   are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
   and their builds are a compile check only (shared protos), not feature
   acceptance. Windows and Linux desk support is future work and is not
   built yet.
 - Pending for the coordinator: the Linux Swift job (a compile check
-  only), the full Xcode build, signed builds, and device acceptance
+  only), the Xcode build with the release musterd and its helpers
+  bundled (the post-build phases), the MusteriOS app linked against the
+  iOS `libmuster_ffi.a` (a compile check only), signed builds, and device
+  acceptance
   U2-U4 and T5-T8 (desk-plan S17), including Allow on Mac-B with one
   confirmation and no checkboxes, the S17-5 VoiceOver and Full Keyboard
   Access checks above inside the panel, and Swift literals in zh-Hans.

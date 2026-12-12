@@ -1870,6 +1870,28 @@ See the slices in §13. Results are recorded here as each lands.
   scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`,
   `scripts/check-adr.sh origin/main` and `python3
   scripts/check-public-content.py`. No Swift source changed.
+- Integration checks on the joined desk branch, after `main` at
+  `957ea9f6` was merged in (it brought ADR 0459's clippy and rustfmt
+  fixes), each cargo run under the build lock after cleaning the
+  workspace crates this branch changes: `cargo check --workspace
+  --all-targets` with no warning; clippy (`--no-deps --all-targets`) on
+  muster-app-core, muster-ffi, muster-i18n, musterd, muster-proto,
+  muster-cli and muster-core with no warning (the known warnings listed
+  above are gone with ADR 0459); `rustfmt --edition 2024 --check` on the
+  46 Rust files changed since `3bd135c3`, with no diff; `cargo test` for
+  muster-app-core (450 unit tests, 1 ignored as before), muster-i18n,
+  muster-ffi, muster-desk (202), muster-monitors (67), muster-core (42),
+  muster-proto (29) and muster-cli (18), every test binary of these
+  crates passing; `cargo test -p musterd --lib` (342, 7 ignored) and
+  `cargo test -p musterd --test desk_service` twice (102 each); both
+  `gen-protos.sh` scripts rerun with no diff; `python3
+  scripts/check-i18n.py`, `python3 src/muster/scripts/check-layers.py`,
+  `scripts/check-adr.sh origin/main` and `python3
+  scripts/check-public-content.py`. Nothing failed, so these checks
+  changed no code. The one message cargo printed is the linker's note on
+  the size of the debug `muster-ffi` library's `__eh_frame` section
+  (`linker_messages`), not a code warning. The Xcode builds of the same
+  branch are recorded in ADR 0437 and ADR 0438.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS

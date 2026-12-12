@@ -4,7 +4,7 @@
 - Status: Proposed; Settings navigation, the Shared Macs page with its
   mini map and Arrange…, the Displays page, the Access and Members pieces
   and the arrangement sheet built, joined with ADR 0437's panel and
-  tested with `swift test` on macOS; the Xcode build and device
+  tested with `swift test` and an unsigned Xcode build on macOS; device
   acceptance pending; macOS only
 - Related:
   - [ADR 0436](0436-sharing-and-display-projections.md): the frozen
@@ -578,12 +578,38 @@ See §8. Results are recorded here as each slice lands.
   sentence), `python3 scripts/check-public-content.py` and
   `scripts/check-adr.sh origin/main`. `xcodebuild` has not run on the
   joined branch yet.
+- The first full Xcode build of the joined desk branch (the same run as
+  ADR 0437's), after `main` at `957ea9f6` was merged in:
+  `scripts/generate-project.sh` (XcodeGen 2.49.0) left `project.pbxproj`
+  and the MusterMac scheme as committed, so every file under `Apps/` was
+  already in the project; it only added XcodeGen 2.49's
+  `buildArchitectures` attribute to three other schemes, which was left
+  out as in S17-2. `xcodebuild -scheme MusterMac -configuration Debug
+  CODE_SIGNING_ALLOWED=NO`, under the build lock and linked against the
+  debug `libmuster_ffi.a` (`OTHER_LDFLAGS`): every Swift compile step
+  (MusterCore, MusterUI and the app target), the String Catalogs and the
+  links of `Muster.debug.dylib` and the `Muster` executable succeeded,
+  with no Swift warning and no `error:` line. The build then stopped, as
+  expected, at the "Bundle musterd and muster" phase, because no release
+  musterd was built, so "Embed source-built desktop engines" did not
+  run. The iOS compile check, `xcodebuild -scheme MusterUI -destination
+  'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`, succeeded
+  with no Swift warning (MusterCore and MusterUI for arm64 and x86_64).
+  `swift build` and the full `swift test` with the same library: 389
+  tests, 0 failures. A first `swift test`, run while cargo was busy,
+  failed two timing-sensitive `MacConversationTests` scroll tests
+  (`testEarlierResponseDuringLiveScrollKeepsOriginalRowInPlace` and
+  `testTrackpadHistoryResponsesPreserveAnchorAcrossPages`), which this
+  work does not touch; they passed alone and in the full rerun on an
+  idle machine.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there, and no acceptance is planned for them. Windows and
   Linux Settings pages are future work, not built yet.
-- Pending for the coordinator: the Xcode build at integration, the
-  compile checks of the other platforms, signed builds and device
+- Pending for the coordinator: the Xcode build with the release musterd
+  and its helpers bundled (the post-build phases), the compile checks of
+  the other platforms (the MusteriOS app link included), signed builds
+  and device
   acceptance on Mac-A and Mac-B: add Mac-B from Settings › Shared Macs
   and allow it on Mac-B; both member rows show both directions; turning
   Mac-B's switch off on Mac-A walls both ways; "Connect over" changes the
