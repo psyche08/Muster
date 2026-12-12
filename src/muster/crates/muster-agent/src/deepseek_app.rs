@@ -950,6 +950,9 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
     let previous = link.status.lock().unwrap().clone();
     let status = link.read(host);
     *link.status.lock().unwrap() = status.clone();
+    if !agent.config.offline_app_fixtures {
+        link.publish(agent, &status);
+    }
     let events = agent.controller_events();
     let send = |session: &str, event: ControllerEvent| {
         let _ = events.try_send((session.to_string(), event));
@@ -1004,6 +1007,170 @@ pub fn refresh(agent: &AgentService, link: &Arc<Link>, host: &dyn Host) {
         for (session, _) in controllers.iter().filter(|(_, p)| *p == process) {
             send(session, ControllerEvent::Detached { process });
         }
+    }
+}
+
+fn bad_read() -> std::io::Error {
+    std::io::Error::other("DSH session RPC unavailable or changed")
+}
+
+impl Link {
+    fn query(
+        &self,
+        process: ProcessIdentity,
+        contract: &Contract,
+        id: &str,
+        mut request: Value,
+    ) -> std::io::Result<Value> {
+        if self.live(process).and_then(|s| s.contract).as_ref() != Some(contract) {
+            return Err(bad_read());
+        }
+        contract
+            .bind(id, &request_id(), &mut request)
+            .map_err(|_| bad_read())?;
+        let reply = self
+            .operate(process, request, TIMEOUT)
+            .map_err(|_| bad_read())?;
+        if reply["epoch"] != contract.epoch {
+            return Err(bad_read());
+        }
+        Ok(reply)
+    }
+
+    fn transcript(
+        &self,
+        process: ProcessIdentity,
+        contract: &Contract,
+        id: &str,
+    ) -> std::io::Result<Vec<crate::model::Message>> {
+        let provider = crate::deepseek::PROVIDER;
+        let (records, hooks) = provider.jsonl().ok_or_else(bad_read)?;
+        let mut parser = crate::jsonl::Reader::new(provider, records, hooks, Default::default());
+        let mut offset = 0usize;
+        let mut total = None;
+        let mut messages = vec![];
+        for _ in 0..128 {
+            let reply = self.query(
+                process,
+                contract,
+                id,
+                json!({"op":"session.history.v1","sessionId":id,"offset":offset,"total":total}),
+            )?;
+            let end = reply["total"].as_u64().ok_or_else(bad_read)?;
+            let events = reply["events"].as_array().ok_or_else(bad_read)?;
+            if reply["sessionId"] != id
+                || reply["offset"] != offset
+                || total.is_some_and(|n| n != end)
+                || (offset + events.len()) as u64 > end
+                || (events.is_empty() && end != 0)
+            {
+                return Err(bad_read());
+            }
+            total = Some(end);
+            let page: Vec<_> = events
+                .iter()
+                .enumerate()
+                .map(|(i, v)| ((offset + i + 1) as u64, v.clone()))
+                .collect();
+            messages.extend(parser.read(&page).0);
+            offset += page.len();
+            if offset as u64 == end {
+                return Ok(messages);
+            }
+        }
+        Err(bad_read())
+    }
+
+    fn publish(self: &Arc<Self>, agent: &AgentService, status: &Status) {
+        use crate::{
+            app_rpc,
+            deepseek::{PROVIDER, valid_id},
+            model::SessionMeta,
+        };
+        let clear = || agent.publish_app(PROVIDER, vec![], Arc::new(|_| Err(bad_read())), None);
+        let Status::Live(process, snapshot) = status else {
+            return clear();
+        };
+        let process = *process;
+        let Some(contract) = snapshot
+            .contract
+            .clone()
+            .filter(|c| c.offers("session.history.v1"))
+        else {
+            return clear();
+        };
+        let Ok(catalog) = self.query(
+            process,
+            &contract,
+            "catalog",
+            json!({"op":"session.list.v1"}),
+        ) else {
+            return clear();
+        };
+        let Some(sessions) = catalog["sessions"].as_array() else {
+            return clear();
+        };
+        let workspace = crate::sections::workspace(&catalog["workspace"]);
+        let archived: std::collections::HashSet<_> =
+            catalog["workspace"]["global"]["archivedSessionIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+        let launch = format!("{}:{}:{}", process.pid, process.start, contract.epoch);
+        let rows = sessions
+            .iter()
+            .filter_map(|s| {
+                let id = s["id"].as_str().filter(|v| valid_id(v))?;
+                let ms = s["updatedAt"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .max(s["createdAt"].as_u64()?);
+                let mut row = app_rpc::row(
+                    PROVIDER,
+                    id.into(),
+                    &launch,
+                    SessionMeta {
+                        title: s["title"]
+                            .as_str()
+                            .filter(|s| !s.trim().is_empty())
+                            .map(crate::model::title_from)
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "session {}",
+                                    &id.strip_prefix("session-").unwrap_or(id)[..8]
+                                )
+                            }),
+                        cwd: s["cwd"].as_str().unwrap_or_default().into(),
+                        state: snapshot.state(id),
+                        updated_unix: ms / 1000,
+                        archived: archived.contains(id),
+                    },
+                    ms,
+                );
+                row.hidden = s["origin"] == "subagent";
+                row.parent_id = s["parentSession"]
+                    .as_str()
+                    .filter(|v| valid_id(v) && *v != id)
+                    .map(str::to_owned);
+                row.relation = if row.hidden {
+                    "subagent"
+                } else if row.parent_id.is_some() {
+                    "fork"
+                } else {
+                    ""
+                };
+                Some(row)
+            })
+            .collect();
+        let link = self.clone();
+        agent.publish_app(
+            PROVIDER,
+            rows,
+            Arc::new(move |id| link.transcript(process, &contract, id)),
+            workspace,
+        )
     }
 }
 
@@ -1254,6 +1421,40 @@ mod tests {
             }
             read
         })
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn plugin_reads_existing_cold_sessions_without_any_log_or_resume() {
+        const KEY: &str = "session-11111111-1111-4111-8111-111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("read.sock");
+        let link = creating(&socket, json!(["session.list.v1", "session.history.v1"]));
+        let host = serve(
+            &socket,
+            vec![
+                |_| json!({"ok":true,"result":{"epoch":"launch-a","sessions":[{"id":KEY,"title":"Example","cwd":"/example","createdAt":12000}]}}),
+                |_| json!({"ok":true,"result":{"epoch":"launch-a","sessionId":KEY,"offset":0,"total":1,"events":[{"type":"user/message","time":12000,"data":{"role":"user","source":{"kind":"user"},"content":[{"type":"text","text":"test turn"}]}}]}}),
+            ],
+        );
+        let agent = AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: Some(dir.path().into()),
+            ..Default::default()
+        });
+        let status = link.status.lock().unwrap().clone();
+        link.publish(&agent, &status);
+        assert!(agent.session(KEY).is_some());
+        let (messages, _) = agent.messages(KEY, 10, None).await.unwrap();
+        assert_eq!(messages[0].text, "test turn");
+        let requests = host.join().unwrap();
+        assert_eq!(requests[0]["op"], "session.list.v1");
+        assert_eq!(requests[1]["op"], "session.history.v1");
+        assert_eq!(requests[1]["control"]["sessionId"], KEY);
+        link.publish(&agent, &Status::Unreachable);
+        assert!(agent.session(KEY).is_none());
     }
 
     #[cfg(unix)]

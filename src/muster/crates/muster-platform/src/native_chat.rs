@@ -416,6 +416,53 @@ async fn show(
     if displayed(app, agent, &tree).as_deref() == Some(session) {
         return Ok(session.to_string());
     }
+    if let Some(dot) = chat::dot_id(session) {
+        // Only dispatch to the checked launch's own bundle. A successful
+        // handoff is not evidence of which page was opened.
+        guard.check()?;
+        #[cfg(target_os = "macos")]
+        {
+            let bundle = crate::macos::procs::process_bundle(guard.pid)
+                .ok_or_else(|| Error::Unavailable("ChatGPT application unavailable".into()))?;
+            muster_agent::native_navigation::restore::dispatch(false);
+            let result = tokio::process::Command::new("/usr/bin/open")
+                .arg("-g")
+                .arg("-a")
+                .arg(bundle)
+                .arg(format!("https://chatgpt.com/dots?id={dot}"))
+                .status()
+                .await
+                .map_err(|e| Error::Io(e.to_string()))?;
+            if !result.success() {
+                return Err(Error::Unavailable("ChatGPT Dots navigation failed".into()));
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = dot;
+            let links: Vec<_> = tree
+                .preorder(0)
+                .into_iter()
+                .filter(|&i| {
+                    let n = &tree.nodes[i];
+                    n.role == "AXLink"
+                        && chat::key_from_url(app, &n.url)
+                            .is_some_and(|k| chat::session_id(app, &k) == session)
+                })
+                .collect();
+            let [index] = links.as_slice() else {
+                return Err(Error::Unavailable(
+                    "ChatGPT Dot is not uniquely visible".into(),
+                ));
+            };
+            press(&elements[*index], "the Dot")?;
+        }
+        return wait_for(guard, root, false, NEW_CHAT_WAIT, "ChatGPT Dot", |tree| {
+            displayed(app, agent, tree).filter(|id| id == session)
+        })
+        .await
+        .map(|(shown, _)| shown);
+    }
     if !chat::history_entries(app, &tree, true)
         .iter()
         .any(|e| agent.chat_row_matches(app, &e.key, session))
@@ -478,7 +525,9 @@ pub async fn open(
     let root = chat_window(pid)?;
     let guard = Guard::new(pid, start, &root).await?;
     guard.check()?;
-    switch_to_chat(app, &guard, &root).await?;
+    if session.and_then(chat::dot_id).is_none() {
+        switch_to_chat(app, &guard, &root).await?;
+    }
     let session = match session.filter(|s| !chat::is_new_session(s)) {
         None => {
             show_new(app, &guard, &root).await?;
@@ -497,6 +546,12 @@ pub async fn open(
     // The observation is authoritative: a title-only conversation renamed
     // since it was listed resolves to the session it had.
     let session = match driver.observe(agent).await {
+        Some(Some(observed)) if observed == session => observed,
+        _ if chat::dot_id(&session).is_some() => {
+            return Err(Error::Conflict(
+                "ChatGPT Dot changed during navigation".into(),
+            ));
+        }
         Some(Some(observed)) => observed,
         _ => session,
     };

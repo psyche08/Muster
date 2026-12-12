@@ -134,7 +134,7 @@ impl Permission {
                 has(Scope::MulticaView) && (!control || has(Scope::MulticaControl))
             }
             Permission::LockedControl => has(Scope::LockedControl),
-            Permission::NetworkAdmin => role == Role::Admin || has(Scope::NetworkAdmin),
+            Permission::NetworkAdmin => role == Role::Admin,
             Permission::Net { proto, port } => {
                 let wanted = Scope::Net {
                     proto: *proto,
@@ -1362,7 +1362,7 @@ mod tests {
                 &policy,
                 &unlocked
             ),
-            Decision::NeedsPresence
+            Decision::Deny("scope not granted")
         );
         assert!(matches!(
             authorize(

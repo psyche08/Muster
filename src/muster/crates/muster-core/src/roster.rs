@@ -284,6 +284,11 @@ pub enum Body {
         addresses: BTreeMap<DeviceId, Ipv4Addr>,
     },
     NetworkAccess(NetworkAccessMode),
+    /// Activate the one-phone, one-desktop rule with this first role edit.
+    PairedUpdate {
+        device_id: DeviceId,
+        update: DeviceUpdate,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,8 +332,13 @@ impl Entry {
                 w.u8(1);
                 record.write(&mut w);
             }
-            Body::Update { device_id, update } => {
-                w.u8(2).fixed(&device_id.0);
+            Body::Update { device_id, update } | Body::PairedUpdate { device_id, update } => {
+                w.u8(if matches!(self.body, Body::PairedUpdate { .. }) {
+                    6
+                } else {
+                    2
+                })
+                .fixed(&device_id.0);
                 w.opt_bytes(update.name.as_deref().map(str::as_bytes));
                 match update.role {
                     Some(role) => w.u8(1).u8(role_tag(role)),
@@ -418,7 +428,7 @@ impl Entry {
                 }
             }
             1 => Body::Add(DeviceRecord::read(&mut r)?),
-            2 => {
+            tag @ (2 | 6) => {
                 let device_id = DeviceId(r.fixed()?);
                 let name = r
                     .opt_bytes()?
@@ -441,14 +451,16 @@ impl Entry {
                     2 => Some(Some(Ipv4Addr::from(r.fixed::<4>()?))),
                     other => return Err(Error::Malformed(format!("vip tag {other}"))),
                 };
-                Body::Update {
-                    device_id,
-                    update: DeviceUpdate {
-                        name,
-                        role,
-                        scopes,
-                        vip,
-                    },
+                let update = DeviceUpdate {
+                    name,
+                    role,
+                    scopes,
+                    vip,
+                };
+                if tag == 6 {
+                    Body::PairedUpdate { device_id, update }
+                } else {
+                    Body::Update { device_id, update }
                 }
             }
             3 => Body::Remove {
@@ -502,7 +514,9 @@ impl Entry {
         match &self.body {
             Body::Genesis { creator, .. } => Some(creator.device_id),
             Body::Add(record) => Some(record.device_id),
-            Body::Update { device_id, .. } | Body::Remove { device_id } => Some(*device_id),
+            Body::Update { device_id, .. }
+            | Body::PairedUpdate { device_id, .. }
+            | Body::Remove { device_id } => Some(*device_id),
             Body::Readdress { .. } | Body::NetworkAccess(_) => None,
         }
     }
@@ -543,6 +557,8 @@ pub struct State {
     pub members: BTreeMap<DeviceId, Member>,
     #[serde(default)]
     pub network_access: Option<NetworkAccessMode>,
+    #[serde(default)]
+    pub paired_admins: bool,
 }
 
 impl State {
@@ -600,6 +616,62 @@ impl State {
             .find(|candidate| !used.contains(candidate))
     }
 
+    /// Check the resulting seats, without granting a role to a server or
+    /// letting a second grant displace the incumbent. Old signed histories
+    /// can converge to this rule by explicitly demoting excess admins.
+    fn seats_fit(&self, id: DeviceId, kind: DeviceKind, role: Role) -> bool {
+        let mut seats = BTreeSet::new();
+        for m in self
+            .active_members()
+            .filter(|m| m.is_admin() && m.record.device_id != id)
+        {
+            if !seats.insert(m.record.kind == DeviceKind::Phone) {
+                return false;
+            }
+        }
+        if role == Role::Admin
+            && (kind.controlled_only() || !seats.insert(kind == DeviceKind::Phone))
+        {
+            return false;
+        }
+        !seats.is_empty()
+    }
+
+    /// A legacy network may need several explicit demotions to reach the limit.
+    pub fn can_set_role(&self, id: DeviceId, role: Role) -> bool {
+        let Some(member) = self.active(&id) else {
+            return false;
+        };
+        self.seats_fit(id, member.record.kind, role)
+            || (!self.paired_admins
+                && role == Role::Member
+                && member.is_admin()
+                && self
+                    .active_members()
+                    .any(|m| m.is_admin() && m.record.device_id != id))
+    }
+
+    fn admits(&self, body: &Body) -> bool {
+        if !self.paired_admins && !matches!(body, Body::PairedUpdate { .. }) {
+            return true;
+        }
+        match body {
+            Body::Add(r) => self.seats_fit(r.device_id, r.kind, r.role),
+            Body::Update { device_id, update } | Body::PairedUpdate { device_id, update } => {
+                match update.role {
+                    Some(role) => self
+                        .active(device_id)
+                        .is_some_and(|m| self.seats_fit(*device_id, m.record.kind, role)),
+                    None => !matches!(body, Body::PairedUpdate { .. }),
+                }
+            }
+            Body::Remove { device_id } => self
+                .active_members()
+                .any(|m| m.is_admin() && m.record.device_id != *device_id),
+            _ => true,
+        }
+    }
+
     fn apply(&mut self, entry: &Entry, hash: EntryHash) {
         match &entry.body {
             Body::Genesis {
@@ -641,7 +713,8 @@ impl State {
                     },
                 );
             }
-            Body::Update { device_id, update } => {
+            Body::Update { device_id, update } | Body::PairedUpdate { device_id, update } => {
+                self.paired_admins |= matches!(entry.body, Body::PairedUpdate { .. });
                 if update.is_presence_epoch()
                     && let Some(member) = self.members.get_mut(device_id)
                     && member
@@ -938,6 +1011,11 @@ impl Roster {
             &entry.signed_bytes(),
             &entry.signature,
         )?;
+        if !past.admits(&entry.body) {
+            return Err(Error::Rejected(
+                "expected one or two administrators, at most one phone and one desktop".into(),
+            ));
+        }
         match &entry.body {
             Body::Genesis { vnet_cidr, .. } => {
                 if vnet_cidr.1 < 8 || vnet_cidr.1 > 30 {
@@ -951,7 +1029,7 @@ impl Roster {
                     return Err(Error::Rejected("device is already an active member".into()));
                 }
             }
-            Body::Update { device_id, .. } => {
+            Body::Update { device_id, .. } | Body::PairedUpdate { device_id, .. } => {
                 if past.active(device_id).is_none() {
                     return Err(Error::Rejected("update names no active member".into()));
                 }
@@ -1015,6 +1093,12 @@ impl Roster {
         let mut readmissions = HashMap::new();
         for hash in self.topo_order(subset) {
             let entry = &self.entries[&hash];
+            // Concurrent promotions can each have observed a vacant seat.
+            // Admit only the first in canonical order, including its scopes.
+            if (state.paired_admins && !state.is_admin(&entry.signer)) || !state.admits(&entry.body)
+            {
+                continue;
+            }
             match &entry.body {
                 Body::Remove { device_id } => removals.entry(*device_id).or_default().push(hash),
                 Body::Add(record) => {
@@ -1029,7 +1113,7 @@ impl Roster {
                         readmissions.insert(record.device_id, hash);
                     }
                 }
-                Body::Update { device_id, .. }
+                Body::Update { device_id, .. } | Body::PairedUpdate { device_id, .. }
                     if readmissions.get(device_id).is_some_and(|admission| {
                         !self.causal_past(&entry.parents).contains(admission)
                     }) =>
@@ -1245,6 +1329,16 @@ impl Author<'_> {
             record.role = Role::Member;
             record.scopes.clear();
         }
+        if record.role == Role::Admin
+            && !self
+                .roster
+                .state()
+                .seats_fit(record.device_id, record.kind, Role::Admin)
+        {
+            return Err(Error::Rejected(
+                "administrator of this device kind already exists".into(),
+            ));
+        }
         if record.kind != DeviceKind::Phone && record.vip.is_none() {
             record.vip = match self.roster.state().member(&record.device_id) {
                 Some(previous) => previous.record.vip,
@@ -1270,10 +1364,35 @@ impl Author<'_> {
                 "a controlled-only device holds no access to other devices".into(),
             ));
         }
+        if let Some(role) = update.role {
+            let state = self.roster.state();
+            let member = state
+                .active(&device_id)
+                .ok_or_else(|| Error::Rejected("unknown member".into()))?;
+            if state.seats_fit(device_id, member.record.kind, role) {
+                if !state.paired_admins {
+                    return self.on_head(Body::PairedUpdate { device_id, update });
+                }
+            } else if !state.can_set_role(device_id, role) {
+                return Err(Error::Rejected(
+                    "keep at least one administrator and at most one of each kind".into(),
+                ));
+            }
+        }
         self.on_head(Body::Update { device_id, update })
     }
 
     pub fn remove(&self, device_id: DeviceId) -> Result<Entry, Error> {
+        if !self
+            .roster
+            .state()
+            .active_members()
+            .any(|m| m.is_admin() && m.record.device_id != device_id)
+        {
+            return Err(Error::Rejected(
+                "cannot remove the last administrator".into(),
+            ));
+        }
         self.on_head(Body::Remove { device_id })
     }
 
@@ -1730,7 +1849,7 @@ mod tests {
         .genesis("test", cidr(), record(&admin, "admin", DeviceKind::Desktop))
         .unwrap();
         roster.insert(genesis).unwrap();
-        let mut member = record(&returning, "returning", DeviceKind::Desktop);
+        let mut member = record(&returning, "returning", DeviceKind::Phone);
         member.role = Role::Admin;
         let add = Author {
             roster: &roster,
@@ -1813,7 +1932,7 @@ mod tests {
         .genesis("home", cidr(), record(&admin, "admin", DeviceKind::Desktop))
         .unwrap();
         roster.insert(genesis).unwrap();
-        let mut member_record = record(&member, "member", DeviceKind::Desktop);
+        let mut member_record = record(&member, "member", DeviceKind::Phone);
         member_record.role = Role::Admin;
         let add = Author {
             roster: &roster,
@@ -1856,7 +1975,7 @@ mod tests {
         // The admin re-adds the member causally after the Remove. The old
         // fork stays dead even when merged afterwards, but the member signs
         // fresh entries once it is back.
-        let mut returning = record(&member, "member-again", DeviceKind::Desktop);
+        let mut returning = record(&member, "member-again", DeviceKind::Phone);
         returning.role = Role::Admin;
         let readd = Author {
             roster: &merged,
@@ -1982,7 +2101,11 @@ mod tests {
             roster: &roster,
             signer: &a,
         }
-        .add(b_record)
+        // Replay a pre-1.8 signed history containing two desktop admins.
+        .on_head(Body::Add({
+            b_record.vip = roster.state().free_vip();
+            b_record
+        }))
         .unwrap();
         roster.insert(add_b).unwrap();
         assert_eq!(
@@ -2051,6 +2174,108 @@ mod tests {
         assert!(matches!(merged.insert(backfill), Err(Error::Rejected(_))));
         assert!(merged.state().active(&e.public_key().device_id()).is_none());
         assert_eq!(merged.heads().len(), 1);
+    }
+
+    #[test]
+    fn paired_roles_are_equal_bounded_and_replayable() {
+        for (a_kind, b_kind) in [
+            (DeviceKind::Desktop, DeviceKind::Phone),
+            (DeviceKind::Phone, DeviceKind::Desktop),
+        ] {
+            let a = SoftSigner::generate();
+            let b = SoftSigner::generate();
+            let c = SoftSigner::generate();
+            let mut r = Roster::new();
+            let aid = a.public_key().device_id();
+            let bid = b.public_key().device_id();
+            let cid = c.public_key().device_id();
+            let role = |role| DeviceUpdate {
+                role: Some(role),
+                ..Default::default()
+            };
+            let g = Author {
+                roster: &r,
+                signer: &a,
+            }
+            .genesis("net", cidr(), record(&a, "one", a_kind))
+            .unwrap();
+            r.insert(g).unwrap();
+            let by = Author {
+                roster: &r,
+                signer: &a,
+            };
+            assert!(by.update(aid, role(Role::Member)).is_err());
+            assert!(by.remove(aid).is_err());
+            for key in [&b, &c] {
+                let add = Author {
+                    roster: &r,
+                    signer: &a,
+                }
+                .add(record(key, "candidate", b_kind))
+                .unwrap();
+                r.insert(add).unwrap();
+            }
+            let by = Author {
+                roster: &r,
+                signer: &a,
+            };
+            let promote = by.update(bid, role(Role::Admin)).unwrap();
+            let concurrent = by.update(cid, role(Role::Admin)).unwrap();
+            assert_eq!(Entry::decode(&promote.encode()).unwrap(), promote);
+            let mut fork = r.clone();
+            fork.insert(concurrent.clone()).unwrap();
+            fork.insert(promote.clone()).unwrap();
+            r.insert(promote).unwrap();
+            assert!(r.state().paired_admins && r.state().is_admin(&bid));
+            let second = Author {
+                roster: &r,
+                signer: &b,
+            };
+            assert!(second.update(cid, role(Role::Admin)).is_err());
+            let raw = second
+                .on_head(Body::Update {
+                    device_id: cid,
+                    update: role(Role::Admin),
+                })
+                .unwrap();
+            assert!(r.insert(raw).is_err());
+            let mut pair = r.clone();
+            r.insert(concurrent).unwrap();
+            assert_eq!(r.state(), fork.state());
+            assert_ne!(r.state().is_admin(&cid), r.state().is_admin(&bid));
+            let demote_a = Author {
+                roster: &pair,
+                signer: &b,
+            }
+            .update(aid, role(Role::Member))
+            .unwrap();
+            let demote_b = Author {
+                roster: &pair,
+                signer: &a,
+            }
+            .update(bid, role(Role::Member))
+            .unwrap();
+            let mut other = pair.clone();
+            pair.insert(demote_a.clone()).unwrap();
+            assert!(pair.state().is_admin(&bid) && !pair.state().is_admin(&aid));
+            pair.insert(demote_b.clone()).unwrap();
+            other.insert(demote_b).unwrap();
+            other.insert(demote_a).unwrap();
+            assert_eq!(pair.state(), other.state());
+            assert_eq!(
+                pair.state()
+                    .active_members()
+                    .filter(|m| m.is_admin())
+                    .count(),
+                1
+            );
+            assert_eq!(
+                Roster::from_entries(pair.entries_after(&[]))
+                    .unwrap()
+                    .state(),
+                pair.state()
+            );
+        }
     }
 
     #[test]

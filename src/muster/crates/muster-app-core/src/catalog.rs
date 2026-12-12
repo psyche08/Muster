@@ -83,6 +83,8 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
     let searching = !state.agents.query.trim().is_empty();
     let all: HashMap<_, _> = sessions.iter().map(|s| (row_key(s), s)).collect();
     let families = family_roots(sessions);
+    let is_dot = muster_agent::desktop_chat::is_dot;
+    let mut dots: Vec<_> = sessions.iter().filter(|s| is_dot(s)).collect();
     let mut projected = std::collections::BTreeMap::<String, AgentCatalogSection>::new();
     let mut add = |g: muster_proto::v1::AgentCatalogGroup, remote: bool| {
         let key = display_key(&g);
@@ -148,7 +150,7 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
 
     let mut roots = Vec::new();
     let mut children: HashMap<String, Vec<&AgentSession>> = HashMap::new();
-    for s in sessions {
+    for s in sessions.iter().filter(|s| !is_dot(s)) {
         let own = row_key(s);
         if !searching && families[&own] != own {
             if let Some(p) = parent(s, &all) {
@@ -180,7 +182,7 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
     let mut sources: HashMap<String, usize> = HashMap::new();
     let mut roots: Vec<_> = sessions
         .iter()
-        .filter(|s| searching || families[&row_key(s)] == row_key(s))
+        .filter(|s| !is_dot(s) && (searching || families[&row_key(s)] == row_key(s)))
         .collect();
     sort(&mut roots);
     for root in roots {
@@ -271,6 +273,35 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
         _ => 1,
     };
     out.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.title.cmp(&b.title)));
+    if !dots.is_empty() {
+        sort(&mut dots);
+        let key = "chatgpt-dots";
+        let mut section = AgentCatalogSection {
+            key: key.into(),
+            kind: "dots".into(),
+            title: "ChatGPT Dots".into(),
+            count: dots.len() as u32,
+            expanded: *state.agent_disclosures.get(key).unwrap_or(&true),
+            ..Default::default()
+        };
+        if section.expanded {
+            section.rows = dots
+                .into_iter()
+                .map(|s| AgentCatalogRow {
+                    key: row_key(s),
+                    session: Some(s.clone()),
+                    source_label: if s.device_name.is_empty() {
+                        s.device_id.clone()
+                    } else {
+                        s.device_name.clone()
+                    },
+                    launch_label: "ChatGPT".into(),
+                    ..Default::default()
+                })
+                .collect();
+        }
+        out.insert(0, section);
+    }
     out
 }
 /// How the session was started (ADR 0212), as the provider recorded it.
@@ -523,6 +554,34 @@ mod projection_tests {
             parent_session_id: parent.into(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn dots_stay_above_ordinary_sessions_without_spending_a_provider_slot() {
+        let mut state = State::new(false, Some("host".into()));
+        let dot = AgentSession {
+            id: "codex-chat-dot:11111111-1111-4111-8111-111111111111".into(),
+            mode: "chat".into(),
+            provider: "codex".into(),
+            device_id: "host".into(),
+            updated_unix: 100,
+            ..Default::default()
+        };
+        let rows = vec![
+            dot,
+            AgentSession {
+                id: "ordinary".into(),
+                provider: "codex".into(),
+                device_id: "host".into(),
+                ..Default::default()
+            },
+        ];
+        let groups = project(&state, &rows);
+        assert_eq!(groups[0].kind, "dots");
+        assert_eq!(groups[0].rows.len(), 1);
+        assert_eq!(recent(&groups).rows.len(), 1);
+        assert_eq!(visible_ids(&rows, "host", 1), vec!["ordinary"]);
+        state.agent_disclosures.insert(groups[0].key.clone(), false);
+        assert!(project(&state, &rows)[0].rows.is_empty());
     }
     #[test]
     fn native_sections_and_projects_flatten_without_losing_session_identity() {
@@ -880,7 +939,11 @@ pub(crate) fn visible_ids(sessions: &[AgentSession], device: &str, limit: usize)
     let families = muster_agent::catalog::family_roots(sessions);
     let mut roots: Vec<_> = sessions
         .iter()
-        .filter(|s| s.device_id == device && families[&row_key(s)] == row_key(s))
+        .filter(|s| {
+            !muster_agent::desktop_chat::is_dot(s)
+                && s.device_id == device
+                && families[&row_key(s)] == row_key(s)
+        })
         .collect();
     roots.sort_by(|a, b| {
         b.updated_unix

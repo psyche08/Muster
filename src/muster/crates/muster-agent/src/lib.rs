@@ -5,6 +5,7 @@
 //! platform reports what the app shows and the service keeps it.
 
 pub mod app_link;
+mod app_rpc;
 pub mod attachments;
 pub mod ax_engine;
 mod cache;
@@ -149,6 +150,7 @@ pub struct CatalogSnapshot {
 }
 
 struct Inner {
+    rpc: HashMap<String, app_rpc::Reader>,
     sides: Option<side_chat::journal::Store>,
     metadata_generation: u64,
     sections: sections::Catalog,

@@ -556,6 +556,24 @@ impl Request {
         Ok(Self::read(Method::History, params))
     }
 
+    pub fn history_before(session: &str, cursor: &Value) -> Result<Self, Error> {
+        let mut params = session_params(session)?;
+        if cursor["epoch"]
+            .as_str()
+            .is_none_or(|v| v.is_empty() || v.len() > 512)
+            || cursor["sequence"].as_u64().is_none()
+            || cursor.to_string().len() > 2048
+        {
+            return Err(Error::Invalid(crate::display!(
+                agent_errors::INVALID_ORCA_SESSION_ID
+            )));
+        }
+        params.insert("direction".into(), json!("before"));
+        params.insert("cursor".into(), cursor.clone());
+        params.insert("limit".into(), json!(200));
+        Ok(Self::read(Method::History, params))
+    }
+
     /// Up to `limit` items after the cursor of an earlier page.
     pub fn history_after(
         session: &str,

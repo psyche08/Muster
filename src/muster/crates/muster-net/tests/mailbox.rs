@@ -107,7 +107,7 @@ async fn roster_cold_start_through_the_mailbox() {
 
     let add_b = {
         let roster = admin_roster.read().unwrap();
-        let mut record = DeviceRecord::new(b_signer.public_key(), "b", DeviceKind::Desktop);
+        let mut record = DeviceRecord::new(b_signer.public_key(), "b", DeviceKind::Phone);
         record.role = Role::Admin;
         Author {
             roster: &roster,

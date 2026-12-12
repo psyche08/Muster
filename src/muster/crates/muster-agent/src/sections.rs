@@ -66,6 +66,13 @@ impl Catalog {
         );
     }
 
+    pub(crate) fn replace_workspace(&mut self, source: &Self) {
+        self.sections.retain(|s| s.provider != "deepseek");
+        self.members.retain(|(p, _), _| p != "deepseek");
+        self.pinned.retain(|(p, _)| p != "deepseek");
+        self.copy_provider(source, "deepseek");
+    }
+
     pub fn apply(&self, session: &mut AgentSession) {
         session.pinned = self
             .pinned
@@ -436,6 +443,10 @@ fn deepseek(home: &Path) -> Option<Catalog> {
     if state["unit"]["name"] != "workspace" || state["unit"]["version"] != 2 {
         return None;
     }
+    workspace(&state)
+}
+
+pub(crate) fn workspace(state: &Value) -> Option<Catalog> {
     let global = &state["global"];
     let ids = |v: &Value| -> Vec<String> {
         v.as_array()

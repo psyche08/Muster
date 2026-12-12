@@ -14,6 +14,8 @@ on one owner-only socket, `$DSH_HOME/muster/bridge.sock` (by default under
 | Request | What it does in the app |
 |---|---|
 | `hello`, `state` | Its protocol, its pid, the live sessions (running or idle), and the approvals and question cards waiting for a person |
+| `session.list.v1` | Lists the existing desktop corpus and reads its title projections (bridge 0.4.0) |
+| `session.history.v1` | Reads bounded pages of existing events without resuming a session (bridge 0.4.0) |
 | `prompt` | `sessionController.prompt`, the path the app's own window uses; the request id becomes the message's `rpcId` |
 | `cancel` | `sessionController.cancel`: stops the running turn and keeps queued prompts |
 | `approve`, `answer` | Answers a waiting approval or question card |

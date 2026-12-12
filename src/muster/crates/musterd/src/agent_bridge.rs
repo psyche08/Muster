@@ -494,13 +494,24 @@ pub async fn open_chat(
     }
     if app == muster_agent::desktop_chat::ChatApp::ChatGpt
         && let Some(id) = chat.filter(|s| !muster_agent::desktop_chat::is_new_session(s))
-        && agent.chat_entry(id).is_none()
+        && (muster_agent::desktop_chat::dot_id(id).is_some() || agent.chat_entry(id).is_none())
     {
         let reader = agent.clone();
-        let catalog = tokio::task::spawn_blocking(move || reader.local_chatgpt_catalog())
-            .await
-            .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
-        if !catalog.chats.iter().any(|c| c.id == id) {
+        let target = id.to_owned();
+        let found = tokio::task::spawn_blocking(move || {
+            if muster_agent::desktop_chat::dot_id(&target).is_some() {
+                reader
+                    .local_dots()
+                    .map(|rows| rows.iter().filter(|r| r.id == target).count() == 1)
+            } else {
+                reader
+                    .local_chatgpt_catalog()
+                    .map(|catalog| catalog.chats.iter().any(|c| c.id == target))
+            }
+        })
+        .await
+        .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
+        if !found {
             return Err(crate::Error::Unavailable(muster_agent::display!(
                 daemon_errors::NOT_CURRENT_CHATGPT_CHAT_LOCAL_CATALOG
             )));
@@ -924,5 +935,88 @@ mod queue_tests {
             .await
             .unwrap();
         drop((other_provider, other_host_guard));
+    }
+}
+
+/// Opt-in installed checks report counts only. Never create, open or send a conversation.
+#[cfg(all(test, target_os = "macos"))]
+#[tokio::test]
+#[ignore = "requires the installed ChatGPT desktop catalog"]
+async fn installed_dots_catalog_read_only() {
+    let config = muster_agent::AgentConfig::default();
+    let mut source = muster_agent::chat_catalog::LocalCatalog::default();
+    let home = config.codex_home.expect("ChatGPT home");
+    let chats = source.read_home(&home).unwrap();
+    let agent = AgentService::start(muster_agent::AgentConfig {
+        codex_home: Some(home),
+        claude_home: None,
+        deepseek_home: None,
+        claude_desktop: None,
+        ..Default::default()
+    });
+    let dots = agent.local_dots().unwrap();
+    assert!(dots.iter().all(muster_agent::desktop_chat::is_dot));
+    assert!(dots.iter().all(|dot| {
+        let id = muster_agent::desktop_chat::dot_id(&dot.id).unwrap();
+        let ordinary = format!("codex-chat-{id}");
+        !chats.chats.iter().any(|chat| chat.id == ordinary)
+    }));
+    println!(
+        "Installed catalog: {} Dots and {} chats",
+        dots.len(),
+        chats.chats.len()
+    );
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[tokio::test]
+#[ignore = "requires installed Orca and an enabled owner switch"]
+async fn installed_orca_rpc_read_only() {
+    use muster_agent::orca_ide::{self, Switch};
+    // The same opt-in as the installed daemon. Never enable it from this test.
+    let output = std::process::Command::new("/Applications/Muster.app/Contents/Helpers/muster")
+        .args(["rpc", "--request", "-", "--timeout", "5"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn();
+    let mut child = output.unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), br#"{"policy_get":{}}"#).unwrap();
+    let reply = child.wait_with_output().unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&reply.stdout).unwrap();
+    let allowed = value["response"]["policy"]["ax_allowlist"]
+        .as_array()
+        .is_some_and(|list| list.iter().any(|s| s == "com.stablyai.orca"));
+    assert!(allowed, "Orca runtime access is off");
+    let host = SignedApp {
+        requirement: muster_core::apps::app("orca-ide").unwrap().requirement(),
+    };
+    let agent = AgentService::start(muster_agent::AgentConfig {
+        codex_home: None,
+        claude_home: None,
+        deepseek_home: None,
+        claude_desktop: None,
+        orca: orca_ide::Settings {
+            home: orca_ide::store::home(),
+            control: Switch::on(),
+        },
+        ..Default::default()
+    });
+    let link = agent
+        .app_links()
+        .into_iter()
+        .find(|(p, _)| *p == orca_ide::PROVIDER)
+        .unwrap()
+        .1;
+    link.clone().refresh(&agent, &host);
+    link.as_any()
+        .downcast::<orca_ide::live::Bridge>()
+        .unwrap()
+        .serving()
+        .unwrap();
+    let rows = agent.list(Some(orca_ide::PROVIDER), 0);
+    println!("Verified Orca RPC: {} local chats", rows.len());
+    if let Some(row) = rows.first() {
+        let (messages, _) = agent.messages(&row.id, 10, None).await.unwrap();
+        println!("Read {} messages", messages.len());
     }
 }

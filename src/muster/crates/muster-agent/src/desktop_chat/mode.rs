@@ -59,6 +59,14 @@ pub fn mode(app: ChatApp, tree: &AxTree) -> ModeView {
                 view.switch = mode_control(app, tree, true);
                 return view;
             }
+            if app == ChatApp::ChatGpt
+                && conversation_area(app, tree).is_some_and(|i| {
+                    matches!(key_from_url(app, &tree.nodes[i].url), Some(ChatKey::Dot(_)))
+                })
+            {
+                view.chat = Some(true);
+                return view;
+            }
             for i in tree.preorder(0) {
                 let node = &tree.nodes[i];
                 if node.role != "AXPopUpButton" {

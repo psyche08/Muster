@@ -65,6 +65,7 @@ async fn daemon_with_home(
     config.agent = Some(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
+        offline_app_fixtures: true,
         deepseek_home: Some(home),
         orca: Default::default(),
         claude_desktop: None,

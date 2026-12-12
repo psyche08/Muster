@@ -1,13 +1,13 @@
 # Orca.app (bundle com.stablyai.orca). Schema: docs/APP_PROFILES.md.
 # Compiled by build.rs into `muster_agent::profile::ORCA_IDE_APP`.
-# Its chat sessions are read from its own SQLite store and driven through
+# Its chat sessions are read and driven through
 # the local runtime interface the app itself serves (ADR 0340), never
 # through Accessibility. The provider is `orca-ide`: `orca` is the older
 # name of Muster's own CLI sessions (ADR 0322).
 
 [app]
 provider = "orca-ide"
-doc = "Orca: chat sessions read from its session store and driven through the app's own local runtime interface."
+doc = "Orca: chat sessions read and driven through the app's own local runtime interface."
 executable = "Orca.app/Contents/MacOS/Orca"
 # `agent-session-domain.db` in the app's data directory; the driver gives
 # the home.

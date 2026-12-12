@@ -89,7 +89,7 @@ fn history() -> (Vec<Entry>, Vec<Arc<SoftSigner>>) {
         .unwrap();
     roster.insert(genesis.clone()).unwrap();
     entries.push(genesis);
-    let mut r2 = record(&admin2, "admin2");
+    let mut r2 = DeviceRecord::new(admin2.public_key(), "admin2", DeviceKind::Phone);
     r2.role = Role::Admin;
     let e = author(&roster, admin.as_ref()).add(r2).unwrap();
     roster.insert(e.clone()).unwrap();

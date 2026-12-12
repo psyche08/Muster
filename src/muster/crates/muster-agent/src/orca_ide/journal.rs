@@ -743,20 +743,24 @@ pub fn queued(db: &Path, session: &str) -> Result<Vec<QueuedCard>, Error> {
     for row in rows {
         let (message_id, revision, state, payload) = row.map_err(io)?;
         let payload = serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null);
-        let body = &payload["body"];
-        let shown = match body.as_str() {
-            Some(body) => body.to_owned(),
-            None if body["blocks"].is_array() => prose(&body["blocks"]),
-            None => text(&payload["text"]).to_owned(),
-        };
         cards.push(QueuedCard {
             message_id,
             revision,
             state,
-            text: clip(&shown, MAX_TEXT),
+            text: card_text(&payload),
         });
     }
     Ok(cards)
+}
+
+pub(super) fn card_text(payload: &Value) -> String {
+    let body = &payload["body"];
+    let shown = match body.as_str() {
+        Some(body) => body.to_owned(),
+        None if body["blocks"].is_array() => prose(&body["blocks"]),
+        None => text(&payload["text"]).to_owned(),
+    };
+    clip(&shown, MAX_TEXT)
 }
 
 #[cfg(test)]

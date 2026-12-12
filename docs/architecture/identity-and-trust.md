@@ -44,7 +44,7 @@ Roster rules:
 - **Virtual addresses**: Genesis defines `vnet_cidr`, default `192.168.13.0/24`. An admin can sign `Readdress` for an existing network, atomically updating the subnet and all desktop/server addresses while preserving network identity, member keys, roles, and permissions. Restart desktop daemons afterward to apply the interface. The admin signing Add assigns desktop/server `vip`; phones have no vnet and an empty `vip`. If two admins concurrently assign the same address, the lower entry hash wins, and a subsequent Update readdresses the other device.
   - This eliminates manually maintained mappings in each machine's `agent.yaml`.
 - **No expiry or renewal**, so creator unavailability affects no one (R2).
-- **Admin is a role, not a single point of failure.** The creator is an admin in Genesis and may promote other desktops. Post-enrollment permission governance allows any admin to sign Update / Remove.
+- **Administrator roles** (ADR 0467). Genesis makes the creator an administrator. The paired mode permits one phone and one desktop with equal authority. Both can sign roster updates independently. Changing the first role on an older network requires every paired device to support the rule. An administrator must remain after removal or demotion. Servers stay controlled only.
 - **Distribution**:
   - Exchange roster heads on every PeerLink establishment and fetch missing entries;
   - Any member can upload entries to the Relay mailbox (key = NetworkId), fetched on cold start;
@@ -69,7 +69,7 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 | Terminals | `terminals` | Device-level switch: view/input all terminal sessions, create, close, resize |
 | Other | `browser.view` / `browser.control` | Read/control Chrome pages |
 | | `net:<proto>/<port>` | Target ports accessible to the member, e.g. `net:tcp/22` (SSH), `net:tcp/5900` (VNC / Screen Sharing), `net:*` (all). **Desktop vnet filtering and phone forwarding streams share this permission** |
-| | `network.admin` | Sign roster entries (equivalent to role=admin) |
+| | `network.admin` | Legacy scope. Membership management requires the signed administrator role. |
 
 - Providers are stored as text (`[a-z0-9-]{1,32}`). Unknown providers still parse and sort consistently, but match no sessions; adding providers does not require upgrading the whole network first.
 - Agent requests are evaluated against their session's provider; lists and full push updates are provider-filtered, and narrowed authorization ends existing push streams on the next event. Locked Use continuously checks the provider during challenge and execution.

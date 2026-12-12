@@ -15,10 +15,15 @@ pub const SERVICE: &str = "roster-scopes";
 pub const VERSION: u32 = 1;
 pub const NETWORK_ACCESS_VERSION: u32 = 2;
 pub const DESKTOP_VERSION: u32 = 3;
+pub const PAIRED_ADMIN_VERSION: u32 = 4;
+const PAIRED_ADMIN_PROBE: &[u8] = b"MUSTER-PAIRED-ADMIN-V1";
 const NETWORK_ACCESS_PROBE: &[u8] = b"MUSTER-NETWORK-ACCESS-MODE-V1";
 
 pub fn supports(version: u32) -> bool {
-    matches!(version, VERSION | NETWORK_ACCESS_VERSION | DESKTOP_VERSION)
+    matches!(
+        version,
+        VERSION | NETWORK_ACCESS_VERSION | DESKTOP_VERSION | PAIRED_ADMIN_VERSION
+    )
 }
 const MAX: usize = 1024;
 
@@ -67,6 +72,10 @@ pub async fn probe_network_access(node: &Arc<Node>, peer: DeviceId) -> Result<()
     probe_supported(node, peer, NETWORK_ACCESS_VERSION, NETWORK_ACCESS_PROBE).await
 }
 
+pub async fn probe_paired_admins(node: &Arc<Node>, peer: DeviceId) -> Result<(), Error> {
+    probe_supported(node, peer, PAIRED_ADMIN_VERSION, PAIRED_ADMIN_PROBE).await
+}
+
 async fn probe_supported(
     node: &Arc<Node>,
     peer: DeviceId,
@@ -112,6 +121,9 @@ pub(crate) async fn serve(version: u32, mut send: SendStream, mut recv: RecvStre
                     &decode(&bytes, &[Scope::DesktopView, Scope::DesktopMouse])?,
                 )
                 .await
+            }
+            PAIRED_ADMIN_VERSION if bytes == PAIRED_ADMIN_PROBE => {
+                write_message(&mut send, PAIRED_ADMIN_PROBE).await
             }
             NETWORK_ACCESS_VERSION if bytes == NETWORK_ACCESS_PROBE => {
                 write_message(&mut send, NETWORK_ACCESS_PROBE).await

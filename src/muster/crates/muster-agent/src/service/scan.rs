@@ -12,6 +12,9 @@ impl AgentService {
             return;
         };
         let config = self.config.clone();
+        if app_rpc::is(&source) {
+            return;
+        }
         let expected = source.clone();
         let target = id.to_owned();
         let Ok((title, time)) = tokio::task::spawn_blocking(move || {
@@ -174,6 +177,15 @@ impl AgentService {
                         d.meta.updated_unix = current.meta.updated_unix;
                     }
                 }
+            }
+            // Preserve concurrent app refreshes, never resurrect removed rows from the scan.
+            for id in inner.rpc.keys() {
+                if let Some(row) = inner.catalog.get(id) {
+                    new_catalog.insert(id.clone(), row.clone());
+                }
+            }
+            if !self.config.offline_app_fixtures {
+                sections.replace_workspace(&inner.sections);
             }
             sections.retain_unavailable(&inner.sections);
             // A sidebar can expose only the active Claude account. Retain a

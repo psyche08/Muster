@@ -4,6 +4,9 @@ use crate::*;
 
 #[derive(Clone)]
 pub struct AgentConfig {
+    /// Compatibility tests only. Desktop hosts always use the verified app links.
+    #[doc(hidden)]
+    pub offline_app_fixtures: bool,
     /// Private, disposable history projections; no source files are modified.
     pub history_cache: Option<PathBuf>,
     pub side_chat_db: Option<PathBuf>,
@@ -75,6 +78,7 @@ impl std::fmt::Debug for AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
+            offline_app_fixtures: false,
             history_cache: None,
             side_chat_db: None,
             codex_home: codex::home(),

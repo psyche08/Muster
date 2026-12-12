@@ -571,6 +571,25 @@ async fn agents_are_granted_per_provider_and_withdrawn_from_open_watches() {
     // Listing: Codex only, and asking for Claude by name is refused.
     assert_eq!(sessions(&remote, "").await.unwrap(), [CODEX]);
     assert_eq!(sessions(&remote, "codex").await.unwrap(), [CODEX]);
+    // A Codex agent grant alone must not reveal ChatGPT work titles or
+    // permit an exact Dot ID to bypass chat access.
+    let dot = "codex-chat-dot:11111111-1111-4111-8111-111111111111";
+    assert!(unauthorized(
+        &sessions(&remote, muster_agent::desktop_chat::DOTS_PROVIDER).await
+    ));
+    for req in [
+        Req::AgentChatOpen(v1::AgentChatOpenRequest {
+            provider: "codex".into(),
+            chat: dot.into(),
+            ..Default::default()
+        }),
+        Req::AgentMessages(v1::AgentMessagesRequest {
+            session: dot.into(),
+            ..Default::default()
+        }),
+    ] {
+        assert!(unauthorized(&remote.call(req).await));
+    }
     // Search is the same provider-scoped read, including body results.
     let Resp::AgentSessions(search) = remote
         .call(Req::AgentList(v1::AgentListRequest {

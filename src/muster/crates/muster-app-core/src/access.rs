@@ -26,11 +26,11 @@ const OTHER: &[(&str, Key)] = &[
     ("desktop.mouse", k::access::DESKTOP_MOUSE),
     ("browser.view", k::access::BROWSER_VIEW),
     ("browser.control", k::access::BROWSER_CONTROL),
-    ("network.admin", k::access::NETWORK_ADMIN),
 ];
 
 /// Independent legacy permissions accepted by the CLI.
 const EARLIER: &[(&str, Key)] = &[
+    ("network.admin", k::access::NETWORK_ADMIN),
     ("agent.view", k::access::AGENT_VIEW),
     ("agent.control", k::access::AGENT_CONTROL),
     ("terminal.view", k::access::TERMINAL_VIEW),

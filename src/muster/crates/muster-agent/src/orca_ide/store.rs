@@ -38,7 +38,7 @@ pub fn home() -> Option<PathBuf> {
         return None;
     }
     let dir = std::env::home_dir()?.join("Library/Application Support/orca");
-    dir.join(DB).is_file().then_some(dir)
+    dir.is_dir().then_some(dir)
 }
 
 fn io(error: rusqlite::Error) -> Error {

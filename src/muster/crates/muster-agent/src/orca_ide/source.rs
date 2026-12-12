@@ -134,7 +134,14 @@ pub(crate) fn queued(
     actionable: bool,
 ) -> Result<Vec<(journal::QueuedCard, QueuedMessage)>, crate::Error> {
     let cards = journal::queued(db, session)?;
-    Ok(cards
+    Ok(queue_rows(cards, session, actionable))
+}
+pub(super) fn queue_rows(
+    cards: Vec<journal::QueuedCard>,
+    session: &str,
+    actionable: bool,
+) -> Vec<(journal::QueuedCard, QueuedMessage)> {
+    cards
         .into_iter()
         .enumerate()
         .map(|(position, card)| {
@@ -149,7 +156,7 @@ pub(crate) fn queued(
             );
             (card, row)
         })
-        .collect())
+        .collect()
 }
 
 /// One session's history, read from the journal a page at a time.
@@ -389,6 +396,7 @@ mod tests {
                 crate::orca_ide::Switch::default()
             };
             let config = crate::AgentConfig {
+                offline_app_fixtures: true,
                 orca: crate::orca_ide::Settings {
                     home: None,
                     control,
@@ -558,6 +566,7 @@ mod tests {
             claude_home: None,
             claude_desktop: None,
             deepseek_home: None,
+            offline_app_fixtures: true,
             orca: crate::orca_ide::Settings {
                 home: Some(dir.path().to_owned()),
                 control: Default::default(),

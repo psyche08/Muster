@@ -387,3 +387,33 @@ test('task methods require a desktop host, fresh binding and matching native fac
     fs.rmSync(store, { recursive: true, force: true })
   }
 })
+
+test('desktop RPC reads a cold session without resume, bound to one epoch and session', async () => {
+  const ctx = host()
+  const header = { id: 'session-c', createdAt: 123, cwd: '/example' }
+  const events = Array.from({length:1025}, (_, time) => ({time}))
+  ctx.sessionQuery = {
+    listSessions: async () => [{header}],
+    readTitleSnapshots: async ids => [{status:'fulfilled',value:{session:{id:ids[0]},title:{title:'Example',updatedAt:234}}}],
+    readSession: async () => ({session:header, events}),
+  }
+  ctx.workspaceRegistry = {list: () => [], archivedSessionIds: [], pinnedSessionIds: [header.id]}
+  const bridge = new Bridge(ctx, true)
+  const control = sessionId => ({version:1, domain:'app', epoch:bridge.epoch, sessionId, operationId:'read'})
+  const list = {op:'session.list.v1', control:control('catalog')}
+  const catalog = await bridge.handle(list)
+  assert.equal(catalog.sessions[0].id, header.id)
+  assert.equal(catalog.sessions[0].title, 'Example')
+  assert.deepEqual(catalog.workspace.global.pinnedSessionIds, [header.id])
+  const read = {op:'session.history.v1',sessionId:header.id,control:control(header.id),offset:0}
+  const first = await bridge.handle(read)
+  assert.equal(first.events.length, 1024)
+  events.push({time:1025})
+  const next = await bridge.handle({...read,offset:1024,total:first.total})
+  assert.deepEqual(next.events,[{time:1024}])
+  await assert.rejects(bridge.handle({...read,control:undefined}))
+  await assert.rejects(bridge.handle({...read,sessionId:'session-b'}))
+  await assert.rejects(new Bridge(ctx,true).handle(read))
+  await assert.rejects(bridge.handle({...read,offset:1,total:3000}))
+  assert.deepEqual(ctx.calls,[])
+})

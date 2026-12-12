@@ -187,7 +187,7 @@ fn concurrent_epoch_order_converges_without_losing_normal_updates() {
     .unwrap();
     // A second admin creates a different entry at the same causal point.
     let signer = SoftSigner::generate();
-    let mut record = DeviceRecord::new(signer.public_key(), "second-admin", DeviceKind::Desktop);
+    let mut record = DeviceRecord::new(signer.public_key(), "second-admin", DeviceKind::Phone);
     record.role = muster_core::Role::Admin;
     let add = Author {
         roster: &f.roster,
@@ -217,7 +217,7 @@ fn concurrent_epoch_order_converges_without_losing_normal_updates() {
 fn a_concurrently_removed_admin_cannot_backfill_a_presence_binding() {
     let mut f = Fixture::new();
     let second = SoftSigner::generate();
-    let mut record = DeviceRecord::new(second.public_key(), "admin-2", DeviceKind::Desktop);
+    let mut record = DeviceRecord::new(second.public_key(), "admin-2", DeviceKind::Phone);
     record.role = muster_core::Role::Admin;
     let add = Author {
         roster: &f.roster,

@@ -1,7 +1,7 @@
 //! Orca's chats, driven while the app runs: the link the daemon reads on a
 //! period and one controller per listed chat (ADR 0340).
 //!
-//! What waits for a person and what runs is read from the store; every
+//! The runtime reports what waits for a person and what runs. Every
 //! change goes through [`super::rpc`], bound to the launch of Orca the link
 //! was checked on. Nothing is sent twice: an operation Orca may have
 //! carried out is asked about, never repeated.
@@ -32,6 +32,7 @@ use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessSta
 use crate::model::{ControllerKind, PendingInteraction, SessionState};
 use crate::{AgentService, Error};
 
+mod reads;
 mod terminal;
 pub use terminal::Terminal;
 
@@ -312,6 +313,8 @@ pub struct Bridge {
     control: super::Switch,
     home: PathBuf,
     db: PathBuf,
+    offline: bool,
+    operations: Option<PathBuf>,
     status: Mutex<Status>,
     /// The send of each chat that Orca has not confirmed.
     pending: Mutex<HashMap<String, PendingSend>>,
@@ -361,10 +364,21 @@ fn send_mark(session: &str, operation: &str) -> [u8; 16] {
 impl Bridge {
     /// The link of the Orca whose data directory is `home`. It reads
     /// nothing until the daemon refreshes it.
-    pub fn new(home: PathBuf, control: super::Switch) -> Arc<Self> {
+    #[cfg(all(test, unix))]
+    fn new(home: PathBuf, control: super::Switch) -> Arc<Self> {
+        Self::configured(home, control, true, None)
+    }
+    pub(super) fn configured(
+        home: PathBuf,
+        control: super::Switch,
+        offline: bool,
+        operations: Option<PathBuf>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             control,
             db: home.join(store::DB),
+            offline,
+            operations,
             home,
             status: Mutex::new(Status::Unreachable(None)),
             pending: Mutex::new(HashMap::new()),
@@ -410,6 +424,9 @@ impl Bridge {
     /// Reads the chats that may be doing something. The store is read only
     /// when it changed since `previous`.
     fn snapshot(&self, previous: &Snapshot) -> Snapshot {
+        if !self.offline {
+            return Snapshot::default();
+        }
         let stamp = crate::discovery::sqlite_stamp(&self.db).ok();
         if stamp.is_some() && stamp == previous.stamp {
             return previous.clone();
@@ -555,6 +572,46 @@ impl Bridge {
 
     /// The Orca operation ids a send may have gone out under: the one this
     /// daemon holds, then the ones Orca's own record has for it.
+    // Keep only the opaque operation ID in Muster's own state. Registration
+    // precedes the write. After a crash only sendRecorded can prove receipt.
+    fn operation_ids(
+        &self,
+        session: &str,
+        mark: &str,
+        reserve: Option<&str>,
+    ) -> Result<Vec<String>, Error> {
+        if self.offline {
+            return store::operations(&self.db, session, mark);
+        }
+        let Some(root) = &self.operations else {
+            return Err(Error::Io("missing operation directory".into()));
+        };
+        let failed = |e: std::io::Error| Error::Io(e.to_string());
+        let path = root.join(mark);
+        if let Some(id) = reserve {
+            use std::io::Write;
+            std::fs::create_dir_all(root).map_err(failed)?;
+            match std::fs::File::create_new(&path) {
+                Ok(mut file) => {
+                    file.write_all(id.as_bytes())
+                        .and_then(|()| file.sync_all())
+                        .map_err(failed)?;
+                    #[cfg(unix)]
+                    std::fs::File::open(root)
+                        .and_then(|d| d.sync_all())
+                        .map_err(failed)?;
+                    return Ok(vec![]);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(failed(e)),
+            }
+        }
+        let id = std::fs::read_to_string(path).map_err(failed)?;
+        if !rpc::valid_operation_id(&id) || !id.ends_with(mark) {
+            return Err(Error::Io("invalid operation binding".into()));
+        }
+        Ok(vec![id])
+    }
     fn sent_as(&self, session: &str, operation: &str) -> Vec<String> {
         let mut ids = Vec::new();
         if let Some(row) = self
@@ -567,7 +624,7 @@ impl Bridge {
             ids.push(row.orca.clone());
         }
         let mark = hex::encode(send_mark(session, operation));
-        for id in store::operations(&self.db, session, &mark).unwrap_or_default() {
+        for id in self.operation_ids(session, &mark, None).unwrap_or_default() {
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -845,12 +902,19 @@ impl Bridge {
                 agent_errors::ORCA_VERSION_CANNOT_HOLD_MESSAGE_WHILE
             )));
         }
-        // Orca's own record of this operation, from a daemon that ran
+        let request = match Request::send(session, &id, text, queue) {
+            Ok(request) => request,
+            Err(error) => {
+                self.release(session, &operation);
+                return Err(error);
+            }
+        };
+        // An earlier reservation of this operation, from a daemon that ran
         // before this one: a record is the send, and nothing is written a
         // second time. A record that cannot be read proves nothing either
         // way, so nothing is written then.
         let mark = hex::encode(send_mark(session, &operation));
-        match store::operations(&self.db, session, &mark) {
+        match self.operation_ids(session, &mark, Some(&id)) {
             Err(error) => {
                 self.release(session, &operation);
                 return Err(Error::Unavailable(crate::display!(
@@ -869,13 +933,6 @@ impl Bridge {
             }
             Ok(_) => {}
         }
-        let request = match Request::send(session, &id, text, queue) {
-            Ok(request) => request,
-            Err(error) => {
-                self.release(session, &operation);
-                return Err(error);
-            }
-        };
         let answer = link
             .call(&Launch(at.process), &request, SEND_TIMEOUT)
             .and_then(rpc::outcome);
@@ -1286,10 +1343,16 @@ impl Controller for Chat {
     ) -> Result<(), Error> {
         // The queue is read again: Orca is told the message id its store
         // has now, and a row that changed since it was shown is not found.
-        let (db, session) = (self.bridge.db.clone(), self.session.clone());
-        let rows = tokio::task::spawn_blocking(move || source::queued(&db, &session, true))
-            .await
-            .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+        let (bridge, session) = (self.bridge.clone(), self.session.clone());
+        let rows = tokio::task::spawn_blocking(move || {
+            if bridge.offline {
+                source::queued(&bridge.db, &session, true)
+            } else {
+                bridge.cards(&session)
+            }
+        })
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string().into()))??;
         let card = rows
             .into_iter()
             .find(|(_, row)| row.id == interaction)
@@ -1372,8 +1435,24 @@ impl crate::app_link::AppLink for Bridge {
 /// another replaces it. Blocking; the daemon runs it off its runtime.
 pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
     let previous = bridge.status.lock().unwrap().clone();
-    let status = bridge.read(host);
+    let mut status = bridge.read(host);
+    let mut rows = vec![];
+    let mut listed = None;
+    if !bridge.offline
+        && let Status::Live(link, snapshot) = &mut status
+    {
+        match bridge.load(link, snapshot) {
+            Ok((found, agents)) => {
+                rows = found;
+                listed = Some(agents);
+            }
+            Err(_) => status = Status::Unreachable(Some(link.process())),
+        }
+    }
     *bridge.status.lock().unwrap() = status.clone();
+    if !bridge.offline {
+        bridge.publish(agent, rows, &status);
+    }
     let events = agent.controller_events();
     let send = |session: &str, event: ControllerEvent| {
         let _ = events.try_send((session.to_string(), event));
@@ -1408,7 +1487,7 @@ pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
             let controller = Chat::new(session.id, at.clone(), bridge.clone());
             agent.attach_native(controller as Arc<dyn Controller>);
         }
-        terminal::refresh(agent, bridge, link, &at, &send);
+        terminal::refresh(agent, bridge, link, &at, listed.as_ref(), &send);
     }
     let mut launches = Vec::new();
     for process in [previous.process(), status.process()].into_iter().flatten() {
@@ -1700,6 +1779,88 @@ mod tests {
         json!({"kind": "approval", "title": "Run the tests", "toolName": "Bash",
             "options": [{"id": "allow-once", "label": "Allow"}, {"id": "deny", "label": "Deny"}],
             "resolution": {"state": "pending"}})
+    }
+
+    #[tokio::test]
+    async fn rpc_catalog_and_history_work_without_the_session_store() {
+        let orca = Orca::start(
+            &[STRUCTURED],
+            Box::new(|r| match r["method"].as_str()? {
+                "agent.list" => Some(json!({"agents":[
+                    {"kind":"chat","orcaSessionId":SESSION,"hostId":"local","agent":"codex","state":"done","updatedAt":104000,"title":"Example"},
+                    {"kind":"chat","orcaSessionId":"remote-session","hostId":"other","updatedAt":104000}
+                ]})),
+                "agentSession.history" => {
+                    let older = r["params"]["direction"] == "before";
+                    let i = if older { 1 } else { 2 };
+                    Some(
+                        json!({"ok":true,"page":{"sessionId":SESSION,"hasOlder":!older,"window":{"nextCursor":{"epoch":"one","sequence":1}},
+                    "items":[{"itemId":format!("item-{i}"),"revision":1,"sequence":i,"body":{"kind":"message","role":"assistant","blocks":[{"type":"text","text":format!("reply {i}")}]}}]}}),
+                    )
+                }
+                _ => None,
+            }),
+        );
+        // No store schema to read. The only session comes from the runtime.
+        std::fs::write(&orca.db, b"fixture without a database").unwrap();
+        let config = crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+                control: crate::orca_ide::Switch::on(),
+            },
+            ..Default::default()
+        };
+        let service = AgentService::start(config);
+        let bridge = service
+            .app_links()
+            .into_iter()
+            .find(|(p, _)| *p == super::super::PROVIDER)
+            .unwrap()
+            .1;
+        bridge.clone().refresh(&service, &Machine);
+        service.rescan().await;
+        assert_eq!(service.list(Some(super::super::PROVIDER), 0).len(), 1);
+        let (messages, _) = service.messages(SESSION, 10, None).await.unwrap();
+        assert_eq!(
+            messages.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            ["reply 1", "reply 2"]
+        );
+        orca.down.store(true, Ordering::SeqCst);
+        bridge.refresh(&service, &Machine);
+        assert!(service.session(SESSION).is_none());
+        assert!(service.messages(SESSION, 10, None).await.is_err());
+    }
+
+    #[test]
+    fn operation_reservation_survives_a_bridge_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let bridge = || {
+            Bridge::configured(
+                temp.path().into(),
+                crate::orca_ide::Switch::on(),
+                false,
+                Some(temp.path().join("operations")),
+            )
+        };
+        let tag = send_mark(SESSION, "attempt");
+        let id = rpc::operation_id(now_ms(), tag).unwrap();
+        let key = hex::encode(tag);
+        assert!(
+            bridge()
+                .operation_ids(SESSION, &key, Some(&id))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            bridge().operation_ids(SESSION, &key, Some(&id)).unwrap(),
+            vec![id.clone()]
+        );
+        assert_eq!(bridge().sent_as(SESSION, "attempt"), vec![id]);
+        assert!(bridge().sent_as(SESSION, "different").is_empty());
     }
 
     #[test]
@@ -2895,6 +3056,7 @@ mod tests {
             claude_home: None,
             claude_desktop: None,
             deepseek_home: None,
+            offline_app_fixtures: true,
             orca: crate::orca_ide::Settings {
                 home: Some(orca.dir.path().to_owned()),
                 control: Default::default(),
@@ -3120,6 +3282,7 @@ mod tests {
             claude_home: None,
             claude_desktop: None,
             deepseek_home: None,
+            offline_app_fixtures: true,
             orca: crate::orca_ide::Settings {
                 home: Some(orca.dir.path().to_owned()),
                 control: Default::default(),

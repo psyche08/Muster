@@ -82,7 +82,30 @@ impl AgentService {
     pub(crate) async fn poll_open(self: &Arc<Self>) {
         let service = self.clone();
         if let Err(error) = tokio::task::spawn_blocking(move || {
-            let ids = service.inner.lock().unwrap().open.keys().cloned().collect();
+            let ids = {
+                let mut inner = service.inner.lock().unwrap();
+                // An attached controller is not a request to re-read an
+                // entire application transcript forever.
+                let Inner {
+                    open,
+                    watching,
+                    rpc,
+                    ..
+                } = &mut *inner;
+                open.retain(|id, row| {
+                    !rpc.contains_key(id)
+                        || watching.contains_key(id)
+                        || row.last_used.elapsed() < service.config.idle_evict
+                });
+                open.iter()
+                    .filter(|(id, row)| {
+                        !rpc.contains_key(*id)
+                            || watching.contains_key(*id)
+                            || row.last_used.elapsed() <= Duration::from_secs(3)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect()
+            };
             service.poll_transcripts(ids);
             service.poll_queues();
         })
@@ -122,7 +145,7 @@ impl AgentService {
             let time = if result.as_ref().is_ok_and(|(_, p)| p.is_some()) {
                 if codex_history::is(&source) {
                     codex_history::last_message_time(&source.path, &id).ok()
-                } else if source.provider.file_transcripts() {
+                } else if !app_rpc::is(&source) && source.provider.file_transcripts() {
                     recency::last_message_time_scoped(
                         &source.path,
                         source.provider,
@@ -188,7 +211,9 @@ impl AgentService {
                         let touched = !emitted.is_empty() || polled.meta_changed || progressed;
                         let (title, custom) = (open.meta.title.clone(), open.custom_title);
                         if let Some(d) = inner.catalog.get_mut(&id).filter(|_| unchanged) {
-                            Self::refine_catalog_title(d, title, custom);
+                            if !app_rpc::is(d) {
+                                Self::refine_catalog_title(d, title, custom);
+                            }
                             if let Some(time) = time {
                                 d.meta.updated_unix = time;
                                 if !codex_history::is(d) {

@@ -809,6 +809,34 @@ async fn create_invite_join_approve_call_and_remove() {
         }
     ));
 
+    // The first promotion negotiates the signed rule over the real link.
+    // The phone can then administer the desktop and restore its seat.
+    a.set_scopes_checked(&b_id.to_hex(), &["agent.view".into()], "admin")
+        .await
+        .unwrap();
+    wait_for("paired role at B", Duration::from_secs(5), || {
+        let roster = b_roster.read().unwrap();
+        roster.state().paired_admins && roster.state().is_admin(&b_id)
+    })
+    .await;
+    let a_id = a.device_id();
+    b.set_scopes_checked(&a_id.to_hex(), &[], "member")
+        .await
+        .unwrap();
+    assert!(
+        b.set_scopes_checked(&b_id.to_hex(), &[], "member")
+            .await
+            .is_err()
+    );
+    b.set_scopes_checked(&a_id.to_hex(), &[], "admin")
+        .await
+        .unwrap();
+    let head = b_roster.read().unwrap().state().clone();
+    wait_for("equal administration at A", Duration::from_secs(5), || {
+        a.roster().read().unwrap().state() == &head
+    })
+    .await;
+
     // A removes B: B's roster shows it, and the link is cut.
     let Resp::NetworkStatus(status) = ca
         .call(Req::NetworkRemove(v1::NetworkRemoveRequest {

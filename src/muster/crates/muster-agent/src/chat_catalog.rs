@@ -26,6 +26,7 @@ struct Stamp {
 pub struct LocalCatalog {
     stamp: Option<Stamp>,
     catalog: AgentChatCatalog,
+    pub(crate) dots: Vec<muster_proto::v1::AgentSession>,
     // Includes non-chat rows too: a title shared with a Codex row is unsafe
     // for AX navigation. Titles NEVER classify a conversation's kind.
     titles: HashMap<String, Option<String>>,
@@ -39,27 +40,33 @@ impl LocalCatalog {
             .filter(|p| p.is_file())
             .collect();
         let selected = match paths.as_slice() {
-            [path] => Some(path),
-            [first, second] => {
-                // A release and development install can coexist. Ignore a
-                // database only when its own typed table proves it has no
-                // ChatGPT account. A busy or unreadable file is ambiguous.
-                let count = |path: &Path| -> Option<i64> {
+            [path] => Some((path, None)),
+            [release, dev] => {
+                // A development install can retain the same account. A locked,
+                // unreadable or differently owned catalog remains ambiguous.
+                let account = |path: &Path| -> Option<String> {
                     let db =
                         Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
                     db.busy_timeout(Duration::from_millis(150)).ok()?;
-                    db.query_row("SELECT COUNT(*) FROM local_thread_catalog_hosts WHERE host_kind = 'chatgpt'", [], |row| row.get(0)).ok()
+                    let count:i64=db.query_row("SELECT COUNT(*) FROM local_thread_catalog_hosts WHERE host_kind = 'chatgpt'",[],|r|r.get(0)).ok()?;
+                    match count{
+                        0=>Some(String::new()),
+                        1=>db.query_row("SELECT host_id FROM local_thread_catalog_hosts WHERE host_kind = 'chatgpt'",[],|r|r.get::<_,String>(0)).ok().filter(|s|!s.trim().is_empty()),
+                        _=>None,
+                    }
                 };
-                match (count(first), count(second)) {
-                    (Some(1), Some(0)) => Some(first),
-                    (Some(0), Some(1)) => Some(second),
+                match (account(release), account(dev)) {
+                    (Some(a), Some(b)) if !a.is_empty() && (a == b || b.is_empty()) => {
+                        Some((release, Some(a)))
+                    }
+                    (Some(a), Some(b)) if a.is_empty() && !b.is_empty() => Some((dev, Some(b))),
                     _ => None,
                 }
             }
             _ => None,
         };
-        let result = if let Some(path) = selected {
-            self.read(path).map_err(|e| {
+        let result = if let Some((path, expected)) = selected {
+            self.read(path, expected.as_deref()).map_err(|e| {
                 Error::Unavailable(crate::display!(
                     agent_errors::CHATGPT_LOCAL_CATALOG_FAILED,
                     e = e
@@ -76,7 +83,11 @@ impl LocalCatalog {
         result
     }
 
-    fn read(&mut self, path: &Path) -> Result<AgentChatCatalog, Box<dyn std::error::Error>> {
+    fn read(
+        &mut self,
+        path: &Path,
+        expected: Option<&str>,
+    ) -> Result<AgentChatCatalog, Box<dyn std::error::Error>> {
         // Do not use immutable=1: this live database uses WAL. Never create,
         // migrate, checkpoint, or write the other application's database.
         let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -94,6 +105,9 @@ impl LocalCatalog {
                     .into(),
             );
         };
+        if host.trim().is_empty() || expected.is_some_and(|id| id != host) {
+            return Err("desktop catalog account changed".into());
+        }
         let complete: bool = tx.query_row("SELECT initial_build_complete != 0 FROM local_thread_catalog_sync_state WHERE host_id = ?1", [host], |r| r.get(0))?;
         let revision = tx.query_row(
             "SELECT catalog_revision FROM local_thread_catalog_metadata WHERE id = 1",
@@ -122,9 +136,10 @@ impl LocalCatalog {
             ..Default::default()
         };
         let mut titles = HashMap::new();
+        let mut dots = vec![];
         let mut count = 0;
         {
-            let mut query = tx.prepare("SELECT host_id, thread_id, display_title, source_kind, conversation_origin FROM local_thread_catalog WHERE missing_candidate = 0 ORDER BY source_recency_at DESC, source_created_at DESC, thread_id LIMIT 100001")?;
+            let mut query = tx.prepare("SELECT host_id, thread_id, display_title, source_kind, conversation_origin, source_recency_at FROM local_thread_catalog WHERE missing_candidate = 0 ORDER BY source_recency_at DESC, source_created_at DESC, thread_id LIMIT 100001")?;
             let mut rows = query.query([])?;
             while let Some(row) = rows.next()? {
                 count += 1;
@@ -146,6 +161,23 @@ impl LocalCatalog {
                 if !valid_id {
                     return Err("invalid catalog conversation id".into());
                 }
+                if row_host == *host
+                    && kind == "chatgpt"
+                    && origin.as_deref() == Some("tpp")
+                    && crate::viewer::is_uuid(&id)
+                {
+                    let updated = row.get::<_, Option<f64>>(5)?.unwrap_or_default();
+                    dots.push(muster_proto::v1::AgentSession {
+                        id: session_id(ChatApp::ChatGpt, &ChatKey::Dot(id.clone())),
+                        title: title.clone(),
+                        provider: "codex".into(),
+                        mode: "chat".into(),
+                        launch: "dots".into(),
+                        state: "unknown".into(),
+                        updated_unix: updated as u64,
+                        ..Default::default()
+                    });
+                }
                 let candidate = is_chat.then(|| id.clone());
                 titles
                     .entry(title.trim().to_string())
@@ -164,6 +196,7 @@ impl LocalCatalog {
         self.stamp = Some(stamp);
         self.catalog = catalog.clone();
         self.titles = titles;
+        self.dots = dots;
         Ok(catalog)
     }
 
@@ -262,7 +295,7 @@ mod tests {
             INSERT INTO local_thread_catalog_metadata VALUES (1, 1);
             INSERT INTO local_thread_catalog(host_id,thread_id,display_title,source_kind,conversation_origin) VALUES
                 ('account','chat-1111','Codex in the title is still a chat','chatgpt',NULL),
-                ('account','work-1111','Ordinary sounding title','chatgpt','tpp'),
+                ('account','11111111-1111-4111-8111-111111111111','Ordinary sounding title','chatgpt','tpp'),
                 ('local','code-1111','Ordinary sounding title','vscode',NULL),
                 ('account','chat-2222','Duplicate','chatgpt',NULL),
                 ('local','code-2222','Duplicate','cli',NULL);").unwrap();
@@ -285,6 +318,8 @@ mod tests {
         );
         assert_eq!(source.unique_title("Duplicate"), None);
         assert_eq!(source.unique_title("Ordinary sounding title"), None);
+        assert_eq!(source.dots.len(), 1);
+        assert!(crate::desktop_chat::is_dot(&source.dots[0]));
         // No row read on an unchanged revision; the app bumps the revision
         // in the same transaction as every visible catalog mutation.
         assert_eq!(source.read_home(dir.path()).unwrap(), catalog);
@@ -326,6 +361,21 @@ mod tests {
         conn.execute_batch("DELETE FROM local_thread_catalog_hosts WHERE host_id='other'; DROP TABLE local_thread_catalog_metadata;").unwrap();
         assert!(source.read_home(dir.path()).is_err());
         assert!(source.catalog.chats.is_empty());
+    }
+
+    #[test]
+    fn same_account_prefers_release_and_a_different_account_clears_dots() {
+        let dir = tempfile::tempdir().unwrap();
+        let _live = database(dir.path());
+        let dev = Connection::open(dir.path().join("sqlite/codex-dev.db")).unwrap();
+        dev.execute_batch("CREATE TABLE local_thread_catalog_hosts(host_id TEXT,host_kind TEXT);INSERT INTO local_thread_catalog_hosts VALUES('account','chatgpt')").unwrap();
+        let mut catalog = LocalCatalog::default();
+        assert!(catalog.read_home(dir.path()).is_ok());
+        assert_eq!(catalog.dots.len(), 1);
+        dev.execute_batch("UPDATE local_thread_catalog_hosts SET host_id='different'")
+            .unwrap();
+        assert!(catalog.read_home(dir.path()).is_err());
+        assert!(catalog.dots.is_empty());
     }
 
     #[test]
