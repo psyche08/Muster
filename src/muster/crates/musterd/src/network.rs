@@ -1141,7 +1141,8 @@ fn link_label(member: &v1::MemberView) -> String {
 fn key_label(backend: &str) -> &str {
     match backend {
         "sep" => "Secure Enclave",
-        "tpm" => "Windows TPM",
+        "tpm" if cfg!(windows) => "Windows TPM",
+        "tpm" => "TPM 2.0",
         "soft" => "software (development)",
         "platform" => "platform keystore",
         "" => "not reported",
@@ -1254,6 +1255,14 @@ mod label_tests {
         assert_eq!(
             link_label(&member(false, false, "", 0, "")),
             "not connected"
+        );
+        assert_eq!(
+            key_label("tpm"),
+            if cfg!(windows) {
+                "Windows TPM"
+            } else {
+                "TPM 2.0"
+            }
         );
         assert_eq!(key_label("sep"), "Secure Enclave");
         assert_eq!(key_label(""), "not reported");

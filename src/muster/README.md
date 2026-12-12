@@ -78,6 +78,17 @@ any kind); never ship that build.
 map in [docs/MODULES.md](../../docs/MODULES.md) (CI runs it).
 `musterd --terminal` enables the iTerm2 service where iTerm2's API socket exists.
 
+### Linux terminal dashboard
+
+For the system service, run `sudo muster` in an interactive terminal or use
+`sudo muster tui`. The dashboard reads the local daemon at
+`/var/lib/muster/musterd.sock`. Use `muster --socket PATH tui` for a specific
+daemon or set `MUSTER_DIR`. No remote shell service is required.
+
+Use the arrow keys or j/k to browse members, Enter to inspect a device,
+Tab for local details, r to refresh and q to quit. Status refreshes every
+three seconds. Pairing and policy changes use the existing CLI commands.
+
 ## Shells
 
 The app shells that link `muster-ffi` live in `src/native/` (Apple, Android,

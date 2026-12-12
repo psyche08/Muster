@@ -579,3 +579,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0467](0467-paired-administrators.md) | Accepted, device acceptance pending | Bound network administration to one phone and one desktop |
 | [0468](0468-app-rpc.md) | Accepted, device acceptance pending | Use application RPC for Orca and DeepSeek Harness |
 | [0469](0469-chatgpt-dots.md) | Accepted, device acceptance pending | Group ChatGPT Dots above Agent sessions |
+| [0470](0470-linux-tui.md) | Accepted | Show a local Linux server dashboard in the terminal |

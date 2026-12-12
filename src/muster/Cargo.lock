@@ -2325,8 +2325,10 @@ dependencies = [
  "muster-paths",
  "muster-proto",
  "muster-rpc",
+ "rustix",
  "serde_json",
  "tokio",
+ "unicode-width",
  "url",
 ]
 

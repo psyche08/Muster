@@ -26,5 +26,9 @@ anyhow.workspace = true
 tokio.workspace = true
 clap.workspace = true
 
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
+rustix = { version = "1", features = ["fs", "termios"] }
+unicode-width = "0.2"
+
 [lints]
 workspace = true
