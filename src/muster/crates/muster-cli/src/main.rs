@@ -7,6 +7,8 @@ use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
 
 mod desk;
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+mod tui;
 
 #[derive(Parser, Debug)]
 #[command(name = "muster", about = "Muster command line")]
@@ -28,6 +30,9 @@ struct Args {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Local Linux server dashboard (interactive terminal required).
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    Tui,
     /// Inspect a native question form through a signed, covered Locked Use lease.
     Inspect {
         session: String,
@@ -704,7 +709,16 @@ async fn main() -> anyhow::Result<()> {
     if argv.get(1).map(String::as_str) == Some("acp") {
         return serve_acp(&argv[2..]).await;
     }
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    if argv.len() == 1 && tui::interactive() {
+        return tui::run(None).await;
+    }
     let args = Args::parse();
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    if matches!(args.command, Command::Tui) {
+        anyhow::ensure!(args.target.is_none(), "tui uses only the local daemon");
+        return tui::run(args.socket).await;
+    }
     // A desk command or flag ADR 0455 removed fails as clap's own errors
     // do, naming what replaced it, before musterd is reached.
     if let Command::Desk { command } = &args.command {
@@ -744,6 +758,8 @@ async fn main() -> anyhow::Result<()> {
         None => local.clone(),
     };
     match args.command {
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+        Command::Tui => unreachable!(),
         Command::Schema => unreachable!(),
         Command::SshAuthorizedKey { blob } => {
             let req = Req::AuthorizeLoginKey(v1::AuthorizeLoginKeyRequest { blob: blob.clone() });
