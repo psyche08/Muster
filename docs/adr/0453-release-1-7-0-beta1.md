@@ -1,7 +1,7 @@
 # ADR 0453: Release 1.7.0-beta1 from main
 
 - Date: 2026-12-10
-- Status: Accepted; release pending
+- Status: Accepted; released
 - Related: [ADR 0359](0359-commit-derived-desktop-version.md), [ADR 0407](0407-product-version-1-6-1.md), [ADR 0417](0417-hourly-desktop-updates-and-phone-update-reminder.md), [ADR 0419](0419-android-and-harmonyos-packages-on-github-releases.md)
 
 ## Context
@@ -63,3 +63,39 @@ page arguments, and the version check at a local merge of this branch into
 verify the daemon stamp, signatures, notarization and the signed feed, then
 compare the published artifacts with the staged ones. Installation on
 end-user devices is a separate acceptance step.
+
+## Release evidence
+
+The release used integration commit
+`64bbc8aecd96d32266c7b5ee052c4c2369e2c53c`, tagged `v1.7.0-beta1` and
+published on GitHub as a prerelease. The version check passed there, and
+the daemon stamp of the packaged app named that commit; the release
+verifier accepted its ancestry and fingerprints. The bundles report 1.7.0,
+build 206, and Velopack's `sq.version` in the portable reports 1.7.0-beta1.
+
+Apple accepted the portable for notarization. Stapler validated the ticket
+and Gatekeeper accepted the Developer ID application. The SHA-256 of the
+distributed Apple silicon portable ZIP, also attached to the GitHub
+prerelease, is
+`068861b37ca0a2f72dd9b7037a559d098b2f4143f20754bb22cd58acab7c60c2`. The full
+update package `Muster-1.7.0-beta1-osx-arm64-full.nupkg` has SHA-256
+`465459f6b9bda127c1473e80cfc75ef232ff77bb5442448b3546c89d4a4626eb`, and its
+application, main executable, daemon and CLI have the same code directory
+hashes as the notarized portable. The packages were built on one Mac and
+the feed was signed on the Mac that holds the release key, from a copy of
+the package that `sign-feed.py` checked; the signature verified against the
+compiled public key there, locally, and again after publishing. The feed
+lists only 1.7.0-beta1.
+
+The public iOS OTA manifest and `version.json` reference build 206. Its
+registered-device IPA has SHA-256
+`abd6e36de393ced783cd2edfc25a999a3856f46dd58a791cffa427f212dce77f` and covers
+four registered devices.
+
+The download site served all fifteen published files with the staged
+SHA-256 and the no-store cache policy. The pruner kept the labelled feed
+and its package, and removed the 1.6.1 update package and the previous IPA
+and manifests, which now return 410; the old manifest link redirects to the
+latest manifest. No TestFlight build, Windows package or phone package was
+published for this release, and no installed build has taken the update
+yet.
