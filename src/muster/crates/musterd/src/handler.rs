@@ -3415,7 +3415,25 @@ async fn native_operation(
         preparation_started.elapsed().as_millis()
     );
     #[cfg(target_os = "macos")]
-    let app = (!plugin)
+    let writer = if !plugin
+        && matches!(&request, Req::AgentSend(_))
+        && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+    {
+        agent.desktop_writer(&session, |pid| {
+            muster_platform::macos::codesign::process_satisfies(pid, &format!(
+                "anchor apple generic and identifier \"codex\" and certificate leaf[subject.OU] = \"{}\"",
+                muster_core::apps::CODEX.team_id
+            ))
+        }).await?
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let native = !plugin && writer.is_none();
+    #[cfg(not(target_os = "macos"))]
+    let native = !plugin;
+    #[cfg(target_os = "macos")]
+    let app = native
         .then(|| crate::agent_bridge::session_app(agent, &session))
         .flatten()
         .map(|(app, _)| app);
@@ -3424,7 +3442,7 @@ async fn native_operation(
     let operation = async {
         #[cfg(target_os = "macos")]
         if what == "send"
-            && !plugin
+            && native
             && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
         {
             muster_agent::control_guard::wait_for_quiet(
@@ -3436,7 +3454,7 @@ async fn native_operation(
             log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
         })?;
         }
-        if !plugin {
+        if native {
             crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, &request)
             .await
             .inspect_err(|error| {
@@ -3522,6 +3540,10 @@ async fn native_operation(
                             })
                             .await
                             .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+                        }
+                        #[cfg(target_os = "macos")]
+                        if let Some(writer) = writer {
+                            return Ok(writer.send(&agent, &r.session, &text).await?);
                         }
                         // A new desktop chat answers with the conversation it became.
                         Ok(agent.send_to(&r.session, &text).await?)

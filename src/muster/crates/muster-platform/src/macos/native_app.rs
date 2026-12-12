@@ -1648,7 +1648,7 @@ pub struct NativeAppController {
     shared: Mutex<Shared>,
     /// A submitted write without provider evidence blocks later writes.
     /// Its own lock: evidence reads never hold up state or pending readers.
-    unconfirmed: muster_agent::unconfirmed::WriteGuard,
+    unconfirmed: Arc<muster_agent::unconfirmed::WriteGuard>,
     /// Question presses and text writes made by the current operation.
     question_writes: std::sync::atomic::AtomicU64,
     write: tokio::sync::Mutex<()>,
@@ -1711,6 +1711,7 @@ impl NativeAppController {
         question_source: muster_agent::questions::Source,
         send_receipt_source: muster_agent::receipt::Source,
         queue_source: muster_agent::queue::Source,
+        unconfirmed: Arc<muster_agent::unconfirmed::WriteGuard>,
         runtime: tokio::runtime::Handle,
     ) -> Result<Arc<Self>, Error> {
         // An untrusted reading is read again for up to 1.5 s: off the
@@ -1740,6 +1741,7 @@ impl NativeAppController {
             question_source,
             send_receipt_source,
             queue_source,
+            unconfirmed,
             runtime,
         )
     }
@@ -1752,6 +1754,7 @@ impl NativeAppController {
         question_source: muster_agent::questions::Source,
         send_receipt_source: muster_agent::receipt::Source,
         queue_source: muster_agent::queue::Source,
+        unconfirmed: Arc<muster_agent::unconfirmed::WriteGuard>,
         runtime: tokio::runtime::Handle,
     ) -> Result<Arc<Self>, Error> {
         let PreparedSession {
@@ -1791,7 +1794,7 @@ impl NativeAppController {
                 additional: Vec::new(),
                 options: Vec::new(),
             }),
-            unconfirmed: Default::default(),
+            unconfirmed,
             question_writes: Default::default(),
             events,
             question_source,
@@ -4112,6 +4115,7 @@ mod inspection_tests {
                     Arc::new(|| None),
                     Arc::new(|_| panic!("read requested a send receipt")),
                     Arc::new(|| Ok(Vec::new())),
+                    Default::default(),
                     tokio::runtime::Handle::current(),
                 )
                 .unwrap();

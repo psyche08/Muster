@@ -83,6 +83,7 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
                         agent.question_source(&session),
                         agent.send_receipt_source(&session),
                         agent.queue_source(&session),
+                        agent.desktop_write_guard(&session),
                         agent.controller_runtime(),
                     )
                     .await
@@ -758,6 +759,7 @@ pub async fn ensure_native(
                     agent.question_source(session),
                     agent.send_receipt_source(session),
                     agent.queue_source(session),
+                    agent.desktop_write_guard(session),
                     agent.controller_runtime(),
                 )?;
                 // A background scan may have attached one meanwhile; keep it.

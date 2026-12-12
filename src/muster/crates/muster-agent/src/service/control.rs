@@ -155,6 +155,10 @@ impl AgentService {
     /// conversation a new desktop chat became.
     /// See [`Controller::release_unconfirmed`].
     pub fn release_unconfirmed(&self, id: &str, operation: &str) -> Result<(), Error> {
+        #[cfg(target_os = "macos")]
+        if let Some(guard) = self.pending_desktop_write(id) {
+            return guard.release(operation);
+        }
         self.controller(id)?.release_unconfirmed(operation)
     }
 
@@ -165,6 +169,10 @@ impl AgentService {
         operation: &str,
         persist: &crate::control_guard::Confirmation,
     ) -> Result<(), Error> {
+        #[cfg(target_os = "macos")]
+        if let Some(guard) = self.pending_desktop_write(id) {
+            return guard.user_confirm(operation, persist);
+        }
         let inner = self.inner.lock().unwrap();
         if let Some(controller) = inner.controllers.get(id) {
             controller.confirm_delivered(operation, persist)

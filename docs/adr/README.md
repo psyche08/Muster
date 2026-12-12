@@ -585,3 +585,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0473](0473-terminal-session-menu.md) | Accepted | Create standalone tmux sessions and native tabs from the terminal directory |
 | [0474](0474-linux-service-owner.md) | Accepted | Bind the Linux service, local RPC and terminal to one account |
 | [0475](0475-session-continuity.md) | Accepted, installed acceptance pending | Continue a session on its owning host across viewer changes |
+| [0476](0476-desktop-writer.md) | Accepted, paired idle-send acceptance verified | Send through the existing desktop thread owner |
