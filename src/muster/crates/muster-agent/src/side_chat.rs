@@ -276,6 +276,14 @@ impl crate::AgentService {
                 let source = inner.catalog.get(parent).cloned().ok_or_else(|| {
                     Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
                 })?;
+                // A side question forks the conversation with this host's
+                // own Claude Code login; one in Orca's own folder runs on
+                // Orca's model route instead (ADR 0462).
+                if self.config.in_orca_claude_home(&source.path) {
+                    return Err(Error::Unavailable(crate::display!(
+                        agent_errors::SIDE_CHAT_ORCA_CLAUDE_CONFIG_FOLDER
+                    )));
+                }
                 let session = Self::project_summary(&inner, parent).ok_or_else(|| {
                     Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
                 })?;
@@ -475,6 +483,44 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[tokio::test]
+    async fn a_conversation_in_orcas_own_claude_folder_gets_no_side_chat() {
+        const PARENT: &str = "11111111-1111-4111-8111-111111111111";
+        let dir = tempfile::tempdir().unwrap();
+        let orca = dir.path().join("orca-claude");
+        let transcript = orca.join(format!("projects/work/{PARENT}.jsonl"));
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(
+            &transcript,
+            format!(
+                "{}\n",
+                serde_json::json!({"type":"user","entrypoint":"cli","message":{"role":"user","content":"hi"}})
+            ),
+        )
+        .unwrap();
+        let service = crate::AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: Some(dir.path().join("claude")),
+            orca_claude_home: Some(orca),
+            deepseek_home: None,
+            claude_desktop: None,
+            poll: Duration::from_secs(3600),
+            rescan: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        service.rescan().await;
+        assert_eq!(service.catalog_snapshot().sessions.len(), 1);
+        let result = service.side_operation(&muster_proto::v1::AgentSideQuestionRequest {
+            action: muster_proto::v1::agent_side_question_request::Action::Create as i32,
+            session: PARENT.into(),
+            ..Default::default()
+        });
+        assert!(
+            matches!(&result, Err(Error::Unavailable(m)) if m.contains("its own config folder")),
+            "{result:?}"
+        );
+    }
+
     #[tokio::test]
     async fn codex_asks_only_the_temporary_fork_of_a_paginated_thread() {
         let fixture =

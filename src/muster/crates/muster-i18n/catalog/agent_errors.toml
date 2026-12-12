@@ -1640,6 +1640,11 @@ en = "This side chat is full; start another from its parent"
 zh-Hans = "此旁聊已满；请从其父会话开始一个新的旁聊"
 note = "Sent as conflict."
 
+[side_chat_orca_claude_config_folder]
+en = "Side chat is not available for a Claude Code conversation that Orca keeps in its own config folder"
+zh-Hans = "Orca 保存在自己配置目录中的 Claude Code 对话不支持旁聊"
+note = "Sent as unavailable."
+
 [side_chat_requires_local_codex_claude]
 en = "Side chat requires a local Codex or Claude Code conversation"
 zh-Hans = "旁聊需要本地的 Codex 或 Claude Code 对话"

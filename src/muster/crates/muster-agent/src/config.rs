@@ -9,6 +9,11 @@ pub struct AgentConfig {
     pub side_chat_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
     pub claude_home: Option<PathBuf>,
+    /// The Claude Code config folder Orca starts its terminal agents with,
+    /// when it is not `claude_home` (ADR 0462): its conversations are listed
+    /// beside the others, but run on Orca's model route, so Muster never
+    /// forks one with this host's own Claude Code login.
+    pub orca_claude_home: Option<PathBuf>,
     /// Claude.app's registry of desktop conversations, read for the
     /// sessions it has archived.
     pub claude_desktop: Option<PathBuf>,
@@ -39,6 +44,14 @@ impl AgentConfig {
     pub fn home(&self, provider: Provider) -> Option<&PathBuf> {
         provider.driver().home(self)
     }
+
+    /// Whether `transcript` is a conversation in Orca's own Claude Code
+    /// config folder ([`Self::orca_claude_home`]).
+    pub fn in_orca_claude_home(&self, transcript: &std::path::Path) -> bool {
+        self.orca_claude_home
+            .as_ref()
+            .is_some_and(|home| transcript.starts_with(home))
+    }
 }
 
 impl std::fmt::Debug for AgentConfig {
@@ -46,6 +59,7 @@ impl std::fmt::Debug for AgentConfig {
         f.debug_struct("AgentConfig")
             .field("codex_home", &self.codex_home)
             .field("claude_home", &self.claude_home)
+            .field("orca_claude_home", &self.orca_claude_home)
             .field("claude_desktop", &self.claude_desktop)
             .field("deepseek_home", &self.deepseek_home)
             .field("orca", &self.orca)
@@ -65,6 +79,8 @@ impl Default for AgentConfig {
             side_chat_db: None,
             codex_home: codex::home(),
             claude_home: claude::home(),
+            // Off unless the daemon reads it from Orca's settings.
+            orca_claude_home: None,
             claude_desktop: claude::desktop_registry(),
             deepseek_home: deepseek::home(),
             // Off unless the daemon says where Orca is: a test that takes
