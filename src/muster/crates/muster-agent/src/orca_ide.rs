@@ -11,7 +11,8 @@
 //! [`source`] turns the store into the service's catalog rows and history.
 //! [`live`] is the link the daemon reads while the app runs and the
 //! controller of each chat; the driver builds it only while the switch is
-//! on.
+//! on. [`launch_env`] reads where Orca keeps the state of the Claude Code it
+//! starts in its terminals (ADR 0462).
 
 use std::path::PathBuf;
 
@@ -23,6 +24,7 @@ use crate::viewer::Discovered;
 pub mod create;
 pub mod identity;
 pub mod journal;
+pub mod launch_env;
 pub mod live;
 pub mod options;
 pub mod rpc;

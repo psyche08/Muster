@@ -33,10 +33,9 @@ impl crate::provider::AppDriver for Driver {
     }
 
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
-        let mut roots = Vec::new();
-        if let Some(home) = &config.claude_home {
-            roots.push(WatchRoot::tree(home.join("projects")));
-        }
+        let mut roots: Vec<_> = homes(config)
+            .map(|home| WatchRoot::tree(home.join("projects")))
+            .collect();
         if let Some(root) = &config.claude_desktop {
             roots.push(WatchRoot::tree(root.clone()));
             if let Some(parent) = root.parent() {
@@ -47,10 +46,7 @@ impl crate::provider::AppDriver for Driver {
     }
 
     fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
-        config
-            .claude_home
-            .as_ref()
-            .is_some_and(|home| changes.touches(&home.join("projects")))
+        homes(config).any(|home| changes.touches(&home.join("projects")))
     }
 
     fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
@@ -69,9 +65,6 @@ impl crate::provider::AppDriver for Driver {
         rows: &mut Vec<Discovered>,
         state: &mut ScanState,
     ) {
-        let Some(home) = &config.claude_home else {
-            return;
-        };
         let mut changes = changes.clone();
         for path in changes.paths.clone() {
             if path.file_name().is_some_and(|n| n == "sessions-index.json") {
@@ -80,13 +73,15 @@ impl crate::provider::AppDriver for Driver {
                 }
             }
         }
-        let paths = scoped_paths(&changes, &[home.join("projects")]);
-        replace_paths(
-            rows,
-            PROVIDER,
-            &paths,
-            scan_paths(home, state.of::<Heads>(), &paths),
-        );
+        for home in homes(config) {
+            let paths = scoped_paths(&changes, &[home.join("projects")]);
+            replace_paths(
+                rows,
+                PROVIDER,
+                &paths,
+                scan_paths(home, state.of::<Heads>(), &paths),
+            );
+        }
     }
 
     fn retain(&self, state: &mut ScanState, paths: &HashSet<PathBuf>) {
@@ -331,6 +326,18 @@ pub(crate) fn observe(
             },
         );
     }
+}
+
+/// The config folders whose transcripts are listed: this host's own, then
+/// the one Orca starts its terminal agents with (ADR 0462), when it differs.
+fn homes(config: &crate::AgentConfig) -> impl Iterator<Item = &PathBuf> {
+    let own = config.claude_home.as_ref();
+    own.into_iter().chain(
+        config
+            .orca_claude_home
+            .as_ref()
+            .filter(move |orca| Some(*orca) != own),
+    )
 }
 
 /// The transcript record grammar (`profiles/claude.toml`).

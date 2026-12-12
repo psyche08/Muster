@@ -251,6 +251,11 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     // policy when it starts the agent service (ADR 0340, section 14).
     if let Some(agent) = config.agent.as_mut() {
         agent.orca.home = muster_agent::orca_ide::store::home();
+        // The Claude Code that Orca starts may keep its state in a folder of
+        // its own; its conversations are listed too (ADR 0462). Read once:
+        // a changed Orca setting takes effect when the daemon restarts.
+        agent.orca_claude_home =
+            orca_claude_home(agent.orca.home.as_deref(), agent.claude_home.as_deref());
     }
     // Composer suggestions (ADR 0413): one temporary Codex or Claude fork
     // per completed turn of a watched desktop session. The daemon reads
@@ -323,6 +328,34 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
     log::info!("musterd stopping");
     daemon.shutdown().await;
     Ok(())
+}
+
+/// The Claude Code config folder Orca's settings give its terminal agents,
+/// unless it is this host's own (ADR 0462). Only the path is logged.
+fn orca_claude_home(
+    orca: Option<&std::path::Path>,
+    own: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let dir = match muster_agent::orca_ide::launch_env::claude_config_dir(orca?) {
+        Ok(dir) => dir?,
+        Err(e) => {
+            log::warn!("Orca's Claude Code launch settings are unreadable: {e}");
+            return None;
+        }
+    };
+    let same = |a: &std::path::Path, b: &std::path::Path| {
+        a == b
+            || std::fs::canonicalize(a)
+                .is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b))
+    };
+    if own.is_some_and(|own| same(&dir, own)) {
+        return None;
+    }
+    log::info!(
+        "listing the Claude Code conversations Orca keeps in {}",
+        dir.display()
+    );
+    Some(dir)
 }
 
 /// Where logs go: the flag, else `$MUSTER_LOG_UPLOAD`, else the production
