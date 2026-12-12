@@ -11,6 +11,18 @@
 en = "Flowbar is also changing brightness"
 zh-Hans = "Flowbar 也在调整亮度"
 
+# Until the helper has listed the displays.
+[loading]
+en = "Reading displays…"
+zh-Hans = "正在读取显示器…"
+
+# Settings › Displays: musterd's stored monitors.ask_before_dim, whether the
+# first desk-wide dim asks first (ADR 0432). No Dim control exists until
+# ADR 0433, so the label names the setting only.
+[ask_before_dim]
+en = "Ask before dimming"
+zh-Hans = "调暗前先询问"
+
 # This Mac's group.
 [group_display]
 en = "{count} display"

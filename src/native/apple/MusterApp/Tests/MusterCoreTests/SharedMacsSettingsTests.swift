@@ -87,6 +87,12 @@ final class SharedMacsSettingsTests: XCTestCase {
             $0.confirmLabel = "Add"
             $0.cancelLabel = "Cancel"
         }
+        let share = Muster_App_Confirm.with {
+            $0.title = "Share with Mac-D?"
+            $0.message = "Mac-D will be able to use this Mac's keyboard and mouse and share its clipboard."
+            $0.confirmLabel = "Share"
+            $0.cancelLabel = "Cancel"
+        }
         return Muster_App_DeskView.with {
             $0.supported = true
             $0.key = "desk"
@@ -106,8 +112,10 @@ final class SharedMacsSettingsTests: XCTestCase {
                     $0.deviceID = "b"
                     $0.name = "Mac-B"
                     $0.presence = .online
+                    $0.presenceText = "Online"
                     $0.share = true
                     $0.shareLabel = "Share with Mac-B"
+                    $0.shareAction = action("share_off", "Share with Mac-B")
                     $0.inbound = line(.full, .success, "Mac-B can use this Mac")
                     $0.outbound = line(.full, .success, "This Mac can use Mac-B")
                     $0.summary = line(.full, .success, "Both ways")
@@ -119,8 +127,10 @@ final class SharedMacsSettingsTests: XCTestCase {
                     $0.deviceID = "d"
                     $0.name = "Mac-D"
                     $0.presence = .offline
+                    $0.presenceText = "Offline"
                     $0.share = false
                     $0.shareLabel = "Share with Mac-D"
+                    $0.shareAction = action("share_on", "Share with Mac-D", role: .primary, confirm: share)
                     $0.inbound = line(.notShared, .plain, "Not shared with Mac-D")
                     $0.outbound = line(.notShared, .plain, "Not shared with Mac-D")
                 },
@@ -146,6 +156,7 @@ final class SharedMacsSettingsTests: XCTestCase {
                 $0.holderPath = "/Applications/Muster.app/Contents/MacOS/musterd"
                 $0.instruction = "In System Settings, turn on musterd."
                 $0.required = true
+                $0.tone = .failed
                 $0.fixes = [
                     action("request", "Request Access", role: .primary),
                     action("open_settings", "Open System Settings"),
@@ -170,6 +181,7 @@ final class SharedMacsSettingsTests: XCTestCase {
             $0.supported = true
             $0.key = "desk"
             $0.loading = true
+            $0.loadingText = "Checking sharing…"
             $0.switchLabel = "Share with other Macs"
             $0.switchEditable = false
             $0.concealedNote = "Items a password manager marks as concealed are never shared"
@@ -301,14 +313,41 @@ final class SharedMacsSettingsTests: XCTestCase {
 
     // MARK: What controls send
 
-    func testShareSwitchSendsSetShareWithoutAsking() {
+    /// "Share with {mac}" presses Rust's `share_action` either way: turning
+    /// a share off is sent at once; turning one on shows Rust's Confirm,
+    /// never "don't ask again", and only its confirm button sends. Nothing
+    /// sends `set_share`, so Settings has no one-click grant.
+    func testShareSwitchAsksBeforeSharingAndStopsAtOnce() throws {
         let recorder = Recorder()
-        let member = sharing().members[0]
-        recorder.actions.setShare(member, on: false)
+        let members = sharing().members
+        recorder.actions.flipShare(members[0])
         XCTAssertTrue(recorder.shown.isEmpty)
-        XCTAssertEqual(recorder.sent, [.desk(Muster_App_DeskIntent.with {
-            $0.op = .setShare(Muster_App_DeskShare.with { $0.deviceID = "b"; $0.on = false })
+        XCTAssertEqual(recorder.sent, [.menuAction(Muster_App_MenuAction.with {
+            $0.rowKey = "desk.member.b"
+            $0.actionID = "share_off"
         })])
+
+        recorder.sent = []
+        recorder.actions.flipShare(members[1])
+        XCTAssertTrue(recorder.sent.isEmpty, "turning a share on asks first")
+        let asked = try XCTUnwrap(recorder.shown.first)
+        XCTAssertEqual(asked.title, "Share with Mac-D?")
+        XCTAssertEqual(asked.confirmLabel, "Share")
+        XCTAssertFalse(asked.action.confirm.offerDontAsk)
+        XCTAssertFalse(asked.destructive)
+        recorder.actions.confirm(asked)
+        XCTAssertEqual(recorder.sent, [.menuAction(Muster_App_MenuAction.with {
+            $0.rowKey = "desk.member.d"
+            $0.actionID = "share_on"
+        })])
+
+        // No action from Rust: the switch sends nothing.
+        var bare = members[1]
+        bare.clearShareAction()
+        recorder.sent = []
+        recorder.shown = []
+        recorder.actions.flipShare(bare)
+        XCTAssertTrue(recorder.sent.isEmpty && recorder.shown.isEmpty)
     }
 
     func testThisMacSwitchAndRelaySendTheirIntents() {
@@ -430,19 +469,6 @@ final class SharedMacsSettingsTests: XCTestCase {
         let recorder = Recorder()
         recorder.actions.open(.sharedMacs)
         XCTAssertEqual(recorder.sent, [.openSettings(Muster_App_OpenSettings.with { $0.section = .sharedMacs })])
-    }
-
-    // MARK: Colours
-
-    /// A permission reads in the panel's tone (`SharedMacsSection
-    /// .permissionTone`): missing and required is a failure, and one no
-    /// enabled feature needs is never shown as a problem.
-    @MainActor
-    func testPermissionToneIsThePanels() {
-        var row = sharing().permissions[0]
-        XCTAssertEqual(SharedMacsSection.permissionTone(row), .failed)
-        row.required = false
-        XCTAssertEqual(SharedMacsSection.permissionTone(row), .plain)
     }
 
     // MARK: Layout

@@ -52,6 +52,10 @@ pub(crate) const DECLINE: &str = "decline";
 pub(crate) const ADD: &str = "add";
 pub(crate) const REMOVE: &str = "remove";
 pub(crate) const STOP_SHARING: &str = "stop_sharing";
+/// The member switch turned on: asks first, then writes the share right.
+pub(crate) const SHARE_ON: &str = "share_on";
+/// The member switch turned off: written at once.
+pub(crate) const SHARE_OFF: &str = "share_off";
 pub(crate) const PAUSE_SHARING: &str = "pause_sharing";
 pub(crate) const RESUME_SHARING: &str = "resume_sharing";
 pub(crate) const TAKE_BACK: &str = "take_back";
@@ -432,9 +436,14 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
     }
     let op = match intent.op {
         Some(I::SetEnabled(on)) => Op::SetEnabled(on),
-        // One bit, never `offer_dont_ask`: turning it on is a deliberate
-        // act on the page that lists members.
-        Some(I::SetShare(share)) => Op::SetRights(grant(&share.device_id, share.on)),
+        // Off only. A share is turned on through the member's
+        // `share_action` and its Confirm, so no surface grants in one
+        // click (R12, ADR 0436 §5).
+        Some(I::SetShare(share)) if !share.on => Op::SetRights(grant(&share.device_id, false)),
+        Some(I::SetShare(_)) => {
+            log::warn!("desk: set_share on is refused; Share asks first through share_action");
+            return;
+        }
         Some(I::SetAllowRelay(allow)) => Op::SetOptions(v1::DeskOptions {
             allow_relay: Some(allow),
             ..Default::default()
@@ -531,6 +540,11 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
         match id {
             REMOVE => write(state, ctx, Op::RemoveMember(device.into()), 0),
             STOP_SHARING => write(state, ctx, Op::SetRights(grant(device, false)), 0),
+            // The member switch: only the way it offers now. Turning a share
+            // on is confirmed by the shell first (R12).
+            SHARE_ON | SHARE_OFF if switch_offers(state, device, id) => {
+                write(state, ctx, Op::SetRights(grant(device, id == SHARE_ON)), 0)
+            }
             other => log::debug!("desk member: no action {other:?}"),
         }
     } else if row_key == arrangement::DRAFT {
@@ -577,6 +591,18 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, row_key: &str, id: &str) {
             other => log::debug!("desk row {row_key}: no action {other:?}"),
         }
     }
+}
+
+/// Whether a member's switch offers `id` now: Share while its right is
+/// off, the plain off while on, and nothing for a Mac with no entry.
+fn switch_offers(state: &State, device: &str, id: &str) -> bool {
+    state.desk.status.as_ref().is_some_and(|status| {
+        policy(status)
+            .grants
+            .iter()
+            .find(|g| g.device_id == device)
+            .is_some_and(|g| (id == SHARE_OFF) == shares_with(g))
+    })
 }
 
 /// Settings › Shared Macs (ADR 0436 §9): the one-shot `settings_section`
@@ -733,6 +759,17 @@ fn presence(state: &State, device: &str) -> Presence {
         .map_or(Presence::Unknown, super::menu_bar::member_presence)
 }
 
+/// The presence dot in words, as the device rows say it; nothing while the
+/// roster has not said.
+fn presence_text(presence: Presence) -> String {
+    match presence {
+        Presence::Online => t!(render::DEVICE_ONLINE),
+        Presence::Reconnecting => t!(render::DEVICE_RECONNECTING),
+        Presence::Offline => t!(render::DEVICE_OFFLINE),
+        Presence::Unknown => String::new(),
+    }
+}
+
 /// Whether the Mac reports `desk.v1`; `None` while it has never said what
 /// it offers.
 fn speaks_desk(state: &State, device: &str) -> Option<bool> {
@@ -832,8 +869,10 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
         ActionRole::Secondary,
     )));
     let Some(status) = &state.desk.status else {
-        // Until musterd answers, nothing is claimed and nothing is editable.
+        // Until musterd answers, nothing is claimed and nothing is editable;
+        // the shells say so beside the switch.
         view.loading = true;
+        view.loading_text = t!(desk::LOADING);
         return Some(view);
     };
     let policy = policy(status);
@@ -1165,9 +1204,11 @@ fn member(
         key: format!("{MEMBER}{id}"),
         device_id: id.into(),
         presence: presence as i32,
+        presence_text: presence_text(presence),
         color_slot: status.color_slots.get(id).copied().unwrap_or_default(),
         share,
         share_label: t!(desk::SHARE_WITH, mac = mac),
+        share_action: Some(share_switch(&mac, share)),
         inbound: Some(inbound),
         outbound: Some(outbound),
         summary: Some(summary),
@@ -1217,6 +1258,29 @@ fn outbound_state(state: &State, status: &v1::DeskStatus, device: &str) -> Optio
     let grant = policy.grants.iter().find(|g| g.device_id == device)?;
     let mac = name(state, device);
     Some(access::outbound(&facts(state, status, &policy, grant, &mac)).state())
+}
+
+/// What flipping "Share with {mac}" sends, in the panel and in Settings.
+/// Turning a share on asks first, with what is shared, the locked-Mac rule
+/// and the concealed note, and never offers "don't ask again" (R12);
+/// turning it off only takes access away and is sent at once.
+fn share_switch(mac: &str, share: bool) -> app::PanelAction {
+    let label = t!(desk::SHARE_WITH, mac = mac);
+    if share {
+        return panel_action(SHARE_OFF, label, ActionRole::Secondary);
+    }
+    app::PanelAction {
+        confirm: confirm(
+            t!(desk::SHARE_TITLE, mac = mac),
+            t!(
+                desk::SHARE_MESSAGE,
+                mac = mac,
+                note = t!(desk::CONCEALED_NOTE)
+            ),
+            t!(desk::SHARE_CONFIRM),
+        ),
+        ..panel_action(SHARE_ON, label, ActionRole::Primary)
+    }
 }
 
 /// "Stop Sharing with {mac}…": it stops both directions and the clipboard,

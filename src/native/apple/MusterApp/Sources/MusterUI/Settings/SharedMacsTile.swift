@@ -87,7 +87,10 @@ struct SharedMacsTile: View {
                 .accessibilityIdentifier("settings-shared-macs-tile-title")
             Spacer(minLength: 4)
             if desk.loading {
+                // Rust's "Checking sharing…", spoken and on hover.
                 ProgressView().controlSize(.small)
+                    .help(desk.loadingText)
+                    .accessibilityLabel(Text(desk.loadingText))
             }
             if desk.hasManage {
                 SettingsActionButton(action: desk.manage, row: desk.key, actions: actions)

@@ -38,12 +38,12 @@ struct SettingsActions {
         desk(.setEnabled(on))
     }
 
-    /// "Share with {mac}": no confirmation (ADR 0436 §5).
-    func setShare(_ member: Muster_App_DeskMemberRow, on: Bool) {
-        desk(.setShare(Muster_App_DeskShare.with {
-            $0.deviceID = member.deviceID
-            $0.on = on
-        }))
+    /// "Share with {mac}" flipped either way: Rust's `share_action`, which
+    /// asks first when it turns a share on (ADR 0436 §5). Nothing here
+    /// grants in one click.
+    func flipShare(_ member: Muster_App_DeskMemberRow) {
+        guard member.hasShareAction else { return }
+        press(member.shareAction, row: member.key)
     }
 
     /// "Allow sharing over relay connections".
@@ -61,6 +61,11 @@ struct SettingsActions {
     /// A brightness slider's preview or commit (ADR 0438 §4).
     func setLevel(_ level: Muster_App_SetLevel) {
         monitors(.setLevel(level))
+    }
+
+    /// "Ask before dimming": musterd's stored setting (ADR 0438 §4).
+    func setAskBeforeDim(_ ask: Bool) {
+        monitors(.setAskBeforeDim(ask))
     }
 
     /// "Use DDC/CI for this display".

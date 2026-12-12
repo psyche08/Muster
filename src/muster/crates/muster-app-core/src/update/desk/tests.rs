@@ -403,6 +403,7 @@ fn loading_view_claims_nothing() {
             supported: true,
             key: KEY.into(),
             loading: true,
+            loading_text: t!(desk::LOADING),
             switch_label: t!(desk::SWITCH_LABEL),
             switch_editable: false,
             concealed_note: t!(desk::CONCEALED_NOTE),
@@ -576,7 +577,9 @@ async fn one_switch_maps_to_set_enabled() {
 }
 
 /// ADR 0455: the member switch writes its one bit and nothing else, and no
-/// request carries a clipboard switch.
+/// request carries a clipboard switch. The typed `set_share` only turns a
+/// share off: turning one on in one click is refused, since Share asks
+/// first through `share_action` (R12).
 #[tokio::test]
 async fn member_share_switch_writes_one_bit() {
     use app::desk_intent::Op as I;
@@ -598,11 +601,83 @@ async fn member_share_switch_writes_one_bit() {
             }),
         );
     }
+    assert_eq!(state.desk.sent, [Op::SetRights(grant("mac-b", false))]);
+    fixtures::act(&mut state, &ctx, &member.key, SHARE_ON);
+    assert_eq!(
+        state.desk.sent,
+        [
+            Op::SetRights(grant("mac-b", false)),
+            Op::SetRights(grant("mac-b", true)),
+        ]
+    );
+}
+
+/// The "Share with {mac}" switch, in the panel and in Settings: turning it
+/// on is Rust's Share action with a Confirm that names what is shared, the
+/// locked-Mac rule and the concealed note, never "don't ask again";
+/// turning it off is sent at once. Each writes the one right, and only the
+/// way the switch offers now.
+#[tokio::test]
+async fn member_share_switch_asks_before_sharing() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = fixtures::context(dir.path()).await;
+    let mut state = macs();
+    set_status(&mut state, ready(&[("mac-b", false), ("mac-c", true)]));
+    let view = desk(&state);
+
+    let b = row(&view, "mac-b");
+    let on = b.share_action.as_ref().unwrap();
+    assert_eq!(on.id, SHARE_ON);
+    assert_eq!(on.label, b.share_label);
+    assert!(on.enabled);
+    assert_eq!(on.presentation(), Presentation::None);
+    let confirm = on.confirm.as_ref().unwrap();
+    assert_eq!(confirm.title, t!(desk::SHARE_TITLE, mac = "Mac-B"));
+    assert_eq!(
+        confirm.message,
+        t!(
+            desk::SHARE_MESSAGE,
+            mac = "Mac-B",
+            note = t!(desk::CONCEALED_NOTE)
+        )
+    );
+    assert!(confirm.message.contains(&t!(desk::CONCEALED_NOTE)));
+    assert_eq!(confirm.confirm_label, t!(desk::SHARE_CONFIRM));
+    assert_eq!(confirm.cancel_label, t!(menu::CANCEL));
+    assert!(!confirm.offer_dont_ask);
+
+    let c = row(&view, "mac-c");
+    let off = c.share_action.as_ref().unwrap();
+    assert_eq!(off.id, SHARE_OFF);
+    assert_eq!(off.label, c.share_label);
+    assert!(off.confirm.is_none(), "turning a share off asks nothing");
+
+    // Only the way each switch offers is written; `dont_ask` changes
+    // nothing.
+    for (key, id) in [
+        (b.key.as_str(), SHARE_OFF),
+        (c.key.as_str(), SHARE_ON),
+        ("desk.member.mac-z", SHARE_ON),
+        (b.key.as_str(), SHARE_ON),
+        (c.key.as_str(), SHARE_OFF),
+    ] {
+        crate::update::intent(
+            &mut state,
+            &ctx,
+            app::Intent {
+                it: Some(It::MenuAction(app::MenuAction {
+                    row_key: key.into(),
+                    action_id: id.into(),
+                    dont_ask: true,
+                })),
+            },
+        );
+    }
     assert_eq!(
         state.desk.sent,
         [
             Op::SetRights(grant("mac-b", true)),
-            Op::SetRights(grant("mac-b", false)),
+            Op::SetRights(grant("mac-c", false)),
         ]
     );
 }
@@ -796,6 +871,14 @@ fn fresh_mac_has_no_permission_row_or_problem_badge() {
     assert_eq!(view.mode(), DeskMode::Unavailable);
     assert_eq!(view.tone(), Tone::Plain);
     assert!(view.permissions.iter().all(|p| !p.required));
+    // Missing, but nothing needs it: plain, never a problem.
+    for permission in &view.permissions {
+        let tone = match permission.state() {
+            PermissionState::Granted => Tone::Success,
+            _ => Tone::Plain,
+        };
+        assert_eq!(permission.tone(), tone, "{}", permission.key);
+    }
     assert!(rows_now(&state).is_empty());
     let menu = fixtures::menu(&state);
     assert_eq!(menu.badge(), MenuBarBadge::None);
@@ -1269,6 +1352,28 @@ fn members_order_online_first_and_cap_the_panel() {
     assert_eq!(b.color_slot, 3);
     assert_eq!(b.presence(), Presence::Online);
     assert_eq!(row(&view, "mac-d").presence(), Presence::Offline);
+    // The dot in words, as the device rows say it.
+    assert_eq!(b.presence_text, t!(render::DEVICE_ONLINE));
+    assert_eq!(
+        row(&view, "mac-d").presence_text,
+        t!(render::DEVICE_OFFLINE)
+    );
+    state.network.as_mut().unwrap().members[1].presence = "reconnecting".into();
+    assert_eq!(
+        row(&desk(&state), "mac-b").presence_text,
+        t!(render::DEVICE_RECONNECTING)
+    );
+    // A Mac the roster no longer lists: no word.
+    state
+        .network
+        .as_mut()
+        .unwrap()
+        .members
+        .retain(|m| m.device_id != "mac-b");
+    let view = desk(&state);
+    let b = row(&view, "mac-b");
+    assert_eq!(b.presence(), Presence::Unknown);
+    assert!(b.presence_text.is_empty());
 }
 
 /// The panel's "N more" row under Shared Macs has a destination of its
@@ -1428,7 +1533,8 @@ async fn grant_actions_never_offer_dont_ask() {
     assert_eq!(allow.id, ALLOW);
     assert_eq!(allow.role(), ActionRole::Primary);
     assert!(!allow.confirm.as_ref().unwrap().offer_dont_ask);
-    let candidate = &desk(&state).candidates[0];
+    let view = desk(&state);
+    let candidate = &view.candidates[0];
     assert!(
         !candidate
             .add
@@ -1439,9 +1545,16 @@ async fn grant_actions_never_offer_dont_ask() {
             .unwrap()
             .offer_dont_ask
     );
-    // `dont_ask` is ignored: each still writes exactly one grant, and so
-    // does the member switch, which has no confirmation at all.
-    for (key, id) in [(invite.key.as_str(), ALLOW), (candidate.key.as_str(), ADD)] {
+    let member = row(&view, "mac-b");
+    let share = member.share_action.as_ref().unwrap();
+    assert_eq!(share.id, SHARE_ON);
+    assert!(!share.confirm.as_ref().unwrap().offer_dont_ask);
+    // `dont_ask` is ignored: each still writes exactly one grant.
+    for (key, id) in [
+        (invite.key.as_str(), ALLOW),
+        (candidate.key.as_str(), ADD),
+        (member.key.as_str(), SHARE_ON),
+    ] {
         crate::update::intent(
             &mut state,
             &ctx,
@@ -1454,11 +1567,12 @@ async fn grant_actions_never_offer_dont_ask() {
             },
         );
     }
+    // The typed switch intent never grants: Share asks first.
     intent_desk(
         &mut state,
         &ctx,
         app::desk_intent::Op::SetShare(app::DeskShare {
-            device_id: "mac-b".into(),
+            device_id: "mac-c".into(),
             on: true,
         }),
     );
@@ -1733,6 +1847,7 @@ fn permission_rows_projection() {
     let ax = &view.permissions[0];
     assert_eq!(ax.key, "desk.permission.accessibility");
     assert_eq!(ax.state(), PermissionState::Missing);
+    assert_eq!(ax.tone(), Tone::Failed, "missing while sharing needs it");
     assert_eq!(ax.title, t!(desk::PERM_ACCESSIBILITY));
     assert_eq!(ax.state_text, t!(desk::PERM_MISSING));
     assert_eq!(ax.holder_name, "musterd");
@@ -1752,6 +1867,7 @@ fn permission_rows_projection() {
     let post = &view.permissions[1];
     assert_eq!(post.key, "desk.permission.post_event");
     assert_eq!(post.state(), PermissionState::Granted);
+    assert_eq!(post.tone(), Tone::Success);
     assert_eq!(post.title, t!(desk::PERM_POST_EVENT));
 
     // Input Monitoring is the worse of its two reads; a restart marks every
@@ -1785,6 +1901,8 @@ fn permission_rows_projection() {
         [OPEN_SETTINGS, RESTART_SERVICE, COPY_PATH]
     );
     assert_eq!(view.permissions[0].state_text, t!(desk::PERM_RESTART));
+    assert_eq!(view.permissions[0].tone(), Tone::Attention);
+    assert_eq!(view.permissions[1].tone(), Tone::Failed);
     assert_eq!(ids(&view.permissions[1].fixes), [OPEN_SETTINGS, COPY_PATH]);
     // Only the missing row is a problem in the panel.
     let rows = rows_now(&state);

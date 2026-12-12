@@ -80191,6 +80191,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [membersTile] DeskView membersTile
              * @property {muster.app.IPanelAction|null} [manage] DeskView manage
              * @property {string|null} [releaseLine] DeskView releaseLine
+             * @property {string|null} [loadingText] DeskView loadingText
              */
 
             /**
@@ -80533,6 +80534,14 @@ export const muster = $root.muster = (() => {
             DeskView.prototype.releaseLine = "";
 
             /**
+             * DeskView loadingText.
+             * @member {string} loadingText
+             * @memberof muster.app.DeskView
+             * @instance
+             */
+            DeskView.prototype.loadingText = "";
+
+            /**
              * Creates a new DeskView instance using the specified properties.
              * @function create
              * @memberof muster.app.DeskView
@@ -80644,6 +80653,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.PanelAction.encode(message.manage, writer.uint32(/* id 39, wireType 2 =*/314).fork(), q + 1).ldelim();
                 if (message.releaseLine != null && Object.hasOwnProperty.call(message, "releaseLine"))
                     writer.uint32(/* id 40, wireType 2 =*/322).string(message.releaseLine);
+                if (message.loadingText != null && Object.hasOwnProperty.call(message, "loadingText"))
+                    writer.uint32(/* id 41, wireType 2 =*/330).string(message.loadingText);
                 return writer;
             };
 
@@ -80847,6 +80858,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 40: {
                             message.releaseLine = reader.string();
+                            break;
+                        }
+                    case 41: {
+                            message.loadingText = reader.string();
                             break;
                         }
                     default:
@@ -81063,6 +81078,8 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [pathLabel] DeskMemberRow pathLabel
              * @property {Array.<muster.app.IPanelAction>|null} [actions] DeskMemberRow actions
              * @property {Array.<muster.app.IPanelAction>|null} [menuActions] DeskMemberRow menuActions
+             * @property {muster.app.IPanelAction|null} [shareAction] DeskMemberRow shareAction
+             * @property {string|null} [presenceText] DeskMemberRow presenceText
              */
 
             /**
@@ -81187,6 +81204,22 @@ export const muster = $root.muster = (() => {
             DeskMemberRow.prototype.menuActions = $util.emptyArray;
 
             /**
+             * DeskMemberRow shareAction.
+             * @member {muster.app.IPanelAction|null|undefined} shareAction
+             * @memberof muster.app.DeskMemberRow
+             * @instance
+             */
+            DeskMemberRow.prototype.shareAction = null;
+
+            /**
+             * DeskMemberRow presenceText.
+             * @member {string} presenceText
+             * @memberof muster.app.DeskMemberRow
+             * @instance
+             */
+            DeskMemberRow.prototype.presenceText = "";
+
+            /**
              * Creates a new DeskMemberRow instance using the specified properties.
              * @function create
              * @memberof muster.app.DeskMemberRow
@@ -81242,6 +81275,10 @@ export const muster = $root.muster = (() => {
                 if (message.menuActions != null && message.menuActions.length)
                     for (let i = 0; i < message.menuActions.length; ++i)
                         $root.muster.app.PanelAction.encode(message.menuActions[i], writer.uint32(/* id 13, wireType 2 =*/106).fork(), q + 1).ldelim();
+                if (message.shareAction != null && Object.hasOwnProperty.call(message, "shareAction"))
+                    $root.muster.app.PanelAction.encode(message.shareAction, writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.presenceText != null && Object.hasOwnProperty.call(message, "presenceText"))
+                    writer.uint32(/* id 15, wireType 2 =*/122).string(message.presenceText);
                 return writer;
             };
 
@@ -81333,6 +81370,14 @@ export const muster = $root.muster = (() => {
                             if (!(message.menuActions && message.menuActions.length))
                                 message.menuActions = [];
                             message.menuActions.push($root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 14: {
+                            message.shareAction = $root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 15: {
+                            message.presenceText = reader.string();
                             break;
                         }
                     default:
@@ -81805,6 +81850,7 @@ export const muster = $root.muster = (() => {
              * @property {boolean|null} [labelTile] DeskTileView labelTile
              * @property {Array.<muster.app.IPanelAction>|null} [actions] DeskTileView actions
              * @property {Array.<muster.app.IDeskPlaceOption>|null} [places] DeskTileView places
+             * @property {string|null} [a11yValue] DeskTileView a11yValue
              */
 
             /**
@@ -81937,6 +81983,14 @@ export const muster = $root.muster = (() => {
             DeskTileView.prototype.places = $util.emptyArray;
 
             /**
+             * DeskTileView a11yValue.
+             * @member {string} a11yValue
+             * @memberof muster.app.DeskTileView
+             * @instance
+             */
+            DeskTileView.prototype.a11yValue = "";
+
+            /**
              * Creates a new DeskTileView instance using the specified properties.
              * @function create
              * @memberof muster.app.DeskTileView
@@ -81994,6 +82048,8 @@ export const muster = $root.muster = (() => {
                 if (message.places != null && message.places.length)
                     for (let i = 0; i < message.places.length; ++i)
                         $root.muster.app.DeskPlaceOption.encode(message.places[i], writer.uint32(/* id 14, wireType 2 =*/114).fork(), q + 1).ldelim();
+                if (message.a11yValue != null && Object.hasOwnProperty.call(message, "a11yValue"))
+                    writer.uint32(/* id 15, wireType 2 =*/122).string(message.a11yValue);
                 return writer;
             };
 
@@ -82089,6 +82145,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.places && message.places.length))
                                 message.places = [];
                             message.places.push($root.muster.app.DeskPlaceOption.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 15: {
+                            message.a11yValue = reader.string();
                             break;
                         }
                     default:
@@ -82839,6 +82899,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.app.IPanelAction|null} [cancel] DeskDraftView cancel
              * @property {string|null} [conflict] DeskDraftView conflict
              * @property {muster.app.IPanelAction|null} [loadTheirs] DeskDraftView loadTheirs
+             * @property {string|null} [selectHint] DeskDraftView selectHint
              */
 
             /**
@@ -82996,6 +83057,14 @@ export const muster = $root.muster = (() => {
             DeskDraftView.prototype.loadTheirs = null;
 
             /**
+             * DeskDraftView selectHint.
+             * @member {string} selectHint
+             * @memberof muster.app.DeskDraftView
+             * @instance
+             */
+            DeskDraftView.prototype.selectHint = "";
+
+            /**
              * Creates a new DeskDraftView instance using the specified properties.
              * @function create
              * @memberof muster.app.DeskDraftView
@@ -83060,6 +83129,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 16, wireType 2 =*/130).string(message.conflict);
                 if (message.loadTheirs != null && Object.hasOwnProperty.call(message, "loadTheirs"))
                     $root.muster.app.PanelAction.encode(message.loadTheirs, writer.uint32(/* id 17, wireType 2 =*/138).fork(), q + 1).ldelim();
+                if (message.selectHint != null && Object.hasOwnProperty.call(message, "selectHint"))
+                    writer.uint32(/* id 18, wireType 2 =*/146).string(message.selectHint);
                 return writer;
             };
 
@@ -83171,6 +83242,10 @@ export const muster = $root.muster = (() => {
                             message.loadTheirs = $root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
+                    case 18: {
+                            message.selectHint = reader.string();
+                            break;
+                        }
                     default:
                         reader.skipType(tag & 7, long);
                         break;
@@ -83255,6 +83330,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [instruction] PermissionRow instruction
              * @property {boolean|null} [required] PermissionRow required
              * @property {Array.<muster.app.IPanelAction>|null} [fixes] PermissionRow fixes
+             * @property {muster.app.Tone|null} [tone] PermissionRow tone
              */
 
             /**
@@ -83362,6 +83438,14 @@ export const muster = $root.muster = (() => {
             PermissionRow.prototype.fixes = $util.emptyArray;
 
             /**
+             * PermissionRow tone.
+             * @member {muster.app.Tone} tone
+             * @memberof muster.app.PermissionRow
+             * @instance
+             */
+            PermissionRow.prototype.tone = 0;
+
+            /**
              * Creates a new PermissionRow instance using the specified properties.
              * @function create
              * @memberof muster.app.PermissionRow
@@ -83412,6 +83496,8 @@ export const muster = $root.muster = (() => {
                 if (message.fixes != null && message.fixes.length)
                     for (let i = 0; i < message.fixes.length; ++i)
                         $root.muster.app.PanelAction.encode(message.fixes[i], writer.uint32(/* id 11, wireType 2 =*/90).fork(), q + 1).ldelim();
+                if (message.tone != null && Object.hasOwnProperty.call(message, "tone"))
+                    writer.uint32(/* id 12, wireType 0 =*/96).int32(message.tone);
                 return writer;
             };
 
@@ -83493,6 +83579,10 @@ export const muster = $root.muster = (() => {
                             if (!(message.fixes && message.fixes.length))
                                 message.fixes = [];
                             message.fixes.push($root.muster.app.PanelAction.decode(reader, reader.uint32(), undefined, long + 1));
+                            break;
+                        }
+                    case 12: {
+                            message.tone = reader.int32();
                             break;
                         }
                     default:
@@ -84438,6 +84528,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [notice] MonitorsView notice
              * @property {muster.app.Tone|null} [noticeTone] MonitorsView noticeTone
              * @property {string|null} [emptyText] MonitorsView emptyText
+             * @property {string|null} [loadingText] MonitorsView loadingText
+             * @property {boolean|null} [askBeforeDim] MonitorsView askBeforeDim
+             * @property {string|null} [askBeforeDimLabel] MonitorsView askBeforeDimLabel
              */
 
             /**
@@ -84522,6 +84615,30 @@ export const muster = $root.muster = (() => {
             MonitorsView.prototype.emptyText = "";
 
             /**
+             * MonitorsView loadingText.
+             * @member {string} loadingText
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.loadingText = "";
+
+            /**
+             * MonitorsView askBeforeDim.
+             * @member {boolean} askBeforeDim
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.askBeforeDim = false;
+
+            /**
+             * MonitorsView askBeforeDimLabel.
+             * @member {string} askBeforeDimLabel
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.askBeforeDimLabel = "";
+
+            /**
              * Creates a new MonitorsView instance using the specified properties.
              * @function create
              * @memberof muster.app.MonitorsView
@@ -84567,6 +84684,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 7, wireType 0 =*/56).int32(message.noticeTone);
                 if (message.emptyText != null && Object.hasOwnProperty.call(message, "emptyText"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.emptyText);
+                if (message.loadingText != null && Object.hasOwnProperty.call(message, "loadingText"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.loadingText);
+                if (message.askBeforeDim != null && Object.hasOwnProperty.call(message, "askBeforeDim"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.askBeforeDim);
+                if (message.askBeforeDimLabel != null && Object.hasOwnProperty.call(message, "askBeforeDimLabel"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.askBeforeDimLabel);
                 return writer;
             };
 
@@ -84638,6 +84761,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.emptyText = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.loadingText = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.askBeforeDim = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.askBeforeDimLabel = reader.string();
                             break;
                         }
                     default:
@@ -85767,6 +85902,7 @@ export const muster = $root.muster = (() => {
              * @interface IMonitorsIntent
              * @property {muster.app.ISetLevel|null} [setLevel] MonitorsIntent setLevel
              * @property {muster.app.ISetDdc|null} [setDdc] MonitorsIntent setDdc
+             * @property {boolean|null} [setAskBeforeDim] MonitorsIntent setAskBeforeDim
              */
 
             /**
@@ -85800,17 +85936,25 @@ export const muster = $root.muster = (() => {
              */
             MonitorsIntent.prototype.setDdc = null;
 
+            /**
+             * MonitorsIntent setAskBeforeDim.
+             * @member {boolean|null|undefined} setAskBeforeDim
+             * @memberof muster.app.MonitorsIntent
+             * @instance
+             */
+            MonitorsIntent.prototype.setAskBeforeDim = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * MonitorsIntent op.
-             * @member {"setLevel"|"setDdc"|undefined} op
+             * @member {"setLevel"|"setDdc"|"setAskBeforeDim"|undefined} op
              * @memberof muster.app.MonitorsIntent
              * @instance
              */
             Object.defineProperty(MonitorsIntent.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["setLevel", "setDdc"]),
+                get: $util.oneOfGetter($oneOfFields = ["setLevel", "setDdc", "setAskBeforeDim"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -85846,6 +85990,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.SetLevel.encode(message.setLevel, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
                 if (message.setDdc != null && Object.hasOwnProperty.call(message, "setDdc"))
                     $root.muster.app.SetDdc.encode(message.setDdc, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.setAskBeforeDim != null && Object.hasOwnProperty.call(message, "setAskBeforeDim"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.setAskBeforeDim);
                 return writer;
             };
 
@@ -85889,6 +86035,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.setDdc = $root.muster.app.SetDdc.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.setAskBeforeDim = reader.bool();
                             break;
                         }
                     default:

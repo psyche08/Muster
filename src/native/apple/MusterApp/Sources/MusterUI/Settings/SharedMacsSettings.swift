@@ -89,8 +89,12 @@ struct SharedMacsSettings: View {
                 Text(desk.switchDisabledReason).font(.caption).foregroundStyle(.secondary)
             }
             if desk.loading {
-                ProgressView().controlSize(.small)
-                    .accessibilityIdentifier("settings-shared-macs-loading")
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                    Text(desk.loadingText).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings-shared-macs-loading")
             }
             if !desk.status.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
@@ -251,7 +255,8 @@ struct SharedMacsSettings: View {
 }
 
 /// One added Mac: its presence, both directions of access, its one share
-/// switch and its actions (Remove from Shared Macs…).
+/// switch and its actions (Remove from Shared Macs…). The switch presses
+/// Rust's `share_action`, so turning a share on asks first in an alert.
 private struct SharedMacMemberRow: View {
     let member: Muster_App_DeskMemberRow
     let actions: SettingsActions
@@ -260,7 +265,10 @@ private struct SharedMacMemberRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(MusterTokens.color(SharedMacsSection.presenceRole(member.presence)))
-                    .frame(width: 8, height: 8).accessibilityHidden(true)
+                    .frame(width: 8, height: 8)
+                    .help(member.presenceText)
+                    .accessibilityLabel(Text(member.presenceText))
+                    .accessibilityHidden(member.presenceText.isEmpty)
                 Text(member.name).font(.headline).lineLimit(1).truncationMode(.tail)
                     .help(member.name)
                 Spacer()
@@ -274,8 +282,9 @@ private struct SharedMacMemberRow: View {
             if member.hasOutbound {
                 Text(member.outbound.text).font(.callout).foregroundStyle(MusterTokens.foreground(member.outbound.tone))
             }
-            Toggle(member.shareLabel, isOn: Binding(get: { member.share }, set: { actions.setShare(member, on: $0) }))
+            Toggle(member.shareLabel, isOn: Binding(get: { member.share }, set: { _ in actions.flipShare(member) }))
                 .toggleStyle(.switch)
+                .disabled(!member.hasShareAction || !member.shareAction.enabled)
                 .accessibilityIdentifier("settings-\(member.key)-share")
             if !member.actions.isEmpty {
                 HStack {
@@ -295,8 +304,8 @@ private struct SharedMacsPermissionRow: View {
     let actions: SettingsActions
 
     var body: some View {
-        // The panel's rule, so a permission reads the same in both.
-        let color = MusterTokens.foreground(SharedMacsSection.permissionTone(row))
+        // Rust's tone, so a permission reads the same as in the panel.
+        let color = MusterTokens.foreground(row.tone)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)

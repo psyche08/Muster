@@ -130,9 +130,11 @@ struct SharedMacsMiniMap: View {
         tile.a11YPosition.isEmpty ? tile.title : tile.a11YPosition
     }
 
-    /// A tile's accessibility value: where the pointer is.
+    /// A tile's accessibility value, as Rust words it: its Mac on the label
+    /// tile, why it is dashed or hatched, and where the pointer is. The
+    /// arrangement sheet says the same.
     static func tileValue(_ tile: Muster_App_DeskTileView) -> String {
-        tile.pointerHere ? String(localized: "Pointer is here") : String()
+        tile.a11YValue
     }
 
     /// The map's label, then each tile's sentence, in Rust's order.

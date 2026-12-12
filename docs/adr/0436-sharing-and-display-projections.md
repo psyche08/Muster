@@ -82,16 +82,20 @@ This ADR projects, on a macOS desktop core only:
 - the mini map and the arrangement draft, with ADR 0451's placement;
 - the interface picker (ADR 0452);
 - this Mac's displays, with only the operations that exist locally:
-  brightness, the DDC/CI switch, Disconnect, Reconnect, Forget, Refresh;
+  brightness, the DDC/CI switch, Disconnect, Reconnect, Forget, Refresh,
+  and musterd's stored "Ask before dimming" (the setting only; nothing
+  dims, §6);
 - the menu bar mode and Quit fields, and Settings navigation.
 
 Not part of this ADR, and no field or number is allocated for them:
 
 - S10: `remote_capture` and `remote_capture_allowed`, and lock together
   (`follow_desk_locks` is stored but has no effect, so it is not shown);
-- S13: remote display groups, Dim all, Restore, the outcome strip, "Ask
-  before dimming", "Who can change these displays", `ATTENTION_DIM_RESULT`
-  and the `monitors.v1` half of `NEEDS_UPDATE`.
+- S13: remote display groups, Dim all, Restore, the outcome strip, "Who
+  can change these displays", `ATTENTION_DIM_RESULT` and the `monitors.v1`
+  half of `NEEDS_UPDATE`. "Ask before dimming" moved here from S13 when
+  the Settings slice needed it (§6): it writes a setting musterd already
+  stores, and S13 makes it ask.
 
 Never part of it: a clipboard switch, a per-right grant, or a one-way
 share.
@@ -117,6 +121,13 @@ share.
 | `app.proto` | `MenuAction` | `rights` | 3 | reserved by number and name |
 | `app.proto` | `Presentation` | `PRESENTATION_EXPAND_FORM` | 2 | reserved by number and name |
 | `app.proto` | `DeskRightCode`, `RightOption`, `AllowForm` | — | — | deleted |
+| `app.proto` | `DeskView` | `loading_text` | 41 | new (gaps the Swift slices found) |
+| `app.proto` | `DeskMemberRow` | `share_action`, `presence_text` | 14, 15 | new (gaps) |
+| `app.proto` | `DeskTileView` | `a11y_value` | 15 | new (gaps) |
+| `app.proto` | `DeskDraftView` | `select_hint` | 18 | new (gaps) |
+| `app.proto` | `PermissionRow` | `Tone tone` | 12 | new (gaps) |
+| `app.proto` | `MonitorsView` | `loading_text`, `ask_before_dim`, `ask_before_dim_label` | 9, 10, 11 | new (gaps) |
+| `app.proto` | `MonitorsIntent` | `bool set_ask_before_dim` | 3 | new (gaps); writes the existing `MonitorsRequest.set_ask_before_dim = 13` |
 | `muster.proto` | `DeskStatus` | `sending_to`, `visitor`, `end` | 11, 12, 13 | new (§3) |
 | `muster.proto` | `DeskTile` | `name` | 6 | new |
 | `muster.proto` | `DeskPermissions` | `holder_path` | 6 | new |
@@ -126,7 +137,10 @@ share.
 | `desk.proto` | — | — | — | unchanged |
 
 Every number was checked free on every local and remote branch on
-2026-12-11.
+2026-12-11. The rows marked "gaps" were added on 2026-12-12, after the
+Swift slices (S17, S18) found text and decisions Rust did not supply; they
+were checked free on every local and remote branch that day, and none
+takes an S10 or S13 number.
 
 #### 2.2 What changes in the S15 types
 
@@ -231,6 +245,7 @@ message DeskView {
   string members_tile = 38;            // Settings › Members: "Shared Macs: 2"
   PanelAction manage = 39;             // Manage…: Settings › Shared Macs
   string release_line = 40;            // Settings › Release, the chord's sentence; "" while loading
+  string loading_text = 41;            // beside this Mac's switch while `loading`; "" otherwise
 }
 
 // A value a picker offers.
@@ -255,6 +270,11 @@ message DeskMemberRow {
   string path_label = 11;              // "Direct · 2 ms", "Over a relay"; "" when not linked
   repeated PanelAction actions = 12;   // Settings: Remove… (Confirm, DESTRUCTIVE)
   repeated PanelAction menu_actions = 13;  // right-click: Stop Sharing with Mac-B… (Confirm)
+  // What the "Share with {mac}" switch sends when flipped, in the panel and
+  // in Settings: while `share` is off, Share with a Confirm (never
+  // offer_dont_ask); while on, an action sent at once. Sent as menu_action.
+  PanelAction share_action = 14;
+  string presence_text = 15;           // "Online", "Reconnecting", "Offline"; "" while unknown
 }
 
 // A paired Mac that can be added.
@@ -299,6 +319,7 @@ message DeskTileView {
   bool label_tile = 12;                // the tile that carries its Mac's label
   repeated PanelAction actions = 13;   // context menu: Arrange…, Stop Sharing with Mac-B…
   repeated DeskPlaceOption places = 14;  // label tile only; sent as DeskIntent.place
+  string a11y_value = 15;              // spoken: the Mac on its label tile, PAUSED or OFFLINE, the pointer
 }
 
 // The pointer's crossing on the mini map, between two label tiles.
@@ -348,6 +369,7 @@ message DeskDraftView {
   PanelAction cancel = 15;             // closes the sheet; Escape sends it too
   string conflict = 16;                // "Mac-C changed the arrangement"; "" for none
   PanelAction load_theirs = 17;        // present with a conflict
+  string select_hint = 18;             // the inspector's line while no tile is selected; "" otherwise
 }
 
 enum PermissionKind {
@@ -377,6 +399,7 @@ message PermissionRow {
   string instruction = 9;
   bool required = 10;                  // sharing is on and a Mac is shared
   repeated PanelAction fixes = 11;     // request, open_settings, restart_service, copy_path
+  Tone tone = 12;                      // its glyph and state text: FAILED only while required
 }
 
 enum ApplyMode {
@@ -446,6 +469,9 @@ message MonitorsView {
   string notice = 6;
   Tone notice_tone = 7;
   string empty_text = 8;               // set only once listed
+  string loading_text = 9;             // "Reading displays…" while `loading`; "" otherwise
+  bool ask_before_dim = 10;            // musterd's monitors.ask_before_dim, once listed
+  string ask_before_dim_label = 11;    // its switch in Settings › Displays; "" while loading
 }
 
 // A Settings page. UNSPECIFIED is no choice: macOS shows General, iOS the
@@ -479,7 +505,7 @@ message OpenSettings {
 message DeskIntent {
   oneof op {
     bool set_enabled = 1;              // "Share with other Macs"
-    DeskShare set_share = 2;           // "Share with {mac}"
+    DeskShare set_share = 2;           // "Share with {mac}" off only; on is share_action
     bool set_allow_relay = 3;
     string set_interface = 4;          // a DeskChoice.value
     DragTile drag_tile = 5;
@@ -490,6 +516,9 @@ message DeskIntent {
   }
 }
 
+// A member's share right turned off. app-core drops `on: true`: a share
+// is turned on only through DeskMemberRow.share_action and its Confirm,
+// so no surface grants in one click (ADR 0436 §5).
 message DeskShare {
   string device_id = 1;
   bool on = 2;
@@ -515,6 +544,7 @@ message MonitorsIntent {
   oneof op {
     SetLevel set_level = 1;
     SetDdc set_ddc = 2;
+    bool set_ask_before_dim = 3;       // "Ask before dimming" (MonitorsRequest.set_ask_before_dim)
   }
 }
 
@@ -556,13 +586,16 @@ message CopyText {
   `MenuBarView.supported`) and absent on phones and embedded cores. Until
   the first `DeskStatus`, and after the watch ends until musterd answers
   again, it carries only `supported`, `key`, `loading = true`,
-  `switch_label`, `switch_editable = false`, `concealed_note` and `manage`
+  `loading_text` ("Checking sharing…"), `switch_label`,
+  `switch_editable = false`, `concealed_note` and `manage`
   (navigation, not a claim: the Members tile keeps Manage… while musterd
   restarts, and `members_tile` stays empty); the menu bar mode reads IDLE
   then.
 - `ViewModel.monitors` is present on the same cores while musterd has a
   monitors helper. An `Unavailable` answer removes it until a later watch
-  succeeds. `loading` holds until `MonitorsStatus.listed`.
+  succeeds. `loading` holds until `MonitorsStatus.listed`, with
+  `loading_text` ("Reading displays…"); `ask_before_dim` and its label are
+  set only once listed.
 - Swift shows the Shared Macs and Displays pages and panel sections when
   `supported` is true, never by platform or text.
 - `settings_section` is absent until the first `OpenSettings`.
@@ -574,7 +607,7 @@ Controls that carry a value are typed intents:
 | Intent | app-core sends |
 |---|---|
 | `DeskIntent.set_enabled(b)` | `DeskRequest.set_enabled(b)` |
-| `DeskIntent.set_share{device_id, on}` | `DeskRequest.set_rights(DeskGrant{device_id, share: on})` |
+| `DeskIntent.set_share{device_id, on: false}` | `DeskRequest.set_rights(DeskGrant{device_id, share: false})`; `on: true` is dropped and logged, since a share is turned on only through `share_action` (§5) |
 | `DeskIntent.set_allow_relay(b)` | `DeskRequest.set_options(DeskOptions{allow_relay: b})` |
 | `DeskIntent.set_interface(v)` | `DeskRequest.set_options(DeskOptions{interface: v})`, only when `v` is not the selected value (§5) |
 | `DeskIntent.drag_tile`, `select_tile`, `move_tile` | nothing: the app-core draft only |
@@ -582,6 +615,7 @@ Controls that carry a value are typed intents:
 | `DeskIntent.pause_for_quit(id)` | `DeskRequest.set_enabled(false)`; on OK, `paused_for_quit = id` |
 | `MonitorsIntent.set_level{key, percent, commit}` | `MonitorsRequest.set_level(MonitorSetLevel{uuid, level: percent / 100, commit})` |
 | `MonitorsIntent.set_ddc{key, enabled}` | `MonitorsRequest.set_ddc(MonitorDdc{uuid, enabled})` |
+| `MonitorsIntent.set_ask_before_dim(b)` | `MonitorsRequest.set_ask_before_dim(b)`; a refusal sets the FAILED notice (§6) |
 | `OpenSettings{section}` | nothing to musterd; sets `settings_section` and shows Settings |
 
 Every button is a `PanelAction`, sent as
@@ -624,6 +658,8 @@ Action ids, protocol literals that shells never read:
 | `add` | candidate | `add_member(DeskGrant{device_id, share: true})` | yes, never `offer_dont_ask` | — |
 | `remove` | member (Settings) | `remove_member(id)` | yes, DESTRUCTIVE | — |
 | `stop_sharing` | member (right-click), tile (context menu) | `set_rights(DeskGrant{device_id, share: false})` | yes | — |
+| `share_on` | member (`share_action` while `share` is off) | `set_rights(DeskGrant{device_id, share: true})`, only while the row offers it | yes, never `offer_dont_ask` | — |
+| `share_off` | member (`share_action` while `share` is on) | `set_rights(DeskGrant{device_id, share: false})`, only while the row offers it | — | — |
 | `pause_sharing`, `resume_sharing` | `desk` (`switch_action`) | `set_enabled(false)`, `set_enabled(true)` | — | — |
 | `take_back` | `desk` | `release(true)` | — | — |
 | `resume_desk` | `desk`, ended row (chord) | `resume(true)` | — | — |
@@ -659,8 +695,11 @@ The panel (S17) and Settings (S18) read only these fields, and branch only
 on enums, `presentation`, `enabled` and presence:
 
 - `DeskView`: every field. The panel uses `members[..panel_members]` with
-  `summary` and `menu_actions`; Settings uses all members with `share`,
-  `share_label`, `inbound`, `outbound`, `path_label` and `actions`.
+  `summary`, `presence_text`, `menu_actions` and the switch (`share`,
+  `share_label`, `share_action`); Settings uses all members with `share`,
+  `share_label`, `share_action`, `presence_text`, `inbound`, `outbound`,
+  `path_label` and `actions`. Both switches press `share_action` whichever
+  way they flip, and neither sends `set_share`.
 - The panel's `members_more` row ("{count} more in Muster") sends
   `DeskView.manage`, `menu_action{row_key: "desk", action_id: "manage"}`
   with its RAISE_MAIN_WINDOW, which opens Settings › Shared Macs, where
@@ -687,7 +726,12 @@ footer "Slower, and the relay can see keystroke timing.", "Release",
 "Disconnected" and "Arrangement". None of them carries a value. Everything
 else is Rust text: Swift composes no sentence around a Rust value, so the
 Release section's line is `release_line`, not a Swift format string
-around `release_chord`.
+around `release_chord`. The words the Swift slices first drew as
+literals are Rust's too: presence ("Online", "Reconnecting", "Offline")
+is `presence_text`, a tile's spoken value ("Pointer is here" and its
+state) is `a11y_value`, the loading lines are `loading_text`, the
+inspector's empty line is `select_hint`, and a permission's colour is
+`tone`.
 
 ### 3. Daemon prerequisites (`muster.proto`, S16-1)
 
@@ -886,12 +930,34 @@ FULL line is never the summary.
 `path_label` is "Direct · {ms} ms", "Over {interface} · {ms} ms" for a
 desk lane, or "Over a relay", from the outbound or inbound link.
 
+`presence_text` says the presence dot in the device rows' words
+(`render.device_online`, `device_reconnecting`, `device_offline`), and is
+empty while the roster has not said.
+
 Member actions: Settings has "Remove from Shared Macs…" (Confirm,
 DESTRUCTIVE); the right-click and the tile context menu have "Stop
 Sharing with {mac}…" (Confirm, since it stops both directions and the
-clipboard). The Settings switch (`set_share`) has no Confirm: turning it
-off only takes access away, and turning it on is a deliberate act on the
-page that lists members.
+clipboard).
+
+**The member switch.** "Share with {mac}" is drawn in the panel's member
+rows and in Settings › Shared Macs, and both press `share_action`
+whichever way the switch flips:
+- while `share` is off it is Share (`share_on`, PRIMARY), with a Confirm:
+  "Share with {mac}?", whose message says what is shared, that this Mac
+  can move onto {mac} again if {mac} allows it, the locked-Mac rule and
+  the concealed note, with Share and Cancel. It never offers "don't ask
+  again" (R12), and the panel shows it inline under the row, Settings as
+  an alert;
+- while `share` is on it is `share_off` (SECONDARY), sent at once: it only
+  takes access away.
+
+app-core writes `set_rights` for `share_on` or `share_off` only while the
+row offers that id now, so a stale press does nothing. `DeskIntent
+.set_share` still turns a share off, but app-core drops `on: true` and
+logs it: no surface grants in one click. Before the Swift slices, the
+panel had no member switch and the Settings switch sent `set_share`
+both ways with no Confirm; the switch in two places, one of them a
+one-click grant, is why turning a share on now asks everywhere.
 
 **Candidates** are roster members of kind desktop and platform `macos`
 with no entry here, in roster order. "Add…" carries a Confirm, "Add
@@ -952,8 +1018,16 @@ musterd answers.
   DESTRUCTIVE. With `LAST_DISPLAY` it is disabled, with "Keep at least
   one display connected"; with `UNAVAILABLE` it is absent.
 - Refresh on DDC rows. Disconnected displays offer Reconnect and Forget.
-- `loading` is `!listed`; `empty_text` ("Brightness can't be changed on
-  these displays") is set only once listed.
+- `loading` is `!listed`, with `loading_text` ("Reading displays…");
+  `empty_text` ("Brightness can't be changed on these displays") is set
+  only once listed.
+- "Ask before dimming": `ask_before_dim` is `MonitorsStatus
+  .ask_before_dim`, and `ask_before_dim_label` is set once listed. The
+  switch sends `MonitorsIntent.set_ask_before_dim`, which app-core writes
+  as `MonitorsRequest.set_ask_before_dim` under its own op name, so a
+  refusal sets the FAILED notice like any other write. It stores the
+  setting only: there is no Dim control until S13, and no text here
+  promises display control of another Mac.
 - `notice` is Flowbar's brightness sync (`monitors.flowbar_brightness_sync`)
   or the last refused request. The app-core module `update/monitors.rs`
   owns it; the S15 `crate::monitors::notice` moves there.
@@ -973,7 +1047,11 @@ by musterd:
 `DeskPermissions.holder_path`. `instruction` reads "In System Settings,
 turn on musterd. If it isn't listed, click ＋ and add the program above."
 `required` holds only while sharing is on (§5). `restart_required` marks
-every GRANTED row RESTART_REQUIRED. Fixes, the first PRIMARY: `request`
+every GRANTED row RESTART_REQUIRED. `tone` colours the glyph and the
+state text: GRANTED is SUCCESS; MISSING is FAILED and RESTART_REQUIRED
+ATTENTION only while `required`, otherwise PLAIN; UNKNOWN is PLAIN. A
+permission no enabled feature needs is never shown as a problem
+(menu-bar-ui §4.10); Swift used to derive this and now draws `tone`. Fixes, the first PRIMARY: `request`
 while not determined; `open_settings`; `restart_service` while RESTART
 REQUIRED; `copy_path`. No Screen Recording row is produced: nothing in
 sharing needs it, and Settings › This device keeps its own row.
@@ -1020,8 +1098,9 @@ sharing needs it, and Settings › This device keeps its own row.
   DeviceInfo, after the first status of a launch) or leaves the list;
   `desk.relay.<id>` until it is linked over a direct path, or relay is
   allowed both ways, or it leaves the list.
-- Allow, Add and `set_share(true)` never set `offer_dont_ask`, and
-  app-core ignores `MenuAction.dont_ask` for them (R12).
+- Allow, Add and Share (`share_on`) never set `offer_dont_ask`, and
+  app-core ignores `MenuAction.dont_ask` for them (R12); `set_share`
+  never turns a share on.
 
 ### 8. Menu bar and Quit
 
@@ -1096,6 +1175,16 @@ no echo.
   otherwise, or when either Mac has no tile.
 - **`a11y_position`:** the adjacency sentence from `arrange::seam`, as in
   the draft.
+- **`a11y_value`:** what VoiceOver says as the tile's value, the same in
+  the mini map and the sheet. It joins, in order and only those that
+  apply: the label tile's `mac_label`; the state in words, "Offline" for
+  OFFLINE, "Not shared" for PAUSED by NOT_SHARED or for a Mac with no
+  entry here, "Not sharing" for PAUSED by NOT_SHARING or this Mac's
+  switch; and "Pointer is here" with `pointer_here`. The parts are joined
+  with `desk.a11y_join` ("{list}, {item}", "{list}，{item}"), so each
+  language punctuates its list, and an ONLINE tile that is not a label
+  tile says nothing. Swift used to compose "{mac}, pointer is here" and
+  showed PAUSED and OFFLINE only as dashes and hatching.
 - **Actions:** every tile has Arrange… (`arrange`, RAISE_MAIN_WINDOW;
   disabled with "Add a Mac first" while no Mac is shared), and the tiles
   of a Mac whose share is on also have "Stop Sharing with {mac}…"
@@ -1133,6 +1222,9 @@ no echo.
   other Mac (`places`), sent as `DeskIntent.place`. In the draft they are
   enabled only while it is unmodified. `a11y_position` is an adjacency
   sentence from `arrange::seam`.
+- The inspector: while a tile is selected, `selected_detail`,
+  `selected_x` and `selected_y`; while none is, `select_hint` ("Select a
+  display to change its position") above the empty, disabled fields.
 
 ### 11. Layer edges
 
@@ -1156,8 +1248,10 @@ terms stay English in zh-Hans: musterd, Muster Remote, Universal Control,
 DDC/CI, PeerLink, Wi-Fi, Locked Use (`same = true` where identical).
 Existing keys reused: `desk.disconnect_flowbar`, `menu.dismiss`,
 `menu.restart_service`, `menu.scope_this_mac`, `menu.more_in_muster`,
-`common.retry` and `monitors.flowbar_brightness_sync`. Until S13 no text
-promises display control.
+`common.retry`, `monitors.flowbar_brightness_sync`, and
+`render.device_online`, `device_reconnecting` and `device_offline` for a
+member's `presence_text`. Until S13 no text promises display control:
+"Ask before dimming" names the setting only.
 
 **`desk.toml`:**
 
@@ -1168,6 +1262,7 @@ promises display control.
 | `concealed_note` | Items a password manager marks as concealed are never shared | 密码管理器标记为隐藏的内容永远不会共享 |
 | `pause_sharing` | Pause Sharing | 暂停共享 |
 | `resume_sharing` | Resume Sharing | 恢复共享 |
+| `loading` | Checking sharing… | 正在检查共享… |
 | `status_not_running` | Not running | 未运行 |
 | `status_ready_one` | Ready · {count} Mac | 就绪 · {count} 台 Mac |
 | `status_ready_many` | Ready · {count} Macs | 就绪 · {count} 台 Mac |
@@ -1197,6 +1292,9 @@ promises display control.
 | `empty_none_paired` | No other Macs are paired | 没有已配对的其他 Mac |
 | `add_device` | Add a Device… | 添加设备… |
 | `share_with` | Share with {mac} | 与 {mac} 共享 |
+| `share_title` | Share with {mac}? | 要与 {mac} 共享吗？ |
+| `share_message` | {mac} will be able to use this Mac's keyboard and mouse and share its clipboard, and this Mac can move onto {mac} again if {mac} allows it. While this Mac is locked, {mac} can only move its pointer. {note}. | {mac} 将可以使用这台 Mac 的键盘和鼠标并共享剪贴板；如果 {mac} 允许，这台 Mac 也可以再移到 {mac} 上。这台 Mac 锁定时，{mac} 只能移动指针。{note}。 |
+| `share_confirm` | Share | 共享 |
 | `members_tile` | Shared Macs: {count} | 共享的 Mac：{count} |
 | `manage` | Manage… | 管理… |
 | `remove` | Remove from Shared Macs… | 从共享的 Mac 中移除… |
@@ -1307,6 +1405,12 @@ promises display control.
 | `a11y_above` | {display} is above {other} | {display} 在 {other} 上方 |
 | `a11y_below` | {display} is below {other} | {display} 在 {other} 下方 |
 | `a11y_alone` | {display} touches no other display | {display} 未与其他显示器相邻 |
+| `tile_offline` | Offline | 离线 |
+| `tile_not_shared` | Not shared | 未共享 |
+| `tile_not_sharing` | Not sharing | 未在共享 |
+| `tile_pointer` | Pointer is here | 指针在这里 |
+| `a11y_join` | {list}, {item} | {list}，{item} (`same = true`: only the comma differs) |
+| `select_hint` | Select a display to change its position | 选择一台显示器来更改它的位置 |
 | `quit_caption` | Sharing with your other Macs continues | 与其他 Mac 的共享会继续 |
 | `pause_and_quit` | Pause Sharing and Quit | 暂停共享并退出 |
 | `write_failed` | Couldn't change sharing: {error} | 无法更改共享：{error} |
@@ -1346,6 +1450,8 @@ promises display control.
 
 | Key | en | zh-Hans |
 |---|---|---|
+| `loading` | Reading displays… | 正在读取显示器… |
+| `ask_before_dim` | Ask before dimming | 调暗前先询问 |
 | `group_display` | {count} display | {count} 台显示器 |
 | `group_displays` | {count} displays | {count} 台显示器 |
 | `method_display_services` | Built-in brightness | 内建亮度 |
@@ -1445,8 +1551,10 @@ change to this ADR.
   Muster", never a promise.
 - When S13 lands, every shared Mac gains display control. S13 must change
   the switch caption and the Add, Allow and Remove text in the same
-  change, and takes the next free numbers in `MonitorsView` and
-  `MonitorsStatus` 4.
+  change, and takes the next free numbers in `MonitorsView` (12 on, since
+  "Ask before dimming" holds 10 and 11) and `MonitorsStatus` 4. It makes
+  the stored `ask_before_dim` ask; the switch and its intent are already
+  here (§6).
 - S10's Remote capture needs its own field and intent, at the next free
   numbers; nothing here holds one.
 - DESK_ENDED expiry and "Last read N min ago" are evaluated whenever the
@@ -1892,6 +2000,40 @@ See the slices in §13. Results are recorded here as each lands.
   the size of the debug `muster-ffi` library's `__eh_frame` section
   (`linker_messages`), not a code warning. The Xcode builds of the same
   branch are recorded in ADR 0437 and ADR 0438.
+- The gaps the Swift slices found (2026-12-12, `bfde817b..`), each closed
+  in Rust with its text and then drawn by Swift (ADR 0437, ADR 0438):
+  - the member switch's `share_action` (§5), in the panel and in
+    Settings: Share asks with a Confirm that never offers "don't ask
+    again", turning a share off is sent at once, app-core writes either
+    only while the row offers it, and `set_share` with `on: true` is
+    dropped, so no surface grants in one click;
+  - `DeskMemberRow.presence_text`, `DeskTileView.a11y_value` (PAUSED and
+    OFFLINE in words, and the pointer, joined per language),
+    `PermissionRow.tone`, `DeskView.loading_text`,
+    `MonitorsView.loading_text` and `DeskDraftView.select_hint`;
+  - "Ask before dimming" (§1, §6): `MonitorsView.ask_before_dim` and its
+    label, and `MonitorsIntent.set_ask_before_dim`, writing musterd's
+    existing setting; still no Dim control.
+
+  Checks: `cargo test -p muster-app-core -p muster-i18n -p muster-ffi`
+  under the build lock after cleaning the workspace crates (app-core 452
+  unit tests, 1 ignored as before, and every other test binary of the
+  three crates passed), with the new
+  `update::desk::tests::member_share_switch_asks_before_sharing` and
+  `update::monitors::tests::ask_before_dim_reads_and_writes_the_stored_setting`,
+  `member_share_switch_writes_one_bit` and
+  `grant_actions_never_offer_dont_ask` now asserting that `set_share` never
+  grants, and `presence_text`, `tone`, `a11y_value`, `select_hint` and
+  both `loading_text` fields asserted in the existing projection tests;
+  clippy (`--no-deps --all-targets`) on muster-app-core with only the
+  known `desktop_startup.rs:511`; `rustfmt --check` on the touched Rust
+  files; both `gen-protos.sh` scripts, rerun with no diff; `cargo build
+  -p muster-ffi`, then `swift build` and the full `swift test` in
+  `src/native/apple/MusterApp` linked against it (389 tests, 0
+  failures); `python3 scripts/check-i18n.py`, `python3
+  src/muster/scripts/check-layers.py`, `scripts/check-adr.sh
+  origin/main` and `python3 scripts/check-public-content.py`.
+  `xcodebuild` was not run.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS

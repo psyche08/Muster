@@ -68,6 +68,7 @@ final class ArrangementSheetTests: XCTestCase {
                     $0.thisMac = true
                     $0.state = .online
                     $0.a11YPosition = "Studio Display is left of Mac-B"
+                    $0.a11YValue = "This Mac"
                     $0.labelTile = true
                     $0.places = places(of: "b", "Mac-B", enabled: !modified)
                 },
@@ -91,6 +92,7 @@ final class ArrangementSheetTests: XCTestCase {
                     $0.colorSlot = 1
                     $0.pointerHere = true
                     $0.a11YPosition = "LG UltraFine is right of Mac-A"
+                    $0.a11YValue = "Mac-B, Pointer is here"
                     $0.labelTile = true
                     $0.places = places(of: "a", "Mac-A", enabled: !modified)
                 },
@@ -104,6 +106,7 @@ final class ArrangementSheetTests: XCTestCase {
                     $0.colorSlot = 2
                     $0.state = .offline
                     $0.a11YPosition = "Display 1 touches no other display"
+                    $0.a11YValue = "Mac-C, Offline"
                     $0.labelTile = true
                 },
             ]
@@ -510,16 +513,16 @@ final class ArrangementSheetTests: XCTestCase {
         XCTAssertEqual(SharedMacsMiniMap.tileLabel(unplaced), "Built-in Display")
     }
 
-    func testSpokenValueNamesTheMacAndThePointer() {
+    /// The value is Rust's, the same as the mini map's: the Mac, the
+    /// state in words and the pointer, punctuated by the language.
+    func testSpokenValueIsRusts() {
         let view = draft()
-        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[0]), "This Mac")
-        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[1]), "")
-        // One localized sentence, so each language punctuates it.
-        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[2]), String(localized: "Mac-B, pointer is here"))
-        XCTAssertEqual(ArrangementPresentation.spokenValue(view.tiles[2]), "Mac-B, pointer is here")
+        XCTAssertEqual(view.tiles.map(ArrangementPresentation.spokenValue),
+                       ["This Mac", "", "Mac-B, Pointer is here", "Mac-C, Offline"])
+        XCTAssertEqual(view.tiles.map(ArrangementPresentation.spokenValue), view.tiles.map(SharedMacsMiniMap.tileValue))
         var alone = view.tiles[1]
         alone.pointerHere = true
-        XCTAssertEqual(ArrangementPresentation.spokenValue(alone), String(localized: "Pointer is here"))
+        XCTAssertEqual(ArrangementPresentation.spokenValue(alone), "", "Swift adds no words of its own")
     }
 
     func testIssuesSpeakTheirToneFirst() {
@@ -615,6 +618,8 @@ final class ArrangementSheetTests: XCTestCase {
         let minimum = ArrangementSheet.minimumSize
         var unselected = draft()
         unselected.selected = ""
+        unselected.selectedDetail = ""
+        unselected.selectHint = "Select a display to change its position"
         for view in [draft(), conflicted(), draft(modified: false), unselected] {
             for size in [minimum, CGSize(width: 960, height: 640)] {
                 let recorder = Recorder()

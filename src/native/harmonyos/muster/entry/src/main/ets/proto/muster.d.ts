@@ -31283,6 +31283,9 @@ export namespace muster {
 
             /** DeskView releaseLine */
             releaseLine?: (string|null);
+
+            /** DeskView loadingText */
+            loadingText?: (string|null);
         }
 
         /** Represents a DeskView. */
@@ -31413,6 +31416,9 @@ export namespace muster {
 
             /** DeskView releaseLine. */
             public releaseLine: string;
+
+            /** DeskView loadingText. */
+            public loadingText: string;
 
             /**
              * Creates a new DeskView instance using the specified properties.
@@ -31552,6 +31558,12 @@ export namespace muster {
 
             /** DeskMemberRow menuActions */
             menuActions?: (muster.app.IPanelAction[]|null);
+
+            /** DeskMemberRow shareAction */
+            shareAction?: (muster.app.IPanelAction|null);
+
+            /** DeskMemberRow presenceText */
+            presenceText?: (string|null);
         }
 
         /** Represents a DeskMemberRow. */
@@ -31601,6 +31613,12 @@ export namespace muster {
 
             /** DeskMemberRow menuActions. */
             public menuActions: muster.app.IPanelAction[];
+
+            /** DeskMemberRow shareAction. */
+            public shareAction?: (muster.app.IPanelAction|null);
+
+            /** DeskMemberRow presenceText. */
+            public presenceText: string;
 
             /**
              * Creates a new DeskMemberRow instance using the specified properties.
@@ -31844,6 +31862,9 @@ export namespace muster {
 
             /** DeskTileView places */
             places?: (muster.app.IDeskPlaceOption[]|null);
+
+            /** DeskTileView a11yValue */
+            a11yValue?: (string|null);
         }
 
         /** Represents a DeskTileView. */
@@ -31896,6 +31917,9 @@ export namespace muster {
 
             /** DeskTileView places. */
             public places: muster.app.IDeskPlaceOption[];
+
+            /** DeskTileView a11yValue. */
+            public a11yValue: string;
 
             /**
              * Creates a new DeskTileView instance using the specified properties.
@@ -32251,6 +32275,9 @@ export namespace muster {
 
             /** DeskDraftView loadTheirs */
             loadTheirs?: (muster.app.IPanelAction|null);
+
+            /** DeskDraftView selectHint */
+            selectHint?: (string|null);
         }
 
         /** Represents a DeskDraftView. */
@@ -32312,6 +32339,9 @@ export namespace muster {
 
             /** DeskDraftView loadTheirs. */
             public loadTheirs?: (muster.app.IPanelAction|null);
+
+            /** DeskDraftView selectHint. */
+            public selectHint: string;
 
             /**
              * Creates a new DeskDraftView instance using the specified properties.
@@ -32397,6 +32427,9 @@ export namespace muster {
 
             /** PermissionRow fixes */
             fixes?: (muster.app.IPanelAction[]|null);
+
+            /** PermissionRow tone */
+            tone?: (muster.app.Tone|null);
         }
 
         /** Represents a PermissionRow. */
@@ -32440,6 +32473,9 @@ export namespace muster {
 
             /** PermissionRow fixes. */
             public fixes: muster.app.IPanelAction[];
+
+            /** PermissionRow tone. */
+            public tone: muster.app.Tone;
 
             /**
              * Creates a new PermissionRow instance using the specified properties.
@@ -32851,6 +32887,15 @@ export namespace muster {
 
             /** MonitorsView emptyText */
             emptyText?: (string|null);
+
+            /** MonitorsView loadingText */
+            loadingText?: (string|null);
+
+            /** MonitorsView askBeforeDim */
+            askBeforeDim?: (boolean|null);
+
+            /** MonitorsView askBeforeDimLabel */
+            askBeforeDimLabel?: (string|null);
         }
 
         /** Represents a MonitorsView. */
@@ -32885,6 +32930,15 @@ export namespace muster {
 
             /** MonitorsView emptyText. */
             public emptyText: string;
+
+            /** MonitorsView loadingText. */
+            public loadingText: string;
+
+            /** MonitorsView askBeforeDim. */
+            public askBeforeDim: boolean;
+
+            /** MonitorsView askBeforeDimLabel. */
+            public askBeforeDimLabel: string;
 
             /**
              * Creates a new MonitorsView instance using the specified properties.
@@ -33352,6 +33406,9 @@ export namespace muster {
 
             /** MonitorsIntent setDdc */
             setDdc?: (muster.app.ISetDdc|null);
+
+            /** MonitorsIntent setAskBeforeDim */
+            setAskBeforeDim?: (boolean|null);
         }
 
         /** Represents a MonitorsIntent. */
@@ -33369,8 +33426,11 @@ export namespace muster {
             /** MonitorsIntent setDdc. */
             public setDdc?: (muster.app.ISetDdc|null);
 
+            /** MonitorsIntent setAskBeforeDim. */
+            public setAskBeforeDim?: (boolean|null);
+
             /** MonitorsIntent op. */
-            public op?: ("setLevel"|"setDdc");
+            public op?: ("setLevel"|"setDdc"|"setAskBeforeDim");
 
             /**
              * Creates a new MonitorsIntent instance using the specified properties.

@@ -38,6 +38,9 @@ public enum PanelFocusID: Hashable, Sendable {
     /// buttons, by the key of what it draws: this Mac's switch (the
     /// DeskView's key), the mini map (the layout's) or a member row.
     case sharedMacs(String)
+    /// A member's "Share with {mac}" switch, by the member's key: Rust
+    /// swaps the action under it when it flips, and focus stays on it.
+    case memberShare(String)
     case monitor(String)
     case disconnected(String)
     case device(String)
@@ -511,7 +514,10 @@ enum DeskActions {
                 found.append(action)
             }
         }
-        for member in desk.members where member.key == rowKey { found += member.actions + member.menuActions }
+        for member in desk.members where member.key == rowKey {
+            found += member.actions + member.menuActions
+            if member.hasShareAction { found.append(member.shareAction) }
+        }
         for candidate in desk.candidates where candidate.key == rowKey && candidate.hasAdd { found.append(candidate.add) }
         for permission in desk.permissions where permission.key == rowKey { found += permission.fixes }
         if desk.hasLayout {

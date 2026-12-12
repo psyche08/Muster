@@ -294,22 +294,24 @@ fn shared(policy: &v1::DeskPolicy, device: &str) -> bool {
         .any(|grant| grant.device_id == device && shares_with(grant))
 }
 
-/// How a Mac's tiles are drawn (ADR 0436 §10): OFFLINE while the roster or
-/// the layout says it is offline; PAUSED while its outbound line (§5) reads
-/// NOT_SHARED or NOT_SHARING, and for this Mac's own while its switch is
-/// off; otherwise ONLINE. A Mac with no entry here, drawn only in the draft,
-/// is PAUSED: this Mac does not share with it.
+/// How a Mac's tiles are drawn (ADR 0436 §10), with the word VoiceOver
+/// says for it: OFFLINE while the roster or the layout says it is offline;
+/// PAUSED while its outbound line (§5) reads NOT_SHARED ("Not shared") or
+/// NOT_SHARING ("Not sharing"), and for this Mac's own while its switch is
+/// off; otherwise ONLINE, with no word. A Mac with no entry here, drawn
+/// only in the draft, is PAUSED and not shared: this Mac does not share
+/// with it.
 fn tile_state(
     state: &State,
     status: &v1::DeskStatus,
     policy: &v1::DeskPolicy,
     device: &str,
-) -> TileState {
+) -> (TileState, String) {
     if state.is_self(device) {
         return if policy.enabled {
-            TileState::Online
+            (TileState::Online, String::new())
         } else {
-            TileState::Paused
+            (TileState::Paused, t!(desk::TILE_NOT_SHARING))
         };
     }
     let offline = status
@@ -318,12 +320,34 @@ fn tile_state(
         .is_some_and(|doc| doc.offline.iter().any(|d| d == device))
         || presence(state, device) == Presence::Offline;
     if offline {
-        return TileState::Offline;
+        return (TileState::Offline, t!(desk::TILE_OFFLINE));
     }
     match outbound_state(state, status, device) {
-        None | Some(AccessState::NotShared | AccessState::NotSharing) => TileState::Paused,
-        Some(_) => TileState::Online,
+        None | Some(AccessState::NotShared) => (TileState::Paused, t!(desk::TILE_NOT_SHARED)),
+        Some(AccessState::NotSharing) => (TileState::Paused, t!(desk::TILE_NOT_SHARING)),
+        Some(_) => (TileState::Online, String::new()),
     }
+}
+
+/// A tile's spoken value, the same in the mini map and the sheet: its
+/// Mac's name on the label tile, its state in words while PAUSED or
+/// OFFLINE, and the pointer, joined as each language punctuates a list.
+fn a11y_value(mac_label: &str, state_word: &str, pointer_here: bool) -> String {
+    let pointer = if pointer_here {
+        t!(desk::TILE_POINTER)
+    } else {
+        String::new()
+    };
+    [mac_label, state_word, pointer.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .fold(String::new(), |list, item| {
+            if list.is_empty() {
+                item.to_owned()
+            } else {
+                t!(desk::A11Y_JOIN, list = list, item = item)
+            }
+        })
 }
 
 /// "Arrange…": it opens the draft and Settings › Shared Macs.
@@ -438,6 +462,14 @@ fn tile_views(
             let this_mac = state.is_self(device);
             let mac = name(state, device);
             let label = label_of(tiles, device) == Some(i);
+            // "This Mac" on this Mac's own label tile.
+            let mac_label = match (label, this_mac) {
+                (false, _) => String::new(),
+                (true, true) => t!(menu::SCOPE_THIS_MAC),
+                (true, false) => mac.clone(),
+            };
+            let (drawn, state_word) = tile_state(state, status, &policy, device);
+            let pointer_here = label && pointer.as_deref() == Some(device);
             let mut actions = Vec::new();
             if map {
                 actions.push(arrange_action(&policy));
@@ -451,16 +483,12 @@ fn tile_views(
                 uuid: tile.uuid.clone(),
                 rect: Some(desk_rect(&frame(tile))),
                 title: titles[i].clone(),
-                // "This Mac" on this Mac's own label tile.
-                mac_label: match (label, this_mac) {
-                    (false, _) => String::new(),
-                    (true, true) => t!(menu::SCOPE_THIS_MAC),
-                    (true, false) => mac,
-                },
+                a11y_value: a11y_value(&mac_label, &state_word, pointer_here),
+                mac_label,
                 color_slot: status.color_slots.get(device).copied().unwrap_or_default(),
                 this_mac,
-                state: tile_state(state, status, &policy, device) as i32,
-                pointer_here: label && pointer.as_deref() == Some(device),
+                state: drawn as i32,
+                pointer_here,
                 a11y_position: a11y_position(state, tiles, &titles, i),
                 label_tile: label,
                 actions,
@@ -618,6 +646,12 @@ pub(super) fn draft_view(state: &State, status: &v1::DeskStatus) -> Option<app::
             draft.selected.clone()
         } else {
             String::new()
+        },
+        // The inspector says what to do while it has nothing to show.
+        select_hint: if selected.is_some() {
+            String::new()
+        } else {
+            t!(desk::SELECT_HINT)
         },
         selected_detail,
         selected_x,

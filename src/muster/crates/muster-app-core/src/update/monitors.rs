@@ -49,6 +49,7 @@ const LIST: &str = "list";
 const PREVIEW: &str = "preview";
 const SET_LEVEL: &str = "set_level";
 const SET_DDC: &str = "set_ddc";
+const SET_ASK_BEFORE_DIM: &str = "set_ask_before_dim";
 const CONNECT: &str = "connect";
 
 /// What joins the parts of a display's detail line.
@@ -413,7 +414,8 @@ fn write(state: &mut State, ctx: &Ctx, op: Op) {
         Op::Connect(uuid) => (CONNECT, uuid.clone()),
         Op::Forget(uuid) => (FORGET, uuid.clone()),
         Op::Refresh(uuid) => (REFRESH, uuid.clone()),
-        Op::Watch(_) | Op::SetAskBeforeDim(_) => ("request", String::new()),
+        Op::SetAskBeforeDim(_) => (SET_ASK_BEFORE_DIM, String::new()),
+        Op::Watch(_) => ("request", String::new()),
     };
     #[cfg(test)]
     state.monitors.sent.push(op.clone());
@@ -494,6 +496,8 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::MonitorsIntent) 
                 }),
             );
         }
+        // musterd's stored setting; nothing dims here until ADR 0433.
+        Some(I::SetAskBeforeDim(ask)) => write(state, ctx, Op::SetAskBeforeDim(ask)),
         None => {}
     }
 }
@@ -715,8 +719,11 @@ pub(crate) fn view(state: &State) -> Option<app::MonitorsView> {
         // Until the helper has listed the displays, no display is claimed
         // and "no display" is never said.
         view.loading = true;
+        view.loading_text = t!(monitors::LOADING);
         return Some(view);
     };
+    view.ask_before_dim = status.ask_before_dim;
+    view.ask_before_dim_label = t!(monitors::ASK_BEFORE_DIM);
     let now = super::desk::now_ms();
     let titles = titles(status);
     let title = |uuid: &str| titles.get(uuid).cloned().unwrap_or_default();

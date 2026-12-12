@@ -102,7 +102,9 @@ order:
    - `release_hint`, then `take_back` and `resume` while present;
    - `notice` in `notice_tone`;
    - `empty_text` with `empty_action`;
-   - a progress indicator while `loading`.
+   - a progress indicator with Rust's `loading_text` ("Checking sharing…")
+     while `loading`; the Members and Access tile (§6) gives its
+     indicator the same text as its tooltip and spoken label.
 2. **The mini map and Arrange…** (no header), while `layout` carries
    `arrange`: ADR 0437's mini map view (`SharedMacsMiniMap`) 160 pt tall
    while `layout` has a tile (§5), then the button, trailing, sent as
@@ -110,13 +112,19 @@ order:
    Mac first") while no Mac is shared. Rust answers with the draft and
    Shared Macs, and the sheet shows (§5).
 3. **Shared Macs**, every `members` row (not only `panel_members`): the
-   presence dot, `name`, `path_label`, the `inbound` and `outbound`
-   lines in their tones, one switch labelled `share_label` bound to
-   `share` that sends `DeskIntent.set_share{device_id, on}`, and the
-   row's `actions` ("Remove from Shared Macs…"). The switch asks nothing:
-   turning it off only takes access away, and turning it on is the
-   deliberate act ADR 0436 §5 names. Both lines are drawn as Rust sends
-   them, so a Mac that is not shared reads "Not shared with {mac}" twice.
+   presence dot (spoken and on hover as `presence_text`), `name`,
+   `path_label`, the `inbound` and `outbound` lines in their tones, one
+   switch labelled `share_label` bound to `share`, and the row's
+   `actions` ("Remove from Shared Macs…"). Flipping the switch either way
+   presses Rust's `share_action` (§3): turning a share on shows Rust's
+   Share Confirm as an alert and sends only on Share; turning it off is
+   sent at once (ADR 0436 §5). The switch is disabled while Rust sends no
+   enabled action, and the page never sends `set_share`, so Settings has
+   no one-click grant. It used to send `set_share` both ways with no
+   Confirm; the panel's member rows gained the same switch, and a share
+   turned on in one click from either place was the gap. Both lines are
+   drawn as Rust sends them, so a Mac that is not shared reads "Not
+   shared with {mac}" twice.
 4. **Add a Mac**, every `candidates` row: `name`, `detail` and its `add`
    action ("Add…", with its Confirm, disabled with its reason without
    `desk.v1`).
@@ -137,10 +145,10 @@ order:
    SF Symbol for `state`, `needed_for`; while the state is not GRANTED,
    `holder_name`, `holder_path` (selectable) and `instruction`; then the
    row's `fixes` (Request Access, Open System Settings, Restart, Copy
-   Path). The colour is the panel's (`SharedMacsSection.permissionTone`):
-   a missing required row is FAILED, a required one waiting for a restart
+   Path). The colour is Rust's `tone`, the same as the panel's: a missing
+   required row is FAILED, a required one waiting for a restart
    ATTENTION, and a row no enabled feature needs stays plain
-   (menu-bar-ui §4.10). There is no Screen Recording row: Settings › This
+   (menu-bar-ui §4.10). Swift no longer derives it. There is no Screen Recording row: Settings › This
    device keeps its own.
 
 Not drawn: a clipboard switch, per-right switches, one-way access, and
@@ -169,7 +177,8 @@ and ADR 0436 projects no field for it.
 
 This Mac's displays only (`MonitorsView`), until ADR 0433:
 
-- a progress indicator while `loading`; `empty_text` once listed;
+- a progress indicator with Rust's `loading_text` ("Reading displays…")
+  while `loading`; `empty_text` once listed;
 - one section per `MonitorGroup`, headed by `title` and `summary`;
 - each `MonitorRow`: `title`, `detail`; a "Brightness" slider labelled
   `a11y_label` while `has_level`, showing `target_percent` while
@@ -196,13 +205,18 @@ This Mac's displays only (`MonitorsView`), until ADR 0433:
   button belongs to;
 - "Disconnected": each `DisconnectedMonitor` with its actions (Reconnect,
   Forget), named by its `title` the same way;
+- a switch labelled `ask_before_dim_label` ("Ask before dimming"),
+  bound to `ask_before_dim`, in its own section once Rust labels it (once
+  the displays are listed). It sends `MonitorsIntent.set_ask_before_dim`,
+  which writes musterd's stored `monitors.ask_before_dim` (ADR 0432); a
+  refusal shows as the FAILED `notice`;
 - `notice` in `notice_tone`.
 
-Dim all, Restore, the outcome strip, "Ask before dimming" and "Who can
-change these displays" wait for ADR 0433. musterd already stores "Ask
-before dimming" (`monitors.ask_before_dim`, ADR 0432), but `MonitorsView`
-projects no field for it and `MonitorsIntent` has no op, so the page
-draws no control for it until there is a Dim all to ask about.
+Dim all, Restore, the outcome strip and "Who can change these displays"
+wait for ADR 0433, so nothing on the page dims yet. "Ask before dimming"
+was first left for ADR 0433 too, since there is no Dim all to ask about;
+it is drawn now because the setting already exists in musterd and the
+page is where it is changed (ADR 0436 §6).
 
 ### 5. The arrangement sheet and the mini map
 
@@ -253,7 +267,8 @@ draws no control for it until there is a Dim all to ask about.
 - **Inspector** (200 pt): `selected_detail`, the X and Y fields
   (`selected_x`, `selected_y`, desk points, sent as `move_tile` when a
   field commits a changed value) and the selected tile's `a11y_position`.
-  With nothing selected the fields are empty and disabled.
+  With nothing selected the fields are empty and disabled, under Rust's
+  `select_hint` ("Select a display to change its position").
 - **Keyboard.** The canvas is one stop in the window's key view loop;
   the selection is its cursor. Inside it, Tab and Shift-Tab send
   `select_tile` for the next or previous tile in Rust's `tiles` order
@@ -277,9 +292,11 @@ draws no control for it until there is a Dim all to ask about.
   cannot show over a sheet; the draft's buttons carry none today.
 - **VoiceOver.** The canvas is a container labelled "Arrangement". Each
   tile is one element labelled with Rust's `a11y_position` sentence (the
-  title when it has none), valued with `mac_label` on the label tile and
-  "Pointer is here" on `pointer_here` (one localized phrase, "Mac-B,
-  pointer is here", when both apply, so each language punctuates it),
+  title when it has none), valued with Rust's `a11y_value`, the same as
+  the mini map's: its Mac on the label tile, "Offline", "Not shared" or
+  "Not sharing" for a hatched or dashed tile, and "Pointer is here",
+  joined as each language punctuates a list (ADR 0436 §10; Swift used to
+  compose "Mac-B, pointer is here" and left PAUSED and OFFLINE unsaid),
   marked selected, selected by its default action, and offering its
   enabled places as custom actions. Each issue is spoken with its tone
   first, "Error: …" for FAILED and "Warning: …" for ATTENTION, since the
@@ -321,8 +338,10 @@ draws no control for it until there is a Dim all to ask about.
   connections", its footer, "Connect over", "Release" (收回控制),
   "Permissions", and for §4 and §5
   "Brightness", "Control", "Use DDC/CI for this display", "Disconnected"
-  and "Arrangement", with the inspector's "X" and "Y" and VoiceOver's
-  "Pointer is here" (排列, X, Y, 指针在这里). Everything else is Rust text and is never
+  and "Arrangement", with the inspector's "X" and "Y" (排列, X, Y).
+  "Pointer is here" and "%@, pointer is here" were literals here and are
+  now Rust's `a11y_value`; they were removed from the String Catalog.
+  Everything else is Rust text and is never
   translated in Swift. zh-Hans keeps computer terms in English and uses
   键盘和鼠标, 显示器, 共享的 Mac and 收回控制. A one-line title that
   truncates carries its full text as a tooltip.
@@ -602,6 +621,20 @@ See §8. Results are recorded here as each slice lands.
   `testTrackpadHistoryResponsesPreserveAnchorAcrossPages`), which this
   work does not touch; they passed alone and in the full rerun on an
   idle machine.
+- The gaps closed in Rust (ADR 0436 Verification, 2026-12-12), drawn
+  here: the member switch presses `share_action` (Share as an alert that
+  sends only on Share, turning off sent at once, `SettingsActions
+  .setShare` replaced by `flipShare`); permission colour from `tone`;
+  `loading_text` beside the progress indicators of Shared Macs, its tile
+  and Displays; `select_hint` in the inspector; tiles valued by
+  `a11y_value`; and Settings › Displays gains "Ask before dimming"
+  (`SettingsActions.setAskBeforeDim`). Checks: the full `swift test`
+  (389 tests, 0 failures), with
+  `SharedMacsSettingsTests.testShareSwitchAsksBeforeSharingAndStopsAtOnce`,
+  `DisplaysSettingsTests.testAskBeforeDimSendsItsIntent`,
+  `ArrangementSheetTests.testSpokenValueIsRusts` and the sheet laid out
+  with the hint; `python3 scripts/check-i18n.py`. `xcodebuild` was not
+  run.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there, and no acceptance is planned for them. Windows and
@@ -615,9 +648,12 @@ See §8. Results are recorded here as each slice lands.
   Mac-B's switch off on Mac-A walls both ways; "Connect over" changes the
   binding only when another choice is picked; Arrange… opens the sheet,
   a drag snaps with guides, Apply is blocked while a Mac touches no
-  other, Return applies and Escape cancels, closing the window and
+  other, Return applies and Escape cancels, the inspector reads its hint
+  with nothing selected, closing the window and
   reopening Settings shows the same draft, and VoiceOver reads each
   tile's position; the page's mini map opens Arrange… on a click and its
-  tile menu's Stop Sharing asks first; the panel's Manage…, Add a Mac…
+  tile menu's Stop Sharing asks first; a member's switch asks once
+  before sharing and turns off at once; "Ask before dimming" keeps its
+  value across a musterd restart; the panel's Manage…, Add a Mac…
   and Arrange… open Settings on Shared Macs, also with the main window
   closed or minimized; every page in English and Simplified Chinese.
