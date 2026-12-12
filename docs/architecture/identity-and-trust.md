@@ -84,6 +84,13 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 - Whether locked control is permitted;
 - AX-controllable App allowlist: Codex and Claude by default; any other app only after its independent profile and identity verification are complete.
 
+**Operator terminology.** Admin is a desktop or phone with the signed admin
+role. Standard is a desktop or phone with the member role. Server is a
+controlled-only server with the member role. Standard is a display term.
+The wire format retains separate device kind and role. Administration
+covers membership and grants. Device services also require their own
+permissions and the target's local policy.
+
 **Controlled-only devices.** A `server` record is a Linux machine, which is
 controlled only ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)):
 it offers its services to members that hold a grant for it and never acts on
@@ -91,7 +98,8 @@ another device. Every target refuses it as a subject in `authorize` below and
 in every member-level request; it joins with no scopes; it never counts as an
 admin in the fold, so nothing it signs enters the roster; it cannot create a
 network. The kind is fixed by the admin-signed `Add`, and no `Update` changes
-it. Replies to connections a target opened to it still pass the vnet filter.
+it. A server may reply to inbound service flows and echo requests but cannot
+initiate virtual network traffic ([ADR 0471](../adr/0471-reply-only-servers.md)).
 
 One authorization function is used by service streams, forwarding streams, and vnet packet filtering:
 
