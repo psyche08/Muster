@@ -148,22 +148,24 @@ mod tests {
     fn editing_a_mixed_cli_assignment_cannot_restore_a_revoked_provider() {
         let a = DeviceId([1; 32]);
         let b = DeviceId([2; 32]);
-        let mut grants = ServiceGrants::default();
-        grants.agents = Some(GrantSet {
-            all_devices: false,
-            rules: vec![
-                DeviceGrant {
-                    scope: "agents:orca".parse().unwrap(),
-                    devices: [a, b].into(),
-                    keyboard: false,
-                },
-                DeviceGrant {
-                    scope: "agents:codex-cli".parse().unwrap(),
-                    devices: [a].into(),
-                    keyboard: false,
-                },
-            ],
-        });
+        let grants = ServiceGrants {
+            agents: Some(GrantSet {
+                all_devices: false,
+                rules: vec![
+                    DeviceGrant {
+                        scope: "agents:orca".parse().unwrap(),
+                        devices: [a, b].into(),
+                        keyboard: false,
+                    },
+                    DeviceGrant {
+                        scope: "agents:codex-cli".parse().unwrap(),
+                        devices: [a].into(),
+                        keyboard: false,
+                    },
+                ],
+            }),
+            ..Default::default()
+        };
         let mut displayed = view(&grants);
         let rules = &mut displayed.agents.as_mut().unwrap().rules;
         assert!(rules.iter().all(|r| r.scope != "agents:orca"));
