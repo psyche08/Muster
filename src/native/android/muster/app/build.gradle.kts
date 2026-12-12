@@ -32,8 +32,8 @@ android {
         applicationId = "dev.linsheng.muster"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.7.0"
+        versionCode = 6
+        versionName = "1.7.1"
         // Only arm64-v8a is shipped; this also drops the other ABIs that
         // dependencies bring (ADR 0420).
         ndk { abiFilters += "arm64-v8a" }
