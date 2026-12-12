@@ -20,6 +20,7 @@ enum Inner {
         provider: Provider,
         text: String,
         invalidated: bool,
+        peer: Option<(String, String)>,
         /// Provider time (Unix seconds) of the first turn end appended after
         /// the press without the text before it.
         turn_ended: Option<u64>,
@@ -35,9 +36,27 @@ impl Receipt {
             provider,
             text: text.trim_end().into(),
             invalidated: false,
+            peer: None,
             turn_ended: None,
         }))
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn for_peer(
+        path: &Path,
+        text: &str,
+        session: String,
+        mid: String,
+    ) -> std::io::Result<Self> {
+        Ok(Self(Inner::Transcript {
+            tail: Tail::from_end(path)?,
+            provider: crate::claude::PROVIDER,
+            text: text.into(),
+            peer: Some((session, mid)),
+            invalidated: false,
+            turn_ended: None,
+        }))
+    }
+
     /// The receipt for a discovered session, from whatever its provider keeps.
     pub fn for_session(session: &Discovered, text: &str) -> std::io::Result<Self> {
         if let Some(own) = session.provider.driver().receipt(session, text) {
@@ -73,14 +92,15 @@ impl Receipt {
         }
     }
     pub fn confirmed(&mut self) -> bool {
-        let (tail, provider, text, invalidated, turn_ended) = match &mut self.0 {
+        let (tail, provider, text, invalidated, turn_ended, peer) = match &mut self.0 {
             Inner::Transcript {
                 tail,
                 provider,
                 text,
                 invalidated,
                 turn_ended,
-            } => (tail, *provider, text, invalidated, turn_ended),
+                peer,
+            } => (tail, *provider, text, invalidated, turn_ended, peer),
             Inner::NoRollout => return false,
         };
         let Ok(read) = tail.read() else {
@@ -91,6 +111,12 @@ impl Receipt {
             return false;
         }
         for (_, record) in &read.records {
+            if let Some((session, mid)) = peer {
+                if crate::claude_peer::prompt(record, session, Some(mid)) == Some(text.as_str()) {
+                    return true;
+                }
+                continue;
+            }
             if user_text(record, provider).is_some_and(|t| text_matches(provider, text, &t)) {
                 return true;
             }

@@ -268,6 +268,7 @@ pub fn ends_turn(records: &Records, record: &Value) -> bool {
 pub struct Reader {
     provider: Provider,
     sidechain: bool,
+    peer_session: Option<String>,
     attachment_home: Option<PathBuf>,
     records: &'static Records,
     hooks: &'static dyn Hooks,
@@ -333,6 +334,7 @@ impl JsonlViewer {
         hooks: &'static dyn Hooks,
     ) -> Self {
         let mut reader = Reader::new(discovered.provider, records, hooks, discovered.meta.clone());
+        reader.bind_local(discovered);
         reader.attachment_home = hooks.attachment_home(&discovered.path);
         // Only a separately discovered child file may include sidechain records.
         // A mixed parent transcript must keep filtering its embedded sidechains.
@@ -350,6 +352,10 @@ impl JsonlViewer {
 }
 
 impl Reader {
+    pub(crate) fn bind_local(&mut self, d: &Discovered) {
+        self.peer_session = crate::claude_peer::local_id(d).map(str::to_owned);
+    }
+
     pub fn new(
         provider: Provider,
         records: &'static Records,
@@ -359,6 +365,7 @@ impl Reader {
         Self {
             provider,
             sidechain: false,
+            peer_session: None,
             attachment_home: None,
             records,
             hooks,
@@ -632,6 +639,23 @@ impl Reader {
 
     fn ingest(&mut self, offset: u64, record: &Value, out: &mut Vec<Message>) {
         let records = self.records;
+        // Render just the body. Never feed peer metadata into title,
+        // command, approval or human-input recognition.
+        if let Some(id) = &self.peer_session
+            && let Some(body) = crate::claude_peer::prompt(record, id, None)
+        {
+            let at = RecordAt {
+                ts: timestamp(records, record),
+                phase: "",
+            };
+            out.push(Self::message_of(
+                &at,
+                offset.to_string(),
+                Part::text(Role::User),
+                body.to_owned(),
+            ));
+            return;
+        }
         if skipped(records, record) {
             return;
         }

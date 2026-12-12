@@ -15,6 +15,7 @@ pub mod chat_catalog;
 pub mod claude;
 pub mod claude_cards;
 pub mod claude_identity;
+pub mod claude_peer;
 pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;

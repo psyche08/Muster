@@ -179,6 +179,27 @@ pub fn process_start(pid: u32) -> Option<u64> {
 
 /// Preserve the difference between a confirmed exit and unavailable OS evidence.
 pub fn observe_process_start(pid: u32) -> std::io::Result<Option<u64>> {
+    Ok(process_info(pid)?.map(|(start, _)| start))
+}
+
+/// Claude Desktop can launch Code directly or via its launcher. Verify
+/// both signed endpoints and keep the observed lineage stable.
+pub fn claude_desktop_worker(pid: u32) -> Option<u64> {
+    let (start, parent) = process_info(pid).ok()??;
+    let launcher = process_info(parent).ok()??;
+    let requirement = muster_core::apps::CLAUDE.requirement();
+    if !process_satisfies(pid, crate::requirements::CLAUDE_CLI)
+        || !(process_satisfies(parent, &requirement)
+            || (launcher.1 > 1 && process_satisfies(launcher.1, &requirement)))
+        || process_info(parent).ok()?? != launcher
+        || process_info(pid).ok()?? != (start, parent)
+    {
+        return None;
+    }
+    Some(start)
+}
+
+fn process_info(pid: u32) -> std::io::Result<Option<(u64, u32)>> {
     #[repr(C)]
     struct ProcBsdInfo {
         pbi_flags: u32,
@@ -240,9 +261,10 @@ pub fn observe_process_start(pid: u32) -> std::io::Result<Option<u64>> {
         // SZOMB: no live process behind this session.
         return Ok(None);
     }
-    Ok(Some(
+    Ok(Some((
         info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
-    ))
+        info.pbi_ppid,
+    )))
 }
 
 #[cfg(test)]

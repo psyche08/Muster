@@ -49,7 +49,28 @@ the network or export account state to a viewer.
 
 ## Claude Desktop on macOS
 
-### What can be read without AX
+### Continue a live local Code conversation
+
+Muster can send a prompt to the original, idle Claude Desktop Code worker
+from a paired viewer. This uses an unofficial local peer protocol
+([ADR 0477](adr/0477-claude-desktop-peer.md)). Select the existing session
+and send normally. No new Claude login, session resume, hook, or global
+Claude setting is required. Keep Claude Desktop and the session open.
+
+The worker receives a peer message from **Muster**. Claude can decline
+an instruction or ask for confirmation. Existing device permissions and
+Claude approvals still apply. A transcript receipt confirms delivery of
+the prompt. A model reply is a separate event. Check the original session
+if delivery remains unknown. Never repeat an uncertain send by another
+route. Questions and approvals still use native controls.
+
+This path requires a unique current Desktop binding and a signed, idle
+worker with a private local messaging endpoint. A busy or unverifiable
+advertised worker blocks submission. When no endpoint is advertised,
+the existing native controls remain available with Accessibility access.
+Regular Chat, Cowork and remote sessions have no new writer here.
+
+### Earlier read-only observations
 
 Tested Desktop 19.9903.1 with Claude Code 2.1.341. On one machine
 [claude agents --json](https://code.claude.com/docs/en/agent-view)
@@ -98,7 +119,7 @@ viewer. A timeout, duplicate, revoked grant or stale response must leave
 the provider in control. A hook that runs during tool use cannot start an
 idle turn. Do not auto-approve or install global hooks during discovery.
 
-No Claude settings, hooks, messages or permissions were changed. No public
+No Claude settings, hooks or permissions were changed. No public
 writer was established for regular Claude Chat or Cowork. Keep the existing
 native send route for those surfaces. To promote any proposed route, use
 two disposable sessions, prove one original user turn and reply, no sibling
