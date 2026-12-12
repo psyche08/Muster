@@ -93,6 +93,8 @@ pub(super) fn update_additional(
 /// either, so its empty sets are never consulted.
 fn cards(profile: &AppProfile) -> &'static muster_agent::profile::Questions {
     const NONE: muster_agent::profile::Questions = muster_agent::profile::Questions {
+        recommended_suffix: None,
+        skip: &[],
         editor_placeholders: &[],
         open: &[],
         submit: &[],
@@ -312,7 +314,7 @@ impl NativeAppController {
                     "submit_visible": tree.command_control(&form, cards(self.profile).submit, false).is_some(),
                     "submit_enabled": tree.command(&form, cards(self.profile).submit).is_some()
                 }),
-                None => serde_json::json!({"question": q.id, "matched": false, "miss": tree.form_miss(&pending, q)})
+                None => serde_json::json!({"question": q.id, "matched": false, "miss": tree.form_miss(&pending, q, cards(self.profile))})
             }
         }).collect();
         let application_focus = self.app.element("AXFocusedUIElement");
@@ -559,7 +561,7 @@ impl NativeAppController {
                 .collect();
             let why = match tree.form_for(pending, question, cards(self.profile)) {
                 Some(_) => "form matched; submit control not ready".to_owned(),
-                None => tree.form_miss(pending, question),
+                None => tree.form_miss(pending, question, cards(self.profile)),
             };
             log::warn!(
                 "AX question controls timeout: session={} question={} submit={} visible={visible:?} why={why}",
@@ -574,50 +576,41 @@ impl NativeAppController {
         &self,
         pending: &PendingInteraction,
         generation: u64,
-        first: &InteractionQuestion,
     ) -> Result<(), Error> {
-        // A failed attempt can leave Claude on a later page. Back is only
-        // admitted inside a uniquely matched live question form, never the
-        // application's identically named navigation control.
-        for _ in 0..pending.questions.len() {
-            let tree = self.fresh_question_tree(pending, generation)?;
-            if tree.form_for(pending, first, cards(self.profile)).is_some() {
+        let mut expected = None;
+        loop {
+            let (tree, index, form) = muster_agent::questions::wait_for_page(
+                pending,
+                cards(self.profile),
+                expected,
+                || self.fresh_question_tree(pending, generation),
+                || {
+                    let web = self.question_guard(pending, generation)?;
+                    self.app.query_renderer(&web);
+                    Ok(())
+                },
+            )
+            .await?;
+            let Some(previous) = index.checked_sub(1) else {
                 return Ok(());
-            }
-            if !cards(self.profile).paged {
-                break;
-            }
-            let Some((current, form)) = tree.visible_question(pending, cards(self.profile)) else {
-                break;
             };
-            let Some(index) = pending.questions.iter().position(|q| q.id == current.id) else {
-                break;
-            };
-            let Some(previous) = index.checked_sub(1).map(|i| &pending.questions[i]) else {
-                break;
-            };
-            if tree.command(&form, cards(self.profile).back).is_none() {
-                break;
-            }
             log::info!(
                 "AX question back: session={} from={} to={}",
                 self.session,
-                current.id,
-                previous.id
+                index,
+                previous
             );
             self.activate_question_command(
                 pending,
                 generation,
-                current,
+                &pending.questions[index],
                 &tree,
                 &form,
                 QuestionCommand::Back,
             )?;
-            self.locate_form(pending, generation, previous).await?;
+            // A stale capture of this page cannot authorize another press.
+            expected = Some(previous);
         }
-        Err(Error::Unavailable(
-            "The first question page is not visible; no answer option was pressed".into(),
-        ))
     }
 
     async fn fill_question(
@@ -1156,11 +1149,11 @@ impl NativeAppController {
             self.empty_composer(&trace, generation, None, true).await?;
             trace.finish();
         }
-        if let Some(first) = plans.first().filter(|p| {
-            cards(self.profile).paged && !muster_agent::claude_cards::immediate(&p.question)
-        }) {
-            self.first_question_page(&pending, generation, &first.question)
-                .await?;
+        if cards(self.profile).paged
+            && plans.len() > 1
+            && !muster_agent::claude_cards::immediate(&plans[0].question)
+        {
+            self.first_question_page(&pending, generation).await?;
         }
         for (index, plan) in plans.iter().enumerate() {
             let snapshot = (self.question_source)();

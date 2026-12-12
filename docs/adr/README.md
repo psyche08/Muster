@@ -574,3 +574,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0462](0462-list-claude-conversations-in-orcas-own-config-folder.md) | Accepted; source tests verified on macOS, installed-device acceptance pending | List the Claude Code conversations that Orca keeps in its own config folder (`CLAUDE_CONFIG_DIR` in its launch settings) beside the host's, drive them only through Orca, and fork none of them with the host's own login; Orca does not allow a separate Codex home |
 | [0463](0463-codex-empty-answer-line.md) | Accepted, installed acceptance pending | Recognize the empty line in a Codex custom answer field even when suggestions are present |
 | [0464](0464-release-1-7-1.md) | Accepted, released | Publish 1.7.1 with Apple build 215 on GitHub, OTA and internal TestFlight |
+| [0465](0465-claude-question-page-readiness.md) | Accepted, installed acceptance pending | Match Claude's recommendation badge and verify each question page after navigation |
