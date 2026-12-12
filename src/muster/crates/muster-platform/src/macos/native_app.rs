@@ -2999,7 +2999,7 @@ impl Controller for NativeAppController {
         self.check_identity()?;
         // Refresh request content and native controls before accepting an old
         // interaction ID. Identical labels on a later command are not consent.
-        if self.profile.controls().permission_card_prefix.is_some() {
+        if !self.profile.controls().permission_card_prefixes.is_empty() {
             self.app
                 .query_renderer(&self.surface.lock().unwrap().web_area);
         }
