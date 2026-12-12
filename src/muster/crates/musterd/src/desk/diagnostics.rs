@@ -189,7 +189,7 @@ impl Diagnostics {
         self.started_unix_ms
     }
 
-    fn unix_ms(&self, now_ns: u64) -> u64 {
+    pub(crate) fn unix_ms(&self, now_ns: u64) -> u64 {
         self.started_unix_ms + now_ns.saturating_sub(self.started_ns) / 1_000_000
     }
 

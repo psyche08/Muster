@@ -1183,6 +1183,11 @@ pub(crate) struct EngineStatus {
     pub diagnostics: Option<v1::DeskDiagnostics>,
     /// This Mac's lane interfaces (ADR 0452).
     pub interfaces: Vec<v1::DeskInterface>,
+    /// The Mac this Mac's input is on, the Mac whose input is here, and
+    /// why this Mac's input last came home (ADR 0436).
+    pub sending_to: String,
+    pub visitor: String,
+    pub end: Option<v1::DeskEnd>,
 }
 
 /// What the local owner's requests and the tests ask of the engine.
@@ -1237,6 +1242,8 @@ pub(crate) enum Command {
     AdmitDelay(Duration, oneshot::Sender<()>),
     /// Holds back each chunk this Mac sends on a clip stream.
     ClipChunkDelay(Duration, oneshot::Sender<()>),
+    /// Reads this Mac's PeerLink path to a peer as relayed, or no longer.
+    Relayed(DeviceId, bool, oneshot::Sender<()>),
     /// Makes the visitor's last input older, as if it had been idle.
     IdleVisitor(Duration, oneshot::Sender<()>),
     /// What this Mac's source engine emitted, in its order, as the engine
@@ -1357,6 +1364,14 @@ impl DeskHandle {
     pub async fn delay_admits(&self, delay: Duration) {
         self.service
             .ask(|reply| Command::AdmitDelay(delay, reply))
+            .await;
+    }
+
+    /// Reads this Mac's PeerLink path to `peer` as relayed (`on`), as the
+    /// path a relay carries would read, or as it really is again.
+    pub async fn relayed(&self, peer: DeviceId, on: bool) {
+        self.service
+            .ask(|reply| Command::Relayed(peer, on, reply))
             .await;
     }
 

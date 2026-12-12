@@ -1693,11 +1693,6 @@ en = "jumperWhoami requires the local browser CLI"
 zh-Hans = "jumperWhoami 需要本地浏览器 CLI"
 note = "Sent as invalid."
 
-[keyboard_mouse_sharing_off_mac]
-en = "keyboard and mouse sharing is off on this Mac"
-zh-Hans = "这台 Mac 已关闭键盘和鼠标共享"
-note = "Sent as unavailable."
-
 [keyboard_requires_device_specific_desktop_mouse]
 en = "keyboard requires device-specific desktop mouse access"
 zh-Hans = "键盘需要针对该设备的桌面鼠标访问权限"
@@ -2122,6 +2117,11 @@ note = "Sent as invalid."
 en = "this session is not visible in its native app"
 zh-Hans = "此会话在其原生应用中不可见"
 note = "Sent as unavailable."
+
+[sharing_off_mac]
+en = "sharing with other Macs is off on this Mac"
+zh-Hans = "这台 Mac 已关闭与其他 Mac 的共享"
+note = "Sent as unavailable. The switch \"Share with other Macs\" (ADR 0455)."
 
 [side_question_requires_native_cli_provider]
 en = "Side question requires a native CLI provider"

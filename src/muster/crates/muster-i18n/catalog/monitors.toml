@@ -1,8 +1,183 @@
-# This Mac's display brightness (ADR 0432). musterd reports codes and flags
-# in MonitorsStatus; the text the Displays section shows for them is here.
+# This Mac's display brightness (ADR 0432, ADR 0434, ADR 0436). musterd
+# reports codes and flags in MonitorsStatus; the text the Displays section
+# and Settings › Displays show for them is here (muster-app-core
+# update/monitors.rs). Only this Mac's displays are shown until ADR 0433, so
+# no text here promises control of another Mac's displays. Count plurals are
+# two keys that Rust chooses by the count.
 
 # Flowbar runs with its brightness sync on: Muster writes only what a person
 # asks for (desk-and-displays §10).
 [flowbar_brightness_sync]
 en = "Flowbar is also changing brightness"
 zh-Hans = "Flowbar 也在调整亮度"
+
+# Until the helper has listed the displays.
+[loading]
+en = "Reading displays…"
+zh-Hans = "正在读取显示器…"
+
+# Settings › Displays: musterd's stored monitors.ask_before_dim, whether the
+# first desk-wide dim asks first (ADR 0432). No Dim control exists until
+# ADR 0433, so the label names the setting only.
+[ask_before_dim]
+en = "Ask before dimming"
+zh-Hans = "调暗前先询问"
+
+# This Mac's group.
+[group_display]
+en = "{count} display"
+zh-Hans = "{count} 台显示器"
+
+[group_displays]
+en = "{count} displays"
+zh-Hans = "{count} 台显示器"
+
+# The Control line: how brightness is changed.
+[method_display_services]
+en = "Built-in brightness"
+zh-Hans = "内建亮度"
+
+[method_ddc]
+en = "DDC/CI"
+zh-Hans = "DDC/CI"
+same = true
+
+[method_software]
+en = "Software dimming"
+zh-Hans = "软件调光"
+
+[method_none]
+en = "Can't be changed"
+zh-Hans = "无法更改"
+
+[method_software_fallback]
+en = "Software dimming · the display stopped answering DDC/CI"
+zh-Hans = "软件调光 · 显示器不再响应 DDC/CI"
+note = "DDC/CI is on for the display, but it stopped answering, so its brightness is set in software."
+
+[method_stale]
+en = "{method} · Last read {minutes} min ago"
+zh-Hans = "{method} · {minutes} 分钟前读取"
+note = "{method} is one of the method_ texts; the level shown was read from the display that long ago."
+
+# A brightness write.
+[write_deferred]
+en = "Applies when the displays settle"
+zh-Hans = "显示器稳定后应用"
+
+[write_failed]
+en = "Couldn't change brightness"
+zh-Hans = "无法更改亮度"
+
+# Why nothing can be written to a display now.
+[block_locked]
+en = "Unlock this Mac to change brightness"
+zh-Hans = "解锁这台 Mac 后才能更改亮度"
+
+[block_covered]
+en = "Brightness stays as it is while the privacy cover is up"
+zh-Hans = "隐私遮罩开启期间亮度保持不变"
+
+[block_asleep]
+en = "The display is asleep"
+zh-Hans = "显示器已睡眠"
+
+[block_no_control]
+en = "Brightness can't be changed on this display"
+zh-Hans = "无法更改这台显示器的亮度"
+
+# The detail line under a display's name, parts joined by " · ".
+[detail_built_in]
+en = "Built-in"
+zh-Hans = "内建"
+
+[detail_external]
+en = "External"
+zh-Hans = "外接"
+
+[detail_diagonal]
+en = "{inches}-inch"
+zh-Hans = "{inches} 英寸"
+
+[detail_main]
+en = "Main"
+zh-Hans = "主显示器"
+
+[detail_resolution]
+en = "{width} × {height}"
+zh-Hans = "{width} × {height}"
+same = true
+
+[detail_refresh]
+en = "{hz} Hz"
+zh-Hans = "{hz} Hz"
+same = true
+
+# A display the system gives no name.
+[unnamed_built_in]
+en = "Built-in Display"
+zh-Hans = "内建显示器"
+
+[unnamed_external]
+en = "Display {number}"
+zh-Hans = "显示器 {number}"
+
+[a11y_brightness]
+en = "{display} brightness"
+zh-Hans = "{display} 亮度"
+note = "The slider's accessibility label."
+
+# Disconnecting and reconnecting this Mac's displays (ADR 0434).
+[disconnect]
+en = "Disconnect…"
+zh-Hans = "断开连接…"
+
+[disconnect_title]
+en = "Disconnect {display}?"
+zh-Hans = "要断开 {display} 吗？"
+
+[disconnect_message]
+en = "It turns off as if unplugged until you reconnect it here or restart this Mac."
+zh-Hans = "它会像拔掉一样关闭，直到你在这里重新连接它或重启这台 Mac。"
+
+[disconnect_confirm]
+en = "Disconnect"
+zh-Hans = "断开连接"
+
+[keep_one_display]
+en = "Keep at least one display connected"
+zh-Hans = "请至少保持一台显示器连接"
+
+[reconnect]
+en = "Reconnect"
+zh-Hans = "重新连接"
+
+[forget]
+en = "Forget"
+zh-Hans = "忘记"
+note = "Removes a disconnected display from Muster's list only."
+
+[refresh]
+en = "Refresh"
+zh-Hans = "刷新"
+
+# Attention rows.
+[reconnect_failed]
+en = "Couldn't reconnect {display}"
+zh-Hans = "无法重新连接 {display}"
+
+[display_failed]
+en = "Couldn't change the brightness of {display}"
+zh-Hans = "无法更改 {display} 的亮度"
+
+[software_fallback]
+en = "{display} switched to software dimming"
+zh-Hans = "{display} 已改用软件调光"
+
+[empty]
+en = "Brightness can't be changed on these displays"
+zh-Hans = "无法更改这些显示器的亮度"
+
+[request_failed]
+en = "Couldn't change the displays: {error}"
+zh-Hans = "无法更改显示器：{error}"

@@ -74,12 +74,12 @@ async fn fixture() -> Fixture {
     }
 }
 
-fn entry(peer: DeviceId, input: bool, clipboard: bool, displays: bool) -> v1::DeskGrant {
+/// One entry as the owner's requests carry it and the view shows it: one
+/// right, the share (ADR 0455).
+fn entry(peer: DeviceId, share: bool) -> v1::DeskGrant {
     v1::DeskGrant {
         device_id: peer.to_hex(),
-        input,
-        clipboard,
-        displays,
+        share,
     }
 }
 
@@ -119,9 +119,9 @@ async fn desk_requests_write_grants_and_bump_generation() {
     assert_eq!(desk(daemon), DeskPolicy::default());
     let start = daemon.desk.generation();
 
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
     let stored = desk(daemon).grants[&f.mac_b];
-    assert!(stored.input && !stored.clipboard && stored.displays);
+    assert!(stored.share);
     let pairing = DesktopPairing::current(
         daemon.roster().read().unwrap().state(),
         daemon.device_id(),
@@ -132,37 +132,43 @@ async fn desk_requests_write_grants_and_bump_generation() {
     // Persisted with the rest of the policy.
     assert_eq!(daemon.store().policy().unwrap().desk, desk(daemon));
     // Adding the same entry again writes nothing, so no lease is revoked.
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
     assert_eq!(daemon.desk.generation(), start + 1);
-    // Adding it with other rights replaces the entry and keeps its colour.
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, true, false))).unwrap();
-    assert!(desk(daemon).grants[&f.mac_b].clipboard);
+    // Adding it unshared, as an older CLI's `--no-input` does, replaces the
+    // entry as sent, never widened, and keeps its colour.
+    apply(daemon, Op::AddMember(entry(f.mac_b, false))).unwrap();
+    assert!(!desk(daemon).grants[&f.mac_b].share);
     assert_eq!(daemon.desk.generation(), start + 2);
-    apply(daemon, Op::AddMember(entry(f.mac_c, true, false, false))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_c, true))).unwrap();
     let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
     assert_eq!((slots[&f.mac_b], slots[&f.mac_c]), (0, 1));
 
-    // A rights change keeps the pairing; an unchanged one writes nothing.
+    // A share change keeps the pairing; an unchanged one writes nothing.
     let before = daemon.desk.generation();
-    apply(daemon, Op::SetRights(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::SetRights(entry(f.mac_b, false))).unwrap();
     assert_eq!(daemon.desk.generation(), before);
-    apply(daemon, Op::SetRights(entry(f.mac_b, false, true, false))).unwrap();
+    apply(daemon, Op::SetRights(entry(f.mac_b, true))).unwrap();
     assert_eq!(daemon.desk.generation(), before + 1);
     let stored = desk(daemon).grants[&f.mac_b];
-    assert!(!stored.input && stored.clipboard);
+    assert!(stored.share);
     assert_eq!(Some(stored.pairing), pairing);
+    apply(daemon, Op::SetRights(entry(f.mac_b, false))).unwrap();
+    assert!(!desk(daemon).grants[&f.mac_b].share);
+    assert_eq!(daemon.desk.generation(), before + 2);
+    let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
+    assert_eq!(slots[&f.mac_b], 0);
 
     // Removing frees the colour for the next Mac only.
     apply(daemon, Op::RemoveMember(f.mac_b.to_hex())).unwrap();
     assert!(!desk(daemon).grants.contains_key(&f.mac_b));
-    assert_eq!(daemon.desk.generation(), before + 2);
+    assert_eq!(daemon.desk.generation(), before + 3);
     let slots = DeskStore::new(daemon.store()).color_slots().unwrap();
     assert!(!slots.contains_key(&f.mac_b));
     assert_eq!(slots[&f.mac_c], 1);
     apply(daemon, Op::RemoveMember(f.mac_b.to_hex())).unwrap();
-    assert_eq!(daemon.desk.generation(), before + 2);
+    assert_eq!(daemon.desk.generation(), before + 3);
     assert!(matches!(
-        apply(daemon, Op::SetRights(entry(f.mac_b, true, false, false))),
+        apply(daemon, Op::SetRights(entry(f.mac_b, true))),
         Err(Error::NotFound(_))
     ));
 
@@ -174,50 +180,19 @@ async fn desk_requests_write_grants_and_bump_generation() {
         (stranger, "stranger"),
     ] {
         assert!(
-            apply(daemon, Op::AddMember(entry(peer, true, false, false))).is_err(),
+            apply(daemon, Op::AddMember(entry(peer, true))).is_err(),
             "{refused}"
         );
     }
     let malformed = v1::DeskGrant {
         device_id: "not-a-device".into(),
-        ..entry(f.mac_b, true, false, false)
+        ..entry(f.mac_b, true)
     };
     assert!(matches!(
         apply(daemon, Op::AddMember(malformed)),
         Err(Error::Invalid(_))
     ));
     assert_eq!(desk(daemon).grants.keys().collect::<Vec<_>>(), [&f.mac_c]);
-    daemon.shutdown().await;
-}
-
-/// `set_options.send_clipboard` is the sender's own switch (ADR 0431): it is
-/// written and persisted alone, an absent field keeps every other option,
-/// and it grants nobody anything.
-#[tokio::test]
-async fn send_clipboard_option_written_alone() {
-    let f = fixture().await;
-    let daemon = &f.daemon;
-    apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))).unwrap();
-    let options = |send_clipboard| v1::DeskOptions {
-        follow_desk_locks: None,
-        allow_relay: None,
-        send_clipboard,
-        interface: None,
-    };
-    let start = daemon.desk.generation();
-    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
-    let stored = desk(daemon);
-    assert!(stored.send_clipboard);
-    assert!(!stored.follow_desk_locks && !stored.allow_relay);
-    assert!(!stored.grants[&f.mac_b].clipboard);
-    assert_eq!(daemon.store().policy().unwrap().desk, stored);
-    assert_eq!(daemon.desk.generation(), start + 1);
-    // The same value again, or no value, writes nothing.
-    apply(daemon, Op::SetOptions(options(Some(true)))).unwrap();
-    apply(daemon, Op::SetOptions(options(None))).unwrap();
-    assert_eq!(daemon.desk.generation(), start + 1);
-    apply(daemon, Op::SetOptions(options(Some(false)))).unwrap();
-    assert!(!desk(daemon).send_clipboard);
     daemon.shutdown().await;
 }
 
@@ -286,10 +261,10 @@ async fn accept_invite_grants_the_inviting_mac_only() {
     assert_eq!(status(daemon).unwrap().invites.len(), 2);
 
     let start = daemon.desk.generation();
-    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))).unwrap();
     let grants = desk(daemon).grants;
     assert_eq!(grants.keys().collect::<Vec<_>>(), [&f.mac_b]);
-    assert!(grants[&f.mac_b].input && grants[&f.mac_b].clipboard);
+    assert!(grants[&f.mac_b].share);
     assert_eq!(daemon.desk.generation(), start + 1);
     let shown = status(daemon).unwrap();
     assert_eq!(
@@ -308,7 +283,7 @@ async fn accept_invite_grants_the_inviting_mac_only() {
 
     // No invite, nothing to accept.
     assert!(matches!(
-        apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, false, false))),
+        apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))),
         Err(Error::NotFound(_))
     ));
     apply(daemon, Op::DeclineInvite(f.mac_c.to_hex())).unwrap();
@@ -316,10 +291,10 @@ async fn accept_invite_grants_the_inviting_mac_only() {
     assert!(!desk(daemon).grants.contains_key(&f.mac_c));
     assert_eq!(daemon.desk.generation(), start + 1);
 
-    // A new invite from a member, accepted with the rights it already has,
-    // answers the invite and leaves the grant and its lease alone.
+    // A new invite from a member it already shares with answers the
+    // invite and leaves the grant and its lease alone.
     invite(daemon, f.mac_b, 3, now_ms());
-    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true, true, false))).unwrap();
+    apply(daemon, Op::AcceptInvite(entry(f.mac_b, true))).unwrap();
     assert!(status(daemon).unwrap().invites.is_empty());
     assert_eq!(daemon.desk.generation(), start + 1);
     daemon.shutdown().await;
@@ -348,10 +323,8 @@ async fn concurrent_desk_writes_keep_every_record() {
         invite(daemon, f.mac_b, round, now_ms());
         invite(daemon, f.mac_c, round, now_ms());
         std::thread::scope(|threads| {
-            let add =
-                threads.spawn(|| apply(daemon, Op::AddMember(entry(f.mac_b, true, false, false))));
-            let accept = threads
-                .spawn(|| apply(daemon, Op::AcceptInvite(entry(f.mac_c, true, false, false))));
+            let add = threads.spawn(|| apply(daemon, Op::AddMember(entry(f.mac_b, true))));
+            let accept = threads.spawn(|| apply(daemon, Op::AcceptInvite(entry(f.mac_c, true))));
             let read = threads.spawn(|| status(daemon));
             add.join().unwrap().unwrap();
             accept.join().unwrap().unwrap();
@@ -378,7 +351,7 @@ async fn set_policy_preserves_desk() {
     let daemon = &f.daemon;
     let local = client(daemon, Principal::Local);
     local
-        .call(request(Op::AddMember(entry(f.mac_b, true, false, true))))
+        .call(request(Op::AddMember(entry(f.mac_b, true))))
         .await
         .unwrap();
     let kept = desk(daemon);
@@ -398,7 +371,7 @@ async fn set_policy_preserves_desk() {
     let mut forged = saved.clone();
     forged.desk = Some(Box::new(v1::DeskPolicy {
         enabled: true,
-        grants: vec![entry(f.mac_c, true, true, true)],
+        grants: vec![entry(f.mac_c, true)],
         ..Default::default()
     }));
     for policy in [dropped, forged] {
@@ -430,7 +403,7 @@ async fn desk_watch_streams_changes_and_ends_with_ack() {
     let first = next(&mut watch).await;
     assert!(first.policy.unwrap().grants.is_empty());
     let Resp::Desk(answer) = local
-        .call(request(Op::AddMember(entry(f.mac_b, true, false, false))))
+        .call(request(Op::AddMember(entry(f.mac_b, true))))
         .await
         .unwrap()
     else {
@@ -438,10 +411,7 @@ async fn desk_watch_streams_changes_and_ends_with_ack() {
     };
     let pushed = next(&mut watch).await;
     assert_eq!(pushed, answer);
-    assert_eq!(
-        pushed.policy.unwrap().grants,
-        [entry(f.mac_b, true, false, false)]
-    );
+    assert_eq!(pushed.policy.unwrap().grants, [entry(f.mac_b, true)]);
     // Asked once, it answers once.
     let Resp::Desk(once) = local.call(request(Op::Watch(false))).await.unwrap() else {
         panic!("expected desk status");
@@ -485,10 +455,10 @@ async fn desk_requests_refused_from_a_member() {
     for op in [
         Op::Watch(true),
         Op::Watch(false),
-        Op::AddMember(entry(f.mac_b, true, true, true)),
-        Op::SetRights(entry(f.mac_b, true, true, true)),
+        Op::AddMember(entry(f.mac_b, true)),
+        Op::SetRights(entry(f.mac_b, true)),
         Op::RemoveMember(f.mac_c.to_hex()),
-        Op::AcceptInvite(entry(f.mac_b, true, true, true)),
+        Op::AcceptInvite(entry(f.mac_b, true)),
         Op::DeclineInvite(f.mac_b.to_hex()),
         // Every S8 op is the local owner's too (ADR 0428).
         Op::SetEnabled(false),
@@ -497,7 +467,6 @@ async fn desk_requests_refused_from_a_member() {
         Op::SetOptions(v1::DeskOptions {
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
-            send_clipboard: Some(true),
             interface: Some("peerlink".into()),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
@@ -506,6 +475,8 @@ async fn desk_requests_refused_from_a_member() {
         Op::ResetDiagnostics(true),
         // So is a permission prompt (ADR 0429).
         Op::RequestPermission(1),
+        // And the one-time notice (ADR 0455).
+        Op::DismissClipboardNotice(true),
     ] {
         assert!(
             matches!(
@@ -529,7 +500,7 @@ async fn desk_requests_refused_from_a_member() {
 async fn desk_policy_shown_to_the_local_owner_only() {
     let f = fixture().await;
     let daemon = &f.daemon;
-    apply(daemon, Op::AddMember(entry(f.mac_c, true, false, true))).unwrap();
+    apply(daemon, Op::AddMember(entry(f.mac_c, true))).unwrap();
     let shown = Some(Box::new(view(&desk(daemon), false)));
     assert_eq!(daemon.policy_view_for(Principal::Local).desk, shown);
     let remote = daemon.policy_view_for(Principal::Remote(f.mac_b));
@@ -649,7 +620,7 @@ fn stored_switch_read_once() {
         .unwrap();
     let policy = store.policy().unwrap();
     assert_eq!(policy.desk.sharing, Some(false));
-    note_stored_switch(&store, &policy).unwrap();
+    note_stored_policy(&store, &policy).unwrap();
     let raw: serde_json::Value =
         serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
     assert_eq!(raw["desk"]["sharing"], serde_json::json!(false));
@@ -658,6 +629,260 @@ fn stored_switch_read_once() {
 
     let pretty = serde_json::to_vec_pretty(&policy).unwrap();
     store.set_meta("policy", &pretty).unwrap();
-    note_stored_switch(&store, &policy).unwrap();
+    note_stored_policy(&store, &policy).unwrap();
     assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
+}
+
+/// The rights builds before ADR 0455 stored are read once at start: each
+/// entry's share is its keyboard-and-mouse right, never widened;
+/// `send_clipboard` is dropped; the one-time notice is set because the
+/// clipboard now goes to and from a Mac it did not before; and the policy
+/// is stored again in the new form, which the next start does not write.
+#[test]
+fn stored_rights_merged_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+    let pairing = stored_pairing();
+    let (mac_b, mac_c) = (DeviceId([8; 32]), DeviceId([9; 32]));
+    let mut legacy = serde_json::to_value(LocalPolicy::default()).unwrap();
+    legacy["desk"]["send_clipboard"] = serde_json::json!(false);
+    legacy["desk"]["grants"] = serde_json::json!({
+        mac_b.to_hex(): {"input": true, "clipboard": false, "displays": false, "pairing": pairing},
+        mac_c.to_hex(): {"input": false, "clipboard": true, "displays": false, "pairing": pairing},
+    });
+    store
+        .set_meta("policy", &serde_json::to_vec(&legacy).unwrap())
+        .unwrap();
+    let policy = store.policy().unwrap();
+    assert!(policy.desk.grants[&mac_b].share);
+    assert!(!policy.desk.grants[&mac_c].share);
+    assert!(policy.desk.clipboard_notice);
+    note_stored_policy(&store, &policy).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+    let desk = &raw["desk"];
+    assert!(desk.get("send_clipboard").is_none(), "{raw}");
+    assert_eq!(desk["clipboard_notice"], serde_json::json!(true));
+    for (peer, share) in [(mac_b, true), (mac_c, false)] {
+        let grant = &desk["grants"][peer.to_hex()];
+        for key in ["input", "clipboard", "displays"] {
+            assert_eq!(grant[key], serde_json::json!(share), "{key}: {raw}");
+        }
+    }
+    let again = store.policy().unwrap();
+    assert_eq!(again, policy);
+
+    let pretty = serde_json::to_vec_pretty(&again).unwrap();
+    store.set_meta("policy", &pretty).unwrap();
+    note_stored_policy(&store, &again).unwrap();
+    assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
+}
+
+/// An older policy whose shared entries already sent and received the
+/// clipboard starts nothing new: it is stored in the new form without the
+/// notice. One that shares with no Mac sets none either.
+#[test]
+fn stored_rights_without_a_new_clipboard_set_no_notice() {
+    let pairing = stored_pairing();
+    let mac_b = DeviceId([8; 32]);
+    for (send_clipboard, input, clipboard) in [(true, true, true), (false, false, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+        let mut legacy = serde_json::to_value(LocalPolicy::default()).unwrap();
+        legacy["desk"]["send_clipboard"] = serde_json::json!(send_clipboard);
+        legacy["desk"]["grants"] = serde_json::json!({
+            mac_b.to_hex(): {"input": input, "clipboard": clipboard, "displays": false, "pairing": pairing},
+        });
+        store
+            .set_meta("policy", &serde_json::to_vec(&legacy).unwrap())
+            .unwrap();
+        let policy = store.policy().unwrap();
+        assert!(!policy.desk.clipboard_notice, "{legacy}");
+        note_stored_policy(&store, &policy).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+        assert!(raw["desk"].get("send_clipboard").is_none(), "{raw}");
+        assert!(raw["desk"].get("clipboard_notice").is_none(), "{raw}");
+    }
+}
+
+/// The one-time notice (ADR 0455): shown to the local app while set,
+/// cleared by `dismiss_clipboard_notice`, which writes only once; a
+/// `false` asks nothing.
+#[tokio::test]
+async fn clipboard_notice_shown_until_dismissed() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    assert!(!view(&desk(daemon), false).clipboard_notice);
+    {
+        let mut policy = daemon.policy().write().unwrap();
+        policy.desk.clipboard_notice = true;
+        daemon.store().set_policy(&policy).unwrap();
+    }
+    assert!(view(&desk(daemon), false).clipboard_notice);
+    let start = daemon.desk.generation();
+    apply(daemon, Op::DismissClipboardNotice(false)).unwrap();
+    assert!(desk(daemon).clipboard_notice);
+    assert_eq!(daemon.desk.generation(), start);
+    apply(daemon, Op::DismissClipboardNotice(true)).unwrap();
+    assert!(!desk(daemon).clipboard_notice);
+    assert!(!daemon.store().policy().unwrap().desk.clipboard_notice);
+    assert_eq!(daemon.desk.generation(), start + 1);
+    apply(daemon, Op::DismissClipboardNotice(true)).unwrap();
+    assert_eq!(daemon.desk.generation(), start + 1);
+    daemon.shutdown().await;
+}
+
+/// What 1.7.0-beta1 stored, as it wrote it (ADR 0450, ADR 0455): sharing
+/// off with a Mac added, `send_clipboard` off, and the Mac's keyboard and
+/// mouse on with its clipboard and displays off. It reads as the owner's
+/// off, the Mac shared and the one-time notice set, and is stored once in
+/// the new form: no `enabled` or `send_clipboard`, the three rights equal.
+#[test]
+fn beta1_policy_read_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+    let mac_b = DeviceId([8; 32]);
+    let mut stored = serde_json::to_value(LocalPolicy::default()).unwrap();
+    stored["desk"] = serde_json::json!({
+        "enabled": false,
+        "follow_desk_locks": false,
+        "allow_relay": false,
+        "send_clipboard": false,
+        "grants": {
+            mac_b.to_hex(): {
+                "input": true,
+                "clipboard": false,
+                "displays": false,
+                "pairing": stored_pairing(),
+            },
+        },
+    });
+    store
+        .set_meta("policy", &serde_json::to_vec(&stored).unwrap())
+        .unwrap();
+    let policy = store.policy().unwrap();
+    assert_eq!(policy.desk.sharing, Some(false));
+    assert!(policy.desk.grants[&mac_b].share);
+    assert!(policy.desk.clipboard_notice);
+    note_stored_policy(&store, &policy).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+    let desk = &raw["desk"];
+    for gone in ["enabled", "send_clipboard"] {
+        assert!(desk.get(gone).is_none(), "{gone}: {raw}");
+    }
+    assert_eq!(desk["sharing"], serde_json::json!(false));
+    assert_eq!(desk["clipboard_notice"], serde_json::json!(true));
+    let grant = &desk["grants"][mac_b.to_hex()];
+    for key in ["input", "clipboard", "displays"] {
+        assert_eq!(grant[key], serde_json::json!(true), "{key}: {raw}");
+    }
+    assert_eq!(store.policy().unwrap(), policy);
+}
+
+/// A policy in the new form but for an entry whose rights differ, with no
+/// `send_clipboard` stored (as only a hand edit makes): the entry alone
+/// marks it as older, so it is stored again with the three rights equal.
+#[test]
+fn split_entry_alone_read_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = muster_store::Store::open(&dir.path().join("musterd.db")).unwrap();
+    let mac_b = DeviceId([8; 32]);
+    let mut stored = serde_json::to_value(LocalPolicy::default()).unwrap();
+    let desk = stored["desk"].as_object_mut().unwrap();
+    assert!(!desk.contains_key("send_clipboard") && !desk.contains_key("enabled"));
+    desk.insert(
+        "grants".into(),
+        serde_json::json!({
+            mac_b.to_hex(): {
+                "input": true,
+                "clipboard": true,
+                "displays": false,
+                "pairing": stored_pairing(),
+            },
+        }),
+    );
+    store
+        .set_meta("policy", &serde_json::to_vec(&stored).unwrap())
+        .unwrap();
+    let policy = store.policy().unwrap();
+    assert!(policy.desk.grants[&mac_b].share);
+    note_stored_policy(&store, &policy).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&store.meta("policy").unwrap().unwrap()).unwrap();
+    let grant = &raw["desk"]["grants"][mac_b.to_hex()];
+    for key in ["input", "clipboard", "displays"] {
+        assert_eq!(grant[key], serde_json::json!(true), "{key}: {raw}");
+    }
+    assert_eq!(store.policy().unwrap(), policy);
+}
+
+/// An older CLI's `DeskGrant` carries its clipboard and displays rights
+/// as fields 3 and 4, now reserved: they are dropped when the request is
+/// decoded, and field 2, its keyboard-and-mouse right, is the share
+/// (ADR 0455). Its `DeskOptions` with only `send_clipboard` (field 3)
+/// writes nothing and leaves the generation alone.
+#[tokio::test]
+async fn older_cli_rights_read_as_the_share() {
+    use muster_proto::Message;
+    // device_id "ab", input false, clipboard true, displays true.
+    let bytes = [0x0a, 0x02, b'a', b'b', 0x10, 0x00, 0x18, 0x01, 0x20, 0x01];
+    let grant = v1::DeskGrant::decode(&bytes[..]).unwrap();
+    assert_eq!(grant, entry_with("ab", false));
+    // input true alone.
+    let bytes = [0x0a, 0x02, b'a', b'b', 0x10, 0x01];
+    assert_eq!(
+        v1::DeskGrant::decode(&bytes[..]).unwrap(),
+        entry_with("ab", true)
+    );
+    // An older CLI's DeskOptions with send_clipboard (field 3) on changes
+    // nothing but what else it carries.
+    let bytes = [0x08, 0x01, 0x18, 0x01];
+    assert_eq!(
+        v1::DeskOptions::decode(&bytes[..]).unwrap(),
+        v1::DeskOptions {
+            follow_desk_locks: Some(true),
+            ..v1::DeskOptions::default()
+        }
+    );
+
+    // Applied: `options --send-clipboard on` alone changes nothing, and
+    // `rights --input off --clipboard on` stores a Mac not shared.
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
+    let (before, start) = (desk(daemon), daemon.desk.generation());
+    let stored = daemon.store().meta("policy").unwrap();
+    let send_clipboard_on = v1::DeskOptions::decode(&[0x18, 0x01][..]).unwrap();
+    assert_eq!(send_clipboard_on, v1::DeskOptions::default());
+    apply(daemon, Op::SetOptions(send_clipboard_on)).unwrap();
+    assert_eq!(desk(daemon), before);
+    assert_eq!(daemon.desk.generation(), start);
+    assert_eq!(daemon.store().meta("policy").unwrap(), stored);
+    let mut bytes = vec![0x0a, 64];
+    bytes.extend(f.mac_b.to_hex().bytes());
+    bytes.extend([0x10, 0x00, 0x18, 0x01, 0x20, 0x01]);
+    let rights = v1::DeskGrant::decode(&bytes[..]).unwrap();
+    apply(daemon, Op::SetRights(rights)).unwrap();
+    assert!(!desk(daemon).grants[&f.mac_b].share);
+    assert_eq!(daemon.desk.generation(), start + 1);
+    daemon.shutdown().await;
+}
+
+fn entry_with(device_id: &str, share: bool) -> v1::DeskGrant {
+    v1::DeskGrant {
+        device_id: device_id.into(),
+        share,
+    }
+}
+
+/// A pairing as the policy stores it.
+fn stored_pairing() -> serde_json::Value {
+    serde_json::to_value(DesktopPairing {
+        network: muster_core::roster::EntryHash([1; 32]),
+        host: muster_core::roster::EntryHash([2; 32]),
+        viewer: muster_core::roster::EntryHash([3; 32]),
+    })
+    .unwrap()
 }

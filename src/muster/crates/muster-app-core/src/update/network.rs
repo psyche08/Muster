@@ -153,6 +153,10 @@ pub(super) fn load_basics(state: &mut State, ctx: &Ctx) {
             }
         });
     }
+    // Sharing and this Mac's displays (ADR 0436): beside the device watch,
+    // on a macOS desktop.
+    super::desk::open_watch(state, ctx);
+    super::monitors::open_watch(state, ctx);
 }
 
 pub(super) fn load_pending(ctx: &Ctx) {

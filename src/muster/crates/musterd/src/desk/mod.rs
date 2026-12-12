@@ -354,59 +354,92 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
         enabled_by_default: desk.sharing.is_none(),
         follow_desk_locks: desk.follow_desk_locks,
         allow_relay: desk.allow_relay,
-        send_clipboard: desk.send_clipboard,
         grants: desk
             .grants
             .iter()
             .map(|(peer, grant)| v1::DeskGrant {
                 device_id: peer.to_hex(),
-                input: grant.input,
-                clipboard: grant.clipboard,
-                displays: grant.displays,
+                share: grant.share,
             })
             .collect(),
         stopped_reason,
         interface: desk.interface_choice().to_string(),
+        clipboard_notice: desk.clipboard_notice,
     }
 }
 
-/// Builds before ADR 0450 stored the switch as `enabled`, which started
-/// off and was written on every save. [`DeskPolicy`] reads it when the
-/// policy loads; at daemon start this logs what that reading gave, once,
-/// and stores `policy` in the new form, so the next start reads the
-/// owner's choice as stored instead.
-pub(crate) fn note_stored_switch(
+/// Reads what earlier builds stored, once at daemon start, and stores
+/// `policy` in the new form so the next start reads it as written.
+///
+/// - Builds before ADR 0450 stored the switch as `enabled`, which started
+///   off and was written on every save. [`DeskPolicy`] reads it when the
+///   policy loads; this logs what that reading gave.
+/// - Builds before ADR 0455 stored `send_clipboard` and three rights per
+///   entry. [`DeskPolicy`] reads each entry's share from its
+///   keyboard-and-mouse right and drops `send_clipboard`, and sets
+///   `clipboard_notice` when that starts the clipboard going to or from a
+///   shared Mac; this logs one line for it.
+pub(crate) fn note_stored_policy(
     store: &muster_store::Store,
     policy: &LocalPolicy,
 ) -> Result<(), Error> {
     let Some(bytes) = store.meta("policy")? else {
         return Ok(());
     };
-    let old_switch = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
+    let stored = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let Some(stored) = stored
         .as_ref()
         .and_then(|stored| stored.get("desk"))
         .and_then(serde_json::Value::as_object)
-        .is_some_and(|desk| desk.contains_key("enabled") && !desk.contains_key("sharing"));
-    if !old_switch {
+    else {
+        return Ok(());
+    };
+    let old_switch = stored.contains_key("enabled") && !stored.contains_key("sharing");
+    let old_rights = stored.contains_key("send_clipboard")
+        || stored
+            .get("grants")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|grants| grants.values().any(split_rights));
+    if !old_switch && !old_rights {
         return Ok(());
     }
     let desk = &policy.desk;
-    if let Some(reason) = &desk.stopped_reason {
+    if old_switch {
+        if let Some(reason) = &desk.stopped_reason {
+            log::info!(
+                "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
+            );
+        } else if desk.sharing == Some(false) {
+            log::info!(
+                "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
+            );
+        } else {
+            log::info!(
+                "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+            );
+        }
+    }
+    if old_rights {
+        let shared = desk.grants.values().filter(|grant| grant.share).count();
         log::info!(
-            "desk: keyboard and mouse sharing stays stopped ({reason}) until it is turned on (ADR 0450)"
-        );
-    } else if desk.sharing == Some(false) {
-        log::info!(
-            "desk: keyboard and mouse sharing stays off: it was off with Macs added; `muster desk sharing on` turns it on (ADR 0450)"
-        );
-    } else {
-        log::info!(
-            "desk: keyboard and mouse sharing is on by default now; `muster desk sharing off` keeps it off (ADR 0450)"
+            "desk: one right per Mac now, and the clipboard follows sharing (ADR 0455): {shared} of {} Macs shared{}; `muster desk sharing off` stops all of it",
+            desk.grants.len(),
+            if desk.clipboard_notice {
+                ", the clipboard newly among them"
+            } else {
+                ""
+            },
         );
     }
     store.set_policy(policy)?;
     Ok(())
+}
+
+/// A stored entry from before ADR 0455 whose clipboard or displays right
+/// differed from its keyboard-and-mouse right.
+fn split_rights(grant: &serde_json::Value) -> bool {
+    let right = |key: &str| grant.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    right("clipboard") != right("input") || right("displays") != right("input")
 }
 
 /// The status from the policy and the kv records alone: what holds whether
@@ -437,9 +470,9 @@ pub(crate) fn status(daemon: &Daemon) -> Result<v1::DeskStatus, Error> {
     })
 }
 
-/// `DeskStatus` with the running engine's mode, reasons, peers and
-/// document, and its diagnostics when asked (one-shot answers only). With
-/// no desk service the mode is `OFF`.
+/// `DeskStatus` with the running engine's mode, reasons, peers,
+/// document and crossings (ADR 0436), and its diagnostics when asked
+/// (one-shot answers only). With no desk service the mode is `OFF`.
 pub(crate) async fn full_status(
     daemon: &Daemon,
     diagnostics: bool,
@@ -457,6 +490,9 @@ pub(crate) async fn full_status(
             status.permissions = engine.permissions;
             status.diagnostics = engine.diagnostics;
             status.interfaces = engine.interfaces;
+            status.sending_to = engine.sending_to;
+            status.visitor = engine.visitor;
+            status.end = engine.end;
         }
     }
     Ok(status)
@@ -695,11 +731,9 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                     edited |= desk.allow_relay != on;
                     desk.allow_relay = on;
                 }
-                // The sender's own switch: it never widens a grant (ADR 0431).
-                if let Some(on) = options.send_clipboard {
-                    edited |= desk.send_clipboard != on;
-                    desk.send_clipboard = on;
-                }
+                // There is no `send_clipboard` any more: the clipboard
+                // follows sharing (ADR 0455), and an older CLI's field is
+                // dropped as unknown when the request is decoded.
                 if let Some(interface) = &interface {
                     edited |= desk.set_interface(interface);
                 }
@@ -766,6 +800,13 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
             removed || released
         }
         Op::DeclineInvite(id) => kv.take_invite(&edit, device(&id)?, now_ms())?,
+        // The owner saw the one-time notice (ADR 0455); `false` asks nothing.
+        Op::DismissClipboardNotice(dismissed) => {
+            dismissed
+                && write(daemon, |desk| {
+                    Ok(std::mem::take(&mut desk.clipboard_notice))
+                })?
+        }
     };
     drop(edit);
     if edited {
@@ -797,11 +838,12 @@ fn parse_interface(text: &str) -> Result<String, Error> {
         })
 }
 
+/// The entry a request stores (ADR 0455). `share` is field 2, an older
+/// client's `input`, so its `--no-input` is never widened, and its
+/// separate clipboard and displays rights are dropped as unknown.
 fn rights(grant: &v1::DeskGrant, pairing: DesktopPairing) -> DeskGrant {
     DeskGrant {
-        input: grant.input,
-        clipboard: grant.clipboard,
-        displays: grant.displays,
+        share: grant.share,
         pairing,
     }
 }

@@ -1,0 +1,34 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 18 18] /Resources << >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 114 >>
+stream
+19 3 m
+19 5.209 17.209 7 15 7 c
+12.791 7 11 5.209 11 3 c
+11 0.791 12.791 -1 15 -1 c
+17.209 -1 19 0.791 19 3 c
+h
+f
+endstream
+endobj
+xref
+0 5
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000217 00000 n 
+trailer
+<< /Size 5 /Root 1 0 R >>
+startxref
+381
+%%EOF

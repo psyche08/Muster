@@ -546,7 +546,7 @@ impl Daemon {
             })?;
         }
         let mut stored_policy = store.policy()?;
-        desk::note_stored_switch(&store, &stored_policy)?;
+        desk::note_stored_policy(&store, &stored_policy)?;
         desktop_session::permissions::migrate(
             &store,
             roster.read().unwrap().state(),

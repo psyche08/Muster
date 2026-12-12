@@ -43,13 +43,16 @@
 //!
 //! **The gate** (§6.3), both halves:
 //! - the sender exports to a peer only while [`SendGate::allows`]: this Mac
-//!   takes part and is neither locked nor covered, its grant for the peer
-//!   has `clipboard`, its `send_clipboard` is on, the peer declared
-//!   [`Features::CLIP`] and the peer's latest `Status` is `AVAILABLE`;
+//!   takes part and is neither locked nor covered, it shares with the peer
+//!   (`authorize(peer, Desk(Clipboard))`, ADR 0455), the peer declared
+//!   [`Features::CLIP`], and the peer's latest `Status` is `AVAILABLE` and
+//!   grants this Mac the clipboard (it shares back), and over a relayed
+//!   path also admits over one;
 //! - the receiver checks its [`Fence`] at the header, before any chunk is
 //!   buffered, and again at every chunk: `authorize(peer, Desk(Clipboard))`,
-//!   its own `run.active`, `ClipHeader.epoch == run.epoch`, and a peer whose
-//!   last `Status` is not paused or stopped. A fence that fails ends the
+//!   its own `run.active`, `ClipHeader.epoch == run.epoch`, a path that is
+//!   not relayed unless this Mac allows relaying, and a peer whose last
+//!   `Status` is not paused or stopped. A fence that fails ends the
 //!   transfer and drops what was buffered.
 //!
 //! Pause, the chord, a received `run.active = false` and the interruption
@@ -489,8 +492,8 @@ pub fn marked(clip: &Clip) -> Vec<Item> {
 /// [`Watcher::poll`] and [`Watcher::apply`] on a board in this process.
 ///
 /// **Reading** ([`Watcher::set_reading`], §6.3). While nothing this Mac
-/// copies could be sent (its owner turned "Send this Mac's clipboard" off,
-/// it is locked or covered, or no peer takes a clip now), the caller turns
+/// copies could be sent (it shares with no Mac that shares back, it is
+/// locked or covered, or no peer takes a clip now), the caller turns
 /// reading off. The watcher then follows the change count alone: a changed
 /// board is taken as seen and never read, so the person's copies are not
 /// fetched for nothing. When reading turns back on, the first poll takes
@@ -766,20 +769,26 @@ impl Iterator for Sender {
 #[derive(Clone, Copy, Debug)]
 pub struct Fence<'a> {
     /// `authorize(peer, Desk(Clipboard))` on this Mac, with a fresh
-    /// `TargetState`: this Mac's grant for the peer has `clipboard`, and
+    /// `TargetState`: this Mac's entry for the peer shares (ADR 0455), and
     /// this Mac is on, running, unlocked and uncovered.
     pub authorized: bool,
     /// This Mac's run register.
     pub run: Run,
     /// The peer's last `Status` on this Mac's link to it, if one came.
     pub peer: Option<&'a PeerStatus>,
+    /// The clip came over PeerLink on a relayed path, or one not known to
+    /// be direct; a desk lane is never relayed (ADR 0452, ADR 0455).
+    pub relayed: bool,
+    /// This Mac's `allow_relay`.
+    pub allow_relay: bool,
 }
 
 impl Fence<'_> {
     /// Whether a transfer under the sender's `epoch` may go on: refused
     /// with [`Reason::Stopped`] while this Mac's desk is stopped,
     /// [`Reason::StaleEpoch`] for another run's clip,
-    /// [`Reason::NotGranted`] without the right, and [`Reason::Paused`] or
+    /// [`Reason::NotGranted`] without the right, [`Reason::RelayPath`] over
+    /// a relayed path this Mac does not allow, and [`Reason::Paused`] or
     /// [`Reason::Stopped`] while the peer says it is paused or stopped.
     pub fn check(&self, epoch: Epoch) -> Result<(), Reason> {
         if !self.run.active {
@@ -790,6 +799,9 @@ impl Fence<'_> {
         }
         if !self.authorized {
             return Err(Reason::NotGranted);
+        }
+        if self.relayed && !self.allow_relay {
+            return Err(Reason::RelayPath);
         }
         if let Some(peer) = self.peer {
             for reason in [Reason::Paused, Reason::Stopped] {
@@ -928,7 +940,7 @@ impl Receiver {
 /// The sender's half of the gate (§6.3) for one peer, as it stands now.
 #[derive(Clone, Copy, Debug)]
 pub struct SendGate<'a> {
-    /// `DeskPolicy.enabled`: "Share keyboard and mouse on this Mac".
+    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0455).
     pub enabled: bool,
     /// This Mac's run register's `active`.
     pub run_active: bool,
@@ -937,45 +949,52 @@ pub struct SendGate<'a> {
     pub locked: bool,
     /// The privacy cover, Locked Use or the blackout.
     pub covered: bool,
-    /// `DeskPolicy.send_clipboard`, the sender's own switch.
-    pub send_clipboard: bool,
-    /// This Mac's grant for the peer has `clipboard`.
+    /// `authorize(peer, Desk(Clipboard))` on this Mac: its entry for the
+    /// peer shares (ADR 0455).
     pub granted: bool,
     /// The peer's `Hello.features`.
     pub peer_features: Features,
     /// The peer's latest `Status`, if one came.
     pub peer: Option<&'a PeerStatus>,
+    /// This Mac's link to the peer is on PeerLink over a relayed path, or
+    /// one not known to be direct; a desk lane is never relayed (ADR 0452).
+    pub relayed: bool,
 }
 
 impl SendGate<'_> {
-    /// Whether this Mac may send a copy to the peer now.
+    /// Whether this Mac may send a copy to the peer now. The peer must
+    /// share back (ADR 0455): its `Status` grants this Mac the clipboard,
+    /// which a Mac that does not share with this one, or an older Mac whose
+    /// own clipboard right is off, does not, and whose fence would refuse
+    /// the clip. Over a relayed path the peer must also admit over one.
     pub fn allows(&self) -> bool {
         self.enabled
             && self.run_active
             && !self.stopped
             && !self.locked
             && !self.covered
-            && self.send_clipboard
             && self.granted
             && self.peer_features.has(Features::CLIP)
-            && self
-                .peer
-                .is_some_and(|peer| peer.availability == Availability::Available)
+            && self.peer.is_some_and(|peer| {
+                peer.availability == Availability::Available
+                    && peer.rights.clipboard
+                    && (!self.relayed || peer.rights.relay)
+            })
     }
 }
 
 /// Whether this Mac runs its pasteboard helper (desk-and-displays §3): only
 /// while it takes part in the desk (on, running, with no stop reason) and
-/// at least one of its grants has `clipboard`. Each direction of a pair
-/// needs this Mac's grant for the other, as sender or as receiver, so
-/// without one no clip goes either way.
+/// it shares with at least one Mac it added (ADR 0455). Each direction of a
+/// pair needs this Mac's entry for the other to share, as sender or as
+/// receiver, so without one no clip goes either way.
 pub fn helper_wanted(
     enabled: bool,
     run_active: bool,
     stopped: bool,
-    any_clipboard_grant: bool,
+    any_shared_entry: bool,
 ) -> bool {
-    enabled && run_active && !stopped && any_clipboard_grant
+    enabled && run_active && !stopped && any_shared_entry
 }
 
 #[cfg(test)]

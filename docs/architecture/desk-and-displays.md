@@ -53,13 +53,13 @@ Two new pure Rust crates own all of the logic:
 
 How the desk works:
 - **No coordinator.** Each Mac admits visitors to its own seat (`Enter`, then `Admit` or `Refuse`).
-- **Receiver-owned grants.** A target admits a visitor under its own `DeskGrant{input, clipboard, displays}`, which no roster scope can grant.
+- **Receiver-owned grants.** A target admits a visitor under its own `DeskGrant{share}` (ADR 0455; before it, `{input, clipboard, displays}`), which no roster scope can grant.
 - **Locked and covered targets.** A locked target is pointer-only. A target under a privacy cover, Locked Use or blackout is unavailable.
 - **Shared layout.** The layout is a last-writer-wins (LWW) register that members replicate. Each Mac is authoritative about its own displays only.
 - **Run state.** Whether a Mac takes part is `DeskPolicy.enabled && run.active`. `enabled` is local. `run` is a replicated register with no authority.
 
 Muster.app (D4):
-- It gains an `NSStatusItem` with a non-activating panel. The panel renders three Rust-projected views: `MenuBarView`, `DeskView` and `MonitorsView`. The arrangement editor is a sheet over Settings › Keyboard and mouse, drawn from `DeskView.draft`; there is no new `Screen` (menu-bar-ui §4.5).
+- It gains an `NSStatusItem` with a non-activating panel. The panel renders three Rust-projected views: `MenuBarView`, `DeskView` and `MonitorsView`. The arrangement editor is a sheet over Settings › Shared Macs, drawn from `DeskView.draft`; there is no new `Screen` (menu-bar-ui §4.5).
 - `musterd` hands the app off at login (`open -n -g`, guarded so a running app or an app the person quit is never relaunched; extending ADR 0185). The app is still not a login item, so ADR 0405 is honoured, not superseded.
 - An ambient attention watch keeps the panel live while the main window is closed.
 
@@ -107,11 +107,13 @@ Changes to `ALLOWED` (`src/muster/scripts/check-layers.py`, not the repository-r
 
 ### 2.3 cfg gates
 
-| Target | `muster-desk`, `muster-monitors` | `musterd::desk`, `musterd::monitors` | `desk.v1` advertised | app-core desk/monitors/menu views |
-|---|---|---|---|---|
-| macOS | yes | yes; adapter = `muster-platform::macos::desk_input` | yes | populated |
-| Linux, Windows (`musterd`) | compiled and linked into musterd (plain dependencies) | compiled; the desk and monitors services are never registered without a test adapter | no | absent |
-| iOS, Android, HarmonyOS (embedded `musterd` via `muster-app-core → musterd`, `docs/MODULES.md:68-70`) | compiled through musterd's and muster-platform's plain dependencies, but unreferenced once `musterd::desk` and `musterd::monitors` are cfg'd out | `#[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]` excludes it | no | fields left unset |
+| Target | `muster-desk`, `muster-monitors` | `musterd::desk`, `musterd::monitors` | `desk.v1` advertised | app-core desk/monitors/menu views | Universal Control (owner, 2026-12-11) |
+|---|---|---|---|---|---|
+| macOS | yes | yes; adapter = `muster-platform::macos::desk_input` | yes | populated | supported: keyboard and mouse, the clipboard, displays, the menu bar panel's Shared Macs and Displays sections and the Settings pages |
+| Linux, Windows (`musterd`) | compiled and linked into musterd (plain dependencies) | compiled; the desk and monitors services are never registered without a test adapter | no | absent | future work, not built yet: no desk code or UI; the build is a compile check only |
+| iOS, Android, HarmonyOS (embedded `musterd` via `muster-app-core → musterd`, `docs/MODULES.md:68-70`) | compiled through musterd's and muster-platform's plain dependencies, but unreferenced once `musterd::desk` and `musterd::monitors` are cfg'd out | `#[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]` excludes it | no | fields left unset | does not apply: no desk or displays UI (`supported = false`); the build is a compile check only, run when the shared protos (`app.proto`, `muster.proto`) change |
+
+Platform scope (owner, 2026-12-11): Universal Control is macOS only for now. Windows and Linux desk support is future work and is not built yet: no Windows or Linux desk code or UI is written. iOS, Android and HarmonyOS have no Universal Control: they get no desk or displays UI, and their only requirement is to keep compiling when the shared protos change. Every slice ADR lists those builds as compile checks, not as feature acceptance.
 
 Cargo:
 - `musterd` and `muster-platform` take `muster-desk` and `muster-monitors` as plain dependencies. musterd's integration tests run the desk service with a fake adapter on Linux CI.
@@ -130,9 +132,9 @@ Cargo:
 | Desk panel geometry (IDs, UUIDs, bounds, mirror sets) | `musterd` engine thread, through the shim's handle-less `muster_input_displays` (R72, R37). It is re-read at least once per second while the desk is active, and on every `DISPLAYS_CHANGED` (R73). Since ADR 0451 musterd keeps the engine thread polling for its whole run, sharing on or off, so a paused or stopped Mac's display changes still reach its peers; which displays are built in is read from the same handle on the same thread at start and after every change. | One enumeration path for the desk. CG queries are not window-server UI work. | none |
 | Monitors inventory (names, built-in, control method, online, asleep) | `muster-panel --monitors` main thread, reported to musterd over the helper pipe | display names come from `NSScreen.localizedName`, and the helper already holds the main thread that the display calls need | none |
 | DisplayServices, DDC/CI, gamma scale, display (dis)connect | **`muster-panel --monitors`**, a long-lived child of musterd running on its own **main thread**. This is this design's decision: musterd's main thread serves the window server (ADR 0164). Superseded ADR 0222 (decision 5) put Locked Use's display calls in a helper for the same reason, and ADR 0223 decision 6 removed that helper. JSON lines on stdin/stdout. | A gamma table lives only as long as the process that set it (ADR 0223 decision 4), so a long-lived owner is needed. IOAV I2C runs on a serial DDC worker thread inside the helper with a per-operation deadline, and musterd pings the helper's main thread and SIGKILLs it on a miss (§7.2), so a stuck I2C call stalls neither musterd nor the helper's other displays. | none; identity `dev.linsheng.muster.panel` (`project.yml:119-121`, ADR 0128) |
-| Clipboard read and write | **`muster-panel --desk-pasteboard`**, its main thread, alive only while this Mac takes part (`enabled && run.active`, no stop reason) and some pair has clipboard rights (§6.3) | A stalled pasteboard owner cannot block the input path. Flowbar isolated the same risk in `F:Universal/DeskClipboardWorker.swift`. | spawned by musterd with ordinary responsibility, like the other panel modes (`locked_use.rs:111`, `blackout.rs:113`), so a pasteboard privacy prompt or grant is expected to go to musterd's responsible identity (the Muster bundle per ADR 0125/0128, or musterd's own entry if A1 shows that), not to `muster.panel`, which has no bundle id. A14 records the identity shown (§14 item 5) |
+| Clipboard read and write | **`muster-panel --desk-pasteboard`**, its main thread, alive only while this Mac takes part (`enabled && run.active`, no stop reason) and this Mac shares with some Mac it added (§6.3, ADR 0455) | A stalled pasteboard owner cannot block the input path. Flowbar isolated the same risk in `F:Universal/DeskClipboardWorker.swift`. | spawned by musterd with ordinary responsibility, like the other panel modes (`locked_use.rs:111`, `blackout.rs:113`), so a pasteboard privacy prompt or grant is expected to go to musterd's responsible identity (the Muster bundle per ADR 0125/0128, or musterd's own entry if A1 shows that), not to `muster.panel`, which has no bundle id. A14 records the identity shown (§14 item 5) |
 | Lock, sleep, wake, screens and session signals; `muster_console_lock` | `musterd`: `macos/session_signals.rs` on its own run-loop thread (S7). That thread holds the IOKit power notification port and a ~250 ms timer that polls the existing `lock::session_state()` (`C:muster-platform/src/macos/lock.rs:124`) for lock, unlock, login done and on-console edges, and `CGDisplayIsAsleep` for screens asleep. Login and console changes also arrive through `notify_register_dispatch` (`kCGNotifyGUISessionUserChanged`, `kCGNotifyGUIConsoleSessionChanged`). Muster-issued locks go through the self-lock ledger (§5.8) | musterd has no sleep or wake observer today (only `Display/Blackout.m` in the helper has one). Distributed notifications and `NSWorkspace` notifications are delivered only on a main run loop (musterd's AppEvents loop) and not at all in unbundled runs, so the poll is the source of truth; an optional `com.apple.screenIsLocked`/`screenIsUnlocked` hint, if kept, runs on musterd's main thread and only stores an atomic | none |
-| Menu bar icon, panel, Settings › Keyboard and mouse and › Displays, arrangement sheet | **Muster.app**: `NSStatusItem` plus a non-activating `NSPanel`, all SwiftUI views over ViewModels | D4: presentation only | none |
+| Menu bar icon, panel, Settings › Shared Macs and › Displays, arrangement sheet | **Muster.app**: `NSStatusItem` plus a non-activating `NSPanel`, all SwiftUI views over ViewModels | D4: presentation only | none |
 | Login launch | `musterd` hands off to the app with `/usr/bin/open -n -g -a <this_app()> --args --launched-at-login` (§8.5). A plain `open` resolves to musterd's own Launch Services record (`C:muster-platform/src/macos/handoff.rs:12-16`). | `musterd` already starts at login from the system LaunchAgent (ADR 0227 §1; the app is not a login item, ADR 0405:16) and already hands requests to the app (ADR 0185, `C:muster-platform/src/macos/handoff.rs:15, 375-395`) | Launch Services launch: the app is its own responsible process |
 
 Constraints carried into every slice:
@@ -338,9 +340,12 @@ The table numbers below are reserved. They are rechecked at merge.
 ```proto
 message DeskPolicy {
   bool enabled = 1; bool follow_desk_locks = 2; bool allow_relay = 3;
-  bool send_clipboard = 4; repeated DeskGrant grants = 5; string stopped_reason = 6;
+  reserved 4;                        // send_clipboard, folded into enabled (ADR 0455)
+  repeated DeskGrant grants = 5; string stopped_reason = 6;
+  bool clipboard_notice = 9;         // the one-time notice after the ADR 0455 upgrade
 }
-message DeskGrant { string device_id = 1; bool input = 2; bool clipboard = 3; bool displays = 4; }
+// ADR 0455: one right per Mac. Field 2 was `input`; 3 and 4 were clipboard and displays.
+message DeskGrant { string device_id = 1; bool share = 2; reserved 3, 4; }
 
 // Every DeskRequest operation is LocalOnly. musterd answers with DeskStatus (codes, never text).
 message DeskRequest { oneof op {
@@ -353,11 +358,12 @@ message DeskRequest { oneof op {
   string decline_invite = 7;
   bool release = 8;                  // Take Back (§5.6 rule 7)
   bool resume = 9;                   // after a chord stop: run.active = true, new epoch (§5.9)
-  DeskOptions set_options = 10;      // follow_desk_locks, allow_relay, send_clipboard
+  DeskOptions set_options = 10;      // follow_desk_locks, allow_relay, interface (send_clipboard reserved, ADR 0455)
   DeskLayoutApply apply_layout = 11; // tiles + force; musterd validates, publishes lamport + 1
   bool remote_capture = 12;          // held request: RemoteViewerCapture holds while this call is open (R146, §5.8)
   bool restart_adapter = 13;
   uint32 request_permission = 14;    // input-spec mi_request value (R105)
+  bool dismiss_clipboard_notice = 17; // clears DeskPolicy.clipboard_notice (ADR 0455)
 } }
 message MonitorsRequest { oneof op {
   bool watch = 1; bool list = 2;     // watch and list: remote-capable under Displays (§7.7)
@@ -380,6 +386,9 @@ message DeskStatus {
   repeated PermissionState permissions = 7;    // input monitoring, post event, restart_required (R104)
   DeskDiagnostics diagnostics = 8;             // §4.6
   map<string, uint32> color_slots = 9;
+  repeated DeskInterface interfaces = 10;     // ADR 0452
+  string sending_to = 11; string visitor = 12; // where this Mac's input is, and who is here (ADR 0436)
+  DeskEnd end = 13;                            // why this Mac's input last came home (ADR 0436)
 }
 message DeskDiagnostics {
   repeated LinkDiagnostics links = 1;          // per link and direction
@@ -404,6 +413,8 @@ message MonitorsStatus {
   bool ask_before_dim = 3;
   DimResult last_result = 4;                   // per-display outcome codes (§7.5)
   uint64 rev = 5;
+  bool flowbar_brightness_sync = 6;
+  bool listed = 7;                             // listed once in this run of musterd (ADR 0436)
 }
 message MonitorPanel {
   string uuid = 1; string name = 2; bool built_in = 3; bool main = 4;
@@ -503,11 +514,11 @@ Per-link round-trip time (RTT) comes from `Heartbeat.echo` (ADR 0449): **RTT = n
 
 The desk gate at `Hello` (§4.1) applies this predicate to every desk.v1 peer. `kind` comes from the admin-signed roster and is the security check; `platform` is self-reported and only filters for compatibility.
 
-**Entries.** X's owner adds candidates one by one (D5). Adding Y stores X's `DeskGrant` for Y (§6), with rights possibly all off. That **entry** is X's half of the pair. A **pair** exists when both X and Y hold entries for each other.
+**Entries.** X's owner adds candidates one by one (D5). Adding Y stores X's `DeskGrant` for Y (§6), shared (ADR 0455). That **entry** is X's half of the pair. A **pair** exists when both X and Y hold entries for each other.
 
 **The desk.** The desk seen from X is the connected component of the pair graph that contains X.
 - The layout (`DeskDoc`) is replicated within the component.
-- Crossing into Mac T always needs T's own grant for the source. A tile whose owner shares but did not grant input to X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
+- Crossing from X into Mac T always needs T's own grant for X, and X's own entry for T must share (ADR 0455): a Mac X does not share with is a wall for X. A tile whose owner shares but does not share with X is a wall for X: X sends it no `Enter` (capture wall (e), from its `Status`), and the member row says so. A tile whose owner's sharing is off is crossed like an offline one (§5.8). An `Enter` that races a revoked grant is refused `NOT_GRANTED`, and one from a Mac without an entry `NOT_MEMBER`.
 
 **Membership is not replicated.** Each Mac's entries are local policy. When a member leaves the roster, `enforce_membership` closes its links (`C:muster-net/src/node.rs:1261`), and its entry is void (§6.1).
 
@@ -739,6 +750,14 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 ## 6. Authorization
 
+> **ADR 0455 (2026-12-11).** One switch per Mac and one right per added Mac:
+> "Share with other Macs" governs keyboard and mouse, the clipboard and
+> displays, and each entry has one `share` right, on when the Mac is added
+> or allowed. `send_clipboard` is gone. A Mac whose entry does not share is
+> refused everything both ways: it cannot come here, this Mac does not move
+> onto it, and no clip goes to or from it. The text below is updated to
+> match.
+
 ### 6.1 Grant shape (`C:muster-core/src/policy.rs`)
 
 ```rust
@@ -746,19 +765,20 @@ pub enum DeskRight { Input, PointerPlacement, Clipboard, Displays }
 pub enum Permission { /* existing variants, :22-53 */ Desk(DeskRight) }
 
 pub struct DeskPolicy {
-    pub enabled: bool,
+    pub sharing: Option<bool>,      // "Share with other Macs" (ADR 0450, ADR 0455); None is on
     pub follow_desk_locks: bool,
     pub allow_relay: bool,          // default false
-    pub send_clipboard: bool,       // sender master switch; never widens a grant
     pub grants: BTreeMap<DeviceId, DeskGrant>,
     pub stopped_reason: Option<String>,
+    pub interface: Option<String>,  // ADR 0452
+    pub clipboard_notice: bool,     // ADR 0455: set once when older rights are read
 }
 pub struct DeskGrant {
-    pub input: bool,                // keyboard and mouse; implies PointerPlacement while locked
-    pub clipboard: bool,
-    pub displays: bool,             // brightness, dim/restore of this Mac's displays
+    pub share: bool,                // "Share with {mac}": keyboard and mouse (pointer placement while locked), clipboard, displays
     pub pairing: DesktopPairing,    // :390-414, bound by musterd when stored
 }
+// Stored as {input, clipboard, displays, pairing}, all three equal to `share`,
+// so the builds before ADR 0455 still parse it; read, `share` is `input`.
 pub struct LocalPolicy { /* existing, :269-300 */ #[serde(default)] pub desk: DeskPolicy }
 pub struct TargetState {               // :417-420
     pub locked: bool,
@@ -768,11 +788,11 @@ pub struct TargetState {               // :417-420
 ```
 
 Defaults when an entry is created:
-- `input = true`, `clipboard = false`, `displays = false`;
+- `share = true` (ADR 0455; before it, `input` on with `clipboard` and `displays` off);
 - `allow_relay = false`;
 - `follow_desk_locks = false`.
 
-Displays are a separate right with their own toggle, because dimming a Mac to black is a different trust decision from typing on it.
+Displays are no longer a separate right (ADR 0455): from ADR 0433, every Mac this Mac shares with may change and dim this Mac's displays, under the same switch. Until ADR 0433 nothing asks for `Desk(Displays)`, and no text names displays.
 
 ### 6.2 Rules in `authorize` (`policy.rs:435-483`)
 
@@ -783,11 +803,11 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
    - then apply the right, passing the looked-up grant into the desk arm (the private `allows` never looks a grant up without a subject).
    - There is no `all_devices` and no blanket rule (D5).
    - **Every musterd caller that can reach `Desk` sets `host: Some(daemon.device_id())`:** `handler.rs` `admit` (`:838`, which serves the monitors `Access::Need` ops), the `DeskLease` resolution at `Enter`, the clipboard receive check and the `LockRequest` receive check. Every other `TargetState` literal (`handler.rs:650, 692, 838-840` and the rest) also fills `covered`, so a desk arm never sees a stale `false`.
-3. **`LocalPolicy::allows` gets a desk arm** (`:356-388`). `run_active` is this Mac's `run.active` (§5.9):
-   - `Input` → `enabled && run_active && !locked && !covered`;
-   - `Clipboard` → `enabled && run_active && !locked && !covered`;
-   - `PointerPlacement` → `enabled && run_active && locked && !covered && grant.input`;
-   - `Displays` → `!covered`, for `list`, `watch`, `set_level` and `dim`. Locked handling is per operation (§7.5). **`restore` is exempt**: it has its own access path (§7.7), because a restore must still reach a covered target and must survive a revoked `displays` right.
+3. **`LocalPolicy::allows` gets a desk arm** (`:356-388`). Every arm first needs `grant.share && shares(held) && !covered` (ADR 0455). `run_active` is this Mac's `run.active` (§5.9):
+   - `Input` → `run_active && !locked`;
+   - `Clipboard` → `run_active && !locked`;
+   - `PointerPlacement` → `run_active && locked`;
+   - `Displays` → nothing more, for `list`, `watch`, `set_level` and `dim`; display control rides the monitors RPC, not the desk run. Locked handling is per operation (§7.5). **`restore` is exempt**: it has its own access path (§7.7), because a restore must still reach a covered target and must survive sharing turned off, Flowbar's hold or a revoked share.
 4. **The `allow_locked_control` tail does not apply to desk.** The tail is `!target.locked || high_risk || Net || allow_locked_control` (`:382-386`). It must return before the tail for `Desk`, because Agent Halo's `allow_locked_control` must never let keys into a locked Mac.
 5. **Leases.** musterd resolves a `DeskLease{peer, pairing, roster revision, policy generation, rights}` at `Enter`. It compares the lease per input batch, using the remote desktop pattern (`C:musterd/src/desktop_session/permissions.rs`). A stale lease revokes the visitor.
 
@@ -796,12 +816,13 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
 | Feature | Right | Checked by | Locked target | Covered target |
 |---|---|---|---|---|
 | Keyboard and pointer into T | `Desk(Input)` on T for S | T at `Enter`, then per batch | becomes `PointerPlacement` | refused |
-| Pointer placement into locked T | `Desk(PointerPlacement)` (from `input`) | T | allowed, warp only (R92) | refused |
-| Clipboard X→Y | **both halves**. Sender X exports only while X's `enabled && run.active && !locked && !covered` and no stop reason, X's grant for Y has `clipboard`, X's `send_clipboard` is on, and Y's latest `Status.availability == AVAILABLE` (not PAUSED, STOPPED, LOCKED, COVERED, LOCKED_USE or BLACKOUT). Receiver Y checks `authorize(X, Desk(Clipboard))`, its own `run.active` and `ClipHeader.epoch == run.epoch` at `ClipHeader`, before any chunk is buffered, and drops clips from a peer whose last `Status` is PAUSED or STOPPED. Pause, the chord, `run.active = false` and the interruption stop end the pasteboard helper, abort transfers in both directions and drop partial assemblies | sender and receiver | neither sends nor applies | neither |
-| T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
-| T's monitors: restore | an active, non-controlled-only Desktop member that holds `Desk(Displays)` (cover and lock ignored) **or** is the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
+| Pointer placement into locked T | `Desk(PointerPlacement)` (from `share`) | T | allowed, warp only (R92) | refused |
+| Clipboard X→Y | **both halves**. Sender X exports only while X's `enabled && run.active && !locked && !covered` and no stop reason, X shares with Y (`authorize(Y, Desk(Clipboard))` on X), Y's latest `Status.availability == AVAILABLE` (not PAUSED, STOPPED, LOCKED, COVERED, LOCKED_USE or BLACKOUT) with `rights_for_you.clipboard`, and X's link to Y is on a lane, over a direct PeerLink path, or Y's `rights_for_you.relay` is set (ADR 0455). Receiver Y checks `authorize(X, Desk(Clipboard))`, its own `run.active`, `ClipHeader.epoch == run.epoch` and the path (a lane, a direct PeerLink path, or Y's own `allow_relay`) at `ClipHeader`, before any chunk is buffered, and again at every chunk, and drops clips from a peer whose last `Status` is PAUSED or STOPPED. Pause, the chord, `run.active = false` and the interruption stop end the pasteboard helper, abort transfers in both directions and drop partial assemblies | sender and receiver | neither sends nor applies | neither |
+| T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester: T shares with it and T's switch is on (ADR 0455) | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
+| T's monitors: restore | an active, non-controlled-only Desktop member whose entry on T shares under the current pairing (T's switch, cover and lock ignored) **or** the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
 | Lock together | `Desk(Input)` on the receiver plus its `follow_desk_locks` | receiver | — | refused |
-| Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452) | T at `Enter` and on path change | — | — |
+| Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452). It governs the clipboard as well as keyboard and mouse (ADR 0455) | T at `Enter`, at each clip header and chunk, and on path change; the sender reads T's `rights_for_you.relay` | — | — |
+| One Mac not shared (ADR 0455) | T's entry for S has `share` off | T refuses every right to S; a crossing of T's onto S comes home within 250 ms with `GRANT_REVOKED`, and T's capture walls S; no clip either way | — | — |
 
 ### 6.4 Locked and covered targets
 
@@ -819,14 +840,14 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
 
 1. On X, "Add Y" stores X's entry for Y and sends `Invite`.
 2. Y keeps the invite as **pending** if the sender is a candidate (§4.1); no entry on Y is needed. The peer comes from the connection, it is rate-limited, one invite per peer is kept (a newer one replaces it), and it expires after 24 h.
-3. Nothing is granted on Y until Y's owner approves in Y's panel or in Settings › Keyboard and mouse.
-4. Approving grants **the inviting Mac only**, with its own Input, Clipboard and Displays toggles (D5: Macs are added one by one). Other Macs of X's component stay walls on Y until Y's owner adds them; Settings › Keyboard and mouse lists them as candidates. There is no "Allow all".
+3. Nothing is granted on Y until Y's owner approves in Y's panel or in Settings › Shared Macs.
+4. Approving grants **the inviting Mac only**, shared, with no toggles (ADR 0455; D5: Macs are added one by one). Other Macs of X's component stay walls on Y until Y's owner adds them; Settings › Shared Macs lists them as candidates. There is no "Allow all".
 5. Declining deletes the invite. Ignoring it changes nothing.
 
 ### 6.6 Writing grants
 
 - **Only `DeskRequest` writes desk grants.** All of its operations are `LocalOnly` (§4.4), and musterd binds the pairing when it stores a grant.
-- **`PolicySet` carries desk over.** `Daemon::set_policy` (`C:musterd/src/network.rs:885`) carries the stored `desk` field over unchanged, exactly as it carries over desktop grants (`:888-900`). Swift's whole-`Policy` `PolicySet` (`handler.rs:1903`) can therefore never drop or forge desk grants. The Access page shows desk entries read-only and links to Settings › Keyboard and mouse.
+- **`PolicySet` carries desk over.** `Daemon::set_policy` (`C:musterd/src/network.rs:885`) carries the stored `desk` field over unchanged, exactly as it carries over desktop grants (`:888-900`). Swift's whole-`Policy` `PolicySet` (`handler.rs:1903`) can therefore never drop or forge desk grants. The Access page shows desk entries read-only and links to Settings › Shared Macs.
 - **Every desk write** persists `LocalPolicy`, bumps the desk lease generation (like `desktop_permissions.changed()`, `network.rs:961`) and fires `daemon.changed`.
 
 ### 6.7 Revocation
@@ -838,9 +859,9 @@ Displays are a separate right with their own toggle, because dimming a Mac to bl
 - a 250 ms guard tick as a backstop (the remote desktop guard ticks every 100 ms).
 
 **Effects:**
-- **Loss of `input`:** release everything held, send `Revoke{GRANT_REVOKED}` and bump the generation, within 250 ms of the owner's click.
-- **Loss of `clipboard`:** abort any transfer in flight.
-- **Loss of `displays`:** refuse further monitor ops and end that requester's remote `MonitorsRequest.watch`. A dim already applied stays. After the revoke, only the original requester's own outstanding dims stay restorable by that requester (§7.7); any other Displays holder, and the target's own owner, can always restore.
+- **Loss of `share`** (ADR 0455; before it, `input`): release everything held, send `Revoke{GRANT_REVOKED}` and bump the generation, within 250 ms of the owner's click. In the same tick budget, a crossing of this Mac's onto that Mac comes home (`ReleaseAll` and `Leave` with `GRANT_REVOKED`, the source engine recalled), and this Mac's capture walls that Mac from then on.
+- **The same loss, for the clipboard:** abort any transfer in flight, both ways.
+- **The same loss, for displays:** refuse further monitor ops and end that requester's remote `MonitorsRequest.watch`. A dim already applied stays. After the revoke, only the original requester's own outstanding dims stay restorable by that requester (§7.7); any other Mac whose entry shares, and the target's own owner, can always restore.
 - **Removing an entry:** also closes this Mac's outbound link to that peer.
 
 ---
@@ -976,10 +997,10 @@ Per-display outcome: `HARDWARE_ZERO`, `SOFTWARE_BLACK`, `SOFTWARE_BLACK_UNVERIFI
 | Op | Access |
 |---|---|
 | `list`, `watch`, `set_level`, `dim` | `Access::Need(Permission::Desk(DeskRight::Displays))` with `!covered` (§6.2 rule 3). The caller is `Principal::Remote(peer)`, so local requests pass. A remote `set_level` or `dim` on a locked target is refused with `REFUSED_LOCKED` (§7.5). |
-| `restore` | `Access::DeskRestore`, a new variant checked in `authorize_request`: the caller must be an active, non-controlled-only `Desktop` member, **and** either (a) `authorize(peer, Desk(Displays))` passes with `covered` and `locked` evaluated as false, or (b) the target's record holds an outstanding entry with `origin = DeskDim{requester == peer}`, in which case only those entries are restored, with no current grant or pairing needed. Dispatch, not `authorize`, returns `DEFERRED` per display while locked (DDC only) or covered, and persists the deferral (§7.8). Local requests pass. |
+| `restore` | `Access::DeskRestore`, a new variant checked in `authorize_request`: the caller must be an active, non-controlled-only `Desktop` member, **and** either (a) the caller's entry on the target shares under the current pairing (`share` on and `pairing == DesktopPairing::current`), with the target's switch, Flowbar's hold, the cover and the lock ignored: this does not go through `authorize(peer, Desk(Displays))`, which since ADR 0455 also needs the switch, or (b) the target's record holds an outstanding entry with `origin = DeskDim{requester == peer}`, in which case only those entries are restored, with no current grant or pairing needed. Dispatch, not `authorize`, returns `DEFERRED` per display while locked (DDC only) or covered, and persists the deferral (§7.8). Local requests pass. |
 | `dim_desk`, `restore_desk`, `disconnect`, `connect`, `forget`, `refresh`, `set_ddc`, `set_ask_before_dim` | `LocalOnly` |
 
-**Remote watch (S13).** A remote `watch` streams the target's own `MonitorsStatus` on `Event.ev` 347 (§4.4) and pushes on every record change: its own commits, any requester's `set_level`, dim or restore, the reconfiguration callback or hotplug, and every DisplayServices re-read. The target ends it when the requester's Displays right is lost (§6.7) or the link drops. app-core holds one such watch per member that advertises `monitors.v1` and whose grant includes Displays, routed by `Envelope.target`, the same way it holds one catalog watch per device (§8.4); musterd does not aggregate remote displays, and the local watch stays local. After each remote `set_level`, `dim` or `restore`, app-core applies the returned state to that Mac's group at once.
+**Remote watch (S13).** A remote `watch` streams the target's own `MonitorsStatus` on `Event.ev` 347 (§4.4) and pushes on every record change: its own commits, any requester's `set_level`, dim or restore, the reconfiguration callback or hotplug, and every DisplayServices re-read. The target ends it when the requester loses its share (§6.7) or the link drops. app-core holds one such watch per member that advertises `monitors.v1` and whose entry for this Mac shares, routed by `Envelope.target`, the same way it holds one catalog watch per device (§8.4); musterd does not aggregate remote displays, and the local watch stays local. After each remote `set_level`, `dim` or `restore`, app-core applies the returned state to that Mac's group at once.
 
 **Panel open and Refresh reach peers.** `MenuPanel{open}` and `MonitorsIntent.refresh` send each watched member a `list` that re-reads DisplayServices and never DDC (§7.3). Brightness keys pressed on a peer are otherwise seen only by that peer's own re-read, because D6 rules out timers.
 
@@ -1028,15 +1049,15 @@ Rechecked on 2026-12-09 at `origin/main` `6f4a3db5` and on every local and remot
 | `DeskIntent desk = 370;` | `Intent` |
 | `MonitorsIntent monitors = 371;` | `Intent` |
 | `MenuPanel menu_panel = 372;` (`{bool open; bool status_item_shown}`) | `Intent` |
-| `MenuAction menu_action = 373;` (`{row_key, action_id, rights, dont_ask}`) | `Intent` |
+| `MenuAction menu_action = 373;` (`{row_key, action_id, dont_ask}`; `rights` removed and reserved, ADR 0436) | `Intent` |
 | `OpenSettings open_settings = 374;` | `Intent` |
 | `bool set_open_at_login = 375;` | `Intent` (sent on to `DesktopAppRequest`, §8.5) |
 
-- **No new `Screen`.** Settings › Keyboard and mouse and Settings › Displays are `SettingsSection` values. The arrangement editor is a sheet driven by `DeskView.draft`.
-- **No new `Effect`.** Swift raises the main window after it sends a navigation intent (menu-bar-ui §4.1). Rust uses the existing effects: `OpenUrl` for a System Settings privacy pane (the URL chosen from `PermissionKind`, as `file_guard.rs` `settings_url()` does, so Rust also knows the pane was opened for `RESTART_REQUIRED`), and `RestartDesktop` only through app-core's existing gated restart path (`Action::Restart`, `update/network.rs:685-696`, which keeps `can_restart_desktop()` and the finish-before-restart text).
+- **No new `Screen`.** Settings › Shared Macs and Settings › Displays are `SettingsSection` values (`SETTINGS_SECTION_SHARED_MACS`, `SETTINGS_SECTION_DISPLAYS`). The arrangement editor is a sheet driven by `DeskView.draft`.
+- **One new `Effect`, `CopyText`** (ADR 0436), for a permission row's Copy Path. Swift raises the main window after it sends a navigation intent (menu-bar-ui §4.1). Otherwise Rust uses the existing effects: `OpenUrl` for a System Settings privacy pane (the URL chosen from `PermissionKind`, as `file_guard.rs` `settings_url()` does, so Rust also knows the pane was opened for `RESTART_REQUIRED`), and `RestartDesktop` only through app-core's existing gated restart path (`Action::Restart`, `update/network.rs:685-696`, which keeps `can_restart_desktop()` and the finish-before-restart text).
 - **Typed states.** Every state a shell styles or branches on is a proto enum: `Tone`, `MenuBarMode`, `MenuBarBadge`, `DeskMode`, `AccessState`, `PermissionKind`, `OutcomeCode` and the others in menu-bar-ui §9.1. Display text sits next to the enum and is never compared (ADR 0412).
 - **Codes, then text.** musterd sends `Reason`, outcome and state codes. app-core renders the text from the `muster-i18n` domains `menu`, `desk` and `monitors`.
-- **Actions** are `PanelAction{id, label, role}`, the shape of ADR 0412 slice 3, plus a typed `presentation` (`NONE`, `RAISE_MAIN_WINDOW`, `EXPAND_FORM`; field 7, menu-bar-ui §9.3). Swift never branches on `id`: an `EXPAND_FORM` action opens its inline form and is not sent; every other action is sent by id, and Swift raises the main window afterwards only when `presentation` says so. One id never means two things: `open_settings` is only a System Settings pane, and Muster's own Settings pages use `open_muster_settings`.
+- **Actions** are `PanelAction{id, label, role}`, the shape of ADR 0412 slice 3, plus a typed `presentation` (`NONE`, `RAISE_MAIN_WINDOW`; field 7, menu-bar-ui §9.3). `PRESENTATION_EXPAND_FORM` is removed and reserved (ADR 0436 §2.2): Add and Allow have nothing to choose, and ask with a `Confirm`. Swift never branches on `id`: every action is sent by id, and Swift raises the main window afterwards only when `presentation` says so. One id never means two things: `open_settings` is only a System Settings pane, and Muster's own Settings pages use `open_muster_settings`.
 
 ### 8.2 The Rust-projected menu bar summary (`update/menu_bar.rs`)
 
@@ -1069,7 +1090,7 @@ Rechecked on 2026-12-09 at `origin/main` `6f4a3db5` and on every local and remot
 | Position the `NSPanel` under the status item, resize it to content, and keep its top edge (MenuRender 9–11) | filter sessions, decide "needs you", or compute elapsed text |
 | Move a dragged tile visually during a drag, and move a slider thumb during a drag | snap, validate or commit an arrangement; decide whether a level is applied live; choose the method |
 | Send `SetLevel{commit: false}` at most every `preview_interval_ms` when `apply = CONTINUOUS`, and `commit: true` on release | write DDC or anything else to a display; read brightness |
-| Raise the main window after sending an action whose `presentation` is `RAISE_MAIN_WINDOW`; expand an `EXPAND_FORM` action's form | interpret action ids or labels; choose a System Settings URL (Rust emits `OpenUrl`) |
+| Raise the main window after sending an action whose `presentation` is `RAISE_MAIN_WINDOW`; show an action's `Confirm` inline in the panel, or as a sheet or alert in Settings | interpret action ids or labels; choose a System Settings URL (Rust emits `OpenUrl`) |
 | Keep two presentation preferences: `menuBarShown` (`@AppStorage`, reported in `MenuPanel.status_item_shown`) and Keep Awake (ADR 0084) | own any desk, grant, layout, monitor, login or attention state |
 
 ### 8.4 Ambient session feed
@@ -1398,7 +1419,7 @@ Every step runs on the installed, signed build with `musterd` from the system La
   - With Flowbar's Universal Control connected on A and no choice made there, A reads `sharing: off (flowbar connected)` within 2 s. After Disconnect in Flowbar it reads `sharing: on (default)` again, with no command run. After `muster desk sharing on` on A, connecting Universal Control again reads `off (stopped: flowbar)`, and that stays until `sharing on` once it is disconnected.
 - **A2.** With sharing on on both Macs, on A, add B.
   - Before B allows A: A's `muster desk status` shows B available and "waiting for Mac-B to allow this Mac" (`rights_for_you.input` false); A's pointer stops at the shared edge; A's diagnostics show no crossing to B, and A's capture is not armed while B is its only peer; B lists A's invite. (With B's sharing off, B shows paused, and the line asks Mac-B to turn sharing on and, if it has not, to allow this Mac.)
-  - B's approve sheet grants A only, with its own toggles (defaults on, off, off). With C paired to A, C stays a wall on B and is listed as a candidate.
+  - B's approve sheet grants A only, shared, with no toggles (ADR 0455). With C paired to A, C stays a wall on B and is listed as a candidate.
   - After B allows A, crossing works within 1 s with no command on A.
   - Declining leaves no entry.
   - `NOT_MEMBER` and `NOT_GRANTED` themselves are covered by `desk_service::waiting_for_the_peer_to_allow`, not by this run.

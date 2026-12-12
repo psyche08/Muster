@@ -5001,17 +5001,15 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// "Share keyboard and mouse on this Mac", as it is now: on unless this
-  /// Mac's owner turned it off, it stopped by itself, or Flowbar's
-  /// Universal Control holds a default off (ADR 0450).
+  /// "Share with other Macs", as it is now: on unless this Mac's owner
+  /// turned it off, it stopped by itself, or Flowbar's Universal Control
+  /// holds a default off (ADR 0450). It governs keyboard and mouse, the
+  /// clipboard and displays (ADR 0455).
   public var enabled: Bool = false
 
   public var followDeskLocks: Bool = false
 
   public var allowRelay: Bool = false
-
-  /// the sender's master switch; never widens a grant
-  public var sendClipboard: Bool = false
 
   public var grants: [Muster_V1_DeskGrant] = []
 
@@ -5029,15 +5027,19 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   /// "ethernet", "peerlink", or a BSD name such as "bridge0". Never empty.
   public var interface: String = String()
 
+  /// An upgrade started sharing the clipboard with a Mac this Mac shares
+  /// with (ADR 0455): the app shows a one-time notice until
+  /// DeskRequest.dismiss_clipboard_notice. A fresh install never sets it.
+  public var clipboardNotice: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 }
 
-/// What `device_id` may do on this Mac. The daemon binds each entry to the
-/// member's current pairing when it stores it; the binding never leaves the
-/// device. A new entry's suggested rights are input on, clipboard and
-/// displays off.
+/// This Mac's entry for `device_id` (ADR 0455). The daemon binds each entry
+/// to the member's current pairing when it stores it; the binding never
+/// leaves the device.
 public nonisolated struct Muster_V1_DeskGrant: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5045,13 +5047,12 @@ public nonisolated struct Muster_V1_DeskGrant: Sendable {
 
   public var deviceID: String = String()
 
-  /// keyboard and mouse; while this Mac is locked, pointer placement only
-  public var input: Bool = false
-
-  public var clipboard: Bool = false
-
-  /// brightness and dimming of this Mac's displays
-  public var displays: Bool = false
+  /// "Share with {mac}": its keyboard and mouse may come here (pointer
+  /// placement only while this Mac is locked), this Mac moves onto it, and
+  /// the clipboard goes both ways. Off stops both directions. On for a new
+  /// entry. Field 2 was `input`, so an older client's keyboard-and-mouse
+  /// right is read as the share.
+  public var share: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5078,7 +5079,7 @@ public nonisolated struct Muster_V1_DeskInvite: Sendable {
 
 /// Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
 /// except `watch: true`, which streams DeskStatus on Event.desk until
-/// cancelled and then answers Ack. Fields 12-14 belong to later desk slices
+/// cancelled and then answers Ack. Fields 12-13 belong to later desk slices
 /// (ADR 0429, ADR 0430).
 public nonisolated struct Muster_V1_DeskRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -5096,7 +5097,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .watch(newValue)}
   }
 
-  /// records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
+  /// records the owner's choice for "Share with other Macs"; clears stopped_reason
   public var setEnabled: Bool {
     get {
       if case .setEnabled(let v)? = op {return v}
@@ -5114,7 +5115,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .addMember(newValue)}
   }
 
-  /// an existing entry's rights; its pairing is kept
+  /// an existing entry's share; its pairing is kept
   public var setRights: Muster_V1_DeskGrant {
     get {
       if case .setRights(let v)? = op {return v}
@@ -5215,16 +5216,25 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .place(newValue)}
   }
 
+  /// the owner dismissed the one-time notice (ADR 0455)
+  public var dismissClipboardNotice: Bool {
+    get {
+      if case .dismissClipboardNotice(let v)? = op {return v}
+      return false
+    }
+    set {op = .dismissClipboardNotice(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
     /// false answers the status once, with diagnostics
     case watch(Bool)
-    /// records the owner's choice for "Share keyboard and mouse on this Mac"; clears stopped_reason
+    /// records the owner's choice for "Share with other Macs"; clears stopped_reason
     case setEnabled(Bool)
     /// stores this Mac's entry, replacing one, and sends Invite
     case addMember(Muster_V1_DeskGrant)
-    /// an existing entry's rights; its pairing is kept
+    /// an existing entry's share; its pairing is kept
     case setRights(Muster_V1_DeskGrant)
     /// device id
     case removeMember(String)
@@ -5248,6 +5258,8 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     case resetDiagnostics(Bool)
     /// one Mac beside another (ADR 0451); answers DeskStatus
     case place(Muster_V1_DeskPlace)
+    /// the owner dismissed the one-time notice (ADR 0455)
+    case dismissClipboardNotice(Bool)
 
   }
 
@@ -5278,18 +5290,6 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
   /// Clears the value of `allowRelay`. Subsequent reads from it will return its default value.
   public mutating func clearAllowRelay() {self._allowRelay = nil}
 
-  /// "Send this Mac's clipboard to shared Macs": the sender's master switch
-  /// (ADR 0431). It never widens a grant; each receiver's own clipboard
-  /// right still decides.
-  public var sendClipboard: Bool {
-    get {_sendClipboard ?? false}
-    set {_sendClipboard = newValue}
-  }
-  /// Returns true if `sendClipboard` has been explicitly set.
-  public var hasSendClipboard: Bool {self._sendClipboard != nil}
-  /// Clears the value of `sendClipboard`. Subsequent reads from it will return its default value.
-  public mutating func clearSendClipboard() {self._sendClipboard = nil}
-
   /// DeskPolicy.interface (ADR 0452): "auto", "thunderbolt", "wifi",
   /// "ethernet", "peerlink" (alias "vnet") or a BSD name. Any write, even
   /// of the same value, forgets what this Mac and its peers learned.
@@ -5308,7 +5308,6 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
 
   fileprivate var _followDeskLocks: Bool? = nil
   fileprivate var _allowRelay: Bool? = nil
-  fileprivate var _sendClipboard: Bool? = nil
   fileprivate var _interface: String? = nil
 }
 
@@ -5423,6 +5422,10 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
   /// that inventory reports it built in (ADR 0451)
   public var builtIn: Bool = false
 
+  /// The display's name from the newest inventory this Mac holds of that
+  /// Mac; "" when it has none (ADR 0436). Ignored in DeskLayoutApply.
+  public var name: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5448,7 +5451,9 @@ public nonisolated struct Muster_V1_DeskStamp: Sendable {
 }
 
 /// What another Mac lets this Mac do there, as it last said (informational;
-/// that Mac decides each Enter).
+/// that Mac decides each Enter). A Mac with ADR 0455 reports clipboard
+/// equal to input; displays stays false until ADR 0433. An available Mac
+/// that reports input without clipboard may run an older Muster.
 public nonisolated struct Muster_V1_DeskRights: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5969,11 +5974,53 @@ public nonisolated struct Muster_V1_DeskStatus: @unchecked Sendable {
     set {_uniqueStorage()._interfaces = newValue}
   }
 
+  /// Where this Mac's input is and whose input is here (ADR 0436): the Mac
+  /// this Mac's keyboard and mouse are on, and the Mac whose keyboard and
+  /// mouse are on this Mac; "" for none. Both can hold at once (R145).
+  public var sendingTo: String {
+    get {_storage._sendingTo}
+    set {_uniqueStorage()._sendingTo = newValue}
+  }
+
+  public var visitor: String {
+    get {_storage._visitor}
+    set {_uniqueStorage()._visitor = newValue}
+  }
+
+  /// absent once the next crossing is admitted
+  public var end: Muster_V1_DeskEnd {
+    get {_storage._end ?? Muster_V1_DeskEnd()}
+    set {_uniqueStorage()._end = newValue}
+  }
+  /// Returns true if `end` has been explicitly set.
+  public var hasEnd: Bool {_storage._end != nil}
+  /// Clears the value of `end`. Subsequent reads from it will return its default value.
+  public mutating func clearEnd() {_uniqueStorage()._end = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// Why this Mac's input last came home from another Mac when this Mac did
+/// not cause it: not a Leave, a pause, a stop, Secure Input or its own
+/// share turned off (ADR 0436). Memory only.
+public nonisolated struct Muster_V1_DeskEnd: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var deviceID: String = String()
+
+  public var reason: Muster_V1_DeskReason = .none
+
+  public var atUnixMs: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// This Mac's keyboard-and-mouse permissions as the input adapter reads them
@@ -5996,6 +6043,10 @@ public nonisolated struct Muster_V1_DeskPermissions: Sendable {
   /// started): macOS caches grants per process, so musterd must restart
   /// (R104; the ADR 0227 full restart).
   public var restartRequired: Bool = false
+
+  /// The program System Settings lists for these grants: musterd's own
+  /// path (ADR 0436).
+  public var holderPath: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -6320,6 +6371,10 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
   /// Flowbar runs with its brightness sync on, so it changes brightness too:
   /// musterd makes no automatic write while this holds.
   public var flowbarBrightnessSync: Bool = false
+
+  /// The helper has listed the displays in this run of musterd, so an
+  /// empty `panels` means no display it can see (ADR 0436).
+  public var listed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -16886,7 +16941,7 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskPolicy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0\u{1}grants\0\u{3}stopped_reason\0\u{3}enabled_by_default\0\u{1}interface\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}grants\0\u{3}stopped_reason\0\u{3}enabled_by_default\0\u{1}interface\0\u{3}clipboard_notice\0\u{b}send_clipboard\0\u{c}\u{4}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16897,11 +16952,11 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
       case 1: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.followDeskLocks) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.allowRelay) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.sendClipboard) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.grants) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.stoppedReason) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.enabledByDefault) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.interface) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.clipboardNotice) }()
       default: break
       }
     }
@@ -16917,9 +16972,6 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if self.allowRelay != false {
       try visitor.visitSingularBoolField(value: self.allowRelay, fieldNumber: 3)
     }
-    if self.sendClipboard != false {
-      try visitor.visitSingularBoolField(value: self.sendClipboard, fieldNumber: 4)
-    }
     if !self.grants.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.grants, fieldNumber: 5)
     }
@@ -16932,6 +16984,9 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if !self.interface.isEmpty {
       try visitor.visitSingularStringField(value: self.interface, fieldNumber: 8)
     }
+    if self.clipboardNotice != false {
+      try visitor.visitSingularBoolField(value: self.clipboardNotice, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -16939,11 +16994,11 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if lhs.enabled != rhs.enabled {return false}
     if lhs.followDeskLocks != rhs.followDeskLocks {return false}
     if lhs.allowRelay != rhs.allowRelay {return false}
-    if lhs.sendClipboard != rhs.sendClipboard {return false}
     if lhs.grants != rhs.grants {return false}
     if lhs.stoppedReason != rhs.stoppedReason {return false}
     if lhs.enabledByDefault != rhs.enabledByDefault {return false}
     if lhs.interface != rhs.interface {return false}
+    if lhs.clipboardNotice != rhs.clipboardNotice {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -16951,7 +17006,7 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_DeskGrant: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskGrant"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}input\0\u{1}clipboard\0\u{1}displays\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}share\0\u{b}clipboard\0\u{b}displays\0\u{c}\u{3}\u{1}\u{c}\u{4}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -16960,9 +17015,7 @@ nonisolated extension Muster_V1_DeskGrant: SwiftProtobuf.Message, SwiftProtobuf.
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
-      case 2: try { try decoder.decodeSingularBoolField(value: &self.input) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.clipboard) }()
-      case 4: try { try decoder.decodeSingularBoolField(value: &self.displays) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.share) }()
       default: break
       }
     }
@@ -16972,23 +17025,15 @@ nonisolated extension Muster_V1_DeskGrant: SwiftProtobuf.Message, SwiftProtobuf.
     if !self.deviceID.isEmpty {
       try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
     }
-    if self.input != false {
-      try visitor.visitSingularBoolField(value: self.input, fieldNumber: 2)
-    }
-    if self.clipboard != false {
-      try visitor.visitSingularBoolField(value: self.clipboard, fieldNumber: 3)
-    }
-    if self.displays != false {
-      try visitor.visitSingularBoolField(value: self.displays, fieldNumber: 4)
+    if self.share != false {
+      try visitor.visitSingularBoolField(value: self.share, fieldNumber: 2)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DeskGrant, rhs: Muster_V1_DeskGrant) -> Bool {
     if lhs.deviceID != rhs.deviceID {return false}
-    if lhs.input != rhs.input {return false}
-    if lhs.clipboard != rhs.clipboard {return false}
-    if lhs.displays != rhs.displays {return false}
+    if lhs.share != rhs.share {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -17036,7 +17081,7 @@ nonisolated extension Muster_V1_DeskInvite: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{3}set_enabled\0\u{3}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0\u{1}release\0\u{1}resume\0\u{3}set_options\0\u{3}apply_layout\0\u{4}\u{3}request_permission\0\u{3}reset_diagnostics\0\u{1}place\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}watch\0\u{3}set_enabled\0\u{3}add_member\0\u{3}set_rights\0\u{3}remove_member\0\u{3}accept_invite\0\u{3}decline_invite\0\u{1}release\0\u{1}resume\0\u{3}set_options\0\u{3}apply_layout\0\u{4}\u{3}request_permission\0\u{3}reset_diagnostics\0\u{1}place\0\u{3}dismiss_clipboard_notice\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17186,6 +17231,14 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
           self.op = .place(v)
         }
       }()
+      case 17: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .dismissClipboardNotice(v)
+        }
+      }()
       default: break
       }
     }
@@ -17253,6 +17306,10 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
       guard case .place(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 16)
     }()
+    case .dismissClipboardNotice?: try {
+      guard case .dismissClipboardNotice(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 17)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -17267,7 +17324,7 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskOptions"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{3}send_clipboard\0\u{1}interface\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}interface\0\u{b}send_clipboard\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17277,7 +17334,6 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularBoolField(value: &self._followDeskLocks) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._allowRelay) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self._sendClipboard) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._interface) }()
       default: break
       }
@@ -17295,9 +17351,6 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._allowRelay {
       try visitor.visitSingularBoolField(value: v, fieldNumber: 2)
     } }()
-    try { if let v = self._sendClipboard {
-      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
-    } }()
     try { if let v = self._interface {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
@@ -17307,7 +17360,6 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
   public static func ==(lhs: Muster_V1_DeskOptions, rhs: Muster_V1_DeskOptions) -> Bool {
     if lhs._followDeskLocks != rhs._followDeskLocks {return false}
     if lhs._allowRelay != rhs._allowRelay {return false}
-    if lhs._sendClipboard != rhs._sendClipboard {return false}
     if lhs._interface != rhs._interface {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
@@ -17445,7 +17497,7 @@ nonisolated extension Muster_V1_DeskRect: SwiftProtobuf.Message, SwiftProtobuf._
 
 nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskTile"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0\u{3}built_in\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}uuid\0\u{1}frame\0\u{1}local\0\u{3}built_in\0\u{1}name\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17458,6 +17510,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
       case 3: try { try decoder.decodeSingularMessageField(value: &self._frame) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._local) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.builtIn) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.name) }()
       default: break
       }
     }
@@ -17483,6 +17536,9 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     if self.builtIn != false {
       try visitor.visitSingularBoolField(value: self.builtIn, fieldNumber: 5)
     }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -17492,6 +17548,7 @@ nonisolated extension Muster_V1_DeskTile: SwiftProtobuf.Message, SwiftProtobuf._
     if lhs._frame != rhs._frame {return false}
     if lhs._local != rhs._local {return false}
     if lhs.builtIn != rhs.builtIn {return false}
+    if lhs.name != rhs.name {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -18320,7 +18377,7 @@ nonisolated extension Muster_V1_DeskDropCount: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}mode\0\u{1}reasons\0\u{1}peers\0\u{1}invites\0\u{1}doc\0\u{1}permissions\0\u{1}diagnostics\0\u{3}color_slots\0\u{1}interfaces\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}policy\0\u{1}mode\0\u{1}reasons\0\u{1}peers\0\u{1}invites\0\u{1}doc\0\u{1}permissions\0\u{1}diagnostics\0\u{3}color_slots\0\u{1}interfaces\0\u{3}sending_to\0\u{1}visitor\0\u{1}end\0")
 
   fileprivate class _StorageClass {
     var _policy: Muster_V1_DeskPolicy? = nil
@@ -18333,6 +18390,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
     var _diagnostics: Muster_V1_DeskDiagnostics? = nil
     var _colorSlots: Dictionary<String,UInt32> = [:]
     var _interfaces: [Muster_V1_DeskInterface] = []
+    var _sendingTo: String = String()
+    var _visitor: String = String()
+    var _end: Muster_V1_DeskEnd? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -18353,6 +18413,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
       _diagnostics = source._diagnostics
       _colorSlots = source._colorSlots
       _interfaces = source._interfaces
+      _sendingTo = source._sendingTo
+      _visitor = source._visitor
+      _end = source._end
     }
   }
 
@@ -18381,6 +18444,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
         case 8: try { try decoder.decodeSingularMessageField(value: &_storage._diagnostics) }()
         case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufUInt32>.self, value: &_storage._colorSlots) }()
         case 10: try { try decoder.decodeRepeatedMessageField(value: &_storage._interfaces) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._sendingTo) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._visitor) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._end) }()
         default: break
         }
       }
@@ -18423,6 +18489,15 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
       if !_storage._interfaces.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._interfaces, fieldNumber: 10)
       }
+      if !_storage._sendingTo.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._sendingTo, fieldNumber: 11)
+      }
+      if !_storage._visitor.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._visitor, fieldNumber: 12)
+      }
+      try { if let v = _storage._end {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -18442,6 +18517,9 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._diagnostics != rhs_storage._diagnostics {return false}
         if _storage._colorSlots != rhs_storage._colorSlots {return false}
         if _storage._interfaces != rhs_storage._interfaces {return false}
+        if _storage._sendingTo != rhs_storage._sendingTo {return false}
+        if _storage._visitor != rhs_storage._visitor {return false}
+        if _storage._end != rhs_storage._end {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -18451,9 +18529,49 @@ nonisolated extension Muster_V1_DeskStatus: SwiftProtobuf.Message, SwiftProtobuf
   }
 }
 
+nonisolated extension Muster_V1_DeskEnd: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeskEnd"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}reason\0\u{3}at_unix_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.deviceID) }()
+      case 2: try { try decoder.decodeSingularEnumField(value: &self.reason) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.atUnixMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.deviceID.isEmpty {
+      try visitor.visitSingularStringField(value: self.deviceID, fieldNumber: 1)
+    }
+    if self.reason != .none {
+      try visitor.visitSingularEnumField(value: self.reason, fieldNumber: 2)
+    }
+    if self.atUnixMs != 0 {
+      try visitor.visitSingularUInt64Field(value: self.atUnixMs, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_DeskEnd, rhs: Muster_V1_DeskEnd) -> Bool {
+    if lhs.deviceID != rhs.deviceID {return false}
+    if lhs.reason != rhs.reason {return false}
+    if lhs.atUnixMs != rhs.atUnixMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskPermissions"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}accessibility\0\u{3}input_monitoring\0\u{3}listen_event\0\u{3}post_event\0\u{3}restart_required\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}accessibility\0\u{3}input_monitoring\0\u{3}listen_event\0\u{3}post_event\0\u{3}restart_required\0\u{3}holder_path\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18466,6 +18584,7 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
       case 3: try { try decoder.decodeSingularEnumField(value: &self.listenEvent) }()
       case 4: try { try decoder.decodeSingularEnumField(value: &self.postEvent) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.restartRequired) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.holderPath) }()
       default: break
       }
     }
@@ -18487,6 +18606,9 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
     if self.restartRequired != false {
       try visitor.visitSingularBoolField(value: self.restartRequired, fieldNumber: 5)
     }
+    if !self.holderPath.isEmpty {
+      try visitor.visitSingularStringField(value: self.holderPath, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -18496,6 +18618,7 @@ nonisolated extension Muster_V1_DeskPermissions: SwiftProtobuf.Message, SwiftPro
     if lhs.listenEvent != rhs.listenEvent {return false}
     if lhs.postEvent != rhs.postEvent {return false}
     if lhs.restartRequired != rhs.restartRequired {return false}
+    if lhs.holderPath != rhs.holderPath {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -18949,7 +19072,7 @@ nonisolated extension Muster_V1_MonitorPanel: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}panels\0\u{1}disconnected\0\u{3}ask_before_dim\0\u{2}\u{2}rev\0\u{3}flowbar_brightness_sync\0\u{1}listed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -18962,6 +19085,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
       case 3: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
       case 5: try { try decoder.decodeSingularUInt64Field(value: &self.rev) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.flowbarBrightnessSync) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.listed) }()
       default: break
       }
     }
@@ -18983,6 +19107,9 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
     if self.flowbarBrightnessSync != false {
       try visitor.visitSingularBoolField(value: self.flowbarBrightnessSync, fieldNumber: 6)
     }
+    if self.listed != false {
+      try visitor.visitSingularBoolField(value: self.listed, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -18992,6 +19119,7 @@ nonisolated extension Muster_V1_MonitorsStatus: SwiftProtobuf.Message, SwiftProt
     if lhs.askBeforeDim != rhs.askBeforeDim {return false}
     if lhs.rev != rhs.rev {return false}
     if lhs.flowbarBrightnessSync != rhs.flowbarBrightnessSync {return false}
+    if lhs.listed != rhs.listed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

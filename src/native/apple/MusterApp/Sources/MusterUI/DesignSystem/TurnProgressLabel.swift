@@ -62,9 +62,22 @@ enum TurnProgress {
     /// "Working · 3.4k tokens · 1:12", leaving out what Rust does not know.
     static func title(_ block: Muster_App_ChatBlock, now: Date) -> String {
         guard block.hasProgress else { return block.title }
-        let started = block.progress.startedUnix
+        return title(block.title, progress: block.progress, now: now)
+    }
+
+    /// The same reading after a title a row carries apart from its
+    /// progress.
+    static func title(_ title: String, progress: Muster_App_ChatTurnProgress, now: Date) -> String {
+        ([title] + parts(progress, now: now)).filter { !$0.isEmpty }.joined(separator: separator)
+    }
+
+    /// The token label and the clock, leaving out what Rust does not know:
+    /// what the menu bar's WORKING session rows speak, since VoiceOver
+    /// skips their `TurnProgressLabel` (ADR 0437 §7).
+    static func parts(_ progress: Muster_App_ChatTurnProgress, now: Date) -> [String] {
+        let started = progress.startedUnix
         let clock = started > 0 ? self.clock(Int64(now.timeIntervalSince1970) - Int64(started)) : ""
-        return [block.title, block.progress.tokensLabel, clock].filter { !$0.isEmpty }.joined(separator: separator)
+        return [progress.tokensLabel, clock].filter { !$0.isEmpty }
     }
 }
 #endif

@@ -16,36 +16,21 @@ struct MusterMacApp: App {
         Caffeinate.shared.apply()
     }
 
-    @StateObject private var model = MusterModel()
+    /// Owns the model and starts the core at launch (ADR 0437 §1).
+    @NSApplicationDelegateAdaptor(MusterAppDelegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup("Muster") {
-            MusterRootView(model: model)
+        WindowGroup("Muster", id: WindowPresenter.mainWindowID) {
+            MusterRootView(model: delegate.model)
+                .windowPresenter(delegate.presenter)
                 .tint(Color("AccentColor"))
                 .frame(minWidth: 720, minHeight: 480)
-                .task {
-                    MusterRuntime.initFileLogging(level: 3)
-                    DesktopHelper.registerIfInstalled()
-                    let socket = MusterPaths.daemonSocket.path
-                    // Only the installed app touches launchd; a development
-                    // build waits for a daemon started by hand.
-                    let managed = MacInstall.isInstalled
-                    model.start(config: .desktop(dir: MusterPaths.stateDirectory, socket: MusterPaths.daemonSocket), desktop: DesktopLaunch(
-                        managed: managed,
-                        check: {
-                            try await Task.detached {
-                                try MusterRuntime.checkDesktop(socket: socket, managed: managed, automatic: managed, action: { DaemonAgent.perform($0) })
-                            }.value
-                        },
-                        prepare: {
-                            try await Task.detached {
-                                try MusterRuntime.prepareDesktop(socket: socket, managed: managed, action: { DaemonAgent.perform($0) })
-                            }.value
-                        }))
-                }
+                // The delegate started the core at launch; this finds it done.
+                .task { delegate.model.startOnce() }
         }
         .commands {
-            MusterSettingsCommands(model: model)
+            WindowOpenerBridge(presenter: delegate.presenter)
+            MusterSettingsCommands(model: delegate.model, presenter: delegate.presenter)
             KeepAwakeCommands()
         }
     }

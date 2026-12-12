@@ -199,7 +199,7 @@ pub struct Conditions {
     /// A Remote host occupant holds `desktop_occupancy`, from `reserve` on,
     /// before its engine binds.
     pub remote_host: bool,
-    /// `DeskPolicy.enabled`: "Share keyboard and mouse on this Mac".
+    /// `DeskPolicy.enabled`: "Share with other Macs" (ADR 0455).
     pub enabled: bool,
     /// The run register's `active`.
     pub run_active: bool,

@@ -17,7 +17,6 @@ pub mod desktop_startup;
 pub mod desktop_update;
 mod drafts;
 mod locked_use_auth;
-pub mod monitors;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;
@@ -259,6 +258,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     state.desktop_preferences = desktop_preferences::Preferences::load(&dir);
     if state.menu.supported {
         state.menu.seen = update::menu_bar::Seen::load(&dir);
+        state.menu.dismissed = update::menu_bar::Seen::load_dismissed(&dir);
     }
     state.app_update = app_update::Reminder::load(&dir, state.embedded);
     update::init(&mut state, &ctx);
