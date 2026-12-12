@@ -575,4 +575,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0463](0463-codex-empty-answer-line.md) | Accepted, installed acceptance pending | Recognize the empty line in a Codex custom answer field even when suggestions are present |
 | [0464](0464-release-1-7-1.md) | Accepted, released | Publish 1.7.1 with Apple build 215 on GitHub, OTA and internal TestFlight |
 | [0465](0465-claude-question-page-readiness.md) | Accepted, installed acceptance pending | Match Claude's recommendation badge and verify each question page after navigation |
-| [0466](0466-release-1-7-2.md) | Accepted, publication pending | Publish 1.7.2 with Windows and Android downloads |
+| [0466](0466-release-1-7-2.md) | Accepted, released | Publish 1.7.2 with Windows and Android downloads |

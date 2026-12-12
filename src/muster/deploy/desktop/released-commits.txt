@@ -91,3 +91,4 @@
 1.6.1 ac21d963753fe6180601fb284f14ff831ade956a Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA and internal TestFlight build 189 (ADR 0407).
 1.7.0-beta1 64bbc8aecd96d32266c7b5ee052c4c2369e2c53c Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 206 (ADR 0453).
 1.7.1 64ac1ef04e113abd4df09067d8d6d233e602ba47 Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA and internal TestFlight build 215 (ADR 0464).
+1.7.2 8d53e1bd20527323df306aeeb39a540b009f721e Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA build 218, Windows x64 ZIP and release-signed Android ARM64 APK (ADR 0466).
