@@ -362,7 +362,7 @@ pub struct ClearWait {
 }
 
 /// Facts from one freshly resolved question editor. Character count is useful
-/// only as corroboration of its own placeholder, never a substitute for value.
+/// only to corroborate an empty projection, never a substitute for value.
 pub struct QuestionEditor<'a> {
     pub value: Option<&'a str>,
     pub placeholder: Option<&'a str>,
@@ -383,6 +383,7 @@ pub enum QuestionPreparation {
 #[derive(Default)]
 pub struct QuestionEditorWait {
     editor_placeholders: &'static [&'static str],
+    allow_empty_line: bool,
     clear: ClearWait,
     refresh_due: bool,
     focused_delete: bool,
@@ -397,7 +398,7 @@ impl QuestionEditorWait {
             ..Self::default()
         }
     }
-    /// Only a single free-text question can use its disabled Submit as empty
+    /// Only a single text-capable question can use its disabled Submit as empty
     /// evidence; a shared button may be disabled because another field is empty.
     pub fn for_question(
         profile: &crate::profile::App,
@@ -409,14 +410,17 @@ impl QuestionEditorWait {
             && pending.questions.len() == 1
             && pending.questions.first() == Some(question)
             && question.allow_text
-            && question.options.is_empty()
             && !question.multi_select
         {
-            wait.editor_placeholders = profile
-                .controls()
-                .questions
-                .as_ref()
-                .map_or(&[], |q| q.editor_placeholders);
+            // Codex exposes an empty paragraph even beside suggestions (ADR 0463).
+            wait.allow_empty_line = profile.provider() == "codex";
+            if question.options.is_empty() {
+                wait.editor_placeholders = profile
+                    .controls()
+                    .questions
+                    .as_ref()
+                    .map_or(&[], |q| q.editor_placeholders);
+            }
         }
         wait
     }
@@ -430,7 +434,8 @@ impl QuestionEditorWait {
         selected_range: Option<(usize, usize)>,
     ) -> QuestionPreparation {
         let projected_empty = editor.value.is_some_and(|value| {
-            self.editor_placeholders.contains(&value.trim())
+            (self.allow_empty_line && value == "\n"
+                || self.editor_placeholders.contains(&value.trim()))
                 && editor
                     .placeholder
                     .is_none_or(|hint| hint.trim().is_empty() || hint.trim() == value.trim())
@@ -719,6 +724,73 @@ mod question_editor_tests {
     }
 
     #[test]
+    fn codex_empty_answer_line_skips_deletion_even_with_suggestions() {
+        use crate::profile::CODEX_APP;
+        let (mut pending, mut q) = reply_question();
+        pending.optional = true;
+        for with_suggestions in [false, true] {
+            if with_suggestions {
+                q.options.push(Default::default());
+                pending.questions[0] = q.clone();
+            }
+            let mut wait = QuestionEditorWait::for_question(&CODEX_APP, &pending, &q);
+            assert_eq!(
+                wait.observe_question(
+                    Duration::ZERO,
+                    QuestionEditor {
+                        value: Some("\n"),
+                        placeholder: None,
+                        characters: Some(1),
+                    },
+                    "custom reply",
+                    Some(false),
+                    Some((0, 0)),
+                ),
+                QuestionPreparation::Ready { write: true }
+            );
+            assert_eq!(wait.attempts(), 0);
+        }
+    }
+
+    #[test]
+    fn empty_answer_line_requires_exact_evidence_and_preserves_real_drafts() {
+        use crate::profile::CODEX_APP;
+        let (pending, q) = reply_question();
+        let observe = |value, count, hint, submit, range| {
+            QuestionEditorWait::for_question(&CODEX_APP, &pending, &q).observe_question(
+                Duration::ZERO,
+                QuestionEditor {
+                    value: Some(value),
+                    placeholder: hint,
+                    characters: Some(count),
+                },
+                "x",
+                submit,
+                range,
+            )
+        };
+        let disabled = Some(false);
+        let start = Some((0, 0));
+        for decision in [
+            observe("y", 1, None, disabled, start),
+            observe(" ", 1, None, disabled, start),
+            observe("\n\n", 2, None, disabled, start),
+            observe("\n", 2, None, disabled, start),
+            observe("\n", 1, Some("hint"), disabled, start),
+            observe("\n", 1, None, None, start),
+            observe("\n", 1, None, Some(true), start),
+            observe("\n", 1, None, disabled, None),
+            observe("\n", 1, None, disabled, Some((0, 1))),
+        ] {
+            assert_eq!(decision, QuestionPreparation::DeleteSelection);
+        }
+        assert_eq!(
+            observe("x", 1, None, disabled, start),
+            QuestionPreparation::Ready { write: false }
+        );
+    }
+
+    #[test]
     fn single_reply_hint_requires_write_even_with_nonzero_projected_count() {
         use crate::profile::CODEX_APP;
         let (pending, q) = reply_question();
@@ -815,7 +887,7 @@ mod question_editor_tests {
     }
 
     #[test]
-    fn reply_hint_is_not_empty_for_shared_choice_or_unknown_provider_cards() {
+    fn empty_projections_are_scoped_to_the_exact_question_and_provider() {
         use crate::profile::{CLAUDE_APP, CODEX_APP};
         let (pending, q) = reply_question();
         let mut shared = pending.clone();
@@ -828,27 +900,43 @@ mod question_editor_tests {
         no_text.allow_text = false;
         let mut no_text_pending = pending.clone();
         no_text_pending.questions = vec![no_text.clone()];
+        let mut multi = q.clone();
+        multi.multi_select = true;
+        let mut multi_pending = pending.clone();
+        multi_pending.questions = vec![multi.clone()];
+        let prepare = |mut wait: QuestionEditorWait, value: &str| {
+            wait.observe_question(
+                Duration::ZERO,
+                QuestionEditor {
+                    value: Some(value),
+                    placeholder: None,
+                    characters: Some(value.encode_utf16().count() as i64),
+                },
+                "answer",
+                Some(false),
+                Some((0, 0)),
+            )
+        };
         for (profile, p, question) in [
             (&CODEX_APP, &shared, &q),
-            (&CODEX_APP, &choice_pending, &choice),
+            (&CODEX_APP, &choice_pending, &q),
+            (&CODEX_APP, &multi_pending, &multi),
             (&CODEX_APP, &no_text_pending, &no_text),
             (&CLAUDE_APP, &pending, &q),
         ] {
-            assert_ne!(
-                QuestionEditorWait::for_question(profile, p, question).observe_question(
-                    Duration::ZERO,
-                    QuestionEditor {
-                        value: Some("Reply…\n"),
-                        placeholder: None,
-                        characters: Some(7)
-                    },
-                    "answer",
-                    Some(false),
-                    Some((0, 0))
-                ),
-                QuestionPreparation::Ready { write: true }
-            );
+            for value in ["\n", "Reply…\n"] {
+                let wait = QuestionEditorWait::for_question(profile, p, question);
+                assert_ne!(
+                    prepare(wait, value),
+                    QuestionPreparation::Ready { write: true }
+                );
+            }
         }
+        let choice_wait = QuestionEditorWait::for_question(&CODEX_APP, &choice_pending, &choice);
+        assert_eq!(
+            prepare(choice_wait, "Reply…\n"),
+            QuestionPreparation::DeleteSelection
+        );
     }
 
     fn field(value: Option<&str>) -> QuestionEditor<'_> {
