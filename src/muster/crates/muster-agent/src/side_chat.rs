@@ -521,6 +521,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn codex_asks_only_the_temporary_fork_of_a_paginated_thread() {
         let fixture =
