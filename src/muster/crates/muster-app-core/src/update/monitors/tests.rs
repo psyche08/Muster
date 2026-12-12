@@ -508,9 +508,11 @@ fn unnamed_display_gets_fallback_title() {
 #[test]
 fn loading_until_listed_never_shows_empty_text() {
     let mut state = fixtures::desktop();
+    // Rust says what is happening; "Ask before dimming" waits too.
     let loading = app::MonitorsView {
         supported: true,
         loading: true,
+        loading_text: t!(monitors::LOADING),
         scope_label: t!(menu::SCOPE_THIS_MAC),
         ..Default::default()
     };
@@ -529,6 +531,7 @@ fn loading_until_listed_never_shows_empty_text() {
     set_status(&mut state, listed(Vec::new()));
     let view = monitors(&state);
     assert!(!view.loading);
+    assert!(view.loading_text.is_empty());
     assert!(view.groups.is_empty());
     assert_eq!(view.empty_text, t!(monitors::EMPTY));
     let none = v1::MonitorPanel {
@@ -748,6 +751,45 @@ async fn ddc_switch_sends_set_ddc() {
             enabled: false,
         })]
     );
+}
+
+/// "Ask before dimming" shows musterd's stored setting once the displays
+/// are listed and writes it back; it is not a Dim control (ADR 0433).
+#[tokio::test]
+async fn ask_before_dim_reads_and_writes_the_stored_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = context(dir.path()).await;
+    let mut state = displays();
+    let view = monitors(&state);
+    assert!(!view.ask_before_dim);
+    assert_eq!(view.ask_before_dim_label, t!(monitors::ASK_BEFORE_DIM));
+    let mut status = listed(vec![built_in(), studio()]);
+    status.ask_before_dim = true;
+    status.rev = 2;
+    set_status(&mut state, status.clone());
+    assert!(monitors(&state).ask_before_dim);
+
+    let ask = |on| app::monitors_intent::Op::SetAskBeforeDim(on);
+    intent_monitors(&mut state, &ctx, ask(false));
+    intent_monitors(&mut state, &ctx, ask(true));
+    assert_eq!(
+        state.monitors.sent,
+        [Op::SetAskBeforeDim(false), Op::SetAskBeforeDim(true)]
+    );
+    // A refusal says so, like any other request.
+    let refused = Err(Error::Rpc("the store is read-only".into()));
+    msg_answer(&mut state, SET_ASK_BEFORE_DIM, String::new(), refused);
+    assert_eq!(
+        monitors(&state).notice,
+        t!(monitors::REQUEST_FAILED, error = "the store is read-only")
+    );
+    msg_answer(
+        &mut state,
+        SET_ASK_BEFORE_DIM,
+        String::new(),
+        Ok(Box::new(status)),
+    );
+    assert!(monitors(&state).notice.is_empty());
 }
 
 /// The sharing switch is about other Macs; this Mac's displays are the

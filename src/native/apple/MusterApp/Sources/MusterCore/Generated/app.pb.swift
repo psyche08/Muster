@@ -8181,6 +8181,15 @@ public nonisolated struct Muster_App_MonitorsView: Sendable {
   /// set only once listed
   public var emptyText: String = String()
 
+  /// "Reading displays…" while `loading`; "" otherwise
+  public var loadingText: String = String()
+
+  /// musterd's monitors.ask_before_dim, once listed
+  public var askBeforeDim: Bool = false
+
+  /// its switch in Settings › Displays; "" while loading
+  public var askBeforeDimLabel: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -8404,11 +8413,22 @@ public nonisolated struct Muster_App_MonitorsIntent: Sendable {
     set {op = .setDdc(newValue)}
   }
 
+  /// "Ask before dimming" (MonitorsRequest.set_ask_before_dim)
+  public var setAskBeforeDim: Bool {
+    get {
+      if case .setAskBeforeDim(let v)? = op {return v}
+      return false
+    }
+    set {op = .setAskBeforeDim(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
     case setLevel(Muster_App_SetLevel)
     case setDdc(Muster_App_SetDdc)
+    /// "Ask before dimming" (MonitorsRequest.set_ask_before_dim)
+    case setAskBeforeDim(Bool)
 
   }
 
@@ -20633,7 +20653,7 @@ nonisolated extension Muster_App_DisconnectedMonitor: SwiftProtobuf.Message, Swi
 
 nonisolated extension Muster_App_MonitorsView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}loading\0\u{3}scope_label\0\u{1}groups\0\u{1}disconnected\0\u{1}notice\0\u{3}notice_tone\0\u{3}empty_text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}loading\0\u{3}scope_label\0\u{1}groups\0\u{1}disconnected\0\u{1}notice\0\u{3}notice_tone\0\u{3}empty_text\0\u{3}loading_text\0\u{3}ask_before_dim\0\u{3}ask_before_dim_label\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20649,6 +20669,9 @@ nonisolated extension Muster_App_MonitorsView: SwiftProtobuf.Message, SwiftProto
       case 6: try { try decoder.decodeSingularStringField(value: &self.notice) }()
       case 7: try { try decoder.decodeSingularEnumField(value: &self.noticeTone) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.emptyText) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.loadingText) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.askBeforeDim) }()
+      case 11: try { try decoder.decodeSingularStringField(value: &self.askBeforeDimLabel) }()
       default: break
       }
     }
@@ -20679,6 +20702,15 @@ nonisolated extension Muster_App_MonitorsView: SwiftProtobuf.Message, SwiftProto
     if !self.emptyText.isEmpty {
       try visitor.visitSingularStringField(value: self.emptyText, fieldNumber: 8)
     }
+    if !self.loadingText.isEmpty {
+      try visitor.visitSingularStringField(value: self.loadingText, fieldNumber: 9)
+    }
+    if self.askBeforeDim != false {
+      try visitor.visitSingularBoolField(value: self.askBeforeDim, fieldNumber: 10)
+    }
+    if !self.askBeforeDimLabel.isEmpty {
+      try visitor.visitSingularStringField(value: self.askBeforeDimLabel, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20691,6 +20723,9 @@ nonisolated extension Muster_App_MonitorsView: SwiftProtobuf.Message, SwiftProto
     if lhs.notice != rhs.notice {return false}
     if lhs.noticeTone != rhs.noticeTone {return false}
     if lhs.emptyText != rhs.emptyText {return false}
+    if lhs.loadingText != rhs.loadingText {return false}
+    if lhs.askBeforeDim != rhs.askBeforeDim {return false}
+    if lhs.askBeforeDimLabel != rhs.askBeforeDimLabel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -21049,7 +21084,7 @@ nonisolated extension Muster_App_MoveTile: SwiftProtobuf.Message, SwiftProtobuf.
 
 nonisolated extension Muster_App_MonitorsIntent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MonitorsIntent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_level\0\u{3}set_ddc\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_level\0\u{3}set_ddc\0\u{3}set_ask_before_dim\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21083,6 +21118,14 @@ nonisolated extension Muster_App_MonitorsIntent: SwiftProtobuf.Message, SwiftPro
           self.op = .setDdc(v)
         }
       }()
+      case 3: try {
+        var v: Bool?
+        try decoder.decodeSingularBoolField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .setAskBeforeDim(v)
+        }
+      }()
       default: break
       }
     }
@@ -21101,6 +21144,10 @@ nonisolated extension Muster_App_MonitorsIntent: SwiftProtobuf.Message, SwiftPro
     case .setDdc?: try {
       guard case .setDdc(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    }()
+    case .setAskBeforeDim?: try {
+      guard case .setAskBeforeDim(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularBoolField(value: v, fieldNumber: 3)
     }()
     case nil: break
     }

@@ -1895,6 +1895,9 @@ message MonitorsView {
   string notice = 6;
   Tone notice_tone = 7;
   string empty_text = 8;               // set only once listed
+  string loading_text = 9;             // "Reading displays…" while `loading`; "" otherwise
+  bool ask_before_dim = 10;            // musterd's monitors.ask_before_dim, once listed
+  string ask_before_dim_label = 11;    // its switch in Settings › Displays; "" while loading
 }
 
 // A Settings page. UNSPECIFIED is no choice: macOS shows General, iOS the
@@ -1964,6 +1967,7 @@ message MonitorsIntent {
   oneof op {
     SetLevel set_level = 1;
     SetDdc set_ddc = 2;
+    bool set_ask_before_dim = 3;       // "Ask before dimming" (MonitorsRequest.set_ask_before_dim)
   }
 }
 

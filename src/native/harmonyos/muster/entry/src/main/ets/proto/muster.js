@@ -84528,6 +84528,9 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [notice] MonitorsView notice
              * @property {muster.app.Tone|null} [noticeTone] MonitorsView noticeTone
              * @property {string|null} [emptyText] MonitorsView emptyText
+             * @property {string|null} [loadingText] MonitorsView loadingText
+             * @property {boolean|null} [askBeforeDim] MonitorsView askBeforeDim
+             * @property {string|null} [askBeforeDimLabel] MonitorsView askBeforeDimLabel
              */
 
             /**
@@ -84612,6 +84615,30 @@ export const muster = $root.muster = (() => {
             MonitorsView.prototype.emptyText = "";
 
             /**
+             * MonitorsView loadingText.
+             * @member {string} loadingText
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.loadingText = "";
+
+            /**
+             * MonitorsView askBeforeDim.
+             * @member {boolean} askBeforeDim
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.askBeforeDim = false;
+
+            /**
+             * MonitorsView askBeforeDimLabel.
+             * @member {string} askBeforeDimLabel
+             * @memberof muster.app.MonitorsView
+             * @instance
+             */
+            MonitorsView.prototype.askBeforeDimLabel = "";
+
+            /**
              * Creates a new MonitorsView instance using the specified properties.
              * @function create
              * @memberof muster.app.MonitorsView
@@ -84657,6 +84684,12 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 7, wireType 0 =*/56).int32(message.noticeTone);
                 if (message.emptyText != null && Object.hasOwnProperty.call(message, "emptyText"))
                     writer.uint32(/* id 8, wireType 2 =*/66).string(message.emptyText);
+                if (message.loadingText != null && Object.hasOwnProperty.call(message, "loadingText"))
+                    writer.uint32(/* id 9, wireType 2 =*/74).string(message.loadingText);
+                if (message.askBeforeDim != null && Object.hasOwnProperty.call(message, "askBeforeDim"))
+                    writer.uint32(/* id 10, wireType 0 =*/80).bool(message.askBeforeDim);
+                if (message.askBeforeDimLabel != null && Object.hasOwnProperty.call(message, "askBeforeDimLabel"))
+                    writer.uint32(/* id 11, wireType 2 =*/90).string(message.askBeforeDimLabel);
                 return writer;
             };
 
@@ -84728,6 +84761,18 @@ export const muster = $root.muster = (() => {
                         }
                     case 8: {
                             message.emptyText = reader.string();
+                            break;
+                        }
+                    case 9: {
+                            message.loadingText = reader.string();
+                            break;
+                        }
+                    case 10: {
+                            message.askBeforeDim = reader.bool();
+                            break;
+                        }
+                    case 11: {
+                            message.askBeforeDimLabel = reader.string();
                             break;
                         }
                     default:
@@ -85857,6 +85902,7 @@ export const muster = $root.muster = (() => {
              * @interface IMonitorsIntent
              * @property {muster.app.ISetLevel|null} [setLevel] MonitorsIntent setLevel
              * @property {muster.app.ISetDdc|null} [setDdc] MonitorsIntent setDdc
+             * @property {boolean|null} [setAskBeforeDim] MonitorsIntent setAskBeforeDim
              */
 
             /**
@@ -85890,17 +85936,25 @@ export const muster = $root.muster = (() => {
              */
             MonitorsIntent.prototype.setDdc = null;
 
+            /**
+             * MonitorsIntent setAskBeforeDim.
+             * @member {boolean|null|undefined} setAskBeforeDim
+             * @memberof muster.app.MonitorsIntent
+             * @instance
+             */
+            MonitorsIntent.prototype.setAskBeforeDim = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * MonitorsIntent op.
-             * @member {"setLevel"|"setDdc"|undefined} op
+             * @member {"setLevel"|"setDdc"|"setAskBeforeDim"|undefined} op
              * @memberof muster.app.MonitorsIntent
              * @instance
              */
             Object.defineProperty(MonitorsIntent.prototype, "op", {
-                get: $util.oneOfGetter($oneOfFields = ["setLevel", "setDdc"]),
+                get: $util.oneOfGetter($oneOfFields = ["setLevel", "setDdc", "setAskBeforeDim"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -85936,6 +85990,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.SetLevel.encode(message.setLevel, writer.uint32(/* id 1, wireType 2 =*/10).fork(), q + 1).ldelim();
                 if (message.setDdc != null && Object.hasOwnProperty.call(message, "setDdc"))
                     $root.muster.app.SetDdc.encode(message.setDdc, writer.uint32(/* id 2, wireType 2 =*/18).fork(), q + 1).ldelim();
+                if (message.setAskBeforeDim != null && Object.hasOwnProperty.call(message, "setAskBeforeDim"))
+                    writer.uint32(/* id 3, wireType 0 =*/24).bool(message.setAskBeforeDim);
                 return writer;
             };
 
@@ -85979,6 +86035,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 2: {
                             message.setDdc = $root.muster.app.SetDdc.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 3: {
+                            message.setAskBeforeDim = reader.bool();
                             break;
                         }
                     default:

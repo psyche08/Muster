@@ -32887,6 +32887,15 @@ export namespace muster {
 
             /** MonitorsView emptyText */
             emptyText?: (string|null);
+
+            /** MonitorsView loadingText */
+            loadingText?: (string|null);
+
+            /** MonitorsView askBeforeDim */
+            askBeforeDim?: (boolean|null);
+
+            /** MonitorsView askBeforeDimLabel */
+            askBeforeDimLabel?: (string|null);
         }
 
         /** Represents a MonitorsView. */
@@ -32921,6 +32930,15 @@ export namespace muster {
 
             /** MonitorsView emptyText. */
             public emptyText: string;
+
+            /** MonitorsView loadingText. */
+            public loadingText: string;
+
+            /** MonitorsView askBeforeDim. */
+            public askBeforeDim: boolean;
+
+            /** MonitorsView askBeforeDimLabel. */
+            public askBeforeDimLabel: string;
 
             /**
              * Creates a new MonitorsView instance using the specified properties.
@@ -33388,6 +33406,9 @@ export namespace muster {
 
             /** MonitorsIntent setDdc */
             setDdc?: (muster.app.ISetDdc|null);
+
+            /** MonitorsIntent setAskBeforeDim */
+            setAskBeforeDim?: (boolean|null);
         }
 
         /** Represents a MonitorsIntent. */
@@ -33405,8 +33426,11 @@ export namespace muster {
             /** MonitorsIntent setDdc. */
             public setDdc?: (muster.app.ISetDdc|null);
 
+            /** MonitorsIntent setAskBeforeDim. */
+            public setAskBeforeDim?: (boolean|null);
+
             /** MonitorsIntent op. */
-            public op?: ("setLevel"|"setDdc");
+            public op?: ("setLevel"|"setDdc"|"setAskBeforeDim");
 
             /**
              * Creates a new MonitorsIntent instance using the specified properties.
