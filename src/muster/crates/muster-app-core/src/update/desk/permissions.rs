@@ -4,7 +4,7 @@
 //! fixes. No Screen Recording row: nothing in sharing needs it.
 
 use muster_i18n::t;
-use muster_proto::app::{self, ActionRole, PermissionKind, PermissionState};
+use muster_proto::app::{self, ActionRole, PermissionKind, PermissionState, Tone};
 use muster_proto::v1::{self, DeskAccess};
 
 use super::{COPY_PATH, OPEN_SETTINGS, REQUEST, panel_action, sharing_on};
@@ -134,6 +134,7 @@ fn row(
         key: format!("{}{slug}", super::PERMISSION),
         kind: kind as i32,
         state: permission as i32,
+        tone: tone(permission, required) as i32,
         title,
         state_text,
         needed_for,
@@ -142,6 +143,20 @@ fn row(
         instruction: t!(desk::PERM_INSTRUCTION),
         required,
         fixes,
+    }
+}
+
+/// How a permission reads (menu-bar-ui §4.10): a missing one is a problem
+/// only while sharing needs it, and one waiting for a restart asks for
+/// attention only then; one that no enabled feature needs stays plain.
+fn tone(permission: PermissionState, required: bool) -> Tone {
+    match permission {
+        PermissionState::Granted => Tone::Success,
+        PermissionState::Missing if required => Tone::Failed,
+        PermissionState::RestartRequired if required => Tone::Attention,
+        PermissionState::Missing | PermissionState::RestartRequired | PermissionState::Unknown => {
+            Tone::Plain
+        }
     }
 }
 

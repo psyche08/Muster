@@ -40,6 +40,11 @@ zh-Hans = "暂停共享"
 en = "Resume Sharing"
 zh-Hans = "恢复共享"
 
+[loading]
+en = "Checking sharing…"
+zh-Hans = "正在检查共享…"
+note = "Beside this Mac's switch until musterd answers, at launch and while musterd restarts."
+
 # The status line.
 [status_not_running]
 en = "Not running"
@@ -171,6 +176,20 @@ zh-Hans = "添加设备…"
 en = "Share with {mac}"
 zh-Hans = "与 {mac} 共享"
 note = "A member's one share right."
+
+[share_title]
+en = "Share with {mac}?"
+zh-Hans = "要与 {mac} 共享吗？"
+note = "Asked before a member's share right is turned on, in the panel and in Settings."
+
+[share_message]
+en = "{mac} will be able to use this Mac's keyboard and mouse and share its clipboard, and this Mac can move onto {mac} again if {mac} allows it. While this Mac is locked, {mac} can only move its pointer. {note}."
+zh-Hans = "{mac} 将可以使用这台 Mac 的键盘和鼠标并共享剪贴板；如果 {mac} 允许，这台 Mac 也可以再移到 {mac} 上。这台 Mac 锁定时，{mac} 只能移动指针。{note}。"
+note = "{note} is concealed_note."
+
+[share_confirm]
+en = "Share"
+zh-Hans = "共享"
 
 [members_tile]
 en = "Shared Macs: {count}"
@@ -638,6 +657,37 @@ zh-Hans = "{display} 在 {other} 下方"
 [a11y_alone]
 en = "{display} touches no other display"
 zh-Hans = "{display} 未与其他显示器相邻"
+
+[tile_offline]
+en = "Offline"
+zh-Hans = "离线"
+note = "VoiceOver: a tile drawn from the cache (hatched)."
+
+[tile_not_shared]
+en = "Not shared"
+zh-Hans = "未共享"
+note = "VoiceOver: a tile of a Mac this Mac does not share with (dashed)."
+
+[tile_not_sharing]
+en = "Not sharing"
+zh-Hans = "未在共享"
+note = "VoiceOver: a tile of a Mac whose switch, or this Mac's, is off (dashed)."
+
+[tile_pointer]
+en = "Pointer is here"
+zh-Hans = "指针在这里"
+note = "VoiceOver: the label tile of the Mac this Mac's pointer is on."
+
+[a11y_join]
+en = "{list}, {item}"
+zh-Hans = "{list}，{item}"
+same = true
+note = "Joins the parts of a tile's spoken value (its Mac, its state, the pointer); only the comma differs."
+
+[select_hint]
+en = "Select a display to change its position"
+zh-Hans = "选择一台显示器来更改它的位置"
+note = "The arrangement inspector while no display is selected."
 
 # Quit and writes.
 [quit_caption]

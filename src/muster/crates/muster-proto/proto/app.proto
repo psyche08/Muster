@@ -1671,6 +1671,7 @@ message DeskView {
   string members_tile = 38;            // Settings › Members: "Shared Macs: 2"
   PanelAction manage = 39;             // Manage…: Settings › Shared Macs
   string release_line = 40;            // Settings › Release, the chord's sentence; "" while loading
+  string loading_text = 41;            // beside this Mac's switch while `loading`; "" otherwise
 }
 
 // A value a picker offers.
@@ -1695,6 +1696,11 @@ message DeskMemberRow {
   string path_label = 11;              // "Direct · 2 ms", "Over a relay"; "" when not linked
   repeated PanelAction actions = 12;   // Settings: Remove… (Confirm, DESTRUCTIVE)
   repeated PanelAction menu_actions = 13;  // right-click: Stop Sharing with Mac-B… (Confirm)
+  // What the "Share with {mac}" switch sends when flipped, in the panel and
+  // in Settings: while `share` is off, Share with a Confirm (never
+  // offer_dont_ask); while on, an action sent at once. Sent as menu_action.
+  PanelAction share_action = 14;
+  string presence_text = 15;           // "Online", "Reconnecting", "Offline"; "" while unknown
 }
 
 // A paired Mac that can be added.
@@ -1739,6 +1745,7 @@ message DeskTileView {
   bool label_tile = 12;                // the tile that carries its Mac's label
   repeated PanelAction actions = 13;   // context menu: Arrange…, Stop Sharing with Mac-B…
   repeated DeskPlaceOption places = 14;  // label tile only; sent as DeskIntent.place
+  string a11y_value = 15;              // spoken: the Mac on its label tile, PAUSED or OFFLINE, the pointer
 }
 
 // The pointer's crossing on the mini map, between two label tiles.
@@ -1788,6 +1795,7 @@ message DeskDraftView {
   PanelAction cancel = 15;             // closes the sheet; Escape sends it too
   string conflict = 16;                // "Mac-C changed the arrangement"; "" for none
   PanelAction load_theirs = 17;        // present with a conflict
+  string select_hint = 18;             // the inspector's line while no tile is selected; "" otherwise
 }
 
 enum PermissionKind {
@@ -1817,6 +1825,7 @@ message PermissionRow {
   string instruction = 9;
   bool required = 10;                  // sharing is on and a Mac is shared
   repeated PanelAction fixes = 11;     // request, open_settings, restart_service, copy_path
+  Tone tone = 12;                      // its glyph and state text: FAILED only while required
 }
 
 enum ApplyMode {

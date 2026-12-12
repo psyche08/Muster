@@ -196,6 +196,19 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     for tile in &view.tiles {
         assert_eq!(tile.state(), TileState::Online, "{}", tile.key);
     }
+    // Spoken: the Mac on its label tile, and the pointer; an online tile
+    // says no state.
+    let spoken = |parts: &[String]| {
+        parts[1..].iter().fold(parts[0].clone(), |list, item| {
+            t!(desk::A11Y_JOIN, list = list, item = item)
+        })
+    };
+    assert_eq!(
+        find(&view.tiles, A1).a11y_value,
+        spoken(&[t!(menu::SCOPE_THIS_MAC), t!(desk::TILE_POINTER)])
+    );
+    assert_eq!(find(&view.tiles, B1).a11y_value, "Mac-B");
+    assert!(find(&view.tiles, B2).a11y_value.is_empty());
 
     // Offline Macs are hatched; Macs not shared, or not sharing, dashed.
     status.doc.as_mut().unwrap().offline = vec!["mac-c".into()];
@@ -205,6 +218,16 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     assert_eq!(find(&view.tiles, C1).state(), TileState::Offline);
     assert_eq!(find(&view.tiles, B1).state(), TileState::Paused);
     assert_eq!(find(&view.tiles, A1).state(), TileState::Online);
+    // Each says why, the unlabelled tile too.
+    assert_eq!(
+        find(&view.tiles, C1).a11y_value,
+        spoken(&["Mac-C".into(), t!(desk::TILE_OFFLINE)])
+    );
+    assert_eq!(
+        find(&view.tiles, B1).a11y_value,
+        spoken(&["Mac-B".into(), t!(desk::TILE_NOT_SHARED)])
+    );
+    assert_eq!(find(&view.tiles, B2).a11y_value, t!(desk::TILE_NOT_SHARED));
     status.doc.as_mut().unwrap().offline.clear();
     status.policy.as_mut().unwrap().grants[0].share = true;
     // The roster's word is enough for offline (ADR 0436 §10).
@@ -217,6 +240,10 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     set_status(&mut state, status.clone());
     let view = map(&state);
     assert_eq!(find(&view.tiles, C1).state(), TileState::Paused);
+    assert_eq!(
+        find(&view.tiles, C1).a11y_value,
+        spoken(&["Mac-C".into(), t!(desk::TILE_NOT_SHARING)])
+    );
     assert_eq!(find(&view.tiles, A1).state(), TileState::Online);
     assert_eq!(find(&view.tiles, B1).state(), TileState::Online);
     // This Mac's switch off: every Mac's outbound line reads NOT_SHARING,
@@ -227,6 +254,14 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     for tile in &map(&state).tiles {
         assert_eq!(tile.state(), TileState::Paused, "{}", tile.key);
     }
+    assert_eq!(
+        find(&map(&state).tiles, A1).a11y_value,
+        spoken(&[
+            t!(menu::SCOPE_THIS_MAC),
+            t!(desk::TILE_NOT_SHARING),
+            t!(desk::TILE_POINTER),
+        ])
+    );
     status.policy.as_mut().unwrap().enabled = true;
 
     // This Mac's input on Mac-B: the pointer is there, the arrow points
@@ -238,6 +273,11 @@ fn mini_map_tiles_state_pointer_and_arrow() {
     assert!(find(&view.tiles, B1).pointer_here);
     assert!(!find(&view.tiles, B2).pointer_here, "label tile only");
     assert!(!find(&view.tiles, A1).pointer_here);
+    assert_eq!(
+        find(&view.tiles, B1).a11y_value,
+        spoken(&["Mac-B".into(), t!(desk::TILE_POINTER)])
+    );
+    assert_eq!(find(&view.tiles, A1).a11y_value, t!(menu::SCOPE_THIS_MAC));
     let arrow = view.arrow.unwrap();
     assert_eq!((arrow.from_tile.as_str(), arrow.to_tile.as_str()), (A1, B1));
 
@@ -386,11 +426,13 @@ async fn arrange_opens_the_draft_from_the_layout() {
         assert_eq!(drafted.rect, mapped.rect);
         assert_eq!(drafted.title, mapped.title);
         assert!(drafted.actions.is_empty(), "no context menu in the sheet");
+        assert_eq!(drafted.a11y_value, mapped.a11y_value, "said the same");
     }
     assert_eq!(view.tiles.len(), 3);
     assert_eq!(view.extent, layout.extent);
     assert!(!view.modified && view.issues.is_empty() && view.guides.is_empty());
     assert!(view.selected.is_empty() && view.selected_detail.is_empty());
+    assert_eq!(view.select_hint, t!(desk::SELECT_HINT));
     let apply = view.apply.as_ref().unwrap();
     assert_eq!(
         (apply.id.as_str(), apply.role()),
@@ -499,6 +541,7 @@ fn move_tile_sets_position_without_snapping() {
     assert_eq!(at(&view, C1), (4072.5, 3.0));
     assert!(view.guides.is_empty() && view.modified);
     assert_eq!(view.selected, C1);
+    assert!(view.select_hint.is_empty(), "the inspector shows the tile");
     assert_eq!(
         view.selected_detail,
         t!(
@@ -523,6 +566,7 @@ fn move_tile_sets_position_without_snapping() {
     select(&mut state, String::new());
     let view = sheet(&state);
     assert!(view.selected.is_empty() && view.selected_detail.is_empty());
+    assert_eq!(view.select_hint, t!(desk::SELECT_HINT));
 }
 
 #[tokio::test]

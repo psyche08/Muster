@@ -7380,6 +7380,12 @@ public nonisolated struct Muster_App_DeskView: @unchecked Sendable {
     set {_uniqueStorage()._releaseLine = newValue}
   }
 
+  /// beside this Mac's switch while `loading`; "" otherwise
+  public var loadingText: String {
+    get {_storage._loadingText}
+    set {_uniqueStorage()._loadingText = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7496,6 +7502,24 @@ public nonisolated struct Muster_App_DeskMemberRow: @unchecked Sendable {
   public var menuActions: [Muster_App_PanelAction] {
     get {_storage._menuActions}
     set {_uniqueStorage()._menuActions = newValue}
+  }
+
+  /// What the "Share with {mac}" switch sends when flipped, in the panel and
+  /// in Settings: while `share` is off, Share with a Confirm (never
+  /// offer_dont_ask); while on, an action sent at once. Sent as menu_action.
+  public var shareAction: Muster_App_PanelAction {
+    get {_storage._shareAction ?? Muster_App_PanelAction()}
+    set {_uniqueStorage()._shareAction = newValue}
+  }
+  /// Returns true if `shareAction` has been explicitly set.
+  public var hasShareAction: Bool {_storage._shareAction != nil}
+  /// Clears the value of `shareAction`. Subsequent reads from it will return its default value.
+  public mutating func clearShareAction() {_uniqueStorage()._shareAction = nil}
+
+  /// "Online", "Reconnecting", "Offline"; "" while unknown
+  public var presenceText: String {
+    get {_storage._presenceText}
+    set {_uniqueStorage()._presenceText = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -7650,6 +7674,12 @@ public nonisolated struct Muster_App_DeskTileView: @unchecked Sendable {
   public var places: [Muster_App_DeskPlaceOption] {
     get {_storage._places}
     set {_uniqueStorage()._places = newValue}
+  }
+
+  /// spoken: the Mac on its label tile, PAUSED or OFFLINE, the pointer
+  public var a11YValue: String {
+    get {_storage._a11YValue}
+    set {_uniqueStorage()._a11YValue = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -7892,6 +7922,12 @@ public nonisolated struct Muster_App_DeskDraftView: @unchecked Sendable {
   /// Clears the value of `loadTheirs`. Subsequent reads from it will return its default value.
   public mutating func clearLoadTheirs() {_uniqueStorage()._loadTheirs = nil}
 
+  /// the inspector's line while no tile is selected; "" otherwise
+  public var selectHint: String {
+    get {_storage._selectHint}
+    set {_uniqueStorage()._selectHint = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -7932,6 +7968,9 @@ public nonisolated struct Muster_App_PermissionRow: Sendable {
 
   /// request, open_settings, restart_service, copy_path
   public var fixes: [Muster_App_PanelAction] = []
+
+  /// its glyph and state text: FAILED only while required
+  public var tone: Muster_App_Tone = .plain
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -18951,7 +18990,7 @@ nonisolated extension Muster_App_AccessLine: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0\u{3}release_line\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0\u{3}release_line\0\u{3}loading_text\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -18994,6 +19033,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
     var _membersTile: String = String()
     var _manage: Muster_App_PanelAction? = nil
     var _releaseLine: String = String()
+    var _loadingText: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19044,6 +19084,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       _membersTile = source._membersTile
       _manage = source._manage
       _releaseLine = source._releaseLine
+      _loadingText = source._loadingText
     }
   }
 
@@ -19102,6 +19143,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         case 38: try { try decoder.decodeSingularStringField(value: &_storage._membersTile) }()
         case 39: try { try decoder.decodeSingularMessageField(value: &_storage._manage) }()
         case 40: try { try decoder.decodeSingularStringField(value: &_storage._releaseLine) }()
+        case 41: try { try decoder.decodeSingularStringField(value: &_storage._loadingText) }()
         default: break
         }
       }
@@ -19234,6 +19276,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       if !_storage._releaseLine.isEmpty {
         try visitor.visitSingularStringField(value: _storage._releaseLine, fieldNumber: 40)
       }
+      if !_storage._loadingText.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._loadingText, fieldNumber: 41)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19283,6 +19328,7 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._membersTile != rhs_storage._membersTile {return false}
         if _storage._manage != rhs_storage._manage {return false}
         if _storage._releaseLine != rhs_storage._releaseLine {return false}
+        if _storage._loadingText != rhs_storage._loadingText {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -19334,7 +19380,7 @@ nonisolated extension Muster_App_DeskChoice: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskMemberRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{3}device_id\0\u{1}name\0\u{1}presence\0\u{3}color_slot\0\u{1}share\0\u{3}share_label\0\u{1}inbound\0\u{1}outbound\0\u{1}summary\0\u{3}path_label\0\u{1}actions\0\u{3}menu_actions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{3}device_id\0\u{1}name\0\u{1}presence\0\u{3}color_slot\0\u{1}share\0\u{3}share_label\0\u{1}inbound\0\u{1}outbound\0\u{1}summary\0\u{3}path_label\0\u{1}actions\0\u{3}menu_actions\0\u{3}share_action\0\u{3}presence_text\0")
 
   fileprivate class _StorageClass {
     var _key: String = String()
@@ -19350,6 +19396,8 @@ nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProt
     var _pathLabel: String = String()
     var _actions: [Muster_App_PanelAction] = []
     var _menuActions: [Muster_App_PanelAction] = []
+    var _shareAction: Muster_App_PanelAction? = nil
+    var _presenceText: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19373,6 +19421,8 @@ nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProt
       _pathLabel = source._pathLabel
       _actions = source._actions
       _menuActions = source._menuActions
+      _shareAction = source._shareAction
+      _presenceText = source._presenceText
     }
   }
 
@@ -19404,6 +19454,8 @@ nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProt
         case 11: try { try decoder.decodeSingularStringField(value: &_storage._pathLabel) }()
         case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._actions) }()
         case 13: try { try decoder.decodeRepeatedMessageField(value: &_storage._menuActions) }()
+        case 14: try { try decoder.decodeSingularMessageField(value: &_storage._shareAction) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._presenceText) }()
         default: break
         }
       }
@@ -19455,6 +19507,12 @@ nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProt
       if !_storage._menuActions.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._menuActions, fieldNumber: 13)
       }
+      try { if let v = _storage._shareAction {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+      } }()
+      if !_storage._presenceText.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._presenceText, fieldNumber: 15)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19477,6 +19535,8 @@ nonisolated extension Muster_App_DeskMemberRow: SwiftProtobuf.Message, SwiftProt
         if _storage._pathLabel != rhs_storage._pathLabel {return false}
         if _storage._actions != rhs_storage._actions {return false}
         if _storage._menuActions != rhs_storage._menuActions {return false}
+        if _storage._shareAction != rhs_storage._shareAction {return false}
+        if _storage._presenceText != rhs_storage._presenceText {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -19597,7 +19657,7 @@ nonisolated extension Muster_App_DeskPlaceOption: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskTileView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{3}device_id\0\u{1}uuid\0\u{1}rect\0\u{1}title\0\u{3}mac_label\0\u{3}color_slot\0\u{3}this_mac\0\u{1}state\0\u{3}pointer_here\0\u{3}a11y_position\0\u{3}label_tile\0\u{1}actions\0\u{1}places\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{3}device_id\0\u{1}uuid\0\u{1}rect\0\u{1}title\0\u{3}mac_label\0\u{3}color_slot\0\u{3}this_mac\0\u{1}state\0\u{3}pointer_here\0\u{3}a11y_position\0\u{3}label_tile\0\u{1}actions\0\u{1}places\0\u{3}a11y_value\0")
 
   fileprivate class _StorageClass {
     var _key: String = String()
@@ -19614,6 +19674,7 @@ nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProto
     var _labelTile: Bool = false
     var _actions: [Muster_App_PanelAction] = []
     var _places: [Muster_App_DeskPlaceOption] = []
+    var _a11YValue: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19638,6 +19699,7 @@ nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProto
       _labelTile = source._labelTile
       _actions = source._actions
       _places = source._places
+      _a11YValue = source._a11YValue
     }
   }
 
@@ -19670,6 +19732,7 @@ nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProto
         case 12: try { try decoder.decodeSingularBoolField(value: &_storage._labelTile) }()
         case 13: try { try decoder.decodeRepeatedMessageField(value: &_storage._actions) }()
         case 14: try { try decoder.decodeRepeatedMessageField(value: &_storage._places) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._a11YValue) }()
         default: break
         }
       }
@@ -19724,6 +19787,9 @@ nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProto
       if !_storage._places.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._places, fieldNumber: 14)
       }
+      if !_storage._a11YValue.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._a11YValue, fieldNumber: 15)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19747,6 +19813,7 @@ nonisolated extension Muster_App_DeskTileView: SwiftProtobuf.Message, SwiftProto
         if _storage._labelTile != rhs_storage._labelTile {return false}
         if _storage._actions != rhs_storage._actions {return false}
         if _storage._places != rhs_storage._places {return false}
+        if _storage._a11YValue != rhs_storage._a11YValue {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -19976,7 +20043,7 @@ nonisolated extension Muster_App_DraftIssue: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskDraftView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}tiles\0\u{1}extent\0\u{1}guides\0\u{1}issues\0\u{1}selected\0\u{3}selected_detail\0\u{3}selected_x\0\u{3}selected_y\0\u{1}modified\0\u{1}apply\0\u{3}apply_mine\0\u{1}revert\0\u{3}auto_arrange\0\u{1}cancel\0\u{1}conflict\0\u{3}load_theirs\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}tiles\0\u{1}extent\0\u{1}guides\0\u{1}issues\0\u{1}selected\0\u{3}selected_detail\0\u{3}selected_x\0\u{3}selected_y\0\u{1}modified\0\u{1}apply\0\u{3}apply_mine\0\u{1}revert\0\u{3}auto_arrange\0\u{1}cancel\0\u{1}conflict\0\u{3}load_theirs\0\u{3}select_hint\0")
 
   fileprivate class _StorageClass {
     var _key: String = String()
@@ -19996,6 +20063,7 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
     var _cancel: Muster_App_PanelAction? = nil
     var _conflict: String = String()
     var _loadTheirs: Muster_App_PanelAction? = nil
+    var _selectHint: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -20023,6 +20091,7 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
       _cancel = source._cancel
       _conflict = source._conflict
       _loadTheirs = source._loadTheirs
+      _selectHint = source._selectHint
     }
   }
 
@@ -20058,6 +20127,7 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
         case 15: try { try decoder.decodeSingularMessageField(value: &_storage._cancel) }()
         case 16: try { try decoder.decodeSingularStringField(value: &_storage._conflict) }()
         case 17: try { try decoder.decodeSingularMessageField(value: &_storage._loadTheirs) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._selectHint) }()
         default: break
         }
       }
@@ -20121,6 +20191,9 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
       try { if let v = _storage._loadTheirs {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 17)
       } }()
+      if !_storage._selectHint.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._selectHint, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -20147,6 +20220,7 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
         if _storage._cancel != rhs_storage._cancel {return false}
         if _storage._conflict != rhs_storage._conflict {return false}
         if _storage._loadTheirs != rhs_storage._loadTheirs {return false}
+        if _storage._selectHint != rhs_storage._selectHint {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -20158,7 +20232,7 @@ nonisolated extension Muster_App_DeskDraftView: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_App_PermissionRow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PermissionRow"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}kind\0\u{1}state\0\u{1}title\0\u{3}state_text\0\u{3}needed_for\0\u{3}holder_name\0\u{3}holder_path\0\u{1}instruction\0\u{1}required\0\u{1}fixes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}kind\0\u{1}state\0\u{1}title\0\u{3}state_text\0\u{3}needed_for\0\u{3}holder_name\0\u{3}holder_path\0\u{1}instruction\0\u{1}required\0\u{1}fixes\0\u{1}tone\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20177,6 +20251,7 @@ nonisolated extension Muster_App_PermissionRow: SwiftProtobuf.Message, SwiftProt
       case 9: try { try decoder.decodeSingularStringField(value: &self.instruction) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.required) }()
       case 11: try { try decoder.decodeRepeatedMessageField(value: &self.fixes) }()
+      case 12: try { try decoder.decodeSingularEnumField(value: &self.tone) }()
       default: break
       }
     }
@@ -20216,6 +20291,9 @@ nonisolated extension Muster_App_PermissionRow: SwiftProtobuf.Message, SwiftProt
     if !self.fixes.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.fixes, fieldNumber: 11)
     }
+    if self.tone != .plain {
+      try visitor.visitSingularEnumField(value: self.tone, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20231,6 +20309,7 @@ nonisolated extension Muster_App_PermissionRow: SwiftProtobuf.Message, SwiftProt
     if lhs.instruction != rhs.instruction {return false}
     if lhs.required != rhs.required {return false}
     if lhs.fixes != rhs.fixes {return false}
+    if lhs.tone != rhs.tone {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
