@@ -128,8 +128,16 @@ struct ArrangementSheet: View {
 
     /// The selected display: Rust's detail line, its X and Y in desk
     /// points (sent as `move_tile`, no snapping) and its adjacency sentence.
+    /// With nothing selected, Rust's `select_hint` above the empty fields.
     private var inspector: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if selectedTile == nil && !draft.selectHint.isEmpty {
+                Text(draft.selectHint)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("arrangement-select-hint")
+            }
             if selectedTile != nil && !draft.selectedDetail.isEmpty {
                 Text(draft.selectedDetail)
                     .font(.callout)
@@ -261,16 +269,11 @@ extension ArrangementPresentation {
         }
     }
 
-    /// VoiceOver's value for a tile: its Mac's name on the label tile, and
-    /// whether the pointer is there, joined as the language punctuates.
+    /// VoiceOver's value for a tile: Rust's `a11y_value`, the same as the
+    /// mini map's (its Mac on the label tile, PAUSED or OFFLINE in words,
+    /// and the pointer).
     static func spokenValue(_ tile: Muster_App_DeskTileView) -> String {
-        let mac = tile.labelTile ? tile.macLabel : ""
-        switch (mac.isEmpty, tile.pointerHere) {
-        case (false, true): return String(localized: "\(mac), pointer is here")
-        case (false, false): return mac
-        case (true, true): return String(localized: "Pointer is here")
-        case (true, false): return ""
-        }
+        SharedMacsMiniMap.tileValue(tile)
     }
 
     /// What VoiceOver says for an issue: its tone first, since the symbol

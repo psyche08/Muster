@@ -436,9 +436,14 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
     }
     let op = match intent.op {
         Some(I::SetEnabled(on)) => Op::SetEnabled(on),
-        // One bit, never `offer_dont_ask`: turning it on is a deliberate
-        // act on the page that lists members.
-        Some(I::SetShare(share)) => Op::SetRights(grant(&share.device_id, share.on)),
+        // Off only. A share is turned on through the member's
+        // `share_action` and its Confirm, so no surface grants in one
+        // click (R12, ADR 0436 §5).
+        Some(I::SetShare(share)) if !share.on => Op::SetRights(grant(&share.device_id, false)),
+        Some(I::SetShare(_)) => {
+            log::warn!("desk: set_share on is refused; Share asks first through share_action");
+            return;
+        }
         Some(I::SetAllowRelay(allow)) => Op::SetOptions(v1::DeskOptions {
             allow_relay: Some(allow),
             ..Default::default()

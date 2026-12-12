@@ -100,8 +100,9 @@ final class SharedMacsMiniMapTests: XCTestCase {
                        .init(dashed: true, hatched: false, pointer: false, identity: .identity3))
     }
 
-    /// Each tile is named by Rust's adjacency sentence, and the pointer's
-    /// tile says so; a tile without a sentence falls back to its title.
+    /// Each tile is named by Rust's adjacency sentence and valued by Rust's
+    /// spoken value (its Mac, its state, the pointer); a tile without a
+    /// sentence falls back to its title.
     func testTileAccessibility() {
         var tiles = Fixture.layout().tiles
         XCTAssertEqual(SharedMacsMiniMap.accessibilityLabels(Fixture.layout()), [
@@ -111,8 +112,11 @@ final class SharedMacsMiniMapTests: XCTestCase {
             "Display 1 is left of This Mac",
             "Display 1 is above This Mac",
         ])
-        XCTAssertEqual(SharedMacsMiniMap.tileValue(tiles[1]), String(localized: "Pointer is here"))
-        XCTAssertEqual(SharedMacsMiniMap.tileValue(tiles[0]), "")
+        XCTAssertEqual(tiles.map(SharedMacsMiniMap.tileValue),
+                       ["This Mac", "Mac-B, Pointer is here", "Mac-C, Offline", "Mac-D, Not shared"])
+        tiles[0].a11YValue = ""
+        tiles[0].pointerHere = true
+        XCTAssertEqual(SharedMacsMiniMap.tileValue(tiles[0]), "", "Swift adds no words of its own")
         tiles[2].a11YPosition = ""
         XCTAssertEqual(SharedMacsMiniMap.tileLabel(tiles[2]), "Display 1")
     }

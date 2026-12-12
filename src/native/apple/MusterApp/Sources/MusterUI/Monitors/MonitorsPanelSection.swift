@@ -16,8 +16,9 @@ struct MonitorsPanelSection: View {
     /// One piece of the section, in the order it is drawn and read. Each is
     /// Rust's list or text; there is no piece for Dim all or Restore.
     enum Element: Equatable {
-        /// "Reading displays…" before the first groups.
-        case loading
+        /// Rust's `loading_text` ("Reading displays…") before the first
+        /// groups.
+        case loading(String)
         case group(Muster_App_MonitorGroup)
         /// The "Disconnected" heading over Rust's list.
         case disconnectedTitle
@@ -39,7 +40,7 @@ struct MonitorsPanelSection: View {
 
     static func elements(_ view: Muster_App_MonitorsView) -> [Element] {
         var out: [Element] = []
-        if view.loading, view.groups.isEmpty { out.append(.loading) }
+        if view.loading, view.groups.isEmpty { out.append(.loading(view.loadingText)) }
         out += view.groups.map(Element.group)
         if !view.disconnected.isEmpty {
             out.append(.disconnectedTitle)
@@ -54,10 +55,10 @@ struct MonitorsPanelSection: View {
         PanelSection(title: String(localized: "Displays"), scope: view.scopeLabel, id: .displays) {
             ForEach(Self.elements(view), id: \.id) { element in
                 switch element {
-                case .loading:
+                case .loading(let text):
                     HStack(spacing: MusterSpace.m) {
                         ProgressView().controlSize(.small)
-                        Text("Reading displays…")
+                        Text(text)
                             .chatFont(.caption)
                             .foregroundStyle(MusterTokens.color(.textSecondary))
                     }

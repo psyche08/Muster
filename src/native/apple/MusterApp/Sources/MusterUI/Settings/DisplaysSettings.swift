@@ -8,8 +8,9 @@ import SwiftUI
 /// Rust's actions; displays this Mac disconnected are listed with Reconnect
 /// and Forget. Every string but the labels of the controls is Rust's.
 ///
-/// Dim all, Restore, "Ask before dimming" and "Who can change these
-/// displays" wait for ADR 0433: `MonitorsView` projects none of them yet.
+/// "Ask before dimming" writes musterd's stored setting once the displays
+/// are listed; Dim all, Restore and "Who can change these displays" wait
+/// for ADR 0433: `MonitorsView` projects none of them yet.
 struct DisplaysSettings: View {
     let monitors: Muster_App_MonitorsView
     let actions: SettingsActions
@@ -20,6 +21,8 @@ struct DisplaysSettings: View {
         /// A `MonitorGroup`, by its key.
         case group(String)
         case disconnected
+        /// "Ask before dimming", while Rust labels it.
+        case options
         case notice
     }
 
@@ -29,6 +32,7 @@ struct DisplaysSettings: View {
         if monitors.loading { parts.append(.loading) }
         parts += monitors.groups.map { .group($0.key) }
         if !monitors.disconnected.isEmpty { parts.append(.disconnected) }
+        if !monitors.askBeforeDimLabel.isEmpty { parts.append(.options) }
         if !monitors.notice.isEmpty || !monitors.emptyText.isEmpty { parts.append(.notice) }
         return parts
     }
@@ -46,8 +50,12 @@ struct DisplaysSettings: View {
             switch part {
             case .loading:
                 Section {
-                    ProgressView().controlSize(.small)
-                        .accessibilityIdentifier("settings-displays-loading")
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                        Text(monitors.loadingText).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings-displays-loading")
                 }
             case .group(let key):
                 if let group = monitors.groups.first(where: { $0.key == key }) {
@@ -55,6 +63,8 @@ struct DisplaysSettings: View {
                 }
             case .disconnected:
                 disconnected
+            case .options:
+                options
             case .notice:
                 notice
             }
@@ -91,6 +101,17 @@ struct DisplaysSettings: View {
             }
         } header: {
             Text("Disconnected")
+        }
+    }
+
+    /// musterd's stored "Ask before dimming"; nothing dims here until
+    /// ADR 0433.
+    private var options: some View {
+        Section {
+            Toggle(monitors.askBeforeDimLabel,
+                   isOn: Binding(get: { monitors.askBeforeDim }, set: { actions.setAskBeforeDim($0) }))
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settings-displays-ask-before-dim")
         }
     }
 

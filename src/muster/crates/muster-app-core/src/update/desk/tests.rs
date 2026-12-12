@@ -577,7 +577,9 @@ async fn one_switch_maps_to_set_enabled() {
 }
 
 /// ADR 0455: the member switch writes its one bit and nothing else, and no
-/// request carries a clipboard switch.
+/// request carries a clipboard switch. The typed `set_share` only turns a
+/// share off: turning one on in one click is refused, since Share asks
+/// first through `share_action` (R12).
 #[tokio::test]
 async fn member_share_switch_writes_one_bit() {
     use app::desk_intent::Op as I;
@@ -599,11 +601,13 @@ async fn member_share_switch_writes_one_bit() {
             }),
         );
     }
+    assert_eq!(state.desk.sent, [Op::SetRights(grant("mac-b", false))]);
+    fixtures::act(&mut state, &ctx, &member.key, SHARE_ON);
     assert_eq!(
         state.desk.sent,
         [
-            Op::SetRights(grant("mac-b", true)),
             Op::SetRights(grant("mac-b", false)),
+            Op::SetRights(grant("mac-b", true)),
         ]
     );
 }
@@ -1529,7 +1533,8 @@ async fn grant_actions_never_offer_dont_ask() {
     assert_eq!(allow.id, ALLOW);
     assert_eq!(allow.role(), ActionRole::Primary);
     assert!(!allow.confirm.as_ref().unwrap().offer_dont_ask);
-    let candidate = &desk(&state).candidates[0];
+    let view = desk(&state);
+    let candidate = &view.candidates[0];
     assert!(
         !candidate
             .add
@@ -1540,9 +1545,16 @@ async fn grant_actions_never_offer_dont_ask() {
             .unwrap()
             .offer_dont_ask
     );
-    // `dont_ask` is ignored: each still writes exactly one grant, and so
-    // does the member switch, which has no confirmation at all.
-    for (key, id) in [(invite.key.as_str(), ALLOW), (candidate.key.as_str(), ADD)] {
+    let member = row(&view, "mac-b");
+    let share = member.share_action.as_ref().unwrap();
+    assert_eq!(share.id, SHARE_ON);
+    assert!(!share.confirm.as_ref().unwrap().offer_dont_ask);
+    // `dont_ask` is ignored: each still writes exactly one grant.
+    for (key, id) in [
+        (invite.key.as_str(), ALLOW),
+        (candidate.key.as_str(), ADD),
+        (member.key.as_str(), SHARE_ON),
+    ] {
         crate::update::intent(
             &mut state,
             &ctx,
@@ -1555,11 +1567,12 @@ async fn grant_actions_never_offer_dont_ask() {
             },
         );
     }
+    // The typed switch intent never grants: Share asks first.
     intent_desk(
         &mut state,
         &ctx,
         app::desk_intent::Op::SetShare(app::DeskShare {
-            device_id: "mac-b".into(),
+            device_id: "mac-c".into(),
             on: true,
         }),
     );

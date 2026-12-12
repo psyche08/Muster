@@ -1931,7 +1931,7 @@ message OpenSettings {
 message DeskIntent {
   oneof op {
     bool set_enabled = 1;              // "Share with other Macs"
-    DeskShare set_share = 2;           // "Share with {mac}"
+    DeskShare set_share = 2;           // "Share with {mac}" off only; on is share_action
     bool set_allow_relay = 3;
     string set_interface = 4;          // a DeskChoice.value
     DragTile drag_tile = 5;
@@ -1942,6 +1942,9 @@ message DeskIntent {
   }
 }
 
+// A member's share right turned off. app-core drops `on: true`: a share
+// is turned on only through DeskMemberRow.share_action and its Confirm,
+// so no surface grants in one click (ADR 0436 §5).
 message DeskShare {
   string device_id = 1;
   bool on = 2;

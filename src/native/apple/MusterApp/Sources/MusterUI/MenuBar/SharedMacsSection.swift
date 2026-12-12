@@ -3,9 +3,10 @@
 // with this Mac's switch at its trailing edge, the status and Fix… line,
 // Take Back and Resume, the permission rows, the mini map and the members.
 // Rust orders, caps and words everything; Swift branches only on enums,
-// presence and `enabled`, and never reads an action's id. Member rows carry
-// no switch: a grant is edited only in Settings, and the panel offers Rust's
-// "Stop Sharing with {mac}…" (ADR 0436 §2.7). The panel draws the section
+// presence and `enabled`, and never reads an action's id. A member row's
+// switch presses Rust's `share_action`: turning a share on opens Rust's
+// Confirm inline, turning it off is sent at once, and right-click offers
+// "Stop Sharing with {mac}…" (ADR 0436 §2.7, §5). The panel draws the section
 // between Sessions and Displays while `desk.supported` holds, with
 // `SharedMacsSend(panel:focus:)`; its buttons are the panel's own
 // `PanelActionButton`s, and `focusIDs` puts its controls in the panel's
@@ -110,7 +111,7 @@ struct SharedMacsSection: View {
             slots = [.init(rowKey: layout.key, actions: layout.hasArrange ? [layout.arrange] : [])]
                 + layout.tiles.map { .init(rowKey: $0.key, actions: $0.actions) }
         case .member(let row):
-            slots = [.init(rowKey: row.key, actions: row.menuActions)]
+            slots = [.init(rowKey: row.key, actions: row.menuActions + (row.hasShareAction ? [row.shareAction] : []))]
         case .more(_, let manage):
             slots = [.init(rowKey: view.key, actions: [manage].compactMap { $0 })]
         case .caption, .concealedNote, .detail, .releaseHint, .notice:
@@ -124,7 +125,7 @@ struct SharedMacsSection: View {
     /// The section's focusable controls, top to bottom, for the panel's
     /// focus order (Tab, ↑ and ↓, VoiceOver): this Mac's switch first, then
     /// Fix…, Take Back and Resume, the permission fixes, the map while
-    /// Arrange… is enabled, each member row and Manage…. The open inline
+    /// Arrange… is enabled, each member row and its switch, and Manage…. The open inline
     /// confirmation's Cancel and confirm buttons follow the element it
     /// opened under. Disabled buttons and a switch that cannot change take
     /// no focus, and a control is listed once.
@@ -146,7 +147,9 @@ struct SharedMacsSection: View {
     /// One element's focusable controls. A row's buttons are
     /// `.action(rowKey, id)` with the key they are sent with; the switch,
     /// the map and the member rows are `.sharedMacs(key)`, so an inline
-    /// confirmation closing on that key gives focus back to them.
+    /// confirmation closing on that key gives focus back to them. A
+    /// member's switch is `.memberShare(key)`, which stays put while Rust
+    /// swaps its action.
     static func controls(_ element: Element, in view: Muster_App_DeskView) -> [PanelFocusID] {
         func buttons(_ actions: [Muster_App_PanelAction?], of rowKey: String) -> [PanelFocusID] {
             actions.compactMap { $0 }.filter(\.enabled).map { .action(rowKey, $0.id) }
@@ -165,7 +168,7 @@ struct SharedMacsSection: View {
         case .map(let layout):
             return SharedMacsMiniMap.canArrange(layout) ? [.sharedMacs(layout.key)] : []
         case .member(let row):
-            return [.sharedMacs(row.key)]
+            return [.sharedMacs(row.key)] + (memberSwitch(row)?.enabled == true ? [.memberShare(row.key)] : [])
         case .more(_, let manage):
             return buttons([manage], of: view.key)
         case .caption, .concealedNote, .detail, .releaseHint, .notice:
@@ -178,7 +181,8 @@ struct SharedMacsSection: View {
     /// What VoiceOver reads for an element, in order.
     static func accessibilityLabels(_ element: Element, in view: Muster_App_DeskView) -> [String] {
         switch element {
-        case .header: [heading, view.switchLabel]
+        // While loading, what the header shows: Rust's loading text.
+        case .header: [heading, showsSwitch(view) ? view.switchLabel : view.loadingText]
         case .caption(let text), .concealedNote(let text), .detail(let text), .releaseHint(let text),
              .notice(let text, _):
             [text]
@@ -187,7 +191,7 @@ struct SharedMacsSection: View {
         case .empty(let text, let action): [text].filter { !$0.isEmpty } + [action?.label].compactMap { $0 }
         case .permission(let row): permissionLabels(row)
         case .map(let layout): SharedMacsMiniMap.accessibilityLabels(layout)
-        case .member(let row): [memberLabel(row)]
+        case .member(let row): [memberLabel(row)] + (memberSwitch(row) != nil ? [row.shareLabel] : [])
         case .more(let more, _): [more.label]
         }
     }
@@ -205,27 +209,25 @@ struct SharedMacsSection: View {
 
     /// Whether the header draws this Mac's switch. While musterd has not
     /// answered, the view makes no claim about `enabled` (ADR 0436 §2.4), so
-    /// the switch's label shows with a progress indicator instead of an Off
-    /// switch.
+    /// Rust's `loading_text` shows with a progress indicator instead of an
+    /// Off switch.
     static func showsSwitch(_ view: Muster_App_DeskView) -> Bool {
         !view.loading
     }
 
-    /// A member row reads its name, its one access line and its presence.
+    /// A member row reads its name, its one access line and its presence,
+    /// in Rust's words.
     static func memberLabel(_ row: Muster_App_DeskMemberRow) -> String {
         let summary = row.hasSummary ? row.summary.text : String()
-        return [row.name, summary, presenceText(row.presence)].filter { !$0.isEmpty }.joined(separator: ", ")
+        return [row.name, summary, row.presenceText].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    /// The presence the dot shows, in words. `DeskMemberRow` carries the
-    /// enum only.
-    static func presenceText(_ presence: Muster_App_Presence) -> String {
-        switch presence {
-        case .online: String(localized: "Online")
-        case .reconnecting: String(localized: "Reconnecting")
-        case .offline: String(localized: "Offline")
-        case .unknown, .UNRECOGNIZED: String()
-        }
+    /// The member's "Share with {mac}" switch: Rust's `share_action`, which
+    /// the switch presses whichever way it flips. Rust words it, decides
+    /// whether it asks first and whether it is enabled; nil while Rust sends
+    /// none.
+    static func memberSwitch(_ row: Muster_App_DeskMemberRow) -> Muster_App_PanelAction? {
+        row.hasShareAction ? row.shareAction : nil
     }
 
     /// A member's right-click menu: Rust's `menu_actions`, a disabled one
@@ -243,18 +245,6 @@ struct SharedMacsSection: View {
     /// only its title and state.
     static func permissionExpanded(_ row: Muster_App_PermissionRow) -> Bool {
         row.state != .granted
-    }
-
-    /// A permission's tone. `PermissionRow` has no tone of its own, so this
-    /// follows `required`: a permission that no enabled feature needs is
-    /// never shown as a problem (menu-bar-ui §4.10).
-    static func permissionTone(_ row: Muster_App_PermissionRow) -> Muster_App_Tone {
-        switch row.state {
-        case .granted: .success
-        case .missing: row.required ? .failed : .plain
-        case .restartRequired: row.required ? .attention : .plain
-        case .unknown, .UNRECOGNIZED: .plain
-        }
     }
 
     static func permissionLabels(_ row: Muster_App_PermissionRow) -> [String] {
@@ -416,8 +406,9 @@ struct SharedMacsSection: View {
                 }
             }
         } else {
+            // Rust's "Checking sharing…" until musterd answers.
             HStack(spacing: MusterSpace.s) {
-                Text(view.switchLabel)
+                Text(view.loadingText)
                     .chatFont(.control)
                     .foregroundStyle(MusterTokens.color(.textSecondary))
                     .lineLimit(1)
@@ -430,7 +421,7 @@ struct SharedMacsSection: View {
     }
 
     private func permission(_ row: Muster_App_PermissionRow) -> some View {
-        let tone = Self.permissionTone(row)
+        let tone = row.tone
         return VStack(alignment: .leading, spacing: MusterSpace.xs) {
             HStack(alignment: .firstTextBaseline, spacing: MusterSpace.s) {
                 Image(systemName: Self.statusSymbol(tone))
@@ -475,40 +466,69 @@ struct SharedMacsSection: View {
         }
     }
 
-    /// Presence, name and summary, read as one element. No switch: Stop
-    /// Sharing with {mac}… is on right-click and among the accessibility
-    /// actions, and asks first.
+    /// Presence, name and summary, read as one element, then the member's
+    /// switch as its own. Stop Sharing with {mac}… is on right-click and
+    /// among the accessibility actions; both it and turning the switch on
+    /// ask first, inline under the row.
     private func member(_ row: Muster_App_DeskMemberRow) -> some View {
         HStack(alignment: .center, spacing: MusterSpace.m) {
-            Circle()
-                .fill(MusterTokens.color(Self.presenceRole(row.presence)))
-                .frame(width: MusterSpace.s, height: MusterSpace.s)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: MusterSpace.xxs) {
-                Text(row.name).chatFont(.control).foregroundStyle(MusterTokens.color(.textPrimary))
-                if row.hasSummary, !row.summary.text.isEmpty {
-                    Text(row.summary.text).chatFont(.caption).foregroundStyle(MusterTokens.foreground(row.summary.tone))
+            HStack(alignment: .center, spacing: MusterSpace.m) {
+                Circle()
+                    .fill(MusterTokens.color(Self.presenceRole(row.presence)))
+                    .frame(width: MusterSpace.s, height: MusterSpace.s)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: MusterSpace.xxs) {
+                    Text(row.name).chatFont(.control).foregroundStyle(MusterTokens.color(.textPrimary))
+                    if row.hasSummary, !row.summary.text.isEmpty {
+                        Text(row.summary.text).chatFont(.caption)
+                            .foregroundStyle(MusterTokens.foreground(row.summary.tone))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+            .focusable()
+            .panelFocus(focus, .sharedMacs(row.key))
+            .contextMenu {
+                ForEach(Array(Self.memberMenu(row).enumerated()), id: \.offset) { _, action in
+                    Button(action.label) { pressed(action, rowKey: row.key) }
+                        .disabled(!action.enabled)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minHeight: 28)
-        .contentShape(Rectangle())
-        .focusable()
-        .panelFocus(focus, .sharedMacs(row.key))
-        .contextMenu {
-            ForEach(Array(Self.memberMenu(row).enumerated()), id: \.offset) { _, action in
-                Button(action.label) { pressed(action, rowKey: row.key) }
-                    .disabled(!action.enabled)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(Self.memberLabel(row)))
+            .accessibilityActions {
+                ForEach(Array(Self.memberAccessibilityActions(row).enumerated()), id: \.offset) { _, action in
+                    Button(action.label) { pressed(action, rowKey: row.key) }
+                }
+            }
+            if let action = Self.memberSwitch(row) {
+                memberShareSwitch(row, action: action)
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(Self.memberLabel(row)))
-        .accessibilityActions {
-            ForEach(Array(Self.memberAccessibilityActions(row).enumerated()), id: \.offset) { _, action in
-                Button(action.label) { pressed(action, rowKey: row.key) }
-            }
+    }
+
+    /// "Share with {mac}", bound to `share`. Flipping it either way presses
+    /// Rust's `share_action`, so turning a share on opens Rust's Confirm
+    /// and never writes in one click.
+    private func memberShareSwitch(_ row: Muster_App_DeskMemberRow, action: Muster_App_PanelAction) -> some View {
+        Toggle(isOn: Binding(get: { row.share }, set: { _ in pressed(action, rowKey: row.key) })) {
+            Text(row.shareLabel)
         }
+        .labelsHidden()
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .disabled(!action.enabled)
+        .focusable(action.enabled)
+        .panelFocus(focus, .memberShare(row.key))
+        .onKeyPress(keys: [.return, .space]) { _ in
+            guard action.enabled else { return .ignored }
+            pressed(action, rowKey: row.key)
+            return .handled
+        }
+        .help(row.shareLabel)
+        .accessibilityLabel(Text(row.shareLabel))
     }
 
     @ViewBuilder
@@ -544,7 +564,7 @@ struct SharedMacsSection: View {
         }
     }
 
-    /// The presence dot's colour; `presenceText` says the same.
+    /// The presence dot's colour; Rust's `presence_text` says the same.
     static func presenceRole(_ presence: Muster_App_Presence) -> MusterColorRole {
         switch presence {
         case .online: .success

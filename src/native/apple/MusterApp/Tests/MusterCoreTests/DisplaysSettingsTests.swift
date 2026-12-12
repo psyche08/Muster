@@ -99,6 +99,8 @@ final class DisplaysSettingsTests: XCTestCase {
             }]
             $0.notice = "Flowbar also changes brightness on this Mac"
             $0.noticeTone = .attention
+            $0.askBeforeDim = true
+            $0.askBeforeDimLabel = "Ask before dimming"
         }
     }
 
@@ -118,11 +120,17 @@ final class DisplaysSettingsTests: XCTestCase {
 
     func testSectionsInOrder() {
         XCTAssertEqual(DisplaysSettings.sections(displays()),
-                       [.group("monitors.group.a"), .disconnected, .notice])
+                       [.group("monitors.group.a"), .disconnected, .options, .notice])
     }
 
+    /// While loading, Rust's loading text and no "Ask before dimming",
+    /// which Rust labels only once the displays are listed.
     func testLoadingShowsOnlyTheIndicator() {
-        let loading = Muster_App_MonitorsView.with { $0.supported = true; $0.loading = true }
+        let loading = Muster_App_MonitorsView.with {
+            $0.supported = true
+            $0.loading = true
+            $0.loadingText = "Reading displays…"
+        }
         XCTAssertEqual(DisplaysSettings.sections(loading), [.loading])
     }
 
@@ -416,6 +424,18 @@ final class DisplaysSettingsTests: XCTestCase {
         XCTAssertEqual(recorder.sent, [.monitors(Muster_App_MonitorsIntent.with {
             $0.op = .setDdc(Muster_App_SetDdc.with { $0.key = "monitors.studio"; $0.enabled = false })
         })])
+    }
+
+    /// "Ask before dimming" writes musterd's stored setting; nothing here
+    /// dims (ADR 0433).
+    func testAskBeforeDimSendsItsIntent() {
+        let recorder = Recorder()
+        recorder.actions.setAskBeforeDim(false)
+        recorder.actions.setAskBeforeDim(true)
+        XCTAssertEqual(recorder.sent, [
+            .monitors(Muster_App_MonitorsIntent.with { $0.op = .setAskBeforeDim(false) }),
+            .monitors(Muster_App_MonitorsIntent.with { $0.op = .setAskBeforeDim(true) }),
+        ])
     }
 
     func testDisconnectAsksFirstAndSendsOnlyOnConfirm() throws {

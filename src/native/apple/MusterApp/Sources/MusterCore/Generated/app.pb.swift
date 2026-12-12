@@ -8242,7 +8242,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
     set {op = .setEnabled(newValue)}
   }
 
-  /// "Share with {mac}"
+  /// "Share with {mac}" off only; on is share_action
   public var setShare: Muster_App_DeskShare {
     get {
       if case .setShare(let v)? = op {return v}
@@ -8317,7 +8317,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
   public nonisolated enum OneOf_Op: Equatable, Sendable {
     /// "Share with other Macs"
     case setEnabled(Bool)
-    /// "Share with {mac}"
+    /// "Share with {mac}" off only; on is share_action
     case setShare(Muster_App_DeskShare)
     case setAllowRelay(Bool)
     /// a DeskChoice.value
@@ -8337,6 +8337,9 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
   public init() {}
 }
 
+/// A member's share right turned off. app-core drops `on: true`: a share
+/// is turned on only through DeskMemberRow.share_action and its Confirm,
+/// so no surface grants in one click (ADR 0436 §5).
 public nonisolated struct Muster_App_DeskShare: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

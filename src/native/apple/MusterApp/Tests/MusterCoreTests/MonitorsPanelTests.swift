@@ -229,8 +229,13 @@ final class MonitorsPanelModelTests: XCTestCase {
             .group(view.groups[0]), .disconnectedTitle, .disconnected(view.disconnected[0]),
             .notice("Mac-C's displays are not shown until it is shared", .attention),
         ])
-        var loading = Muster_App_MonitorsView.with { $0.supported = true; $0.loading = true; $0.emptyText = "No displays" }
-        XCTAssertEqual(MonitorsPanelSection.elements(loading), [.loading, .empty("No displays")])
+        var loading = Muster_App_MonitorsView.with {
+            $0.supported = true
+            $0.loading = true
+            $0.loadingText = "Reading displays…"
+            $0.emptyText = "No displays"
+        }
+        XCTAssertEqual(MonitorsPanelSection.elements(loading), [.loading("Reading displays…"), .empty("No displays")])
         loading.loading = false
         XCTAssertEqual(MonitorsPanelSection.elements(loading), [.empty("No displays")])
 
