@@ -261,6 +261,11 @@ off this switch (desk-and-displays §7.7).
   and §13 A2, and menu-bar-ui's "sharing is on" condition (§2.3, §3.3,
   §4.10, §4.12, §9.4), §4.3, §4.4 and §6.6 follow it. The S16 sketch in
   menu-bar-ui §9.3 and desk-plan S16–S18 are ADR 0436's to amend.
+- Platform scope (owner, 2026-12-11): the switch, the share right and the
+  clipboard gate are macOS only, as all of Universal Control is for now.
+  Windows and Linux desk support is future work and is not built yet.
+  iOS, Android and HarmonyOS have no Universal Control; the `muster.proto`
+  change only has to keep them compiling.
 
 ## Verification
 
@@ -365,9 +370,10 @@ unchanged.
 **Pending (coordinator):**
 
 - confirming the notice's refinement of U-e (§2);
-- the Android Gradle proto build and the Windows build, which compile
-  `muster.proto` from source;
-- the Linux, HarmonyOS and signed builds;
+- compile checks only (shared protos), not feature acceptance: the
+  Android Gradle proto build and the Windows build, which compile
+  `muster.proto` from source, and the Linux, iOS and HarmonyOS builds;
+- signed builds;
 - device acceptance on Mac-A, Mac-B and Mac-C:
   1. Upgrade a desk whose entries were on, off, off: the notice shows
      once, copies cross both ways with no command, and a copy a password
@@ -388,3 +394,7 @@ unchanged.
      shares back.
   7. `muster desk rights Mac-B --input off` and `muster desk options
      --send-clipboard on` print the removal message and change nothing.
+
+Future work, not built yet: Windows and Linux desk support. No acceptance
+is planned on iOS, Android or HarmonyOS, where Universal Control does not
+apply.

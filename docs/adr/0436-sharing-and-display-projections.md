@@ -1452,6 +1452,12 @@ change to this ADR.
 - DESK_ENDED expiry and "Last read N min ago" are evaluated whenever the
   view is projected, with no timer.
 - Field numbers must be rechecked against every branch before merge.
+- Platform scope (owner, 2026-12-11): the desk and monitors views are
+  projected on a macOS desktop core only. On iOS, Android and HarmonyOS
+  Universal Control does not apply: the views are absent (`supported`
+  false) and those apps draw no desk or displays UI; the `app.proto` and
+  `muster.proto` changes only have to keep them compiling. Windows and
+  Linux desk support is future work and is not built yet.
 
 ## Verification
 
@@ -1867,4 +1873,9 @@ See the slices in §13. Results are recorded here as each lands.
 - Pending for the coordinator: the Android, Windows (the C# build of
   `app.proto` beside `muster.proto`), HarmonyOS (its regenerated
   `muster.js` and `muster.d.ts` are not built here), Linux and iOS
-  builds, signed builds, and device acceptance (through S17 and S18).
+  builds, each a compile check only (shared protos), not feature
+  acceptance; signed builds; and device acceptance on macOS (through S17
+  and S18).
+- Future work, not built yet: Windows and Linux desk support. No
+  acceptance is planned on iOS, Android or HarmonyOS, where Universal
+  Control does not apply.

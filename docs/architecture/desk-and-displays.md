@@ -107,11 +107,13 @@ Changes to `ALLOWED` (`src/muster/scripts/check-layers.py`, not the repository-r
 
 ### 2.3 cfg gates
 
-| Target | `muster-desk`, `muster-monitors` | `musterd::desk`, `musterd::monitors` | `desk.v1` advertised | app-core desk/monitors/menu views |
-|---|---|---|---|---|
-| macOS | yes | yes; adapter = `muster-platform::macos::desk_input` | yes | populated |
-| Linux, Windows (`musterd`) | compiled and linked into musterd (plain dependencies) | compiled; the desk and monitors services are never registered without a test adapter | no | absent |
-| iOS, Android, HarmonyOS (embedded `musterd` via `muster-app-core → musterd`, `docs/MODULES.md:68-70`) | compiled through musterd's and muster-platform's plain dependencies, but unreferenced once `musterd::desk` and `musterd::monitors` are cfg'd out | `#[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]` excludes it | no | fields left unset |
+| Target | `muster-desk`, `muster-monitors` | `musterd::desk`, `musterd::monitors` | `desk.v1` advertised | app-core desk/monitors/menu views | Universal Control (owner, 2026-12-11) |
+|---|---|---|---|---|---|
+| macOS | yes | yes; adapter = `muster-platform::macos::desk_input` | yes | populated | supported: keyboard and mouse, the clipboard, displays, the menu bar panel's Shared Macs and Displays sections and the Settings pages |
+| Linux, Windows (`musterd`) | compiled and linked into musterd (plain dependencies) | compiled; the desk and monitors services are never registered without a test adapter | no | absent | future work, not built yet: no desk code or UI; the build is a compile check only |
+| iOS, Android, HarmonyOS (embedded `musterd` via `muster-app-core → musterd`, `docs/MODULES.md:68-70`) | compiled through musterd's and muster-platform's plain dependencies, but unreferenced once `musterd::desk` and `musterd::monitors` are cfg'd out | `#[cfg(not(any(target_os = "ios", target_os = "android", target_env = "ohos")))]` excludes it | no | fields left unset | does not apply: no desk or displays UI (`supported = false`); the build is a compile check only, run when the shared protos (`app.proto`, `muster.proto`) change |
+
+Platform scope (owner, 2026-12-11): Universal Control is macOS only for now. Windows and Linux desk support is future work and is not built yet: no Windows or Linux desk code or UI is written. iOS, Android and HarmonyOS have no Universal Control: they get no desk or displays UI, and their only requirement is to keep compiling when the shared protos change. Every slice ADR lists those builds as compile checks, not as feature acceptance.
 
 Cargo:
 - `musterd` and `muster-platform` take `muster-desk` and `muster-monitors` as plain dependencies. musterd's integration tests run the desk service with a fake adapter on Linux CI.

@@ -466,6 +466,11 @@
   table and the code must change together.
 - AppKit menus and tooltips switch language at the next launch, as other
   `String(localized:)` text does.
+- Platform scope (owner, 2026-12-11): the status item and the panel's
+  Shared Macs and Displays sections are macOS only. iOS, Android and
+  HarmonyOS have no Universal Control and get no desk or displays UI;
+  `MusterUI` only has to keep compiling for iOS. Windows and Linux desk
+  support is future work and is not built yet.
 
 ## Verification
 
