@@ -277,26 +277,29 @@
     open confirmation's Cancel and confirm after the element it opened
     under. The switch is the initial focus when no session row takes it,
     and a closing confirmation gives focus back to the switch, the map or
-    the member row that carries its key;
+    the member row that carries its key. A member's switch has its own
+    focus id (`PanelFocusID.memberShare`, by the member's key), so focus
+    stays on it while Rust swaps the action under it;
   - the header row reads "Shared Macs, This Mac" as one heading
     (title and scope, menu-bar-ui §11.1), with this Mac's switch at its
     trailing edge: `DeskView.enabled`, labelled by `switch_label`, sending
     `DeskIntent.set_enabled`, disabled with `switch_disabled_reason` while
     `!switch_editable`. While `loading`, the view makes no claim about
-    `enabled` (ADR 0436 §2.4), so the header shows `switch_label` with a
-    progress indicator and no switch. `switch_caption` and
-    `concealed_note` are below it;
+    `enabled` (ADR 0436 §2.4), so the header shows Rust's `loading_text`
+    ("Checking sharing…") with a progress indicator and no switch.
+    `switch_caption` and `concealed_note` are below it;
   - the status line (`status` in its `tone`), `detail` and `release_hint`;
     `status_fix`, `take_back`, `resume` and `empty_text` with
     `empty_action` as buttons; `notice` in `notice_tone`;
   - the `permissions` rows: `title`, `state_text`, `needed_for`,
     `holder_name`, `holder_path` with its `copy_path` fix (the
     `CopyText` effect), `instruction` and `fixes`; a GRANTED row keeps
-    only its title and state. `PermissionRow` has no tone, so the glyph
-    follows `required`: a missing required permission is FAILED, one that
-    needs a restart ATTENTION, and one that no enabled feature needs PLAIN,
-    never a problem (menu-bar-ui §4.10). No Screen Recording row: Settings ›
-    This device keeps it;
+    only its title and state. The glyph and the state text are in the
+    row's `tone`, which Rust sets by `required`: a missing required
+    permission is FAILED, one that needs a restart ATTENTION, and one that
+    no enabled feature needs PLAIN, never a problem (menu-bar-ui §4.10;
+    Swift derived this before ADR 0436 projected `tone`). No Screen
+    Recording row: Settings › This device keeps it;
   - the 56 pt mini map from `layout` (`SharedMacsMiniMap`; Settings ›
     Shared Macs draws the same view 160 pt tall, ADR 0438 §5): tiles by
     `TileState` (ONLINE;
@@ -304,8 +307,10 @@
     of `color_slot` (the fill the contrast tests check) and stroked in its
     identity colour, the pointer glyph on `pointer_here`, the `arrow`,
     inside a container read as "Arrangement of shared Macs". Each tile is
-    an accessibility element named by `a11y_position`, with "Pointer is
-    here" as its value on `pointer_here`; its context menu is the tile's
+    an accessibility element named by `a11y_position`, valued by Rust's
+    `a11y_value` (its Mac on the label tile, "Offline", "Not shared" or
+    "Not sharing" for a hatched or dashed tile, and "Pointer is here"), so
+    PAUSED and OFFLINE are spoken, not only drawn; its context menu is the tile's
     `actions` (Arrange…, Stop Sharing with {mac}…, confirmed inline under
     the map), and the enabled ones are its accessibility actions. A click,
     Return or Space on the focused map (it takes keyboard focus while
@@ -313,13 +318,18 @@
     send `layout.arrange`. A map with no room to scale into draws no tile;
   - `members[..panel_members]`: presence dot, name and `summary` in its
     tone, read as one element, "name, summary, presence" (menu-bar-ui
-    §11.1). `DeskMemberRow` carries the presence enum only, so the words
-    "Online", "Reconnecting" and "Offline" are catalog literals. Its
-    `menu_actions` ("Stop Sharing with {mac}…", confirmed inline) are on
-    right-click, and the enabled ones are its accessibility actions. A
-    member row has no switch: grants are edited only in Settings › Shared
-    Macs (ADR 0436 §2.7, menu-bar-ui §4.4), so the panel has no one-click
-    grant and words no confirmation of its own;
+    §11.1), the presence in Rust's `presence_text`. Its `menu_actions`
+    ("Stop Sharing with {mac}…", confirmed inline) are on right-click,
+    and the enabled ones are its accessibility actions. At the row's
+    trailing edge, a small switch bound to `share` and labelled
+    `share_label`, its own accessibility element: flipping it either way
+    (click, Return or Space) presses Rust's `share_action` through the
+    panel's press. Turning a share on is Share with Rust's Confirm,
+    opened inline under the row with focus on Cancel; turning it off is
+    sent at once (ADR 0436 §5). The panel never sends `set_share`, so it
+    still has no one-click grant, and it words no confirmation of its
+    own. Before the gaps were closed the row had no switch and grants were
+    edited only in Settings;
   - then `members_more`, which sends `manage` (Settings › Shared Macs);
   - no clipboard control and no per-right line anywhere.
 - **Displays** (this Mac only, ADR 0436 §6): the group's rows with
@@ -337,7 +347,8 @@
   the row's PRIMARY action (Try Again) under its state line, and Return
   on the row presses it; a "…" menu with the row's other `actions`
   (Disconnect… confirmed inline); then `disconnected`, `notice`,
-  `empty_text` and `loading`. VoiceOver's adjustable action is offered
+  `empty_text` and, while `loading`, Rust's `loading_text` ("Reading
+  displays…") beside a progress view. VoiceOver's adjustable action is offered
   only while the slider moves, and each group's title is a heading. The
   share switch never gates them.
 - **Attention rows** are generic: title, detail, scope label and actions.
@@ -389,7 +400,10 @@
   "共享的 Mac" and "Displays" / "显示器". Existing keys are reused:
   "Muster could not start", "Settings…", "Muster" (not translated).
 - Text from Rust view fields is already localized and is never translated
-  again in Swift.
+  again in Swift. The words the first panel drew as literals, "Online",
+  "Reconnecting", "Offline", "Pointer is here", "%@, pointer is here" and
+  "Reading displays…", now come from Rust (`presence_text`, `a11y_value`,
+  `loading_text`) and were removed from the String Catalog.
 - `scripts/check-i18n.py` also treats `NSMenuItem(title:` and
   `.toolTip =` as localizable calls, so AppKit text cannot slip past it.
   Swift literals in zh-Hans are checked on devices: `swift test` has no
@@ -640,6 +654,20 @@ Results are recorded here as each slice lands.
   presenter to the main window's views); no file was added or removed,
   so the project needs no regeneration. `xcodebuild` has not run on the
   joined branch yet.
+- The gaps closed in Rust (ADR 0436 Verification, 2026-12-12), drawn
+  here: each panel member row has a switch that presses `share_action`
+  (Share confirmed inline, focus on Cancel; turning off sent at once; its
+  own focus id, `memberShare`); member presence, tile values, permission
+  tone and both loading lines are Rust's; the String Catalog lost
+  "Online", "Reconnecting", "Offline", "Pointer is here", "%@, pointer is
+  here" and "Reading displays…". Checks: `swift build` and the full
+  `swift test` with that branch's `libmuster_ffi.a` (389 tests, 0
+  failures), covering the member switch's confirmation slot, focus order
+  and spoken order, Share asking and sending through the panel model only
+  on Confirm, turning off sent at once, the loading header reading
+  "Checking sharing…", and tiles valued by `a11y_value`; `python3
+  scripts/check-i18n.py`. `xcodebuild` was not run, and nothing under
+  `Apps/` changed apart from the String Catalog.
 - Platform scope: the status item, the panel, Shared Macs and Displays
   are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
   and their builds are a compile check only (shared protos), not feature
@@ -649,4 +677,6 @@ Results are recorded here as each slice lands.
   only), the full Xcode build, signed builds, and device acceptance
   U2-U4 and T5-T8 (desk-plan S17), including Allow on Mac-B with one
   confirmation and no checkboxes, the S17-5 VoiceOver and Full Keyboard
-  Access checks above inside the panel, and Swift literals in zh-Hans.
+  Access checks above inside the panel, a member's switch turned on in
+  the panel asking once and turned off at once, and Swift literals in
+  zh-Hans.
