@@ -4,6 +4,7 @@
 - Status: Accepted; device acceptance pending
 - Related: ADR 0055, ADR 0096, ADR 0098; architecture/agent-halo.md
 - Partially supersedes: ADR 0096's zero-character requirement for placeholder values
+- Follow-up: [ADR 0463](0463-codex-empty-answer-line.md) covers a lone LF in an empty Codex answer field, including cards with suggestions.
 
 ## Context
 
