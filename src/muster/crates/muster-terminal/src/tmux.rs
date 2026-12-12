@@ -8,7 +8,7 @@ use crate::{
 #[cfg(unix)]
 pub use standalone::Standalone;
 #[cfg(target_os = "linux")]
-pub(crate) use standalone::User;
+pub(crate) use standalone::shell_environment;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -142,17 +142,6 @@ impl TmuxService {
         } else {
             &socket
         };
-        #[cfg(target_os = "linux")]
-        if self.pty.user.is_some() {
-            // tmux creates a private socket directory under the account's uid.
-            return Ok(vec![
-                "-u".into(),
-                "-f".into(),
-                "/dev/null".into(),
-                "-L".into(),
-                socket.to_string(),
-            ]);
-        }
         Ok(vec![
             // Capabilities that tmux normally enables after identifying a VT100-like client.
             #[cfg(windows)]
@@ -183,8 +172,8 @@ impl TmuxService {
         })?;
         let mut cmd = tokio::process::Command::new(program);
         #[cfg(target_os = "linux")]
-        if let Some(user) = &self.pty.user {
-            user.configure(cmd.as_std_mut());
+        if self.home.is_some() {
+            standalone::shell_environment(cmd.as_std_mut());
         }
         // Control queries have no interactive input. The attached client gets its own PTY.
         cmd.stdin(std::process::Stdio::null());

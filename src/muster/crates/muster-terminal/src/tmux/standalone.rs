@@ -6,80 +6,21 @@ pub struct Standalone {
     socket: PathBuf,
     home: PathBuf,
     program: PathBuf,
-    #[cfg(target_os = "linux")]
-    user: Option<User>,
 }
 
+/// The service account is already the shell user. Do not pass daemon
+/// configuration or systemd socket activation variables into a shell.
 #[cfg(target_os = "linux")]
-#[derive(Clone, Debug)]
-pub(crate) struct User {
-    pub(crate) uid: u32,
-    pub(crate) gid: u32,
-    name: String,
-    home: PathBuf,
-    shell: PathBuf,
-}
-
-#[cfg(target_os = "linux")]
-impl User {
-    fn lookup(name: &str) -> Result<Self, Error> {
-        let invalid = || Error::Unavailable("tmux requires an unprivileged local account".into());
-        if name.is_empty()
-            || name.starts_with('-')
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(invalid());
+pub(crate) fn shell_environment(cmd: &mut std::process::Command) {
+    if std::env::var_os("MUSTER_SERVICE_UID").is_some() {
+        cmd.env_clear()
+            .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+            .env("LANG", "C.UTF-8");
+        for name in ["HOME", "USER", "LOGNAME", "SHELL"] {
+            if let Some(value) = std::env::var_os(name) {
+                cmd.env(name, value);
+            }
         }
-        let entry = std::process::Command::new("/usr/bin/getent")
-            .args(["passwd", name])
-            .output()
-            .map_err(|_| invalid())?;
-        if !entry.status.success() {
-            return Err(invalid());
-        }
-        let entry = std::str::from_utf8(&entry.stdout)
-            .map_err(|_| invalid())?
-            .trim_end();
-        let fields: Vec<_> = entry.split(':').collect();
-        let [account, _, uid, gid, _, home, shell] = fields.as_slice() else {
-            return Err(invalid());
-        };
-        let uid: u32 = uid.parse().map_err(|_| invalid())?;
-        let gid: u32 = gid.parse().map_err(|_| invalid())?;
-        if *account != name
-            || uid == 0
-            || gid == 0
-            || uid == u32::MAX
-            || gid == u32::MAX
-            || !Path::new(home).is_absolute()
-            || !Path::new(shell).is_absolute()
-        {
-            return Err(invalid());
-        }
-        Ok(Self {
-            uid,
-            gid,
-            name: name.into(),
-            home: home.into(),
-            shell: shell.into(),
-        })
-    }
-
-    pub(crate) fn configure(&self, cmd: &mut std::process::Command) {
-        use std::os::unix::process::CommandExt;
-        // CommandExt::uid clears inherited supplementary groups before exec.
-        cmd.gid(self.gid)
-            .uid(self.uid)
-            .current_dir(&self.home)
-            .env_clear()
-            .env("HOME", &self.home)
-            .env("USER", &self.name)
-            .env("LOGNAME", &self.name)
-            .env("SHELL", &self.shell)
-            .env("LANG", "C.UTF-8")
-            .env("PATH", "/usr/local/bin:/usr/bin:/bin");
     }
 }
 
@@ -97,26 +38,6 @@ impl Standalone {
             program: TmuxService::program()?,
             socket: dir.join("shell.sock"),
             home,
-            #[cfg(target_os = "linux")]
-            user: None,
-        })
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn for_user(name: &str) -> Result<Self, Error> {
-        let user = User::lookup(name)?;
-        let program = PathBuf::from("/usr/bin/tmux");
-        // SAFETY: geteuid takes no arguments.
-        if unsafe { libc::geteuid() } != 0 || !program.is_file() {
-            return Err(Error::Unavailable(
-                "system tmux needs a root daemon and /usr/bin/tmux".into(),
-            ));
-        }
-        Ok(Self {
-            socket: PathBuf::from("muster-directory"),
-            home: user.home.clone(),
-            program,
-            user: Some(user),
         })
     }
 }
@@ -127,10 +48,6 @@ impl TmuxService {
         let s = Arc::get_mut(&mut service).unwrap();
         s.home = Some(config.home);
         s.program = Some(config.program);
-        #[cfg(target_os = "linux")]
-        {
-            Arc::get_mut(&mut s.pty).unwrap().user = config.user;
-        }
         service
     }
 

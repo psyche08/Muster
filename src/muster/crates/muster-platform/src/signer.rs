@@ -32,6 +32,67 @@ pub fn existing_device_signer(id: muster_core::DeviceId) -> anyhow::Result<Share
     Ok(Arc::new(muster_windows_tpm::Tpm::open_existing(id)?))
 }
 
+#[cfg(tpm_only)]
+static SERVICE_TPM: std::sync::Mutex<Option<muster_linux_tpm::CharDevice>> =
+    std::sync::Mutex::new(None);
+
+/// Run once at process entry, before worker threads or child processes.
+/// An ordinary invocation without a packaged service keeps direct TPM access.
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+pub fn prepare_linux_service() -> anyhow::Result<()> {
+    // SAFETY: prctl with these scalar arguments accesses no user memory.
+    // Keep NET_ADMIN effective here for TUN, but never across an exec.
+    if unsafe {
+        libc::prctl(
+            libc::PR_CAP_AMBIENT,
+            libc::PR_CAP_AMBIENT_CLEAR_ALL,
+            0,
+            0,
+            0,
+        )
+    } < 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let Some(owner) = std::env::var_os("MUSTER_SERVICE_UID") else {
+        return Ok(());
+    };
+    // SAFETY: geteuid takes no arguments.
+    let uid = unsafe { libc::geteuid() };
+    anyhow::ensure!(
+        uid != 0 && owner == uid.to_string().as_str(),
+        "Muster service account mismatch"
+    );
+    #[cfg(not(tpm_only))]
+    anyhow::bail!("the installed Linux service requires a production TPM build");
+    #[cfg(tpm_only)]
+    {
+        use std::os::fd::FromRawFd;
+        anyhow::ensure!(
+            std::env::var("LISTEN_PID").ok().as_deref() == Some(&std::process::id().to_string())
+                && std::env::var("LISTEN_FDS").as_deref() == Ok("1")
+                && std::env::var("LISTEN_FDNAMES").as_deref() == Ok("muster-tpm"),
+            "expected exactly one systemd OpenFile named muster-tpm"
+        );
+        const SD_LISTEN_FDS_START: i32 = 3;
+        // SAFETY: fcntl checks this inherited descriptor and prevents exec inheritance.
+        if unsafe { libc::fcntl(SD_LISTEN_FDS_START, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // Duplicate to acquire an independently owned file even if the
+        // activation environment was supplied by an ordinary caller.
+        // SAFETY: F_DUPFD_CLOEXEC returns a fresh descriptor on success.
+        let fd = unsafe { libc::fcntl(SD_LISTEN_FDS_START, libc::F_DUPFD_CLOEXEC, 4) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // SAFETY: this fresh descriptor has a single owner.
+        let file = unsafe { std::fs::File::from_raw_fd(fd) };
+        *SERVICE_TPM.lock().unwrap() = Some(muster_linux_tpm::CharDevice::from_service(file)?);
+        Ok(())
+    }
+}
+
 /// The TPM's device key, and nothing else (ADR 0404). The store remembers
 /// which key this device paired with, so a TPM whose owner hierarchy was
 /// cleared (a new key) stops the daemon instead of silently becoming another
@@ -45,7 +106,10 @@ pub fn device_signer(store: &Store) -> anyhow::Result<SharedSigner> {
              directory aside and pair again"
         );
     }
-    let tpm = muster_linux_tpm::Tpm::open()?;
+    let tpm = match SERVICE_TPM.lock().unwrap().take() {
+        Some(device) => muster_linux_tpm::Tpm::with_transport(Box::new(device))?,
+        None => muster_linux_tpm::Tpm::open()?,
+    };
     let id = tpm.public_key().device_id();
     match store.meta("identity.tpm")? {
         Some(paired) if paired != id.0 => anyhow::bail!(

@@ -48,10 +48,10 @@ struct Args {
     /// device that serves and never acts on other devices (ADR 0404).
     #[arg(long, default_value = DEFAULT_KIND)]
     kind: String,
-    /// Bring up the vnet TUN (needs root on Linux)
-    #[arg(long, default_value_t = cfg!(any(target_os = "macos",windows)))]
+    /// Bring up the vnet TUN (needs CAP_NET_ADMIN on Linux)
+    #[arg(long, default_value_t = CONTROLLED_ONLY || cfg!(any(target_os = "macos",windows)))]
     vnet: bool,
-    /// Disable the desktop virtual interface (macOS enables it by default).
+    /// Disable the virtual interface even on platforms that enable it by default.
     #[arg(long)]
     no_vnet: bool,
     #[arg(long)]
@@ -63,10 +63,6 @@ struct Args {
     /// Offer terminals: "auto" (macOS native apps, Windows Terminal, PTY outside macOS, and tmux where available for non-root macOS/Linux users), "iterm2", "ghostty", "tmux", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
-    /// Non-root account for a Linux system daemon running --terminal tmux.
-    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-    #[arg(long)]
-    terminal_user: Option<String>,
     /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
     #[arg(long)]
     authorized_keys: Option<PathBuf>,
@@ -89,6 +85,8 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    muster_platform::signer::prepare_linux_service()?;
     #[cfg(windows)]
     {
         // Internal console modes never initialize the device daemon.
@@ -287,10 +285,6 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         ));
     }
     config.cloud = !args.no_cloud;
-    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
-    if args.terminal_user.is_some() && args.terminal != "tmux" {
-        anyhow::bail!("--terminal-user requires --terminal tmux");
-    }
     #[cfg(any(
         target_os = "macos",
         all(target_os = "linux", not(target_env = "ohos"))
@@ -304,21 +298,9 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
             target_os = "macos",
             all(target_os = "linux", not(target_env = "ohos"))
         ))]
-        "tmux" => {
-            #[cfg(target_os = "linux")]
-            let user = args.terminal_user.as_deref();
-            #[cfg(target_os = "macos")]
-            let user: Option<&str> = None;
-            Some(match user {
-                #[cfg(target_os = "linux")]
-                Some(name) => muster_terminal::TerminalKind::StandaloneTmux(
-                    muster_terminal::tmux::Standalone::for_user(name)?,
-                ),
-                _ => local_tmux().ok_or_else(|| {
-                    anyhow::anyhow!("tmux requires an installed executable and a non-root account")
-                })?,
-            })
-        }
+        "tmux" => Some(local_tmux().ok_or_else(|| {
+            anyhow::anyhow!("tmux requires an installed executable and a non-root account")
+        })?),
         "off" => None,
         "iterm2" => Some(muster_terminal::TerminalKind::Iterm2(
             muster_terminal::TerminalConfig::default(),
@@ -486,6 +468,18 @@ mod upload_tests {
         );
         assert_eq!(log_upload_url(local, false, Some("off".into()), true), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn virtual_interface_boot_default_and_opt_out() {
+    let default = Args::try_parse_from(["musterd"]).unwrap();
+    assert_eq!(
+        default.vnet,
+        CONTROLLED_ONLY || cfg!(any(target_os = "macos", windows))
+    );
+    let disabled = Args::try_parse_from(["musterd", "--no-vnet"]).unwrap();
+    assert!(disabled.no_vnet);
 }
 
 #[cfg(all(test, target_os = "macos"))]

@@ -884,6 +884,16 @@ impl Daemon {
             loop {
                 match listener.accept().await {
                     Ok((stream, _)) => {
+                        // File permissions are the first gate. Even a caller able to
+                        // bypass them must use the daemon account for local authority.
+                        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+                        {
+                            // SAFETY: geteuid takes no arguments.
+                            let owner = unsafe { libc::geteuid() };
+                            if !stream.peer_cred().is_ok_and(|cred| cred.uid() == owner) {
+                                continue;
+                            }
+                        }
                         tokio::spawn(muster_rpc::serve(stream, Principal::Local, handler.clone()));
                     }
                     Err(error) => {

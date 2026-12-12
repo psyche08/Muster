@@ -583,3 +583,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0471](0471-reply-only-servers.md) | Accepted | Limit controlled-only members to replies on the virtual network |
 | [0472](0472-windows-terminal-workspace.md) | Accepted, installed acceptance pending | Share existing Windows Terminal consoles and start WSL distributions |
 | [0473](0473-terminal-session-menu.md) | Accepted | Create standalone tmux sessions and native tabs from the terminal directory |
+| [0474](0474-linux-service-owner.md) | Accepted | Bind the Linux service, local RPC and terminal to one account |
