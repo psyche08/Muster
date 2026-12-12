@@ -25,6 +25,10 @@ internal static class WorkspaceLayoutTests
         }
         // Project the connected workspace after the isolated startup failure.
         form.Controls.OfType<TableLayoutPanel>().Single().Enabled = true;
+        var tabs = form.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<FlowLayoutPanel>()
+            .SelectMany(row => row.Controls.OfType<Button>()).Where(b => b.Visible).Select(b => b.Text).ToList();
+        if (tabs.Contains("Chats") || !tabs.Contains("Agents") || !tabs.Contains("Terminals") || !tabs.Contains("Remote"))
+            throw new Exception("Windows workspace navigation");
         var directory = new AgentsView { DeviceId = "*" };
         var group = new AgentCatalogSection { Key = "recent", Title = "Recent sessions", Count = 4, Expanded = true };
         foreach (string title in new[] { "Review the onboarding flow", "Release checklist", "Investigate a slow query", "Plan the next iteration" })
@@ -115,6 +119,28 @@ internal static class WorkspaceLayoutTests
         vm.RequireLockedUseAuth = true;
         form.Render(vm);
         if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
+        vm.Screen = vm.Workspace = Page.Terminals;
+        vm.Terminals = new TerminalsView { DeviceId = "sample", CanCreate = true,
+            Sources = { new TerminalSource { Source = "windows-terminal", Label = "Windows Terminal" },
+                        new TerminalSource { Source = "wsl/test", Label = "WSL · Test Linux" } },
+            Sessions = { new TerminalSession { Id = "windows-terminal:fixture", Title = "Build log", Source = "windows-terminal",
+                    DeviceId = "sample", DeviceName = "Workstation", Cols = 120, Rows = 40 },
+                new TerminalSession { Id = "pty:sample", Title = "WSL · Test Linux", Source = "pty",
+                    DeviceId = "sample", DeviceName = "Workstation", Cols = 96, Rows = 32 } } };
+        form.Render(vm);
+        Application.DoEvents();
+        var terminals = (TerminalDirectory)detail.Controls.Find("TerminalDirectory", true).Single();
+        var sessions = (ListBox)terminals.Controls.Find("TerminalSessions", true).Single();
+        if (!sessions.Visible || sessions.Items.Count != 2 || sessions.Width < detail.Width * 0.8 ||
+            sessions.Height < sessions.ItemHeight * 2) throw new Exception("Terminal directory clipped");
+        Capture("workspace-terminals.png");
+        vm.Terminals.Sessions.Clear();
+        vm.Terminals.CanCreate = false;
+        vm.Terminals.DeviceId = "*";
+        form.Render(vm);
+        if (!terminals.Controls.Find("TerminalEmpty", true).Single().Visible ||
+            terminals.Controls.Find("TerminalCreate", true).Single().Visible) throw new Exception("Aggregate terminal directory");
+        Capture("workspace-terminals-empty.png");
         Console.WriteLine($"Passed full workspace split, welcome and composer at two widths, and Locked Use settings, {form.DeviceDpi} DPI.");
     }
 }

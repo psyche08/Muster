@@ -1473,7 +1473,22 @@
     <value>Terminal 操作…</value>
   </data>
   <data name="terminal_close" xml:space="preserve">
-    <value>关闭 terminal</value>
+    <value>断开连接</value>
+  </data>
+  <data name="terminal_new_window" xml:space="preserve">
+    <value>新建窗口</value>
+  </data>
+  <data name="terminal_device_hint" xml:space="preserve">
+    <value>选择一台设备，即可新建 terminal。</value>
+  </data>
+  <data name="terminal_create_hint" xml:space="preserve">
+    <value>点击“新建窗口”，在所选设备上启动 shell。</value>
+  </data>
+  <data name="terminal_errors" xml:space="preserve">
+    <value>Terminal 连接错误</value>
+  </data>
+  <data name="sharing_terminal_hint" xml:space="preserve">
+    <value>包括现有的 Windows Terminal 标签页和已安装的 WSL 发行版。拥有控制权限的设备可以使用你的身份运行命令。</value>
   </data>
   <data name="terminal_copy_desktop_command" xml:space="preserve">
     <value>复制桌面连接命令</value>
@@ -1493,12 +1508,8 @@
   <data name="terminal_loading_list" xml:space="preserve">
     <value>正在加载 terminal…</value>
   </data>
-  <data name="terminal_new_source" xml:space="preserve">
-    <value>新建 {0}</value>
-    <comment>{0} is a terminal source such as PowerShell</comment>
-  </data>
   <data name="terminal_none" xml:space="preserve">
-    <value>没有 terminal</value>
+    <value>暂无 terminal 会话</value>
   </data>
   <data name="terminal_open_in" xml:space="preserve">
     <value>在 {0} 中打开</value>

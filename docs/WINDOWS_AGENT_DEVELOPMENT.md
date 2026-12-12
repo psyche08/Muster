@@ -2,7 +2,8 @@
 
 ## 检查工作区布局
 
-在顶部切换 **Agents**、**Chats** 和 **Terminals**。**Tools** 菜单提供 Network、Browser 和 Presence key。
+在顶部切换 **Agents**、**Terminals** 和 **Remote**。Windows 暂时隐藏独立 **Chats** 入口，
+保留 Agents 的会话和侧聊。**Tools** 菜单提供 Network、Browser 和 Presence key。
 从 Agents 左栏的 **New session** 选择 CLI 或桌面会话。打开一条会话，确认左栏覆盖整个工作区高度，
 右侧的标题、消息、输入框及发送按钮对齐。运行下文的 WindowsAgentCatalog 截图命令可生成
 `workspace-agents.png`、`workspace-conversation.png` 和 `workspace-compact.png`，均使用合成内容。
@@ -204,7 +205,7 @@ dotnet run --project src/native/tests/windows-worktree/WindowsWorktree.csproj -c
 即使没有图片。用键盘验收时，把光标移到链接内按 Enter。只检查菜单或文件列表
 无法覆盖此入口。
 
-在 **Chats** 目录打开支持模型选择的合成会话，点 **Model and effort**。用 UI Automation
+仅在提供 **Chats** 入口的版本上，从该目录打开支持模型选择的合成会话，点 **Model and effort**。用 UI Automation
 按进程和所有者定位同名对话框，读取当前推理强度和选项表。点 **Refresh** 后等宿主返回，
 核对选项说明和当前标记，再点 **Done** 返回同一会话。打开窗口和刷新都会查询宿主，
 可能打开提供方的选择器。需要验证 **Apply choice** 时使用隔离节点；它会修改宿主上的设置。
@@ -259,11 +260,38 @@ dotnet run --project src/native/tests/windows-terminal/WindowsTerminal.csproj -c
 返回的执行记录。用例覆盖已知和未知退出码、截断输出、记录重排和移除、回传资格变化，
 以及切换设备或对话。点击回传按钮时，测试只检查生成的 Intent；真实提供方回执需单独验收。
 
-实机验收时在 Terminals 选择本机，新建专用的 Built-in terminal。在网格内输入
+实机验收时在 Terminals 选择本机，从 **New window** 新建专用的 **PowerShell**。在网格内输入
 算式，先检查回显，再用方向键编辑并按 Return 确认计算结果。调整窗口大小后核对
 目录行的列数和行数。Ctrl+Shift+V 粘贴，拖选后 Ctrl+Shift+C 复制，Ctrl+Tab
 将焦点移回其他控件。关闭视图会保留 PowerShell，完成后在自己的测试会话中输入
 `exit` 并确认它从目录移除。物理输入法候选窗、远端终端权限需另外验证。
+
+### 从配对设备使用 Windows Terminal 和 WSL
+
+在已获授权的测试电脑上，进入 **Terminals → Local sharing**，核对本机的
+**Share terminals** 和 **Terminals** 访问规则。默认关闭的共享不会因升级自动开启。
+共享涵盖已有标签页，控制权限允许以该 Windows 用户的身份执行命令。
+使用已配置好的测试权限，保留日常设备的授权设置。
+
+1. 用普通用户在 Windows Terminal 打开两个同名测试标签页。在配对设备的
+   **Terminals** 选择这台电脑，刷新后按标题和进程号区分它们。打开其中一个，
+   在电脑上切到另一个，在配对端输入算式。结果应只出现在原标签页。
+2. 用 **New window → Windows Terminal** 打开新的 PowerShell 窗口。
+   对端显示当前可见缓冲区。窗口大小随电脑端变化。**Disconnect** 只断开查看，
+   在电脑端关闭后，旧连接应结束。使用打包版 Windows Terminal，创建窗口还需启用
+   `wt.exe` 执行别名。提权进程、其他用户和其他登录会话不会列出。
+3. 在已经有 WSL 的测试电脑上，核对 **New window** 菜单和 `wsl.exe --list --quiet`
+   的发行版。选择其中一个，检查 `echo "$WSL_DISTRO_NAME"`、输入回显、调整大小和
+   重新连接。已在 Windows Terminal 中打开的 WSL 标签页从列表直接进入。
+   没有发行版时只显示可用来源，不启动安装。测试完成后只退出测试用的 shell。
+
+下列用例需普通权限的交互桌面和 Windows Terminal。后者在回环网络上配对两个软件身份，
+并分别检查拒绝访问、只读和控制。它们会打开临时窗口，不使用已安装节点的凭据。
+
+```powershell
+cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test windows_terminal -- --include-ignored
+cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test access paired_windows_terminal_existing_tab -- --ignored
+```
 
 对话内终端也由上述 WindowsTerminal 项目验收。`conversation-terminal.png` 是模拟已连接
 宿主的窗格。另做端到端验收时，从 Agents 打开有工作目录的测试会话，先在输入框留一段

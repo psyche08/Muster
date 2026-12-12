@@ -30,6 +30,8 @@ pub mod signer;
 mod windows;
 #[cfg(windows)]
 pub use windows::code::attach_code;
+#[cfg(windows)]
+pub use windows::terminal as windows_terminal;
 
 #[cfg(target_os = "macos")]
 pub mod macos;

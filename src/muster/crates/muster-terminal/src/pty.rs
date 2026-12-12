@@ -59,6 +59,8 @@ struct Session {
     writer: Mutex<Box<dyn Write + Send>>,
     #[cfg(windows)]
     child: OwnedHandle,
+    #[cfg(windows)]
+    distribution: Option<String>,
     #[cfg(unix)]
     child: Mutex<Option<std::process::Child>>,
     writes: Mutex<()>,
@@ -83,6 +85,16 @@ impl Session {
             self.command.clone()
         } else {
             grid.title.clone()
+        };
+        #[cfg(windows)]
+        let title = if let Some(name) = &self.distribution {
+            if grid.title.is_empty() {
+                format!("WSL · {name}")
+            } else {
+                format!("WSL · {name} · {title}")
+            }
+        } else {
+            title
         };
         TerminalSession {
             id: self.id.clone(),
@@ -227,6 +239,28 @@ impl PtyService {
             .await
     }
 
+    #[cfg(windows)]
+    pub fn wsl_exe() -> PathBuf {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("System32/wsl.exe")
+    }
+
+    #[cfg(windows)]
+    fn wsl_args(name: &str) -> [String; 4] {
+        [
+            "--distribution".into(),
+            name.into(),
+            "--cd".into(),
+            "~".into(),
+        ]
+    }
+
+    #[cfg(windows)]
+    pub async fn create_wsl(self: &Arc<Self>, name: &str) -> Result<TerminalSession, Error> {
+        self.create_command(&Self::wsl_exe(), &Self::wsl_args(name), None, "wsl-", &[])
+            .await
+    }
+
     /// Arguments and cwd are passed directly to exec, never through a shell.
     pub(crate) async fn create_command(
         self: &Arc<Self>,
@@ -361,6 +395,8 @@ impl PtyService {
             writer,
             #[cfg(windows)]
             child: child_handle,
+            #[cfg(windows)]
+            distribution: args.get(1).filter(|_| prefix == "wsl-").cloned(),
             #[cfg(unix)]
             child: Mutex::new(Some(child)),
             writes: Mutex::new(()),
@@ -758,6 +794,16 @@ mod tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+
+    #[test]
+    fn wsl_distribution_is_one_argument_to_the_system_launcher() {
+        assert!(PtyService::wsl_exe().is_absolute());
+        assert!(PtyService::wsl_exe().ends_with("System32/wsl.exe"));
+        assert_eq!(
+            PtyService::wsl_args("Test Linux"),
+            ["--distribution", "Test Linux", "--cd", "~"]
+        );
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn powershell_runs_in_conpty_and_accepts_a_resize() {

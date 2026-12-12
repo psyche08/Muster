@@ -119,5 +119,13 @@ an extra list request before each input. Local testing uses the separate
 
 **Other terminals**:
 
-- **PTY**: Later-phase fallback only for Linux / Windows (ConPTY) and environments without iTerm2.
+- **Windows Terminal** ([ADR 0472](../adr/0472-windows-terminal-workspace.md)):
+  in auto mode, an ordinary Windows daemon lists the same account's eligible
+  consoles under packaged Windows Terminal. A detached worker uses the
+  specific console's current screen buffer and input queue. The host owns
+  resizing and closing. An explicit create opens a new PowerShell window.
+  The terminal sharing switch and view/control grants cover these tabs too.
+- **PTY**: Daemon-owned shells on Linux and Windows (ConPTY). Windows also
+  offers installed WSL distributions. Their creation IDs resolve on the
+  host and the resulting sessions use the same PTY operations as PowerShell.
 - **Desktop SSH**: Available directly through vnet (`ssh <device-name>`), requiring no dedicated development.

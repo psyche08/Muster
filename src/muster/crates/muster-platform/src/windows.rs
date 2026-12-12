@@ -5,6 +5,7 @@ pub(crate) mod chat;
 pub(crate) mod code;
 mod link_clipboard;
 mod provider;
+pub mod terminal;
 pub struct Windows;
 
 /// An elevated batch logon must never offer the user's full Terminal or Agent services.

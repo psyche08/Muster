@@ -24,7 +24,7 @@ internal sealed class Desktop : Form
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
-    readonly Button back, settings, agentsTab, chatsTab, terminalsTab, remoteTab;
+    readonly Button back, settings, agentsTab, terminalsTab, remoteTab;
     readonly TableLayoutPanel toolbar = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 1,
         Padding = new Padding(8, 2, 8, 2) };
     readonly Label title = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
@@ -54,6 +54,7 @@ internal sealed class Desktop : Form
     readonly BrowserPanel browserPanel = new() { Dock = DockStyle.Fill, Visible = false };
     readonly InvitePanel invitePanel;
     readonly TerminalGrid terminal = new() { Dock = DockStyle.Fill, Visible = false };
+    readonly TerminalDirectory terminalDirectory = new() { Dock = DockStyle.Fill, Visible = false };
     readonly SourcePreview preview = new() { Dock = DockStyle.Fill, Visible = false };
     readonly QueuedMessages queue = new();
     readonly LockedUseStatus lockedUse = new();
@@ -124,6 +125,7 @@ internal sealed class Desktop : Form
         body.Controls.Add(conversationTerminal);
         terminal.ClipboardError += message => status.Text = message;
         body.Controls.Add(terminal);
+        body.Controls.Add(terminalDirectory);
         body.Controls.Add(preview);
         body.Controls.Add(output);
         body.Controls.Add(history);
@@ -203,6 +205,12 @@ internal sealed class Desktop : Form
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
         automaticUpdates.Click += (_, _) => core.Send(DesktopUpdates.Choose(!automaticUpdates.Checked));
         terminal.Intent += core.Send;
+        terminalDirectory.Intent += Send;
+        terminalDirectory.Sharing += () =>
+        {
+            settingsGroups.SelectedIndex = (int)SettingsGroup.Sharing;
+            Go(Page.Settings);
+        };
         conversationTerminal.Intent += core.Send;
         sessionTabs.Chosen += SelectTab;
         related.Open += Send;
@@ -225,7 +233,6 @@ internal sealed class Desktop : Form
             }
         }
         agentsTab = Button(nav, L.T("common_agents"), () => Send(new() { OpenAgents = new() { DeviceId = "*" } }));
-        chatsTab = Button(nav, L.T("common_chats"), () => Send(new() { OpenDesktopChats = new() }));
         terminalsTab = Button(nav, L.T("common_terminals"), () =>
         {
             string device = current?.Screen switch
@@ -696,7 +703,7 @@ internal sealed class Desktop : Form
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
-        foreach (var (button, route) in new[] { (agentsTab, Page.Agents), (chatsTab, Page.DesktopChats), (terminalsTab, Page.Terminals), (remoteTab, Page.Remote) })
+        foreach (var (button, route) in new[] { (agentsTab, Page.Agents), (terminalsTab, Page.Terminals), (remoteTab, Page.Remote) })
         {
             bool selected = v.Workspace == route;
             button.BackColor = selected ? WorkspaceStyle.Selected : WorkspaceStyle.Canvas;
@@ -735,12 +742,6 @@ internal sealed class Desktop : Form
                 Button(actions, label, invoke);
             actions.Controls[actionIndex].Enabled = true;
             actionIndex++;
-        }
-        void DeviceFilter(string selected, Action<string> choose)
-        {
-            if (v.DevicePicker is not { Devices.Count: > 0 } picker) return;
-            int index = actionIndex;
-            AddAction(DeviceMenu.Label(picker, selected), () => DeviceMenu.Show(actions.Controls[index], picker, selected, choose));
         }
         void ComposerButton(string label, bool needsText, Action invoke)
         {
@@ -1250,30 +1251,11 @@ internal sealed class Desktop : Form
                 }
             }
             break;
-        case Page.Terminals:
-            if (v.Terminals is {} t)
-            {
-                DeviceFilter(t.DeviceId, id => Send(new() { OpenTerminals = new() { DeviceId = id } }));
-                if (t.DeviceId.Length > 0 && t.DeviceId != "*")
-                    Act(L.T("device_details"), () => new() { SelectDevice = new() { DeviceId = t.DeviceId } });
-                if (t.Sessions.Count == 0)
-                    lines.Add(t.Loading ? L.T("terminal_loading_list") : L.T("terminal_none"));
-                foreach (var s in t.Sessions)
-                    Row($"{(s.Title.Length == 0 ? s.Id : s.Title)}    {s.DeviceName} · {s.Source} · {s.Cols}×{s.Rows}",
-                        new() { OpenTerminal = new() { Session = s.Id, DeviceId = s.DeviceId } });
-                if (t.CanCreate)
-                    foreach (var src in t.Sources)
-                    {
-                        Act(L.F("terminal_new_source", src.Label), () => new() { TerminalCreate = new() { Source = src.Source } });
-                        actions.Controls[actionIndex - 1].Enabled = !v.Busy;
-                    }
-                lines.AddRange(t.Errors);
-            }
-            break;
         case Page.Terminal:
             if (v.Terminal is {} term)
             {
-                title.Text = term.Session.Length == 0 ? L.T("common_terminal") : $"{term.Source} · {term.Session}";
+                var session = v.Terminals?.Sessions.FirstOrDefault(s => s.Id == term.Session && s.DeviceId == term.DeviceId);
+                title.Text = session is { Title.Length: > 0 } ? session.Title : L.T("common_terminal");
                 if (status.Text.Length == 0)
                     status.Text = term.Ended && term.Status.Length > 0 ? L.T("terminal_ended") + " · " + term.Status
                                   : term.Ended ? L.T("terminal_ended") : term.Status;
@@ -1407,7 +1389,8 @@ internal sealed class Desktop : Form
         history.Visible = !inTrace && rich;
         browserPanel.Display(page == Page.Browser ? v.Browser : null);
         invitePanel.Display(page == Page.Invite && v.CanInvite ? v.Invite : null, page == Page.Invite && v.CanInvite);
-        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote) && !inRelated && !inTrace && !rich && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal;
+        terminalDirectory.Display(page == Page.Terminals ? v.Terminals : null, v.DevicePicker, v.Busy);
+        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote or Page.Terminals) && !inRelated && !inTrace && !rich && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal;
         terminal.Visible = showingTerminal;
         list.Visible = rows.Count > 0;
         if (focusNetworkList && page == Page.Settings)

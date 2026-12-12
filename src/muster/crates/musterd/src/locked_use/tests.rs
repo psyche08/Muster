@@ -369,7 +369,17 @@ async fn start_fixture(
     } else {
         Arc::new(crate::DefaultPlatform)
     };
-    let daemon = Daemon::start_with(config, platform, None).await.unwrap();
+    // An isolated fixture must never contend for the installed Windows TPM
+    // identity. Explicitly grant the two services the test host simulates.
+    let daemon = Daemon::start_with(config, platform, Some(Arc::new(SoftSigner::generate())))
+        .await
+        .unwrap();
+    #[cfg(windows)]
+    {
+        let mut policy = daemon.policy().write().unwrap();
+        policy.offer_terminal = true;
+        policy.offer_agent = true;
+    }
     let presence = SoftSigner::generate();
     let peer_key = SoftSigner::generate();
     let peer = peer_key.public_key().device_id();

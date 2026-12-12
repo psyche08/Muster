@@ -87,6 +87,8 @@ use muster_rpc::Principal;
 use muster_store::Store;
 use muster_terminal::{Terminal, TerminalKind};
 mod native_terminals;
+#[cfg(windows)]
+pub mod windows_terminal;
 use quinn::{RecvStream, SendStream};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
