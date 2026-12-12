@@ -2,7 +2,8 @@
 
 - Date: 2026-12-11
 - Status: Accepted; source tests and the guest shell against a disposable
-  container verified on macOS; installation and runtime acceptance pending
+  container verified on macOS; patched runtime installed and measured on the
+  operator's Mac; daemon installation and runtime acceptance pending
 - Related: [ADR 0156](0156-container-process-resource-lifecycle.md) (exec
   resources; this ADR moves its 15-second daemon probe into a guest shell),
   [ADR 0126](0126-multica-bridge-follows-the-container-gateway.md),
@@ -138,8 +139,10 @@ stops. The virtual machines' footprints stay at what their guests have touched.
 Outside this repository, the operator's package now publishes an Apple
 container release only with a runtime helper that carries the ADR 0156 patch,
 or one the operator has recorded as fixed upstream, and builds the patched
-helper itself when a release has none. Installing it replaces the helper the
-Multica container runs on, so it waits for the operator's maintenance window.
+helper itself when a release has none. It installed the patched 1.7.1 helper
+in its 02:00 maintenance window on 2026-12-12 (Verification). Steady keep-alive
+therefore leaks little on that Mac even before this daemon is installed, while
+other Macs depend on the guest shell.
 
 ## Verification
 
@@ -195,6 +198,18 @@ Multica container runs on, so it waits for the operator's maintenance window.
   inside another git work tree had `git apply` skip every file and still
   succeed, which the build now checks for. In a test of the operator's signer
   with an ad-hoc identity, the build took the bottle helper's place with its
-  identifier and entitlements; it is not installed yet.
-- Not performed: a build of the Apple app with this daemon, installation on the
-  operator's Mac, and a measurement of the helper there under the new daemon.
+  identifier and entitlements.
+- Runtime installation (2026-12-12): the operator's package built the patched
+  helper on its own Mac (five tests passed) and staged and signed it with the
+  operator's Developer ID the evening before. The nightly maintenance swapped
+  it in at 02:36 with an interruption of the Multica container of a few
+  seconds; the container, its Multica daemon (0.3.75) and its mounts came back,
+  and the running helper carries the Developer ID and the bottle's identifier.
+  Ten hours later, under the previous daemon's keep-alive (about 2,500 execs),
+  its footprint was 7.4 MB, the same as just after a start. Two runs of 200
+  `exec /bin/true` then added 352 KB and 256 KB: about 1.5 KB per exec, where
+  the unpatched helper kept about 75 KB, with its open descriptor count
+  unchanged at 36.
+- Not performed: a build of the Apple app with this daemon, its installation on
+  the operator's Mac, and a measurement of the helper there under the new
+  daemon.
