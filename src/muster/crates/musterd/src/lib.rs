@@ -9,6 +9,8 @@ mod authorized_keys;
 mod blackout;
 pub mod browser;
 pub mod build_info;
+#[cfg(target_os = "macos")]
+pub mod claude_callback;
 pub mod cloud_http;
 mod composer_suggestion;
 #[cfg(target_os = "macos")]
@@ -794,6 +796,11 @@ impl Daemon {
         if let Some(agent) = &daemon.agent
             && daemon.platform.accessibility().is_some()
         {
+            let callbacks = tokio::spawn(claude_callback::listen(
+                agent.clone(),
+                daemon.config.dir.clone(),
+            ));
+            daemon.tasks.lock().unwrap().push(callbacks);
             let bridge = tokio::spawn(agent_bridge::native_apps(
                 agent.clone(),
                 daemon.agent_operations.clone(),

@@ -46,6 +46,8 @@ pub(crate) fn prompt<'a>(r: &'a Value, session: &str, expected: Option<&str>) ->
 }
 
 #[cfg(target_os = "macos")]
+pub mod callback;
+#[cfg(target_os = "macos")]
 mod writer;
 
 #[cfg(target_os = "macos")]

@@ -85,6 +85,14 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--claude-permission-hook")])
+    {
+        let _ = musterd::claude_callback::command();
+        return Ok(());
+    }
     #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     muster_platform::signer::prepare_linux_service()?;
     #[cfg(windows)]
