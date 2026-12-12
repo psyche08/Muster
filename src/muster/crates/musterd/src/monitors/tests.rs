@@ -642,6 +642,16 @@ fn dimmed(at: u64) -> Entry {
     }
 }
 
+/// The status says once the helper has listed the displays, so the app
+/// can tell "not listed yet" from "no display" (ADR 0436).
+#[tokio::test(start_paused = true)]
+async fn listed_after_first_list() {
+    let rig = rig(Vec::new());
+    assert!(!rig.monitors.status.borrow().listed);
+    let listed = status_until(&rig.monitors, "the first list", |s| s.listed).await;
+    assert!(listed.panels.is_empty());
+}
+
 /// §7.4: the helper exits before the cover goes up, nothing is written
 /// under it, and once the cover is gone and the displays have been steady
 /// for 3 s a new helper puts the level back.

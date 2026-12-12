@@ -35,6 +35,7 @@ mod approval_cards;
 mod catalog;
 mod cli;
 pub(crate) mod code_runs;
+pub(crate) mod desk;
 mod desktop_chats;
 mod desktop_session;
 pub(crate) mod device_blackout;
@@ -42,6 +43,7 @@ pub(crate) mod file_guard;
 mod files;
 pub(crate) mod manual_locked_use;
 pub(crate) mod menu_bar;
+pub(crate) mod monitors;
 pub(crate) mod multica;
 pub(crate) mod native_create;
 mod network;
@@ -50,6 +52,7 @@ mod operations;
 mod remote_type;
 pub(crate) mod report;
 mod send_recovery;
+mod settings;
 mod shell;
 mod side_chat;
 mod terminals;
@@ -64,6 +67,7 @@ use desktop_chats::*;
 use files::*;
 use network::*;
 use operations::*;
+use settings::open as open_settings;
 use shell::*;
 pub use shell::{effect_result, lifecycle};
 use terminals::*;
@@ -233,6 +237,53 @@ pub enum Msg {
         epoch: u64,
         device: String,
         result: Result<v1::AgentSessionPage, Error>,
+    },
+    /// Sharing's status from the desk watch `epoch` (ADR 0436).
+    Desk {
+        epoch: u64,
+        status: Box<v1::DeskStatus>,
+    },
+    /// The desk watch `epoch` ended, however it ended.
+    DeskWatchEnded {
+        epoch: u64,
+    },
+    /// Time to reopen the desk watch, if `retry` is still the pending one.
+    DeskWatchRetry {
+        retry: u64,
+    },
+    /// A desk write's answer; `quit` is a Pause Sharing and Quit id, or 0.
+    DeskAnswer {
+        op: &'static str,
+        quit: u64,
+        result: Result<Box<v1::DeskStatus>, Error>,
+    },
+    /// This Mac's displays from the monitors watch `epoch` (ADR 0436).
+    Monitors {
+        epoch: u64,
+        status: Box<v1::MonitorsStatus>,
+    },
+    /// The monitors watch `epoch` ended, however it ended; `unavailable`
+    /// when musterd controls no display brightness.
+    MonitorsWatchEnded {
+        epoch: u64,
+        unavailable: bool,
+    },
+    /// Time to reopen the monitors watch, if `retry` is still the pending one.
+    MonitorsWatchRetry {
+        retry: u64,
+    },
+    /// A monitors request's answer, for the display `uuid` ("" for none).
+    MonitorsAnswer {
+        op: &'static str,
+        uuid: String,
+        result: Result<Box<v1::MonitorsStatus>, Error>,
+    },
+    /// An arrangement Apply's answer for draft `draft`; `conflict` when
+    /// musterd refused it because the layout changed (ADR 0436 §10).
+    DeskApplied {
+        draft: u64,
+        conflict: bool,
+        result: Result<Box<v1::DeskStatus>, Error>,
     },
     /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
@@ -554,6 +605,9 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::AppUpdateAction(a) => app_update::action(state, ctx, a),
         It::MenuPanel(p) => menu_bar::panel(state, ctx, p),
         It::MenuAction(a) => menu_bar::action(state, ctx, a),
+        It::Desk(d) => desk::intent(state, ctx, d),
+        It::OpenSettings(o) => open_settings(state, ctx, o),
+        It::Monitors(m) => monitors::intent(state, ctx, m),
         It::AgentCatalogAction(a) => catalog::intent(state, ctx, a),
         It::AgentOrganize(a) => catalog::organize(state, ctx, a),
         It::OpenAgents(o) => agents::intent_open_agents(state, ctx, o),
@@ -760,7 +814,12 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::UpdateApplied(result) => network::msg_update_applied(state, ctx, result),
         Msg::Info(result) => {
             menu_bar::observe_info(state, &result);
-            network::msg_info(state, ctx, result)
+            let answered = result.is_ok();
+            network::msg_info(state, ctx, result);
+            if answered {
+                desk::daemon_answered(state, ctx);
+                monitors::daemon_answered(state, ctx);
+            }
         }
         Msg::Network(status) => {
             // Only this device's daemon reports the network status.
@@ -777,10 +836,16 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::BrowserStatus { device, result } => network::msg_browser_status(state, device, result),
         Msg::BrowserResult { device, result } => network::msg_browser_result(state, device, result),
         Msg::Policy(Ok(policy)) => {
-            if state.policy.as_ref() != Some(&policy) {
+            // Sharing is written through DeskRequest, not the Access page:
+            // a change to it alone keeps an open allowlist draft (ADR 0436).
+            let access = |p: &v1::Policy| v1::Policy {
+                desk: None,
+                ..p.clone()
+            };
+            if state.policy.as_ref().map(access) != Some(access(&policy)) {
                 state.application_access_draft = None;
-                state.policy = Some(policy);
             }
+            state.policy = Some(policy);
         }
         Msg::Policy(Err(error)) => log::debug!("policy: {error}"),
         Msg::Invite(result) => network::msg_invite(state, result),
@@ -975,6 +1040,21 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             menu_epoch,
             update,
         } => menu_bar::msg_catalog(state, ctx, device, menu_epoch, update),
+        Msg::Desk { epoch, status } => desk::msg_status(state, epoch, *status),
+        Msg::DeskWatchEnded { epoch } => desk::watch_ended(state, ctx, epoch),
+        Msg::DeskWatchRetry { retry } => desk::retry(state, ctx, retry),
+        Msg::DeskAnswer { op, quit, result } => desk::msg_answer(state, op, quit, result),
+        Msg::Monitors { epoch, status } => monitors::msg_status(state, epoch, *status),
+        Msg::MonitorsWatchEnded { epoch, unavailable } => {
+            monitors::watch_ended(state, ctx, epoch, unavailable)
+        }
+        Msg::MonitorsWatchRetry { retry } => monitors::retry(state, ctx, retry),
+        Msg::MonitorsAnswer { op, uuid, result } => monitors::msg_answer(state, op, uuid, result),
+        Msg::DeskApplied {
+            draft,
+            conflict,
+            result,
+        } => desk::applied(state, draft, conflict, result),
         Msg::Chat {
             token,
             device,

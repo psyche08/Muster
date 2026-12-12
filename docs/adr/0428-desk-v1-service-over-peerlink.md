@@ -273,7 +273,9 @@ times are microseconds.
 **CLI.** `muster desk` (muster-cli, acceptance only):
 - `status [--json [--reset]]`;
 - `add`, `allow`, `decline` and `remove <device>`;
-- `rights <device> --input/--clipboard/--displays on|off`;
+- `rights <device> --input/--clipboard/--displays on|off` (replaced by
+  `sharing on|off --with <device>` in
+  [ADR 0455](0455-one-sharing-switch.md));
 - `release` and `resume`;
 - `layout [--apply FILE|- [--force]]`;
 - `sharing on|off`;

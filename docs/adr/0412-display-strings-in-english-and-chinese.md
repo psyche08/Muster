@@ -1,7 +1,7 @@
 # ADR 0412. Display strings in English and Simplified Chinese
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b in progress: Claude card bodies, action labels, the errors of musterd and `muster-agent`, queue and interaction actions and the trace's user-message span implemented; errors from the crates below `muster-agent` and the model-fallback notice pending
+- Status: Accepted; slice 1 (infrastructure, Shared Rust ViewModels, Apple), slice 2 (Android, HarmonyOS, Windows) and slice 3a (keyed daemon text) implemented; slice 3b (Claude card bodies, action labels, the errors of musterd and `muster-agent`, queue and interaction actions, the trace's user-message span) implemented; errors from the crates below `muster-agent` and the model-fallback notice stay English (decision 5)
 - Related: [ARCHITECTURE §3.7](../architecture/runtime.md), [MODULES §2](../MODULES.md)
 - Renumbered from 0399, which `main` had already used
 
@@ -22,7 +22,7 @@ Muster supports English (`en`, the fallback) and Simplified Chinese (`zh-Hans`).
    - Android lists both languages in `locales_config.xml`, so Android 13 and later offer Muster in the system's per-app language settings; the in-app choice calls `LocaleManager.setApplicationLocales` and is hidden before Android 13, where Muster follows the system. The activity is recreated on a change and sends `set_locale` when it attaches to the core.
    - HarmonyOS sets the app's preferred language (`i18n.System.setAppPreferredLanguage`).
    - Windows has no per-app language setting, so the desktop stores the choice per Windows user beside its other preferences and applies it as the UI culture at startup. Rust text switches at once; the window's own text switches when Muster is reopened, and the menu says so.
-5. **Text that is not a display string stays out of the catalog.** This covers AX labels and placeholders, status words read from desktop apps, values compared against another process's output (for example musterd's blackout status), protocol literals, identifiers, file names, and log text. A line that keeps such a literal where the checker would flag it says why in a trailing `// i18n: <why>` comment.
+5. **Text that is not a display string stays out of the catalog.** This covers AX labels and placeholders, status words read from desktop apps, values compared against another process's output (for example musterd's blackout status), protocol literals, identifiers, file names, and log text. Non-interactive text that only reports also stays English: the errors raised in the crates below `muster-agent` (`muster-platform`, `muster-terminal`, `muster-net`), which musterd passes on, and the model-fallback notice. Text a person acts on (labels, buttons, menus, choices, prompts for input) is translated. A line that keeps such a literal where the checker would flag it says why in a trailing `// i18n: <why>` comment.
 6. **Chinese text keeps computer terms in English.** agent (and subagent), terminal, remote, token, prompt, diff, daemon, fork, trace, thread and context are written in English in every catalog's Chinese, with a space on each side next to Chinese characters (`查看 agent 会话`, `Terminal 已停止`). A term is capitalized at the start of the text, or where the English capitalizes it as a name (`在 Terminal 中运行`), and is never pluralized. Chinese idioms built on the same characters keep their meaning: 按提示 ("as prompted") and 后台服务 (the English says "background service") stay. Other technical words keep their usual Chinese (会话, 模型, 缓存, 工作区, 插件, 控制台). Chinese text made only of these terms, such as `Terminal` for the Terminals tab, counts as translated.
 7. **`scripts/check-i18n.py` enforces the convention** and runs in the Linux CI job next to `check-layers.py`:
    - It flags Rust catalog entries that are missing a language, untranslated (Chinese text with no Chinese characters or equal to the English, unless `same = true`), unused, or have mismatched placeholders.
@@ -65,7 +65,7 @@ The daemon has no way to know the client's language: one daemon serves phones an
 
 ## Consequences
 
-- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names and the errors musterd and `muster-agent` raise. Errors raised in the crates below them (`muster-platform`, `muster-terminal`, `muster-net`), which musterd passes on, and the model-fallback notice are still English.
+- A person sees one language on every shell's screens and in Rust-produced text, including the daemon text slice 3a names and the errors musterd and `muster-agent` raise. Errors raised in the crates below them (`muster-platform`, `muster-terminal`, `muster-net`), which musterd passes on, and the model-fallback notice stay English (decision 5).
 - Adding `DisplayText` fields moved a number of generated Swift messages, `Envelope` among them, to heap storage. SwiftProtobuf chooses this by message size. The Swift API is unchanged.
 - The same fields grew Rust's `AgentMessage` to more than 840 bytes, so `muster_agent::Event::Message` became the enum's large variant and `clippy::large_enum_variant` fired at `event.rs`, a file slice 3a did not touch. `Event::Message` and `Event::State` now hold a `Box<AgentMessage>` and a `Box<AgentSession>`. Boxing only the message would leave `State` (about 608 bytes) more than 200 bytes above the next variant, `Interaction` (about 152).
 - `Text` keeps its name in a `Box`, so an error that holds one stays small enough for `clippy::result_large_err`.
@@ -162,3 +162,7 @@ Run on this Mac after merging `main` at 1158aca1, before the branch was handed t
 - The decision above was applied to every catalog: 265 Chinese texts changed (Rust 109, Apple 65, Android 20, HarmonyOS 21, Windows 50), plus the TestFlight notes; one HarmonyOS and one Windows text now case token like the rest. 智能体 and 代理 became agent, 子智能体 subagent, 终端 terminal, 远程 remote, 令牌 token, 提示词 and 提示 (for a prompt) prompt, 差异 diff, 守护进程 daemon, 分支 (for a fork) fork, 追踪 trace, 线程 thread and 上下文 context.
 - `scripts/check-i18n.py` gained `GLOSSARY`, `NAMES` (Git, Chrome) and the two rules above.
 - Not yet run: the shells' builds with the changed resources, and a look at the Chinese screens.
+
+### Slice 3b: what stays English
+
+- The remaining non-interactive text stays English by decision rather than waiting for a batch: the errors of `muster-platform`, `muster-terminal` and `muster-net`, and the model-fallback notice (`claude_cards::fallback`). Decision 5 now says so, and `scripts/check-i18n.py` no longer lists them as pending. This closes slice 3b.

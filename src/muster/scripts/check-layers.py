@@ -101,6 +101,8 @@ ALLOWED = {
         "muster-net",
         "muster-fileguard",  # Validates the file protection draft (ADR 0378).
         "muster-i18n",  # ViewModel display strings (ADR 0412).
+        "muster-desk",  # The draft's arrangement rules, public API only (ADR 0436).
+        "muster-monitors",  # The displays' detail line and apply mode (ADR 0436).
     },
     "muster-ffi": {"muster-paths", "muster-app-core", "muster-terminal", "muster-i18n"},
     # The C ABI of the Endpoint Security system extension, a separate root

@@ -477,6 +477,16 @@ pub struct State {
     pub menu_sessions: BTreeMap<String, Vec<v1::AgentSession>>,
     /// Numbers each feed watch; a message from a replaced watch is dropped.
     pub menu_epoch: u64,
+    /// Sharing with the other Macs (ADR 0436): the desk watch on this Mac's
+    /// daemon and what it last said. It outlives Background; only
+    /// `cancel_all` ends it.
+    pub desk: crate::update::desk::Desk,
+    /// This Mac's displays (ADR 0436): the monitors watch on this Mac's
+    /// daemon and what it last said. Like `desk`, only `cancel_all` ends it.
+    pub monitors: crate::update::monitors::Monitors,
+    /// The Settings page last asked for (ADR 0436 §9): one-shot, its id
+    /// grows with each `OpenSettings`. Absent until the first.
+    pub settings_section: Option<app::SettingsTarget>,
     pub agents_pending: HashSet<String>,
     pub multica: v1::MulticaStatus,
     pub multica_page: v1::MulticaPage,
@@ -634,6 +644,9 @@ impl State {
             menu_watches: HashMap::new(),
             menu_sessions: BTreeMap::new(),
             menu_epoch: 0,
+            desk: Default::default(),
+            monitors: Default::default(),
+            settings_section: None,
             agents_pending: HashSet::new(),
             multica: v1::MulticaStatus::default(),
             multica_page: v1::MulticaPage::default(),
@@ -1000,6 +1013,8 @@ impl State {
         self.manual_watches.clear();
         self.catalog_watches.clear();
         self.menu_watches.clear();
+        self.desk.stop();
+        self.monitors.stop();
         self.terminal_creation = None;
         self.device_watch = None;
         self.chat = None;

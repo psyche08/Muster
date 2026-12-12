@@ -100,7 +100,9 @@ FlowbarInput is not used at all.
 5. **Macs are added one by one** from the paired roster. Each target holds a
    receiver-owned desk grant, with keyboard and mouse and clipboard as
    separate rights, revocable at any time. A locked Mac accepts only pointer
-   placement, never typing.
+   placement, never typing. (Owner decision of 2026-12-11, [ADR 0455](0455-one-sharing-switch.md): the
+   separate rights are merged into one "share" right per Mac, and the
+   clipboard follows this Mac's one switch.)
 6. **Brightness** moves with DisplayServices, DDC and the gamma fallback:
    per-display sliders, desk-wide dim and restore, display disconnect and
    reconnect. DDC pauses around lock, unlock and wake and while a Locked Use
@@ -126,6 +128,9 @@ FlowbarInput is not used at all.
     login; no brightness Auto-sync; File › New Window removed; update deferral
     bound 5 min; two locked Macs have no destination for each other; the set
     of Macs is called "Shared Macs" (共享的 Mac).
+    (Superseded for rights by [ADR 0455](0455-one-sharing-switch.md): a new member shares, which
+    covers keyboard and mouse, the clipboard and displays; Add and Allow
+    have no checkboxes.)
 
 ### Crates and layering (desk-and-displays §2)
 
@@ -208,7 +213,8 @@ Resume.
   in `muster-core`'s policy. No roster scope grants desk; only the target's
   own `DeskPolicy` entry for that peer does, bound to the current pairing.
   Defaults for a new member: input on, clipboard off, displays off (D12).
-  `PointerPlacement` is derived from `input`.
+  `PointerPlacement` is derived from `input`. (ADR 0455 replaces the three
+  rights with one, `DeskGrant.share`, on for a new member.)
 - `TargetState` gains `host` (so `authorize` can check the pairing) and
   `covered`.
 - **Desk rights are exempt from `allow_locked_control`.** Agent Halo's locked
@@ -323,7 +329,7 @@ Resume.
 | 0185 | S19 adds a guarded login launch to the same hand-off module and queues reopens instead of dropping them. |
 | 0222, 0223 | 0223 supersedes 0222. Its recorded DDC link resets set the quiet rules; its gamma cover always wins; its process-lifetime gamma table requires a long-lived helper. |
 | 0227 | musterd runs from the system LaunchAgent; an adapter that needs a restart gets the existing full restart, never a SIGTERM loop. |
-| 0346 | Like desktop control, the desk `Input` right covers pointer and keyboard together. It is a separate right: `desktop.mouse` never grants it, and clipboard and displays are further separate rights. |
+| 0346 | Like desktop control, the desk `Input` right covers pointer and keyboard together. It is a separate right: `desktop.mouse` never grants it, and clipboard and displays are further separate rights. (ADR 0455: one share right per Mac now covers keyboard and mouse, the clipboard and displays; `desktop.mouse` still never grants it.) |
 | 0349 | ⌃⌥⇧X is shared with Remote; while the Remote viewer captures input, the desk's edges are solid. |
 | 0366 | Panel rows show one Rust-projected list activity and the originating client. |
 | 0404 | Controlled-only devices are never desk candidates. |

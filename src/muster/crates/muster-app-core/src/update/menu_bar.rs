@@ -33,6 +33,8 @@ pub(crate) const DEVICE_CAP: usize = 6;
 /// Sessions whose acknowledged failure the viewer remembers.
 pub(crate) const SEEN_CAP: usize = 500;
 const SEEN_FILE: &str = "menu-seen.json";
+/// Attention rows the viewer dismissed (ADR 0436 §7), in the same store.
+const DISMISSED_FILE: &str = "menu-dismissed.json";
 
 // Action ids a shell sends back in `MenuAction` (protocol literals). A shell
 // never reads them; it acts on `PanelAction.presentation`.
@@ -45,6 +47,12 @@ pub(crate) const OPEN_MUSTER: &str = "open_muster";
 /// The service card: restart through the gated desktop restart.
 pub(crate) const RESTART_SERVICE: &str = "restart_service";
 const SERVICE_ROW: &str = "service";
+
+/// An attention row and when its event happened, for the panel's order.
+pub(crate) struct AttentionItem {
+    pub at: u64,
+    pub row: app::MenuAttentionRow,
+}
 
 /// What the shell reported about the menu bar, and the viewer's own
 /// acknowledgements.
@@ -63,6 +71,9 @@ pub(crate) struct Menu {
     /// or the connection the feed's watches use has closed.
     pub service_error: Option<String>,
     pub seen: Seen,
+    /// Sharing and display rows the viewer dismissed; each is kept while
+    /// its row would show.
+    pub dismissed: Seen,
 }
 
 impl Menu {
@@ -75,12 +86,14 @@ impl Menu {
 }
 
 /// The viewer's acknowledgement watermark: per session, the time of the last
-/// failed turn it dismissed or opened. Kept in the app's own state directory
-/// (per viewer, so another Mac's panel is unaffected) and bounded: past
-/// `SEEN_CAP` entries the least recently set goes first.
+/// failed turn it dismissed or opened; and, in its own file, the attention
+/// rows it dismissed. Kept in the app's own state directory (per viewer, so
+/// another Mac's panel is unaffected) and bounded: past `SEEN_CAP` entries
+/// the least recently set goes first.
 #[derive(Debug, Default)]
 pub(crate) struct Seen {
     dir: Option<PathBuf>,
+    file: &'static str,
     /// Session key → (last seen failure, when it was set in `next` order).
     entries: HashMap<String, (u64, u64)>,
     next: u64,
@@ -88,11 +101,21 @@ pub(crate) struct Seen {
 
 impl Seen {
     pub fn load(dir: &Path) -> Self {
+        Self::load_file(dir, SEEN_FILE)
+    }
+
+    /// The dismissed attention rows: row key → when it was dismissed.
+    pub fn load_dismissed(dir: &Path) -> Self {
+        Self::load_file(dir, DISMISSED_FILE)
+    }
+
+    fn load_file(dir: &Path, file: &'static str) -> Self {
         let mut seen = Self {
             dir: Some(dir.into()),
+            file,
             ..Default::default()
         };
-        let stored: Vec<(String, u64)> = std::fs::read(dir.join(SEEN_FILE))
+        let stored: Vec<(String, u64)> = std::fs::read(dir.join(file))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
             .and_then(|value| {
@@ -122,6 +145,15 @@ impl Seen {
         let unix = self.get(key).map_or(unix, |seen| seen.max(unix));
         self.insert(key.to_owned(), unix);
         self.persist();
+    }
+
+    /// Keeps only the entries `keep` accepts; saved if any went.
+    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        let before = self.entries.len();
+        self.entries.retain(|key, _| keep(key));
+        if self.entries.len() != before {
+            self.persist();
+        }
     }
 
     fn insert(&mut self, key: String, unix: u64) {
@@ -164,11 +196,11 @@ impl Seen {
                     .to_string()
                     .as_bytes(),
             )?;
-            temp.persist(dir.join(SEEN_FILE))?;
+            temp.persist(dir.join(self.file))?;
             Ok(())
         };
         if let Err(error) = save() {
-            log::warn!("menu bar: could not save the seen failures: {error}");
+            log::warn!("menu bar: could not save {}: {error}", self.file);
         }
     }
 }
@@ -352,6 +384,8 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
         state.menu.focus_id += 1;
         // The person is looking: a host that refused is asked again.
         state.menu_watches.retain(|_, watch| !watch.refused);
+        // And this Mac's displays are read again (ADR 0436 §4).
+        super::monitors::list_on_open(state, ctx);
     }
     state.menu.panel_open = panel.open;
     state.menu.status_item_shown = panel.status_item_shown;
@@ -360,6 +394,16 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
 
 pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::MenuAction) {
     if !state.menu.supported {
+        return;
+    }
+    // Sharing's and displays' rows and buttons are their modules' (ADR 0436
+    // §2.5).
+    if super::desk::owns(&action.row_key) {
+        super::desk::action(state, ctx, &action.row_key, &action.action_id);
+        return;
+    }
+    if super::monitors::owns(&action.row_key) {
+        super::monitors::action(state, ctx, &action.row_key, &action.action_id);
         return;
     }
     match action.action_id.as_str() {
@@ -435,7 +479,7 @@ pub(crate) fn view(state: &State) -> Option<app::MenuBarView> {
         return None;
     }
     let service = service_state(state);
-    let attention = attention_rows(state, service);
+    let attention = attention_rows(state, service, super::desk::now_ms());
     let feed = sessions(state);
     let badge = badge(
         attention
@@ -444,6 +488,18 @@ pub(crate) fn view(state: &State) -> Option<app::MenuBarView> {
             .chain(feed.rows.iter().map(|row| session_badge(row.kind()))),
     );
     let summary = summary(service, &feed);
+    let (mode, sharing) = super::desk::menu(state);
+    let icon_label = if mode == MenuBarMode::Idle {
+        t!(menu::ICON_LABEL, summary = summary)
+    } else {
+        t!(
+            menu::ICON_LABEL_SHARING,
+            summary = summary,
+            sharing = sharing
+        )
+    };
+    // musterd keeps sharing after the app quits (menu-bar-ui §4.12).
+    let keeps_sharing = super::desk::quit_keeps_sharing(state);
     let (devices, devices_more) = device_rows(state);
     let focus = if attention.is_empty() {
         MenuFocus::None
@@ -457,10 +513,9 @@ pub(crate) fn view(state: &State) -> Option<app::MenuBarView> {
     Some(app::MenuBarView {
         supported: true,
         service: service as i32,
-        // Where input goes comes with keyboard and mouse sharing (ADR 0436).
-        mode: MenuBarMode::Idle as i32,
+        mode: mode as i32,
         badge: badge as i32,
-        icon_label: t!(menu::ICON_LABEL, summary = summary),
+        icon_label,
         summary,
         attention: attention.into_iter().take(ATTENTION_CAP).collect(),
         attention_more,
@@ -474,6 +529,17 @@ pub(crate) fn view(state: &State) -> Option<app::MenuBarView> {
         offline_hosts: feed.offline,
         devices,
         devices_more,
+        quit_keeps_sharing: keeps_sharing,
+        quit_caption: if keeps_sharing {
+            t!(desk::QUIT_CAPTION)
+        } else {
+            String::new()
+        },
+        pause_and_quit_label: if keeps_sharing {
+            t!(desk::PAUSE_AND_QUIT)
+        } else {
+            String::new()
+        },
         focus: focus as i32,
         focus_id: state.menu.focus_id,
         panel_open: state.menu.panel_open,
@@ -514,7 +580,7 @@ fn session_badge(kind: MenuSessionKind) -> MenuBarBadge {
     }
 }
 
-fn more(total: usize, cap: usize) -> Option<app::More> {
+pub(super) fn more(total: usize, cap: usize) -> Option<app::More> {
     let count = total.saturating_sub(cap);
     (count > 0).then(|| app::More {
         count: count as u32,
@@ -544,12 +610,47 @@ fn service_state(state: &State) -> ServiceState {
     ServiceState::ServiceReady
 }
 
-/// Rows that need the person, FAILED first. Desk and display rows join
-/// them with their projections (ADR 0436).
-fn attention_rows(state: &State, service: ServiceState) -> Vec<app::MenuAttentionRow> {
-    let mut rows: Vec<_> = service_row(state, service).into_iter().collect();
-    rows.sort_by_key(|row| row.tone() != Tone::Failed);
-    rows
+/// Rows that need the person (ADR 0436 §7). While the service is not
+/// ready only its card shows. Otherwise FAILED rows come first, then the
+/// kinds in the ADR's order, then the newest, then by key.
+fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::MenuAttentionRow> {
+    if let Some(card) = service_row(state, service) {
+        return vec![card];
+    }
+    if service != ServiceState::ServiceReady {
+        return Vec::new();
+    }
+    let mut rows = super::desk::attention_rows(state, now);
+    rows.extend(super::monitors::attention_rows(state));
+    rows.sort_by(|a, b| {
+        let order = |item: &AttentionItem| {
+            (
+                item.row.tone() != Tone::Failed,
+                attention_rank(item.row.kind()),
+                std::cmp::Reverse(item.at),
+                item.row.key.clone(),
+            )
+        };
+        order(a).cmp(&order(b))
+    });
+    rows.into_iter().map(|item| item.row).collect()
+}
+
+/// The attention kinds in the order ADR 0436 §7 lists them.
+fn attention_rank(kind: AttentionKind) -> u8 {
+    match kind {
+        AttentionKind::AttentionService => 0,
+        AttentionKind::AttentionPermission => 1,
+        AttentionKind::AttentionDeskInterrupted => 2,
+        AttentionKind::AttentionReconnectFailed => 3,
+        AttentionKind::AttentionDisplayFailed => 4,
+        AttentionKind::AttentionDeskEnded => 5,
+        AttentionKind::AttentionRelayBlocked => 6,
+        AttentionKind::AttentionDeskInvite => 7,
+        AttentionKind::AttentionNeedsUpdate => 8,
+        AttentionKind::AttentionClipboardNotice => 9,
+        AttentionKind::AttentionDimResult | AttentionKind::AttentionUnspecified => 10,
+    }
 }
 
 /// The service card: shown instead of the panel's body, so setup stays in
@@ -602,7 +703,6 @@ fn service_row(state: &State, service: ServiceState) -> Option<app::MenuAttentio
         detail,
         scope_label: t!(menu::SCOPE_THIS_MAC),
         actions,
-        allow: None,
     })
 }
 
@@ -878,19 +978,23 @@ fn device_rows(state: &State) -> (Vec<app::MenuDeviceRow>, Option<app::More>) {
     (rows, more)
 }
 
+/// A member's presence as the panel shows it; this device is online.
+pub(super) fn member_presence(member: &v1::MemberView) -> Presence {
+    if member.is_self {
+        return Presence::Online;
+    }
+    match member.presence.as_str() {
+        "online" => Presence::Online,
+        "reconnecting" => Presence::Reconnecting,
+        "offline" | "unreachable" => Presence::Offline,
+        // An older daemon reports no presence, only the connection.
+        "" if member.connected => Presence::Online,
+        _ => Presence::Unknown,
+    }
+}
+
 fn device_row(state: &State, member: &v1::MemberView) -> app::MenuDeviceRow {
-    let presence = if member.is_self {
-        Presence::Online
-    } else {
-        match member.presence.as_str() {
-            "online" => Presence::Online,
-            "reconnecting" => Presence::Reconnecting,
-            "offline" | "unreachable" => Presence::Offline,
-            // An older daemon reports no presence, only the connection.
-            "" if member.connected => Presence::Online,
-            _ => Presence::Unknown,
-        }
-    };
+    let presence = member_presence(member);
     let presence_text = muster_i18n::text(if member.is_self {
         k::render::DEVICE_THIS
     } else {
@@ -922,4 +1026,4 @@ fn device_row(state: &State, member: &v1::MemberView) -> app::MenuDeviceRow {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::update) mod tests;

@@ -71,11 +71,11 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use muster_core::DeviceId;
-use muster_desk::admission::Conditions;
 use muster_desk::admission::{
     Answer, Availability, EndCause, Ended, Enter, Facts, LocalUse, Occupancy, Path, Reason, Screen,
     Seat, SeatStatus,
 };
+use muster_desk::admission::{Conditions, Granted};
 use muster_desk::arrange::Side;
 use muster_desk::clipboard::{SendGate, helper_wanted};
 use muster_desk::doc::InventoryPanel;
@@ -429,9 +429,14 @@ pub(crate) struct Engine {
     next_request: u64,
     last_local: Option<u64>,
     admit_delay: Duration,
+    /// Peers whose PeerLink path a test reads as relayed.
+    relayed: BTreeSet<DeviceId>,
     delayed: Vec<(Instant, u64, F)>,
     last_end: Option<EndCause>,
     last_revoke: Option<Reason>,
+    /// Why this Mac's input last came home when this Mac did not cause it
+    /// (`DeskStatus.end`, ADR 0436); cleared at the next admission.
+    sent_home: Option<v1::DeskEnd>,
     diagnostics: Diagnostics,
     /// The document changed since it was last persisted.
     dirty: bool,
@@ -583,8 +588,10 @@ impl Engine {
             next_request: 0,
             last_local: None,
             admit_delay: Duration::ZERO,
+            relayed: BTreeSet::new(),
             delayed: Vec::new(),
             last_end: None,
+            sent_home: None,
             last_revoke: None,
             diagnostics: Diagnostics::new(0, super::now_ms()),
             dirty: true,
@@ -1016,8 +1023,8 @@ impl Engine {
     fn bind_clip(&mut self, id: u64, stream: Stream) {
         match self.links.get(&id) {
             Some(link) if link.features.has(Features::CLIP) => {
-                let peer = link.peer;
-                self.clip.bind(id, peer, stream);
+                let (peer, lane) = (link.peer, link.carrier.on_lane());
+                self.clip.bind(id, peer, lane, stream);
             }
             _ => stream.reset(UNBOUND_CODE),
         }
@@ -2023,6 +2030,25 @@ impl Engine {
         conditions
     }
 
+    /// [`Self::conditions`] and `peer`'s grants from one reading, for a
+    /// check that weighs one against the other ([`policy::admission`]).
+    fn admission(
+        &self,
+        daemon: &Daemon,
+        run_active: bool,
+        peer: &DeviceId,
+    ) -> (Conditions, Granted) {
+        let (mut conditions, granted) = policy::admission(
+            daemon,
+            self.adapter.readiness(),
+            self.adapter.session(&self.feed),
+            run_active,
+            peer,
+        );
+        conditions.remote_host |= self.remote_host;
+        (conditions, granted)
+    }
+
     fn own_panels(&self) -> Vec<Panel> {
         self.replica
             .topology()
@@ -2065,8 +2091,7 @@ impl Engine {
         }
         state.enters.push_back(now);
         let run_active = self.replica.run().active();
-        let conditions = self.conditions(daemon, run_active);
-        let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
+        let (conditions, granted) = self.admission(daemon, run_active, &peer);
         let candidate = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
@@ -2084,7 +2109,7 @@ impl Engine {
             link_current,
             candidate,
             entry,
-            path: policy::path(daemon, &peer),
+            path: self.path(daemon, &peer),
             allow_relay,
             lane_required,
             on_lane,
@@ -2154,8 +2179,7 @@ impl Engine {
             });
         }
         let run_active = self.replica.run().active();
-        let conditions = self.conditions(daemon, run_active);
-        let granted = policy::grants(daemon, &peer, conditions.locked(), run_active);
+        let (conditions, granted) = self.admission(daemon, run_active, &peer);
         let in_desk = {
             let roster = daemon.roster().read().unwrap();
             policy::roster_candidate(roster.state(), &self.me, &peer).is_ok()
@@ -2421,6 +2445,16 @@ impl Engine {
                 if self.forced_cursor == Some(target) {
                     self.forced_cursor = None;
                 }
+                if !own_doing(why) {
+                    // Wall-clock time: the app expires the row against its
+                    // own clock, and the engine's monotonic clock stops
+                    // while the Mac sleeps (ADR 0436 §3).
+                    self.sent_home = Some(v1::DeskEnd {
+                        device_id: target.to_hex(),
+                        reason: diagnostics::reason_code(why),
+                        at_unix_ms: super::now_ms(),
+                    });
+                }
                 Some(Left {
                     target,
                     entering: false,
@@ -2591,6 +2625,7 @@ impl Engine {
             pointer_only,
             captured: pending.is_some(),
         };
+        self.sent_home = None;
         self.diagnostics.crossing(
             peer,
             now_ns,
@@ -2973,6 +3008,36 @@ impl Engine {
         }
     }
 
+    /// The source comes home from a Mac this Mac no longer shares with, or
+    /// no longer holds an entry for (ADR 0455): a share turned off stops
+    /// both directions within the same tick budget, as the seat's recheck
+    /// revokes that Mac's visit here. The Mac is told `GRANT_REVOKED` with
+    /// its `ReleaseAll` and `Leave`, the captured source engine is
+    /// recalled, and the capture walls the Mac from then on.
+    fn leave_unshared(&mut self, daemon: &Daemon) {
+        let Some(target) = self.source_target() else {
+            return;
+        };
+        if policy::shared(&daemon.policy().read().unwrap(), &target) {
+            return;
+        }
+        log::info!(
+            "desk: this Mac no longer shares with {}: coming home",
+            target.short()
+        );
+        // This Mac's own share turned off: nothing new for the app to
+        // report. An earlier end stays: a source only entering was never
+        // admitted, and the admission of a sending one already cleared it.
+        let kept = self.sent_home.clone();
+        let left = self.go_home(Reason::GrantRevoked, true);
+        self.sent_home = kept;
+        if let Some(left) = left {
+            if left.captured {
+                self.capture_recall(left.target, ReleaseTrigger::TakenBack);
+            }
+        }
+    }
+
     /// Takes the source engine back from `target` with `trigger`, if it is
     /// still there (bridge 4.10); its outputs for `target` are dropped
     /// until it is seen leaving or routing elsewhere.
@@ -3227,12 +3292,14 @@ impl Engine {
                 .filter(|d| policy::roster_candidate(roster.state(), &self.me, d).is_ok())
                 .collect()
         };
+        // Only a Mac this Mac shares with counts (ADR 0455): one whose share
+        // is off is a wall from the next crossing, as it cannot come here.
         let entries: BTreeSet<DeviceId> = {
             let policy = daemon.policy().read().unwrap();
             devices
                 .iter()
                 .copied()
-                .filter(|d| policy::entry(&policy, d))
+                .filter(|d| policy::shared(&policy, d))
                 .collect()
         };
         let admitted = match self.source {
@@ -3254,7 +3321,7 @@ impl Engine {
                 let relay_ok = !linked_out
                     || outbound.is_some_and(|l| l.carrier.on_lane())
                     || status.as_ref().is_none_or(|s| s.rights.relay)
-                    || policy::path(daemon, device) == Path::Direct;
+                    || self.path(daemon, device) == Path::Direct;
                 PeerFacts {
                     device: *device,
                     entry: entries.contains(device),
@@ -3330,13 +3397,19 @@ impl Engine {
                 self.local_sample(sample);
             }
         }
-        let conditions = self.conditions(daemon, run_active);
-        if let Some(source) = self.seat.visitor().map(|v| v.source()) {
-            let granted = policy::grants(daemon, &source, conditions.locked(), run_active);
-            if let Some(ended) = self.seat.recheck(&conditions, granted) {
-                self.ended(ended);
+        // The visitor's grant and this Mac's conditions from one reading: a
+        // switch turned off between two readings would revoke the visit
+        // with GRANT_REVOKED instead of PAUSED.
+        let conditions = match self.seat.visitor().map(|v| v.source()) {
+            Some(source) => {
+                let (conditions, granted) = self.admission(daemon, run_active, &source);
+                if let Some(ended) = self.seat.recheck(&conditions, granted) {
+                    self.ended(ended);
+                }
+                conditions
             }
-        }
+            None => self.conditions(daemon, run_active),
+        };
         let status = self.seat.status(&conditions, self.local_use(), now_ns);
         // A new layout revision sends `Status` again on every inbound link,
         // even unchanged: a source that this Mac refused for stale geometry
@@ -3395,6 +3468,7 @@ impl Engine {
                 }
             }
         }
+        self.leave_unshared(daemon);
 
         self.tick_links(now);
         if self.replica.rearrange_due() {
@@ -3724,6 +3798,14 @@ impl Engine {
                 self.clip.set_chunk_delay(delay);
                 let _ = reply.send(());
             }
+            Command::Relayed(peer, on, reply) => {
+                if on {
+                    self.relayed.insert(peer);
+                } else {
+                    self.relayed.remove(&peer);
+                }
+                let _ = reply.send(());
+            }
             Command::IdleVisitor(by, reply) => {
                 if let Some(input) = self.visitor_input.as_mut() {
                     input.aged += by;
@@ -3770,7 +3852,7 @@ impl Engine {
     fn resume_desk(&mut self, daemon: &Arc<Daemon>) -> Result<(), Error> {
         if !super::shares(daemon) {
             return Err(Error::Unavailable(muster_agent::display!(
-                daemon_errors::KEYBOARD_MOUSE_SHARING_OFF_MAC
+                daemon_errors::SHARING_OFF_MAC
             )));
         }
         let before = *self.replica.run().run();
@@ -4144,7 +4226,7 @@ impl Engine {
                     }),
                     accepts_placement: status.is_some_and(|s| s.accepts_placement),
                     path: if outbound.is_some() || inbound.is_some() {
-                        path(policy::path(daemon, &peer))
+                        path(self.path(daemon, &peer))
                     } else {
                         v1::DeskPath::Unknown
                     } as i32,
@@ -4154,17 +4236,15 @@ impl Engine {
             })
             .collect();
         let doc = self.replica.doc();
-        // A display's native rectangle and built-in flag, from the newest
-        // inventory known for its Mac (ADR 0451).
+        // A display's native rectangle, built-in flag and name, from the
+        // newest inventory known for its Mac (ADR 0451, ADR 0436).
         let native = |device: &DeviceId, uuid: &str| {
             let inventory = if *device == self.me {
                 Some(&self.inventory)
             } else {
                 self.replica.cached_inventory(device)
             };
-            inventory
-                .and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
-                .map_or((None, false), |p| (Some(rect(&p.local)), p.built_in))
+            inventory.and_then(|i| i.panels.iter().find(|p| p.uuid == uuid))
         };
         let run = self.replica.run();
         // Secure Input is reported, never a condition of this Mac's seat
@@ -4185,25 +4265,30 @@ impl Engine {
                     .tiles
                     .iter()
                     .map(|t| {
-                        let (local, built_in) = native(&t.device, &t.uuid);
+                        let panel = native(&t.device, &t.uuid);
                         v1::DeskTile {
                             device_id: t.device.to_hex(),
                             uuid: t.uuid.clone(),
                             frame: Some(rect(&t.frame)),
-                            local,
-                            built_in,
+                            local: panel.map(|p| rect(&p.local)),
+                            built_in: panel.is_some_and(|p| p.built_in),
+                            name: panel.map(|p| p.name.clone()).unwrap_or_default(),
                         }
                     })
                     .collect(),
                 applied: doc
                     .applied
                     .iter()
-                    .map(|t| v1::DeskTile {
-                        device_id: t.device.to_hex(),
-                        uuid: t.uuid.clone(),
-                        frame: Some(rect(&t.frame)),
-                        local: Some(rect(&t.local)),
-                        built_in: native(&t.device, &t.uuid).1,
+                    .map(|t| {
+                        let panel = native(&t.device, &t.uuid);
+                        v1::DeskTile {
+                            device_id: t.device.to_hex(),
+                            uuid: t.uuid.clone(),
+                            frame: Some(rect(&t.frame)),
+                            local: Some(rect(&t.local)),
+                            built_in: panel.is_some_and(|p| p.built_in),
+                            name: panel.map(|p| p.name.clone()).unwrap_or_default(),
+                        }
                     })
                     .collect(),
                 run: Some(v1::DeskRun {
@@ -4233,7 +4318,7 @@ impl Engine {
                 .map(|(read, restart_required)| permissions(&read, restart_required)),
             diagnostics: with_diagnostics.then(|| {
                 self.diagnostics.report_carried(
-                    |peer| path(policy::path(daemon, peer)),
+                    |peer| path(self.path(daemon, peer)),
                     |peer, direction| self.carrier_name(peer, direction),
                 )
             }),
@@ -4243,6 +4328,12 @@ impl Engine {
                 .iter()
                 .map(desk_interface)
                 .collect(),
+            sending_to: match self.source {
+                Source::Sending { target, .. } => target.to_hex(),
+                Source::Home | Source::Entering { .. } => String::new(),
+            },
+            visitor: visitor.map(|v| v.source().to_hex()).unwrap_or_default(),
+            end: self.sent_home.clone(),
         }
     }
 
@@ -4369,9 +4460,9 @@ impl Engine {
             .locked()
     }
 
-    /// The helper runs only while this Mac takes part and some grant has
-    /// `clipboard` (desk-and-displays §3); a pause, a stop or the last
-    /// clipboard right gone ends it and every transfer. It reads a copy
+    /// The helper runs only while this Mac takes part and shares with some
+    /// Mac it added (desk-and-displays §3, ADR 0455); a pause, a stop or
+    /// the last shared Mac gone ends it and every transfer. It reads a copy
     /// only while some peer could take it now (§6.3). Each transfer's gate
     /// is checked again (§6.3, §6.7).
     fn clip_tick(&mut self, daemon: &Arc<Daemon>, locked: bool, now: Instant) {
@@ -4383,7 +4474,7 @@ impl Engine {
                 desk.shares(daemon.desk.held()),
                 run_active,
                 desk.stopped_reason.is_some(),
-                desk.grants.values().any(|grant| grant.clipboard),
+                desk.shares_with_any(),
             )
         };
         self.clip.want(wanted, now);
@@ -4391,8 +4482,8 @@ impl Engine {
             return;
         }
         let routes = self.clip_routes(daemon, locked);
-        // With "Send this Mac's clipboard" off, this Mac locked or covered,
-        // or no peer available, no copy could be sent: none is read.
+        // With this Mac locked or covered, or no peer available, no copy
+        // could be sent: none is read.
         self.clip
             .set_reading(routes.values().any(|route| route.allowed));
         if !self.clip.busy() {
@@ -4409,18 +4500,18 @@ impl Engine {
     }
 
     /// The sender's half of the gate for each peer this Mac has a link to
-    /// (§6.3): this Mac takes part and is neither locked nor covered, its
-    /// grant for the peer has `clipboard`, its `send_clipboard` is on, and
-    /// the peer declared CLIP and last said it is `AVAILABLE`.
+    /// (§6.3): this Mac takes part and is neither locked nor covered, it
+    /// shares with the peer, and the peer declared CLIP and last said it is
+    /// `AVAILABLE` and shares back; over a relayed PeerLink path the peer
+    /// also admits over one (ADR 0455).
     fn clip_routes(&self, daemon: &Arc<Daemon>, locked: bool) -> HashMap<DeviceId, Route> {
         let run_active = self.replica.run().active();
         let covered = super::covered(daemon);
-        let (enabled, stopped, send_clipboard) = {
+        let (enabled, stopped) = {
             let policy = daemon.policy().read().unwrap();
             (
                 policy.desk.shares(daemon.desk.held()),
                 policy.desk.stopped_reason.is_some(),
-                policy.desk.send_clipboard,
             )
         };
         let mut routes = HashMap::new();
@@ -4437,10 +4528,10 @@ impl Engine {
                 stopped,
                 locked,
                 covered,
-                send_clipboard,
                 granted: policy::clipboard(daemon, peer, locked, run_active),
                 peer_features: link.features,
                 peer: state.status.as_ref(),
+                relayed: !link.carrier.on_lane() && self.path(daemon, peer) != Path::Direct,
             };
             routes.insert(
                 *peer,
@@ -4455,13 +4546,26 @@ impl Engine {
         routes
     }
 
-    /// The receiver's half of the gate for `peer` (§6.3).
+    /// The receiver's half of the gate for `peer` (§6.3). Whether its
+    /// stream came over a lane is the stream's own (ADR 0455).
     fn fence_facts(&self, daemon: &Arc<Daemon>, peer: &DeviceId, locked: bool) -> FenceFacts {
         let run = *self.replica.run().run();
         FenceFacts {
             authorized: policy::clipboard(daemon, peer, locked, run.active),
             run,
             peer: self.peers.get(peer).and_then(|state| state.status.clone()),
+            relayed: self.path(daemon, peer) != Path::Direct,
+            allow_relay: daemon.policy().read().unwrap().desk.allow_relay,
+        }
+    }
+
+    /// This Mac's PeerLink path to `peer` (§14 item 9), or a relayed one
+    /// while a test says so.
+    fn path(&self, daemon: &Daemon, peer: &DeviceId) -> Path {
+        if self.relayed.contains(peer) {
+            Path::Relay
+        } else {
+            policy::path(daemon, peer)
         }
     }
 }
@@ -4704,7 +4808,30 @@ fn permissions(read: &InputPermissions, restart_required: bool) -> v1::DeskPermi
         listen_event: access(read.listen_event) as i32,
         post_event: access(read.post_event) as i32,
         restart_required,
+        holder_path: holder_path().to_owned(),
     }
+}
+
+/// musterd's own path: the program System Settings lists for the grants
+/// (ADR 0436). Read once.
+fn holder_path() -> &'static str {
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    })
+}
+
+/// A crossing that came home for `why` was this Mac's own doing, so
+/// `DeskStatus.end` does not report it (ADR 0436): a Leave or the
+/// capture's release, a pause, a stop or Secure Input. This Mac's own
+/// share turned off is cleared where it happens.
+fn own_doing(why: Reason) -> bool {
+    matches!(
+        why,
+        Reason::None | Reason::Paused | Reason::Stopped | Reason::SecureInput
+    )
 }
 
 fn availability(availability: Availability) -> v1::DeskAvailability {

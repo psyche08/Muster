@@ -12,6 +12,11 @@ en = "Muster: {summary}"
 zh-Hans = "Muster 状态：{summary}"
 note = "VoiceOver label and tooltip of the menu bar icon. {summary} is the header line, for example \"2 sessions need you · 1 session working\"."
 
+[icon_label_sharing]
+en = "Muster: {summary} · {sharing}"
+zh-Hans = "Muster 状态：{summary} · {sharing}"
+note = "The icon's label while this Mac's keyboard and mouse are on another Mac or another Mac's are here (ADR 0436). {sharing} is the sharing status line, for example \"Controlling Mac-B\"."
+
 [session_needs_you]
 en = "{count} session needs you"
 zh-Hans = "{count} 个会话需要你处理"
@@ -103,3 +108,14 @@ zh-Hans = "打开 Muster"
 [restart_service]
 en = "Restart Service"
 zh-Hans = "重启服务"
+
+# Shared actions of the panel and Settings (ADR 0436).
+[open_settings]
+en = "Open Settings…"
+zh-Hans = "打开设置…"
+note = "Opens Muster's own Settings, not System Settings."
+
+[cancel]
+en = "Cancel"
+zh-Hans = "取消"
+note = "The cancel button of a confirmation."
