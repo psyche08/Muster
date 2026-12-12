@@ -12,12 +12,26 @@ PROFILE = {'ExpirationDate': datetime(2027, 9, 30, tzinfo=timezone.utc), 'Entitl
 AT = datetime(2026, 10, 3, 15, 50, 3, tzinfo=timezone.utc)
 
 
-def page(mac_version=None):
+def page(mac_version=None, **downloads):
     return ota.render_page(INFO, PROFILE, 'https://linsheng.dev:8443/muster/ios', AT,
-                           'manifest-abc.plist', 'Muster-abc.ipa', mac_version)
+                           'manifest-abc.plist', 'Muster-abc.ipa', mac_version, **downloads)
 
 
 class PageTests(unittest.TestCase):
+    def test_additional_downloads_use_the_product_version_and_are_opt_in(self):
+        root = 'https://linsheng.dev:8443/muster/'
+        win = root + 'desktop/Muster-1.0.36-win-x64.zip'
+        apk = root + 'android/Muster-1.0.36-android.apk'
+        for windows in (False, True):
+            for android in (False, True):
+                html = page('1.0.40', windows=windows, android=android)
+                self.assertEqual(win in html, windows)
+                self.assertEqual(apk in html, android)
+                self.assertEqual(root + 'desktop/SHA256SUMS' in html, windows)
+                self.assertEqual(root + 'android/SHA256SUMS' in html, android)
+                self.assertIn('Muster-osx-arm64-Portable.zip?version=1.0.40', html)
+                self.assertIn('itms-services:', html)
+
     def test_both_cards_show_their_versions(self):
         html = page('1.0.36')
         self.assertIn('版本 1.0.36 · 适用于 macOS 14 或更高版本', html)

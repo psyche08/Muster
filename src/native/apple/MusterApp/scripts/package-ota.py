@@ -17,7 +17,8 @@ import zipfile
 from urllib.parse import quote, urlparse, urljoin
 
 
-def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_version=None):
+def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_version=None,
+                *, windows=False, android=False):
     """Render a fixed release instant in the visiting device's local timezone."""
     install = "itms-services://?action=download-manifest&url=" + quote(base + "/manifest.plist?build=" + str(info["CFBundleVersion"]), safe="")
     retry_manifest = manifest_name.replace("manifest-", "install-", 1)
@@ -36,13 +37,37 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
     mac_download = html.escape(desktop + "Muster-osx-arm64-Portable.zip" + ("?version=" + quote(mac_version, safe="") if mac_version else ""), quote=True)
     ipa_download = html.escape(base + "/Muster.ipa?build=" + quote(str(info["CFBundleVersion"]), safe=""), quote=True)
     checksums = html.escape(base + "/SHA256SUMS", quote=True)
+    extra = ""
+    if windows or android:
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise ValueError("Windows and Android downloads require a stable product version")
+        desktop_url = html.escape(desktop, quote=True)
+        if windows:
+            extra += f'''<section class="card" aria-labelledby="win-title">
+<div class="card-top"><h2 id="win-title">Windows</h2><span class="tag">x64</span></div>
+<p class="subtitle">版本 {version} · ZIP 安装包</p>
+<a class="install" href="{desktop_url}Muster-{version}-win-x64.zip">下载 Windows 版</a>
+<p class="instructions">校验文件后解压，运行 Apply-Update.cmd，按提示授予管理员权限。</p>
+<div class="details"><p>此安装包未使用 Authenticode 签名。</p>
+<p><a href="{desktop_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
+</section>'''
+        if android:
+            android_url = html.escape(urljoin(base + "/", "../android/"), quote=True)
+            extra += f'''<section class="card" aria-labelledby="android-title">
+<div class="card-top"><h2 id="android-title">Android</h2><span class="tag">ARM64</span></div>
+<p class="subtitle">版本 {version} · Android 9 或更高版本</p>
+<a class="install" href="{android_url}Muster-{version}-android.apk">下载 Android APK</a>
+<p class="instructions">在手机上打开下载的 APK，按系统提示安装。</p>
+<div class="details"><p>已使用正式发布密钥签名。调试版签名不同，无法直接覆盖安装。</p>
+<p><a href="{android_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
+</section>'''
     return f'''<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="下载最新版 Muster，适用于 Mac 和已登记的 iPhone、iPad。">
+<meta name="description" content="选择设备平台，下载最新版 Muster。">
 <meta http-equiv="Cache-Control" content="no-store">
 <title>下载最新版 · Muster</title>
 <style>
@@ -79,7 +104,7 @@ footer{{padding:25px 2px 0;font-size:12px;color:var(--muted)}}
 <div class="brand"><span class="mark" aria-hidden="true">M</span>Muster</div>
 <header><div class="eyebrow">MUSTER / DOWNLOAD</div>
 <h1>下载最新版 Muster</h1>
-<p>下载入口始终提供当前最新发布版本。</p></header>
+<p>选择与你的设备和处理器匹配的安装包。</p></header>
 <div class="platforms">
 <section class="card" aria-labelledby="mac-title">
 <div class="card-top"><h2 id="mac-title">Mac</h2><span class="tag">Apple 芯片</span></div>
@@ -97,6 +122,7 @@ footer{{padding:25px 2px 0;font-size:12px;color:var(--muted)}}
 <p>设备安装签名有效期至 {expiry}</p>
 <p><a href="{ipa_download}">下载 IPA</a> · <a href="{checksums}">校验值</a></p></div>
 </section>
+{extra}
 </div>
 <footer>iOS 版本发布时间：<time id="published-at" datetime="{published_iso}">{published_fallback}</time></footer>
 </main>
@@ -149,6 +175,8 @@ def main():
     parser.add_argument("base_url", nargs="?", default="https://linsheng.dev:8443/muster/ios/",
                         help="HTTPS directory (default: the fixed Muster iOS release URL)")
     parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36 or 1.7.0-beta1)")
+    parser.add_argument("--windows", action="store_true", help="link the matching Windows x64 portable ZIP")
+    parser.add_argument("--android", action="store_true", help="link the matching release-signed Android APK")
     parser.add_argument("--published-at", type=datetime.fromisoformat,
                         help="the iOS release instant (ISO 8601) when rebuilding the page of an already published IPA")
     args = parser.parse_args()
@@ -193,7 +221,8 @@ def main():
     # by historical manifest-* links, for retrying an unchanged installation.
     (args.output / f"install-{checksum}.plist").write_bytes(manifest_data)
     published_at = args.published_at or datetime.now(timezone.utc)
-    page = render_page(info, profile, base, published_at, manifest_name, ipa_name, args.mac_version)
+    page = render_page(info, profile, base, published_at, manifest_name, ipa_name, args.mac_version,
+                       windows=args.windows, android=args.android)
     (args.output / "index.html").write_text(page)
     (args.output / "SHA256SUMS").write_text(f"{checksum}  {ipa_name}\n{checksum}  Muster.ipa\n")
     # The installed app's update reminder reads this (ADR 0417): the build

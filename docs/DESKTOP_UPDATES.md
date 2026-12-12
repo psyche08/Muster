@@ -372,7 +372,13 @@ signature after publishing. The separate iOS OTA directory is
 `${MUSTER_RELEASE_ROOT}/ios/`; it must not be overwritten by desktop packaging.
 The unified download page is `https://linsheng.dev:8443/muster/`. Its source is
 `package-ota.py`'s generated `index.html`, which includes both the Apple-silicon
-Mac download and registered-device iOS installation. The page shows the latest
+Mac download and registered-device iOS installation. For coordinated stable
+releases, pass `--windows --android` to `package-ota.py` to include the
+manual Windows x64 ZIP and the release-signed Android APK. Mirror GitHub's
+`desktop/Muster-<version>-win-x64.zip` and `android/Muster-<version>-android.apk`
+on the site with a `SHA256SUMS` in each directory. Verify both downloads
+before switching the page. Omit a flag if that package is unavailable.
+The page shows the latest
 versions and links to the fixed `manifest.plist` and `Muster.ipa` aliases.
 It does not send visitors to an independently older TestFlight release.
 On the server, `${MUSTER_RELEASE_ROOT}/index.html` links to `ios/index.html`, and
