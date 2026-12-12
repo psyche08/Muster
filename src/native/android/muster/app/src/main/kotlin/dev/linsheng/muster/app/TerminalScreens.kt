@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -93,7 +96,21 @@ fun TerminalsScreen(core: MusterCore, vm: ViewModel) {
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             DeviceTabs(vm, terminals.deviceId, select = { core.openTerminals(it) }, details = { core.selectDevice(it) }, modifier = Modifier.weight(1f))
             if (terminals.canCreate) {
-                IconButton(onClick = { core.terminalCreate() }) { Icon(Icons.Default.Add, stringResource(R.string.terminal_new_window)) }
+                var expanded by remember(terminals.deviceId) { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { expanded = true }, enabled = !vm.busy) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Text(stringResource(R.string.terminal_new_window))
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        terminals.sourcesList.forEach { source ->
+                            DropdownMenuItem(text = { Text(source.label) }, onClick = {
+                                expanded = false
+                                core.terminalCreate(source.source)
+                            })
+                        }
+                    }
+                }
             }
             if (terminals.sshAvailable) {
                 IconButton(onClick = { ssh = true }) { Icon(Icons.Default.Lock, "SSH") } // i18n: protocol name

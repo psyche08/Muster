@@ -217,7 +217,7 @@
     <string name="file_binary">Binary file: %1$s of binary data</string>
 
     <!-- Terminals -->
-    <string name="terminal_new_window">New window</string>
+    <string name="terminal_new_window">New session</string>
     <string name="terminal_list_empty">Terminal sessions on the selected devices show up here.</string>
     <string name="terminal_tap_to_type">Tap the terminal to type</string>
     <string name="terminal_ended">Ended · %1$s</string>

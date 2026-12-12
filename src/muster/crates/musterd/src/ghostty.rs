@@ -41,6 +41,9 @@ impl GhosttyOs for Ghostty {
     fn open(&self, id: &str) -> Result<Box<dyn Surface>, Error> {
         Ok(Box::new(Screen(os::open(id).map_err(unavailable)?)))
     }
+    fn create_tab(&self) -> Result<String, Error> {
+        os::create_tab().map_err(unavailable)
+    }
     fn create(&self) -> Result<String, Error> {
         os::create().map_err(unavailable)
     }

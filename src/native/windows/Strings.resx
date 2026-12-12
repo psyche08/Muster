@@ -1476,13 +1476,13 @@
     <value>Disconnect</value>
   </data>
   <data name="terminal_new_window" xml:space="preserve">
-    <value>New window</value>
+    <value>New session</value>
   </data>
   <data name="terminal_device_hint" xml:space="preserve">
     <value>Choose a device to open a new terminal.</value>
   </data>
   <data name="terminal_create_hint" xml:space="preserve">
-    <value>Use New window to start a shell on this device.</value>
+    <value>Use New session to start a shell on this device.</value>
   </data>
   <data name="terminal_errors" xml:space="preserve">
     <value>Terminal connection errors</value>

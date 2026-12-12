@@ -328,7 +328,7 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
     fun appUpdate(action: Int) = send(intent { appUpdateAction = appUpdateAction { actionValue = action } })
     fun codeAction(action: Int, id: String = "") = send(intent { codeAction = codeAction { actionValue = action; this.id = id; autoReturn = true } })
     fun sessionTerminal(action: Int) = send(intent { sessionTerminalAction = sessionTerminalAction { actionValue = action } })
-    fun terminalCreate(profile: String = "") = send(intent { terminalCreate = terminalCreate { this.profile = profile } })
+    fun terminalCreate(source: String) = send(intent { terminalCreate = terminalCreate { this.source = source } })
     fun terminalResize(cols: Int, rows: Int) = send(intent { terminalResize = terminalResize { this.cols = cols; this.rows = rows } })
     fun openSsh(port: Int = 0, user: String, cols: Int, rows: Int) =
         send(intent { openSsh = openSsh { this.port = port; this.user = user; this.cols = cols; this.rows = rows } })

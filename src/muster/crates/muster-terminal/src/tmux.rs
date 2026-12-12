@@ -1,8 +1,14 @@
-//! Agent-bound tmux sessions on a dedicated socket. They outlive UI attachments.
+//! Agent and standalone tmux services use separate sockets. Shells outlive UI attachments.
+#[cfg(unix)]
+mod standalone;
 use crate::{
     Error, TerminalSession,
     pty::{PtyConfig, PtyService},
 };
+#[cfg(unix)]
+pub use standalone::Standalone;
+#[cfg(target_os = "linux")]
+pub(crate) use standalone::User;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -34,6 +40,8 @@ pub struct TmuxService {
     program: Option<PathBuf>,
     sessions: Mutex<HashMap<String, String>>,
     prefix: String,
+    #[cfg(unix)]
+    home: Option<PathBuf>,
 }
 impl TmuxService {
     #[cfg(windows)]
@@ -75,6 +83,8 @@ impl TmuxService {
             runs: Mutex::new(()),
             program: Self::program(),
             sessions: Mutex::new(HashMap::new()),
+            #[cfg(unix)]
+            home: None,
             prefix: format!(
                 "tmux-{}-{}-",
                 std::process::id(),
@@ -132,6 +142,17 @@ impl TmuxService {
         } else {
             &socket
         };
+        #[cfg(target_os = "linux")]
+        if self.pty.user.is_some() {
+            // tmux creates a private socket directory under the account's uid.
+            return Ok(vec![
+                "-u".into(),
+                "-f".into(),
+                "/dev/null".into(),
+                "-L".into(),
+                socket.to_string(),
+            ]);
+        }
         Ok(vec![
             // Capabilities that tmux normally enables after identifying a VT100-like client.
             #[cfg(windows)]
@@ -161,6 +182,10 @@ impl TmuxService {
             Error::Unavailable(message.into())
         })?;
         let mut cmd = tokio::process::Command::new(program);
+        #[cfg(target_os = "linux")]
+        if let Some(user) = &self.pty.user {
+            user.configure(cmd.as_std_mut());
+        }
         // Control queries have no interactive input. The attached client gets its own PTY.
         cmd.stdin(std::process::Stdio::null());
         #[cfg(windows)]
@@ -257,6 +282,14 @@ impl TmuxService {
                 let _ = self.pty.close(&id).await;
             }
         } else if !exists && action != 1 {
+            // Enforce the directory limit before starting a detached process.
+            // The sessions lock also serializes concurrent creation attempts.
+            #[cfg(unix)]
+            if self.home.is_some()
+                && self.directory().await?.len() >= PtyConfig::default().max_sessions
+            {
+                return Err(Error::Unavailable("too many terminal sessions".into()));
+            }
             Self::checked_output(self.run_in(&create, Some(Path::new(cwd))).await?)?;
         }
         if action == 1 {
@@ -533,6 +566,10 @@ impl TmuxService {
     }
 
     pub async fn sessions(&self) -> Result<Vec<TerminalSession>, Error> {
+        #[cfg(unix)]
+        if self.home.is_some() {
+            return self.directory().await;
+        }
         Ok(self.public_sessions(self.pty.sessions().await?).await)
     }
 
@@ -540,6 +577,23 @@ impl TmuxService {
         &self,
         out: tokio::sync::mpsc::Sender<Vec<TerminalSession>>,
     ) -> Result<(), Error> {
+        #[cfg(unix)]
+        if self.home.is_some() {
+            let mut previous = None;
+            loop {
+                let list = self.directory().await?;
+                if previous.as_ref() != Some(&list) {
+                    if out.send(list.clone()).await.is_err() {
+                        return Ok(());
+                    }
+                    previous = Some(list);
+                }
+                tokio::select! {
+                    _ = out.closed() => return Ok(()),
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
+            }
+        }
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         let watcher = self.pty.watch_sessions(tx);
         tokio::pin!(watcher);
@@ -561,6 +615,10 @@ impl TmuxService {
         out: tokio::sync::mpsc::Sender<muster_proto::v1::TerminalFrame>,
     ) -> Result<(), Error> {
         let id = self.resolve(handle).await?;
+        #[cfg(unix)]
+        if self.home.is_some() {
+            return self.pty.attach(&id, since_rev, out).await;
+        }
         let (desktop, iterm2) = self.desktop_commands(handle).await?;
         let (tx, mut rx) = tokio::sync::mpsc::channel(16);
         let reader = self.pty.attach(&id, since_rev, tx);
@@ -615,8 +673,22 @@ impl TmuxService {
         }
     }
 
-    /// A view close is detach only. AgentTerminal END is the explicit kill.
+    /// TerminalClose ends a standalone shell. Agent shells require AgentTerminal END.
     pub async fn close(&self, handle: &str) -> Result<(), Error> {
+        #[cfg(unix)]
+        if self.home.is_some() {
+            let target = self.target(handle).await?;
+            self.checked(&[
+                "if-shell",
+                "-F",
+                "-t",
+                &target,
+                &format!("#{{==:#{{@muster_terminal_id}},{handle}}}"),
+                &format!("kill-session -t {}", shell_quote(&target)),
+            ])
+            .await?;
+            return Ok(());
+        }
         self.target(handle).await.map(|_| ())
     }
 }

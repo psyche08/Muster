@@ -2300,3 +2300,12 @@ note = "Sent as conflict."
 en = "the recovery that asked for display {uuid} has ended"
 zh-Hans = "为显示器 {uuid} 发起的恢复已结束"
 note = "Sent as conflict. The reconnect musterd makes when no display is left active (ADR 0448)."
+
+[invalid_shell_creation]
+en = "Choose a new terminal session without a profile or attached shell."
+zh-Hans = "新建 terminal 会话时请勿指定配置或附加已有会话。"
+note = "Rejected terminal creation options."
+
+[terminal_window_required]
+en = "Open a terminal window before creating a tab."
+zh-Hans = "请先打开 terminal 窗口，再新建标签页。"

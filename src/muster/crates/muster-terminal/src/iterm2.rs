@@ -571,16 +571,38 @@ impl Iterm2 {
         background: bool,
         command: Option<&str>,
     ) -> Result<TerminalSession, Error> {
-        let reply = self
-            .request(Req::CreateTabRequest(create_window_request(
-                profile, background, command,
-            )))
-            .await?;
+        self.create_in_window(profile, background, command, None)
+            .await
+    }
+
+    pub async fn current_window_id(&self) -> Result<String, Error> {
+        let Resp::FocusResponse(reply) = self
+            .request(Req::FocusRequest(crate::proto::FocusRequest {}))
+            .await?
+        else {
+            return Err(Error::Protocol("unexpected Focus reply".into()));
+        };
+        current_window(reply)
+    }
+
+    pub async fn create_in_window(
+        &self,
+        profile: Option<&str>,
+        background: bool,
+        command: Option<&str>,
+        window_id: Option<String>,
+    ) -> Result<TerminalSession, Error> {
+        let mut request = create_window_request(profile, background, command);
+        request.window_id = window_id.clone();
+        let reply = self.request(Req::CreateTabRequest(request)).await?;
         let Resp::CreateTabResponse(reply) = reply else {
             return Err(Error::Protocol("unexpected CreateTab reply".into()));
         };
         if reply.status() != crate::proto::create_tab_response::Status::Ok {
             return Err(Error::Protocol(format!("create tab: {:?}", reply.status())));
+        }
+        if window_id.is_some() && reply.window_id != window_id {
+            return Err(Error::Protocol("iTerm2 returned a different window".into()));
         }
         Ok(TerminalSession {
             id: reply.session_id.unwrap_or_default(),
@@ -801,6 +823,23 @@ impl Iterm2 {
     }
 }
 
+fn current_window(reply: crate::proto::FocusResponse) -> Result<String, Error> {
+    use crate::proto::focus_changed_notification::Event;
+    let mut windows = reply.notifications.into_iter().filter_map(|n| {
+        let Event::Window(w) = n.event? else {
+            return None;
+        };
+        match w.window_status {
+            Some(0 | 1) => w.window_id.filter(|id| !id.is_empty()),
+            _ => None,
+        }
+    });
+    windows
+        .next()
+        .filter(|_| windows.next().is_none())
+        .ok_or_else(|| Error::Unavailable("iTerm2 has no unique current window".into()))
+}
+
 fn cell_color(standard: Option<u32>, rgb: Option<&crate::proto::RgbColor>) -> crate::grid::Color {
     if let Some(index) = standard.filter(|n| *n < 256) {
         return 0x0200_0000 | index;
@@ -1007,6 +1046,30 @@ fn create_window_request(
 
 #[cfg(all(test, unix))]
 mod creation_tests {
+    #[test]
+    fn only_one_live_window_can_receive_a_tab() {
+        use crate::proto::{
+            FocusChangedNotification, FocusResponse,
+            focus_changed_notification::{Event, Window},
+        };
+        let focus = |statuses: &[i32]| FocusResponse {
+            notifications: statuses
+                .iter()
+                .map(|status| FocusChangedNotification {
+                    event: Some(Event::Window(Window {
+                        window_status: Some(*status),
+                        window_id: Some(format!("w{status}")),
+                    })),
+                })
+                .collect(),
+        };
+        assert_eq!(super::current_window(focus(&[2, 1])).unwrap(), "w1");
+        assert_eq!(super::current_window(focus(&[0])).unwrap(), "w0");
+        for bad in [&[][..], &[2], &[0, 1]] {
+            assert!(super::current_window(focus(bad)).is_err());
+        }
+    }
+
     use super::*;
     #[test]
     fn command_is_initial_profile_data_and_window_target_is_unset() {

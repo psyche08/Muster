@@ -116,6 +116,8 @@ impl Session {
 }
 
 pub struct PtyService {
+    #[cfg(target_os = "linux")]
+    pub(crate) user: Option<crate::tmux::User>,
     config: PtyConfig,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     next_id: AtomicU64,
@@ -151,6 +153,8 @@ impl PtyService {
         let (list_changed, _) = broadcast::channel(16);
         Arc::new(Self {
             config,
+            #[cfg(target_os = "linux")]
+            user: None,
             sessions: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             list_changed,
@@ -309,6 +313,16 @@ impl PtyService {
             // SAFETY: setting close-on-exec on the master so the child does not inherit it.
             unsafe { libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) };
             let mut cmd = std::process::Command::new(command);
+            #[cfg(target_os = "linux")]
+            if let Some(user) = &self.user {
+                // SAFETY: slave_file owns this freshly opened terminal.
+                if unsafe { libc::fchown(slave, user.uid, user.gid) } != 0 {
+                    return Err(Error::Unavailable(
+                        std::io::Error::last_os_error().to_string(),
+                    ));
+                }
+                user.configure(&mut cmd);
+            }
             cmd.args(args).env_remove("TMUX").envs(env.iter().copied());
             if let Some(cwd) = cwd {
                 cmd.current_dir(cwd);

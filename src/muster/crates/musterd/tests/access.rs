@@ -193,6 +193,138 @@ async fn pair_phone(ca: &Client, cb: Client, scopes: &[&str]) -> v1::PendingJoin
     pending
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires tmux and a non-root user; opens only a disposable isolated shell"]
+async fn paired_standalone_tmux_uses_terminal_grants_and_one_creation_per_operation() {
+    use muster_core::SoftSigner;
+    use std::sync::Arc;
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let relay = relay().await;
+    let start = |name: &str| {
+        let mut cfg = config(&root.path().join(name), Some(relay.clone()), name);
+        cfg.agent = None;
+        cfg.cloud = false;
+        cfg.terminal = Some(muster_terminal::TerminalKind::StandaloneTmux(
+            muster_terminal::tmux::Standalone::local(&cfg.dir).unwrap(),
+        ));
+        Daemon::start_with(
+            cfg,
+            Arc::new(musterd::DefaultPlatform),
+            Some(Arc::new(SoftSigner::generate())),
+        )
+    };
+    let a = start("alpha").await.unwrap();
+    let b = start("bravo").await.unwrap();
+    let pending = pair_phone(&client(&a).await, client(&b).await, &["terminal.view"]).await;
+    let (send, recv) = tokio::time::timeout(
+        Duration::from_secs(15),
+        b.node()
+            .open(a.device_id(), musterd::SERVICE, musterd::SERVICE_VERSION),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let remote = Client::new(tokio::io::join(recv, send));
+    let catalog = Req::TerminalSessions(Default::default());
+    a.policy().write().unwrap().offer_terminal = false;
+    assert!(unauthorized(&remote.call(catalog.clone()).await));
+    a.policy().write().unwrap().offer_terminal = true;
+    let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert!(list.sources.is_empty());
+    let create = Req::TerminalCreate(v1::TerminalCreateRequest {
+        source: "tmux".into(),
+        op_id: "create-shell".into(),
+        ..Default::default()
+    });
+    assert!(unauthorized(&remote.call(create.clone()).await));
+    a.set_scopes(&pending.device_id, &["terminals".into()], "")
+        .unwrap();
+    let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(list.sources[0].source, "tmux");
+    assert!(
+        list.sessions.is_empty() && list.errors.is_empty(),
+        "{list:?}"
+    );
+    let Resp::TerminalSession(shell) = remote.call(create.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert!(shell.id.starts_with("tmux:tmux-v1-"));
+    assert!(
+        matches!(remote.call(create).await.unwrap(), Resp::TerminalSession(s) if s.id == shell.id)
+    );
+    let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(list.sessions.len(), 1);
+    assert_eq!(list.sessions[0].id, shell.id);
+    let mut stream = remote
+        .start(Req::TerminalAttach(v1::TerminalAttachRequest {
+            session: shell.id.clone(),
+            since_rev: 0,
+        }))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(8), stream.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(first, v1::event::Ev::TerminalFrame(f) if f.session == shell.id && f.native_sources.is_empty() && f.desktop_attach_command.is_empty())
+    );
+    drop(stream);
+    remote
+        .call(Req::TerminalResize(v1::TerminalResizeRequest {
+            session: shell.id.clone(),
+            cols: 90,
+            rows: 25,
+        }))
+        .await
+        .unwrap();
+    remote
+        .call(Req::TerminalInput(v1::TerminalInputRequest {
+            session: shell.id.clone(),
+            op_id: "math".into(),
+            bytes: b"echo $((32000+57))\r".to_vec(),
+        }))
+        .await
+        .unwrap();
+    let output = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let Resp::TerminalLines(lines) = remote
+                .call(Req::TerminalHistory(v1::TerminalHistoryRequest {
+                    session: shell.id.clone(),
+                    lines: 100,
+                }))
+                .await
+                .unwrap()
+            else {
+                panic!()
+            };
+            if lines.lines.iter().any(|l| l.text.trim() == "32057") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await;
+    remote
+        .call(Req::TerminalClose(v1::TerminalCloseRequest {
+            session: shell.id,
+        }))
+        .await
+        .unwrap();
+    let Resp::TerminalSessions(list) = remote.call(catalog).await.unwrap() else {
+        panic!()
+    };
+    assert!(list.sessions.is_empty());
+    output.expect("terminal did not receive input after detach");
+}
+
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "opens an ordinary disposable Windows Terminal tab and pairs two software identities"]
@@ -229,13 +361,13 @@ async fn paired_windows_terminal_existing_tab() {
     .unwrap();
     let remote = Client::new(tokio::io::join(recv, send));
     let catalog = Req::TerminalSessions(Default::default());
+    a.policy().write().unwrap().offer_terminal = false;
     assert!(unauthorized(&remote.call(catalog.clone()).await));
     a.policy().write().unwrap().offer_terminal = true;
     let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
         panic!()
     };
-    assert!(list.sources.iter().any(|s| s.source == "windows-terminal"));
-    assert!(list.sources.iter().any(|s| s.source == "pty"));
+    assert!(list.sources.is_empty());
     assert!(unauthorized(
         &remote
             .call(Req::TerminalCreate(v1::TerminalCreateRequest {
@@ -299,6 +431,11 @@ async fn paired_windows_terminal_existing_tab() {
     ));
     a.set_scopes(&pending.device_id, &["terminals".into()], "")
         .unwrap();
+    let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert!(list.sources.iter().any(|s| s.source == "windows-terminal"));
+    assert!(list.sources.iter().any(|s| s.source == "pty"));
     let command = input("compute", b"set /a 80000+73\r");
     for _ in 0..2 {
         let Resp::OpResult(result) = remote.call(command.clone()).await.unwrap() else {

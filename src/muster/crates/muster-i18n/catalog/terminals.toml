@@ -140,3 +140,11 @@ zh-Hans = "已取消新建；重试前请先检查窗口"
 [no_working_directory]
 en = "This session has no working directory"
 zh-Hans = "这个会话没有工作目录"
+
+[new_tab]
+en = "{app} · New tab"
+zh-Hans = "{app} · 新建标签页"
+
+[new_window]
+en = "{app} · New window"
+zh-Hans = "{app} · 新建窗口"

@@ -1476,13 +1476,13 @@
     <value>断开连接</value>
   </data>
   <data name="terminal_new_window" xml:space="preserve">
-    <value>新建窗口</value>
+    <value>新建会话</value>
   </data>
   <data name="terminal_device_hint" xml:space="preserve">
     <value>选择一台设备，即可新建 terminal。</value>
   </data>
   <data name="terminal_create_hint" xml:space="preserve">
-    <value>点击“新建窗口”，在所选设备上启动 shell。</value>
+    <value>点击“新建会话”，在所选设备上启动 shell。</value>
   </data>
   <data name="terminal_errors" xml:space="preserve">
     <value>Terminal 连接错误</value>

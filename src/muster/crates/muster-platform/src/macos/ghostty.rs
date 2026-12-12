@@ -181,6 +181,13 @@ fn focused() -> Result<String, String> {
     )
 }
 
+pub fn create_tab() -> Result<String, String> {
+    script(
+        "set w to front window\nset t to new tab in w\nreturn id of focused terminal of t",
+        &[],
+    )
+}
+
 pub fn create() -> Result<String, String> {
     script(
         "set w to new window\nreturn id of focused terminal of selected tab of w",

@@ -758,7 +758,35 @@ pub(super) fn intent_terminal_key(state: &mut State, ctx: &Ctx, k: app::Terminal
     }
 }
 
-pub(super) fn intent_terminal_create(state: &mut State, ctx: &Ctx, c: app::TerminalCreate) {
+// A combined-directory source key is local to this view. Never forward the
+// device prefix, and never accept an arbitrary device from a platform intent.
+pub(super) fn creation_target(state: &State, source: &str) -> Option<(String, String)> {
+    let filter = &state.terminals.device_id;
+    if !state.terminals.sources.iter().any(|s| s.source == source) {
+        return None;
+    }
+    let (device, source) = if filter == "*" {
+        source.split_once('/')?
+    } else {
+        (filter.as_str(), source)
+    };
+    if source.is_empty()
+        || state.offline(device)
+        || (!state.is_self(device)
+            && !state
+                .reachable_service_devices()
+                .iter()
+                .any(|m| m.device_id == device))
+    {
+        return None;
+    }
+    Some((device.into(), source.into()))
+}
+
+pub(super) fn intent_terminal_create(state: &mut State, ctx: &Ctx, mut c: app::TerminalCreate) {
+    if state.terminal_creation.is_some() {
+        return;
+    }
     // Native attachment stays with the current terminal's device, even if
     // the global selected device changed while its conversation remained open.
     let (device, managed_session) = if c.attach_managed {
@@ -774,14 +802,12 @@ pub(super) fn intent_terminal_create(state: &mut State, ctx: &Ctx, c: app::Termi
         }
         (terminal.device.clone(), terminal.session.clone())
     } else {
-        if state.terminals.device_id == "*" {
+        let Some((device, source)) = creation_target(state, &c.source) else {
             state.toast(t!(terminals::SELECT_DEVICE_TO_CREATE), true);
             return;
-        }
-        if !c.source.is_empty() && !state.terminals.sources.iter().any(|s| s.source == c.source) {
-            return;
-        }
-        (state.terminals.device_id.clone(), String::new())
+        };
+        c.source = source;
+        (device, String::new())
     };
     let self_id = state.self_id.clone();
     let backend = ctx.backend.clone();
@@ -832,7 +858,7 @@ async fn create_terminal_request(
     };
     let mut nonce = None;
     let work = async {
-        if request.source == "ghostty" || request.source.is_empty() {
+        if matches!(request.source.as_str(), "ghostty" | "ghostty/tab" | "") {
             let Resp::DeviceInfo(info) =
                 unary(&client, Req::DeviceInfo(v1::DeviceInfoRequest {})).await?
             else {
@@ -1004,16 +1030,61 @@ pub(super) fn msg_terminals(
     }
     state.terminals_pending = state.terminals_pending.saturating_sub(1);
     state.terminals.loading = state.terminals_pending > 0;
+    let combined = state.terminals.device_id == "*";
+    let prefix = format!("{device}/");
+    state
+        .terminals
+        .sources
+        .retain(|s| combined && !s.source.starts_with(&prefix));
+    state.terminals.can_create = !state.terminals.sources.is_empty();
     // A late answer from a member that has gone offline since.
     if state.offline(&device) {
         return;
     }
     match result {
         Ok(list) => {
-            if state.terminals.device_id != "*" {
-                state.terminals.can_create = !list.sources.is_empty();
-                state.terminals.sources = list.sources;
+            let name = state
+                .service_devices()
+                .into_iter()
+                .find(|m| m.device_id == device)
+                .map(|m| m.name)
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| device.clone());
+            for mut item in list
+                .sources
+                .iter()
+                .filter(|s| !s.source.is_empty())
+                .cloned()
+            {
+                let app = match item.source.as_str() {
+                    "iterm2" | "iterm2/tab" => Some("iTerm2"),
+                    "ghostty" | "ghostty/tab" => Some("Ghostty"),
+                    _ => None,
+                };
+                if let Some(app) = app {
+                    if item.source.ends_with("/tab") {
+                        item.label = t!(terminals::NEW_TAB, app = app);
+                    } else if list
+                        .sources
+                        .iter()
+                        .any(|s| s.source == format!("{}/tab", item.source))
+                    {
+                        item.label = t!(terminals::NEW_WINDOW, app = app);
+                    }
+                }
+                if combined {
+                    item.source = format!("{prefix}{}", item.source);
+                    item.label = format!("{name} · {}", item.label);
+                }
+                state.terminals.sources.push(item);
             }
+            if combined {
+                state
+                    .terminals
+                    .sources
+                    .sort_by(|a, b| (&a.label, &a.source).cmp(&(&b.label, &b.source)));
+            }
+            state.terminals.can_create = !state.terminals.sources.is_empty();
             state.terminals.errors.extend(list.errors);
             state.terminals.sessions.retain(|s| s.device_id != device);
             state.terminals.sessions.extend(list.sessions);

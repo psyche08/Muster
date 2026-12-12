@@ -60,9 +60,13 @@ struct Args {
     /// providers' cloud sessions with the credentials their CLIs keep here.
     #[arg(long)]
     no_cloud: bool,
-    /// Offer terminals: "auto" (Mac native apps, Windows Terminal and PTY on Windows, PTY elsewhere), "iterm2", "ghostty", "pty" or "off"
+    /// Offer terminals: "auto" (macOS native apps, Windows Terminal, PTY outside macOS, and tmux where available for non-root macOS/Linux users), "iterm2", "ghostty", "tmux", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
+    /// Non-root account for a Linux system daemon running --terminal tmux.
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    #[arg(long)]
+    terminal_user: Option<String>,
     /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
     #[arg(long)]
     authorized_keys: Option<PathBuf>,
@@ -283,7 +287,38 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         ));
     }
     config.cloud = !args.no_cloud;
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+    if args.terminal_user.is_some() && args.terminal != "tmux" {
+        anyhow::bail!("--terminal-user requires --terminal tmux");
+    }
+    #[cfg(any(
+        target_os = "macos",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
+    let local_tmux = || {
+        muster_terminal::tmux::Standalone::local(&config.dir)
+            .map(muster_terminal::TerminalKind::StandaloneTmux)
+    };
     config.terminal = match args.terminal.as_str() {
+        #[cfg(any(
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
+        "tmux" => {
+            #[cfg(target_os = "linux")]
+            let user = args.terminal_user.as_deref();
+            #[cfg(target_os = "macos")]
+            let user: Option<&str> = None;
+            Some(match user {
+                #[cfg(target_os = "linux")]
+                Some(name) => muster_terminal::TerminalKind::StandaloneTmux(
+                    muster_terminal::tmux::Standalone::for_user(name)?,
+                ),
+                _ => local_tmux().ok_or_else(|| {
+                    anyhow::anyhow!("tmux requires an installed executable and a non-root account")
+                })?,
+            })
+        }
         "off" => None,
         "iterm2" => Some(muster_terminal::TerminalKind::Iterm2(
             muster_terminal::TerminalConfig::default(),
@@ -295,13 +330,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         "ghostty" => Some(musterd::ghostty::ghostty()),
         #[cfg(target_os = "macos")]
         "auto" => {
-            let mut hosts = musterd::ghostty::auto().into_iter();
+            let mut hosts = musterd::ghostty::auto().into_iter().chain(local_tmux());
             let primary = hosts.next();
             config.additional_terminals = hosts.collect();
             primary
         }
         #[cfg(not(target_os = "macos"))]
         "auto" => {
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+            config.additional_terminals.extend(local_tmux());
             #[cfg(windows)]
             config
                 .additional_terminals
@@ -310,7 +347,7 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
                 muster_terminal::pty::PtyConfig::default(),
             ))
         }
-        other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, pty or off"),
+        other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, tmux, pty or off"),
     };
     config.authorized_keys = args.authorized_keys;
     config.log_upload = log_upload_url(

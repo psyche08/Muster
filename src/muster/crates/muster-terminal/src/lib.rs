@@ -386,6 +386,8 @@ pub enum TerminalKind {
     Iterm2(TerminalConfig),
     Ghostty(GhosttyPlatform),
     Pty(pty::PtyConfig),
+    #[cfg(unix)]
+    StandaloneTmux(tmux::Standalone),
     #[cfg(windows)]
     WindowsTerminal(Arc<dyn windows_terminal::Host>),
 }
@@ -417,6 +419,10 @@ impl Terminal {
             TerminalKind::Iterm2(config) => Terminal::Iterm2(TerminalService::new(config)),
             TerminalKind::Ghostty(os) => Terminal::Ghostty(ghostty::GhosttyService::new(os.0)),
             TerminalKind::Pty(config) => Terminal::Pty(pty::PtyService::new(config)),
+            #[cfg(unix)]
+            TerminalKind::StandaloneTmux(config) => {
+                Terminal::Tmux(tmux::TmuxService::standalone(config))
+            }
             #[cfg(windows)]
             TerminalKind::WindowsTerminal(host) => {
                 Terminal::WindowsTerminal(windows_terminal::Service(host))
@@ -515,8 +521,10 @@ impl Terminal {
             Terminal::Pty(t) => t.create(profile, background).await,
             #[cfg(windows)]
             Terminal::WindowsTerminal(t) => t.0.create().await,
+            #[cfg(unix)]
+            Terminal::Tmux(t) if profile.is_none() && !background => t.new_shell().await,
             #[cfg(any(unix, windows))]
-            Terminal::Tmux(_) => Err(Error::Protocol("Open tmux from an agent session".into())),
+            Terminal::Tmux(_) => Err(Error::Protocol("Invalid tmux creation request".into())),
         }
     }
 

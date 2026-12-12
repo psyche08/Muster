@@ -2166,10 +2166,23 @@ async fn dispatch(
         Req::TerminalSessions(r) => {
             let query = Req::TerminalSessions(r);
             let check = || authorize_request(daemon, ctx, &query, &access_for(&query));
+            let project = |mut list: v1::TerminalSessionList| {
+                if authorize_request(
+                    daemon,
+                    ctx,
+                    &query,
+                    &Access::Need(Permission::Terminal { control: true }),
+                )
+                .is_err()
+                {
+                    list.sources.clear();
+                }
+                list
+            };
             if !r.watch {
                 let list = crate::native_terminals::list(daemon).await;
                 check()?;
-                return Ok(Resp::TerminalSessions(list));
+                return Ok(Resp::TerminalSessions(project(list)));
             }
             let (tx, mut rx) = tokio::sync::mpsc::channel(16);
             let watch = crate::native_terminals::watch(daemon, tx);
@@ -2184,7 +2197,7 @@ async fn dispatch(
                     next = rx.recv() => match next {
                         Some(list) => {
                             check()?;
-                            events.send(v1::event::Ev::TerminalSessions(list)).await?;
+                            events.send(v1::event::Ev::TerminalSessions(project(list))).await?;
                         }
                         None => break,
                     },
@@ -4154,6 +4167,17 @@ async fn create_native_terminal(
     }
     let terminal = crate::native_terminals::source(daemon, &r.source)?;
     let profile = (!r.profile.is_empty()).then_some(r.profile.as_str());
+    let tab = matches!(r.source.as_str(), "iterm2/tab" | "ghostty/tab");
+    if (terminal.source() == "tmux" || tab)
+        && (profile.is_some()
+            || r.background
+            || !r.managed_session.is_empty()
+            || r.op_id.is_empty())
+    {
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::INVALID_SHELL_CREATION
+        )));
+    }
     #[cfg(windows)]
     if terminal.source() == "windows-terminal"
         && (!terminal.available()
@@ -4196,18 +4220,35 @@ async fn create_native_terminal(
         )));
     }
     let create = async {
-        crate::native_terminals::prepare(terminal).await?;
+        if tab {
+            if !terminal.available() {
+                return Err(Error::Unavailable(muster_agent::display!(
+                    daemon_errors::TERMINAL_WINDOW_REQUIRED
+                )));
+            }
+        } else {
+            crate::native_terminals::prepare(terminal).await?;
+        }
         muster_agent::control_guard::check()?;
         let iterm = match terminal.as_ref() {
             muster_terminal::Terminal::Iterm2(service) => Some(service.connection().await?),
             _ => None,
         };
+        let window_id = match &iterm {
+            Some(connection) if tab => Some(connection.current_window_id().await?),
+            _ => None,
+        };
         muster_agent::control_guard::check()?;
         muster_agent::control_guard::delivery_attempt();
         let session = match (iterm, command.as_deref()) {
+            (None, None)
+                if tab && let muster_terminal::Terminal::Ghostty(service) = terminal.as_ref() =>
+            {
+                service.create_tab().await
+            }
             (Some(connection), command) => {
                 connection
-                    .create_window(profile, r.background, command)
+                    .create_in_window(profile, r.background, command, window_id)
                     .await
             }
             (None, Some(command)) => {
