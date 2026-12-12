@@ -1804,3 +1804,15 @@ note = "Sent as conflict (an unconfirmed earlier write)."
 en = "The previous message to the Orca terminal is still unconfirmed"
 zh-Hans = "之前发往 Orca terminal 的消息仍未确认"
 note = "Sent as conflict (an unconfirmed earlier write)."
+
+[codex_other_writer]
+en = "Another Codex instance is running this conversation. Continue there or wait for it to release the session. Nothing was sent."
+zh-Hans = "另一个 Codex 实例正在运行此会话。请在原实例继续，或等它释放会话。未发送任何内容。"
+
+[codex_resume_refused]
+en = "Codex refused to resume this conversation. The original session was kept. Nothing was sent."
+zh-Hans = "Codex 暂时无法恢复会话。已保留原会话，未发送任何内容。"
+
+[codex_history_missing]
+en = "Codex could not resume the saved conversation because its history is missing. Nothing was sent."
+zh-Hans = "Codex 未找到原会话的历史记录，无法恢复。未发送任何内容。"

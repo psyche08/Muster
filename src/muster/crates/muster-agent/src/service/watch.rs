@@ -93,13 +93,14 @@ pub(crate) fn watch_homes(
                 root = parent.to_owned();
                 mode = RecursiveMode::Recursive;
             } else {
+                log::debug!("session watcher missing root and parent, polling for changes");
                 complete = false;
                 continue;
             }
         }
         match watcher.watch(&root, mode) {
             Ok(()) => {
-                log::info!("watching {}", root.display());
+                log::debug!("watching {}", root.display());
             }
             Err(error) => {
                 complete = false;

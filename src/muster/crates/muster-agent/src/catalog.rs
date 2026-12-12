@@ -266,6 +266,22 @@ fn page_impl(
         if contiguous < eligible.len() && contiguous > 0 {
             group.next_cursor = cursor(&key, eligible[contiguous - 1]);
         }
+        // Return a bounded set of live families beyond the contiguous page
+        // to a newly connected viewer. They never move its cursor (ADR 0475).
+        if per_provider && requested.is_empty() {
+            for state in ["waiting_approval", "running"] {
+                let extra: Vec<_> = rows
+                    .iter()
+                    .filter(|s| {
+                        let key = session_key(s);
+                        !selected.contains(&key) && families[&key].iter().any(|r| r.state == state)
+                    })
+                    .take(PAGE_SIZE)
+                    .map(|s| session_key(s))
+                    .collect();
+                selected.extend(extra);
+            }
+        }
         for s in rows
             .into_iter()
             .filter(|s| selected.contains(&session_key(s)))
@@ -281,6 +297,31 @@ fn page_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_pending_and_running_rows_do_not_consume_a_provider_page() {
+        let sessions: Vec<_> = (0..30)
+            .map(|n| AgentSession {
+                provider: "codex-cli".into(),
+                id: format!("id{n}"),
+                updated_unix: 100 - n,
+                state: match n {
+                    10 => "running",
+                    25 => "waiting_approval",
+                    _ => "idle",
+                }
+                .into(),
+                ..Default::default()
+            })
+            .collect();
+        let first = provider_page(sessions.clone(), vec![], "", "", &[]).unwrap();
+        assert_eq!(first.sessions.len(), PAGE_SIZE + 2);
+        assert!(first.sessions.iter().any(|r| r.id == "id25"));
+        let group = &first.groups[0];
+        let next = provider_page(sessions, vec![], &group.key, &group.next_cursor, &[]).unwrap();
+        assert_eq!(next.sessions.len(), PAGE_SIZE);
+        assert_eq!(next.sessions[0].id, "id10");
+    }
+
     #[test]
     fn only_visible_bound_sdk_rows_merge_before_paging() {
         let row = |host: &str, provider: &str, id: &str, launch: &str| AgentSession {

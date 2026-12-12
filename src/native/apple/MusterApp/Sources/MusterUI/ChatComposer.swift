@@ -64,7 +64,7 @@ struct ChatComposer: View {
     @State private var photos: [PhotosPickerItem] = []
     #endif
     private var palette: ChatPalette { ChatPalette(scheme: scheme, style: style) }
-    private var busy: Bool { chat.sending || chat.completing || importing }
+    private var busy: Bool { chat.handoffBusy || chat.sending || chat.completing || importing }
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
     private var draftText: Binding<String> {
         Binding(get: { text }, set: { value in
@@ -125,6 +125,7 @@ struct ChatComposer: View {
                         .accessibilityLabel("选择键盘")
                         .disabled(busy)
                         #endif
+                        handoffMenu
                         sideChatButton
                         if showsModel {
                             modelMenu
@@ -212,7 +213,12 @@ struct ChatComposer: View {
         .onChange(of: chat.draft) { _, draft in
             // Older snapshots cannot overwrite newer keystrokes. Rust can
             // clear this exact revision when a send finishes after re-entry.
-            if draft.revision == draftRevision { text = draft.text }
+            if draft.revision == draftRevision {
+                text = draft.text
+            } else if !draftRevision.isEmpty, chat.handoffPreviousRevision == draftRevision {
+                draftRevision = draft.revision
+                text = draft.text
+            }
         }
         .onChange(of: chat.sentDraftID) { _, receipt in
             guard !receipt.isEmpty, receipt == submittedDraft else { return }
@@ -270,11 +276,28 @@ struct ChatComposer: View {
         }
     }
 
-    /// The card's toolbar below the editor (ADR 0377): attach, side chat,
-    /// the model and effort as Rust names them, then the microphone and send.
+    @ViewBuilder private var handoffMenu: some View {
+        if !chat.handoffPeer.isEmpty {
+            Menu {
+                Button(chat.handoffSave) {
+                    core.send(.agentHandoff(.with { $0.action = .save; $0.peer = chat.handoffPeer }))
+                }
+                Button(chat.handoffReceive) {
+                    core.send(.agentHandoff(.with { $0.action = .receive; $0.peer = chat.handoffPeer }))
+                }
+            } label: {
+                Image(systemName: "arrow.left.arrow.right").frame(minWidth: 28, minHeight: 32)
+            }
+            .accessibilityLabel(chat.handoffReceive)
+            .disabled(busy)
+        }
+    }
+
+    /// The card's toolbar below the editor (ADR 0377).
     private var controls: some View {
         HStack(spacing: 12) {
             if acceptsAttachments { attachmentMenu }
+            handoffMenu
             sideChatButton
             if showsModel {
                 modelMenu

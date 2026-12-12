@@ -874,6 +874,9 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         loading: false,
         load_error: String::new(),
         watch: None,
+        handoff: None,
+        handoff_previous_revision: String::new(),
+        handoff_anchor: None,
         options: None,
         options_busy: false,
         options_error: String::new(),
@@ -1116,7 +1119,7 @@ async fn pasted_text_reaches_ssh_bracketed_when_asked_and_oversized_pastes_do_no
     );
 }
 
-async fn phone() -> (tempfile::TempDir, Ctx, State) {
+pub(super) async fn phone() -> (tempfile::TempDir, Ctx, State) {
     let dir = tempfile::tempdir().unwrap();
     let shell = std::sync::Arc::new(SignedTestShell(SoftSigner::generate()));
     let config = crate::AppConfig {
@@ -1955,7 +1958,7 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
     let failed = |state: &mut State, message: &str| {
         agents::msg_chat(
             state,
-            CancellationToken::new(),
+            old.clone(),
             "a1b2c3".into(),
             "s".into(),
             false,
@@ -1974,7 +1977,7 @@ async fn a_chat_names_its_offline_mac_and_rewatches_when_it_returns() {
         failed(&mut state, "a1b2c3: io: offline: a1b2c3 is unreachable"),
         "Studio is offline. Reconnecting…"
     );
-    assert!(!old.is_cancelled());
+    assert!(old.is_cancelled(), "offline watch kept retrying");
     network::msg_network(&mut state, &ctx, network_of(vec![member("online")]));
     assert!(
         old.is_cancelled(),

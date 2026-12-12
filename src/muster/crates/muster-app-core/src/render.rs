@@ -378,7 +378,14 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 .map(|(_, text)| text.clone())
                 .unwrap_or_else(|| chat.session.composer_suggestion.clone())
         };
+        let (handoff_peer, handoff_save, handoff_receive) =
+            crate::update::handoff::labels(state, chat);
         vm.chat = Some(app::ChatView {
+            handoff_peer,
+            handoff_save,
+            handoff_receive,
+            handoff_busy: chat.handoff.is_some(),
+            handoff_previous_revision: chat.handoff_previous_revision.clone(),
             device_id: chat.device.clone(),
             session: Some({
                 let mut session = chat.session.clone();

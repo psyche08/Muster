@@ -2309,3 +2309,19 @@ note = "Rejected terminal creation options."
 [terminal_window_required]
 en = "Open a terminal window before creating a tab."
 zh-Hans = "请先打开 terminal 窗口，再新建标签页。"
+
+[handoff_denied]
+en = "Handoff requires both current administrators and an available CLI session"
+zh-Hans = "交接需要两位当前管理员和一个可用的 CLI 会话"
+
+[handoff_size]
+en = "Handoff must contain text or a reading position and fit in 64 KiB"
+zh-Hans = "交接需要草稿或阅读位置，草稿不能超过 64 KiB"
+
+[handoff_limit]
+en = "Too many pending handoffs"
+zh-Hans = "待接收的交接过多"
+
+[handoff_missing]
+en = "No handoff is waiting for this session"
+zh-Hans = "本会话没有待接收的交接"

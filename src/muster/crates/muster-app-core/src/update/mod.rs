@@ -41,6 +41,7 @@ mod desktop_session;
 pub(crate) mod device_blackout;
 pub(crate) mod file_guard;
 mod files;
+pub(crate) mod handoff;
 pub(crate) mod manual_locked_use;
 pub(crate) mod menu_bar;
 pub(crate) mod monitors;
@@ -74,6 +75,7 @@ use terminals::*;
 
 /// What tasks report back.
 pub enum Msg {
+    Handoff(Box<handoff::Completion>),
     DesktopFrame(u64, std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>),
     DesktopProgress(u64, v1::DesktopSessionProgress),
     DesktopFinished(u64, Result<(), Error>),
@@ -533,6 +535,12 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         {
             return;
         }
+        if let It::AgentHandoff(handoff) = action {
+            if let Some(draft) = snapshot.draft {
+                handoff::start(state, ctx, handoff, draft);
+            }
+            return;
+        }
         let durable = crate::drafts::saves_before(&action);
         if durable || matches!(action, It::AgentSend(_)) {
             if let Some(draft) = snapshot.draft {
@@ -555,6 +563,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
                 trace.native(&ack);
             }
         }
+        It::AgentHandoff(_) => {} // A current composer snapshot is required.
         It::ComposerAction(_) => unreachable!("nested composer action rejected"),
         It::OpenBrowser(open) => network::intent_open_browser(state, ctx, open),
         It::BrowserSetup(r) => browser_setup(state, ctx, r.install),
@@ -1151,6 +1160,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             session,
             provider,
         } => agents::msg_agent_stream_started(state, token, &device, &session, &provider),
+        Msg::Handoff(done) => handoff::finish(state, ctx, *done),
         Msg::ChatCache {
             token,
             device,

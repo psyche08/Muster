@@ -180,7 +180,7 @@ fn access_for(req: &Req) -> Access {
         | Req::AgentFiles(_)
         | Req::AgentFile(_)
         | Req::AgentGit(_) => Access::AgentSession { control: false },
-        Req::AgentSideQuestion(_) => Access::AgentSession { control: true },
+        Req::AgentSideQuestion(_) | Req::AgentHandoff(_) => Access::AgentSession { control: true },
         Req::AgentSendStatus(_) | Req::AgentConfirmDelivered(_) => Access::AgentReceipt,
         Req::AgentSend(_)
         | Req::AgentRespond(_)
@@ -857,6 +857,7 @@ async fn ordinary_terminal_request(daemon: &Daemon, request: &Req) -> Result<(),
 /// Ownership is checked for local callers too, before any provider action.
 fn ordinary_agent_request(daemon: &Daemon, request: &Req) -> Result<(), Error> {
     let session = match request {
+        Req::AgentHandoff(r) => r.session.clone(),
         Req::AgentSideQuestion(r) => r.session.clone(),
         Req::AgentWatch(r) if r.session.is_empty() => return Ok(()),
         Req::AgentSendStatus(_)
@@ -948,6 +949,7 @@ fn admit(
 /// The agent session a request names, and its provider if it exists.
 fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<String>), Error> {
     let session = match request {
+        Req::AgentHandoff(r) => r.session.clone(),
         Req::AgentSideQuestion(r) => r.session.clone(),
         Req::AgentSendStatus(r) | Req::AgentConfirmDelivered(r) => r.session.clone(),
         Req::AgentWatch(r) => r.session.clone(),
@@ -2847,6 +2849,7 @@ async fn dispatch(
                 before
             }
         }
+        Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
         Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
         Req::AgentOrganize(r) if muster_archive_request(daemon, &r) => {
             // Boxed: `dispatch` is polled on the app core's default-sized

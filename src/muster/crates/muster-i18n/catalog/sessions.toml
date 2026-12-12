@@ -127,3 +127,11 @@ zh-Hans = "原生应用的结果未确认；请刷新后再重试"
 [unexpected_organize_response]
 en = "Unexpected native organization response"
 zh-Hans = "原生整理返回了意外的响应"
+
+[continue_work]
+en = "Continue"
+zh-Hans = "继续上次"
+
+[needs_answer]
+en = "Waiting for you"
+zh-Hans = "等你处理"

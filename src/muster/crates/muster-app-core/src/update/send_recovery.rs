@@ -13,6 +13,23 @@ fn load(ctx: &Ctx, key: &str) -> Option<app::PendingAgentSend> {
         .filter(|p| p.request.is_some())
 }
 
+pub(super) fn checking(
+    state: &State,
+    ctx: &Ctx,
+    device: &str,
+    session: &str,
+    tag: &str,
+) -> Option<app::UnconfirmedSend> {
+    let record = load(ctx, &key(state, device, session))?;
+    let request = record.request?;
+    (record.draft_id == tag && record.dismissed_token != request.op_id).then(|| {
+        app::UnconfirmedSend {
+            token: request.op_id,
+            message: t!(send::CHECKING),
+        }
+    })
+}
+
 fn dismissed_token(state: &State, ctx: &Ctx, device: &str, session: &str) -> String {
     ctx.cache
         .get::<app::PendingAgentSend>(&key(state, device, session))
@@ -265,7 +282,7 @@ fn start(
                 _ = cancel.cancelled() => return,
                 result = tokio::time::timeout(Duration::from_secs(8), query) => result.unwrap_or_else(|_| Err(Error::Unavailable(t!(send::STATUS_TIMED_OUT).into()))),
             };
-            let terminal = matches!(&result, Ok(r) if matches!(v1::op_result::Status::try_from(r.status), Ok(v1::op_result::Status::UserConfirmed | v1::op_result::Status::Applied | v1::op_result::Status::Rejected)));
+            let terminal = matches!(&result, Ok(r) if matches!(v1::op_result::Status::try_from(r.status), Ok(v1::op_result::Status::UserConfirmed | v1::op_result::Status::Applied | v1::op_result::Status::Duplicate | v1::op_result::Status::Rejected)));
             let stopped = matches!(&result, Err(Error::Unauthorized(_) | Error::Invalid(_)));
             if tx
                 .send(loop_message(Msg::SendRecovered {
@@ -381,12 +398,25 @@ pub(super) fn recovered(
                 v1::op_result::Status::try_from(r.status),
                 Ok(v1::op_result::Status::UserConfirmed
                     | v1::op_result::Status::Applied
+                    | v1::op_result::Status::Duplicate
                     | v1::op_result::Status::Rejected)
             ) =>
         {
             if r.status == v1::op_result::Status::UserConfirmed as i32 {
                 super::admitted::user_confirmed(state, &device, &request.session, &request.op_id);
                 state.toast(t!(send::DELIVERY_RECORDED), false);
+            } else if matches!(
+                v1::op_result::Status::try_from(r.status),
+                Ok(v1::op_result::Status::Applied | v1::op_result::Status::Duplicate)
+            ) && state.chat.as_ref().is_some_and(|chat| {
+                chat.device == device
+                    && chat.session.id == request.session
+                    && chat
+                        .unconfirmed
+                        .as_ref()
+                        .is_some_and(|u| u.token == request.op_id)
+            }) {
+                state.toast(t!(send::RECEIPT_ARRIVED), false);
             }
             if let Some(draft) = &pending.draft {
                 state
@@ -486,6 +516,54 @@ mod tests {
             ..Default::default()
         }
     }
+    #[tokio::test]
+    async fn uncertain_send_immediately_shows_its_own_check_and_settles_on_duplicate() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = fixture(dir.path()).await;
+        prepare(&mut state, &ctx, "mac", &request("op"), "op:ui").unwrap();
+        state.chat.as_mut().unwrap().pending_draft_id = "op:ui".into();
+        operations::msg_op_done(
+            &mut state,
+            &ctx,
+            "send",
+            "mac".into(),
+            None,
+            Some(("session".into(), "op:ui".into())),
+            Ok(v1::OpResult {
+                status: v1::op_result::Status::Unknown as i32,
+                ..Default::default()
+            }),
+        );
+        assert_eq!(
+            state
+                .chat
+                .as_ref()
+                .unwrap()
+                .unconfirmed
+                .as_ref()
+                .unwrap()
+                .token,
+            "op"
+        );
+        let journal = key(&state, "mac", "session");
+        let record = load(&ctx, &journal).unwrap();
+        recovered(
+            &mut state,
+            &ctx,
+            "mac".into(),
+            journal.clone(),
+            record,
+            Ok(v1::OpResult {
+                status: v1::op_result::Status::Duplicate as i32,
+                result_id: "session".into(),
+                ..Default::default()
+            }),
+        );
+        assert!(load(&ctx, &journal).is_none());
+        assert!(state.chat.as_ref().unwrap().unconfirmed.is_none());
+        assert!(state.send_recoveries.is_empty());
+    }
+
     #[tokio::test]
     async fn ignore_survives_restart_and_unknown_callbacks_without_asserting_delivery() {
         let dir = tempfile::tempdir().unwrap();

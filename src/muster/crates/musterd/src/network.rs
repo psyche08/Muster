@@ -376,6 +376,7 @@ impl Daemon {
             services.push("agent.side_chat.v1".to_string());
             services.push("agent.attachments".to_string());
             services.push("agent.send.status.v1".to_string());
+            services.push("agent.handoff.v1".to_string());
             services.push("agent.send.confirm.v1".to_string());
             services.push("agent.questions.v1".to_string());
             // A send or side chat on a session whose process exited is
@@ -385,6 +386,7 @@ impl Daemon {
                 // Desktop Chat mode (Claude / ChatGPT apps through Accessibility).
                 services.push("agent.chat".to_string());
                 services.push("agent.chat.catalog.v1".to_string());
+                services.push("agent.chat.dots.v1".to_string());
                 services.push("agent.chat.options".to_string());
                 #[cfg(windows)]
                 services.push("agent.chat.interactive.v1".to_string());

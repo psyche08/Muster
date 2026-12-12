@@ -119,5 +119,7 @@ pub fn dot_id(session: &str) -> Option<&str> {
 }
 
 pub fn is_dot(row: &muster_proto::v1::AgentSession) -> bool {
-    row.provider == "codex" && row.mode == "chat" && dot_id(&row.id).is_some()
+    row.provider == ChatApp::ChatGpt.provider().as_str()
+        && row.mode == "chat"
+        && dot_id(&row.id).is_some()
 }

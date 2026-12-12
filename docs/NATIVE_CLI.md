@@ -179,3 +179,36 @@ recent signed-in native CLI for that provider; a paired client also needs
 Agent control for both the desktop provider and its corresponding native CLI.
 Side prompts and answers are stored on the host by Muster. They never go to
 the parent composer and do not appear in the provider application's sidebar.
+
+## Continue on another device
+
+A CLI session runs on the device selected at creation. Open **Agents** on
+another authorized device and choose the same host. **Waiting for you**
+groups pending replies. **Continue** lists up to six running sessions or
+the most recently finished session with a recorded turn if none is running.
+Use the ordinary catalog for older work. Reopening a running session keeps
+its original process. An answer from one viewer retires the other viewers'
+copy of the question. If another Codex instance owns the thread, continue in
+that instance or wait for it to release the thread.
+
+### Share an unsent draft
+
+With updated Apple clients and session host, the two administrators can
+use the arrows in the CLI composer. Both need access to operate that session.
+Choose **Share draft text and reading position** on the first device.
+The execution host receives the text and the last message ID on the open
+page over the existing encrypted link. It holds them in memory for up to
+ten minutes. Only share text you trust both the host and the named recipient
+to handle. Saving again in the same direction replaces the pending copy.
+
+On the other device open the same session with an empty composer and choose
+**Receive draft and reading position**. The copy can be picked up once.
+The original stays on the sending device. Review the text, add attachments
+locally if needed and send from one device only. The reader restores the
+page ending at the recorded message and checks up to eight older pages.
+A missing page is reported separately. If the host restarts or a transfer
+expires, share the original again.
+
+Desktop-created ChatGPT, Dots and Claude sessions keep their desktop
+routes. The CLI handoff menu is specific to conversations hosted by Muster.
+See [ADR 0475](adr/0475-session-continuity.md).
