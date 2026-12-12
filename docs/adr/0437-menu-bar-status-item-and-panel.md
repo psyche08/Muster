@@ -625,6 +625,21 @@ Results are recorded here as each slice lands.
   `generate-project.sh`. The full Xcode build of MusterMac is still
   pending and runs once at integration; nothing under `Apps/` changed
   apart from the String Catalog.
+- Merged into the desk branch with ADR 0436's S16 and ADR 0438's
+  Settings pages (each with `git merge --no-ff`; the String Catalog as
+  the JSON union of all three, in the file's order and format;
+  `gen-protos.sh` rerun with no diff), then joined: `cargo build -p
+  muster-ffi` (debug, under the build lock after cleaning the workspace
+  crates), `swift build` and the full `swift test` with that library
+  (389 tests, 0 failures; new here:
+  `WindowPresenterTests.testSettingsPresentActionIsThePresenters` and
+  `SharedMacsMiniMapTests.testMapLaysOutAtTheSettingsHeight`), `python3
+  scripts/check-i18n.py`, `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`. Under `Apps/`, besides the String
+  Catalog, only one line of `MusterMacApp.swift` changed (it hands the
+  presenter to the main window's views); no file was added or removed,
+  so the project needs no regeneration. `xcodebuild` has not run on the
+  joined branch yet.
 - Platform scope: the status item, the panel, Shared Macs and Displays
   are macOS only. iOS, Android and HarmonyOS get no desk or displays UI,
   and their builds are a compile check only (shared protos), not feature

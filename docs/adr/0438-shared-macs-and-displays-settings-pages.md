@@ -561,6 +561,23 @@ See §8. Results are recorded here as each slice lands.
   These checks ran with SwiftPM only. The full Xcode build of the app
   (`xcodebuild`, after `generate-project.sh`) has not run on this branch
   and is pending at integration.
+- Merged into the desk branch after ADR 0437's panel, then joined with
+  it (§1 presenting through the window presenter, the mini map on
+  Settings › Shared Macs, `release_line` under Release, and one copy of
+  each helper both slices had): `cargo build -p muster-ffi` (debug,
+  under the build lock after cleaning the workspace crates), `swift
+  build` and the full `swift test` with that library (389 tests, 0
+  failures; among them the 37 of `ArrangementSheetTests`, the 28 of
+  `DisplaysSettingsTests` and the 23 of `SharedMacsSettingsTests`, new:
+  `testReleaseShowsRustsLine`,
+  `testMiniMapDrawsWhileRustProjectsATile`,
+  `testMiniMapSendsThroughThePage`, `testSentButtonPresentsAfterSending`
+  and `testPermissionToneIsThePanels`), `gen-protos.sh` rerun with no
+  diff, `python3 scripts/check-i18n.py` (the "%@ returns your keyboard
+  and mouse to this Mac" entry left the String Catalog with the Swift
+  sentence), `python3 scripts/check-public-content.py` and
+  `scripts/check-adr.sh origin/main`. `xcodebuild` has not run on the
+  joined branch yet.
 - Other platforms: iOS, Android and HarmonyOS are compile checks only
   (shared protos and the shared Settings view); Universal Control does
   not apply there, and no acceptance is planned for them. Windows and
@@ -574,4 +591,7 @@ See §8. Results are recorded here as each slice lands.
   a drag snaps with guides, Apply is blocked while a Mac touches no
   other, Return applies and Escape cancels, closing the window and
   reopening Settings shows the same draft, and VoiceOver reads each
-  tile's position; every page in English and Simplified Chinese.
+  tile's position; the page's mini map opens Arrange… on a click and its
+  tile menu's Stop Sharing asks first; the panel's Manage…, Add a Mac…
+  and Arrange… open Settings on Shared Macs, also with the main window
+  closed or minimized; every page in English and Simplified Chinese.
