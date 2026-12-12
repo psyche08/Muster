@@ -581,3 +581,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0469](0469-chatgpt-dots.md) | Accepted, device acceptance pending | Group ChatGPT Dots above Agent sessions |
 | [0470](0470-linux-tui.md) | Accepted | Show a local Linux server dashboard in the terminal |
 | [0471](0471-reply-only-servers.md) | Accepted | Limit controlled-only members to replies on the virtual network |
+| [0472](0472-windows-terminal-workspace.md) | Accepted, installed acceptance pending | Share existing Windows Terminal consoles and start WSL distributions |

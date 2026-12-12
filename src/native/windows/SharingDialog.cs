@@ -27,7 +27,10 @@ internal sealed class SharingDialog : Form
         locked.Checked = original.AllowLockedControl;
         origin.Text = original.WebWindow?.Origin ?? "";
         apps.Lines = original.AxAllowlist.ToArray();
-        fields.Controls.AddRange([agent, terminal, tasks, locked,
+        fields.Controls.AddRange([agent, terminal,
+            new Label { Text = L.T("sharing_terminal_hint"), AutoSize = true, MaximumSize = new Size(400, 0),
+                ForeColor = WorkspaceStyle.Muted, Font = WorkspaceStyle.SecondaryFont },
+            tasks, locked,
             new Label { Text = L.T("sharing_web_origin_hint"), AutoSize = true }, origin,
             new Label { Text = L.T("sharing_app_identifiers_hint"), AutoSize = true }, apps]);
         if (basic && original.OpenPorts.Count > 0)

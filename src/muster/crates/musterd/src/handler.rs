@@ -2164,21 +2164,28 @@ async fn dispatch(
 
         // ---------------------------------------------------------- terminal
         Req::TerminalSessions(r) => {
+            let query = Req::TerminalSessions(r);
+            let check = || authorize_request(daemon, ctx, &query, &access_for(&query));
             if !r.watch {
-                return Ok(Resp::TerminalSessions(
-                    crate::native_terminals::list(daemon).await,
-                ));
+                let list = crate::native_terminals::list(daemon).await;
+                check()?;
+                return Ok(Resp::TerminalSessions(list));
             }
             let (tx, mut rx) = tokio::sync::mpsc::channel(16);
             let watch = crate::native_terminals::watch(daemon, tx);
             tokio::pin!(watch);
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
             let mut finished = false;
             loop {
                 tokio::select! {
                     _ = events.cancelled().cancelled() => break,
+                    _ = tick.tick(), if matches!(ctx.principal, Principal::Remote(_)) => check()?,
                     _ = &mut watch, if !finished => finished = true,
                     next = rx.recv() => match next {
-                        Some(list) => events.send(v1::event::Ev::TerminalSessions(list)).await?,
+                        Some(list) => {
+                            check()?;
+                            events.send(v1::event::Ev::TerminalSessions(list)).await?;
+                        }
                         None => break,
                     },
                 }
@@ -2186,6 +2193,9 @@ async fn dispatch(
             Resp::Ack(v1::Ack {})
         }
         Req::TerminalAttach(r) => {
+            let query = Req::TerminalAttach(r.clone());
+            let check = || authorize_request(daemon, ctx, &query, &access_for(&query));
+            let mut grant_tick = tokio::time::interval(Duration::from_secs(1));
             let owner_session = terminal_agent(daemon, &r.session).await?;
             let mut ownership_tick = tokio::time::interval(Duration::from_millis(250));
             let (terminal, raw) = terminal_for(daemon, &r.session)?;
@@ -2197,11 +2207,13 @@ async fn dispatch(
             loop {
                 tokio::select! {
                     _ = events.cancelled().cancelled() => break,
+                    _ = grant_tick.tick(), if matches!(ctx.principal, Principal::Remote(_)) => check()?,
                     _ = ownership_tick.tick(), if owner_session.is_some() => {
                         crate::multica::ownership::ordinary(daemon, owner_session.as_deref().unwrap())?;
                     }
                     next = rx.recv() => match next {
                         Some(mut frame) => {
+                            check()?;
                             if let Some(id) = &owner_session { crate::multica::ownership::ordinary(daemon, id)?; }
                             frame.session = r.session.clone();
                             if frame.full && !frame.desktop_attach_command.is_empty() {
@@ -4142,6 +4154,23 @@ async fn create_native_terminal(
     }
     let terminal = crate::native_terminals::source(daemon, &r.source)?;
     let profile = (!r.profile.is_empty()).then_some(r.profile.as_str());
+    #[cfg(windows)]
+    if terminal.source() == "windows-terminal"
+        && (!terminal.available()
+            || profile.is_some()
+            || r.background
+            || !r.managed_session.is_empty())
+    {
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::WINDOWS_TERMINAL_LAUNCH
+        )));
+    }
+    #[cfg(windows)]
+    let distro = if r.source.starts_with("wsl/") {
+        Some(crate::windows_terminal::resolve_wsl(&r)?)
+    } else {
+        None
+    };
     let command: Option<String> = if r.managed_session.is_empty() {
         None
     } else {
@@ -4185,6 +4214,13 @@ async fn create_native_terminal(
                 terminal
                     .create_command(profile, r.background, command)
                     .await
+            }
+            #[cfg(windows)]
+            (None, None)
+                if let (muster_terminal::Terminal::Pty(pty), Some(name)) =
+                    (terminal.as_ref(), &distro) =>
+            {
+                pty.create_wsl(name).await
             }
             (None, None) => terminal.create(profile, r.background).await,
         }

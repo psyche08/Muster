@@ -18,6 +18,8 @@ pub mod ssh;
 pub mod theme;
 #[cfg(any(unix, windows))]
 pub mod tmux;
+#[cfg(windows)]
+pub mod windows_terminal;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -384,6 +386,8 @@ pub enum TerminalKind {
     Iterm2(TerminalConfig),
     Ghostty(GhosttyPlatform),
     Pty(pty::PtyConfig),
+    #[cfg(windows)]
+    WindowsTerminal(Arc<dyn windows_terminal::Host>),
 }
 
 /// The platform's Ghostty adapter (macOS).
@@ -401,6 +405,8 @@ pub enum Terminal {
     Iterm2(Arc<TerminalService>),
     Ghostty(Arc<ghostty::GhosttyService>),
     Pty(Arc<pty::PtyService>),
+    #[cfg(windows)]
+    WindowsTerminal(windows_terminal::Service),
     #[cfg(any(unix, windows))]
     Tmux(Arc<tmux::TmuxService>),
 }
@@ -411,6 +417,10 @@ impl Terminal {
             TerminalKind::Iterm2(config) => Terminal::Iterm2(TerminalService::new(config)),
             TerminalKind::Ghostty(os) => Terminal::Ghostty(ghostty::GhosttyService::new(os.0)),
             TerminalKind::Pty(config) => Terminal::Pty(pty::PtyService::new(config)),
+            #[cfg(windows)]
+            TerminalKind::WindowsTerminal(host) => {
+                Terminal::WindowsTerminal(windows_terminal::Service(host))
+            }
         })
     }
 
@@ -419,6 +429,8 @@ impl Terminal {
             Terminal::Iterm2(_) => "iterm2",
             Terminal::Ghostty(_) => "ghostty",
             Terminal::Pty(_) => "pty",
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(_) => "windows-terminal",
             #[cfg(any(unix, windows))]
             Terminal::Tmux(_) => "tmux",
         }
@@ -429,6 +441,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.available(),
             Terminal::Ghostty(t) => t.available(),
             Terminal::Pty(t) => t.available(),
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.0.can_launch(),
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.available(),
         }
@@ -439,6 +453,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.sessions().await,
             Terminal::Ghostty(t) => t.sessions().await,
             Terminal::Pty(t) => t.sessions().await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.0.sessions().await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.sessions().await,
         }
@@ -452,6 +468,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.watch_sessions(out).await,
             Terminal::Ghostty(t) => t.watch_sessions(out).await,
             Terminal::Pty(t) => t.watch_sessions(out).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.watch_sessions(out).await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.watch_sessions(out).await,
         }
@@ -467,6 +485,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.attach(session, since_rev, frames).await,
             Terminal::Ghostty(t) => t.attach(session, since_rev, frames).await,
             Terminal::Pty(t) => t.attach(session, since_rev, frames).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.attach(session, since_rev, frames).await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.attach(session, since_rev, frames).await,
         }
@@ -477,6 +497,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.input(session, bytes).await,
             Terminal::Ghostty(t) => t.input(session, bytes).await,
             Terminal::Pty(t) => t.input(session, bytes).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.0.input(session, bytes).await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.input(session, bytes).await,
         }
@@ -491,6 +513,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.create(profile, background).await,
             Terminal::Ghostty(t) => t.create().await,
             Terminal::Pty(t) => t.create(profile, background).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.0.create().await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(_) => Err(Error::Protocol("Open tmux from an agent session".into())),
         }
@@ -519,6 +543,10 @@ impl Terminal {
                 "Ghostty resizing is not supported; resize its native window on the Mac".into(),
             )),
             Terminal::Pty(t) => t.resize(session, cols, rows).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(_) => Err(Error::Unavailable(
+                "Resize the original Windows Terminal tab".into(),
+            )),
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.resize(session, cols, rows).await,
         }
@@ -529,6 +557,10 @@ impl Terminal {
             Terminal::Iterm2(t) => t.close(session).await,
             Terminal::Ghostty(t) => t.close(session).await,
             Terminal::Pty(t) => t.close(session).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(_) => Err(Error::Unavailable(
+                "Close the original Windows Terminal tab on the PC".into(),
+            )),
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.close(session).await,
         }
@@ -539,6 +571,8 @@ impl Terminal {
             Terminal::Iterm2(t) => t.history(session, lines).await,
             Terminal::Ghostty(t) => t.history(session, lines).await,
             Terminal::Pty(t) => t.history(session, lines).await,
+            #[cfg(windows)]
+            Terminal::WindowsTerminal(t) => t.history(session, lines).await,
             #[cfg(any(unix, windows))]
             Terminal::Tmux(t) => t.history(session, lines).await,
         }

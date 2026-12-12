@@ -1473,7 +1473,22 @@
     <value>Terminal actions…</value>
   </data>
   <data name="terminal_close" xml:space="preserve">
-    <value>Close terminal</value>
+    <value>Disconnect</value>
+  </data>
+  <data name="terminal_new_window" xml:space="preserve">
+    <value>New window</value>
+  </data>
+  <data name="terminal_device_hint" xml:space="preserve">
+    <value>Choose a device to open a new terminal.</value>
+  </data>
+  <data name="terminal_create_hint" xml:space="preserve">
+    <value>Use New window to start a shell on this device.</value>
+  </data>
+  <data name="terminal_errors" xml:space="preserve">
+    <value>Terminal connection errors</value>
+  </data>
+  <data name="sharing_terminal_hint" xml:space="preserve">
+    <value>Includes existing Windows Terminal tabs and installed WSL distributions. Devices with control access can run commands as you.</value>
   </data>
   <data name="terminal_copy_desktop_command" xml:space="preserve">
     <value>Copy desktop connection command</value>
@@ -1492,10 +1507,6 @@
   </data>
   <data name="terminal_loading_list" xml:space="preserve">
     <value>Loading terminals…</value>
-  </data>
-  <data name="terminal_new_source" xml:space="preserve">
-    <value>New {0}</value>
-    <comment>{0} is a terminal source such as PowerShell</comment>
   </data>
   <data name="terminal_none" xml:space="preserve">
     <value>No terminals</value>

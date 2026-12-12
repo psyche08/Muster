@@ -43,6 +43,28 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using var form = new Form { ClientSize = new(640, 300), ShowInTaskbar = false };
+        using var directory = new TerminalDirectory { Dock = DockStyle.Fill };
+        form.Controls.Add(directory);
+        form.Show();
+        var launches = new List<Intent>();
+        directory.Intent += launches.Add;
+        var catalog = new TerminalsView { DeviceId = "alpha", CanCreate = true, Sources = {
+            new Muster.V1.TerminalSource { Source = "windows-terminal", Label = "Windows Terminal" },
+            new Muster.V1.TerminalSource { Source = "wsl/one", Label = "WSL · Test" },
+            new Muster.V1.TerminalSource { Source = "wsl/two", Label = "WSL · Test" }
+        } };
+        directory.Display(catalog, null, false);
+        using var choices = directory.SourceMenu();
+        choices.Items[2].PerformClick();
+        Check(launches.Single().TerminalCreate?.Source == "wsl/two", "Source selected by display name");
+        directory.Display(catalog, null, true);
+        choices.Items[0].PerformClick();
+        var other = catalog.Clone();
+        other.DeviceId = "bravo";
+        directory.Display(other, null, false);
+        choices.Items[0].PerformClick();
+        Check(launches.Count == 1, "Busy or retargeted terminal menu launched a shell");
+        directory.Display(null, null, false);
         using var grid = new FixtureGrid { Dock = DockStyle.Fill };
         var intents = new List<Intent>();
         grid.Intent += intents.Add;
@@ -65,6 +87,21 @@ internal static class Program
         int width = Enumerable.Range(0, image.Width).TakeWhile(x => image.GetPixel(x, row).ToArgb() == blue).Count() / 4;
         Check(row > 0 && width > 0, "Missing indexed styled row");
         Check(image.GetPixel(7 * width, 2 * row).ToArgb() == Color.Silver.ToArgb(), "Projected cursor missing");
+        var themed = fixedView.Clone();
+        themed.Theme = new Muster.V1.TerminalTheme { Background = 0x010E1424, Foreground = 0x01FFEEDD, Cursor = 0x0112AB34,
+            Palette = { 0x01192138, 0x01345277 } };
+        using var painted = new Bitmap(grid.Width, grid.Height);
+        grid.Display(themed);
+        grid.DrawToBitmap(painted, grid.ClientRectangle);
+        Check(grid.BackColor.ToArgb() == Color.FromArgb(14,20,36).ToArgb() &&
+              grid.ForeColor.ToArgb() == Color.FromArgb(255,238,221).ToArgb() &&
+              painted.GetPixel(7 * width, 2 * row).ToArgb() == Color.FromArgb(18,171,52).ToArgb(), "Source theme ignored");
+        var hidden = themed.Clone();
+        hidden.CursorHidden = true;
+        grid.Display(hidden);
+        grid.DrawToBitmap(painted, grid.ClientRectangle);
+        Check(painted.GetPixel(7 * width, 2 * row).ToArgb() == grid.BackColor.ToArgb(), "Hidden cursor still visible");
+        grid.Display(fixedView);
         grid.Drag(new(1 + width, row + 1), new(1 + 2 * width, row + 1));
         Check(grid.SelectedText() == "🙂B", "Selection split a Unicode scalar");
         if (args is ["--screenshots", var dir]) { Directory.CreateDirectory(dir); image.Save(Path.Combine(dir, "terminal-grid.png")); }

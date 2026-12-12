@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-fn handle(pid: u32) -> std::io::Result<OwnedHandle> {
+pub(super) fn handle(pid: u32) -> std::io::Result<OwnedHandle> {
     let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if raw.is_null() {
         Err(std::io::Error::last_os_error())
@@ -18,7 +18,7 @@ fn handle(pid: u32) -> std::io::Result<OwnedHandle> {
         Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
     }
 }
-fn start(h: HANDLE) -> std::io::Result<u64> {
+pub(super) fn start(h: HANDLE) -> std::io::Result<u64> {
     let mut time = [FILETIME::default(); 4];
     let [a, b, c, d] = &mut time;
     if unsafe { GetProcessTimes(h, a, b, c, d) } == 0 {
@@ -104,7 +104,7 @@ pub(super) fn foreground_pid() -> Option<u32> {
 
 /// The mandatory integrity level of `pid` (its RID, such as 0x2000 for
 /// medium or 0x3000 for high), or `None` when it cannot be read.
-fn integrity(process: HANDLE) -> Option<u32> {
+pub(super) fn integrity(process: HANDLE) -> Option<u32> {
     use windows_sys::Win32::Security::*;
     // SAFETY: a process handle opened for limited query; the token and the
     // buffer are released before returning.

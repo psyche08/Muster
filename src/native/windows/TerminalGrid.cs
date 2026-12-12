@@ -56,6 +56,8 @@ internal partial class TerminalGrid : ScrollableControl
         bool layoutChanged = changed || next?.Resizable != view?.Resizable || next?.Cols != view?.Cols || next?.Rows != view?.Rows || next?.Ended != view?.Ended;
         view = next;
         if (next == null) { resizeTimer.Stop(); return; }
+        BackColor = ThemeColor(next.Theme?.Background, Color.Black);
+        ForeColor = ThemeColor(next.Theme?.Foreground, Color.White);
         if (layoutChanged) LayoutGrid();
         Invalidate();
         if (changed && Visible) Focus();
@@ -106,11 +108,16 @@ internal partial class TerminalGrid : ScrollableControl
         Color.Black, Color.DarkRed, Color.Green, Color.Olive, Color.FromArgb(55,86,170), Color.DarkMagenta, Color.DarkCyan, Color.Silver,
         Color.Gray, Color.Red, Color.Lime, Color.Yellow, Color.DodgerBlue, Color.Magenta, Color.Cyan, Color.White
     };
-    static Color DecodeColor(uint raw, Color fallback)
+    static Color ThemeColor(uint? value, Color fallback) =>
+        value is uint raw && (raw >> 24) == 1
+            ? Color.FromArgb((int)(raw >> 16) & 255, (int)(raw >> 8) & 255, (int)raw & 255) : fallback;
+
+    Color DecodeColor(uint raw, Color fallback, bool bold = false)
     {
-        if ((raw >> 24) == 1) return Color.FromArgb((int)(raw >> 16) & 255, (int)(raw >> 8) & 255, (int)raw & 255);
-        if ((raw >> 24) != 2) return fallback;
+        if ((raw >> 24) != 2) return ThemeColor(raw, fallback);
         int n = (int)(raw & 255);
+        if (bold && n < 8 && view?.Theme?.BoldIsBright == true) n += 8;
+        if (n < 16 && view?.Theme?.Palette is {} colors && n < colors.Count) return ThemeColor(colors[n], Palette[n]);
         if (n < 16) return Palette[n];
         if (n >= 232) { int shade = 8 + (n - 232) * 10; return Color.FromArgb(shade, shade, shade); }
         static int Channel(int i) => i == 0 ? 0 : 55 + 40 * i;
@@ -138,9 +145,11 @@ internal partial class TerminalGrid : ScrollableControl
 
     CellStyle Style(ReadOnlySpan<byte> run)
     {
-        Color fg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[2..]), ForeColor);
-        Color bg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[6..]), BackColor);
         int flags = run[10];
+        bool bold = (flags & 1) != 0;
+        Color fg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[2..]),
+            bold ? ThemeColor(view?.Theme?.Bold, ForeColor) : ForeColor, bold);
+        Color bg = DecodeColor(BinaryPrimitives.ReadUInt32BigEndian(run[6..]), BackColor);
         if ((flags & 8) != 0) (fg, bg) = (bg, fg);
         if ((flags & 16) != 0) fg = Color.FromArgb((fg.R + bg.R) / 2, (fg.G + bg.G) / 2, (fg.B + bg.B) / 2);
         FontStyle style = (FontStyle)(flags & 7);
@@ -162,7 +171,7 @@ internal partial class TerminalGrid : ScrollableControl
         {
             bool cellSelected = Selected(column + i, row);
             selected |= cellSelected;
-            Color background = cellSelected ? SystemColors.Highlight : style.Bg;
+            Color background = cellSelected ? ThemeColor(view?.Theme?.Selection, SystemColors.Highlight) : style.Bg;
             if (background.ToArgb() != BackColor.ToArgb())
             {
                 using var brush = new SolidBrush(background);
@@ -211,7 +220,7 @@ internal partial class TerminalGrid : ScrollableControl
             for (int unit = layout.Count; layout.Column(unit) < cols; unit++)
                 DrawCells(e, y, row, layout.Column(unit), 1, " ", StyleOf(unit));
         }
-        if (!view.Ended && cols > 0 && view.CursorY < view.Rows && view.CursorY <= 65535)
+        if (!view.Ended && !view.CursorHidden && cols > 0 && view.CursorY < view.Rows && view.CursorY <= 65535)
         {
             // Never past the grid, whatever position the core sent.
             var line = view.Lines.FirstOrDefault(l => l.Index == view.CursorY);
@@ -219,7 +228,13 @@ internal partial class TerminalGrid : ScrollableControl
             var (column, cells) = layout.Cursor(view.CursorX, cols);
             var rect = new Rectangle(origin.X + column * cell.Width, origin.Y + (int)view.CursorY * cell.Height,
                                      cells * cell.Width - 1, cell.Height - 1);
-            e.Graphics.DrawRectangle(Pens.Silver, rect);
+            using var pen = new Pen(ThemeColor(view.Theme?.Cursor, Color.Silver));
+            switch (view.Theme?.CursorShape)
+            {
+                case "bar": e.Graphics.DrawLine(pen, rect.Left, rect.Top, rect.Left, rect.Bottom); break;
+                case "underline": e.Graphics.DrawLine(pen, rect.Left, rect.Bottom, rect.Right, rect.Bottom); break;
+                default: e.Graphics.DrawRectangle(pen, rect); break;
+            }
         }
     }
 

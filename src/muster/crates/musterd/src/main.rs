@@ -60,7 +60,7 @@ struct Args {
     /// providers' cloud sessions with the credentials their CLIs keep here.
     #[arg(long)]
     no_cloud: bool,
-    /// Offer terminals: "auto" (on macOS all installed iTerm2/Ghostty sources; a PTY shell elsewhere), "iterm2", "ghostty", "pty" or "off"
+    /// Offer terminals: "auto" (Mac native apps, Windows Terminal and PTY on Windows, PTY elsewhere), "iterm2", "ghostty", "pty" or "off"
     #[arg(long, default_value = "auto")]
     terminal: String,
     /// Retire a legacy Muster-managed SSH key file (use ssh-authorized-key for new logins)
@@ -85,6 +85,23 @@ struct Args {
 }
 
 fn main() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    {
+        // Internal console modes never initialize the device daemon.
+        let mut args = std::env::args_os().skip(1);
+        match (args.next().as_deref(), args.next(), args.next()) {
+            (Some(mode), None, None) if mode == "--windows-terminal-worker" => {
+                return musterd::windows_terminal::worker();
+            }
+            (Some(mode), Some(nonce), None) if mode == "--windows-terminal-shell" => {
+                return tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(musterd::windows_terminal::shell(&nonce.to_string_lossy()));
+            }
+            _ => {}
+        }
+    }
     // The AppKit panel bodies (the idle-compaction banner and the Locked Use
     // console cover) are no longer subcommands here. Run from
     // `Contents/MacOS`, each one registered with Launch Services as a second
@@ -284,9 +301,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
             primary
         }
         #[cfg(not(target_os = "macos"))]
-        "auto" => Some(muster_terminal::TerminalKind::Pty(
-            muster_terminal::pty::PtyConfig::default(),
-        )),
+        "auto" => {
+            #[cfg(windows)]
+            config
+                .additional_terminals
+                .push(musterd::windows_terminal::adapter(std::env::current_exe()?));
+            Some(muster_terminal::TerminalKind::Pty(
+                muster_terminal::pty::PtyConfig::default(),
+            ))
+        }
         other => anyhow::bail!("--terminal {other:?}: auto, iterm2, ghostty, pty or off"),
     };
     config.authorized_keys = args.authorized_keys;

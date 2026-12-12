@@ -6,6 +6,14 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
 pub(crate) fn source<'a>(daemon: &'a Daemon, source: &str) -> Result<&'a Arc<Terminal>, Error> {
+    // WSL is a creation choice. After launch the host's PTY owns the
+    // session, including resize, history, and close, even on older clients.
+    #[cfg(windows)]
+    let source = if source.starts_with("wsl/") {
+        "pty"
+    } else {
+        source
+    };
     if source.is_empty() {
         return daemon.terminal().ok_or_else(|| {
             Error::Unavailable(muster_agent::display!(
@@ -29,7 +37,7 @@ pub(crate) fn resolve<'a>(
     id: &'a str,
 ) -> Result<(&'a Arc<Terminal>, &'a str), Error> {
     if let Some((host, raw)) = id.split_once(':')
-        && matches!(host, "iterm2" | "ghostty" | "pty")
+        && matches!(host, "iterm2" | "ghostty" | "pty" | "windows-terminal")
     {
         if raw.is_empty() {
             return Err(Error::Invalid(muster_agent::display!(
@@ -48,8 +56,9 @@ pub(crate) fn qualify(mut session: v1::TerminalSession, source: &str) -> v1::Ter
 }
 
 pub(crate) fn sources(daemon: &Daemon) -> Vec<v1::TerminalSource> {
-    daemon
+    let sources = daemon
         .terminals()
+        .filter(|host| host.source() != "windows-terminal" || host.available())
         .map(|host| {
             let source = host.source();
             v1::TerminalSource {
@@ -57,13 +66,22 @@ pub(crate) fn sources(daemon: &Daemon) -> Vec<v1::TerminalSource> {
                 label: match source {
                     "iterm2" => "iTerm2",
                     "ghostty" => "Ghostty",
+                    "windows-terminal" => "Windows Terminal",
+                    "pty" if cfg!(windows) => "PowerShell",
                     "pty" => "Built-in terminal",
                     _ => source,
                 }
                 .into(),
             }
-        })
-        .collect()
+        });
+    #[cfg(windows)]
+    let sources = sources.chain(
+        daemon
+            .terminals()
+            .filter(|t| t.source() == "pty")
+            .flat_map(|_| crate::windows_terminal::distributions()),
+    );
+    sources.collect()
 }
 
 fn snapshot(

@@ -193,6 +193,198 @@ async fn pair_phone(ca: &Client, cb: Client, scopes: &[&str]) -> v1::PendingJoin
     pending
 }
 
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens an ordinary disposable Windows Terminal tab and pairs two software identities"]
+async fn paired_windows_terminal_existing_tab() {
+    use muster_core::SoftSigner;
+    use std::sync::Arc;
+    let root = tempfile::tempdir().unwrap();
+    let relay = relay().await;
+    let start = |name: &str| {
+        let mut cfg = config(&root.path().join(name), Some(relay.clone()), name);
+        cfg.agent = None;
+        cfg.cloud = false;
+        cfg.terminal = Some(muster_terminal::TerminalKind::Pty(Default::default()));
+        cfg.additional_terminals
+            .push(musterd::windows_terminal::adapter(
+                env!("CARGO_BIN_EXE_musterd").into(),
+            ));
+        Daemon::start_with(
+            cfg,
+            Arc::new(musterd::DefaultPlatform),
+            Some(Arc::new(SoftSigner::generate())),
+        )
+    };
+    let a = start("alpha").await.unwrap();
+    let b = start("bravo").await.unwrap();
+    let pending = pair_phone(&client(&a).await, client(&b).await, &["terminal.view"]).await;
+    let (send, recv) = tokio::time::timeout(
+        Duration::from_secs(15),
+        b.node()
+            .open(a.device_id(), musterd::SERVICE, musterd::SERVICE_VERSION),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let remote = Client::new(tokio::io::join(recv, send));
+    let catalog = Req::TerminalSessions(Default::default());
+    assert!(unauthorized(&remote.call(catalog.clone()).await));
+    a.policy().write().unwrap().offer_terminal = true;
+    let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+        panic!()
+    };
+    assert!(list.sources.iter().any(|s| s.source == "windows-terminal"));
+    assert!(list.sources.iter().any(|s| s.source == "pty"));
+    assert!(unauthorized(
+        &remote
+            .call(Req::TerminalCreate(v1::TerminalCreateRequest {
+                source: "windows-terminal".into(),
+                op_id: "no-create".into(),
+                ..Default::default()
+            }))
+            .await
+    ));
+
+    // Start cmd directly through wt, without the Muster shell launcher.
+    // Only the disposable window has this fresh test marker.
+    let marker = format!("MusterFixture-{:016x}", rand::random::<u64>());
+    let wt = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Microsoft/WindowsApps/wt.exe");
+    let mut launch = tokio::process::Command::new(wt)
+        .args([
+            "-w", "new", "new-tab", "--", "cmd.exe", "/d", "/k", "title", &marker,
+        ])
+        .spawn()
+        .unwrap();
+    let id = tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let Resp::TerminalSessions(list) = remote.call(catalog.clone()).await.unwrap() else {
+                panic!()
+            };
+            if let Some(s) = list
+                .sessions
+                .iter()
+                .find(|s| s.title.contains(&marker) && s.source == "windows-terminal")
+            {
+                break s.id.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("ordinary cmd tab missing");
+    let mut stream = remote
+        .start(Req::TerminalAttach(v1::TerminalAttachRequest {
+            session: id.clone(),
+            since_rev: 0,
+        }))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(5), stream.events.recv())
+        .await
+        .unwrap();
+    assert!(
+        matches!(first, Some(v1::event::Ev::TerminalFrame(ref f)) if f.full && f.session == id)
+    );
+    let input = |op: &str, bytes: &[u8]| {
+        Req::TerminalInput(v1::TerminalInputRequest {
+            session: id.clone(),
+            op_id: op.into(),
+            bytes: bytes.to_vec(),
+        })
+    };
+    assert!(unauthorized(
+        &remote.call(input("read-only", b"echo denied\r")).await
+    ));
+    a.set_scopes(&pending.device_id, &["terminals".into()], "")
+        .unwrap();
+    let command = input("compute", b"set /a 80000+73\r");
+    for _ in 0..2 {
+        let Resp::OpResult(result) = remote.call(command.clone()).await.unwrap() else {
+            panic!()
+        };
+        assert!(matches!(result.status, 0 | 1));
+    }
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while let Some(event) = stream.events.recv().await {
+            if let v1::event::Ev::TerminalFrame(f) = event
+                && f.lines.iter().any(|l| l.text.trim() == "80073")
+            {
+                return;
+            }
+        }
+        panic!("watch ended early")
+    })
+    .await
+    .unwrap();
+    let Resp::TerminalLines(lines) = remote
+        .call(Req::TerminalHistory(v1::TerminalHistoryRequest {
+            session: id.clone(),
+            lines: 100,
+        }))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        lines
+            .lines
+            .iter()
+            .filter(|l| l.text.trim() == "80073")
+            .count(),
+        1
+    );
+    let mut directory = remote
+        .start(Req::TerminalSessions(v1::TerminalSessionsRequest {
+            watch: true,
+        }))
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(3), directory.events.recv())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    a.policy().write().unwrap().offer_terminal = false;
+    for mut watch in [stream, directory] {
+        let ended = tokio::time::timeout(Duration::from_secs(4), async {
+            while watch.events.recv().await.is_some() {}
+            watch.finish().await
+        })
+        .await
+        .expect("withdrawn terminal watch should stop even while idle");
+        assert!(unauthorized(&ended));
+    }
+    a.policy().write().unwrap().offer_terminal = true;
+    remote.call(input("exit", b"exit\r")).await.unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(3), launch.wait()).await;
+    let create = Req::TerminalCreate(v1::TerminalCreateRequest {
+        source: "windows-terminal".into(),
+        op_id: "new-window".into(),
+        ..Default::default()
+    });
+    let Resp::TerminalSession(created) = remote.call(create.clone()).await.unwrap() else {
+        panic!("missing window receipt")
+    };
+    assert!(created.id.starts_with("windows-terminal:"));
+    assert_ne!(created.id, id);
+    let Resp::TerminalSession(replay) = remote.call(create).await.unwrap() else {
+        panic!("missing replay receipt")
+    };
+    assert_eq!(created.id, replay.id);
+    let close = Req::TerminalInput(v1::TerminalInputRequest {
+        op_id: "exit-new".into(),
+        session: created.id,
+        bytes: b"exit\r".to_vec(),
+    });
+    remote.call(close).await.unwrap();
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
 #[cfg(target_os = "macos")]
 async fn paired_desktop_fixture(
     scopes: &[&str],
