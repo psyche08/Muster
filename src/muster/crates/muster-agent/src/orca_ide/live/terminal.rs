@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Instant;
 
 use super::*;
 use crate::orca_ide::identity::{self, Agent};
@@ -23,6 +24,11 @@ use crate::orca_ide::identity::{self, Agent};
 /// How long Orca watches for the agent to start a turn after a prompt is
 /// submitted. For Codex see the additional proof in ADR 0482.
 const SUBMIT_WAIT: Duration = Duration::from_secs(8);
+/// A steering prompt often has no turn of its own. Keep replay parameters
+/// identical even when the current turn has since finished (ADR 0483).
+const STEER_WAIT: Duration = Duration::from_millis(500);
+const IDLE_CHECK_BUDGET: Duration = Duration::from_millis(500);
+const MAX_IDLE_CHECKS: u8 = 2;
 
 /// The prefix Orca's terminal calls give its session ids.
 const ORCA_SESSION: &str = "orca_session_id:";
@@ -65,6 +71,8 @@ pub(super) struct PendingPrompt {
     handle: Option<String>,
     baseline: Option<Baseline>,
     entered: bool,
+    wait: Duration,
+    idle_checks: u8,
     text: String,
     confirmation: Option<crate::control_guard::Confirmation>,
 }
@@ -81,9 +89,9 @@ struct Baseline {
 }
 
 impl Baseline {
-    fn users(link: &rpc::Link, orca: &str) -> Option<Vec<[u8; 32]>> {
+    fn users(link: &rpc::Link, orca: &str, timeout: Duration) -> Option<Vec<[u8; 32]>> {
         let request = Request::agent_read(orca, 100).ok()?;
-        let log = link.call(&Launch(link.process()), &request, TIMEOUT).ok()?;
+        let log = link.call(&Launch(link.process()), &request, timeout).ok()?;
         if log["kind"] != "terminal"
             || log["source"] != "transcript"
             || log["agent"] != "codex"
@@ -123,7 +131,7 @@ impl Baseline {
             at: at.clone(),
             orca: hosted.orca.clone(),
             pane: pane.clone(),
-            users: Self::users(link, &hosted.orca)?,
+            users: Self::users(link, &hosted.orca, TIMEOUT)?,
         })
     }
 
@@ -153,6 +161,7 @@ fn submitted(result: &Value, handle: &str, key: &str) -> bool {
 }
 
 struct Target {
+    wait: Duration,
     link: Arc<rpc::Link>,
     handle: String,
     baseline: Option<Baseline>,
@@ -312,6 +321,7 @@ pub(super) fn refresh(
             send(session, ControllerEvent::State(hosted.state));
         }
     }
+    bridge.check_idle_prompt(at, &found);
 }
 
 /// The key of the prompt of `operation`: the same operation is always the
@@ -423,11 +433,52 @@ impl Bridge {
                 agent_errors::AGENT_ORCA_TERMINAL_WAITING_APPROVAL_ANSWER
             )));
         }
+        let wait = if baseline.is_some()
+            && hosted.state == SessionState::Running
+            && status["handle"] == handle
+            && status["status"] == "working"
+        {
+            STEER_WAIT
+        } else {
+            SUBMIT_WAIT
+        };
         Ok(Target {
+            wait,
             link,
             handle: handle.to_owned(),
             baseline,
         })
+    }
+
+    /// Read one pending receipt on the existing refresh, even when the
+    /// viewer has left. Never issue terminal.send here, including replays.
+    fn check_idle_prompt(&self, at: &Serving, found: &HashMap<String, Hosted>) {
+        let leave = self.leave();
+        if !leave.0 {
+            return;
+        }
+        let candidate = {
+            let mut prompts = self.prompts.lock().unwrap();
+            prompts.iter_mut().find_map(|(id, row)| {
+                if !row.entered || row.idle_checks >= MAX_IDLE_CHECKS {
+                    return None;
+                }
+                let host = found.get(id)?;
+                let baseline = row.baseline.as_ref()?;
+                if host.state != SessionState::Idle || baseline.at != *at || !baseline.matches(host)
+                {
+                    return None;
+                }
+                row.idle_checks += 1;
+                Some((id.clone(), row.operation.clone()))
+            })
+        };
+        if let Some((session, operation)) = candidate
+            && self.consumed(leave, at, &session, &operation, None, IDLE_CHECK_BUDGET)
+            && let Err(error) = self.settle_prompt(&session, &operation)
+        {
+            log::debug!(target: "agent", "Orca idle receipt could not be stored: {error}");
+        }
     }
 
     fn consumed(
@@ -437,7 +488,9 @@ impl Bridge {
         session: &str,
         operation: &str,
         result: Option<&Value>,
+        budget: Duration,
     ) -> bool {
+        let deadline = Instant::now() + budget;
         // A later lookup can have a shorter receipt. Retain proof of
         // Enter only on this operation, for this launch and handle.
         let row = {
@@ -466,7 +519,11 @@ impl Bridge {
         let Some((link, _)) = self.live(leave, at) else {
             return false;
         };
-        let Some(users) = Baseline::users(&link, &before.orca) else {
+        let Some(users) = Baseline::users(
+            &link,
+            &before.orca,
+            deadline.saturating_duration_since(Instant::now()),
+        ) else {
             log::info!(target: "agent", "Orca Codex receipt lacks complete post-submit history");
             return false;
         };
@@ -478,7 +535,9 @@ impl Bridge {
         }
         let (pane, worktree) = &before.pane;
         let check = |request: Result<Request, Error>| {
-            link.call(&Launch(at.process), &request.ok()?, TIMEOUT).ok()
+            let remaining = deadline.checked_duration_since(Instant::now())?;
+            link.call(&Launch(at.process), &request.ok()?, remaining)
+                .ok()
         };
         let current = check(Request::terminal_agent_id(pane, worktree));
         let resolved = check(Request::terminal_resolve_pane(pane, worktree));
@@ -519,16 +578,23 @@ impl Bridge {
         let Some(handle) = &row.handle else {
             return Ok(false);
         };
-        if row.entered && self.consumed(leave, at, session, operation, None) {
+        if row.entered && self.consumed(leave, at, session, operation, None, TIMEOUT) {
             self.settle_prompt(session, operation)?;
             return Ok(true);
         }
-        let request = Request::terminal_prompt(handle, &row.text, &row.key, SUBMIT_WAIT, true)?;
+        let request = Request::terminal_prompt(handle, &row.text, &row.key, row.wait, true)?;
         match self.operate(leave, at, &request, SEND_TIMEOUT) {
             Ok(result)
                 if outcome(&result) == Some(true)
                     || (!row.entered
-                        && self.consumed(leave, at, session, operation, Some(&result))) =>
+                        && self.consumed(
+                            leave,
+                            at,
+                            session,
+                            operation,
+                            Some(&result),
+                            TIMEOUT,
+                        )) =>
             {
                 self.settle_prompt(session, operation)?;
                 Ok(true)
@@ -559,12 +625,14 @@ impl Bridge {
             .get(session)
             .is_some_and(|row| row.operation == operation)
         {
+            // A simultaneous lookup may have settled this row and a
+            // newer one while the ledger callback was running.
             prompts.remove(session);
+            self.prompted
+                .lock()
+                .unwrap()
+                .insert(session.into(), operation.into());
         }
-        self.prompted
-            .lock()
-            .unwrap()
-            .insert(session.into(), operation.into());
         Ok(())
     }
 
@@ -612,6 +680,8 @@ impl Bridge {
                                 handle: None,
                                 baseline: None,
                                 entered: false,
+                                wait: SUBMIT_WAIT,
+                                idle_checks: 0,
                                 text: text.to_owned(),
                                 confirmation: confirmation.clone(),
                             },
@@ -636,7 +706,7 @@ impl Bridge {
         // The hold is taken. Every way out that typed nothing gives it
         // back; every other keeps it.
         let prepared = self.terminal_of(leave, at, session).and_then(|target| {
-            let request = Request::terminal_prompt(&target.handle, text, &key, SUBMIT_WAIT, false)?;
+            let request = Request::terminal_prompt(&target.handle, text, &key, target.wait, false)?;
             Ok((target, request))
         });
         let (target, request) = match prepared {
@@ -654,6 +724,7 @@ impl Bridge {
             .get_mut(session)
             .filter(|row| row.operation == operation)
         {
+            row.wait = target.wait;
             row.handle = Some(target.handle.clone());
             row.baseline = target.baseline;
         }
@@ -670,7 +741,7 @@ impl Bridge {
                         why = refused(&result)
                     )))
                 }
-                None if self.consumed(leave, at, session, &operation, Some(&result)) => {
+                None if self.consumed(leave, at, session, &operation, Some(&result), TIMEOUT) => {
                     self.settle_prompt(session, &operation)
                 }
                 None => {

@@ -3322,6 +3322,155 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn active_codex_prompt_and_replay_use_the_same_short_observation() {
+        let panes = Panes::new();
+        *panes.listed.lock().unwrap() = Some("working");
+        *panes.status.lock().unwrap() = "working";
+        *panes.stages.lock().unwrap() = vec!["input_accepted"];
+        let log = codex_log(&[json!({"kind":"message","role":"user","text":"prior"})]);
+        *panes.log.lock().unwrap() = log.clone();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        let at = bridge.serving().unwrap();
+
+        let first = bridge.prompt(&at, THREAD, Some("active".into()), "steer", None);
+        assert!(matches!(first, Err(Error::UnknownOutcome(_))));
+        *panes.status.lock().unwrap() = "idle";
+        *panes.listed.lock().unwrap() = Some("done");
+        refresh(&service, &bridge, &Mac::new());
+        assert!(
+            !bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "active")
+                .unwrap()
+        );
+        let sends = sent(&orca);
+        assert_eq!(sends.len(), 2);
+        assert_eq!(sends[0]["params"]["waitSubmitMs"], 500);
+        assert_eq!(sends[1]["params"], sends[0]["params"]);
+        assert_eq!(sends[1]["orchestrationContractVersion"], 2);
+        assert_eq!(
+            sends[1]["orchestrationRequestId"],
+            sends[0]["orchestrationRequestId"]
+        );
+
+        *panes.stages.lock().unwrap() = vec!["input_accepted", "turn_started"];
+        assert!(
+            bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "active")
+                .unwrap()
+        );
+        bridge
+            .prompt(&at, THREAD, Some("idle".into()), "idle", None)
+            .unwrap();
+        *panes.listed.lock().unwrap() = Some("working");
+        refresh(&service, &bridge, &Mac::new());
+        bridge
+            .prompt(&at, THREAD, Some("stale".into()), "stale", None)
+            .unwrap();
+        *panes.status.lock().unwrap() = "working";
+        panes.log.lock().unwrap()["limited"] = json!(true);
+        bridge
+            .prompt(&at, THREAD, Some("limited".into()), "limited", None)
+            .unwrap();
+        let sends = sent(&orca);
+        assert_eq!(sends.len(), 6);
+        for frame in &sends[3..] {
+            assert_eq!(frame["params"]["waitSubmitMs"], 8000);
+        }
+    }
+
+    #[tokio::test]
+    async fn late_terminal_confirmation_preserves_a_newer_receipt() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        let at = bridge.serving().unwrap();
+        // Model a second caller finishing the original confirmation and
+        // sending the next prompt while the first ledger callback is busy.
+        let confirm: crate::control_guard::Confirmation = {
+            let owner = Arc::downgrade(&bridge);
+            let at = at.clone();
+            let first = AtomicBool::new(true);
+            Arc::new(move || {
+                if first.swap(false, Ordering::SeqCst) {
+                    let bridge = owner.upgrade().unwrap();
+                    assert!(bridge.prompt_lookup(bridge.leave(), &at, THREAD, "first")?);
+                    bridge.prompt(&at, THREAD, Some("second".into()), "later", None)?;
+                }
+                Ok(())
+            })
+        };
+        bridge
+            .prompt(&at, THREAD, Some("first".into()), "early", Some(confirm))
+            .unwrap();
+        assert!(
+            bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "second")
+                .unwrap()
+        );
+        assert_eq!(panes.answered.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn idle_refresh_confirms_late_codex_history_without_a_viewer_or_replay() {
+        let panes = Panes::new();
+        *panes.listed.lock().unwrap() = Some("working");
+        *panes.status.lock().unwrap() = "working";
+        *panes.stages.lock().unwrap() = vec!["input_accepted"];
+        let user = json!({"kind":"message","role":"user","text":"prior"});
+        *panes.log.lock().unwrap() = codex_log(std::slice::from_ref(&user));
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        refresh(&service, &bridge, &mac);
+        let at = bridge.serving().unwrap();
+        let confirmed = Arc::new(Mutex::new(0));
+        let count = confirmed.clone();
+        let confirm: crate::control_guard::Confirmation = Arc::new(move || {
+            *count.lock().unwrap() += 1;
+            Ok(())
+        });
+        let send =
+            |op: &str| bridge.prompt(&at, THREAD, Some(op.into()), op, Some(confirm.clone()));
+        let reads = || orca.methods().iter().filter(|m| *m == "agent.read").count();
+        assert!(matches!(send("late"), Err(Error::UnknownOutcome(_))));
+        let before = reads();
+        refresh(&service, &bridge, &mac);
+        assert_eq!(reads(), before, "no polling the transcript during work");
+        *panes.listed.lock().unwrap() = Some("done");
+        refresh(&service, &bridge, &mac);
+        assert_eq!(*confirmed.lock().unwrap(), 0);
+        *panes.log.lock().unwrap() =
+            codex_log(&[user, json!({"kind":"message","role":"user","text":"late"})]);
+        refresh(&service, &bridge, &mac);
+        assert_eq!(*confirmed.lock().unwrap(), 1);
+        assert!(
+            bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "late")
+                .unwrap()
+        );
+        assert_eq!(reads(), before + 2);
+        assert_eq!(sent(&orca).len(), 1);
+
+        assert!(matches!(send("missing"), Err(Error::UnknownOutcome(_))));
+        let before = reads();
+        for _ in 0..5 {
+            refresh(&service, &bridge, &mac);
+        }
+        assert_eq!(reads(), before + 2, "stop while the user entry is missing");
+        assert_eq!(*confirmed.lock().unwrap(), 1);
+        assert_eq!(sent(&orca).len(), 2);
+    }
+
+    #[tokio::test]
     async fn busy_codex_can_consume_a_prompt_without_starting_another_turn() {
         let panes = Panes::new();
         *panes.listed.lock().unwrap() = Some("working");
