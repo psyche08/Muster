@@ -128,7 +128,7 @@ pub(crate) trait AppDriver: Send + Sync {
 
     /// Leave among `rows` the ones to list: a scan may keep several
     /// candidates for one session.
-    fn listed(&self, _rows: &mut Vec<Discovered>) {}
+    fn listed(&self, _config: &crate::AgentConfig, _rows: &mut Vec<Discovered>) {}
 
     /// A path to treat as changed now, because the last scan asked to look
     /// again at this time.

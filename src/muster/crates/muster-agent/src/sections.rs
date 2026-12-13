@@ -106,9 +106,12 @@ pub(crate) fn native_title(config: &AgentConfig, provider: &str, id: &str) -> Op
 
 /// The name Codex shows for a thread.
 pub(crate) fn codex_title(config: &AgentConfig, id: &str) -> Option<String> {
+    codex_title_in(config.codex_home.as_deref()?, id)
+}
+
+pub(crate) fn codex_title_in(home: &std::path::Path, id: &str) -> Option<String> {
     // The native title index contains generated/renamed labels while
     // threads.title may still contain the original full prompt.
-    let home = config.codex_home.as_ref()?;
     if let Some(title) = crate::codex::load_index(&home.join("session_index.jsonl"))
         .remove(&id.to_ascii_lowercase())
         .filter(|s| !s.is_empty())
@@ -116,7 +119,7 @@ pub(crate) fn codex_title(config: &AgentConfig, id: &str) -> Option<String> {
         return Some(title);
     }
     let db = Connection::open_with_flags(
-        config.codex_home.as_ref()?.join("state_5.sqlite"),
+        home.join("state_5.sqlite"),
         OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .ok()?;

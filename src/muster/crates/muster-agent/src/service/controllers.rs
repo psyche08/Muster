@@ -76,10 +76,15 @@ impl AgentService {
         let id = controller.session_id();
         {
             let mut inner = self.inner.lock().unwrap();
-            if inner
-                .controllers
-                .get(&id)
-                .is_some_and(|existing| existing.process_state() != ProcessState::Ended)
+            if (controller.kind() != ControllerKind::Plugin
+                && inner
+                    .catalog
+                    .get(&id)
+                    .is_some_and(|d| self.config.in_orca_agent_home(&d.path)))
+                || inner
+                    .controllers
+                    .get(&id)
+                    .is_some_and(|existing| existing.process_state() != ProcessState::Ended)
             {
                 return false;
             }

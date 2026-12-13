@@ -18,7 +18,14 @@ impl AgentService {
         let expected = source.clone();
         let target = id.to_owned();
         let Ok((title, time)) = tokio::task::spawn_blocking(move || {
-            let title = sections::native_title(&config, source.provider.as_str(), &target);
+            let title = if config.in_orca_codex_home(&source.path) {
+                config
+                    .orca_codex_home
+                    .as_deref()
+                    .and_then(|home| sections::codex_title_in(home, &target))
+            } else {
+                sections::native_title(&config, source.provider.as_str(), &target)
+            };
             let time = if codex_history::is(&source) {
                 codex_history::last_message_time(&source.path, &target).ok()
             } else if source.provider.file_transcripts() {

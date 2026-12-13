@@ -115,7 +115,7 @@ impl Sources {
         // older segment; each driver chooses what its output lists.
         let mut rows = self.rows.clone();
         for provider in Provider::all() {
-            provider.driver().listed(&mut rows);
+            provider.driver().listed(config, &mut rows);
         }
         rows
     }
@@ -391,6 +391,56 @@ mod tests {
         let rows = sources.update(&cfg, &change(&home.join("session_index.jsonl")));
         assert_eq!(rows[0].meta.title, "renamed");
     }
+    #[test]
+    fn isolated_codex_titles_wal_and_deletes_stay_in_their_home() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut cfg = config(temp.path());
+        let own = cfg.codex_home.clone().unwrap();
+        let isolated = temp.path().join("isolated");
+        cfg.orca_codex_home = Some(isolated.clone());
+        let a = "11111111-1111-4111-8111-111111111111";
+        let b = "22222222-2222-4222-8222-222222222222";
+        for (home, id) in [(&own, a), (&isolated, b)] {
+            std::fs::create_dir_all(home).unwrap();
+            let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+            db.execute_batch("CREATE TABLE threads(id TEXT,title TEXT,cwd TEXT,updated_at INTEGER,source TEXT,thread_source TEXT,originator TEXT,history_mode TEXT,attached_thread_parent_id TEXT,archived INTEGER);").unwrap();
+            db.execute("INSERT INTO threads VALUES(?1,'Initial','/work',10,'cli','user','codex','paginated',NULL,0)",[id]).unwrap();
+            let hist = rusqlite::Connection::open(home.join("thread_history_1.sqlite")).unwrap();
+            hist.execute_batch("CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,item_json TEXT,created_at_ms INTEGER,rollout_ordinal INTEGER,item_type TEXT);").unwrap();
+            hist.execute(
+                "INSERT INTO thread_items VALUES(?1,'turn','item','{}',1000,1,'userMessage')",
+                [id],
+            )
+            .unwrap();
+        }
+        let mut sources = Sources::default();
+        assert_eq!(sources.update(&cfg, &Changes::full()).len(), 2);
+        let index = isolated.join("session_index.jsonl");
+        std::fs::write(&index, format!("{{\"id\":\"{a}\",\"thread_name\":\"wrong\"}}\n{{\"id\":\"{b}\",\"thread_name\":\"separate\"}}\n")).unwrap();
+        let rows = sources.update(&cfg, &change(&index));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows.iter().find(|r| r.id == a).unwrap().meta.title,
+            "Initial"
+        );
+        assert_eq!(
+            rows.iter().find(|r| r.id == b).unwrap().meta.title,
+            "separate"
+        );
+        let db = rusqlite::Connection::open(isolated.join("state_5.sqlite")).unwrap();
+        db.execute("UPDATE threads SET id=?1", [a]).unwrap();
+        let mut wal = change(&isolated.join("state_5.sqlite-wal"));
+        wal.retain_relevant(&cfg);
+        assert!(!wal.is_empty());
+        let rows = sources.update(&cfg, &wal);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].path.starts_with(&own));
+        db.execute("DELETE FROM threads", []).unwrap();
+        assert_eq!(sources.update(&cfg, &wal).len(), 1);
+        cfg.orca_codex_home = Some(own.clone());
+        assert_eq!(Sources::default().update(&cfg, &Changes::full()).len(), 1);
+    }
+
     #[test]
     fn bursts_coalesce_without_losing_paths_and_overflow_requests_recovery() {
         let mut changes = Changes::default();

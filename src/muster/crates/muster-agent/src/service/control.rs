@@ -41,6 +41,15 @@ impl AgentService {
         }
         let entry = {
             let inner = self.inner.lock().unwrap();
+            if inner
+                .catalog
+                .get(id)
+                .is_some_and(|d| self.config.in_orca_agent_home(&d.path))
+            {
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::CLI_SESSIONS_USE_THEIR_NATIVE_PROVIDER
+                )));
+            }
             inner
                 .catalog
                 .get(id)
@@ -95,6 +104,18 @@ impl AgentService {
                 self.rescan().await;
             }
             return Ok(request.session);
+        }
+        if self
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .get(&session.id)
+            .is_some_and(|d| self.config.in_orca_agent_home(&d.path))
+        {
+            return Err(Error::Unavailable(crate::display!(
+                agent_errors::PROVIDER_HAS_NO_NATIVE_ORGANIZATION_CONTROLS
+            )));
         }
         let config = self.config.clone();
         let requested = request.clone();
