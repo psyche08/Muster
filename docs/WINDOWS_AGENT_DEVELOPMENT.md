@@ -293,6 +293,25 @@ cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test wind
 cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test access paired_windows_terminal_existing_tab -- --ignored
 ```
 
+WSL 配对测试需要一个已完成首次登录的测试发行版。用 `wsl.exe --list --quiet`
+查看名称，替换下方示例。默认 shell 需要支持 POSIX 命令，发行版还需有
+`stty` 和 `/bin/bash`。测试会启动该发行版，输入的命令可能进入默认 shell 的历史。
+第二个用例通过 `wt.exe` 独立打开一个临时标签页，核对随机标题和屏幕标记后才输入。
+用例默认跳过，不会安装发行版或修改已安装节点的共享设置。
+
+```powershell
+$env:MUSTER_TEST_WSL_DISTRO = 'Ubuntu-24.04'
+cargo test --locked --manifest-path src/muster/Cargo.toml -p musterd --test access wsl:: -- --ignored --test-threads=1
+```
+
+单独验证新建、输入去重、调窗、重连和关闭时，可把筛选条件 `wsl::` 换成
+`wsl::paired_wsl_creation_and_reattach`。没有 WSL 时也能运行下列测试，检查
+“所有设备”菜单把发行版交给正确的宿主，并在宿主离线后拒绝旧选项。
+
+```powershell
+cargo test --locked --manifest-path src/muster/Cargo.toml -p muster-app-core --lib combined_terminal_menu_binds_each_choice_to_its_host
+```
+
 对话内终端也由上述 WindowsTerminal 项目验收。`conversation-terminal.png` 是模拟已连接
 宿主的窗格。另做端到端验收时，从 Agents 打开有工作目录的测试会话，先在输入框留一段
 未发送的草稿，再点 **Workspace terminal**。核对目录、连接状态和回到 **Conversation**
