@@ -514,6 +514,17 @@ impl Handler for MusterHandler {
             // Unlocked RPCs need the same OS-work lifetime as Locked Use.
             // Cancellation can drop the handler while a blocking AX call runs;
             // provider permits remain held until that work has actually drained.
+            // A response can retire its own card before dispatch returns.
+            // Resolve its session while live (also for interaction-only RPCs).
+            // Publication still checks current ownership of that session.
+            let response_session = if matches!(request, Req::AgentRespond(_)) {
+                match native_session(&daemon, &request) {
+                    Ok(session) => Some(session),
+                    Err(error) => return fail(error),
+                }
+            } else {
+                None
+            };
             let publication_request = request.clone();
             let execute = Box::pin(work.scope(async {
                     match dispatch(&daemon, &ctx, request, events).await {
@@ -531,7 +542,11 @@ impl Handler for MusterHandler {
                 Some(turn) => turn.run(execute).await,
                 None => execute.await,
             };
-            if let Err(error) = ordinary_agent_request(&daemon, &publication_request) {
+            let ownership = match response_session {
+                Some(session) => crate::multica::ownership::ordinary(&daemon, &session),
+                None => ordinary_agent_request(&daemon, &publication_request),
+            };
+            if let Err(error) = ownership {
                 return fail(error);
             }
             if let Err(error) = ordinary_terminal_request(&daemon, &publication_request).await {

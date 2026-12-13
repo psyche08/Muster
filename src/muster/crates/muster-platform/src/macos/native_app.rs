@@ -33,9 +33,12 @@ mod diagnostics;
 pub(super) mod native_options;
 #[path = "native_organization.rs"]
 mod native_organization;
+#[path = "native_permission.rs"]
+mod native_permission;
 #[path = "native_queue.rs"]
 mod native_queue;
 use diagnostics::{Trace, control_label, label};
+use muster_agent::native_approval::Target as ApprovalTarget;
 
 const ECHO_POLL: Duration = Duration::from_millis(50);
 const STATE_POLL: Duration = Duration::from_secs(1);
@@ -1634,7 +1637,7 @@ struct Shared {
     state: SessionState,
     interaction: Option<PendingInteraction>,
     additional: Vec<PendingInteraction>,
-    options: Vec<(String, Element)>,
+    options: Vec<(String, ApprovalTarget<Element>)>,
 }
 
 pub struct NativeAppController {
@@ -2117,14 +2120,9 @@ impl NativeAppController {
             .any(|node| controls.composer.matches(node) && controls.is_draft(&node.value));
         let card = muster_agent::native_approval::observe(self.profile, &tree);
         let prompt = card.as_ref().map(|c| c.prompt.clone());
-        let options: Vec<(String, Element)> = card
+        let options = card
             .as_ref()
-            .map(|card| {
-                card.options
-                    .iter()
-                    .map(|&i| (tree.nodes[i].label().to_owned(), elements[i].clone()))
-                    .collect()
-            })
+            .map(|card| card.targets(&tree, &elements))
             .unwrap_or_default();
         let mut snapshot = (self.question_source)();
         if !options.is_empty() {
@@ -3000,6 +2998,7 @@ impl Controller for NativeAppController {
             .try_lock()
             .map_err(|_| Error::Conflict("Another native operation is in progress".into()))?;
         self.check_identity()?;
+        let generation = self.input_generation();
         // Refresh request content and native controls before accepting an old
         // interaction ID. Identical labels on a later command are not consent.
         if !self.profile.controls().permission_card_prefixes.is_empty() {
@@ -3011,7 +3010,7 @@ impl Controller for NativeAppController {
                 "Cannot refresh the permission card; no press sent".into(),
             ));
         }
-        let button = {
+        let target = {
             let shared = self.shared.lock().unwrap();
             match &shared.interaction {
                 Some(i) if i.id == interaction => {}
@@ -3026,10 +3025,24 @@ impl Controller for NativeAppController {
         };
         self.check_identity()?;
         let web_area = self.surface.lock().unwrap().web_area.clone();
+        let button = match target {
+            ApprovalTarget::Button(button) if self.profile.controls().approve.matches(&button) => {
+                button
+            }
+            ApprovalTarget::Once { trigger, .. } => {
+                self.once_button(interaction, &web_area, &trigger, generation)
+                    .await?
+            }
+            _ => {
+                return Err(Error::Unavailable(
+                    "Approval control changed; no press sent".into(),
+                ));
+            }
+        };
         if button.bool("AXEnabled") != Some(true)
             || names(&button, button.role()).label() != option
-            || !self.profile.controls().approve.matches(&button)
             || !approval_in_scope(self.profile, &web_area, &button)
+            || self.input_generation() != generation
         {
             return Err(Error::Unavailable(
                 "Approval control changed or left the conversation; no press sent".into(),

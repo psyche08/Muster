@@ -5,7 +5,110 @@ use crate::{desktop_chat::AxTree, profile::App};
 pub struct Card {
     pub prompt: String,
     pub options: Vec<usize>,
+    pub menu: Option<OnceMenu>,
     pub named: bool,
+}
+
+/// Native identities are part of the offer. Opening a menu must not
+/// rebind an existing interaction to a replacement card or button.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Target<E> {
+    Button(E),
+    Once { card: E, primary: E, trigger: E },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct OnceMenu {
+    card: usize,
+    primary: usize,
+    trigger: usize,
+    spec: &'static crate::profile::ApprovalMenu,
+}
+
+impl Card {
+    pub fn targets<E: Clone>(&self, tree: &AxTree, elements: &[E]) -> Vec<(String, Target<E>)> {
+        let mut targets: Vec<_> = self
+            .options
+            .iter()
+            .map(|&i| {
+                (
+                    tree.nodes[i].label().to_owned(),
+                    Target::Button(elements[i].clone()),
+                )
+            })
+            .collect();
+        if let Some(menu) = &self.menu {
+            targets.push((
+                menu.spec.once.to_owned(),
+                Target::Once {
+                    card: elements[menu.card].clone(),
+                    primary: elements[menu.primary].clone(),
+                    trigger: elements[menu.trigger].clone(),
+                },
+            ));
+        }
+        targets
+    }
+}
+
+fn unique(mut iter: impl Iterator<Item = usize>) -> Option<usize> {
+    let first = iter.next()?;
+    iter.next().is_none().then_some(first)
+}
+
+impl OnceMenu {
+    fn detect(profile: &App, tree: &AxTree, card: usize) -> Option<Self> {
+        let spec = profile.controls().approval_menu.as_ref()?;
+        let in_card = |i| path(tree, i).is_some_and(|p| p.contains(&card));
+        // Even a disabled direct choice is not an invitation to bypass it.
+        if tree
+            .nodes
+            .iter()
+            .enumerate()
+            .any(|(i, n)| n.role == "AXButton" && n.label() == spec.once && in_card(i))
+        {
+            return None;
+        }
+        let trigger = unique(tree.nodes.iter().enumerate().filter_map(|(i, n)| {
+            (n.role == "AXPopUpButton" && n.label() == spec.trigger && in_card(i)).then_some(i)
+        }))?;
+        let group = tree.nodes[trigger].parent?;
+        if group == card || tree.nodes[group].role != "AXGroup" || !tree.nodes[trigger].enabled {
+            return None;
+        }
+        let primary =
+            unique(tree.nodes.iter().enumerate().filter_map(|(i, n)| {
+                (n.parent == Some(group) && n.role == "AXButton").then_some(i)
+            }))?;
+        let button = &tree.nodes[primary];
+        (button.enabled && button.label() == spec.primary).then_some(Self {
+            card,
+            primary,
+            trigger,
+            spec,
+        })
+    }
+
+    /// Resolve only on the fresh tree that produced this offer. A menu in
+    /// another row, or a second match (even disabled), cannot be selected.
+    pub fn item(&self, tree: &AxTree, linked: usize) -> Option<usize> {
+        let group = tree.nodes.get(self.trigger)?.parent?;
+        let menu = tree.nodes.get(linked)?;
+        if !tree.complete
+            || menu.role != "AXGroup"
+            || menu.label() != self.spec.trigger
+            || !path(tree, linked)?.contains(&group)
+        {
+            return None;
+        }
+        let item = unique(tree.nodes.iter().enumerate().filter_map(|(i, n)| {
+            (n.role == "AXMenuItem"
+                && n.label() == self.spec.once
+                && path(tree, i)?.contains(&linked))
+            .then_some(i)
+        }))?;
+        tree.nodes[item].enabled.then_some(item)
+    }
 }
 
 /// Retention is presentation only. A response must observe the complete card
@@ -141,6 +244,7 @@ pub fn observe(profile: &App, tree: &AxTree) -> Option<Card> {
         prompt,
         options,
         named: card.is_some(),
+        menu: card.and_then(|i| OnceMenu::detect(profile, tree, i)),
     })
 }
 
@@ -225,6 +329,116 @@ mod tests {
         }
         tree
     }
+    fn split() -> AxTree {
+        let mut tree = fixture();
+        tree.nodes[7].parent = Some(9);
+        tree.nodes[7].title = "Always allow , Switches this session to Accept edits".into();
+        for (role, title, parent) in [
+            ("AXGroup", "", 1), // 9
+            ("AXPopUpButton", "More allow options", 9),
+            ("AXGroup", "", 9),
+            ("AXGroup", "More allow options", 11), // 12, AXLinkedUIElements
+            ("AXGroup", "", 12),
+            ("AXMenuItem", "Allow once", 13),
+        ] {
+            tree.nodes.push(AxNode {
+                role: role.into(),
+                title: title.into(),
+                parent: Some(parent),
+                enabled: true,
+                ..Default::default()
+            });
+        }
+        tree
+    }
+
+    #[test]
+    fn closed_split_offers_once_without_opening_and_binds_original_elements() {
+        let mut tree = split();
+        let elements: Vec<_> = (0..tree.nodes.len()).collect();
+        let open = observe(&CLAUDE_APP, &tree).unwrap();
+        let targets = open.targets(&tree, &elements);
+        assert_eq!(
+            targets,
+            vec![
+                ("Deny".into(), Target::Button(6)),
+                (
+                    "Allow once".into(),
+                    Target::Once {
+                        card: 1,
+                        primary: 7,
+                        trigger: 10
+                    }
+                ),
+            ]
+        );
+        tree.nodes.truncate(11);
+        let closed = observe(&CLAUDE_APP, &tree).unwrap();
+        assert_eq!(open, closed);
+        for index in [1, 6, 7, 10] {
+            let mut changed = elements.clone();
+            changed[index] = 100;
+            assert_ne!(closed.targets(&tree, &changed), targets);
+        }
+        tree.nodes[5].title = "a different operation".into();
+        assert_ne!(observe(&CLAUDE_APP, &tree).unwrap().prompt, open.prompt);
+    }
+
+    #[test]
+    fn direct_once_wins_and_unknown_or_ambiguous_splits_never_offer_once() {
+        let mut tree = split();
+        tree.nodes[7].title = "Allow once".into();
+        tree.nodes[14].title = "Always allow Switches this session to Accept edits".into();
+        let card = observe(&CLAUDE_APP, &tree).unwrap();
+        assert_eq!(card.options, vec![6, 7]);
+        assert!(card.menu.is_none());
+        for change in 0..9 {
+            let mut tree = split();
+            match change {
+                0 => tree.nodes[1].title.clear(),
+                1 => tree.nodes[7].title = "Unknown".into(),
+                2 => tree.nodes[7].parent = Some(1),
+                3 => tree.nodes[10].enabled = false,
+                4 => tree.nodes[10].parent = Some(0),
+                5 => tree.nodes.push(tree.nodes[10].clone()),
+                6 => tree.nodes.push(tree.nodes[7].clone()),
+                7 => tree.nodes[10].title.push('!'),
+                _ => {
+                    tree.nodes[7].title = "Allow once".into();
+                    tree.nodes[7].enabled = false;
+                }
+            }
+            assert!(
+                observe(&CLAUDE_APP, &tree).unwrap().menu.is_none(),
+                "{change}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_enabled_once_item_in_the_linked_group_can_be_pressed() {
+        let mut tree = split();
+        let menu = observe(&CLAUDE_APP, &tree).unwrap().menu.unwrap();
+        assert_eq!(menu.item(&tree, 12), Some(14));
+        assert_eq!(menu.item(&tree, 11), None);
+        tree.nodes[14].title = "Always allow".into();
+        assert_eq!(menu.item(&tree, 12), None);
+        tree.nodes[14].title = "Allow once".into();
+        tree.nodes[14].enabled = false;
+        assert_eq!(menu.item(&tree, 12), None);
+        tree.nodes.push(tree.nodes[14].clone());
+        tree.nodes[14].enabled = true;
+        assert_eq!(menu.item(&tree, 12), None);
+        tree.nodes.pop();
+        tree.nodes[12].parent = Some(1);
+        assert_eq!(menu.item(&tree, 12), None);
+        tree.nodes[12].parent = Some(11);
+        tree.nodes[14].parent = Some(9);
+        assert_eq!(menu.item(&tree, 12), None);
+        tree.nodes[14].parent = Some(14);
+        assert_eq!(menu.item(&tree, 12), None);
+    }
+
     #[test]
     fn command_card_projects_context_and_only_its_enabled_decisions() {
         let mut tree = fixture();

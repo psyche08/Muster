@@ -94,6 +94,7 @@ bound_window = true
 # computer use, by its own heading "Claude wants to use … on your
 # computer" (ADR 0461).
 permission_card_prefixes = ["Permission request:", "Claude wants to use "]
+approval_menu = { trigger = "More allow options", primary = "Always allow , Switches this session to Accept edits", once = "Allow once" }
 # ProseMirror re-reads its DOM: the prompt is set as the composer's value.
 draft = "value"
 # An empty composer reports an empty value.
