@@ -268,7 +268,8 @@ pub struct Questions {
     /// Polling attributes can return Chromium's stale browser-side cache;
     /// ask the renderer for a fresh read while waiting.
     pub refresh_renderer: bool,
-    /// A single-select card of plain buttons answers when one is pressed.
+    /// Single-select buttons dispatch on press. Paged checkbox choices
+    /// advance to the next question, retaining the final submit command.
     pub button_choices: bool,
     /// Optional single-select suggestion cards answer on press.
     pub immediate_suggestions: bool,

@@ -38,6 +38,15 @@ with a Claude profile opt-in for this exact combined name on choice
 controls, retaining unique form, distinct option and live page checks.
 Keep action buttons and other providers on their existing rules.
 
+On the first installed fix, selecting a single-choice checkbox moved
+directly to the next page. Reading the previous form again stopped the
+operation. A separate observation confirmed that choosing the last option
+changes Skip to Send all, with neither choice submitted yet. For this
+paged checkbox layout, advance by one choice only when a further question
+exists, then bind the next form afresh. Require the final enabled submit
+command on the last page. Preserve explicit Next for radio and multiple
+selection pages. Never use an answer option as a footer command.
+
 ## Alternatives
 
 A second RPC could race the original receipt. Retrying on every error could

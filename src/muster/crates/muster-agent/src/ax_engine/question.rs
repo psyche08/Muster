@@ -557,9 +557,9 @@ impl<E> Tree<E> {
             && self.command_control(form, cards.submit, false).is_some()
     }
 
-    /// Whether pressing the planned option answers by itself: an immediate
-    /// card, or a single-select card of plain buttons. Radio options (current
-    /// Claude pages) only select; the page's Next or Submit then acts.
+    /// A single-select checkbox page advances on press in recent Claude.
+    /// Never press Next as well. The final page still needs a fresh Submit.
+    /// Radio and multi-select pages keep their explicit page controls.
     pub fn answers_on_press(
         &self,
         form: &Form,
@@ -572,10 +572,20 @@ impl<E> Tree<E> {
                 && !plan.question.multi_select
                 && plan.labels.len() == 1
                 && plan.text.is_empty()
-                && form
+                && (form
                     .choices
                     .iter()
-                    .all(|&i| self.nodes[i].role == "AXButton"))
+                    .all(|&i| self.nodes[i].role == "AXButton")
+                    || (cards.paged
+                        && pending
+                            .questions
+                            .windows(2)
+                            .any(|pages| pages[0] == plan.question)
+                        && form
+                            .choices
+                            .iter()
+                            .all(|&i| self.nodes[i].role == "AXCheckBox")
+                        && self.command(form, cards.next).is_some())))
     }
 
     pub fn ready_form(
@@ -662,7 +672,10 @@ impl<E> Tree<E> {
             for label in labels {
                 let found: Vec<_> = (0..self.nodes.len())
                     .filter(|&i| {
-                        self.inside(i, root) && self.control(i, false) && self.named(i, label)
+                        self.inside(i, root)
+                            && !form.choices.contains(&i)
+                            && self.control(i, false)
+                            && self.named(i, label)
                     })
                     .collect();
                 match found.as_slice() {
@@ -1130,6 +1143,51 @@ mod tests {
         buttons.nodes[5].role = "AXButton".into();
         let form = buttons.form_for(&pending, &no, claude()).unwrap();
         assert!(buttons.answers_on_press(&form, claude(), &pending, &plan));
+    }
+
+    #[test]
+    fn claude_single_choice_checkboxes_advance_once_and_wait_for_send_all() {
+        let first = question("0", "First?");
+        let second = question("1", "Second?");
+        let mut pending = PendingInteraction {
+            questions: vec![first.clone(), second.clone()],
+            ..Default::default()
+        };
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXStaticText", "First?"),
+                node(Some(0), "AXCheckBox", "Yes"),
+                node(Some(0), "AXButton", "Next question"),
+                node(Some(0), "AXButton", "Skip"),
+            ],
+        };
+        let mut plan = AnswerPlan {
+            question: first,
+            labels: vec!["Yes".into()],
+            text: String::new(),
+        };
+        let form = tree.form_for(&pending, &plan.question, claude()).unwrap();
+        assert!(tree.answers_on_press(&form, claude(), &pending, &plan));
+        assert!(!tree.answers_on_press(&form, codex(), &pending, &plan));
+        pending.questions[0].multi_select = true;
+        plan.question.multi_select = true;
+        assert!(!tree.answers_on_press(&form, claude(), &pending, &plan));
+        tree.nodes[1].labels[0] = "Second?".into();
+        plan.question = second;
+        let form = tree.form_for(&pending, &plan.question, claude()).unwrap();
+        assert!(!tree.answers_on_press(&form, claude(), &pending, &plan));
+        tree.nodes[3].enabled = false;
+        assert!(
+            tree.ready_form(&pending, &plan.question, claude(), true)
+                .is_none()
+        );
+        tree.nodes[4].labels[0] = "Send all".into();
+        assert_eq!(tree.command(&form, claude().submit), Some(4));
+        assert!(tree.command(&form, codex().submit).is_none());
+        tree.nodes[4].enabled = false;
+        tree.nodes[2].labels[0] = "Send all".into();
+        assert!(tree.command(&form, claude().submit).is_none());
     }
 
     #[test]
