@@ -17,6 +17,8 @@ pub mod desktop_startup;
 pub mod desktop_update;
 mod drafts;
 mod locked_use_auth;
+#[cfg(target_os = "macos")]
+mod orca_history;
 mod render;
 mod send_diagnostics;
 mod session_diagnostics;
@@ -254,6 +256,12 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Loop>, ctx: Ctx, dir: PathBuf) {
     let mut state = State::new(ctx.backend.is_embedded(), ctx.backend.device_id());
     if cfg!(any(target_os = "macos", target_os = "windows")) && !state.embedded {
         state.locked_use_auth = Some(locked_use_auth::Preference::load(&dir));
+    }
+    #[cfg(target_os = "macos")]
+    if !state.embedded
+        && let Some(home) = std::env::home_dir()
+    {
+        state.orca_separate_history = orca_history::enabled(&home);
     }
     state.desktop_preferences = desktop_preferences::Preferences::load(&dir);
     if state.menu.supported {

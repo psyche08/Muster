@@ -36,6 +36,8 @@ message Intent {
     muster.v1.NetworkSetAccessModeRequest set_network_access_mode = 155;
     SetPolicy set_policy = 16;
     EditApplicationAccess edit_application_access = 157;
+    // Local Mac only. Applies immediately to the next Orca terminal.
+    bool set_orca_separate_history = 182;
     SelectDevice select_device = 17;
     SetRelay set_relay = 19;
     RequestAccessibility request_accessibility = 20;
@@ -282,6 +284,7 @@ message ApplicationAccessView {
   repeated string bundles = 1;
   string orca_bundle_id = 2;
   bool orca_enabled = 3;
+  bool orca_separate_history = 5;
   bool changed = 4;
 }
 message SetPolicy {

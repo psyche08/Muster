@@ -607,6 +607,17 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::SetScopes(s) => network::intent_set_scopes(state, ctx, s),
         It::SetNetworkAccessMode(r) => network::intent_set_network_access_mode(state, ctx, r),
         It::EditApplicationAccess(edit) => network::edit_application_access(state, edit),
+        It::SetOrcaSeparateHistory(enabled) => {
+            #[cfg(target_os = "macos")]
+            if !state.embedded
+                && state.screen == app::Screen::Settings
+                && let Some(home) = std::env::home_dir()
+            {
+                network::orca_history(state, &home, enabled);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = enabled;
+        }
         It::SetPolicy(p) => network::intent_set_policy(state, ctx, p),
         It::SelectDevice(s) => network::intent_select_device(state, s),
         It::SetDeviceLockedUse(r) => manual_locked_use::set(state, ctx, r),

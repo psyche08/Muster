@@ -1199,6 +1199,25 @@ async fn user_cancellation_withdraws_a_pending_operation_and_leaves_later_reads_
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn orca_history_is_local_persistent_and_independent_of_control() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut state = State::new(false, None);
+    state.go(Screen::Settings);
+    state.policy = Some(v1::Policy::default());
+    let view = |s: &State| crate::render::view_model(s).application_access.unwrap();
+    assert!(!view(&state).orca_separate_history);
+    let control = view(&state).orca_enabled;
+    for on in [true, false] {
+        network::orca_history(&mut state, temp.path(), on);
+        assert_eq!(view(&state).orca_separate_history, on);
+        assert_eq!(crate::orca_history::enabled(temp.path()), on);
+        assert_eq!(view(&state).orca_enabled, control);
+        assert!(!view(&state).changed);
+    }
+}
+
+#[test]
 fn settings_orca_switch_and_bundle_list_edit_the_same_draft() {
     let mut state = State::new(false, None);
     state.go(Screen::Settings);

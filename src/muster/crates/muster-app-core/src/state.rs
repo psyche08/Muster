@@ -457,6 +457,7 @@ pub struct State {
     pub pending: Vec<v1::PendingJoin>,
     pub policy: Option<v1::Policy>,
     pub application_access_draft: Option<Vec<String>>,
+    pub orca_separate_history: bool,
     pub selected: String,
     pub invite: Option<app::InviteView>,
     pub join: app::JoinView,
@@ -633,6 +634,7 @@ impl State {
             pending: Vec::new(),
             policy: None,
             application_access_draft: None,
+            orca_separate_history: false,
             selected: String::new(),
             invite: None,
             join: app::JoinView {

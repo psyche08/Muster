@@ -382,9 +382,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
 
 /// Do not give a second identity to the desktop store or a nested folder.
 fn separate_agent_dir(dir: PathBuf, own: Option<&std::path::Path>) -> Option<PathBuf> {
-    let dir = std::fs::canonicalize(dir)
-        .ok()
-        .filter(|path| path.is_dir())?;
+    // The Settings switch can create these roots after musterd starts.
+    // watch_homes watches a parent or polls until the directory appears.
+    let dir = match dir.symlink_metadata() {
+        Ok(m) if m.is_dir() || m.is_symlink() => {
+            std::fs::canonicalize(dir).ok().filter(|p| p.is_dir())?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => dir,
+        _ => return None,
+    };
     if let Some(own) = own {
         let primary = std::fs::canonicalize(own).unwrap_or_else(|_| own.to_owned());
         if dir.starts_with(&primary) || primary.starts_with(&dir) {

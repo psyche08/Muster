@@ -786,6 +786,19 @@ struct SettingsView: View {
             )
         }
         sharedMacsTile(showsAccess: true)
+        #if os(macOS)
+        if orcaInstalled && vm.hasApplicationAccess {
+            Section {
+                Toggle("Keep Orca CLI histories separate", isOn: Binding(
+                    get: { vm.applicationAccess.orcaSeparateHistory },
+                    set: { core.setOrcaSeparateHistory($0) }
+                ))
+                .accessibilityIdentifier("settings-orca-separate-history")
+                Text("New Orca zsh terminals store Codex sessions in ~/.orca/codex and Claude Code sessions in ~/.orca/claude. Enabling adds a startup rule to ~/.zshrc. Existing terminals and history stay as they are.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        #endif
         Section("Application access") {
             #if os(macOS)
             if orcaInstalled && vm.hasApplicationAccess {
