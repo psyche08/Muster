@@ -3194,6 +3194,7 @@ mod tests {
         /// The stages of a receipt; a replay of a key Orca never answered
         /// is refused as Orca refuses it.
         stages: Arc<Mutex<Vec<&'static str>>>,
+        log: Arc<Mutex<Value>>,
         answered: Arc<Mutex<Vec<String>>>,
     }
 
@@ -3204,6 +3205,7 @@ mod tests {
                 runs: Arc::new(Mutex::new(ORCA_AGENT)),
                 status: Arc::new(Mutex::new("idle")),
                 stages: Arc::new(Mutex::new(vec!["input_accepted", "turn_started"])),
+                log: Arc::new(Mutex::new(Value::Null)),
                 answered: Arc::new(Mutex::new(Vec::new())),
             }
         }
@@ -3221,6 +3223,10 @@ mod tests {
                             "truncated": false}),
                         None => json!({"agents": [], "truncated": false}),
                     },
+                    "agent.read" => {
+                        assert_eq!(params["id"], format!("orca_session_id:{ORCA_AGENT}"));
+                        panes.log.lock().unwrap().clone()
+                    }
                     "terminal.agentId" => {
                         assert_eq!(params["paneKey"], PANE);
                         let runs = *panes.runs.lock().unwrap();
@@ -3250,6 +3256,7 @@ mod tests {
                         let stages = panes.stages.lock().unwrap().clone();
                         json!({"send": {"handle": HANDLE, "accepted": true, "bytesWritten": 5,
                             "prompt": {"requestId": key, "stages": stages, "provider": "codex",
+                                "submit":{"enteredAt":123},
                                 "observation": "supported"}}})
                     }
                     other => panic!("unexpected {other}"),
@@ -3307,6 +3314,113 @@ mod tests {
             .filter(|request| request["method"] == "terminal.send")
             .cloned()
             .collect()
+    }
+
+    fn codex_log(entries: &[Value]) -> Value {
+        json!({"orcaSessionId": ORCA_AGENT, "kind":"terminal", "agent":"codex",
+            "source":"transcript","limited":false, "entries":entries})
+    }
+
+    #[tokio::test]
+    async fn busy_codex_can_consume_a_prompt_without_starting_another_turn() {
+        let panes = Panes::new();
+        *panes.listed.lock().unwrap() = Some("working");
+        *panes.status.lock().unwrap() = "working";
+        *panes.stages.lock().unwrap() = vec!["input_accepted"];
+        let user = json!({"kind":"message","role":"user","text":"hello"});
+        let assistant = json!({"kind":"message","role":"assistant","text":"hello"});
+        let prior = codex_log(std::slice::from_ref(&user));
+        *panes.log.lock().unwrap() = prior.clone();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        let at = bridge.serving().unwrap();
+        let first = bridge.prompt(&at, THREAD, Some("op-1".into()), "hello", None);
+        assert!(matches!(first, Err(Error::UnknownOutcome(_))), "{first:?}");
+        let lookup = || {
+            bridge
+                .prompt_lookup(bridge.leave(), &at, THREAD, "op-1")
+                .unwrap()
+        };
+        let matched = codex_log(&[user.clone(), assistant.clone(), user.clone()]);
+        for invalid in [
+            prior,
+            codex_log(&[user.clone(), assistant]),
+            codex_log(&[user.clone(), user.clone(), user]),
+            {
+                let mut v = matched.clone();
+                v["limited"] = json!(true);
+                v
+            },
+            {
+                let mut v = matched.clone();
+                v["orcaSessionId"] = json!("other");
+                v
+            },
+            {
+                let mut v = matched.clone();
+                v["entries"][0]["text"] = json!("changed");
+                v
+            },
+            {
+                let mut v = matched.clone();
+                v["entries"][2]["text"] = json!("hello ");
+                v
+            },
+        ] {
+            *panes.log.lock().unwrap() = invalid;
+            assert!(!lookup());
+        }
+        *panes.log.lock().unwrap() = matched;
+        assert!(lookup(), "the next matching user input is visible in Orca");
+        assert_eq!(panes.answered.lock().unwrap().len(), 1);
+        assert_eq!(
+            sent(&orca)
+                .iter()
+                .filter(|r| r.get("orchestrationContractVersion").is_none())
+                .count(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn busy_codex_requires_an_enter_receipt_even_when_the_text_matches() {
+        for entered in [true, false] {
+            let panes = Panes::new();
+            *panes.listed.lock().unwrap() = Some("working");
+            *panes.status.lock().unwrap() = "working";
+            *panes.stages.lock().unwrap() = vec!["input_accepted"];
+            let prior = json!({"kind":"message","role":"user","text":"first"});
+            *panes.log.lock().unwrap() = codex_log(std::slice::from_ref(&prior));
+            let log = panes.log.clone();
+            let script = panes.script();
+            let orca = Orca::start(
+                PROMPT_CAPS,
+                Box::new(move |req| {
+                    let mut response = script(req)?;
+                    if req["method"] == "terminal.send" {
+                        *log.lock().unwrap() = codex_log(&[
+                            prior.clone(),
+                            json!({"kind":"message","role":"user","text":"next"}),
+                        ]);
+                        if !entered {
+                            response["send"]["prompt"]["submit"] = json!({"withheldFor":"dialog"});
+                        }
+                    }
+                    Some(response)
+                }),
+            );
+            let codex = codex_thread(&orca);
+            let service = codex_service(&orca, codex.path()).await;
+            let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+            refresh(&service, &bridge, &Mac::new());
+            let at = bridge.serving().unwrap();
+            let result = bridge.prompt(&at, THREAD, Some("op".into()), "next", None);
+            assert_eq!(result.is_ok(), entered, "{result:?}");
+            assert_eq!(panes.answered.lock().unwrap().len(), 1);
+        }
     }
 
     #[tokio::test]
