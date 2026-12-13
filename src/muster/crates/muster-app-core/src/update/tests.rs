@@ -2869,8 +2869,9 @@ fn combined_terminal_menu_binds_each_choice_to_its_host() {
             .collect(),
         ..Default::default()
     });
+    let distro = "wsl/{00000000-0000-0000-0000-000000000001}";
     for host in ["bravo", "alpha"] {
-        let list = v1::TerminalSessionList {
+        let mut list = v1::TerminalSessionList {
             sources: ["tmux", "iterm2/tab"]
                 .into_iter()
                 .map(|s| v1::TerminalSource {
@@ -2880,19 +2881,39 @@ fn combined_terminal_menu_binds_each_choice_to_its_host() {
                 .collect(),
             ..Default::default()
         };
+        if host == "bravo" {
+            list.sources.push(v1::TerminalSource {
+                source: distro.into(),
+                label: "WSL · Test Linux".into(),
+            });
+        }
         terminals::msg_terminals(&mut state, 0, host.into(), Ok(list));
     }
     assert!(state.terminals.can_create);
-    assert_eq!(state.terminals.sources.len(), 4);
+    assert_eq!(state.terminals.sources.len(), 5);
     assert!(state.terminals.sources[0].label.starts_with("alpha · "));
     assert_eq!(
         terminals::creation_target(&state, "bravo/iterm2/tab"),
         Some(("bravo".into(), "iterm2/tab".into()))
     );
+    let choice = state
+        .terminals
+        .sources
+        .iter()
+        .find(|s| s.label == "bravo · WSL · Test Linux")
+        .unwrap()
+        .source
+        .clone();
+    assert_eq!(
+        terminals::creation_target(&state, &choice),
+        Some(("bravo".into(), distro.into()))
+    );
+    assert!(terminals::creation_target(&state, &format!("alpha/{distro}")).is_none());
     for bad in ["", "tmux", "other/tmux", "alpha/ghostty"] {
         assert!(terminals::creation_target(&state, bad).is_none());
     }
     state.network.as_mut().unwrap().members[1].presence = "offline".into();
+    assert!(terminals::creation_target(&state, &choice).is_none());
     assert!(terminals::creation_target(&state, "bravo/tmux").is_none());
     terminals::msg_terminals(&mut state, 0, "bravo".into(), Ok(Default::default()));
     assert_eq!(state.terminals.sources.len(), 2);
