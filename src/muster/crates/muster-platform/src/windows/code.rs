@@ -514,6 +514,37 @@ impl Surface {
         Ok(result?)
     }
 }
+/// Dispatch only to the verified desktop package, while the caller's
+/// process and input guards remain valid.
+pub(crate) fn launch_route(
+    route: &str,
+    check: impl Fn() -> Result<(), Error>,
+) -> Result<(), Error> {
+    let open = refused(Stage::Open);
+    let uri = Uri::CreateUri(&HSTRING::from(route)).map_err(&open)?;
+    let options = LauncherOptions::new().map_err(&open)?;
+    options
+        .SetTargetApplicationPackageFamilyName(&HSTRING::from(provider::CODE_PACKAGE))
+        .map_err(&open)?;
+    check()?;
+    let launch = Launcher::LaunchUriWithOptionsAsync(&uri, &options).map_err(&open)?;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while launch.Status().map_err(&open)?.0 == 0 {
+        if let Err(error) = check() {
+            let _ = launch.Cancel();
+            return Err(error);
+        }
+        if Instant::now() >= deadline {
+            let _ = launch.Cancel();
+            return Err(Stage::Open.fail("the launch did not finish within 4 s"));
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    if !launch.GetResults().map_err(&open)? {
+        return Err(Stage::Open.fail("Windows declined the launch"));
+    }
+    Ok(())
+}
 impl Window for Surface {
     type Editor = Element;
     type Submit = IUIAutomationInvokePattern;
@@ -531,30 +562,7 @@ impl Window for Surface {
         Ok(())
     }
     fn navigate(&self, route: &str) -> Result<(), Error> {
-        let open = refused(Stage::Open);
-        let uri = Uri::CreateUri(&HSTRING::from(route)).map_err(&open)?;
-        let options = LauncherOptions::new().map_err(&open)?;
-        options
-            .SetTargetApplicationPackageFamilyName(&HSTRING::from(provider::CODE_PACKAGE))
-            .map_err(&open)?;
-        self.check()?;
-        let launch = Launcher::LaunchUriWithOptionsAsync(&uri, &options).map_err(&open)?;
-        let deadline = Instant::now() + Duration::from_secs(4);
-        while launch.Status().map_err(&open)?.0 == 0 {
-            if let Err(error) = self.check() {
-                let _ = launch.Cancel();
-                return Err(error);
-            }
-            if Instant::now() >= deadline {
-                let _ = launch.Cancel();
-                return Err(Stage::Open.fail("the launch did not finish within 4 s"));
-            }
-            thread::sleep(Duration::from_millis(30));
-        }
-        if !launch.GetResults().map_err(&open)? {
-            return Err(Stage::Open.fail("Windows declined the launch"));
-        }
-        Ok(())
+        launch_route(route, || self.check())
     }
     /// Wait for a steady header, then read; read again while Codex is still
     /// re-rendering the thread, for up to [`SETTLE`] (ADR 0398). Any other

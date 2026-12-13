@@ -48,3 +48,15 @@ because a listed clipboard format supplied no backup handle. A type-only
 diagnostic must not promise restoration. Report a specific backup refusal
 and retain the all-formats safeguard. No clipboard contents or conversation
 titles are recorded. Twelve shared sender tests passed on the build Mac.
+
+## Publication
+
+[1.8.0](https://github.com/psyche08/Muster/releases/tag/v1.8.0) shipped
+from `0b8b8187ae09383b8f37340e570c8cdba96ef45b`. The six GitHub asset
+digests and 24 public download site files matched staging. Mac notarization,
+stapling, Gatekeeper, the signed update feed, the Windows portable payload,
+the Linux ARM64 TUI under a PTY, Android signing continuity, HarmonyOS
+internal testing and registered-device iOS build 239 were checked.
+The Windows ZIP has no Authenticode signature. The Apple build emitted
+deployment target and concurrency warnings. Publication is separate from
+installation and paired send acceptance. No TestFlight submission.

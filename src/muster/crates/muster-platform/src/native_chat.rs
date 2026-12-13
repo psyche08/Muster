@@ -138,11 +138,9 @@ async fn wait_for<T>(
 /// The session the page shows: a known conversation, the new-chat page,
 /// or none (another mode, a list or settings page).
 fn displayed(app: ChatApp, agent: &AgentService, tree: &AxTree) -> Option<String> {
-    if chat::mode(app, tree).chat != Some(true) {
-        return None;
-    }
-    let c = chat::conversation(app, tree)?;
-    Some(agent.chat_session_for(app, &c.key))
+    let c = chat::visible_conversation(app, tree)?;
+    let id = agent.chat_session_for(app, &c.key);
+    (!id.is_empty()).then_some(id)
 }
 
 async fn switch_to_chat(app: ChatApp, guard: &Guard, root: &Element) -> Result<(), Error> {
@@ -416,7 +414,13 @@ async fn show(
     if displayed(app, agent, &tree).as_deref() == Some(session) {
         return Ok(session.to_string());
     }
-    if let Some(dot) = chat::dot_id(session) {
+    if chat::dot_id(session).is_some() {
+        if !chat::is_dot_home(session) {
+            return Err(Error::Unavailable(
+                "Refresh the ChatGPT Dots catalog".into(),
+            ));
+        }
+        let route = "codex://dots";
         // Only dispatch to the checked launch's own bundle. A successful
         // handoff is not evidence of which page was opened.
         guard.check()?;
@@ -429,7 +433,7 @@ async fn show(
                 .arg("-g")
                 .arg("-a")
                 .arg(bundle)
-                .arg(format!("https://chatgpt.com/dots?id={dot}"))
+                .arg(route)
                 .status()
                 .await
                 .map_err(|e| Error::Io(e.to_string()))?;
@@ -438,25 +442,7 @@ async fn show(
             }
         }
         #[cfg(windows)]
-        {
-            let _ = dot;
-            let links: Vec<_> = tree
-                .preorder(0)
-                .into_iter()
-                .filter(|&i| {
-                    let n = &tree.nodes[i];
-                    n.role == "AXLink"
-                        && chat::key_from_url(app, &n.url)
-                            .is_some_and(|k| chat::session_id(app, &k) == session)
-                })
-                .collect();
-            let [index] = links.as_slice() else {
-                return Err(Error::Unavailable(
-                    "ChatGPT Dot is not uniquely visible".into(),
-                ));
-            };
-            press(&elements[*index], "the Dot")?;
-        }
+        crate::windows::code::launch_route(route, || guard.check())?;
         return wait_for(guard, root, false, NEW_CHAT_WAIT, "ChatGPT Dot", |tree| {
             displayed(app, agent, tree).filter(|id| id == session)
         })
@@ -547,6 +533,9 @@ pub async fn open(
     // since it was listed resolves to the session it had.
     let session = match driver.observe(agent).await {
         Some(Some(observed)) if observed == session => observed,
+        Some(Some(ref observed)) if chat::dot_id(observed).is_some() => {
+            return Err(Error::Conflict("Unexpected ChatGPT Dots page".into()));
+        }
         _ if chat::dot_id(&session).is_some() => {
             return Err(Error::Conflict(
                 "ChatGPT Dot changed during navigation".into(),
@@ -1367,9 +1356,7 @@ impl ChatDriver {
         }
         let root = os::window(&self.root).ok()?;
         let (tree, _) = take(&root, false).await;
-        let conversation = (chat::mode(self.app, &tree).chat == Some(true))
-            .then(|| chat::conversation(self.app, &tree))
-            .flatten();
+        let conversation = chat::visible_conversation(self.app, &tree);
         let previous = self.state.lock().unwrap().shown.clone();
         let (shown, running) = match conversation {
             Some(c) if c.key == ChatKey::New => {
@@ -1426,12 +1413,7 @@ impl ChatDriver {
     /// page for the `-new` session), with exactly one prompt field.
     fn locate(&self, agent: &AgentService, tree: &AxTree, session: &str) -> Result<Located, Error> {
         let name = self.app.name();
-        if chat::mode(self.app, tree).chat != Some(true) {
-            return Err(Error::Conflict(
-                format!("{name} is not showing its Chat mode; nothing was written").into(),
-            ));
-        }
-        let c = chat::conversation(self.app, tree).ok_or_else(|| {
+        let c = chat::visible_conversation(self.app, tree).ok_or_else(|| {
             Error::Conflict(
                 format!("{name} is not showing a conversation; nothing was written").into(),
             )
@@ -1627,6 +1609,7 @@ impl ChatDriver {
                 if step.check().is_err() { break None; }
                 if let Some(after) = chat::conversation(self.app, &tree)
                     && chat::confirms_send(&before, &after, text)
+                    && (!chat::is_dot_home(session) || agent.chat_session_for(self.app, &after.key) == session)
                 { break Some(session.to_string()); }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }

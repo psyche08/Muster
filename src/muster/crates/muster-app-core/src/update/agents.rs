@@ -332,7 +332,10 @@ fn watch_dots(
                 Ok(Ok(Resp::AgentSessions(page))) => page.sessions,
                 _ => vec![],
             };
-            rows.retain(muster_agent::desktop_chat::is_dot);
+            rows.retain(|s| {
+                muster_agent::desktop_chat::is_dot(s)
+                    && muster_agent::desktop_chat::is_dot_home(&s.id)
+            });
             for row in &mut rows {
                 row.device_id = device.clone();
                 row.device_name = name.clone();

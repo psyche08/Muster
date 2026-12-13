@@ -63,6 +63,76 @@ pub(crate) mod tests {
     use super::*;
     use crate::model::Role;
 
+    const HOME: &str = r#"
+AXApplication
+  AXWebArea title="Sample" url="app://-/index.html"
+    AXPopUpButton title="Switch mode, current mode: Codex"
+    AXToolbar title="Chat toolbar"
+      AXGroup/AXApplicationGroup title="Dot controls"
+    AXGroup/AXLandmarkMain
+      AXPopUpButton title="Customize your dot"
+      AXGroup/AXDocumentArticle
+        AXHeading
+          AXStaticText value="You"
+        AXGroup/AXTimeGroup
+          AXStaticText value="Yesterday"
+        AXStaticText value="Hello"
+      AXGroup/AXDocumentArticle
+        AXHeading title="Sample"
+        AXHeading title="You said: example"
+        AXStaticText value="First"
+      AXGroup/AXDocumentArticle
+        AXGroup
+          AXHeading title="Sample"
+          AXStaticText value="Second"
+      AXTextArea title="Message"
+"#;
+
+    #[test]
+    fn dots_home_uses_page_controls_and_per_article_speakers() {
+        let app = ChatApp::ChatGpt;
+        let page = tree(HOME);
+        assert_eq!(mode(app, &page).chat, Some(false));
+        let c = visible_conversation(app, &page).unwrap();
+        assert_eq!(c.key, ChatKey::Dot(DOT_HOME.into()));
+        assert_eq!(c.composer.len(), 1);
+        assert_eq!(c.lines.len(), 3);
+        assert_eq!(c.lines[0].role, Role::User);
+        assert_eq!(c.lines[0].text, "Hello");
+        assert_eq!(c.lines[1].role, Role::Assistant);
+        assert!(c.lines[1].text.contains("First"));
+        assert_eq!(c.lines[2].role, Role::Assistant);
+        assert_eq!(c.lines[2].text, "Second");
+        assert!(is_dot_home(&dots_session("account")));
+        for bad in ["home", "home-abc", &format!("home-{}", "A".repeat(64))] {
+            assert!(dot_id(&format!("codex-chat-dot:{bad}")).is_none());
+        }
+    }
+
+    #[test]
+    fn dots_home_rejects_ambiguous_or_spoofed_controls() {
+        let app = ChatApp::ChatGpt;
+        for bad in [
+            HOME.replace("Customize your dot", "Other"),
+            HOME.replace("app://-/index.html", "https://example.invalid/dots"),
+            HOME.replace("Chat toolbar", "Other"),
+            HOME.replace("AXToolbar", "AXGroup/AXDocumentArticle\n      AXToolbar")
+                .replace(
+                    "      AXGroup/AXApplicationGroup",
+                    "        AXGroup/AXApplicationGroup",
+                ),
+            HOME.replace(
+                "AXTextArea",
+                "AXButton title=\"Customize your dot\"\n      AXTextArea",
+            ),
+        ] {
+            assert!(conversation(app, &tree(&bad)).is_none());
+        }
+        let mut partial = tree(HOME);
+        partial.complete = false;
+        assert!(visible_conversation(app, &partial).is_none());
+    }
+
     /// Desktop locks are keyed by these names across daemon releases.
     #[test]
     fn chat_app_names_stay_the_lock_keys() {

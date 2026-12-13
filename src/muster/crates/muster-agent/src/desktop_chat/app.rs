@@ -66,7 +66,7 @@ pub enum ChatKey {
     New,
     /// The app's own conversation id (from its URL).
     Id(String),
-    /// ChatGPT desktop work conversation, never matched by title.
+    /// Dots home (unbound until observed against the catalog), or a legacy route.
     Dot(String),
     /// Only a title is exposed; unique titles select, renames are followed
     /// while the conversation is watched.
@@ -112,10 +112,30 @@ pub fn is_new_session(session: &str) -> bool {
 
 pub const DOTS_PROVIDER: &str = "chatgpt-dots";
 
+pub const DOT_HOME: &str = "home";
+
+pub(crate) fn dots_session(account: &str) -> String {
+    let digest = Sha256::digest(format!("dots:{account}"));
+    session_id(ChatApp::ChatGpt, &ChatKey::Dot(format!("home-{digest:x}")))
+}
+
+pub fn is_dot_home(session: &str) -> bool {
+    session
+        .strip_prefix("codex-chat-dot:home-")
+        .is_some_and(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        })
+}
+
+// Keep classifying old UUIDs for authorization and filtering. They must
+// never be aliases for an account's home.
 pub fn dot_id(session: &str) -> Option<&str> {
     session
         .strip_prefix("codex-chat-dot:")
-        .filter(|id| crate::viewer::is_uuid(id))
+        .filter(|id| crate::viewer::is_uuid(id) || is_dot_home(session))
 }
 
 pub fn is_dot(row: &muster_proto::v1::AgentSession) -> bool {

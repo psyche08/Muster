@@ -982,6 +982,8 @@ async fn installed_dots_catalog_read_only() {
         ..Default::default()
     });
     let dots = agent.local_dots().unwrap();
+    assert_eq!(dots.len(), 1);
+    assert!(muster_agent::desktop_chat::is_dot_home(&dots[0].id));
     assert!(dots.iter().all(muster_agent::desktop_chat::is_dot));
     assert!(dots.iter().all(|dot| {
         let id = muster_agent::desktop_chat::dot_id(&dot.id).unwrap();
