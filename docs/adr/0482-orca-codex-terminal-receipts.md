@@ -31,7 +31,11 @@ and exactly one new user entry matching the entire prompt after the same
 ordered history. Recheck the live launch, agent and unique pane. Exclude
 incomplete reads, withheld submission, permission dialogs, other roles,
 changed history and other sessions. Check on return and on subsequent
-receipt lookups without sending additional input.
+receipt lookups without sending additional input. The user entry may
+arrive after the original response. Keep an observed Enter on that
+pending operation so a receipt lookup need not reproduce the original
+submit fields. Revalidate the connected handle and pane before using
+this evidence. A lookup that lacks either proof cannot settle a send.
 
 For plugin sends retain the same provider queue, desktop lock, device
 grants, Locked Use, delivery guard and ledger. Only the window preflight
@@ -55,7 +59,8 @@ for approvals, questions or interruption.
 
 ## Verification
 
-Exercise idle and busy submissions, a delayed append, identical old input,
+Exercise idle and busy submissions, a delayed append with a sparse
+receipt lookup, identical old input,
 cross-session and incomplete transcripts, and withheld submissions. Check
 that only one non-replay prompt was issued. Repeat paired idle and busy sends on
 an installed Mac and compare the transcript, operation status and the

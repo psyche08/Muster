@@ -3331,7 +3331,17 @@ mod tests {
         let assistant = json!({"kind":"message","role":"assistant","text":"hello"});
         let prior = codex_log(std::slice::from_ref(&user));
         *panes.log.lock().unwrap() = prior.clone();
-        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let script = panes.script();
+        let orca = Orca::start(
+            PROMPT_CAPS,
+            Box::new(move |req| {
+                let mut response = script(req)?;
+                if req["method"] == "terminal.send" && req["orchestrationContractVersion"] == 2 {
+                    response["send"]["prompt"]["submit"] = Value::Null;
+                }
+                Some(response)
+            }),
+        );
         let codex = codex_thread(&orca);
         let service = codex_service(&orca, codex.path()).await;
         let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
@@ -3374,6 +3384,9 @@ mod tests {
             assert!(!lookup());
         }
         *panes.log.lock().unwrap() = matched;
+        *panes.runs.lock().unwrap() = "different-session";
+        assert!(!lookup(), "the original pane must still run this session");
+        *panes.runs.lock().unwrap() = ORCA_AGENT;
         assert!(lookup(), "the next matching user input is visible in Orca");
         assert_eq!(panes.answered.lock().unwrap().len(), 1);
         assert_eq!(

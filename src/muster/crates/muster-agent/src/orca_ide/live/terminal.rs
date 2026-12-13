@@ -64,6 +64,7 @@ pub(super) struct PendingPrompt {
     /// Set once the terminal is resolved, right before the prompt is sent.
     handle: Option<String>,
     baseline: Option<Baseline>,
+    entered: bool,
     text: String,
     confirmation: Option<crate::control_guard::Confirmation>,
 }
@@ -435,33 +436,56 @@ impl Bridge {
         at: &Serving,
         session: &str,
         operation: &str,
-        result: &Value,
+        result: Option<&Value>,
     ) -> bool {
-        let Some(row) = self
-            .prompts
-            .lock()
-            .unwrap()
-            .get(session)
-            .filter(|r| r.operation == operation)
-            .cloned()
-        else {
-            return false;
+        // A later lookup can have a shorter receipt. Retain proof of
+        // Enter only on this operation, for this launch and handle.
+        let row = {
+            let mut prompts = self.prompts.lock().unwrap();
+            let Some(row) = prompts
+                .get_mut(session)
+                .filter(|r| r.operation == operation)
+            else {
+                return false;
+            };
+            let (Some(before), Some(handle)) = (&row.baseline, &row.handle) else {
+                return false;
+            };
+            if before.at != *at {
+                return false;
+            }
+            row.entered |= result.is_some_and(|v| submitted(v, handle, &row.key));
+            if !row.entered {
+                return false;
+            }
+            row.clone()
         };
         let (Some(before), Some(handle)) = (row.baseline, row.handle) else {
             return false;
         };
-        if before.at != *at || !submitted(result, &handle, &row.key) {
-            return false;
-        }
         let Some((link, _)) = self.live(leave, at) else {
             return false;
         };
         let Some(users) = Baseline::users(&link, &before.orca) else {
-            log::debug!(target: "agent", "Orca Codex receipt lacks complete post-submit history");
+            log::info!(target: "agent", "Orca Codex receipt lacks complete post-submit history");
             return false;
         };
         let digest: [u8; 32] = Sha256::digest(&row.text).into();
-        users.strip_prefix(before.users.as_slice()) == Some(&[digest][..])
+        if users.strip_prefix(before.users.as_slice()) != Some(&[digest][..]) {
+            log::info!(target: "agent", "Orca Codex history pending: before={}, after={}, tail_matches={}",
+                before.users.len(), users.len(), users.last() == Some(&digest));
+            return false;
+        }
+        let (pane, worktree) = &before.pane;
+        let check = |request: Result<Request, Error>| {
+            link.call(&Launch(at.process), &request.ok()?, TIMEOUT).ok()
+        };
+        let current = check(Request::terminal_agent_id(pane, worktree));
+        let resolved = check(Request::terminal_resolve_pane(pane, worktree));
+        current.is_some_and(|v| v["orcaSessionId"].as_str().map(bare) == Some(before.orca.as_str()))
+            && resolved.is_some_and(|v| {
+                v["terminal"]["connected"] == true && v["terminal"]["handle"] == handle
+            })
             && self.live(leave, at).is_some()
             && self
                 .hosting
@@ -495,11 +519,16 @@ impl Bridge {
         let Some(handle) = &row.handle else {
             return Ok(false);
         };
+        if row.entered && self.consumed(leave, at, session, operation, None) {
+            self.settle_prompt(session, operation)?;
+            return Ok(true);
+        }
         let request = Request::terminal_prompt(handle, &row.text, &row.key, SUBMIT_WAIT, true)?;
         match self.operate(leave, at, &request, SEND_TIMEOUT) {
             Ok(result)
                 if outcome(&result) == Some(true)
-                    || self.consumed(leave, at, session, operation, &result) =>
+                    || (!row.entered
+                        && self.consumed(leave, at, session, operation, Some(&result))) =>
             {
                 self.settle_prompt(session, operation)?;
                 Ok(true)
@@ -582,6 +611,7 @@ impl Bridge {
                                 key: key.clone(),
                                 handle: None,
                                 baseline: None,
+                                entered: false,
                                 text: text.to_owned(),
                                 confirmation: confirmation.clone(),
                             },
@@ -640,7 +670,7 @@ impl Bridge {
                         why = refused(&result)
                     )))
                 }
-                None if self.consumed(leave, at, session, &operation, &result) => {
+                None if self.consumed(leave, at, session, &operation, Some(&result)) => {
                     self.settle_prompt(session, &operation)
                 }
                 None => {
