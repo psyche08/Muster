@@ -1325,3 +1325,113 @@ async fn thirty_viewer_switches_and_racing_answers_use_one_codex_turn() {
     );
     source.shutdown();
 }
+
+/// A Claude CLI request stays on the original child across a viewer
+/// handoff. The peer used by Claude Desktop is a different transport.
+#[tokio::test]
+async fn claude_stdio_handoff_delivers_each_explicit_decision_once() {
+    use muster_proto::v1::QuestionAnswer;
+    use serde_json::json;
+    for action in ["Allow once", "Deny", "two questions"] {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = NativeRuntime::with_programs(journal.path(), programs()).unwrap();
+        let (events, _) = tokio::sync::broadcast::channel(64);
+        let source = Source::new(runtime, events.clone());
+        let id = source
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "new",
+                &HashMap::new(),
+            )
+            .await
+            .unwrap();
+        let first = events.subscribe();
+        source.watch(std::slice::from_ref(&id));
+        source
+            .operation(&id, "send", Action::Send(action.into()))
+            .await
+            .unwrap();
+        let card = wait_prompt(&source, &id).await;
+        drop(first);
+        source.watch(&[]);
+        let _second = events.subscribe();
+        source.watch(std::slice::from_ref(&id));
+        source.refresh(&id).await.unwrap();
+        assert_eq!(source.pending(&id), [card.clone()]);
+        let reply = || {
+            if action == "two questions" {
+                assert_eq!(card.questions.len(), 2);
+                Action::Answers {
+                    interaction: card.id.clone(),
+                    answers: vec![
+                        QuestionAnswer {
+                            question_id: card.questions[1].id.clone(),
+                            option_ids: vec!["0".into(), "1".into()],
+                            ..Default::default()
+                        },
+                        QuestionAnswer {
+                            question_id: card.questions[0].id.clone(),
+                            option_ids: vec!["0".into()],
+                            ..Default::default()
+                        },
+                    ],
+                }
+            } else {
+                Action::Respond {
+                    interaction: card.id.clone(),
+                    option: action.into(),
+                }
+            }
+        };
+        let (left, right) = tokio::join!(
+            source.operation(&id, "left", reply()),
+            source.operation(&id, "right", reply())
+        );
+        assert_ne!(left.is_ok(), right.is_ok(), "{action}");
+        wait_turn(&source, &id, "Turn: completed").await;
+        let frames = frames(cwd.path());
+        let launches: Vec<_> = frames.iter().filter_map(|f| f["argv"].as_array()).collect();
+        assert_eq!(launches.len(), 1);
+        let args = launches[0];
+        assert!(
+            args.windows(2)
+                .any(|w| w[0] == "--permission-prompt-tool" && w[1] == "stdio")
+        );
+        assert!(!args.iter().any(|v| v == "--resume" || v == "--settings"));
+        let replies: Vec<_> = frames
+            .iter()
+            .filter(|f| f["type"] == "control_response")
+            .map(|f| &f["response"])
+            .collect();
+        assert_eq!(replies.len(), 1);
+        let r = replies[0];
+        assert_eq!(r["request_id"], "approval-1");
+        assert_eq!(r["subtype"], "success");
+        let decision = &r["response"];
+        assert!(decision.get("updatedPermissions").is_none());
+        if action == "two questions" {
+            assert_eq!(decision["behavior"], "allow");
+            assert_eq!(
+                decision["updatedInput"]["questions"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                2
+            );
+            assert_eq!(
+                decision["updatedInput"]["answers"],
+                json!({"Choose mode":"Safe","Choose shapes":"Circle, Square"})
+            );
+        } else if action == "Allow once" {
+            assert_eq!(
+                decision,
+                &json!({"behavior":"allow","updatedInput":{"command":"echo requested"}})
+            );
+        } else {
+            assert_eq!(decision["behavior"], "deny");
+        }
+        source.shutdown();
+    }
+}

@@ -16,14 +16,6 @@ impl AgentService {
                     }
                 }
                 ControllerEvent::Interaction(interaction) => {
-                    #[cfg(target_os = "macos")]
-                    if self
-                        .callback_cards(&session)
-                        .iter()
-                        .any(|card| claude_peer::callback::replaces(card, &interaction))
-                    {
-                        continue;
-                    }
                     self.inner
                         .lock()
                         .unwrap()

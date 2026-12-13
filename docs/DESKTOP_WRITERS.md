@@ -62,7 +62,7 @@ an instruction or ask for confirmation. Existing device permissions and
 Claude approvals still apply. A transcript receipt confirms delivery of
 the prompt. A model reply is a separate event. Check the original session
 if delivery remains unknown. Never repeat an uncertain send by another
-route. Questions and approvals use native controls unless a live callback is available.
+route.
 
 This path requires a unique current Desktop binding and a signed, idle
 worker with a private local messaging endpoint. A busy or unverifiable
@@ -70,40 +70,25 @@ advertised worker blocks submission. When no endpoint is advertised,
 the existing native controls remain available with Accessibility access.
 Regular Chat, Cowork and remote sessions have no new writer here.
 
-### Optional local approvals and question cards
+### Approvals and question cards
 
-[ADR 0478](adr/0478-claude-desktop-callbacks.md) adds a separate path for
-[PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest).
-It requires a signed installation at `/Applications/Muster.app` on the
-host. Opt in on that Mac for a single trusted project. The commands below
-show the current scope, enable it and remove it respectively.
+Muster requires no Claude hooks and does not edit Claude settings
+([ADR 0479](adr/0479-claude-without-hook-configuration.md)). Peer receipts
+cover conversation messages. Permission requests and answers follow the
+channel that owns the pending request.
 
-```sh
-python3 scripts/claude-desktop-hook.py --project "$PROJECT" status
-python3 scripts/claude-desktop-hook.py --project "$PROJECT" enable
-python3 scripts/claude-desktop-hook.py --project "$PROJECT" disable
-```
+- For an existing **Desktop Code** conversation, the desktop host owns
+  the worker's stdio control channel. Muster can read structured questions
+  from the transcript. The existing response path uses native desktop
+  controls. A peer prompt cannot confirm a decision on a tool.
+- For a **Claude Code CLI** conversation started in Muster, Shared Rust
+  reads the live control request and sends its answer on that worker's
+  stdio connection. This does not need Accessibility. Opening a new CLI
+  session cannot take over a pending Desktop request.
 
-Use `--user` in place of `--project "$PROJECT"` only for an explicit
-user-wide installation. Use a single scope. The script merges one hook
-into the selected settings file and preserves existing entries. Review
-the hook in Claude, then use a newly opened local Code session if the
-worker has not loaded it yet. Only a signed Claude Desktop worker can
-open a Muster card. Other clients invoking this helper get no decision.
-
-Open the same conversation in a paired viewer. A live callback carries
-the original tool input or the complete question list. Allow once or
-reject the tool, or answer all pages. There is no permanent allow action.
-If another client answers, the callback ends, or four minutes pass, check
-Claude for the current decision. On timeout Muster sends no answer. A
-callback receipt confirms writing the answer back to Claude. It does
-not guarantee that a tool ran or that Claude accepted the answer first.
-
-This route only handles requests emitted through that hook. Plan-mode
-changes, special desktop task cards, subagents and prompts with no active
-callback retain the native path. Installing the hook cannot take over
-a request that has already opened. Do not add it to a shared repository's
-tracked settings.
+Never post a confirmation phrase as a substitute for a tool response.
+If the original request is no longer present, refresh the conversation
+before making another decision.
 
 ### Earlier read-only observations
 
@@ -140,23 +125,3 @@ records with a bounded live snapshot, never by title or current directory.
   [Desktop MCP extension](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
   exposes tools to Claude. Installing it alone gives no guarantee that an
   idle desktop session accepts an inbound message.
-
-### Earlier hook research
-
-[Hooks](https://code.claude.com/docs/en/hooks) provide a narrower experiment.
-In a disposable opt-in workspace, start with observation of SessionStart,
-UserPromptSubmit, Stop and SessionEnd. Validate the exact session and
-tool-use identifiers, disconnect and timeout behavior. For AskUserQuestion,
-check whether this desktop version honors a PreToolUse result carrying
-the original questions and explicit answers. For PermissionRequest,
-require an explicit decision on the current request from an authorized
-viewer. A timeout, duplicate, revoked grant or stale response must leave
-the provider in control. A hook that runs during tool use cannot start an
-idle turn. Do not auto-approve or install global hooks during discovery.
-
-No Claude settings, hooks or permissions were changed. No public
-writer was established for regular Claude Chat or Cowork. Keep the existing
-native send route for those surfaces. To promote any proposed route, use
-two disposable sessions, prove one original user turn and reply, no sibling
-delivery, one answer and one approval across a viewer switch, and confirm
-the desktop remains usable after disconnect.

@@ -386,7 +386,7 @@ impl Handler for MusterHandler {
             // cached pending card; even a locked host can answer without an unlock.
             if let Req::AgentInspect(r) = &request
                 && let Some(agent) = daemon.agent()
-                && (agent.retains_native_controller(&r.session) || has_callback(agent, &r.session))
+                && agent.retains_native_controller(&r.session)
                 && agent
                     .pending(&r.session)
                     .iter()
@@ -3340,18 +3340,6 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     native_operation(daemon, request, session).await
 }
 
-fn has_callback(agent: &muster_agent::AgentService, session: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        agent.has_claude_callback(session)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (agent, session);
-        false
-    }
-}
-
 async fn native_operation(
     daemon: &Arc<Daemon>,
     request: Req,
@@ -3379,11 +3367,7 @@ async fn native_operation(
         }
         Ok(())
     };
-    #[cfg(target_os = "macos")]
-    let callback = matches!(&request, Req::AgentRespond(r) if muster_agent::claude_peer::callback::named(&r.interaction));
-    #[cfg(not(target_os = "macos"))]
-    let callback = false;
-    if !plugin && !callback && !matches!(&request, Req::AgentSend(_)) {
+    if !plugin && !matches!(&request, Req::AgentSend(_)) {
         require_accessibility()?;
     }
     if matches!(
@@ -3467,7 +3451,7 @@ async fn native_operation(
         None
     };
     #[cfg(target_os = "macos")]
-    let native = !plugin && !callback && writer.is_none() && peer.is_none();
+    let native = !plugin && writer.is_none() && peer.is_none();
     #[cfg(not(target_os = "macos"))]
     let native = !plugin;
     if native && matches!(&request, Req::AgentSend(_)) {
@@ -3605,25 +3589,14 @@ async fn native_operation(
                     r.session.clone()
                 };
                 let question_count = r.answers.len();
-                let op_id = r.op_id.clone();
                 let mut response = ledgered(
                     daemon,
-                    &op_id,
+                    &r.op_id,
                     "agent.respond",
                     &subject,
                     true,
                     &body,
                     async move {
-                        #[cfg(target_os = "macos")]
-                        if callback {
-                            agent
-                                .respond_claude_callback(
-                                    &r,
-                                    muster_platform::macos::codesign::claude_callback_worker,
-                                )
-                                .await?;
-                            return Ok(r.interaction);
-                        }
                         if !r.answers.is_empty() {
                             if r.session.is_empty() {
                                 return Err(crate::Error::Invalid(muster_agent::display!(

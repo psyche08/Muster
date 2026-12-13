@@ -49,12 +49,12 @@ fn uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-pub(super) fn private_dir(path: &Path) -> bool {
+fn private_dir(path: &Path) -> bool {
     fs::symlink_metadata(path)
         .is_ok_and(|m| m.is_dir() && m.uid() == uid() && m.mode() & 0o077 == 0)
 }
 
-pub(super) fn read_owned(path: &Path, private: bool) -> Option<Vec<u8>> {
+fn read_owned(path: &Path, private: bool) -> Option<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

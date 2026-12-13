@@ -192,11 +192,6 @@ impl AgentService {
                 }
             }
         }
-        #[cfg(target_os = "macos")]
-        for card in self.callback_cards(id) {
-            pending.retain(|old| !claude_peer::callback::replaces(&card, old));
-            pending.push(card);
-        }
         if let Ok(messages) = self.queued_messages(id) {
             pending.extend(messages.iter().map(|m| m.interaction(id)));
         }

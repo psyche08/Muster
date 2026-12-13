@@ -587,4 +587,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0475](0475-session-continuity.md) | Accepted, installed acceptance pending | Continue a session on its owning host across viewer changes |
 | [0476](0476-desktop-writer.md) | Accepted, paired idle-send acceptance verified | Send through the existing desktop thread owner |
 | [0477](0477-claude-desktop-peer.md) | Accepted | Continue a live Claude Desktop Code session from a paired viewer |
-| [0478](0478-claude-desktop-callbacks.md) | Accepted | Answer live Claude Desktop permission callbacks from a paired viewer |
+| [0478](0478-claude-desktop-callbacks.md) | Superseded by 0479 | Answer live Claude Desktop permission callbacks from a paired viewer |
+| [0479](0479-claude-without-hook-configuration.md) | Accepted | Keep Claude desktop continuation independent of hook configuration |

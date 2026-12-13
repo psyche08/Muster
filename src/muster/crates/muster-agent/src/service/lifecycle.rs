@@ -38,8 +38,6 @@ impl AgentService {
             pending_readers: Default::default(),
             history_warming: Mutex::new(HashSet::new()),
             #[cfg(target_os = "macos")]
-            claude_callbacks: Default::default(),
-            #[cfg(target_os = "macos")]
             desktop_writes: Default::default(),
             open_locks: Mutex::new(HashMap::new()),
             chatgpt_catalog: Mutex::new(chat_catalog::LocalCatalog::default()),
