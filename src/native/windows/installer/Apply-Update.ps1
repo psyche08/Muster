@@ -289,6 +289,19 @@ function Install-MachineRelease {
     }
 }
 
+function Get-MachineInstallArguments([string]$executable, [string]$command) {
+    # Base64 of the UTF-16 installer exceeds the Windows command line limit.
+    # Start-Process joins arguments verbatim. Quote one native argument,
+    # doubling backslashes before embedded quotes and the closing delimiter.
+    $escaped = ($command -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1'
+    $arguments = '-NoProfile -NonInteractive -Command "' + $escaped + '"'
+    # Include executable quotes, separator and terminating NUL.
+    if ($executable.Length + $arguments.Length + 4 -gt 32767) {
+        throw 'The machine installer exceeds the Windows command line limit.'
+    }
+    return $arguments
+}
+
 if (![Environment]::Is64BitProcess -or $PSVersionTable.PSEdition -ne 'Desktop') {
     $systemDirectory = [Environment]::SystemDirectory
     if (![Environment]::Is64BitProcess) { $systemDirectory = Join-Path ([Environment]::GetFolderPath('Windows')) 'Sysnative' }
@@ -335,11 +348,11 @@ $pipe = [IO.Pipes.NamedPipeServerStream]::new($pipeName, [IO.Pipes.PipeDirection
 $body = (Get-Item Function:\Install-MachineRelease).ScriptBlock.ToString()
 $nodeSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $command = "try { & { $body } '$pipeName' $($manifest.Length) '$manifestHash' '$nodeSid'; exit 0 } catch { [Console]::Error.WriteLine(" + '$_' + "); exit 1 }"
-$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 $ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
 try {
+    $arguments = Get-MachineInstallArguments $ps $command
     $connection = $pipe.WaitForConnectionAsync()
-    $installed = Start-Process -FilePath $ps -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded)
+    $installed = Start-Process -FilePath $ps -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -WindowStyle Hidden -PassThru -ArgumentList $arguments
     if (!$connection.Wait(30000)) { throw 'The machine installer did not connect.' }
     $pipe.Write($manifest, 0, $manifest.Length)
     foreach ($entry in $release.files.psobject.Properties) {

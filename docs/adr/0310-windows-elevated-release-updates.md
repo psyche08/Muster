@@ -25,3 +25,18 @@ Updates require a local administrator. Existing processes may finish using their
 Exercise the package entry point, manifest pin, staged file hashes and fixed machine destination. Check that a cancelled elevation leaves the old per-user activation intact. Test a reapplication, a corrupted payload and rollback separately from service installation and remote desktop acceptance.
 
 Windows packaging ran with previously built x64 application binaries and pinned terminal inputs. A standard-user harness exercised the actual pipe transfer, verified staging, same-version reapplication and rejection of a corrupt payload or an altered installed version. Simulated UAC cancellation and manifest tampering left per-user activation untouched. The production ACL check accepted the tested Program Files parent and rejected the user-owned daemon. Actual UAC consent, alternate administrator credentials, production activation and rollback remain to be exercised on the next device update.
+
+### Windows 1.8.0 installation follow-up
+
+The machine installer grew past 45,000 characters when encoded as UTF-16
+Base64. The local upgrade failed at process creation before prompting for
+UAC. Keep the same in-memory installer and one-way payload pipe. Pass the
+installer as one quoted Windows PowerShell command, escaping quotes and
+backslashes for the native argument parser. Check the full command length
+before elevation. Loading another script from the extracted directory after
+approval would introduce a second read of a user-writable file.
+
+Check the real function body through Windows PowerShell without invoking the
+installation, including a length regression and quoting edge cases. Verify
+the resulting package separately on an enrolled machine, including service
+registration, shortcut activation, node identity and virtual networking.
