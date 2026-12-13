@@ -231,8 +231,6 @@ pub struct AgentService {
     pending_readers: questions::PendingReaders,
     history_warming: Mutex<HashSet<String>>,
     #[cfg(target_os = "macos")]
-    claude_callbacks: Mutex<HashMap<String, claude_peer::callback::Pending>>,
-    #[cfg(target_os = "macos")]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     chatgpt_catalog: Mutex<chat_catalog::LocalCatalog>,

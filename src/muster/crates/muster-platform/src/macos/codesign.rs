@@ -182,32 +182,6 @@ pub fn observe_process_start(pid: u32) -> std::io::Result<Option<u64>> {
     Ok(process_info(pid)?.map(|(start, _)| start))
 }
 
-/// The daemon and its transient callback helper must run exactly the same
-/// signed executable. App updates invalidate in-flight callback clients.
-pub fn same_muster_image(pid: u32) -> bool {
-    let Some(own) = signed_image(std::process::id()) else {
-        return false;
-    };
-    signed_image(pid).is_some_and(|peer| peer.cdhash == own.cdhash)
-        && process_satisfies(
-            pid,
-            "anchor apple generic and identifier \"dev.linsheng.musterd\"",
-        )
-}
-
-/// The hook command uses exec, making the worker its direct parent.
-pub fn claude_callback_worker(helper: u32) -> Option<muster_agent::controller::ProcessIdentity> {
-    let launch = process_info(helper).ok()??;
-    if launch.1 <= 1 || !same_muster_image(helper) {
-        return None;
-    }
-    let start = claude_desktop_worker(launch.1)?;
-    (process_info(helper).ok()?? == launch).then_some(muster_agent::controller::ProcessIdentity {
-        pid: launch.1,
-        start,
-    })
-}
-
 /// Claude Desktop can launch Code directly or via its launcher. Verify
 /// both signed endpoints and keep the observed lineage stable.
 pub fn claude_desktop_worker(pid: u32) -> Option<u64> {

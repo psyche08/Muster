@@ -96,7 +96,14 @@ for line in sys.stdin:
                 sys.exit(0)
             emit(f)
             if question:
-                emit({'type':'control_request','request_id':'approval-1','request':{'subtype':'can_use_tool','tool_name':'AskUserQuestion','input':{'questions':[{'question':'Choose mode','header':'Mode','multiSelect':False,'options':[{'label':'Safe','description':'default'}]}]}}})
+                questions = [{'question': 'Choose mode', 'header': 'Mode', 'multiSelect': False,
+                              'options': [{'label': 'Safe', 'description': 'default'}]}]
+                if 'two questions' in str(f):
+                    questions.append({'question': 'Choose shapes', 'header': 'Shapes', 'multiSelect': True,
+                                      'options': [{'label': 'Circle'}, {'label': 'Square'}]})
+                emit({'type': 'control_request', 'request_id': 'approval-1',
+                      'request': {'subtype': 'can_use_tool', 'tool_name': 'AskUserQuestion',
+                                  'input': {'questions': questions}}})
             else:
                 emit({'type':'control_request','request_id':'approval-1','request':{'subtype':'can_use_tool','tool_name':'Bash','input':{'command':'echo requested'}}})
         elif f.get('type') == 'control_response':

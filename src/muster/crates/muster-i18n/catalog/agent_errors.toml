@@ -1841,8 +1841,3 @@ note = "An attempted Claude peer send has no matching transcript receipt."
 en = "Enter a message without Claude peer envelope tags"
 zh-Hans = "请输入正文，不要包含 Claude 对端消息的封装标签"
 note = "The message would conflict with Claude framing."
-
-[claude_callback_unconfirmed]
-en = "The Claude callback ended before confirming delivery. Check the original request before responding again"
-zh-Hans = "Claude 回调结束，未确认答复已送达。再次操作前请核对原请求"
-note = "The callback may already have written the response."
