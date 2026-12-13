@@ -168,7 +168,12 @@ impl AgentService {
             runtime.process_state
         } else {
             controller
-                .filter(|_| d.provider.driver().controller_knows_process())
+                // A live plugin knows its own terminal even when the
+                // provider's desktop controller relies on registered workers.
+                .filter(|c| {
+                    c.kind() == ControllerKind::Plugin
+                        || d.provider.driver().controller_knows_process()
+                })
                 .map(|c| c.process_state())
                 .unwrap_or_else(|| {
                     if inner.exited.contains(id) {

@@ -42,3 +42,14 @@ in Rust. On installed hosts check actual new files, absence from the default
 index, live Orca identity, paired delivery and provider receipt separately.
 Signing, installation, device results and any gaps are reported independently
 of source tests.
+
+### Terminal state during installed verification
+
+A paired Mac received both isolated providers' exact replies once, but
+Claude Code showed unknown activity while Orca reported a live, idle pane.
+Claude Desktop intentionally relies on its registered workers. A verified
+Orca controller already reports its terminal process and activity (ADR 0446).
+Use that signal in the absence of a fresh worker observation. Never infer
+liveness from a private transcript or directory. Check idle, active and
+detached states on a synthetic Orca connection and verify the paired result
+again on the updated build.

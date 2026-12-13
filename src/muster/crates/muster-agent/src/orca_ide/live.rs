@@ -3738,6 +3738,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn isolated_claude_uses_the_terminal_state_without_a_desktop_worker() {
+        let panes = Panes::new();
+        let script = panes.script();
+        let orca = Orca::start(
+            PROMPT_CAPS,
+            Box::new(move |request| {
+                let mut reply = script(request)?;
+                if let Some(row) = reply.pointer_mut("/agents/0") {
+                    row["agent"] = json!("claude");
+                }
+                Some(reply)
+            }),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("projects/example");
+        std::fs::create_dir_all(&project).unwrap();
+        let user =
+            json!({"type":"user","entrypoint":"cli","message":{"role":"user","content":"hello"}});
+        std::fs::write(project.join(format!("{THREAD}.jsonl")), format!("{user}\n")).unwrap();
+        let identities = crate::orca_ide::identity::tests::record(orca.dir.path());
+        crate::orca_ide::identity::tests::link(&identities, ORCA_AGENT, "claude", THREAD, "local");
+        let service = AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            orca_claude_home: Some(dir.path().to_owned()),
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            offline_app_fixtures: true,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        assert_ne!(service.session(THREAD).unwrap().process_state, "running");
+        for (reported, expected) in [("done", "idle"), ("working", "running")] {
+            *panes.listed.lock().unwrap() = Some(reported);
+            refresh(&service, &bridge, &mac);
+            let row = service.session(THREAD).unwrap();
+            assert_eq!(row.process_state, "running");
+            assert_eq!(row.state, expected);
+        }
+        *panes.listed.lock().unwrap() = None;
+        refresh(&service, &bridge, &mac);
+        attached(&service, &[]).await;
+        assert_ne!(service.session(THREAD).unwrap().process_state, "running");
+        assert!(service.require_desktop_input(THREAD).is_err());
+    }
+
+    #[tokio::test]
     async fn isolated_codex_accepts_only_the_live_orca_controller() {
         let panes = Panes::new();
         let orca = Orca::start(PROMPT_CAPS, panes.script());
