@@ -8,6 +8,46 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Older builds name the menu button. Newer builds use the current title
+/// on both the button and its menu. Neither is evidence of thread identity.
+pub const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"];
+
+pub fn thread_headers(
+    tree: &crate::desktop_chat::AxTree,
+    expandable: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let mut legacy = Vec::new();
+    let mut titles = Vec::new();
+    for (i, node) in tree.nodes.iter().enumerate() {
+        if !node.enabled
+            || node.title.trim().is_empty()
+            || !matches!(node.role.as_str(), "AXButton" | "AXPopUpButton")
+        {
+            continue;
+        }
+        let Some(bar) = tree
+            .ancestors(i)
+            .map(|a| &tree.nodes[a])
+            .find(|n| n.role == "AXToolbar")
+        else {
+            continue;
+        };
+        if CHAT_ACTIONS.contains(&node.title.as_str()) {
+            legacy.push(i);
+        } else if matches!(
+            bar.title.as_str(),
+            "Chat toolbar" | "聊天工具栏" | "对话工具栏"
+        ) {
+            titles.push(i);
+        }
+    }
+    if !legacy.is_empty() {
+        return legacy;
+    }
+    titles.retain(|i| expandable(*i));
+    titles
+}
+
 /// Each observation and OS operation belongs to the same signed process,
 /// window and physical input generation.
 pub trait Window {
@@ -379,6 +419,42 @@ mod tests {
     };
     const ID: &str = "10000000-0000-4000-8000-000000000001";
     const OTHER: &str = "20000000-0000-4000-8000-000000000002";
+
+    #[test]
+    fn only_the_chat_toolbar_can_supply_a_dynamic_menu() {
+        use crate::desktop_chat::{AxNode, AxTree};
+        let node = |role: &str, title: &str, parent| AxNode {
+            role: role.into(),
+            title: title.into(),
+            enabled: true,
+            parent,
+            ..Default::default()
+        };
+        let mut tree = AxTree {
+            complete: true,
+            nodes: vec![
+                node("AXToolbar", "Chat toolbar", None),
+                node("AXButton", "Sample thread", Some(0)),
+                node("AXButton", "Share", Some(0)),
+                node("AXToolbar", "Other", None),
+                node("AXPopUpButton", "Sample thread", Some(3)),
+            ],
+        };
+        assert_eq!(thread_headers(&tree, |i| i != 2), vec![1]);
+        assert!(thread_headers(&tree, |_| false).is_empty());
+        tree.nodes
+            .push(node("AXPopUpButton", "Sample thread", Some(0)));
+        assert_eq!(thread_headers(&tree, |i| i != 2), vec![1, 5]);
+        tree.nodes[1].enabled = false;
+        tree.nodes[5].title.clear();
+        assert!(thread_headers(&tree, |i| i != 2).is_empty());
+        tree.nodes[1].enabled = true;
+        tree.nodes[5].title = "Chat actions".into();
+        assert_eq!(
+            thread_headers(&tree, |_| panic!("legacy needs no probe")),
+            vec![5]
+        );
+    }
 
     struct Fixture {
         _dir: tempfile::TempDir,

@@ -38,7 +38,7 @@ const BUSY: [&str; 7] = [
     "停止",
     "排队",
 ];
-const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"];
+use native_code_send::CHAT_ACTIONS;
 const BUTTONS: [&str; 2] = ["AXButton", "AXPopUpButton"];
 
 /// How long the thread's header may keep re-rendering after Codex was asked
@@ -121,6 +121,18 @@ struct Tree {
 /// for one on screen, its value.
 type Editor = (usize, EditorFacts, Option<IUIAutomationValuePattern>);
 impl Tree {
+    fn headers(&self) -> Vec<usize> {
+        native_code_send::thread_headers(&self.ax, |i| {
+            self.elements[i].control().is_ok_and(|control| unsafe {
+                control
+                    .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                        UIA_ExpandCollapsePatternId,
+                    )
+                    .is_ok()
+            })
+        })
+    }
+
     fn ancestor(&self, index: usize, pred: impl Fn(&AxNode) -> bool) -> bool {
         let mut parent = self.ax.nodes[index].parent;
         while let Some(i) = parent {
@@ -341,12 +353,10 @@ impl Surface {
     /// The header's Chat actions button in a fresh snapshot.
     fn header(&self) -> Result<Option<Element>, LinkStop> {
         let tree = self.read_tree()?;
-        Ok(
-            match tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")[..] {
-                [one] => Some(tree.elements[one].clone()),
-                _ => None,
-            },
-        )
+        Ok(match tree.headers()[..] {
+            [one] => Some(tree.elements[one].clone()),
+            _ => None,
+        })
     }
     /// Wait until the header's Chat actions button is the same element in
     /// two snapshots [`STEADY`] apart, so that the menu is not opened on a
@@ -448,17 +458,18 @@ impl Surface {
     /// A header still being drawn is [`LinkStop::Changing`].
     fn copied_link(&self, tree: &Tree, address: &str) -> Result<String, LinkStop> {
         let copy = ["Copy", "复制"];
-        let header = match tree.find(&BUTTONS, &CHAT_ACTIONS, |n| n.role == "AXToolbar")[..] {
-            [one] => tree.elements[one].clone(),
+        let index = match tree.headers()[..] {
+            [one] => one,
             [] => {
                 return Err(LinkStop::Changing(Stage::ThreadLink.missing(format!(
-                    "page address {address}; 0 Chat actions buttons in a toolbar, {} in all",
+                    "page address {address}; 0 thread menus in a toolbar, {} Chat actions buttons in all",
                     tree.find(&BUTTONS, &CHAT_ACTIONS, |_| true).len()
                 ))));
             }
             ref many => return Err(Stage::ThreadLink.ambiguous(many.len()).error().into()),
         };
-        let opened = match self.open_menu(&header) {
+        let title = tree.ax.nodes[index].title.as_str();
+        let opened = match self.open_menu(&tree.elements[index]) {
             Ok(opened) => opened,
             Err(stop @ (LinkStop::Changing(_) | LinkStop::Opened(_) | LinkStop::MenuOpen)) => {
                 return Err(stop);
@@ -471,7 +482,7 @@ impl Surface {
             }
         };
         let result = (|| {
-            let item = self.wait_menu(&copy, &CHAT_ACTIONS).map_err(|_| {
+            let item = self.wait_menu(&copy, &[title]).map_err(|_| {
                 Error::Unavailable("Codex did not expose Copy in Chat actions".into())
             })?;
             self.expand(Stage::ThreadLink, &item)?;
@@ -781,6 +792,10 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     let buttons = |roles: &[&str], labels: &[&str]| {
         count(&|n| n.enabled && roles.contains(&n.role.as_str()) && labels.contains(&n.label()))
     };
+    out.push_str(&format!(
+        "thread menu candidates: {}\n",
+        tree.headers().len()
+    ));
     // Matched by title, as the adapter matches them; a button named only
     // in its help text is counted apart, since the adapter would miss it.
     out.push_str(&format!(
@@ -802,7 +817,7 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
             format!(
-                "clipboard: {formats} formats; each can be put back, up to 128 MiB of data in all\n"
+                "clipboard: {formats} formats; types supported; actual backup and 128 MiB limit checked at send time\n"
             )
         }
         Ok((formats, false)) => format!(
