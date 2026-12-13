@@ -364,6 +364,8 @@ struct QueueSpec {
 #[serde(deny_unknown_fields)]
 struct QuestionsSpec {
     recommended_suffix: Option<String>,
+    #[serde(default)]
+    choice_description: bool,
     skip: Option<Labels>,
     editor_placeholders: Option<Labels>,
     open: Option<Labels>,
@@ -863,8 +865,9 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         };
         let questions = match &spec.questions {
             Some(q) => format!(
-                "Some(Questions {{ recommended_suffix: {:?}, skip: {}, editor_placeholders: {}, open: {}, submit: {}, commands_via_focused_space: {}, next: {}, back: {}, other: {}, paged: {}, refresh_renderer: {}, button_choices: {}, immediate_suggestions: {} }})",
+                "Some(Questions {{ recommended_suffix: {:?}, choice_description: {}, skip: {}, editor_placeholders: {}, open: {}, submit: {}, commands_via_focused_space: {}, next: {}, back: {}, other: {}, paged: {}, refresh_renderer: {}, button_choices: {}, immediate_suggestions: {} }})",
                 q.recommended_suffix,
+                q.choice_description,
                 q.skip
                     .as_ref()
                     .map_or_else(|| "&[]".into(), |labels| self.labels(&at, labels)),

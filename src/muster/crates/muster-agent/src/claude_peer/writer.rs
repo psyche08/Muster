@@ -44,6 +44,67 @@ pub struct ClaudePeer {
     verify: Verify,
 }
 
+/// Only a transport loss before submission can offer native input. A
+/// rejected or unconfirmed prompt always remains an error.
+pub enum PeerSend {
+    Confirmed(String),
+    UseAccessibility,
+}
+
+impl PeerSend {
+    /// The callback shares the caller's ledger and is consumed at most once.
+    pub async fn finish<E: From<Error>, F: Future<Output = Result<String, E>>>(
+        self,
+        native: impl FnOnce() -> F,
+    ) -> Result<String, E> {
+        match self {
+            Self::Confirmed(id) => Ok(id),
+            Self::UseAccessibility => {
+                control_guard::check()?;
+                if !control_guard::current_delivery().is_some_and(|d| d.not_started()) {
+                    return Err(unknown().into());
+                }
+                // Construct the navigation future only on fallback. Its size
+                // must not grow every daemon RPC stack frame (ADR 0226).
+                Box::pin(native()).await
+            }
+        }
+    }
+}
+
+fn transport_down(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        NotFound | ConnectionRefused | ConnectionAborted | ConnectionReset | BrokenPipe | TimedOut
+    )
+}
+
+// None is an absent or unreachable endpoint. A reachable but untrusted
+// socket, or a permissions error, cannot authorize a second route.
+async fn connect(path: &Path) -> Result<Option<UnixStream>, Error> {
+    let parent = path.parent().ok_or_else(changed)?;
+    if !private_dir(parent) {
+        return Err(changed());
+    }
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(m) if m.file_type().is_socket() && m.uid() == uid() && m.mode() & 0o077 == 0 => {}
+        _ => return Err(changed()),
+    }
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::UnixStream::connect(path),
+    )
+    .await
+    {
+        Err(_) => Ok(None),
+        Ok(Err(e)) if transport_down(&e) => Ok(None),
+        Ok(Ok(stream)) => stream.into_std().map(Some).map_err(|_| changed()),
+        Ok(Err(_)) => Err(changed()),
+    }
+}
+
 fn uid() -> u32 {
     // SAFETY: no parameters or pointers.
     unsafe { libc::geteuid() }
@@ -254,7 +315,7 @@ impl ClaudePeer {
         agent: &Arc<AgentService>,
         id: &str,
         text: &str,
-    ) -> Result<String, Error> {
+    ) -> Result<PeerSend, Error> {
         if self.target.session != id {
             return Err(changed());
         }
@@ -263,22 +324,7 @@ impl ClaudePeer {
         let mid = crate::cli::runtime::uuid_v4();
         let frame = message(&mid, text)?;
         let path = endpoint(self.target.pid);
-        if !private_dir(Path::new("/tmp/cc-socks"))
-            || !fs::symlink_metadata(&path).is_ok_and(|m| {
-                m.file_type().is_socket() && m.uid() == uid() && m.mode() & 0o077 == 0
-            })
-        {
-            return Err(changed());
-        }
-        let mut stream = tokio::time::timeout(
-            Duration::from_secs(2),
-            tokio::net::UnixStream::connect(&path),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .and_then(|s| s.into_std().ok())
-        .ok_or_else(changed)?;
+        let stream = connect(Path::new(&path)).await?;
         let agent = agent.clone();
         let text = text.to_owned();
         control_guard::spawn_blocking(move || {
@@ -286,10 +332,13 @@ impl ClaudePeer {
             let guard = agent.desktop_write_guard(&t.session);
             guard.admit()?;
             control_guard::check()?;
-            if !same_user(&stream)
-                || crate::deepseek_app::peer_pid(&stream) != Some(t.pid)
-                || agent.peer_target(&t.session, self.verify)?.as_ref() != Some(&t)
-            {
+            if agent.peer_target(&t.session, self.verify)?.as_ref() != Some(&t) {
+                return Err(changed());
+            }
+            let Some(mut stream) = stream else {
+                return Ok(PeerSend::UseAccessibility);
+            };
+            if !same_user(&stream) || crate::deepseek_app::peer_pid(&stream) != Some(t.pid) {
                 return Err(changed());
             }
             stream.set_nonblocking(false).map_err(|_| changed())?;
@@ -321,7 +370,17 @@ impl ClaudePeer {
             let auth = json!({"type":"auth","token":token}).to_string() + "\n";
             control_guard::delivery_enter(true);
             control_guard::check()?;
-            stream.write_all(auth.as_bytes()).map_err(|_| changed())?;
+            // This frame contains no prompt. After guard.arm below, even
+            // the same socket error must leave the original receipt in place.
+            if let Err(e) = stream.write_all(auth.as_bytes()) {
+                if transport_down(&e) {
+                    control_guard::check()?;
+                    if agent.peer_target(&t.session, self.verify)?.as_ref() == Some(&t) {
+                        return Ok(PeerSend::UseAccessibility);
+                    }
+                }
+                return Err(changed());
+            }
             let origin = Origin::now("send");
             control_guard::check()?;
             guard.arm(origin.clone(), Some(receipt), None)?;
@@ -334,7 +393,7 @@ impl ClaudePeer {
             loop {
                 if guard.confirmed_operation(&operation) {
                     log::info!("Claude Desktop peer confirmed by original transcript");
-                    return Ok(t.session);
+                    return Ok(PeerSend::Confirmed(t.session));
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() || control_guard::check().is_err() {
@@ -351,6 +410,60 @@ impl ClaudePeer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn ax_is_lazy_and_requires_a_provably_unsubmitted_delivery() {
+        let calls = std::cell::Cell::new(0);
+        let native = || async {
+            calls.set(calls.get() + 1);
+            Ok::<_, Error>("ax".to_owned())
+        };
+        assert!(PeerSend::UseAccessibility.finish(native).await.is_err());
+        control_guard::Delivery::default()
+            .scope(async {
+                assert_eq!(
+                    PeerSend::Confirmed("peer".into())
+                        .finish(native)
+                        .await
+                        .unwrap(),
+                    "peer"
+                );
+                assert_eq!(calls.get(), 0);
+                control_guard::delivery_enter(true);
+                assert_eq!(
+                    PeerSend::UseAccessibility.finish(native).await.unwrap(),
+                    "ax"
+                );
+                control_guard::delivery_attempt();
+                assert!(matches!(
+                    PeerSend::UseAccessibility.finish(native).await,
+                    Err(Error::UnknownOutcome(_))
+                ));
+                assert_eq!(calls.get(), 1);
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn unreachable_private_socket_allows_ax_but_identity_failures_do_not() {
+        let temp = tempfile::Builder::new().tempdir_in("/private/tmp").unwrap();
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = temp.path().join("peer.sock");
+        assert!(connect(&path).await.unwrap().is_none());
+        let listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(connect(&path).await.unwrap().is_some());
+        drop(listener);
+        assert!(connect(&path).await.unwrap().is_none());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(connect(&path).await.is_err());
+        let other = temp.path().join("other");
+        std::os::unix::fs::symlink(&path, &other).unwrap();
+        assert!(connect(&other).await.is_err());
+        assert!(!transport_down(
+            &std::io::ErrorKind::PermissionDenied.into()
+        ));
+    }
+
     #[test]
     fn stale_wrong_busy_and_unsigned_workers_do_not_receive_input() {
         let id = "11111111-1111-4111-8111-111111111111";

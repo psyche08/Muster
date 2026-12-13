@@ -223,11 +223,17 @@ labels = [
 [controls.questions]
 # AskUserQuestion displays the first recommendation as a separate badge.
 recommended_suffix = " (Recommended)"
+# Recent Desktop renders one AXCheckBox name with the label and description.
+choice_description = true
 skip = ["Skip", "跳过"]
 # AXPress focuses Submit, Next and Back but does not activate them in current
 # Claude forms (ADR 0017, ADR 0134).
 commands_via_focused_space = true
-submit = "$submit"
+# A completed paged checkbox card replaces Skip with Send all.
+submit = [
+    "Send all", "Submit", "Submit answers", "Submit answer", "Send answers",
+    "Send answer", "Send", "发送", "提交", "提交回答",
+]
 next = "$next"
 back = "$back"
 other = "$other"

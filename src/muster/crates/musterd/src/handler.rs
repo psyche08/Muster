@@ -3340,6 +3340,52 @@ pub(crate) async fn locked_operation(daemon: &Arc<Daemon>, request: Req) -> Resu
     native_operation(daemon, request, session).await
 }
 
+#[cfg(target_os = "macos")]
+async fn quiet_before_send(
+    agent: &muster_agent::AgentService,
+    session: &str,
+) -> Result<(), muster_agent::Error> {
+    muster_agent::control_guard::wait_for_quiet(
+        crate::agent_bridge::session_input_idle(agent, session),
+        Duration::from_millis(250),
+        Duration::from_secs(3),
+    )
+    .await
+}
+
+/// Stay in the same provider FIFO and ledger entry, keeping any prepared
+/// attachments and the original operation's unconfirmed-write guard.
+#[cfg(target_os = "macos")]
+async fn claude_ax_fallback(
+    daemon: &Arc<Daemon>,
+    agent: &Arc<muster_agent::AgentService>,
+    session: &str,
+    text: &str,
+    ownership: Arc<dyn Send + Sync>,
+) -> Result<String, Error> {
+    let (app, _) = crate::agent_bridge::session_app(agent, session)
+        .filter(|(app, _)| app.provider() == "claude")
+        .ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(agent_errors::CLAUDE_PEER_CHANGED))
+        })?;
+    log::info!("Claude peer unavailable before submission, trying AX");
+    crate::navigation_restore::run(
+        daemon,
+        app,
+        Some(session),
+        crate::locked_use::navigation_is_covered()?,
+        ownership,
+        Default::default(),
+        async {
+            quiet_before_send(agent, session).await?;
+            agent.require_desktop_input(session)?;
+            crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
+            Ok(agent.send_to(session, text).await?)
+        },
+    )
+    .await
+}
+
 async fn native_operation(
     daemon: &Arc<Daemon>,
     request: Req,
@@ -3464,20 +3510,19 @@ async fn native_operation(
         .map(|(app, _)| app);
     #[cfg(target_os = "macos")]
     let destination = session.clone();
+    #[cfg(target_os = "macos")]
+    let ownership = Arc::new(_app);
+    #[cfg(target_os = "macos")]
+    let fallback_ownership = ownership.clone();
     let operation = async {
         #[cfg(target_os = "macos")]
         if what == "send"
             && native
             && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
         {
-            muster_agent::control_guard::wait_for_quiet(
-            crate::agent_bridge::session_input_idle(agent, &session),
-            Duration::from_millis(250),
-            Duration::from_secs(3),
-        )
-        .await.inspect_err(|error| {
-            log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-        })?;
+            quiet_before_send(agent, &session).await.inspect_err(|error| {
+                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+            })?;
         }
         if native {
             crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, &request)
@@ -3572,7 +3617,20 @@ async fn native_operation(
                         }
                         #[cfg(target_os = "macos")]
                         if let Some(peer) = peer {
-                            return Ok(peer.send(&agent, &r.session, &text).await?);
+                            let result = peer.send(&agent, &r.session, &text).await?;
+                            return result
+                                .finish(|| async {
+                                    require_accessibility()?;
+                                    claude_ax_fallback(
+                                        daemon,
+                                        &agent,
+                                        &r.session,
+                                        &text,
+                                        fallback_ownership,
+                                    )
+                                    .await
+                                })
+                                .await;
                         }
                         // A new desktop chat answers with the conversation it became.
                         Ok(agent.send_to(&r.session, &text).await?)
@@ -3667,7 +3725,7 @@ async fn native_operation(
             app,
             Some(&destination),
             crate::locked_use::navigation_is_covered()?,
-            Arc::new(_app),
+            ownership,
             if what == "inspect" && app.provider() == "claude" {
                 agent.inspection_navigation(&destination)
             } else {
