@@ -10,7 +10,7 @@ use std::{
 
 /// Older builds name the menu button. Newer builds use the current title
 /// on both the button and its menu. Neither is evidence of thread identity.
-pub const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"];
+pub const CHAT_ACTIONS: [&str; 3] = ["Chat actions", "聊天操作", "对话操作"]; // i18n: Codex menu labels
 
 pub fn thread_headers(
     tree: &crate::desktop_chat::AxTree,
@@ -36,7 +36,7 @@ pub fn thread_headers(
             legacy.push(i);
         } else if matches!(
             bar.title.as_str(),
-            "Chat toolbar" | "聊天工具栏" | "对话工具栏"
+            "Chat toolbar" | "聊天工具栏" | "对话工具栏" // i18n: Codex toolbar labels
         ) {
             titles.push(i);
         }

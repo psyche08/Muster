@@ -214,6 +214,15 @@ fn signed_by(path: &[u16], expected: &str) -> bool {
     }
 }
 
+/// Use the package registered for this user, then check the actual CLI
+/// signature as a package family name alone does not prove its publisher.
+pub fn signed_codex_cli() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStrExt;
+    let path = muster_agent::codex_writer::packaged_cli()?;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    signed_by(&wide, "OpenAI OpCo, LLC").then_some(path)
+}
+
 fn is_provider(h: HANDLE, app: ChatApp) -> bool {
     let mut path = vec![0u16; 32768];
     let mut len = path.len() as u32;

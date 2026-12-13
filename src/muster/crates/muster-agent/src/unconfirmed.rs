@@ -142,7 +142,7 @@ impl WriteGuard {
         self.confirm_origin(origin, Evidence::ComposerQueue)
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     pub(crate) fn confirm_app_server(&self, origin: &Origin) -> bool {
         self.confirm_origin(origin, Evidence::AppServer)
     }

@@ -77,7 +77,7 @@ const CODEX_PACKAGE_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
 /// found through the package API (ADR 0384). Every caller of [`resolve`]
 /// gets it when no other `codex.exe` is found: Muster-run CLI sessions, side
 /// chat and composer predictions.
-fn app_bundled(agent: &str, home: Option<&Path>) -> Vec<PathBuf> {
+pub(crate) fn app_bundled(agent: &str, home: Option<&Path>) -> Vec<PathBuf> {
     if agent != "codex" {
         return Vec::new();
     }

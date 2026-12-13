@@ -165,7 +165,7 @@ impl AgentService {
 
     /// Existing controller only: no navigation, unlock, CLI fallback or send.
     pub async fn lookup_send(&self, id: &str, operation: &str) -> Result<bool, Error> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(guard) = self.pending_desktop_write(id) {
             let token = operation.to_owned();
             return crate::control_guard::spawn_blocking(move || guard.confirmed_operation(&token))
@@ -183,7 +183,7 @@ impl AgentService {
     /// conversation a new desktop chat became.
     /// See [`Controller::release_unconfirmed`].
     pub fn release_unconfirmed(&self, id: &str, operation: &str) -> Result<(), Error> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(guard) = self.pending_desktop_write(id) {
             return guard.release(operation);
         }
@@ -197,7 +197,7 @@ impl AgentService {
         operation: &str,
         persist: &crate::control_guard::Confirmation,
     ) -> Result<(), Error> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(guard) = self.pending_desktop_write(id) {
             return guard.user_confirm(operation, persist);
         }

@@ -3,7 +3,7 @@
 See [ADR 0476](adr/0476-desktop-writer.md) and [ADR 0477](adr/0477-claude-desktop-peer.md).
 Results below are specific to the tested desktop builds. A session listing alone confers no write access.
 
-## ChatGPT Code on macOS
+## ChatGPT Code on macOS and Windows
 
 A loaded Codex thread can be written by another client of its existing
 [app-server](https://learn.chatgpt.com/docs/app-server). The host reads the
@@ -11,41 +11,64 @@ exact ID, checks the provider's direct-input flag and idle or active state,
 then sends one turn/start or one turn/steer with the observed turn ID.
 It checks the result on that same connection. There is no thread/resume,
 desktop subscription change, model override or retry. A missed receipt
-continues to block a second write even if the next controller uses AX.
+continues to block a second write even if the next controller uses native controls.
 Normal ChatGPT Chat and Dots have different identities and transports.
 
 A desktop already connected to a compatible managed local daemon needs no
-launcher. Some desktop builds launch a private stdio child even if a managed
-daemon is running. Use an explicit launch for this case. Check the host is
-idle, quit ChatGPT normally and use the separately built and signed
-muster-codex-desktop helper as CODEX_CLI_PATH for that launch only. The
-helper requires the standard ChatGPT application path. It forwards the
-desktop's runtime arguments to the bundled binary and bridges the desktop
-client to that exact child over a private Unix socket. The desktop keeps its
-own permissions and resolves questions and approval requests. Existing
-SSH connections and the managed server stay separate. A normal relaunch
-restores the original startup path. This option depends on version-specific
-desktop behavior and should be tested after an app update.
+launcher. Some desktop builds use a private stdio child even when a managed
+daemon is running. The optional Muster relay forwards the desktop arguments
+to the bundled CLI and shares that exact child over a private local Unix
+socket. It recognizes only the observed Code runtime command. Other commands
+and policy probes pass through. The desktop handles permissions, questions
+and approvals as before. There is no TCP listener.
 
-Build the optional helper from the Rust workspace with
-`cargo build --locked --release -p muster-agent --bin muster-codex-desktop`.
-Use the signed binary from the host operator. A sample launch after normal
-quit, with the helper installed at the chosen absolute path, is
+### Persistent setup on the host
+
+Use the helper shipped with the installed host build ([ADR 0491](adr/0491-persistent-desktop-ipc.md)).
+It is built with `cargo build --locked --release -p musterd --bins`. Enable
+once from the final install location, under the ordinary desktop user.
+On macOS this requires ChatGPT in Applications. On Windows it requires
+the registered Codex Store package and its signed bundled CLI.
+
+On macOS run
 
 ```sh
-open -n --env "CODEX_CLI_PATH=$HOME/Library/Application Support/Muster/desktop/muster-codex-desktop" /Applications/ChatGPT.app
+/Applications/Muster.app/Contents/Helpers/muster-codex-desktop --muster-ipc enable
 ```
 
-Only the runtime invocation observed on the tested desktop build opts in.
-Policy probes and other CLI commands go directly to the bundled executable.
-The launcher does not change startup items. After opening a dedicated test
-thread, check the host log for a desktop app-server acknowledgement and
-verify the matching user turn and provider reply on the original ID.
+On Windows run from the installed directory containing Muster.exe
 
-Do not use a local launcher to take over a session in an already running app.
-An ordinary launch with no reachable owner uses existing native controls.
-No cross-device authorization changes. Never expose the local socket over
-the network or export account state to a viewer.
+```powershell
+.\muster-codex-desktop.exe --muster-ipc enable
+```
+
+Substitute `status` to inspect the startup configuration or `disable` to
+remove it before moving or uninstalling the helper. This is opt-in. It sets
+the user's `CODEX_CLI_PATH`, which other applications launched in the same
+environment can also see. A different user override is left alone. macOS
+applies the setting to the login session and restores it with a user
+LaunchAgent at login. Windows stores a user environment variable and
+notifies the shell. Its ZIP updater follows an existing override only when
+it points to the helper beside the previous version's shortcut target.
+
+No command restarts ChatGPT or changes a running conversation. Quit the
+desktop normally when idle and reopen it from the Dock or Start menu.
+If its parent still has the previous environment, sign out and back in.
+On a Mac a one-time alternative remains available with no persistent change.
+
+```sh
+open -n --env "CODEX_CLI_PATH=/Applications/Muster.app/Contents/Helpers/muster-codex-desktop" /Applications/ChatGPT.app
+```
+
+### Verify the route
+
+Startup configuration does not prove a write. With an approved test thread,
+check the host log for `selected desktop app-server IPC`, then
+`desktop app-server acknowledged`. Verify the matching user turn and
+provider reply on the original ID. Missing owners and unloaded threads
+use native controls (AX on macOS, UI Automation on Windows). A changed
+target or unconfirmed submission stops delivery. Verify this again after
+desktop updates. Never expose the local socket over the network.
 
 ## Claude Desktop on macOS
 

@@ -207,6 +207,17 @@ pub(super) struct InstalledProcess {
     handle: OwnedHandle,
     pid: u32,
 }
+/// Match the socket peer to a live, signed package CLI in this login.
+pub(crate) fn codex_owner(pid: u32) -> bool {
+    let Some(expected) = muster_platform::signed_codex_cli() else {
+        return false;
+    };
+    let Ok(session) = process_session(std::process::id()) else {
+        return false;
+    };
+    InstalledProcess::open(pid, &expected, Some(session)).is_ok()
+}
+
 impl InstalledProcess {
     fn open(pid: u32, expected: &Path, session: Option<u32>) -> io::Result<Self> {
         let raw = unsafe {

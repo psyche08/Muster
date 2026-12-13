@@ -540,7 +540,7 @@ fn read_lines(tree: &AxTree, region: usize, dots: bool) -> Vec<ChatLine> {
             let speaker = tree.text_of(head);
             match speaker.trim() {
                 "" => continue,
-                "You" | "你" | "您" => lines.start(Role::User),
+                "You" | "你" | "您" => lines.start(Role::User), // i18n: desktop speaker heading
                 _ => lines.start(Role::Assistant),
             }
             for &child in body {
