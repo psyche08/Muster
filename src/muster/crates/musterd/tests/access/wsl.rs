@@ -88,6 +88,20 @@ async fn wait_line(stream: &mut Call, id: &str, expected: &str) {
     .expect("missing computed WSL output");
 }
 
+async fn history(remote: &Client, id: &str) -> Vec<String> {
+    let Resp::TerminalLines(history) = remote
+        .call(Req::TerminalHistory(v1::TerminalHistoryRequest {
+            session: id.into(),
+            lines: 100,
+        }))
+        .await
+        .unwrap()
+    else {
+        panic!("missing WSL history")
+    };
+    history.lines.into_iter().map(|line| line.text).collect()
+}
+
 async fn check_end(remote: &Client, stream: &mut Call, id: &str) {
     timeout(Duration::from_secs(10), async {
         while !frame(stream, id).await.ended {}
@@ -148,8 +162,7 @@ async fn create_and_reattach(host: &Arc<Daemon>, peer: &str, remote: &Client, di
 
     let mut stream = attach(remote, id).await;
     assert!(frame(&mut stream, id).await.full);
-    // Count executions in the shell. ConPTY can repaint the same output
-    // into the visible grid after a resize moves it into scrollback.
+    // Check execution and displayed output independently across a ConPTY repaint.
     let probe = input(
         id,
         "probe",
@@ -186,22 +199,46 @@ async fn create_and_reattach(host: &Arc<Daemon>, peer: &str, remote: &Client, di
         .await
         .unwrap();
     wait_line(&mut stream, id, "runs=1 size=24 96").await;
-    let Resp::TerminalLines(history) = remote
-        .call(Req::TerminalHistory(v1::TerminalHistoryRequest {
+    assert_eq!(
+        history(remote, id)
+            .await
+            .iter()
+            .filter(|line| line.trim() == expected)
+            .count(),
+        1,
+        "resizing must retain exactly one copy of the shell result"
+    );
+
+    // Force real overflow across the boundary between scrollback and the screen.
+    remote
+        .call(input(
+            id,
+            "rows",
+            r"printf 'row-%s\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16",
+        ))
+        .await
+        .unwrap();
+    wait_line(&mut stream, id, "row-16").await;
+    remote
+        .call(Req::TerminalResize(v1::TerminalResizeRequest {
             session: id.clone(),
-            lines: 100,
+            cols: 96,
+            rows: 12,
         }))
         .await
-        .unwrap()
-    else {
-        panic!("missing WSL history")
-    };
-    assert!(
-        history
-            .lines
-            .iter()
-            .any(|line| line.text.trim() == expected)
-    );
+        .unwrap();
+    remote
+        .call(input(id, "smaller", "stty size"))
+        .await
+        .unwrap();
+    wait_line(&mut stream, id, "12 96").await;
+    let rows: Vec<_> = history(remote, id)
+        .await
+        .iter()
+        .filter_map(|line| line.trim().strip_prefix("row-"))
+        .map(|n| n.parse::<u32>().unwrap())
+        .collect();
+    assert_eq!(rows, (1..=16).collect::<Vec<_>>());
     remote
         .call(Req::TerminalClose(v1::TerminalCloseRequest {
             session: id.clone(),
