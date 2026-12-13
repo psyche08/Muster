@@ -65,9 +65,13 @@ if delivery remains unknown. Never repeat an uncertain send by another
 route.
 
 This path requires a unique current Desktop binding and a signed, idle
-worker with a private local messaging endpoint. A busy or unverifiable
-advertised worker blocks submission. When no endpoint is advertised,
-the existing native controls remain available with Accessibility access.
+worker with a private local messaging endpoint. With no advertised endpoint,
+Muster uses the existing native controls. If the socket disappears, refuses
+the connection or times out before submission, Muster automatically tries
+Accessibility once for the same send ([ADR 0480](adr/0480-claude-peer-ax-fallback.md)).
+This may temporarily select the conversation. The Mac must grant Accessibility
+access for this step. Busy or unverified workers block submission. A missing
+receipt after a possible write never triggers automatic resending.
 Regular Chat, Cowork and remote sessions have no new writer here.
 
 ### Approvals and question cards
@@ -79,8 +83,9 @@ channel that owns the pending request.
 
 - For an existing **Desktop Code** conversation, the desktop host owns
   the worker's stdio control channel. Muster can read structured questions
-  from the transcript. The existing response path uses native desktop
-  controls. A peer prompt cannot confirm a decision on a tool.
+  from the transcript. Approvals and question responses always use
+  Accessibility on the original desktop card, even when peer messaging
+  works. A peer prompt cannot confirm a decision on a tool.
 - For a **Claude Code CLI** conversation started in Muster, Shared Rust
   reads the live control request and sends its answer on that worker's
   stdio connection. This does not need Accessibility. Opening a new CLI

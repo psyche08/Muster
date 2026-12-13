@@ -94,6 +94,7 @@ pub(super) fn update_additional(
 fn cards(profile: &AppProfile) -> &'static muster_agent::profile::Questions {
     const NONE: muster_agent::profile::Questions = muster_agent::profile::Questions {
         recommended_suffix: None,
+        choice_description: false,
         skip: &[],
         editor_placeholders: &[],
         open: &[],

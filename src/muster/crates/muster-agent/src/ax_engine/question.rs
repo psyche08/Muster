@@ -49,9 +49,14 @@ pub fn normalized(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+struct ChoiceNames<'a> {
+    labels: Vec<&'a str>,
+    combined: Vec<String>,
+}
+
 /// Claude renders the first recommendation separately from the option's
 /// text. Keep the original labels for answers and older renderers.
-fn option_names<'a>(q: &'a InteractionQuestion, cards: &Questions) -> Vec<Vec<&'a str>> {
+fn option_names<'a>(q: &'a InteractionQuestion, cards: &Questions) -> Vec<ChoiceNames<'a>> {
     let mut names: Vec<_> = q
         .options
         .iter()
@@ -84,6 +89,23 @@ fn option_names<'a>(q: &'a InteractionQuestion, cards: &Questions) -> Vec<Vec<&'
         }
     }
     names
+        .into_iter()
+        .zip(&q.options)
+        .map(|(labels, option)| {
+            let mut combined = Vec::new();
+            if cards.choice_description
+                && !option.id.starts_with("action:")
+                && !option.description.trim().is_empty()
+            {
+                for label in &labels {
+                    if !label.trim().is_empty() {
+                        combined.push(normalized(&format!("{label} {}", option.description)));
+                    }
+                }
+            }
+            ChoiceNames { labels, combined }
+        })
+        .collect()
 }
 
 impl<E> Tree<E> {
@@ -138,6 +160,15 @@ impl<E> Tree<E> {
             .iter()
             .enumerate()
             .any(|(i, n)| self.inside(i, id) && n.labels.iter().any(|s| s == &expected))
+    }
+    fn choice_named(&self, id: usize, names: &ChoiceNames<'_>) -> bool {
+        let node = &self.nodes[id];
+        names.labels.iter().any(|name| self.named(id, name))
+            || matches!(node.role.as_str(), "AXCheckBox" | "AXRadioButton")
+                && node
+                    .labels
+                    .iter()
+                    .any(|label| names.combined.contains(label))
     }
     fn control(&self, id: usize, enabled_only: bool) -> bool {
         matches!(
@@ -256,7 +287,7 @@ impl<E> Tree<E> {
                             .filter(|&i| {
                                 self.inside(i, root)
                                     && self.control(i, true)
-                                    && names.iter().any(|name| self.named(i, name))
+                                    && self.choice_named(i, names)
                             })
                             .collect();
                         // Current Claude labels the dismissal with the exact
@@ -364,15 +395,14 @@ impl<E> Tree<E> {
         let longer = labelled(&|l| l != prompt && l.contains(prompt));
         let fragments = labelled(&|l| l != prompt && l.chars().count() >= 8 && prompt.contains(l));
         let names = option_names(q, cards);
-        let named = |i: usize, option: &[&str]| option.iter().any(|l| self.named(i, l));
         let options: Vec<String> = names
             .iter()
             .map(|option| {
                 let controls = (0..self.nodes.len())
-                    .filter(|&i| self.control(i, false) && named(i, option))
+                    .filter(|&i| self.control(i, false) && self.choice_named(i, option))
                     .count();
                 let enabled = (0..self.nodes.len())
-                    .filter(|&i| self.control(i, true) && named(i, option))
+                    .filter(|&i| self.control(i, true) && self.choice_named(i, option))
                     .count();
                 format!("{controls}c/{enabled}e")
             })
@@ -401,7 +431,9 @@ impl<E> Tree<E> {
                 for option in &names {
                     let found = (0..self.nodes.len())
                         .filter(|&i| {
-                            self.inside(i, root) && self.control(i, true) && named(i, option)
+                            self.inside(i, root)
+                                && self.control(i, true)
+                                && self.choice_named(i, option)
                         })
                         .count();
                     match found {
@@ -1098,6 +1130,38 @@ mod tests {
         buttons.nodes[5].role = "AXButton".into();
         let form = buttons.form_for(&pending, &no, claude()).unwrap();
         assert!(buttons.answers_on_press(&form, claude(), &pending, &plan));
+    }
+
+    #[test]
+    fn claude_checkbox_name_can_include_the_exact_option_description() {
+        let mut q = question("0", "Which color?");
+        q.options[0].label = "Blue (Recommended)".into();
+        q.options[0].description = "Choose Blue".into();
+        q.options.push(muster_proto::v1::QuestionOption {
+            id: "1".into(),
+            label: "Green".into(),
+            description: "Choose Green".into(),
+            ..Default::default()
+        });
+        let mut tree = Tree {
+            nodes: vec![
+                node(None, "AXGroup", ""),
+                node(Some(0), "AXStaticText", "Which color?"),
+                node(Some(0), "AXCheckBox", "Blue Choose Blue"),
+                node(Some(0), "AXCheckBox", "Green Choose Green"),
+            ],
+        };
+        assert_eq!(tree.form(&q, claude()).unwrap().choices, [2, 3]);
+        q.options[0].label = "Blue".into();
+        assert!(tree.form(&q, codex()).is_none());
+        tree.nodes[2].labels[0] = "Blue Choose Blue again".into();
+        assert!(tree.form(&q, claude()).is_none());
+        tree.nodes[2].labels[0] = "Blue Choose Blue".into();
+        tree.nodes[2].role = "AXButton".into();
+        assert!(tree.form(&q, claude()).is_none());
+        tree.nodes[2].role = "AXCheckBox".into();
+        tree.nodes.push(node(Some(0), "AXCheckBox", "Blue"));
+        assert!(tree.form(&q, claude()).is_none());
     }
 
     #[test]

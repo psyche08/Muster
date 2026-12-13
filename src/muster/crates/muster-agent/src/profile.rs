@@ -246,6 +246,8 @@ pub struct Queue {
 pub struct Questions {
     /// First option suffix that the app renders as a separate badge.
     pub recommended_suffix: Option<&'static str>,
+    /// A choice control may expose its label and description as one name.
+    pub choice_description: bool,
     /// Footer labels excluded from shortened names, never activated.
     pub skip: &'static [&'static str],
     /// Known empty free-text reply hints; never sufficient without field/card evidence.

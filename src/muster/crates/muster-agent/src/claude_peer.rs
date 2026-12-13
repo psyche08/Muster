@@ -49,7 +49,7 @@ pub(crate) fn prompt<'a>(r: &'a Value, session: &str, expected: Option<&str>) ->
 mod writer;
 
 #[cfg(target_os = "macos")]
-pub use writer::ClaudePeer;
+pub use writer::{ClaudePeer, PeerSend};
 
 #[cfg(test)]
 mod tests {
