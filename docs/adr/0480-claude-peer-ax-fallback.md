@@ -65,7 +65,27 @@ still require a user to check the conversation.
 
 ## Verification
 
-Test local transport failures, invalid peers, prompt submission and receipt
-uncertainty, AX admission and one-shot dispatch. Check the paired QA
-conversations for peer delivery and structured AX interactions. Record
-installed build evidence separately from local source checks.
+The combined checkbox-name test reproduced the original miss. Local
+tests cover a missing socket, a listener that has closed, a live socket,
+unsafe endpoints, eager or repeated AX delivery, an attempted write,
+explicit paging, automatic single-choice paging and final submission.
+The agent, platform and daemon library suites and worktree preview RPC
+test passed 1,405 tests with 25 ignored. Two Locked Use timing tests
+failed during a concurrent release build. Both passed in isolation and
+the full daemon suite passed with three test threads and default stacks.
+Clippy passed with warnings denied.
+
+A signed macOS pilot at 50331d76 passed signature verification, staged
+installation and paired RPC confirmation. The first diagnostic form
+required separate AX actions to finish. On a fresh two-page form the
+installed pilot accepted a peer prompt in the original conversation,
+then a single paired response selected both options and activated the
+final button through AX. The provider recorded one matching tool result
+and one exact reply. The sibling conversation recorded neither the
+prompt nor the reply. Both workers returned to idle.
+
+The test account's automatic permission mode allowed the synthetic file
+operations without a card. No live approval was exercised. Socket failure
+was tested with local fixtures. No live worker connection was disrupted.
+The physical phone was disconnected. No mobile build or public release
+was made.

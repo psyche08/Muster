@@ -85,7 +85,9 @@ channel that owns the pending request.
   the worker's stdio control channel. Muster can read structured questions
   from the transcript. Approvals and question responses always use
   Accessibility on the original desktop card, even when peer messaging
-  works. A peer prompt cannot confirm a decision on a tool.
+  works. Muster follows single-choice checkboxes to the next page and
+  waits for the final Send all command. A peer prompt cannot confirm a
+  decision on a tool.
 - For a **Claude Code CLI** conversation started in Muster, Shared Rust
   reads the live control request and sends its answer on that worker's
   stdio connection. This does not need Accessibility. Opening a new CLI
