@@ -136,10 +136,9 @@ impl LocalCatalog {
             ..Default::default()
         };
         let mut titles = HashMap::new();
-        let mut dots = vec![];
         let mut count = 0;
         {
-            let mut query = tx.prepare("SELECT host_id, thread_id, display_title, source_kind, conversation_origin, source_recency_at FROM local_thread_catalog WHERE missing_candidate = 0 ORDER BY source_recency_at DESC, source_created_at DESC, thread_id LIMIT 100001")?;
+            let mut query = tx.prepare("SELECT host_id, thread_id, display_title, source_kind, conversation_origin FROM local_thread_catalog WHERE missing_candidate = 0 ORDER BY source_recency_at DESC, source_created_at DESC, thread_id LIMIT 100001")?;
             let mut rows = query.query([])?;
             while let Some(row) = rows.next()? {
                 count += 1;
@@ -161,23 +160,6 @@ impl LocalCatalog {
                 if !valid_id {
                     return Err("invalid catalog conversation id".into());
                 }
-                if row_host == *host
-                    && kind == "chatgpt"
-                    && origin.as_deref() == Some("tpp")
-                    && crate::viewer::is_uuid(&id)
-                {
-                    let updated = row.get::<_, Option<f64>>(5)?.unwrap_or_default();
-                    dots.push(muster_proto::v1::AgentSession {
-                        id: session_id(ChatApp::ChatGpt, &ChatKey::Dot(id.clone())),
-                        title: title.clone(),
-                        provider: "codex".into(),
-                        mode: "chat".into(),
-                        launch: "dots".into(),
-                        state: "unknown".into(),
-                        updated_unix: updated as u64,
-                        ..Default::default()
-                    });
-                }
                 let candidate = is_chat.then(|| id.clone());
                 titles
                     .entry(title.trim().to_string())
@@ -196,7 +178,16 @@ impl LocalCatalog {
         self.stamp = Some(stamp);
         self.catalog = catalog.clone();
         self.titles = titles;
-        self.dots = dots;
+        // Work rows (tpp) are independent of the single Dots home.
+        self.dots = vec![muster_proto::v1::AgentSession {
+            id: crate::desktop_chat::dots_session(host),
+            title: "Dots".into(),
+            provider: "codex".into(),
+            mode: "chat".into(),
+            launch: "dots".into(),
+            state: "unknown".into(),
+            ..Default::default()
+        }];
         Ok(catalog)
     }
 
@@ -338,6 +329,72 @@ mod tests {
         assert_eq!(LocalCatalog::default().read_home(dir.path()).unwrap(), next);
         conn.execute_batch("UPDATE local_thread_catalog SET missing_candidate=1 WHERE thread_id='chat-3333'; UPDATE local_thread_catalog_metadata SET catalog_revision=3;").unwrap();
         assert_eq!(source.read_home(dir.path()).unwrap().chats.len(), 1);
+    }
+
+    #[test]
+    fn dots_home_is_account_scoped_and_independent_of_work_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = database(dir.path());
+        let mut source = LocalCatalog::default();
+        source.read_home(dir.path()).unwrap();
+        let home = source.dots.clone();
+        assert_eq!(home.len(), 1);
+        assert!(crate::desktop_chat::is_dot_home(&home[0].id));
+        assert_eq!(home[0].title, "Dots");
+        conn.execute_batch("INSERT INTO local_thread_catalog(host_id,thread_id,display_title,source_kind,conversation_origin) VALUES
+            ('account','22222222-2222-4222-8222-222222222222','Another project','chatgpt','tpp');
+            UPDATE local_thread_catalog_metadata SET catalog_revision=2").unwrap();
+        assert_eq!(source.read_home(dir.path()).unwrap().chats.len(), 2);
+        assert_eq!(source.dots, home);
+        conn.execute_batch(
+            "DELETE FROM local_thread_catalog;
+            UPDATE local_thread_catalog_metadata SET catalog_revision=3",
+        )
+        .unwrap();
+        assert!(source.read_home(dir.path()).unwrap().chats.is_empty());
+        assert_eq!(source.dots, home);
+        conn.execute_batch(
+            "UPDATE local_thread_catalog_hosts SET host_id='other';
+            UPDATE local_thread_catalog_sync_state SET host_id='other'",
+        )
+        .unwrap();
+        source.read_home(dir.path()).unwrap();
+        assert_ne!(source.dots[0].id, home[0].id);
+    }
+
+    #[tokio::test]
+    async fn observed_dots_home_rebinds_after_account_change_and_rejects_ambiguity() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = database(dir.path());
+        let agent = crate::AgentService::start(crate::AgentConfig {
+            codex_home: Some(dir.path().to_owned()),
+            claude_home: None,
+            deepseek_home: None,
+            claude_desktop: None,
+            ..Default::default()
+        });
+        let observe = |bound| {
+            agent.chat_observed(
+                ChatApp::ChatGpt,
+                bound,
+                ChatKey::Dot(crate::desktop_chat::DOT_HOME.into()),
+                "Dots",
+                vec![],
+            )
+        };
+        let first = observe(None).unwrap();
+        assert_eq!(first, agent.local_dots().unwrap()[0].id);
+        conn.execute_batch(
+            "UPDATE local_thread_catalog_hosts SET host_id='other';
+            UPDATE local_thread_catalog_sync_state SET host_id='other'",
+        )
+        .unwrap();
+        let second = observe(Some(&first)).unwrap();
+        assert_ne!(second, first);
+        assert_eq!(second, agent.local_dots().unwrap()[0].id);
+        conn.execute_batch("INSERT INTO local_thread_catalog_hosts VALUES ('extra','chatgpt')")
+            .unwrap();
+        assert!(observe(Some(&second)).is_none());
     }
 
     #[test]

@@ -84,7 +84,14 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
     let all: HashMap<_, _> = sessions.iter().map(|s| (row_key(s), s)).collect();
     let families = family_roots(sessions);
     let is_dot = muster_agent::desktop_chat::is_dot;
-    let mut dots: Vec<_> = sessions.iter().filter(|s| is_dot(s)).collect();
+    let mut dots: Vec<_> = sessions
+        .iter()
+        .filter(|s| is_dot(s) && muster_agent::desktop_chat::is_dot_home(&s.id))
+        .collect();
+    // Keep a real source device on the selected row. A scoped list has
+    // already been filtered to that host before projection.
+    dots.sort_by_key(|s| (&s.id, s.device_id != state.self_id, &s.device_id));
+    dots.dedup_by(|a, b| a.id == b.id);
     let mut projected = std::collections::BTreeMap::<String, AgentCatalogSection>::new();
     let mut add = |g: muster_proto::v1::AgentCatalogGroup, remote: bool| {
         let key = display_key(&g);
@@ -688,7 +695,7 @@ mod projection_tests {
     fn dots_stay_above_ordinary_sessions_without_spending_a_provider_slot() {
         let mut state = State::new(false, Some("host".into()));
         let dot = AgentSession {
-            id: "codex-chat-dot:11111111-1111-4111-8111-111111111111".into(),
+            id: format!("codex-chat-dot:home-{}", "a".repeat(64)),
             mode: "chat".into(),
             provider: "codex".into(),
             device_id: "host".into(),
@@ -696,7 +703,15 @@ mod projection_tests {
             ..Default::default()
         };
         let rows = vec![
-            dot,
+            AgentSession {
+                device_id: "another".into(),
+                ..dot.clone()
+            },
+            AgentSession {
+                id: "codex-chat-dot:11111111-1111-4111-8111-111111111111".into(),
+                ..dot.clone()
+            },
+            dot.clone(),
             AgentSession {
                 id: "ordinary".into(),
                 provider: "codex".into(),
@@ -707,6 +722,17 @@ mod projection_tests {
         let groups = project(&state, &rows);
         assert_eq!(groups[0].kind, "dots");
         assert_eq!(groups[0].rows.len(), 1);
+        assert_eq!(
+            groups[0].rows[0].session.as_ref().unwrap().device_id,
+            "host"
+        );
+        let mut multiple = rows.clone();
+        multiple.push(AgentSession {
+            id: format!("codex-chat-dot:home-{}", "b".repeat(64)),
+            device_id: "second".into(),
+            ..dot
+        });
+        assert_eq!(project(&state, &multiple)[0].rows.len(), 2);
         assert_eq!(recent(&groups).rows.len(), 1);
         assert_eq!(visible_ids(&rows, "host", 1), vec!["ordinary"]);
         state.agent_disclosures.insert(groups[0].key.clone(), false);

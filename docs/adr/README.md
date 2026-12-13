@@ -598,3 +598,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0486](0486-orca-history-preference.md) | Accepted | Offer separate Orca histories as an opt-in Mac setting |
 | [0487](0487-release-1-8-0.md) | Accepted | Publish 1.8.0 for six platforms |
 | [0488](0488-windows-codex-title-menu.md) | Accepted | Resolve the Windows Codex title menu before 1.8.0 |
+| [0489](0489-single-dots-home.md) | Accepted | Show the single ChatGPT Dots home conversation |

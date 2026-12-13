@@ -80,6 +80,18 @@ impl AgentService {
     /// already seen on screen under that title (the Claude app lists titles
     /// while its pages carry ids), when exactly one has it.
     pub fn chat_session_for(&self, app: ChatApp, key: &ChatKey) -> String {
+        if app == ChatApp::ChatGpt
+            && matches!(key, ChatKey::Dot(id) if id == desktop_chat::DOT_HOME)
+        {
+            return self
+                .local_dots()
+                .ok()
+                .and_then(|rows| match rows.as_slice() {
+                    [row] => Some(row.id.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+        }
         if let ChatKey::Title(title) = key {
             let inner = self.inner.lock().unwrap();
             let mut known: Vec<&String> = inner
@@ -154,6 +166,15 @@ impl AgentService {
             return None;
         }
         let resolved = self.chat_session_for(app, &key);
+        // Never cache a bare page key or associate it with a previous account.
+        let key = if let ChatKey::Dot(id) = &key {
+            if id != desktop_chat::DOT_HOME || !desktop_chat::is_dot_home(&resolved) {
+                return None;
+            }
+            ChatKey::Dot(desktop_chat::dot_id(&resolved)?.to_owned())
+        } else {
+            key
+        };
         let now = model::now_unix();
         let mut events = Vec::new();
         let id = {

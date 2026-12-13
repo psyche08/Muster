@@ -144,7 +144,75 @@ pub fn key_from_url(app: ChatApp, url: &str) -> Option<ChatKey> {
     valid.then(|| ChatKey::Id(id.to_ascii_lowercase()))
 }
 
+/// The mode menu still reports Codex while the Dots home is visible.
+/// Do not change the menu state used to navigate to ordinary chats.
+pub fn visible_conversation(app: ChatApp, tree: &AxTree) -> Option<Conversation> {
+    let view = mode(app, tree);
+    if view.settings {
+        return None;
+    }
+    conversation_in_mode(app, tree, view.chat != Some(true))
+}
+
+// Some(false) for ordinary pages, None for partial or ambiguous Dots evidence.
+// Neither the generic shell URL nor a user-chosen title identifies the page.
+fn dots_home(tree: &AxTree, web: usize, region: usize) -> Option<bool> {
+    let mut controls = 0;
+    let mut customize = 0;
+    for i in tree.preorder(web) {
+        let n = &tree.nodes[i];
+        if !matches!(n.label(), "Dot controls" | "Customize your dot") {
+            continue;
+        }
+        if tree.ancestors(i).take_while(|&a| a != web).any(|a| {
+            let parent = &tree.nodes[a];
+            parent.role == "AXWebArea"
+                || matches!(
+                    parent.subrole.as_str(),
+                    "AXDocumentArticle" | "AXApplicationDialog" | "AXLandmarkNavigation"
+                )
+        }) {
+            continue;
+        }
+        match (n.role.as_str(), n.label()) {
+            ("AXGroup", "Dot controls")
+                if tree.ancestors(i).take_while(|&a| a != web).any(|a| {
+                    let toolbar = &tree.nodes[a];
+                    toolbar.role == "AXToolbar" && toolbar.label() == "Chat toolbar"
+                }) =>
+            {
+                controls += 1
+            }
+            ("AXPopUpButton" | "AXButton", "Customize your dot") if tree.inside(i, region) => {
+                customize += 1
+            }
+            _ => {}
+        }
+    }
+    let url = tree.nodes[web].url.as_str();
+    let route = matches!(
+        url,
+        "app://-/dots" | "app://-/#/dots" | "https://chatgpt.com/dots"
+    );
+    if !route && controls == 0 && customize == 0 {
+        return Some(false);
+    }
+    (tree.complete
+        && region != web
+        && (route || url == "app://-/index.html")
+        && controls == 1
+        && customize == 1)
+        .then_some(true)
+}
+
 pub fn conversation(app: ChatApp, tree: &AxTree) -> Option<Conversation> {
+    conversation_in_mode(app, tree, false)
+}
+
+fn conversation_in_mode(app: ChatApp, tree: &AxTree, home_only: bool) -> Option<Conversation> {
+    if home_only && app != ChatApp::ChatGpt {
+        return None;
+    }
     let web = conversation_area(app, tree)?;
     let area = &tree.nodes[web];
     let mut title = area.title.trim().to_string();
@@ -154,7 +222,16 @@ pub fn conversation(app: ChatApp, tree: &AxTree) -> Option<Conversation> {
         }
     }
     let region = main_region(tree, web).unwrap_or(web);
-    let lines = parse_lines(app, tree, region);
+    let home = app == ChatApp::ChatGpt && dots_home(tree, web, region)?;
+    if home_only && !home {
+        return None;
+    }
+    let lines = if home {
+        title = "Dots".into();
+        read_lines(tree, region, true)
+    } else {
+        parse_lines(app, tree, region)
+    };
     // Without an id in the page URL, the sidebar link marked current names
     // the conversation the same way the list does.
     let current_link = || {
@@ -164,19 +241,23 @@ pub fn conversation(app: ChatApp, tree: &AxTree) -> Option<Conversation> {
         let first = current.next()?;
         current.next().is_none().then_some(first.key)
     };
-    let key = match key_from_url(app, &area.url) {
-        Some(key) => key,
-        None if app.controls().url.only => return None,
-        None if let Some(key) = current_link() => key,
-        None if GENERIC_TITLES.contains(&title.as_str()) => {
-            if !lines.is_empty() {
-                // A conversation that has not been named yet: not
-                // addressable until it is.
-                return None;
+    let key = if home {
+        ChatKey::Dot(DOT_HOME.into())
+    } else {
+        match key_from_url(app, &area.url) {
+            Some(key) => key,
+            None if app.controls().url.only => return None,
+            None if let Some(key) = current_link() => key,
+            None if GENERIC_TITLES.contains(&title.as_str()) => {
+                if !lines.is_empty() {
+                    // A conversation that has not been named yet: not
+                    // addressable until it is.
+                    return None;
+                }
+                ChatKey::New
             }
-            ChatKey::New
+            None => ChatKey::Title(title.clone()),
         }
-        None => ChatKey::Title(title.clone()),
     };
     if GENERIC_TITLES.contains(&title.as_str()) {
         title.clear();
@@ -309,6 +390,7 @@ pub(super) struct Lines<'a> {
     out: Vec<ChatLine>,
     /// The block the last text was appended to, and whether it is a list item.
     block: Option<(usize, bool)>,
+    dots: bool,
 }
 
 impl Lines<'_> {
@@ -352,13 +434,15 @@ impl Lines<'_> {
     fn visit(&mut self, i: usize) {
         let tree = self.tree;
         let node = &tree.nodes[i];
-        if skipped(node) {
+        if skipped(node) || (self.dots && node.subrole == "AXTimeGroup") {
             return;
         }
         match node.role.as_str() {
             "AXHeading" => {
                 let label = tree.text_of(i);
-                if let Some(role) = marker(&label) {
+                if !self.dots
+                    && let Some(role) = marker(&label)
+                {
                     self.start(role);
                     return;
                 }
@@ -394,7 +478,7 @@ impl Lines<'_> {
         }
         // Claude renders each turn as an article; a user turn carries a
         // "You said:" heading, anything after it is the reply.
-        let article = node.subrole == "AXDocumentArticle";
+        let article = !self.dots && node.subrole == "AXDocumentArticle";
         let user_article = article
             && tree.preorder(i).into_iter().any(|j| {
                 tree.nodes[j].role == "AXHeading" && marker(&tree.text_of(j)) == Some(Role::User)
@@ -414,12 +498,58 @@ impl Lines<'_> {
 /// The conversation's messages, oldest first, in the order the page shows
 /// them. Empty messages (a reply that has not started) are dropped.
 pub fn parse_lines(_app: ChatApp, tree: &AxTree, region: usize) -> Vec<ChatLine> {
+    read_lines(tree, region, false)
+}
+
+fn read_lines(tree: &AxTree, region: usize, dots: bool) -> Vec<ChatLine> {
     let mut lines = Lines {
+        dots,
         tree,
         out: Vec::new(),
         block: None,
     };
-    lines.visit(region);
+    if dots {
+        // Dots uses a separate speaker heading for every article, even
+        // consecutive replies. Body headings must never start a new turn.
+        for i in tree.preorder(region) {
+            let n = &tree.nodes[i];
+            if n.subrole != "AXDocumentArticle"
+                || tree
+                    .ancestors(i)
+                    .any(|a| tree.nodes[a].subrole == "AXDocumentArticle")
+            {
+                continue;
+            }
+            // Some desktop builds wrap the whole speaker and message
+            // inside one plain group. Do not search the body for a speaker.
+            let children = match n.children.as_slice() {
+                [only]
+                    if tree.nodes[*only].role == "AXGroup"
+                        && tree.nodes[*only].subrole.is_empty() =>
+                {
+                    &tree.nodes[*only].children
+                }
+                _ => &n.children,
+            };
+            let Some((&head, body)) = children.split_first() else {
+                continue;
+            };
+            if tree.nodes[head].role != "AXHeading" {
+                continue;
+            }
+            let speaker = tree.text_of(head);
+            match speaker.trim() {
+                "" => continue,
+                "You" | "你" | "您" => lines.start(Role::User),
+                _ => lines.start(Role::Assistant),
+            }
+            for &child in body {
+                lines.visit(child);
+            }
+        }
+    } else {
+        lines.visit(region);
+    }
     lines
         .out
         .into_iter()
