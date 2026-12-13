@@ -21,7 +21,7 @@ use super::*;
 use crate::orca_ide::identity::{self, Agent};
 
 /// How long Orca watches for the agent to start a turn after a prompt is
-/// submitted. Only a turn Orca saw start makes the prompt sent.
+/// submitted. For Codex see the additional proof in ADR 0482.
 const SUBMIT_WAIT: Duration = Duration::from_secs(8);
 
 /// The prefix Orca's terminal calls give its session ids.
@@ -63,8 +63,99 @@ pub(super) struct PendingPrompt {
     key: String,
     /// Set once the terminal is resolved, right before the prompt is sent.
     handle: Option<String>,
+    baseline: Option<Baseline>,
+    entered: bool,
     text: String,
     confirmation: Option<crate::control_guard::Confirmation>,
+}
+
+/// Orca can miss a Codex turn start, or Codex can steer an existing
+/// turn (ADR 0482). Keep the baseline in memory with the
+/// pending operation. Never count an assistant echo or a partial tail.
+#[derive(Clone)]
+struct Baseline {
+    at: Serving,
+    orca: String,
+    pane: (String, String),
+    users: Vec<[u8; 32]>,
+}
+
+impl Baseline {
+    fn users(link: &rpc::Link, orca: &str) -> Option<Vec<[u8; 32]>> {
+        let request = Request::agent_read(orca, 100).ok()?;
+        let log = link.call(&Launch(link.process()), &request, TIMEOUT).ok()?;
+        if log["kind"] != "terminal"
+            || log["source"] != "transcript"
+            || log["agent"] != "codex"
+            || log["limited"] != false
+            || bare(log["orcaSessionId"].as_str()?) != orca
+        {
+            return None;
+        }
+        let entries = log["entries"].as_array()?;
+        if entries.len() > 100 {
+            return None;
+        }
+        let mut users = Vec::new();
+        for item in entries {
+            if item["kind"] != "message" {
+                return None;
+            }
+            match item["role"].as_str()? {
+                "user" => users.push(Sha256::digest(item["text"].as_str()?).into()),
+                "assistant" => (),
+                _ => return None,
+            }
+        }
+        (!users.is_empty()).then_some(users)
+    }
+
+    fn capture(link: &rpc::Link, at: &Serving, hosted: &Hosted) -> Option<Self> {
+        let [pane] = hosted.panes.as_slice() else {
+            return None;
+        };
+        if hosted.agent != Agent::Codex
+            || !matches!(hosted.state, SessionState::Idle | SessionState::Running)
+        {
+            return None;
+        }
+        Some(Self {
+            at: at.clone(),
+            orca: hosted.orca.clone(),
+            pane: pane.clone(),
+            users: Self::users(link, &hosted.orca)?,
+        })
+    }
+
+    fn matches(&self, hosted: &Hosted) -> bool {
+        hosted.agent == Agent::Codex
+            && hosted.orca == self.orca
+            && hosted.panes.as_slice() == std::slice::from_ref(&self.pane)
+    }
+}
+
+/// A paste, even one accepted by Orca, can be held at a dialog. Require
+/// explicit submission from the receipt for this exact request.
+fn submitted(result: &Value, handle: &str, key: &str) -> bool {
+    let send = &result["send"];
+    let prompt = &send["prompt"];
+    let submit = &prompt["submit"];
+    send["accepted"] == true
+        && send["handle"] == handle
+        && prompt["requestId"] == key
+        && prompt["provider"] == "codex"
+        && prompt["observation"] == "supported"
+        && prompt["stages"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|v| v == "input_accepted"))
+        && submit.get("withheldFor").is_none()
+        && submit["enteredAt"].as_u64().is_some_and(|time| time > 0)
+}
+
+struct Target {
+    link: Arc<rpc::Link>,
+    handle: String,
+    baseline: Option<Baseline>,
 }
 
 pub(super) fn bare(id: &str) -> &str {
@@ -278,12 +369,7 @@ impl Bridge {
     /// it is sent: the one pane that shows the session still runs its
     /// agent, its terminal is connected, and the agent is not waiting for
     /// an approval. Nothing is typed by any of these reads.
-    fn terminal_of(
-        &self,
-        leave: Leave,
-        at: &Serving,
-        session: &str,
-    ) -> Result<(Arc<rpc::Link>, String), Error> {
+    fn terminal_of(&self, leave: Leave, at: &Serving, session: &str) -> Result<Target, Error> {
         let not_sent = |why: &str| {
             Error::Unavailable(crate::display!(agent_errors::NOT_SENT_BECAUSE, why = why))
         };
@@ -306,6 +392,8 @@ impl Bridge {
                 "This session is open in more than one Orca terminal; send from Orca",
             ));
         };
+        // Capture the history before the final pane and permission checks.
+        let baseline = Baseline::capture(&link, at, &hosted);
         let call = |request: Request| {
             link.call(&Launch(at.process), &request, TIMEOUT)
                 .map_err(unread)
@@ -335,7 +423,76 @@ impl Bridge {
                 agent_errors::AGENT_ORCA_TERMINAL_WAITING_APPROVAL_ANSWER
             )));
         }
-        Ok((link, handle.to_owned()))
+        Ok(Target {
+            link,
+            handle: handle.to_owned(),
+            baseline,
+        })
+    }
+
+    fn consumed(
+        &self,
+        leave: Leave,
+        at: &Serving,
+        session: &str,
+        operation: &str,
+        result: Option<&Value>,
+    ) -> bool {
+        // A later lookup can have a shorter receipt. Retain proof of
+        // Enter only on this operation, for this launch and handle.
+        let row = {
+            let mut prompts = self.prompts.lock().unwrap();
+            let Some(row) = prompts
+                .get_mut(session)
+                .filter(|r| r.operation == operation)
+            else {
+                return false;
+            };
+            let (Some(before), Some(handle)) = (&row.baseline, &row.handle) else {
+                return false;
+            };
+            if before.at != *at {
+                return false;
+            }
+            row.entered |= result.is_some_and(|v| submitted(v, handle, &row.key));
+            if !row.entered {
+                return false;
+            }
+            row.clone()
+        };
+        let (Some(before), Some(handle)) = (row.baseline, row.handle) else {
+            return false;
+        };
+        let Some((link, _)) = self.live(leave, at) else {
+            return false;
+        };
+        let Some(users) = Baseline::users(&link, &before.orca) else {
+            log::info!(target: "agent", "Orca Codex receipt lacks complete post-submit history");
+            return false;
+        };
+        let digest: [u8; 32] = Sha256::digest(&row.text).into();
+        if users.strip_prefix(before.users.as_slice()) != Some(&[digest][..]) {
+            log::info!(target: "agent", "Orca Codex history pending: before={}, after={}, tail_matches={}",
+                before.users.len(), users.len(), users.last() == Some(&digest));
+            return false;
+        }
+        let (pane, worktree) = &before.pane;
+        let check = |request: Result<Request, Error>| {
+            link.call(&Launch(at.process), &request.ok()?, TIMEOUT).ok()
+        };
+        let current = check(Request::terminal_agent_id(pane, worktree));
+        let resolved = check(Request::terminal_resolve_pane(pane, worktree));
+        current.is_some_and(|v| v["orcaSessionId"].as_str().map(bare) == Some(before.orca.as_str()))
+            && resolved.is_some_and(|v| {
+                v["terminal"]["connected"] == true && v["terminal"]["handle"] == handle
+            })
+            && self.live(leave, at).is_some()
+            && self
+                .hosting
+                .lock()
+                .unwrap()
+                .get(at, session)
+                .is_some_and(|hosted| before.matches(hosted))
     }
 
     /// Asks Orca for the receipt of a prompt this daemon holds. Replay-only:
@@ -362,9 +519,17 @@ impl Bridge {
         let Some(handle) = &row.handle else {
             return Ok(false);
         };
+        if row.entered && self.consumed(leave, at, session, operation, None) {
+            self.settle_prompt(session, operation)?;
+            return Ok(true);
+        }
         let request = Request::terminal_prompt(handle, &row.text, &row.key, SUBMIT_WAIT, true)?;
         match self.operate(leave, at, &request, SEND_TIMEOUT) {
-            Ok(result) if outcome(&result) == Some(true) => {
+            Ok(result)
+                if outcome(&result) == Some(true)
+                    || (!row.entered
+                        && self.consumed(leave, at, session, operation, Some(&result))) =>
+            {
                 self.settle_prompt(session, operation)?;
                 Ok(true)
             }
@@ -445,6 +610,8 @@ impl Bridge {
                                 operation: operation.clone(),
                                 key: key.clone(),
                                 handle: None,
+                                baseline: None,
+                                entered: false,
                                 text: text.to_owned(),
                                 confirmation: confirmation.clone(),
                             },
@@ -468,19 +635,18 @@ impl Bridge {
         }
         // The hold is taken. Every way out that typed nothing gives it
         // back; every other keeps it.
-        let prepared = self
-            .terminal_of(leave, at, session)
-            .and_then(|(link, handle)| {
-                let request = Request::terminal_prompt(&handle, text, &key, SUBMIT_WAIT, false)?;
-                Ok((link, handle, request))
-            });
-        let (link, handle, request) = match prepared {
+        let prepared = self.terminal_of(leave, at, session).and_then(|target| {
+            let request = Request::terminal_prompt(&target.handle, text, &key, SUBMIT_WAIT, false)?;
+            Ok((target, request))
+        });
+        let (target, request) = match prepared {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.release_prompt(session, &operation);
                 return Err(error);
             }
         };
+        let captured = target.baseline.is_some();
         if let Some(row) = self
             .prompts
             .lock()
@@ -488,9 +654,12 @@ impl Bridge {
             .get_mut(session)
             .filter(|row| row.operation == operation)
         {
-            row.handle = Some(handle);
+            row.handle = Some(target.handle.clone());
+            row.baseline = target.baseline;
         }
-        let answer = link.call(&Launch(at.process), &request, SEND_TIMEOUT);
+        let answer = target
+            .link
+            .call(&Launch(at.process), &request, SEND_TIMEOUT);
         match answer {
             Ok(result) => match outcome(&result) {
                 Some(true) => self.settle_prompt(session, &operation),
@@ -501,9 +670,19 @@ impl Bridge {
                         why = refused(&result)
                     )))
                 }
-                None => Err(Error::UnknownOutcome(crate::display!(
-                    agent_errors::ORCA_HAS_NOT_SEEN_AGENT_TERMINAL
-                ))),
+                None if self.consumed(leave, at, session, &operation, Some(&result)) => {
+                    self.settle_prompt(session, &operation)
+                }
+                None => {
+                    log::info!(
+                        target: "agent",
+                        "Orca terminal receipt unresolved: baseline={}, submitted={}",
+                        captured, submitted(&result, &target.handle, &key)
+                    );
+                    Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::ORCA_HAS_NOT_SEEN_AGENT_TERMINAL
+                    )))
+                }
             },
             Err(CallError::NotSent(why)) => {
                 self.release_prompt(session, &operation);

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 struct NativeWork {
+    kind: ControllerKind,
     session: String,
     card: Arc<Mutex<Option<PendingInteraction>>>,
     events: tokio::sync::mpsc::UnboundedSender<String>,
@@ -17,7 +18,7 @@ struct NativeWork {
 #[async_trait::async_trait]
 impl Controller for NativeWork {
     fn kind(&self) -> ControllerKind {
-        ControllerKind::NativeApp
+        self.kind
     }
     fn session_id(&self) -> String {
         self.session.clone()
@@ -72,7 +73,7 @@ impl Controller for NativeWork {
     async fn stop(&self) {}
 }
 
-async fn independent_clients(cancel_first: bool) {
+async fn independent_clients(cancel_first: bool, second_kind: ControllerKind) {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("codex");
     std::fs::create_dir_all(home.join("sessions")).unwrap();
@@ -108,12 +109,24 @@ async fn independent_clients(cancel_first: bool) {
     let cards = [Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None))];
     for ((session, wait), card) in sessions.iter().zip([Some(wait), None]).zip(&cards) {
         agent.attach_native(Arc::new(NativeWork {
+            kind: if *session == sessions[0] {
+                ControllerKind::NativeApp
+            } else {
+                second_kind
+            },
             session: session.to_string(),
             card: card.clone(),
             events: events.clone(),
             release: Mutex::new(wait),
         }));
     }
+    // A plugin send that loses its controller in the queue cannot call
+    // a provider desktop controller that now owns the same session.
+    assert!(matches!(
+        agent.send_to_plugin(sessions[0], "stale").await,
+        Err(muster_agent::Error::Conflict(_))
+    ));
+    assert!(observed.try_recv().is_err());
     let first =
         muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
     let second =
@@ -232,10 +245,15 @@ async fn independent_clients(cancel_first: bool) {
 
 #[tokio::test]
 async fn separate_clients_and_sessions_serialize_until_completion() {
-    independent_clients(false).await;
+    independent_clients(false, ControllerKind::NativeApp).await;
 }
 
 #[tokio::test]
 async fn cancelled_rpc_does_not_release_provider_while_os_work_runs() {
-    independent_clients(true).await;
+    independent_clients(true, ControllerKind::NativeApp).await;
+}
+
+#[tokio::test]
+async fn plugin_prompts_still_wait_for_the_catalog_provider_queue() {
+    independent_clients(false, ControllerKind::Plugin).await;
 }
