@@ -1,6 +1,6 @@
 //! Independent RPC clients and sessions must share the target provider queue.
 use muster_agent::{
-    controller::{Controller, ProcessIdentity, ProcessState},
+    controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState},
     model::{ControllerKind, PendingInteraction, SessionState},
 };
 use muster_proto::v1::{self, request::Req, response::Resp};
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 struct NativeWork {
     session: String,
+    card: Arc<Mutex<Option<PendingInteraction>>>,
     events: tokio::sync::mpsc::UnboundedSender<String>,
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
@@ -31,7 +32,7 @@ impl Controller for NativeWork {
         ProcessState::Running
     }
     fn pending(&self) -> Vec<PendingInteraction> {
-        vec![]
+        self.card.lock().unwrap().clone().into_iter().collect()
     }
     async fn refresh_interactions(&self) -> Result<(), muster_agent::Error> {
         tokio::task::yield_now().await;
@@ -57,8 +58,13 @@ impl Controller for NativeWork {
         .unwrap();
         Ok(())
     }
-    async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), muster_agent::Error> {
-        unreachable!()
+    async fn respond(&self, id: &str, option: &str, _: &str) -> Result<(), muster_agent::Error> {
+        let card = self.card.lock().unwrap().take().unwrap();
+        assert_eq!(card.session, self.session);
+        assert_eq!(card.id, id);
+        assert_eq!(option, "Deny");
+        self.events.send("respond".into()).unwrap();
+        Ok(())
     }
     async fn interrupt(&self) -> Result<(), muster_agent::Error> {
         unreachable!()
@@ -99,9 +105,11 @@ async fn independent_clients(cancel_first: bool) {
     agent.rescan().await;
     let (events, mut observed) = tokio::sync::mpsc::unbounded_channel();
     let (release, wait) = std::sync::mpsc::channel();
-    for (session, wait) in sessions.iter().zip([Some(wait), None]) {
+    let cards = [Arc::new(Mutex::new(None)), Arc::new(Mutex::new(None))];
+    for ((session, wait), card) in sessions.iter().zip([Some(wait), None]).zip(&cards) {
         agent.attach_native(Arc::new(NativeWork {
             session: session.to_string(),
+            card: card.clone(),
             events: events.clone(),
             release: Mutex::new(wait),
         }));
@@ -177,6 +185,48 @@ async fn independent_clients(cancel_first: bool) {
         observed.try_recv().is_err(),
         "inspection must not send or respond"
     );
+    // A successful native press retires its card before the RPC publishes
+    // the result. Neither an unrelated session nor a retry may enter it.
+    let mut updates = agent.subscribe();
+    let card = PendingInteraction {
+        id: "approval".into(),
+        kind: "approval".into(),
+        session: sessions[1].into(),
+        options: vec!["Deny".into()],
+        ..Default::default()
+    };
+    *cards[1].lock().unwrap() = Some(card.clone());
+    agent
+        .controller_events()
+        .send((card.session.clone(), ControllerEvent::Interaction(card)))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            updates.recv().await.unwrap(),
+            muster_agent::Event::Interaction(_)
+        ) {}
+    })
+    .await
+    .unwrap();
+    let respond = |session: &str, op: &str| {
+        Req::AgentRespond(v1::AgentRespondRequest {
+            session: session.into(),
+            interaction: "approval".into(),
+            option: "Deny".into(),
+            op_id: op.into(),
+            ..Default::default()
+        })
+    };
+    assert!(second.call(respond(sessions[0], "wrong")).await.is_err());
+    let session = if cancel_first { "" } else { sessions[1] };
+    let result = second.call(respond(session, "decision")).await.unwrap();
+    assert!(
+        matches!(result, Resp::OpResult(r) if r.status == v1::op_result::Status::Applied as i32)
+    );
+    assert_eq!(observed.recv().await.as_deref(), Some("respond"));
+    assert!(second.call(respond(session, "stale")).await.is_err());
+    assert!(observed.try_recv().is_err());
     daemon.shutdown().await;
 }
 

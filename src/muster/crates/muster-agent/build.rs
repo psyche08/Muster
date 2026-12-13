@@ -247,6 +247,14 @@ struct CapabilitiesSection {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ApprovalMenuSpec {
+    trigger: String,
+    primary: String,
+    once: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ControlsSection {
     draft: String,
     #[serde(default)]
@@ -259,6 +267,7 @@ struct ControlsSection {
     approval_scope: Option<String>,
     #[serde(default)]
     permission_card_prefixes: Vec<String>,
+    approval_menu: Option<ApprovalMenuSpec>,
     #[serde(default)]
     composer_scope: Option<String>,
     #[serde(default)]
@@ -919,6 +928,24 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         {
             at.fail("permission_card_prefixes must not contain an empty prefix");
         }
+        let approval_menu = match &spec.approval_menu {
+            Some(menu) => {
+                let labels = [&menu.trigger, &menu.primary, &menu.once];
+                if labels.iter().any(|s| s.trim().is_empty())
+                    || menu.primary == menu.once
+                    || spec.permission_card_prefixes.is_empty()
+                {
+                    at.fail("approval_menu requires a named card and distinct nonempty actions");
+                }
+                format!(
+                    "Some(ApprovalMenu {{ trigger: {}, primary: {}, once: {} }})",
+                    lit(&menu.trigger),
+                    lit(&menu.primary),
+                    lit(&menu.once)
+                )
+            }
+            None => "None".into(),
+        };
         let approval_scope = match spec.approval_scope.as_deref() {
             None | Some("web-area") => "ApprovalScope::WebArea",
             Some("main-conversation") => "ApprovalScope::MainConversation",
@@ -955,7 +982,7 @@ pub static {name}_CLOUD: Cloud = Cloud {{
         };
         let _ = write!(
             self.out,
-            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefixes: {},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
+            "/// {doc}\npub static {name}: Controls = Controls {{\n    composer: {composer},\n    composer_scope: {composer_scope},\n    auxiliary_regions: {},\n    transcript_regions: {},\n    skip_panels: {skip_panels},\n    placeholders: {},\n    draft: {draft},\n    send: {send},\n    stop: {stop},\n    approve: {approve},\n    approval_scope: {approval_scope},\n    permission_card_prefixes: {},\n    approval_menu: {approval_menu},\n    sessions: {sessions},\n    bound_window: {bound_window},\n    pages: {pages},\n    queue: {queue},\n    questions: {questions},\n}};\n\n",
             list(&spec.auxiliary_regions),
             list(&spec.transcript_regions),
             list(&spec.placeholders),

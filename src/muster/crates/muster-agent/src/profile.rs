@@ -303,6 +303,14 @@ impl ApprovalScope {
     }
 }
 
+/// A split approval button. The primary label identifies the layout only.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ApprovalMenu {
+    pub trigger: &'static str,
+    pub primary: &'static str,
+    pub once: &'static str,
+}
+
 /// The controls of an app's agent conversation, and how the engine drives
 /// them.
 #[derive(Debug)]
@@ -344,6 +352,7 @@ pub struct Controls {
     /// How a named permission group's name begins: its text and buttons
     /// form one decision. Empty: the app names no permission card.
     pub permission_card_prefixes: &'static [&'static str],
+    pub approval_menu: Option<ApprovalMenu>,
     pub sessions: SessionList,
     /// Whether an operation on a session is bound to the one window that
     /// shows it: the app can show a session per window, and nothing is
@@ -914,6 +923,7 @@ impl Controls {
         approve: Selector::NONE,
         approval_scope: ApprovalScope::WebArea,
         permission_card_prefixes: &[],
+        approval_menu: None,
         // Never looked at: an app without controls is not scanned.
         sessions: SessionList::Sidebar {
             landmarks: false,

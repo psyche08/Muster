@@ -590,3 +590,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0478](0478-claude-desktop-callbacks.md) | Superseded by 0479 | Answer live Claude Desktop permission callbacks from a paired viewer |
 | [0479](0479-claude-without-hook-configuration.md) | Accepted | Keep Claude desktop continuation independent of hook configuration |
 | [0480](0480-claude-peer-ax-fallback.md) | Accepted | Fall back to Accessibility before Claude peer submission |
+| [0481](0481-claude-approval-publication.md) | Accepted | Preserve approval results and bind Claude’s one-time menu action |
