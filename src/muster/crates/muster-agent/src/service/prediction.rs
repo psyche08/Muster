@@ -29,13 +29,12 @@ impl AgentService {
         let source = {
             let inner = self.inner.lock().unwrap();
             match inner.catalog.get(&id) {
-                // A conversation in Orca's own Claude Code folder runs on
-                // Orca's model route; a fork would use this host's login
-                // (ADR 0462).
+                // Forks of isolated Orca conversations would use this
+                // host's desktop login (ADRs 0462 and 0484).
                 Some(d)
                     if d.provider.driver().predicts()
                         && !d.hidden
-                        && !self.config.in_orca_claude_home(&d.path)
+                        && !self.config.in_orca_agent_home(&d.path)
                         && inner.watching.contains_key(&id) =>
                 {
                     d.clone()

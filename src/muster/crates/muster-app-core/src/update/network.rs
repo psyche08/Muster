@@ -1374,3 +1374,11 @@ pub(super) fn msg_diagnostics_uploaded(
         Err(error) => state.toast(t!(network::LOG_NOT_SENT, name = name, error = error), true),
     }
 }
+
+#[cfg(target_os = "macos")]
+pub(super) fn orca_history(state: &mut State, home: &std::path::Path, enabled: bool) {
+    if crate::orca_history::set(home, enabled).is_err() {
+        state.toast(t!(network::ORCA_HISTORY_NOT_SAVED), true);
+    }
+    state.orca_separate_history = crate::orca_history::enabled(home);
+}

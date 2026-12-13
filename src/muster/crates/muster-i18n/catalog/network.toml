@@ -74,3 +74,7 @@ zh-Hans = "日志已发送到 {name}：{path}"
 [log_not_sent]
 en = "Log not sent to {name}: {error}"
 zh-Hans = "日志未发送到 {name}：{error}"
+
+[orca_history_not_saved]
+en = "Could not change Orca history storage. Check that ~/.zshrc and ~/.orca are writable, owned by you and free of symbolic links."
+zh-Hans = "无法更改 Orca 会话存储设置。请检查 ~/.zshrc 和 ~/.orca 是否归你所有、可写且非符号链接。"

@@ -89,7 +89,7 @@ impl crate::provider::AppDriver for Driver {
     }
 
     /// One row per session: the newest of its transcript files.
-    fn listed(&self, rows: &mut Vec<Discovered>) {
+    fn listed(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
         let own = newest(
             rows.iter()
                 .filter(|r| r.provider == PROVIDER)

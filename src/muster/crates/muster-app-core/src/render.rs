@@ -311,6 +311,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                     bundles: bundles.clone(),
                     orca_bundle_id: orca.app.bundle_id.into(),
                     orca_enabled: orca.runtime_control_allowed(bundles),
+                    orca_separate_history: state.orca_separate_history,
                     changed: bundles != &policy.ax_allowlist,
                 }
             }),

@@ -234,6 +234,12 @@ public final class MusterCore: MusterShell {
         send(.setRelay(Muster_App_SetRelay.with { $0.relay = relay }))
     }
 
+    #if os(macOS)
+    public func setOrcaSeparateHistory(_ enabled: Bool) {
+        send(.setOrcaSeparateHistory(enabled))
+    }
+    #endif
+
     public func editApplicationAccess(bundleID: String, enabled: Bool) {
         send(.editApplicationAccess(Muster_App_EditApplicationAccess.with {
             $0.bundleID = bundleID

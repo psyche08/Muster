@@ -594,3 +594,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0482](0482-orca-codex-terminal-receipts.md) | Accepted | Confirm an Orca Codex submission when the turn signal is missing |
 | [0483](0483-orca-codex-receipt-latency.md) | Accepted | Shorten the wait for busy Orca Codex prompts |
 | [0484](0484-terminal-resize-history.md) | Accepted | Preserve terminal history when shrinking a viewport |
+| [0485](0485-orca-cli-homes.md) | Accepted | Keep Orca terminal histories separate from desktop histories |
+| [0486](0486-orca-history-preference.md) | Accepted | Offer separate Orca histories as an opt-in Mac setting |

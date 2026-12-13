@@ -11,6 +11,8 @@ pub struct AgentConfig {
     pub history_cache: Option<PathBuf>,
     pub side_chat_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
+    /// Independent Codex CLI storage used by Orca terminals (ADR 0485).
+    pub orca_codex_home: Option<PathBuf>,
     pub claude_home: Option<PathBuf>,
     /// The Claude Code config folder Orca starts its terminal agents with,
     /// when it is not `claude_home` (ADR 0462): its conversations are listed
@@ -48,6 +50,16 @@ impl AgentConfig {
         provider.driver().home(self)
     }
 
+    pub(crate) fn in_orca_codex_home(&self, path: &std::path::Path) -> bool {
+        self.orca_codex_home
+            .as_ref()
+            .is_some_and(|home| Some(home) != self.codex_home.as_ref() && path.starts_with(home))
+    }
+
+    pub(crate) fn in_orca_agent_home(&self, path: &std::path::Path) -> bool {
+        self.in_orca_codex_home(path) || self.in_orca_claude_home(path)
+    }
+
     /// Whether `transcript` is a conversation in Orca's own Claude Code
     /// config folder ([`Self::orca_claude_home`]).
     pub fn in_orca_claude_home(&self, transcript: &std::path::Path) -> bool {
@@ -61,6 +73,7 @@ impl std::fmt::Debug for AgentConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentConfig")
             .field("codex_home", &self.codex_home)
+            .field("orca_codex_home", &self.orca_codex_home)
             .field("claude_home", &self.claude_home)
             .field("orca_claude_home", &self.orca_claude_home)
             .field("claude_desktop", &self.claude_desktop)
@@ -82,6 +95,7 @@ impl Default for AgentConfig {
             history_cache: None,
             side_chat_db: None,
             codex_home: codex::home(),
+            orca_codex_home: None,
             claude_home: claude::home(),
             // Off unless the daemon reads it from Orca's settings.
             orca_claude_home: None,

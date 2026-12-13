@@ -3745,6 +3745,22 @@
         }
       }
     },
+    "Keep Orca CLI histories separate" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Orca CLI histories separate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单独存储 Orca 的 Codex 和 Claude 会话"
+          }
+        }
+      }
+    },
     "Keep Screen On" : {
       "localizations" : {
         "en" : {
@@ -4758,6 +4774,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "网络角色"
+          }
+        }
+      }
+    },
+    "New Orca zsh terminals store Codex sessions in ~/.orca/codex and Claude Code sessions in ~/.orca/claude. Enabling adds a startup rule to ~/.zshrc. Existing terminals and history stay as they are." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Orca zsh terminals store Codex sessions in ~/.orca/codex and Claude Code sessions in ~/.orca/claude. Enabling adds a startup rule to ~/.zshrc. Existing terminals and history stay as they are."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新开的 Orca zsh 窗口会把 Codex 会话存入 ~/.orca/codex，把 Claude Code 会话存入 ~/.orca/claude。开启时会在 ~/.zshrc 添加启动规则。已打开的窗口和历史记录保持不变。"
           }
         }
       }

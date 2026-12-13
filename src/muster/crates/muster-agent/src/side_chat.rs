@@ -276,12 +276,10 @@ impl crate::AgentService {
                 let source = inner.catalog.get(parent).cloned().ok_or_else(|| {
                     Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
                 })?;
-                // A side question forks the conversation with this host's
-                // own Claude Code login; one in Orca's own folder runs on
-                // Orca's model route instead (ADR 0462).
-                if self.config.in_orca_claude_home(&source.path) {
+                // A side question would fork through the desktop login.
+                if self.config.in_orca_agent_home(&source.path) {
                     return Err(Error::Unavailable(crate::display!(
-                        agent_errors::SIDE_CHAT_ORCA_CLAUDE_CONFIG_FOLDER
+                        agent_errors::SIDE_CHAT_ORCA_CONFIG_FOLDER
                     )));
                 }
                 let session = Self::project_summary(&inner, parent).ok_or_else(|| {

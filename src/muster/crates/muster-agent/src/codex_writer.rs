@@ -64,6 +64,7 @@ impl AgentService {
         let candidate = is_uuid(id)
             && self.inner.lock().unwrap().catalog.get(id).is_some_and(|d| {
                 d.provider == crate::codex::PROVIDER
+                    && !self.config.in_orca_codex_home(&d.path)
                     && d.launch == "desktop"
                     && !d.archived
                     && !d.hidden

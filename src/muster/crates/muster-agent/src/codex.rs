@@ -26,20 +26,33 @@ pub struct Driver;
 
 pub static DRIVER: Driver = Driver;
 
+fn homes(config: &crate::AgentConfig) -> impl Iterator<Item = &PathBuf> {
+    let own = config.codex_home.as_ref();
+    own.into_iter().chain(
+        config
+            .orca_codex_home
+            .as_ref()
+            .filter(move |h| Some(*h) != own),
+    )
+}
+
+type Histories = HashMap<PathBuf, RecencyCache>;
+
 impl crate::provider::AppDriver for Driver {
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
-        let Some(home) = &config.codex_home else {
-            return Vec::new();
-        };
-        vec![
-            WatchRoot::flat(home.clone()),
-            WatchRoot::tree(home.join("sessions")),
-            WatchRoot::tree(home.join("archived_sessions")),
-        ]
+        homes(config)
+            .flat_map(|home| {
+                [
+                    WatchRoot::flat(home.clone()),
+                    WatchRoot::tree(home.join("sessions")),
+                    WatchRoot::tree(home.join("archived_sessions")),
+                ]
+            })
+            .collect()
     }
 
     fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
-        config.codex_home.as_ref().is_some_and(|home| {
+        homes(config).any(|home| {
             changes.touches(&home.join("sessions"))
                 || changes.touches(&home.join("archived_sessions"))
                 || store_changed(changes, home, "thread_history_1.sqlite")
@@ -47,7 +60,7 @@ impl crate::provider::AppDriver for Driver {
     }
 
     fn metadata_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
-        config.codex_home.as_ref().is_some_and(|home| {
+        homes(config).any(|home| {
             store_changed(changes, home, "state_5.sqlite")
                 || changes.touches(&home.join("session_index.jsonl"))
                 || crate::codex_global_state::files(home)
@@ -63,38 +76,45 @@ impl crate::provider::AppDriver for Driver {
         rows: &mut Vec<Discovered>,
         state: &mut ScanState,
     ) {
-        let Some(home) = &config.codex_home else {
-            return;
-        };
-        let roots = [home.join("sessions"), home.join("archived_sessions")];
-        let paths = scoped_paths(changes, &roots);
-        replace_paths(
-            rows,
-            PROVIDER,
-            &paths,
-            scan_paths(home, state.of::<Heads>(), &paths),
-        );
-        if changes.touches(&home.join("session_index.jsonl")) {
-            let titles = load_index(&home.join("session_index.jsonl"));
-            for row in rows.iter_mut().filter(|r| r.provider == PROVIDER) {
-                if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
-                    row.meta.title = title.clone();
+        for home in homes(config) {
+            if !changes.touches(home) {
+                continue;
+            }
+            let roots = [home.join("sessions"), home.join("archived_sessions")];
+            let paths = scoped_paths(changes, &roots);
+            replace_paths(
+                rows,
+                PROVIDER,
+                &paths,
+                scan_paths(home, state.of::<Heads>(), &paths),
+            );
+            if changes.touches(&home.join("session_index.jsonl")) {
+                let titles = load_index(&home.join("session_index.jsonl"));
+                for row in rows
+                    .iter_mut()
+                    .filter(|r| r.provider == PROVIDER && r.path.starts_with(home))
+                {
+                    if let Some(title) = titles.get(&row.id).filter(|s| !s.is_empty()) {
+                        row.meta.title = title.clone();
+                    }
                 }
             }
-        }
-        if store_changed(changes, home, "state_5.sqlite")
-            || store_changed(changes, home, "thread_history_1.sqlite")
-            || changes.touches(&home.join("session_index.jsonl"))
-        {
-            // A shared SQLite WAL does not identify the changed thread.
-            // Refresh only its rows, never walk the transcript roots.
-            let history = state.of::<RecencyCache>();
-            if changes.full {
-                *history = Default::default();
-            }
-            if let Ok(found) = history.scan(home) {
-                rows.retain(|r| !crate::codex_history::is(r));
-                rows.extend(found);
+            if store_changed(changes, home, "state_5.sqlite")
+                || store_changed(changes, home, "thread_history_1.sqlite")
+                || changes.touches(&home.join("session_index.jsonl"))
+            {
+                // A shared SQLite WAL does not identify the changed thread.
+                // Refresh only its rows, never walk the transcript roots.
+                let history = state.of::<Histories>().entry(home.clone()).or_default();
+                if changes.full {
+                    *history = Default::default();
+                }
+                if let Ok(found) = history.scan(home) {
+                    rows.retain(|r| {
+                        !crate::codex_history::is(r) || r.path.parent() != Some(home.as_path())
+                    });
+                    rows.extend(found);
+                }
             }
         }
     }
@@ -105,7 +125,21 @@ impl crate::provider::AppDriver for Driver {
 
     /// The migrated store's precedence: a paginated thread hides its
     /// rollout files, and a rollout file hides any other store row.
-    fn listed(&self, rows: &mut Vec<Discovered>) {
+    fn listed(&self, config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+        // One native id cannot safely denote two independent histories.
+        // Keep the original desktop identity if an old copy still exists.
+        if config.orca_codex_home.is_some() {
+            let primary: HashSet<_> = rows
+                .iter()
+                .filter(|r| r.provider == PROVIDER && !config.in_orca_codex_home(&r.path))
+                .map(|r| r.id.clone())
+                .collect();
+            rows.retain(|r| {
+                r.provider != PROVIDER
+                    || !config.in_orca_codex_home(&r.path)
+                    || !primary.contains(&r.id)
+            });
+        }
         let paginated: BTreeSet<_> = rows
             .iter()
             .filter(|r| crate::codex_history::is(r) && r.entrypoint.as_deref() == Some("paginated"))
@@ -127,15 +161,14 @@ impl crate::provider::AppDriver for Driver {
 
     /// The thread history asked to be read again once its recency settles.
     fn due(&self, config: &crate::AgentConfig, state: &mut ScanState) -> Option<PathBuf> {
-        let home = config.codex_home.as_ref()?;
-        let history = state.of::<RecencyCache>();
-        history
-            .deadline
-            .is_some_and(|at| at <= std::time::Instant::now())
-            .then(|| {
+        let histories = state.of::<Histories>();
+        homes(config).find_map(|home| {
+            let history = histories.get_mut(home)?;
+            (history.deadline? <= std::time::Instant::now()).then(|| {
                 history.deadline = None;
                 home.join("thread_history_1.sqlite")
             })
+        })
     }
 
     fn hooks(&self) -> Option<&'static dyn Hooks> {
@@ -150,11 +183,11 @@ impl crate::provider::AppDriver for Driver {
         display_prompt(text)
     }
 
-    fn after_scan(&self, _config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
+    fn after_scan(&self, config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
         // Codex lists interactive threads, CLI ones included; `codex exec`
         // runs are never in its sidebar.
         for d in rows.iter_mut().filter(|d| d.provider == PROVIDER) {
-            d.muster_archivable = d.launch == "exec";
+            d.muster_archivable = d.launch == "exec" || config.in_orca_codex_home(&d.path);
         }
     }
 
@@ -185,9 +218,11 @@ impl crate::provider::AppDriver for Driver {
         reader: &mut crate::queue::Reader,
         session: &Discovered,
     ) -> Result<Vec<crate::queue::QueuedMessage>, crate::Error> {
-        let home = config.codex_home.as_ref().ok_or_else(|| {
-            crate::Error::Unavailable(crate::display!(agent_errors::CODEX_QUEUE_UNAVAILABLE))
-        })?;
+        let home = homes(config)
+            .find(|home| session.path.starts_with(home))
+            .ok_or_else(|| {
+                crate::Error::Unavailable(crate::display!(agent_errors::CODEX_QUEUE_UNAVAILABLE))
+            })?;
         crate::queue::read_session(reader, home, &session.id)
     }
 
