@@ -593,3 +593,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0481](0481-claude-approval-publication.md) | Accepted | Preserve approval results and bind Claude’s one-time menu action |
 | [0482](0482-orca-codex-terminal-receipts.md) | Accepted | Confirm an Orca Codex submission when the turn signal is missing |
 | [0483](0483-orca-codex-receipt-latency.md) | Accepted | Shorten the wait for busy Orca Codex prompts |
+| [0484](0484-terminal-resize-history.md) | Accepted | Preserve terminal history when shrinking a viewport |

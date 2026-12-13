@@ -222,6 +222,44 @@ impl Screen {
             scroll_bottom: rows.saturating_sub(1),
         }
     }
+
+    fn resize(&mut self, cols: u16, rows: u16, scrollback: Option<&mut VecDeque<Vec<Cell>>>) {
+        // Consume unused space below the cursor first. Otherwise a ConPTY
+        // repaint puts rows we just archived back on the visible screen.
+        let height = rows as usize;
+        while self.rows.len() > height.max(self.cursor.1 as usize + 1)
+            && self
+                .rows
+                .last()
+                .is_some_and(|row| row.iter().all(|c| *c == Cell::default()))
+        {
+            self.rows.pop();
+        }
+        let shift = self
+            .rows
+            .len()
+            .saturating_sub(height)
+            .min(self.cursor.1 as usize);
+        // Archive displaced rows at their original width, before clipping.
+        if let Some(history) = scrollback {
+            history.extend(self.rows.drain(..shift));
+        } else {
+            self.rows.drain(..shift);
+        }
+        self.rows.truncate(height);
+        for row in &mut self.rows {
+            split_wide_edges(row, cols as usize, cols as usize);
+            row.resize(cols as usize, Cell::default());
+        }
+        self.rows
+            .resize_with(height, || vec![Cell::default(); cols as usize]);
+        for (x, y) in [&mut self.cursor, &mut self.saved_cursor] {
+            *x = (*x).min(cols - 1);
+            *y = y.saturating_sub(shift as u16).min(rows - 1);
+        }
+        self.scroll_top = 0;
+        self.scroll_bottom = rows - 1;
+    }
 }
 
 /// The emulator. Feed bytes, take frames.
@@ -391,29 +429,9 @@ impl Grid {
         if cols == self.cols && rows == self.rows {
             return;
         }
-        for screen in std::iter::once(&mut self.main).chain(self.alt.iter_mut()) {
-            for row in &mut screen.rows {
-                // A narrower grid never keeps half of a wide character.
-                split_wide_edges(row, cols as usize, cols as usize);
-                row.resize(cols as usize, Cell::default());
-            }
-            while screen.rows.len() < rows as usize {
-                screen.rows.push(vec![Cell::default(); cols as usize]);
-            }
-            while screen.rows.len() > rows as usize {
-                // Keep the bottom (the cursor's neighbourhood).
-                if screen.cursor.1 == 0 {
-                    screen.rows.pop();
-                } else {
-                    let top = screen.rows.remove(0);
-                    self.scrollback.push_back(top);
-                    screen.cursor.1 -= 1;
-                }
-            }
-            screen.cursor.0 = screen.cursor.0.min(cols - 1);
-            screen.cursor.1 = screen.cursor.1.min(rows - 1);
-            screen.scroll_top = 0;
-            screen.scroll_bottom = rows - 1;
+        self.main.resize(cols, rows, Some(&mut self.scrollback));
+        if let Some(alt) = &mut self.alt {
+            alt.resize(cols, rows, None);
         }
         while self.scrollback.len() > self.scrollback_limit {
             self.scrollback.pop_front();
@@ -1175,6 +1193,50 @@ mod tests {
         assert_eq!(lines.iter().map(|l| l.index).collect::<Vec<_>>(), [0, 1, 2]);
         assert_eq!(lines[1].cell_widths, vec![2]);
         assert_eq!(g.history(2).len(), 2);
+    }
+
+    #[test]
+    fn shrink_then_repaint_preserves_each_real_output_line_once() {
+        let mut g = Grid::new(12, 6);
+        let output = b"same\r\nsame\r\n> ";
+        g.feed(output);
+        for _ in 0..2 {
+            g.resize(8, 3);
+            // ConPTY repaints from the top, even when no line scrolled off.
+            g.feed(b"\x1b[H\x1b[2J");
+            g.feed(output);
+            let history = g.history(20);
+            let lines: Vec<_> = history.iter().map(|line| line.text.as_str()).collect();
+            assert_eq!(lines, ["same", "same", ">"]);
+            assert_eq!(g.cursor(), (2, 2));
+            g.resize(12, 6);
+        }
+    }
+
+    #[test]
+    fn shrink_scrolls_only_the_overflow_and_keeps_original_cells() {
+        let mut g = Grid::new(8, 6);
+        g.feed("first中\r\ntwo\r\nthree\r\n> ".as_bytes());
+        g.resize(5, 3);
+        assert_eq!(g.cursor(), (2, 2));
+        assert_eq!(text(&g), ["two", "three", ">"]);
+        let history = g.history(10);
+        assert_eq!(history.len(), 4);
+        assert_eq!(history[0].text, "first中");
+        assert_eq!(history[0].cell_widths, [1, 1, 1, 1, 1, 2]);
+    }
+
+    #[test]
+    fn shrink_does_not_add_alternate_screen_rows_to_shell_history() {
+        let mut g = Grid::new(8, 4);
+        g.feed(b"one\r\ntwo\r\nthree\r\n> ");
+        g.feed(b"\x1b[?1049h\x1b[Halt\r\napp\r\nend");
+        g.resize(6, 2);
+        g.feed(b"\x1b[?1049l");
+        assert_eq!(g.cursor(), (2, 1));
+        let history = g.history(10);
+        let lines: Vec<_> = history.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(lines, ["one", "two", "three", ">"]);
     }
 
     #[test]
