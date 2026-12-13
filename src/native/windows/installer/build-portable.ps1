@@ -42,7 +42,7 @@ try {
         throw 'zh-Hans\Muster.resources.dll was left beside Muster.exe instead of bundled'
     }
     Copy-Item -LiteralPath "$work\gui\Muster.exe" -Destination $stage
-    foreach ($file in 'muster-tun.exe','musterd.exe','muster-stream-worker.exe','muster-secure-surface.exe','muster-vnet.exe','muster_ffi.dll','muster-browser-host.exe') {
+    foreach ($file in 'muster-tun.exe','musterd.exe','muster-stream-worker.exe','muster-secure-surface.exe','muster-vnet.exe','muster_ffi.dll','muster-browser-host.exe','muster-codex-desktop.exe') {
         Copy-Item -LiteralPath "$bin\$file" -Destination $stage
     }
     $cli = [IO.Directory]::CreateDirectory("$stage\cli")

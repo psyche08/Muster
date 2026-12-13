@@ -33,12 +33,13 @@ async-trait = "0.1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 ruzstd = { version = "0.8", default-features = false, features = ["std"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx"] }
+socket2 = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx"] }
 
 [dev-dependencies]
 # The snapshot regression creates a disk-backed source database.

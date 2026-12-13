@@ -366,6 +366,21 @@ try {
 $installed.WaitForExit()
 if ($installed.ExitCode -ne 0) { throw "Machine update failed (exit $($installed.ExitCode))." }
 
+# A ZIP upgrade changes the Program Files version directory. Follow only
+# the relay beside the previously selected Muster executable (ADR 0491).
+function Get-UpdatedCodexRelay([string]$oldApp, [string]$current, [string]$active) {
+    if (!$oldApp -or !$current) { return }
+    $versions = [IO.Path]::GetDirectoryName($active)
+    $previous = [IO.Path]::GetDirectoryName($oldApp)
+    if (!$previous -or [IO.Path]::GetFileName($oldApp) -ine 'Muster.exe' -or
+        [IO.Path]::GetDirectoryName($previous) -ine $versions -or
+        [IO.Path]::GetFileName($previous) -notmatch '^\d+\.\d+\.\d+$') { return }
+    $name = 'muster-codex-desktop.exe'
+    if ($current -ieq [IO.Path]::Combine($previous, $name) -and $previous -ine $active) {
+        return [IO.Path]::Combine($active, $name)
+    }
+}
+
 $root = [IO.Directory]::CreateDirectory($Destination).FullName
 $run = [Guid]::NewGuid().ToString('N')
 $link = Join-Path $root 'Muster.lnk'
@@ -392,6 +407,17 @@ try {
         if ($replacing) { [IO.File]::Replace($backup, $link, $pending) }
         else { [IO.File]::Delete($link) }
         throw
+    }
+    if ($replacing) {
+        try {
+            $oldApp = $shell.CreateShortcut($backup).TargetPath
+            $current = [Environment]::GetEnvironmentVariable('CODEX_CLI_PATH', 'User')
+            $relay = Get-UpdatedCodexRelay $oldApp $current $active
+            if ($relay -and [IO.File]::Exists($relay) -and
+                [Environment]::GetEnvironmentVariable('CODEX_CLI_PATH', 'User') -ceq $current) {
+                [Environment]::SetEnvironmentVariable('CODEX_CLI_PATH', $relay, 'User')
+            }
+        } catch { Write-Warning 'Could not migrate the optional desktop Code relay.' }
     }
     Write-Output $link
 } finally {

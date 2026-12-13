@@ -7,18 +7,81 @@ use crate::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{
-    os::unix::fs::{FileTypeExt, MetadataExt},
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
-use tokio::{net::UnixStream, time::timeout};
+use std::{path::Path, sync::Arc, time::Duration};
+#[cfg(windows)]
+use tokio::net::TcpStream as UnixStream;
+#[cfg(target_os = "macos")]
+use tokio::net::UnixStream;
+use tokio::time::timeout;
 use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
 
-/// Bind the local stdio relay to its own child before forwarding any bytes.
-pub fn is_child(stream: &std::os::unix::net::UnixStream, pid: u32) -> bool {
-    crate::deepseek_app::peer_pid(stream) == Some(pid)
+/// Verify the peer before even starting the WebSocket handshake. The launcher
+/// supplies its live child's PID. The daemon verifies the installed provider.
+#[cfg(target_os = "macos")]
+pub async fn connect_owner(path: &Path) -> Option<(UnixStream, u32)> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let meta = tokio::fs::metadata(path).await.ok()?;
+    // SAFETY: geteuid takes no arguments and has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    if !meta.file_type().is_socket() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return None;
+    }
+    let stream = UnixStream::connect(path).await.ok()?;
+    if stream.peer_cred().ok()?.uid() != uid {
+        return None;
+    }
+    let stream = stream.into_std().ok()?;
+    let pid = crate::deepseek_app::peer_pid(&stream)?;
+    Some((UnixStream::from_std(stream).ok()?, pid))
+}
+
+#[cfg(windows)]
+pub fn packaged_cli() -> Option<std::path::PathBuf> {
+    let [cli] = crate::cli::runtime::program::app_bundled("codex", None)
+        .try_into()
+        .ok()?;
+    Some(cli)
+}
+
+/// Winsock supports AF_UNIX. Tokio's Windows stream wrapper registers the
+/// connected socket for async I/O. No IP address, TCP bind or port is used.
+#[cfg(windows)]
+pub async fn connect_owner(path: &Path) -> Option<(UnixStream, u32)> {
+    use socket2::{Domain, SockAddr, Socket, Type};
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{SIO_AF_UNIX_GETPEERPID, WSAIoctl};
+    let address = SockAddr::unix(path).ok()?;
+    let (socket, pid) = tokio::task::spawn_blocking(move || {
+        let socket = Socket::new(Domain::UNIX, Type::STREAM, None).ok()?;
+        socket.connect(&address).ok()?;
+        let mut pid = 0u32;
+        let mut bytes = 0;
+        // SAFETY: the socket stays open, the ioctl is synchronous, and both
+        // output buffers are live for the duration of the call.
+        let rc = unsafe {
+            WSAIoctl(
+                socket.as_raw_socket() as _,
+                SIO_AF_UNIX_GETPEERPID,
+                std::ptr::null(),
+                0,
+                (&raw mut pid).cast(),
+                size_of_val(&pid) as _,
+                &mut bytes,
+                std::ptr::null_mut(),
+                None,
+            )
+        };
+        // AF_UNIX on Windows can populate the DWORD while reporting zero
+        // bytes returned. The zero-initialized output must still be a live PID.
+        if rc != 0 || (bytes != 0 && bytes != size_of_val(&pid) as u32) || pid == 0 {
+            return None;
+        }
+        socket.set_nonblocking(true).ok()?;
+        Some((socket, pid))
+    })
+    .await
+    .ok()??;
+    Some((UnixStream::from_std(socket.into()).ok()?, pid))
 }
 
 type Socket = WebSocketStream<UnixStream>;
@@ -206,26 +269,13 @@ struct Rpc {
 
 impl Rpc {
     async fn open(path: &Path, verify: fn(u32) -> bool) -> Option<Self> {
-        // The managed daemon publishes a symlink to a private socket.
-        let meta = tokio::fs::metadata(path).await.ok()?;
-        // SAFETY: geteuid takes no arguments and has no preconditions.
-        let uid = unsafe { libc::geteuid() };
-        if !meta.file_type().is_socket() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
-            return None;
-        }
-        let stream = UnixStream::connect(path).await.ok()?;
-        if stream.peer_cred().ok()?.uid() != uid {
-            return None;
-        }
-        let stream = stream.into_std().ok()?;
-        let pid = crate::deepseek_app::peer_pid(&stream)?;
+        let (stream, pid) = connect_owner(path).await?;
         if !tokio::task::spawn_blocking(move || verify(pid))
             .await
             .ok()?
         {
             return None;
         }
-        let stream = UnixStream::from_std(stream).ok()?;
         let (socket, _) = client_async("ws://localhost/rpc", stream).await.ok()?;
         let mut rpc = Self { socket, next: 0 };
         rpc.call(
@@ -303,8 +353,40 @@ impl Rpc {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(target_os = "macos")]
     use tokio::net::UnixListener;
+
+    #[cfg(windows)]
+    struct UnixListener(socket2::Socket);
+    #[cfg(windows)]
+    impl UnixListener {
+        fn bind(path: &Path) -> std::io::Result<Self> {
+            use socket2::{Domain, SockAddr, Socket, Type};
+            let listener = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+            listener.bind(&SockAddr::unix(path)?)?;
+            listener.listen(4)?;
+            Ok(Self(listener))
+        }
+        async fn accept(&self) -> std::io::Result<(UnixStream, ())> {
+            let listener = self.0.try_clone()?;
+            listener.set_nonblocking(true)?;
+            let (socket, _) = timeout(Duration::from_secs(5), async {
+                loop {
+                    match listener.accept() {
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            tokio::time::sleep(Duration::from_millis(5)).await
+                        }
+                        other => return other,
+                    }
+                }
+            })
+            .await??;
+            socket.set_nonblocking(true)?;
+            Ok((UnixStream::from_std(socket.into())?, ()))
+        }
+    }
     use tokio_tungstenite::accept_async;
 
     const ID: &str = "00000000-1234-4567-89ab-000000000001";
@@ -331,7 +413,11 @@ mod tests {
     async fn fixture() -> (tempfile::TempDir, Arc<AgentService>, UnixListener) {
         let home = tempfile::Builder::new()
             .prefix("owner")
-            .tempdir_in("/tmp")
+            .tempdir_in(if cfg!(windows) {
+                std::env::temp_dir()
+            } else {
+                "/tmp".into()
+            })
             .unwrap();
         let folder = home.path().join("sessions");
         std::fs::create_dir_all(&folder).unwrap();
@@ -342,6 +428,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("app-server-control.sock");
         let listener = UnixListener::bind(&path).unwrap();
+        #[cfg(target_os = "macos")]
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let agent = AgentService::start(crate::AgentConfig {
             codex_home: Some(home.path().to_owned()),
@@ -367,6 +454,23 @@ mod tests {
 
     fn local(pid: u32) -> bool {
         pid == std::process::id()
+    }
+
+    #[tokio::test]
+    async fn prefers_the_desktop_relay_over_the_managed_daemon() {
+        let (home, agent, _managed) = fixture().await;
+        let private = home.path().join("muster-desktop");
+        std::fs::create_dir(&private).unwrap();
+        let path = private.join("owner.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        #[cfg(target_os = "macos")]
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let owner = tokio::spawn(async move {
+            let mut s = join(listener).await;
+            respond(&mut s, "thread/read", json!({"thread":thread()})).await;
+        });
+        assert!(agent.desktop_writer(ID, local).await.unwrap().is_some());
+        owner.await.unwrap();
     }
 
     #[tokio::test]

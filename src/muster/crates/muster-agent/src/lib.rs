@@ -20,10 +20,10 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
-#[cfg(target_os = "macos")]
-pub mod codex_writer;
 pub mod codex_global_state;
 mod codex_history;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod codex_writer;
 pub mod controller;
 pub mod deepseek;
 pub mod deepseek_app;
@@ -230,7 +230,7 @@ pub struct AgentService {
     activity_reader: Mutex<recency::ActivityReader>,
     pending_readers: questions::PendingReaders,
     history_warming: Mutex<HashSet<String>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     chatgpt_catalog: Mutex<chat_catalog::LocalCatalog>,

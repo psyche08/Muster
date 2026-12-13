@@ -29,9 +29,9 @@ pub mod signer;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::code::attach_code;
-#[cfg(windows)]
 pub use windows::terminal as windows_terminal;
+#[cfg(windows)]
+pub use windows::{code::attach_code, signed_codex_cli};
 
 #[cfg(target_os = "macos")]
 pub mod macos;

@@ -600,3 +600,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0488](0488-windows-codex-title-menu.md) | Accepted | Resolve the Windows Codex title menu before 1.8.0 |
 | [0489](0489-single-dots-home.md) | Accepted | Show the single ChatGPT Dots home conversation |
 | [0490](0490-release-1-8-1.md) | Accepted, released | Release Muster 1.8.1 from the Dots integration |
+| [0491](0491-persistent-desktop-ipc.md) | Accepted | Keep desktop Code IPC available across launches on Mac and Windows |

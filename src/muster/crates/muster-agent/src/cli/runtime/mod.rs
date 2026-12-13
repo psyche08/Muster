@@ -1788,6 +1788,7 @@ mod tests {
     }
 
     /// The `--session-id`/`--resume` pair each Claude child was started with.
+    #[cfg(unix)]
     fn claude_children(cwd: &Path) -> Vec<(String, String)> {
         provider_frames(cwd)
             .iter()

@@ -643,8 +643,9 @@ pub(crate) async fn prepare_native_request(
         if !agent.retains_native_controller(session) {
             let source = agent.send_receipt_source(session);
             let id = session.to_owned();
+            let pending = agent.desktop_write_guard(session);
             let controller = muster_agent::control_guard::spawn_blocking(move || {
-                muster_platform::attach_code(id, source)
+                muster_platform::attach_code(id, source, pending)
             })
             .await
             .map_err(|_| {

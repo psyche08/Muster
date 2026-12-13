@@ -849,7 +849,11 @@ struct Code {
 }
 // Only one operation may drive the app, even when requests name different threads.
 static WINDOW: Mutex<()> = Mutex::new(());
-pub fn attach_code(session: String, source: receipt::Source) -> Result<Arc<dyn Controller>, Error> {
+pub fn attach_code(
+    session: String,
+    source: receipt::Source,
+    pending: Arc<WriteGuard>,
+) -> Result<Arc<dyn Controller>, Error> {
     let windows = provider::code_windows();
     let [(pid, start)] = windows[..] else {
         return Err(Stage::Process.fail(format!("{} verified top-level windows", windows.len())));
@@ -863,7 +867,7 @@ pub fn attach_code(session: String, source: receipt::Source) -> Result<Arc<dyn C
         process: ProcessIdentity { pid, start },
         session,
         source,
-        pending: Arc::new(WriteGuard::default()),
+        pending,
     }))
 }
 #[async_trait::async_trait]

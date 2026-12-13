@@ -5,6 +5,7 @@ pub(crate) mod chat;
 pub(crate) mod code;
 mod link_clipboard;
 mod provider;
+pub use provider::signed_codex_cli;
 pub mod terminal;
 pub struct Windows;
 
