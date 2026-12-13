@@ -1,4 +1,4 @@
-# ADR 0484: Keep Orca terminal histories separate from desktop histories
+# ADR 0485: Keep Orca terminal histories separate from desktop histories
 
 - Date: 2026-12-13
 - Status: Accepted

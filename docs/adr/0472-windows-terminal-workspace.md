@@ -72,3 +72,38 @@ Local Windows evidence on the 1.8.0 development line:
 - The WindowsTerminal and WindowsAgentCatalog UI suites passed, including
   high-DPI workspace renders. No WSL distribution was installed on this
   machine. WSL execution and installed cross-device acceptance remain open.
+
+### WSL follow-up, 2026-12-13
+
+The original checks covered registration and launch arguments. A successful
+launch receipt alone cannot establish which shell received input or whether
+the remote viewer can see its output. Extend this decision's verification
+with two opt-in, paired RPC tests against a named, initialized distribution.
+Use an isolated host PTY for creation, replay, resize, reconnect and close.
+Use an independently launched, uniquely marked Windows Terminal tab to
+verify that existing WSL consoles work with read-only and control grants.
+Check actual shell output and the session end in both paths. Keep a
+host-selection regression runnable without WSL or an interactive desktop.
+
+The tests must leave other tabs, installed node identities and distribution
+registrations alone. A loopback pair exercises the terminal protocol, with
+physical cross-device and installed-app validation still separate.
+
+Local Windows results with Ubuntu 24.04 on WSL 2:
+
+- The paired host rejected creation without control and a stale registration.
+  Replaying creation returned the same shell. The shell reported the selected
+  distribution and started in its home directory. After reattaching, it
+  reported one execution of the replayed input and a 24-row, 96-column TTY.
+  The original output remained in history. Closing ended the stream and
+  removed the session from the directory.
+- During an initial run, history showed the same line twice after shrinking
+  the terminal. History combines scrollback and the visible grid. The test
+  checks for retained output and uses a shell variable to count executions
+  independently of screen redraws. Display behavior is unchanged.
+- The pair read the marker in a separately opened WSL tab. View-only input
+  was refused. With control, the remote read the distribution name and
+  observed the shell exit. The ordinary cmd tab check also passed.
+- The combined menu, registration validation and launcher argument tests
+  passed. No installed peers or release builds were exercised. See the
+  [Windows test guide](../WINDOWS_AGENT_DEVELOPMENT.md) for reproduction.

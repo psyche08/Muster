@@ -1,4 +1,4 @@
-//! Local, opt-in terminal startup for Orca (ADR 0485).
+//! Local, opt-in terminal startup for Orca (ADR 0486).
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};

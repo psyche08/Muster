@@ -1,8 +1,8 @@
-# ADR 0485: Offer separate Orca histories as an opt-in Mac setting
+# ADR 0486: Offer separate Orca histories as an opt-in Mac setting
 
 - Date: 2026-12-13
 - Status: Accepted
-- Related: [ADR 0484](0484-orca-cli-homes.md), [ADR 0340](0340-orca-app-provider.md), [ADR 0200](0200-optional-requester-locked-use-auth.md)
+- Related: [ADR 0485](0485-orca-cli-homes.md), [ADR 0340](0340-orca-app-provider.md), [ADR 0200](0200-optional-requester-locked-use-auth.md)
 
 ## Context
 
@@ -13,7 +13,7 @@ supplied before Orca launches the shell can trigger shared Codex storage.
 
 ## Decision
 
-Extend ADR 0484 with a Mac-local Settings intent. Shared Rust reads the
+Extend ADR 0485 with a Mac-local Settings intent. Shared Rust reads the
 preference at startup, publishes it through the app view and handles explicit
 changes on this Mac only. The default is off. Saving the application control
 list is independent. The desktop app has no remote API to change this setting.

@@ -326,15 +326,23 @@ async fn paired_standalone_tmux_uses_terminal_grants_and_one_creation_per_operat
 }
 
 #[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "opens an ordinary disposable Windows Terminal tab and pairs two software identities"]
-async fn paired_windows_terminal_existing_tab() {
+#[path = "access/wsl.rs"]
+mod wsl;
+
+#[cfg(windows)]
+async fn windows_terminal_pair(
+    root: &std::path::Path,
+) -> (
+    std::sync::Arc<Daemon>,
+    std::sync::Arc<Daemon>,
+    Client,
+    v1::PendingJoin,
+) {
     use muster_core::SoftSigner;
     use std::sync::Arc;
-    let root = tempfile::tempdir().unwrap();
     let relay = relay().await;
     let start = |name: &str| {
-        let mut cfg = config(&root.path().join(name), Some(relay.clone()), name);
+        let mut cfg = config(&root.join(name), Some(relay.clone()), name);
         cfg.agent = None;
         cfg.cloud = false;
         cfg.terminal = Some(muster_terminal::TerminalKind::Pty(Default::default()));
@@ -368,6 +376,16 @@ async fn paired_windows_terminal_existing_tab() {
         panic!()
     };
     assert!(list.sources.is_empty());
+    (a, b, remote, pending)
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens an ordinary disposable Windows Terminal tab and pairs two software identities"]
+async fn paired_windows_terminal_existing_tab() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b, remote, pending) = windows_terminal_pair(root.path()).await;
+    let catalog = Req::TerminalSessions(Default::default());
     assert!(unauthorized(
         &remote
             .call(Req::TerminalCreate(v1::TerminalCreateRequest {

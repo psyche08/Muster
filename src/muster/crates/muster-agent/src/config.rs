@@ -11,7 +11,7 @@ pub struct AgentConfig {
     pub history_cache: Option<PathBuf>,
     pub side_chat_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
-    /// Independent Codex CLI storage used by Orca terminals (ADR 0484).
+    /// Independent Codex CLI storage used by Orca terminals (ADR 0485).
     pub orca_codex_home: Option<PathBuf>,
     pub claude_home: Option<PathBuf>,
     /// The Claude Code config folder Orca starts its terminal agents with,
