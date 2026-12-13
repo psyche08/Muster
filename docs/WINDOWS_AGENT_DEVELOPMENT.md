@@ -698,8 +698,9 @@ window:
 - the Chat actions buttons: in a toolbar, in all, and those named only in
   help text;
 - the enabled Send and Stop, Steer or Queue buttons;
-- how many formats the clipboard holds, and whether each of them can be
-  put back after a send borrows it.
+- how many clipboard formats there are and whether their types are supported.
+  A send must still back up each required value within the size limit.
+  A failed backup stops before copying a link or drafting the prompt.
 
 It clicks, focuses, launches and copies nothing, and prints no composer or
 clipboard data. It reads the composer's value only to tell whether it is
@@ -713,7 +714,7 @@ Record the session ID and confirm that `ax-code` reports no draft. An
 empty composer reads as one line break. Window titles may repeat, and the
 current Codex build's document URL points only to the app's home page.
 Windows checks the registered Codex package and the thread link, which it
-reads through the title bar's **Chat actions → Copy → Copy deeplink**.
+reads through the title bar's **Chat actions → Copy → Copy deeplink**. On newer builds the chat title itself opens this menu. Check for one thread menu candidate even if the legacy button count is zero.
 
 After opening the thread, the adapter waits up to 4 s for Codex to finish
 drawing it. Each retry logs an INFO line,

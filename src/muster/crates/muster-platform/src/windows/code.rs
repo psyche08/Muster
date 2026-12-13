@@ -817,7 +817,7 @@ pub(crate) fn diagnostic() -> Result<String, String> {
     out.push_str(&match link_clipboard::borrowable() {
         Ok((formats, true)) => {
             format!(
-                "clipboard: {formats} formats; each can be put back, up to 128 MiB of data in all\n"
+                "clipboard: {formats} formats; types supported; actual backup and 128 MiB limit checked at send time\n"
             )
         }
         Ok((formats, false)) => format!(

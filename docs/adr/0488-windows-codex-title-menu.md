@@ -38,3 +38,13 @@ Cover both toolbar variants, duplicate title menus and unrelated controls.
 Exercise wrong-thread and draft protections and cross-build Windows.
 Check two isolated threads on a paired device for one receipt and no
 cross-delivery. Track package signing and device results separately.
+
+## Follow-up evidence
+
+A complete installed snapshot identified one title menu and no fixed-name
+button. Expanding the title and Copy menus confirmed the parent names and
+the Copy deeplink action. A paired attempt then stopped before input
+because a listed clipboard format supplied no backup handle. A type-only
+diagnostic must not promise restoration. Report a specific backup refusal
+and retain the all-formats safeguard. No clipboard contents or conversation
+titles are recorded. Twelve shared sender tests passed on the build Mac.

@@ -73,8 +73,8 @@ fn formats() -> Result<Vec<u32>, Error> {
         formats.push(format);
     }
 }
-/// How many formats the clipboard holds and whether all of them can be put
-/// back after a link is read through it, without reading their data
+/// Count and classify format IDs only. Availability and size of the data
+/// are checked by save() immediately before a copy
 /// (`muster debug ax-code`; ADR 0398).
 pub(super) fn borrowable() -> Result<(usize, bool), Error> {
     let hwnd = unsafe {
@@ -182,7 +182,11 @@ pub(super) fn copied(
     let window = Hidden(hwnd);
     let (sequence, mut saved) = {
         let _open = Open::new(window.0)?;
-        let saved = save()?;
+        let saved = save().map_err(|_| {
+            Error::Unavailable(
+                "Cannot back up every Windows clipboard format. Preserve your clipboard, then copy plain text and retry.".into(),
+            )
+        })?;
         (unsafe { GetClipboardSequenceNumber() }, saved)
     };
     if sequence == 0 || sequence != unsafe { GetClipboardSequenceNumber() } {
