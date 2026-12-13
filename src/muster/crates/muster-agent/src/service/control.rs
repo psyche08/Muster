@@ -208,11 +208,21 @@ impl AgentService {
     }
 
     pub async fn send_to(&self, id: &str, text: &str) -> Result<String, Error> {
+        self.send_prompt(id, text, false).await
+    }
+
+    /// A plugin route has not prepared a desktop window. Check the exact
+    /// controller we dispatch to, even if the session changed in the FIFO.
+    pub async fn send_to_plugin(&self, id: &str, text: &str) -> Result<String, Error> {
+        self.send_prompt(id, text, true).await
+    }
+
+    async fn send_prompt(&self, id: &str, text: &str, plugin_only: bool) -> Result<String, Error> {
         self.check_send_target(id)?;
         if text.trim().is_empty() {
             return Err(Error::Invalid(crate::display!(agent_errors::EMPTY_MESSAGE)));
         }
-        if Domain::of(id) == Domain::Cloud {
+        if !plugin_only && Domain::of(id) == Domain::Cloud {
             let (source, remote) = self.cloud_source(id)?;
             if !self.inner.lock().unwrap().cloud.contains_key(id) {
                 return Err(Error::NotFound(crate::display!(
@@ -228,7 +238,16 @@ impl AgentService {
             self.cloud_wake.notify_one();
             return Ok(id.to_string());
         }
-        Ok(entered(self.controller(id)?)
+        let controller = self.controller(id)?;
+        if plugin_only
+            && (controller.kind() != ControllerKind::Plugin
+                || controller.process_state() == ProcessState::Ended)
+        {
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::SELECTED_SESSION_CHANGED_UNOBSERVABLE
+            )));
+        }
+        Ok(entered(controller)
             .send_to(text)
             .await?
             .unwrap_or_else(|| id.to_string()))

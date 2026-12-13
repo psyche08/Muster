@@ -3441,7 +3441,7 @@ mod tests {
         assert!(service.require_desktop_input(THREAD).is_ok());
         assert_eq!(service.session(THREAD).unwrap().state, "idle");
 
-        service.send_to(THREAD, "hello").await.unwrap();
+        service.send_to_plugin(THREAD, "hello").await.unwrap();
         assert_eq!(
             orca.methods(),
             [
@@ -3593,6 +3593,8 @@ mod tests {
         attached(&service, &[]).await;
         assert!(!plugin(&service));
         assert!(!service.driven_by_plugin(THREAD));
+        assert!(service.send_to_plugin(THREAD, "late").await.is_err());
+        assert!(sent(&orca).is_empty());
 
         // Turned off, nothing of Orca's is read and the thread stays the
         // Codex app's.

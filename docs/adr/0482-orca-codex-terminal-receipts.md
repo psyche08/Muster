@@ -14,6 +14,12 @@ next message. A subsequent paired test on an idle terminal showed
 the same missing start despite an exact new user entry and reply. The
 receipt can also miss the signal when Codex starts a new turn.
 
+An installed test with the provider desktop in front also rejected
+a terminal prompt before the ledger. The provider queue checked the
+foreground window based on the catalog provider even though the live
+plugin owned this session. ADR 0446 section 3 requires plugin delivery
+to be independent of that window.
+
 ## Decision
 
 Keep the normal turn-start proof and replay-only receipt checks. For an
@@ -27,11 +33,18 @@ incomplete reads, withheld submission, permission dialogs, other roles,
 changed history and other sessions. Check on return and on subsequent
 receipt lookups without sending additional input.
 
+For plugin sends retain the same provider queue, desktop lock, device
+grants, Locked Use, delivery guard and ledger. Only the window preflight
+belongs to desktop input. When dispatching a plugin send, validate the
+actual controller being called, so losing the plugin cannot redirect the
+message to Accessibility.
+
 ## Alternatives
 
 Paste acceptance can leave a draft in the terminal. Matching an answer or
 an old occurrence of the same text does not prove a new user message.
-Resending an uncertain operation risks duplicate work.
+Resending an uncertain operation risks duplicate work. Removing the
+provider lock would also remove serialization with other operations.
 
 ## Consequences
 
@@ -46,4 +59,6 @@ Exercise idle and busy submissions, a delayed append, identical old input,
 cross-session and incomplete transcripts, and withheld submissions. Check
 that only one non-replay prompt was issued. Repeat paired idle and busy sends on
 an installed Mac and compare the transcript, operation status and the
-next independent send. Keep device evidence separate from CI.
+next independent send. Exercise plugin detachment, the provider desktop
+in front, and the existing plugin integration tests. Keep device evidence
+separate from CI.

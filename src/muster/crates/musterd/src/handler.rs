@@ -3469,7 +3469,12 @@ async fn native_operation(
     let preparation_started = std::time::Instant::now();
     log::info!("Agent {what} op={op_id:?} target={session:?}: waiting for provider queue");
     // FIFO for this provider, including navigation, input and its receipt.
-    let _app = match crate::agent_bridge::hold_session(daemon, agent, &session, what).await.inspect_err(|error| {
+    let held = if plugin && matches!(&request, Req::AgentSend(_)) {
+        crate::agent_bridge::hold_plugin_prompt(daemon, agent, &session).await
+    } else {
+        crate::agent_bridge::hold_session(daemon, agent, &session, what).await
+    };
+    let _app = match held.inspect_err(|error| {
         log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=provider_queue elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
     }) {
         Ok(guard) => guard,
@@ -3625,6 +3630,9 @@ async fn native_operation(
                             })
                             .await
                             .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+                        }
+                        if plugin {
+                            return Ok(agent.send_to_plugin(&r.session, &text).await?);
                         }
                         #[cfg(target_os = "macos")]
                         if let Some(writer) = writer {

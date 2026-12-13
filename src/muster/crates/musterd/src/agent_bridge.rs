@@ -318,12 +318,12 @@ impl Drop for ProviderGuard {
 /// holding it). The FIFO permit is
 /// acquired before the cross-process app lock. Platforms without desktop
 /// control still use the queue, without a file lock.
-pub async fn hold(
+async fn reserve(
     daemon: &crate::Daemon,
     app: &App,
     kind: muster_agent::desktop_lock::LockKind,
     detail: &str,
-) -> Result<Option<ProviderGuard>, crate::Error> {
+) -> Result<ProviderGuard, crate::Error> {
     use muster_agent::desktop_lock::{MAX_TTL, patience};
     let queue = daemon
         .agent_operations
@@ -341,6 +341,31 @@ pub async fn hold(
     } else {
         None
     };
+    Ok(ProviderGuard::new(queue, file))
+}
+
+/// Plugin prompts share the provider FIFO and lock. They never type into
+/// the catalog provider's window, even when that app is in front (ADR 0446).
+pub async fn hold_plugin_prompt(
+    daemon: &crate::Daemon,
+    agent: &AgentService,
+    session: &str,
+) -> Result<Option<ProviderGuard>, crate::Error> {
+    let (app, kind) =
+        session_app(agent, session).ok_or_else(|| crate::Error::NotFound(session.into()))?;
+    let short: String = session.chars().take(20).collect();
+    reserve(daemon, app, kind, &format!("send {short}"))
+        .await
+        .map(Some)
+}
+
+pub async fn hold(
+    daemon: &crate::Daemon,
+    app: &App,
+    kind: muster_agent::desktop_lock::LockKind,
+    detail: &str,
+) -> Result<Option<ProviderGuard>, crate::Error> {
+    let guard = reserve(daemon, app, kind, detail).await?;
     // A platform without desktop control never reads the host's foreground
     // window: the operation is refused for lack of control (ADR 0343).
     // Under a Locked Use lease the cover owns the focus and the lease's own
@@ -365,7 +390,7 @@ pub async fn hold(
         .await
         .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
     }
-    Ok(Some(ProviderGuard::new(queue, file)))
+    Ok(Some(guard))
 }
 
 /// Holds the app a session lives in: a desktop chat's app for a chat
