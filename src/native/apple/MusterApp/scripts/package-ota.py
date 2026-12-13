@@ -18,7 +18,7 @@ from urllib.parse import quote, urlparse, urljoin
 
 
 def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_version=None,
-                *, windows=False, android=False):
+                *, windows=False, android=False, linux=False, harmonyos=False):
     """Render a fixed release instant in the visiting device's local timezone."""
     install = "itms-services://?action=download-manifest&url=" + quote(base + "/manifest.plist?build=" + str(info["CFBundleVersion"]), safe="")
     retry_manifest = manifest_name.replace("manifest-", "install-", 1)
@@ -38,9 +38,9 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
     ipa_download = html.escape(base + "/Muster.ipa?build=" + quote(str(info["CFBundleVersion"]), safe=""), quote=True)
     checksums = html.escape(base + "/SHA256SUMS", quote=True)
     extra = ""
-    if windows or android:
+    if windows or android or linux or harmonyos:
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-            raise ValueError("Windows and Android downloads require a stable product version")
+            raise ValueError("Additional downloads require a stable product version")
         desktop_url = html.escape(desktop, quote=True)
         if windows:
             extra += f'''<section class="card" aria-labelledby="win-title">
@@ -60,6 +60,23 @@ def render_page(info, profile, base, published_at, manifest_name, ipa_name, mac_
 <p class="instructions">在手机上打开下载的 APK，按系统提示安装。</p>
 <div class="details"><p>已使用正式发布密钥签名。调试版签名不同，无法直接覆盖安装。</p>
 <p><a href="{android_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
+</section>'''
+        if linux:
+            extra += f'''<section class="card" aria-labelledby="linux-title">
+<div class="card-top"><h2 id="linux-title">Linux</h2><span class="tag">ARM64</span></div>
+<p class="subtitle">版本 {version} · 被控端与终端界面</p>
+<a class="install" href="{desktop_url}Muster-{version}-linux-arm64.tar.gz">下载 Linux 压缩包</a>
+<p class="instructions">需要 TPM 2.0、systemd 253 或更高版本和 acl。解压后按 README 指定本地普通用户。</p>
+<div class="details"><p><a href="{desktop_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
+</section>'''
+        if harmonyos:
+            harmony_url = html.escape(urljoin(base + "/", "../harmonyos/"), quote=True)
+            extra += f'''<section class="card" aria-labelledby="harmonyos-title">
+<div class="card-top"><h2 id="harmonyos-title">鸿蒙 HarmonyOS</h2><span class="tag">ARM64</span></div>
+<p class="subtitle">版本 {version} · 内部测试</p>
+<a class="install" href="{harmony_url}Muster-{version}-harmonyos.hap">下载鸿蒙 HAP</a>
+<p class="instructions">仅限签名描述文件已登记的设备。请使用 hdc install 安装。</p>
+<div class="details"><p><a href="{harmony_url}SHA256SUMS">查看 SHA-256 校验值</a></p></div>
 </section>'''
     return f'''<!doctype html>
 <html lang="zh-CN">
@@ -177,6 +194,8 @@ def main():
     parser.add_argument("--mac-version", help="the Mac download's version, shown on the page (e.g. 1.0.36 or 1.7.0-beta1)")
     parser.add_argument("--windows", action="store_true", help="link the matching Windows x64 portable ZIP")
     parser.add_argument("--android", action="store_true", help="link the matching release-signed Android APK")
+    parser.add_argument("--linux", action="store_true", help="link the matching Linux ARM64 archive")
+    parser.add_argument("--harmonyos", action="store_true", help="link the matching internal-testing HAP")
     parser.add_argument("--published-at", type=datetime.fromisoformat,
                         help="the iOS release instant (ISO 8601) when rebuilding the page of an already published IPA")
     args = parser.parse_args()
@@ -222,7 +241,7 @@ def main():
     (args.output / f"install-{checksum}.plist").write_bytes(manifest_data)
     published_at = args.published_at or datetime.now(timezone.utc)
     page = render_page(info, profile, base, published_at, manifest_name, ipa_name, args.mac_version,
-                       windows=args.windows, android=args.android)
+                       windows=args.windows, android=args.android, linux=args.linux, harmonyos=args.harmonyos)
     (args.output / "index.html").write_text(page)
     (args.output / "SHA256SUMS").write_text(f"{checksum}  {ipa_name}\n{checksum}  Muster.ipa\n")
     # The installed app's update reminder reads this (ADR 0417): the build

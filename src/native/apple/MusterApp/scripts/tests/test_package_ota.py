@@ -32,6 +32,17 @@ class PageTests(unittest.TestCase):
                 self.assertIn('Muster-osx-arm64-Portable.zip?version=1.0.40', html)
                 self.assertIn('itms-services:', html)
 
+    def test_linux_and_harmonyos_are_independent(self):
+        root = 'https://linsheng.dev:8443/muster/'
+        for linux in (False, True):
+            for harmonyos in (False, True):
+                html = page(linux=linux, harmonyos=harmonyos)
+                self.assertEqual(root + 'desktop/Muster-1.0.36-linux-arm64.tar.gz' in html, linux)
+                self.assertEqual(root + 'desktop/SHA256SUMS' in html, linux)
+                self.assertEqual(root + 'harmonyos/Muster-1.0.36-harmonyos.hap' in html, harmonyos)
+                self.assertEqual(root + 'harmonyos/SHA256SUMS' in html, harmonyos)
+        self.assertEqual(page(windows=True, android=True, linux=True, harmonyos=True).count('<section class="card"'), 6)
+
     def test_both_cards_show_their_versions(self):
         html = page('1.0.36')
         self.assertIn('版本 1.0.36 · 适用于 macOS 14 或更高版本', html)
