@@ -3386,11 +3386,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn busy_codex_requires_an_enter_receipt_even_when_the_text_matches() {
-        for entered in [true, false] {
+    async fn codex_requires_an_enter_receipt_even_when_the_text_matches() {
+        for (busy, entered) in [(false, true), (false, false), (true, true), (true, false)] {
             let panes = Panes::new();
-            *panes.listed.lock().unwrap() = Some("working");
-            *panes.status.lock().unwrap() = "working";
+            if busy {
+                *panes.listed.lock().unwrap() = Some("working");
+                *panes.status.lock().unwrap() = "working";
+            }
             *panes.stages.lock().unwrap() = vec!["input_accepted"];
             let prior = json!({"kind":"message","role":"user","text":"first"});
             *panes.log.lock().unwrap() = codex_log(std::slice::from_ref(&prior));
@@ -3444,6 +3446,7 @@ mod tests {
             orca.methods(),
             [
                 "agent.list",
+                "agent.read",
                 "terminal.agentId",
                 "terminal.resolvePane",
                 "terminal.agentStatus",

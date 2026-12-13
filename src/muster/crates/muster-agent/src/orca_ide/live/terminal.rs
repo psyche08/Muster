@@ -21,7 +21,7 @@ use super::*;
 use crate::orca_ide::identity::{self, Agent};
 
 /// How long Orca watches for the agent to start a turn after a prompt is
-/// submitted. For a busy Codex turn see the additional proof in ADR 0482.
+/// submitted. For Codex see the additional proof in ADR 0482.
 const SUBMIT_WAIT: Duration = Duration::from_secs(8);
 
 /// The prefix Orca's terminal calls give its session ids.
@@ -68,8 +68,8 @@ pub(super) struct PendingPrompt {
     confirmation: Option<crate::control_guard::Confirmation>,
 }
 
-/// A busy Codex terminal can take a steering message without another
-/// turn-start event (ADR 0482). Keep the baseline in memory with the
+/// Orca can miss a Codex turn start, or Codex can steer an existing
+/// turn (ADR 0482). Keep the baseline in memory with the
 /// pending operation. Never count an assistant echo or a partial tail.
 #[derive(Clone)]
 struct Baseline {
@@ -113,7 +113,9 @@ impl Baseline {
         let [pane] = hosted.panes.as_slice() else {
             return None;
         };
-        if hosted.agent != Agent::Codex || hosted.state != SessionState::Running {
+        if hosted.agent != Agent::Codex
+            || !matches!(hosted.state, SessionState::Idle | SessionState::Running)
+        {
             return None;
         }
         Some(Self {
@@ -389,8 +391,7 @@ impl Bridge {
                 "This session is open in more than one Orca terminal; send from Orca",
             ));
         };
-        // Read before the final pane and permission checks, and only
-        // while an existing Codex turn could absorb the input.
+        // Capture the history before the final pane and permission checks.
         let baseline = Baseline::capture(&link, at, &hosted);
         let call = |request: Request| {
             link.call(&Launch(at.process), &request, TIMEOUT)
@@ -456,6 +457,7 @@ impl Bridge {
             return false;
         };
         let Some(users) = Baseline::users(&link, &before.orca) else {
+            log::debug!(target: "agent", "Orca Codex receipt lacks complete post-submit history");
             return false;
         };
         let digest: [u8; 32] = Sha256::digest(&row.text).into();
@@ -614,6 +616,7 @@ impl Bridge {
                 return Err(error);
             }
         };
+        let captured = target.baseline.is_some();
         if let Some(row) = self
             .prompts
             .lock()
@@ -621,7 +624,7 @@ impl Bridge {
             .get_mut(session)
             .filter(|row| row.operation == operation)
         {
-            row.handle = Some(target.handle);
+            row.handle = Some(target.handle.clone());
             row.baseline = target.baseline;
         }
         let answer = target
@@ -640,9 +643,16 @@ impl Bridge {
                 None if self.consumed(leave, at, session, &operation, &result) => {
                     self.settle_prompt(session, &operation)
                 }
-                None => Err(Error::UnknownOutcome(crate::display!(
-                    agent_errors::ORCA_HAS_NOT_SEEN_AGENT_TERMINAL
-                ))),
+                None => {
+                    log::info!(
+                        target: "agent",
+                        "Orca terminal receipt unresolved: baseline={}, submitted={}",
+                        captured, submitted(&result, &target.handle, &key)
+                    );
+                    Err(Error::UnknownOutcome(crate::display!(
+                        agent_errors::ORCA_HAS_NOT_SEEN_AGENT_TERMINAL
+                    )))
+                }
             },
             Err(CallError::NotSent(why)) => {
                 self.release_prompt(session, &operation);

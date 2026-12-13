@@ -1,8 +1,8 @@
-# ADR 0482: Confirm a Codex submission within an active Orca turn
+# ADR 0482: Confirm an Orca Codex submission when the turn signal is missing
 
 - Date: 2026-12-13
 - Status: Accepted
-- Related: [0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md), [0468](0468-app-rpc.md). Supersedes the terminal confirmation rule of ADR 0446 section 4 for busy Codex submissions only.
+- Related: [0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md), [0468](0468-app-rpc.md). Supersedes the terminal confirmation rule of ADR 0446 section 4 for Codex submissions with verified transcript evidence.
 
 ## Context
 
@@ -10,12 +10,14 @@ Orca can submit input while Codex is already working. Codex may incorporate
 that input into the current turn. In paired tests its native transcript
 contained the new user message and the correct reply, but the receipt
 never gained a second turn start. The unresolved operation blocked the
-next message.
+next message. A subsequent paired test on an idle terminal showed
+the same missing start despite an exact new user entry and reply. The
+receipt can also miss the signal when Codex starts a new turn.
 
 ## Decision
 
-Keep the normal turn-start proof and replay-only receipt checks. For a
-busy Codex terminal, take a bounded, read-only agent.read snapshot before
+Keep the normal turn-start proof and replay-only receipt checks. For an
+idle or running Codex terminal, take a bounded, read-only agent.read snapshot before
 submission. Keep only ordered user-message digests and the original
 binding in memory. A second form of evidence requires both a matching
 Orca receipt for the terminal and request with explicit Enter submission,
@@ -33,15 +35,15 @@ Resending an uncertain operation risks duplicate work.
 
 ## Consequences
 
-The extra reads are confined to busy Codex terminals. Without a complete
+The extra reads are confined to idle and running Codex terminals. Without a complete
 bounded transcript or matching submission evidence, the existing unknown
 state and replay protection remain. This does not add terminal control
 for approvals, questions or interruption.
 
 ## Verification
 
-Exercise an immediate append, a delayed append, identical old input,
+Exercise idle and busy submissions, a delayed append, identical old input,
 cross-session and incomplete transcripts, and withheld submissions. Check
-that only one non-replay prompt was issued. Repeat a paired busy send on
+that only one non-replay prompt was issued. Repeat paired idle and busy sends on
 an installed Mac and compare the transcript, operation status and the
 next independent send. Keep device evidence separate from CI.
