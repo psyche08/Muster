@@ -81,3 +81,38 @@ agent selection. The public CC Switch table passed the live import. Sixty
 Apple menu, trace and preview tests passed. A separate Mac conversation run
 had 29 assertions fail across five scroll tests. Repeating that suite on
 the 1.8.2 source produced the same five failures and assertion counts.
+
+## Release evidence
+
+[GitHub v1.8.3](https://github.com/psyche08/Muster/releases/tag/v1.8.3)
+points to `f9718fde528f13a0d46c006d9ed3890cf095e6f0` (Apple build 253).
+Both GitHub asset hashes matched the release files. The public download
+site served 22 files with matching hashes and cache controls, including
+the retained 1.8.1 packages for Windows, Linux, Android and HarmonyOS.
+
+- The Developer ID build passed entitlement, ancestry, notarization,
+  stapling and Gatekeeper checks. The public feed signature verified.
+  The reconstructed full update matched the portable's CDHash.
+- The iOS OTA preserved all five registered devices. The IPA passed
+  signature and executable checks and the archive's dSYM UUID matched.
+  Superseded package URLs returned 410 and the old installation links
+  resolved to the current manifest. No TestFlight submission or physical
+  phone installation was performed.
+- Four paired Macs installed the notarized portable, retained their
+  identities and passed launch job, application, daemon and peer RPC
+  verification. This run did not exercise the unattended update timer.
+- The installed Mac viewer created a fresh Codex CLI session on another
+  Mac. One marker produced a single user turn, the exact assistant reply
+  and a delivery receipt. The file bytes, commit and diff matched. A
+  separate read of the same session retained the reply and workspace.
+- The installed Orca RPC read probe passed, with no local chats on the
+  viewer. The test Macs were locked. Live Orca agent creation and DSH
+  delivery remain unverified. No owner settings were changed.
+- All four daemons independently cached the same CC Switch revision
+  with 249 entries after startup. The next daily interval has not elapsed.
+  Three Macs had usable weekly Codex quota observations. The optional
+  Claude status line adapter was tested with synthetic input only.
+
+The builds succeeded with deployment target and concurrency diagnostics.
+An iOS SwiftCompile diagnostic reported exit code zero. Minimum supported
+OS versions and interactive UI behavior still need device testing.
