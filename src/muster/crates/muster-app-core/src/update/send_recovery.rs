@@ -517,6 +517,53 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn ipc_notice_is_passive_and_only_repeats_after_recovery() {
+        use muster_agent::display_text::{k, keyed_with};
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = fixture(dir.path()).await;
+        let before = state.next_toast;
+        for (idx, fallback) in [true, true, false, true].into_iter().enumerate() {
+            let op = format!("send-{idx}");
+            let tag = format!("{op}:ui");
+            prepare(&mut state, &ctx, "mac", &request(&op), &tag).unwrap();
+            state.chat.as_mut().unwrap().pending_draft_id = tag.clone();
+            let (message, text) = if fallback {
+                keyed_with(
+                    k::agents::IPC_AX,
+                    &[("route", "AX".to_owned())],
+                    &[("reason", muster_agent::display!(agents::IPC_NOT_LOADED))],
+                )
+                .split()
+            } else {
+                Default::default()
+            };
+            operations::msg_op_done(
+                &mut state,
+                &ctx,
+                "send",
+                "mac".into(),
+                None,
+                Some(("session".into(), tag)),
+                Ok(v1::OpResult {
+                    result_id: "session".into(),
+                    message,
+                    text,
+                    ..Default::default()
+                }),
+            );
+        }
+        assert_eq!(state.next_toast, before + 2);
+        assert!(
+            state
+                .toasts
+                .iter()
+                .rev()
+                .take(2)
+                .all(|t| !t.error && t.text.contains("AX") && t.text.contains("IPC"))
+        );
+    }
+
+    #[tokio::test]
     async fn desktop_preparation_rejection_keeps_draft_without_retry_notice() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = fixture(dir.path()).await;

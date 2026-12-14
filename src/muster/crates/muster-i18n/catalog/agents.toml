@@ -100,3 +100,59 @@ zh-Hans = "已接收，请核对草稿后再发送。"
 [handoff_missing_page]
 en = "Draft received. The original reading page is not loaded here."
 zh-Hans = "已接收草稿，原阅读位置所在的历史页尚未加载。"
+
+[ipc_ax]
+en = "{reason}. Muster used {route}."
+zh-Hans = "{reason}。已自动使用 {route}。"
+
+[ipc_ax_error]
+en = "{reason}. Muster tried {route}. {error}"
+zh-Hans = "{reason}。已切换到 {route}。{error}"
+
+[ipc_no_socket]
+en = "No Codex IPC socket was found"
+zh-Hans = "找不到 Codex IPC 套接字"
+
+[ipc_connection]
+en = "The private Codex socket is inaccessible"
+zh-Hans = "无法连接 Codex 私有套接字"
+
+[ipc_identity]
+en = "The Codex IPC process could not be verified"
+zh-Hans = "无法验证 Codex IPC 进程身份"
+
+[ipc_handshake]
+en = "The Codex IPC handshake failed"
+zh-Hans = "Codex IPC 握手失败"
+
+[ipc_initialize]
+en = "Codex IPC initialization failed"
+zh-Hans = "Codex IPC 初始化失败"
+
+[ipc_protocol]
+en = "Codex did not return a valid loaded thread list"
+zh-Hans = "Codex 返回的已加载 thread 列表无效"
+
+[ipc_timeout]
+en = "The Codex IPC check timed out"
+zh-Hans = "Codex IPC 检测超时"
+
+[ipc_thread]
+en = "Codex could not read this thread over IPC"
+zh-Hans = "Codex 无法通过 IPC 读取此 thread"
+
+[ipc_not_loaded]
+en = "Codex has not loaded this thread for IPC"
+zh-Hans = "Codex 尚未加载此 thread，IPC 暂不可用"
+
+[ipc_launch]
+en = "The desktop launch arguments are unrecognized"
+zh-Hans = "无法识别桌面启动参数"
+
+[ipc_listener]
+en = "The bundled Codex listener did not start"
+zh-Hans = "内置 Codex 监听服务启动失败"
+
+[ipc_private_directory]
+en = "The private IPC directory or lock is unavailable"
+zh-Hans = "IPC 私有目录或独占锁不可用"

@@ -869,6 +869,7 @@ fn change_preview_requires_a_loaded_summary_and_keeps_deleted_diff() {
         response_unknown: false,
         pending_draft_id: String::new(),
         sent_draft_id: String::new(),
+        ipc_fallback_notice: String::new(),
         unconfirmed: None,
         draft: Default::default(),
         loading: false,

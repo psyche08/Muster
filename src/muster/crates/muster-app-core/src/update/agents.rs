@@ -640,6 +640,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         response_unknown: false,
         pending_draft_id: String::new(),
         sent_draft_id: String::new(),
+        ipc_fallback_notice: String::new(),
         unconfirmed: None,
         draft,
         loading: true,

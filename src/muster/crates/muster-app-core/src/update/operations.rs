@@ -696,6 +696,20 @@ pub(super) fn msg_op_done(
                 | v1::op_result::Status::UserConfirmed => {
                     if what == "send" && same_origin {
                         sent(state, ctx, &device, &r.result_id);
+                        if status == v1::op_result::Status::Applied
+                            && draft_saved
+                            && let Some(chat) = state.chat.as_mut()
+                        {
+                            if muster_agent::display_text::names(r.text.as_ref(), k::agents::IPC_AX)
+                            {
+                                if chat.ipc_fallback_notice != r.message {
+                                    chat.ipc_fallback_notice.clone_from(&r.message);
+                                    state.toast(r.message, false);
+                                }
+                            } else {
+                                chat.ipc_fallback_notice.clear();
+                            }
+                        }
                     }
                 }
                 v1::op_result::Status::Rejected if unconfirmed.is_none() => {
