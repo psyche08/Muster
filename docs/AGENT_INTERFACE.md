@@ -236,15 +236,32 @@ browser request without browser.view was rejected. Locked-browser authorization
 and replay tests use a Chrome bridge fixture; extension loading and real
 Chrome plus hardware-authentication end-to-end acceptance remain pending.
 
-## Accessibility-only agent operations
+## Session ownership and delivery
 
-Codex and Claude send, approval and interrupt operations use their desktop
-Accessibility controller exclusively. Provider CLI / app-server and terminal
-agent controllers have been removed. The CLI-backed New session UI, command,
-App Intent and RPC are retired; their protobuf field numbers remain reserved.
-Open a session in its desktop application first. Missing Accessibility control
-returns an error, while transcript history stays readable. Independent terminal
-and browser services retain their own capabilities and authorization.
+The provider identifies the history and the permission scope. Shared Rust
+chooses the writer for the exact host and session. Seeing a title or a
+conversation in another app does not transfer ownership.
+
+| Source | History and binding | Write path and evidence |
+|---|---|---|
+| Orca application chat (`orca-ide`) | Verified Orca RPC catalog, launch and chat ID | Orca RPC and the keyed operation result. An unavailable link cannot authorize desktop input. |
+| Codex or Claude Code in an Orca terminal | Provider transcript and native ID. A local Orca identity link or isolated home reserves the writer even with the pane closed. | Orca RPC only. Match the provider link, live agent, unique pane and connected terminal. Check the keyed submission result or verified Codex receipt. An unconfirmed paste stays pending. Answer questions and approvals in Orca. |
+| Codex desktop Code (`codex`) | Native thread history, exact loaded desktop thread | Verified desktop app-server IPC where available. Otherwise use the guarded native composer before any dispatch. Check the turn result, queue or transcript. No replay on a missing receipt. |
+| Claude desktop Code (`claude`) | Native conversation history and registered worker | Verified desktop peer when supported, otherwise guarded native controls. Check the worker or native receipt. |
+| DeepSeek Harness (`deepseek`) | Signed host and plugin session query | The bound plugin handles actions and supplies the result. |
+| ChatGPT and Claude chat | Desktop chat handle and matching app conversation | Native chat controls and the matching conversation. Dots uses its separately confirmed home. |
+| Muster CLI (`codex-cli`, `claude-cli`) | Muster journal and provider session, including gateway-backed runs | Muster owns the child, stdio protocol and provider events. The historical `orca:` namespace and `orca_create` RPC mean Muster CLI. They do not identify an Orca.app pane. |
+| Cloud and side chats | Provider remote ID or parent-scoped side chat ID | Provider API or dedicated side-chat operation. A side chat cannot submit to its parent. Desktop forks are disabled for Orca-owned histories. |
+
+A local terminal identity can only restrict routing. The control switch
+gates Orca runtime access. Closing a pane, disabling control or reading a
+history from another home does not hand the thread to a desktop writer.
+A bare CLI launch marker, workspace or matching title cannot establish an
+Orca binding. For a missing binding check the local identity record and the
+live pane separately. See [ADR 0492](adr/0492-orca-session-ownership.md),
+[desktop writers](DESKTOP_WRITERS.md) and [native CLI sessions](NATIVE_CLI.md).
+
+### Desktop Accessibility adapter
 
 Native selection and discovery follow the daemon's injected platform, not
 the build target: a platform whose `accessibility()` is `None` (a Linux
@@ -253,7 +270,7 @@ opens desktop apps. There, only a controller attached in-process can act, and
 a send without one fails with "no desktop Accessibility control" before the
 ledger. Test daemons on a Mac therefore no longer drive the host's apps.
 
-Validation for this removal: 55 Rust tests passed (one existing FSEvents test
+Historical validation of the earlier desktop-only implementation recorded 55 Rust tests passed (one existing FSEvents test
 ignored), seven Swift tests passed, targeted Clippy passed, and the Harmony
 JavaScript binding passed syntax checking. Missing-AX rejection covers both
 providers; retired wire field decoding is tested. Android/Harmony app builds,

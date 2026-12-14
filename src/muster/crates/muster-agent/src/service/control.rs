@@ -41,14 +41,18 @@ impl AgentService {
         }
         let entry = {
             let inner = self.inner.lock().unwrap();
-            if inner
-                .catalog
-                .get(id)
-                .is_some_and(|d| self.config.in_orca_agent_home(&d.path))
-            {
-                return Err(Error::Unavailable(crate::display!(
-                    agent_errors::CLI_SESSIONS_USE_THEIR_NATIVE_PROVIDER
-                )));
+            if let Some(d) = inner.catalog.get(id) {
+                if inner.orca_only(&self.config, d) {
+                    drop(inner);
+                    let reason = self.orca_unavailable();
+                    log::warn!("Orca terminal route unavailable: {reason}");
+                    return Err(reason);
+                }
+                if inner.orca_owners.uncertain(d) {
+                    return Err(Error::Unavailable(crate::display!(
+                        agent_errors::ORCA_IDENTITY_UNAVAILABLE
+                    )));
+                }
             }
             inner
                 .catalog
@@ -105,14 +109,7 @@ impl AgentService {
             }
             return Ok(request.session);
         }
-        if self
-            .inner
-            .lock()
-            .unwrap()
-            .catalog
-            .get(&session.id)
-            .is_some_and(|d| self.config.in_orca_agent_home(&d.path))
-        {
+        if self.orca_only(&session.id) {
             return Err(Error::Unavailable(crate::display!(
                 agent_errors::PROVIDER_HAS_NO_NATIVE_ORGANIZATION_CONTROLS
             )));
@@ -267,6 +264,12 @@ impl AgentService {
             return Err(Error::Conflict(crate::display!(
                 agent_errors::SELECTED_SESSION_CHANGED_UNOBSERVABLE
             )));
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if controller.kind() == ControllerKind::Plugin
+            && let Some(guard) = self.pending_desktop_write(id)
+        {
+            guard.admit()?;
         }
         Ok(entered(controller)
             .send_to(text)

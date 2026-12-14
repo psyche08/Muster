@@ -3595,8 +3595,9 @@ mod tests {
         let service = codex_service(&orca, codex.path()).await;
         let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
 
-        // Before Orca is read the thread is the Codex app's.
-        assert!(!plugin(&service));
+        // The link excludes desktop control even before the first runtime poll.
+        assert!(plugin(&service));
+        assert!(service.require_desktop_input(THREAD).is_err());
         refresh(&service, &bridge, &Mac::new());
         assert!(plugin(&service), "the terminal's thread goes through Orca");
         assert!(service.driven_by_plugin(THREAD));
@@ -3827,7 +3828,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_closed_terminal_gives_the_thread_back_to_the_codex_app() {
+    async fn a_closed_terminal_keeps_its_owner_without_a_desktop_fallback() {
         let panes = Panes::new();
         let orca = Orca::start(PROMPT_CAPS, panes.script());
         let codex = codex_thread(&orca);
@@ -3842,13 +3843,13 @@ mod tests {
         *panes.listed.lock().unwrap() = None;
         refresh(&service, &bridge, &mac);
         attached(&service, &[]).await;
-        assert!(!plugin(&service));
+        assert!(plugin(&service));
+        assert!(service.require_desktop_input(THREAD).is_err());
         assert!(!service.driven_by_plugin(THREAD));
         assert!(service.send_to_plugin(THREAD, "late").await.is_err());
         assert!(sent(&orca).is_empty());
 
-        // Turned off, nothing of Orca's is read and the thread stays the
-        // Codex app's.
+        // Disabling control makes no runtime call and cannot transfer ownership.
         *panes.listed.lock().unwrap() = Some("working");
         let off = Bridge::new(
             orca.dir.path().to_owned(),
@@ -3856,8 +3857,100 @@ mod tests {
         );
         let before = orca.methods().len();
         refresh(&service, &off, &mac);
-        assert!(!plugin(&service));
+        assert!(plugin(&service));
+        assert!(service.require_desktop_input(THREAD).is_err());
         assert_eq!(orca.methods().len(), before);
+    }
+
+    #[tokio::test]
+    async fn terminal_link_outlives_restart_and_cannot_override_unconfirmed_input() {
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let service = codex_service(&orca, codex.path()).await;
+        assert!(service.orca_only(THREAD));
+        assert!(service.send_to(THREAD, "offline").await.is_err());
+        assert!(orca.methods().is_empty());
+        drop(service);
+        let service = codex_service(&orca, codex.path()).await;
+        assert!(service.orca_only(THREAD));
+        assert!(!service.driven_by_plugin(THREAD));
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let guard = service.desktop_write_guard(THREAD);
+            let origin = crate::unconfirmed::Origin::now("send");
+            guard.arm(origin.clone(), None, None).unwrap();
+            assert!(service.send_to_plugin(THREAD, "blocked").await.is_err());
+            assert!(sent(&orca).is_empty());
+            guard.release(&origin.token()).unwrap();
+        }
+        service.send_to_plugin(THREAD, "once").await.unwrap();
+        assert_eq!(sent(&orca).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_late_local_link_excludes_desktop_even_before_a_runtime_poll() {
+        use crate::orca_ide::identity;
+        let panes = Panes::new();
+        let orca = Orca::start(PROMPT_CAPS, panes.script());
+        let codex = codex_thread(&orca);
+        let db = identity::path(orca.dir.path());
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("DELETE FROM provider_links", []).unwrap();
+        identity::tests::link(&db, "other", "claude", THREAD, "local");
+        let service = codex_service(&orca, codex.path()).await;
+        service.check_terminal_owner(THREAD).await.unwrap();
+        assert!(!plugin(&service));
+        struct Desktop;
+        #[async_trait]
+        impl Controller for Desktop {
+            fn kind(&self) -> ControllerKind {
+                ControllerKind::NativeApp
+            }
+            fn session_id(&self) -> String {
+                THREAD.into()
+            }
+            fn state(&self) -> SessionState {
+                SessionState::Idle
+            }
+            fn process_identity(&self) -> ProcessIdentity {
+                ProcessIdentity { pid: 73, start: 7 }
+            }
+            fn process_state(&self) -> ProcessState {
+                ProcessState::Running
+            }
+            fn pending(&self) -> Vec<PendingInteraction> {
+                vec![]
+            }
+            async fn send(&self, _: &str) -> Result<(), Error> {
+                panic!("unexpected desktop send")
+            }
+            async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), Error> {
+                unreachable!()
+            }
+            async fn interrupt(&self) -> Result<(), Error> {
+                unreachable!()
+            }
+            async fn stop(&self) {}
+        }
+        assert!(service.attach_native(Arc::new(Desktop)));
+        assert!(service.retains_native_controller(THREAD));
+        identity::tests::link(&db, ORCA_AGENT, "codex", THREAD, "local");
+        service.check_terminal_owner(THREAD).await.unwrap();
+        assert!(plugin(&service));
+        assert!(service.require_desktop_input(THREAD).is_err());
+        assert!(!service.retains_native_controller(THREAD));
+        assert!(!service.attach_native(Arc::new(Desktop)));
+        assert!(service.send_to(THREAD, "blocked").await.is_err());
+        assert!(orca.methods().is_empty());
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        refresh(&service, &bridge, &Mac::new());
+        assert!(service.driven_by_plugin(THREAD));
+        identity::tests::link(&db, ORCA_AGENT, "codex", "another-thread", "local");
+        assert!(service.send_to_plugin(THREAD, "ambiguous").await.is_err());
+        assert!(sent(&orca).is_empty());
     }
 
     #[tokio::test]

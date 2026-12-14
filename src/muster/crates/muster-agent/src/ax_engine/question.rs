@@ -221,7 +221,7 @@ impl<E> Tree<E> {
     }
     #[cfg(test)]
     fn form(&self, q: &InteractionQuestion, cards: &Questions) -> Option<Form> {
-        self.form_labels(q, cards, &[normalized(&q.prompt)], None)
+        self.form_labels(q, cards, &[normalized(&q.prompt)], None, false)
     }
     /// The prompt text a question's form is found by: its own prompt, or a
     /// wrap-up card's prompt combined with its recap when the app shows both.
@@ -235,6 +235,38 @@ impl<E> Tree<E> {
         }
         labels
     }
+    // Chromium may expose an optional question as several static text
+    // nodes. Accept the whole group only, with no controls, nested groups,
+    // competing labels or omitted siblings. Never match a substring.
+    fn split_prompts(&self, prompt: &str) -> std::collections::HashSet<usize> {
+        let mut groups = std::collections::HashMap::<usize, Vec<&str>>::new();
+        let invalid = "";
+        for n in &self.nodes {
+            let Some(parent) = n.parent else { continue };
+            let root = &self.nodes[parent];
+            if root.role != "AXGroup" || root.composer || root.labels.iter().any(|s| !s.is_empty())
+            {
+                continue;
+            }
+            let label = n.labels.first().filter(|first| {
+                n.role == "AXStaticText" && !n.composer && n.labels.iter().all(|s| s == *first)
+            });
+            groups
+                .entry(parent)
+                .or_default()
+                .push(label.map_or(invalid, String::as_str));
+        }
+        groups
+            .into_iter()
+            .filter_map(|(root, parts)| {
+                (parts.len() >= 2
+                    && !parts.contains(&invalid)
+                    && (parts.concat() == prompt || parts.join(" ") == prompt))
+                    .then_some(root)
+            })
+            .collect()
+    }
+
     pub fn form_for(
         &self,
         pending: &PendingInteraction,
@@ -247,6 +279,7 @@ impl<E> Tree<E> {
             cards,
             &labels,
             crate::claude_cards::is_wrap(pending).then_some(pending.prompt.as_str()),
+            pending.optional && !cards.open.is_empty(),
         )
     }
     fn form_labels(
@@ -255,11 +288,17 @@ impl<E> Tree<E> {
         cards: &Questions,
         labels: &[String],
         recap: Option<&str>,
+        split: bool,
     ) -> Option<Form> {
         let mut found: Option<Form> = None;
         let names = option_names(q, cards);
+        let split = if split {
+            self.split_prompts(&labels[0])
+        } else {
+            Default::default()
+        };
         for (id, node) in self.nodes.iter().enumerate() {
-            if !node.labels.iter().any(|s| labels.contains(s)) {
+            if !node.labels.iter().any(|s| labels.contains(s)) && !split.contains(&id) {
                 continue;
             }
             let mut parent = node.parent.or(Some(id));
@@ -503,6 +542,7 @@ impl<E> Tree<E> {
             return None;
         }
         let prompt = normalized(&question.prompt);
+        let split = self.split_prompts(&prompt);
         let mut found = Vec::new();
         for (button, node) in self.nodes.iter().enumerate() {
             if node.role != "AXButton"
@@ -533,7 +573,11 @@ impl<E> Tree<E> {
                     .filter(|s| !s.is_empty())
                     .collect();
                 if !text.is_empty() {
-                    if text.iter().any(|s| **s == prompt) {
+                    if text.iter().any(|s| **s == prompt)
+                        || descendants.iter().any(|&(i, n)| {
+                            !self.inside(i, button) && n.role == "AXGroup" && split.contains(&i)
+                        })
+                    {
                         found.push(button);
                     }
                     break;
@@ -812,6 +856,31 @@ mod tests {
             assert_eq!(tree.question_opener(&pending, &q, codex()), None);
         }
     }
+    #[test]
+    fn optional_prompt_requires_all_static_siblings_in_order() {
+        let (mut tree, mut pending) = collapsed_question("Answer question");
+        pending.questions[0].prompt = "Which option?".into();
+        let q = &pending.questions[0];
+        tree.nodes[3].labels = vec!["Which".into()];
+        tree.nodes.push(node(Some(2), "AXStaticText", "option?"));
+        assert_eq!(tree.question_opener(&pending, q, codex()), Some(5));
+        tree.nodes[8].parent = Some(1);
+        assert_eq!(tree.question_opener(&pending, q, codex()), None);
+        tree.nodes[8].parent = Some(2);
+        tree.nodes.swap(3, 8);
+        assert_eq!(tree.question_opener(&pending, q, codex()), None);
+        tree.nodes.swap(3, 8);
+        tree.nodes.push(node(Some(2), "AXStaticText", "extra"));
+        assert_eq!(tree.question_opener(&pending, q, codex()), None);
+        tree.nodes.pop();
+        tree.nodes[5] = node(Some(4), "AXRadioButton", "Yes");
+        tree.nodes[6].labels.clear();
+        assert!(tree.form_for(&pending, q, codex()).is_some());
+        assert!(tree.form_for(&pending, q, claude()).is_none());
+        tree.nodes[8].role = "AXButton".into();
+        assert!(tree.form_for(&pending, q, codex()).is_none());
+    }
+
     #[test]
     fn opener_does_not_cross_another_card_to_historical_prompt_text() {
         let (mut tree, pending) = collapsed_question("Answer question");

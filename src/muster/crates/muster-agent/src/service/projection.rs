@@ -294,7 +294,7 @@ impl AgentService {
         let session = SessionRef::parse(id);
         let provider = self.provider_for_session(id, session)?;
         let route = route::SessionRoute::of(session.domain(), provider);
-        Some(if self.driven_by_plugin(id) {
+        Some(if self.orca_only(id) || self.driven_by_plugin(id) {
             route.through_plugin()
         } else {
             route

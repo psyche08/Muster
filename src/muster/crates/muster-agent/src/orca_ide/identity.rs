@@ -89,6 +89,94 @@ fn open(db: &Path) -> Result<Connection, Error> {
     Ok(conn)
 }
 
+/// Deny other writers for linked histories even without a live pane.
+/// This index grants no RPC access. Only forward lookup and live pane
+/// validation can authorize a send. A refresh never forgets a known link.
+#[derive(Default)]
+pub(crate) struct Owners {
+    links: HashMap<Agent, std::collections::HashSet<String>>,
+    unavailable: bool,
+}
+
+impl Owners {
+    pub(crate) fn contains(&self, d: &crate::viewer::Discovered) -> bool {
+        Agent::of(d.provider.as_str()).is_some_and(|agent| {
+            self.links
+                .get(&agent)
+                .is_some_and(|ids| ids.contains(&d.id))
+        })
+    }
+
+    pub(crate) fn uncertain(&self, d: &crate::viewer::Discovered) -> bool {
+        self.unavailable && Agent::of(d.provider.as_str()).is_some() && d.launch != "desktop"
+    }
+
+    pub(crate) fn remember(&mut self, agent: Agent, id: String) -> bool {
+        self.links.entry(agent).or_default().insert(id)
+    }
+
+    pub(crate) fn merge(&mut self, read: Result<Vec<(Agent, String)>, Error>) -> bool {
+        let mut changed = self.unavailable != read.is_err();
+        self.unavailable = read.is_err();
+        match read {
+            Ok(rows) => {
+                for (agent, id) in rows {
+                    changed |= self.remember(agent, id);
+                }
+            }
+            Err(_) if changed => log::warn!("Orca terminal identity index unavailable"),
+            Err(_) => {}
+        }
+        changed
+    }
+}
+
+/// Load only identity keys, never application history or credentials.
+pub(crate) fn owners(home: &Path) -> Result<Vec<(Agent, String)>, Error> {
+    let db = path(home);
+    if !db.try_exists().map_err(|e| Error::Io(e.to_string()))? {
+        return Ok(Vec::new());
+    }
+    let conn = open(&db)?;
+    let mut statement = conn
+        .prepare(
+            "SELECT agent, provider_session_id FROM provider_links
+         WHERE execution_host = 'local' AND wsl_distro = '' AND locator = ''
+           AND agent IN ('codex', 'claude') AND length(provider_session_id) BETWEEN 1 AND 256",
+        )
+        .map_err(io)?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(io)?;
+    let mut owners = Vec::new();
+    for row in rows {
+        let (name, id) = row.map_err(io)?;
+        if let Some(agent) = Agent::of(&name) {
+            owners.push((agent, id));
+        }
+    }
+    Ok(owners)
+}
+
+/// An operation can beat the filesystem watcher. Check the exact local
+/// identity again before selecting a writer without listing unrelated rows.
+pub(crate) fn linked(home: &Path, agent: Agent, id: &str) -> Result<bool, Error> {
+    let db = path(home);
+    if !db.try_exists().map_err(|e| Error::Io(e.to_string()))? {
+        return Ok(false);
+    }
+    open(&db)?
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM provider_links WHERE execution_host = 'local'
+         AND wsl_distro = '' AND locator = '' AND agent = ?1 AND provider_session_id = ?2)",
+            [agent.as_str(), id],
+            |row| row.get(0),
+        )
+        .map_err(io)
+}
+
 /// The conversations behind `sessions`, Orca session ids as Orca's record
 /// stores them (bare, without the `orca_session_id:` prefix). A session
 /// with no local Codex or Claude Code link is left out; so is one linked to
@@ -181,6 +269,11 @@ pub(crate) mod tests {
         link(&db, "orca-d", "gemini", "gemini-d", "local");
         link(&db, "orca-e", "codex", "thread-e1", "local");
         link(&db, "orca-e", "codex", "thread-e2", "local");
+        let owned = owners(home.path()).unwrap();
+        assert!(owned.contains(&(Agent::Codex, "thread-a".into())));
+        assert!(!owned.contains(&(Agent::Claude, "thread-a".into())));
+        assert!(!owned.iter().any(|(_, id)| id == "thread-c"));
+        assert!(owned.iter().any(|(_, id)| id == "thread-e1"));
         let found = links(
             &db,
             &["orca-a", "orca-b", "orca-c", "orca-d", "orca-e", "nobody"],

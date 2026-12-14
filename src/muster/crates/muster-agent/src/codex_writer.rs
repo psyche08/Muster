@@ -125,6 +125,7 @@ impl AgentService {
 
     fn desktop_codex(&self, id: &str) -> bool {
         let candidate = is_uuid(id)
+            && !self.orca_only(id)
             && self.inner.lock().unwrap().catalog.get(id).is_some_and(|d| {
                 d.provider == crate::codex::PROVIDER
                     && !self.config.in_orca_codex_home(&d.path)
@@ -579,7 +580,7 @@ mod tests {
         let mut writer = agent.desktop_writer(ID, local).await.unwrap().unwrap();
         let guard = agent.desktop_write_guard(ID);
         let delivery = control_guard::Delivery::default();
-        delivery.set_operation("fixture-op".into());
+        delivery.set_operation("fixture-op");
         let denied = control_guard::scope(Arc::new(|| false), writer.submit("first", &guard, None));
         assert!(delivery.scope(denied).await.is_err());
         assert!(delivery.not_started() && !guard.is_unconfirmed());

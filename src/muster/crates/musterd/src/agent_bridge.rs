@@ -64,7 +64,9 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
                 for session in discover(profile, pid, resolver) {
                     // A CLI in an Orca terminal is driven through Orca
                     // (ADR 0446), also while the desktop app shows it.
-                    if agent.retains_native_controller(&session) || agent.driven_by_plugin(&session)
+                    if agent.retains_native_controller(&session)
+                        || agent.driven_by_plugin(&session)
+                        || agent.orca_only(&session)
                     {
                         continue;
                     }

@@ -85,26 +85,23 @@ impl crate::provider::AppDriver for Driver {
         config.orca.home.as_ref()
     }
 
-    /// The store and its WAL sit directly in the data directory; nothing
-    /// below it is read.
+    /// Watch local binding metadata and its WAL, separately from the chat catalog.
     fn watch_roots(&self, config: &crate::AgentConfig) -> Vec<WatchRoot> {
-        if !config.offline_app_fixtures {
+        let Some(home) = &config.orca.home else {
             return Vec::new();
+        };
+        let mut roots = vec![WatchRoot::flat(home.join("agent-hooks"))];
+        if config.offline_app_fixtures {
+            roots.push(WatchRoot::flat(home.clone()));
         }
-        config
-            .orca
-            .home
-            .iter()
-            .map(|home| WatchRoot::flat(home.clone()))
-            .collect()
+        roots
     }
 
     fn sessions_changed(&self, config: &crate::AgentConfig, changes: &Changes) -> bool {
-        config
-            .orca
-            .home
-            .as_ref()
-            .is_some_and(|home| store_changed(changes, home, store::DB))
+        config.orca.home.as_ref().is_some_and(|home| {
+            store_changed(changes, home, identity::DB)
+                || (config.offline_app_fixtures && store_changed(changes, home, store::DB))
+        })
     }
 
     fn scan(

@@ -307,6 +307,7 @@ pub(super) fn refresh(
         }
     }
     for (session, hosted) in &found {
+        agent.bind_terminal(session, hosted.agent);
         let controller = Terminal::new(session.clone(), at.clone(), bridge.clone());
         if agent.attach_native(controller as Arc<dyn Controller>) {
             log::info!(
@@ -402,6 +403,14 @@ impl Bridge {
                 "This session is open in more than one Orca terminal; send from Orca",
             ));
         };
+        // A pane can retain its Orca id while the provider link changes.
+        let links = identity::links(&identity::path(&self.home), &[&hosted.orca])?;
+        if !links
+            .get(&hosted.orca)
+            .is_some_and(|l| l.native == session && l.agent == hosted.agent)
+        {
+            return Err(not_sent("The Orca terminal identity changed"));
+        }
         // Capture the history before the final pane and permission checks.
         let baseline = Baseline::capture(&link, at, &hosted);
         let call = |request: Request| {

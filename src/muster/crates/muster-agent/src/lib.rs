@@ -160,6 +160,7 @@ struct Inner {
     catalog: HashMap<String, Discovered>,
     open: HashMap<String, Open>,
     controllers: HashMap<String, Arc<dyn Controller>>,
+    orca_owners: orca_ide::identity::Owners,
     interactions: HashMap<String, String>,
     exited: HashSet<String>,
     runtime: HashMap<String, RuntimeObservation>,
