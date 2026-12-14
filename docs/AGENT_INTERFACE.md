@@ -253,6 +253,11 @@ conversation in another app does not transfer ownership.
 | Muster CLI (`codex-cli`, `claude-cli`) | Muster journal and provider session, including gateway-backed runs | Muster owns the child, stdio protocol and provider events. The historical `orca:` namespace and `orca_create` RPC mean Muster CLI. They do not identify an Orca.app pane. |
 | Cloud and side chats | Provider remote ID or parent-scoped side chat ID | Provider API or dedicated side-chat operation. A side chat cannot submit to its parent. Desktop forks are disabled for Orca-owned histories. |
 
+For Codex the daemon watches the desktop home, the optional private
+CLI home and Orca’s shared `codex-runtime-home/home`. Only matching local
+Orca identities expose runtime-only threads. A duplicate keeps its original
+history and its Orca routing restriction. See [ADR 0493](adr/0493-orca-runtime-codex.md).
+
 A local terminal identity can only restrict routing. The control switch
 gates Orca runtime access. Closing a pane, disabling control or reading a
 history from another home does not hand the thread to a desktop writer.

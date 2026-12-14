@@ -602,3 +602,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0490](0490-release-1-8-1.md) | Accepted, released | Release Muster 1.8.1 from the Dots integration |
 | [0491](0491-persistent-desktop-ipc.md) | Accepted | Keep desktop Code IPC available across launches on Mac and Windows |
 | [0492](0492-orca-session-ownership.md) | Accepted | Keep Orca terminal sessions on Orca and match split Codex questions |
+| [0493](0493-orca-runtime-codex.md) | Accepted | Discover linked Codex sessions in Orca’s runtime home |

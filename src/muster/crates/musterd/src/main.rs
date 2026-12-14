@@ -274,6 +274,15 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
             let root = home.join(".orca");
             agent.orca_codex_home =
                 separate_agent_dir(root.join("codex"), agent.codex_home.as_deref());
+            // The managed runtime may override the terminal shell's CODEX_HOME.
+            let runtime = orca.join("codex-runtime-home/home");
+            agent.orca_runtime_codex_home =
+                separate_agent_dir(runtime.clone(), agent.codex_home.as_deref()).filter(|path| {
+                    path == &runtime
+                        && agent.orca_codex_home.as_ref().is_none_or(|private| {
+                            !path.starts_with(private) && !private.starts_with(path)
+                        })
+                });
             // Shell-selected homes do not appear in the Orca settings document.
             let claude = muster_agent::orca_ide::launch_env::claude_config_dir(orca)
                 .unwrap_or_else(|e| {
