@@ -263,7 +263,6 @@ mod chat_tests {
                 session: "claude-chat-a".into(),
                 model: "model-a".into(),
                 effort: "High".into(),
-                orca_agent: String::new(),
                 op_id: "set".into(),
             }),
         ];
