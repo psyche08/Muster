@@ -1665,6 +1665,22 @@ fn service_card_suppresses_desk_rows() {
     assert!(view.attention.is_empty());
 }
 
+#[test]
+fn clipboard_migration_does_not_change_the_menu() {
+    let mut state = desktop();
+    let mut status = shared();
+    sharing(&mut state, status.clone());
+    let before = menu(&state);
+    status.policy.as_mut().unwrap().clipboard_notice = true;
+    sharing(&mut state, status);
+    let after = menu(&state);
+    assert_eq!(before.attention, after.attention);
+    assert_eq!(before.attention_more, after.attention_more);
+    assert_eq!(before.focus, after.focus);
+    assert_eq!(before.badge, after.badge);
+    assert_eq!(before.summary, after.summary);
+}
+
 /// FAILED first, then the kinds in ADR 0436's order, then the newest, at
 /// most three with the rest counted.
 #[test]
@@ -1708,26 +1724,18 @@ fn attention_order_failed_then_kind_then_time_capped_at_three() {
         ]
     );
     let more = view.attention_more.as_ref().unwrap();
-    assert_eq!(more.count, 3);
-    assert_eq!(more.label, t!(menu::MORE_IN_MUSTER, count = 3));
+    assert_eq!(more.count, 2);
+    assert_eq!(more.label, t!(menu::MORE_IN_MUSTER, count = 2));
     assert_eq!(view.badge(), MenuBarBadge::Problem);
 
-    // Past the cap the order goes on: the newer invite before the older,
-    // then the notice.
+    // Past the cap the order goes on: the newer invite before the older.
     state.menu.dismissed = Seen::default();
     for key in &keys {
         state.menu.dismissed.set(key, 1);
     }
     let view = menu(&state);
     let keys: Vec<_> = view.attention.iter().map(|r| r.key.as_str()).collect();
-    assert_eq!(
-        keys,
-        [
-            "desk.invite.mac-b",
-            "desk.invite.mac-c",
-            "desk.clipboard_notice"
-        ]
-    );
+    assert_eq!(keys, ["desk.invite.mac-b", "desk.invite.mac-c"]);
     assert!(view.attention_more.is_none());
     assert_eq!(view.badge(), MenuBarBadge::NeedsYou);
 }

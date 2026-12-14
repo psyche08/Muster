@@ -621,6 +621,9 @@ fn attention_rows(state: &State, service: ServiceState, now: u64) -> Vec<app::Me
         return Vec::new();
     }
     let mut rows = super::desk::attention_rows(state, now);
+    // ADR 0497. A migration notice must not take focus or displace an
+    // actionable row. Keep the underlying sharing policy untouched.
+    rows.retain(|item| item.row.kind() != AttentionKind::AttentionClipboardNotice);
     rows.extend(super::monitors::attention_rows(state));
     rows.sort_by(|a, b| {
         let order = |item: &AttentionItem| {

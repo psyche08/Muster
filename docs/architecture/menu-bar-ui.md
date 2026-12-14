@@ -182,7 +182,7 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 | 0 | **Header** (fixed, not scrolled) | — | always | 16 pt `MusterMark` (full colour) · "Muster" (`sessionTitle`) · Rust `summary` line (`secondary`, `textSecondary`) · trailing "Open" button (⌘O). |
 | 1 | **Needs attention** | per row (`scope_label`, e.g. "This Mac", "Mac-B") | `attention` non-empty | 16 pt glyph box (by `AttentionKind`) · title (`control`, `textPrimary`) · detail (`caption`, tone colour for FAILED and ATTENTION, else `textSecondary`) · up to 2 inline buttons from `actions` (role-styled); a button with a `confirm` (Allow…, Stop Sharing…) opens it inline, with no checkboxes (§4.3, ADR 0436). Rust caps it at 3 rows, then an `attention_more` row ("2 more in Muster", which opens the main window). |
 | 2 | **Sessions** | "All devices" | always (empty state below) | glyph by `MenuSessionKind` · title, one line, truncated at the tail · trailing `TurnProgressLabel` for WORKING only · second line `origin_label` (client once, then device: ADR 0366) and `hint`. NEEDS_* rows come first, then WORKING. At most 4, then `sessions_more`. Then one `offline_hosts` row per offline host that had such sessions ("Mac-A is offline · 2 sessions unconfirmed", ADR 0366 Consequences). |
-| 3 | **Shared Macs** | "This Mac" on the switch; "Shared Macs" on the map and rows | `desk.supported` | header with a trailing switch (`desk.enabled`) · status line (glyph + `status` in tone colour) · optional `detail` line · optional `release_hint` line · 56 pt mini map (tiles, the pointer's location, a source → target arrow while input streams) · up to 4 member rows (presence dot · name · `summary` line in tone colour · a small "Share with {mac}" switch that presses Rust's `share_action`, §4.4) · "N more" row (`members_more`), which sends `DeskView.manage` and opens Settings › Shared Macs (§4.1). |
+| 3 | **Shared Macs** | This Mac | `desk.supported` | Only the labeled sharing switch or its loading placeholder. Configuration lives in Settings. See [ADR 0497](../adr/0497-sharing-menu-switch.md). |
 | 4 | **Displays** | "This Mac" or "This Mac and N Macs" (Rust `scope_label`) | `monitors.supported` | one group per Mac: this Mac expanded, others collapsed ("Mac-B · 2 displays"). A row is: 16 pt glyph (built-in or external) · name · slider or blocked text · percent (`caption`, monospaced digits) · state glyph (pending, deferred, failed) · "…" menu. Then a "Disconnected" sub-list with Reconnect. Then the Dim all / Restore row and the outcome strip. |
 | 5 | **Devices** | "All devices" | always | 16 pt kind glyph · name ("(this Mac)" from Rust) · presence text. Rust order (ADR 0389). At most 6, then "All devices…". |
 | 6 | **Footer** (fixed, not scrolled) | — | always | "Settings…" (⌘,) · "Quit Muster" (⌘Q), with Rust caption `quit_caption` when sharing will continue · ⌥ changes Quit to "Pause Sharing and Quit" (§4.12). |
@@ -220,14 +220,11 @@ The section order is fixed presentation in Swift. The rows inside each section, 
 | Section | When | Text |
 |---|---|---|
 | Sessions | none need you and none are working | One `textTertiary` line: "No sessions need you". No illustration. |
-| Shared Macs | off: only after this Mac's owner turned it off, since sharing is on by default (ADR 0450) | Switch off, plus "Turn on to move your pointer to your other Macs". |
-| Shared Macs | on, but no Mac shared (a fresh Mac, or every added Mac's share off, ADR 0455) | "Add a Mac to share this keyboard and mouse" with "Add a Mac…", which opens Settings › Shared Macs at the candidate list. No permission row and no problem badge yet (§4.10). |
-| Shared Macs | no candidates | "Your other Macs need Muster 1.7 or later" (Rust, from `services ∌ desk.v1`), or "No other Macs are paired" with "Add a Device…" (existing pairing flow). |
 | Displays | no controllable display | "Brightness can't be changed on these displays". Dim all is still offered while some Mac in the group has a display. |
 
 **Permission missing.** A missing permission appears in two places, with the same `PermissionRow` (§4.10):
 - in Needs attention, when an *enabled* feature needs it. Sharing counts as enabled while it is on **and** at least one Mac is shared (`enabled && any(grant.share)`, ADR 0455): sharing is on by default (ADR 0450), and a fresh Mac must not show a problem;
-- in the affected section's status line, with the action "Fix…".
+- in the corresponding Settings page for sharing, or the display status line for displays.
 
 The row names the process that holds the grant (musterd, not "Muster", `DesktopSetupView.swift:59-67`).
 
@@ -249,7 +246,7 @@ The row names the process that holds the grant (musterd, not "Muster", `DesktopS
 
 - **Maximum height** `min(screen.visibleFrame.height − 96, 720)` pt. The header (52 pt) and footer (44 pt, 56 pt with a caption) are fixed. Sections 1–5 share **one** vertical `ScrollView`. There are no nested scroll views (Flowbar had an inner 182 pt list).
 - **Minimum height** is the content's own height. The panel shrinks to fit.
-- **Bounds.** Attention (3), sessions (4), members (4) and devices (6) are bounded. Displays is bounded by expanding only this Mac. With the defaults, the panel fits 720 pt without scrolling in the common case: 3 attention, 4 sessions, 3 members, 3 displays, 4 devices.
+- **Bounds.** Attention (3), sessions (4) and devices (6) are bounded. Displays is bounded by expanding only this Mac. With the defaults, the panel fits 720 pt without scrolling in the common case: 3 attention, 4 sessions, 3 members, 3 displays, 4 devices.
 - **Scroll position** resets to the top each time the panel opens.
 - **Keyboard focus.** When a row gets focus, the view scrolls it into view (`ScrollViewReader`).
 
@@ -270,7 +267,7 @@ Rust orders attention rows by tone (FAILED before ATTENTION), then by age, newes
 | SERVICE | `ServiceState` NEEDS_SETUP or UNREACHABLE (shown as the setup card, §3.3, not as a row) | FAILED | `open_muster`, `restart_service` | READY |
 | RELAY_BLOCKED | A member is refused with `RELAY_PATH` while this person tries to cross | ATTENTION | `open_muster_settings` (relay switch) | a direct path, or `allow_relay` turned on |
 | NEEDS_UPDATE | A member lacks `desk.v1` or `monitors.v1` after being added (desk-and-displays §4.1) | ATTENTION | `dismiss` | the member updates |
-| CLIPBOARD_NOTICE | ADR 0455's one-time notice: an upgrade started sharing the clipboard with a shared Mac | ATTENTION | `dismiss`, which clears musterd's flag | dismissal |
+| CLIPBOARD_NOTICE | Legacy policy migration detail, excluded from the panel by ADR 0497 | — | — | — |
 
 Dismissal is Rust state (`MenuAction{action_id: "dismiss"}`), so the row stays dismissed across panel openings and app launches.
 
@@ -296,11 +293,13 @@ Every interaction below sends a typed intent and renders the next ViewModel. "Ru
 4. Rust clears `FAILED_UNSEEN` for that session when the chat opens (§9.4).
 
 Other targets:
-- **"N more" rows** send `Intent.open_agents` with `OpenAgents{device_id: "*"}` (`MusterCore.swift:233`), then raise the window. **The one exception** is the Shared Macs section's `members_more` row: the Macs it counts are listed in Settings › Shared Macs, not on the Agents screen, so it sends `DeskView.manage` (`menu_action{row_key: "desk", action_id: "manage"}`, `RAISE_MAIN_WINDOW`), which opens that page (ADR 0436 §2.7).
+- **"N more" rows** send `Intent.open_agents` with `OpenAgents{device_id: "*"}` (`MusterCore.swift:233`), then raise the window.
 - **Device rows** send `selectDevice` (`MusterCore.swift:229`), then raise the window.
 - **"Open" in the header** only raises the window, keeping its current screen.
 
 ### 4.2 Start, pause and resume sharing
+
+The panel shows the global switch only. The following sharing status lines and detailed controls live in Settings › Shared Macs (ADR 0497).
 
 - **Switch.** The section's switch is `DeskPolicy.enabled` for **this Mac only** (desk-and-displays §5.9). It starts **On**: sharing is on by default until this Mac's owner turns it off (ADR 0450; `DeskPolicy.enabled_by_default` says no choice was made). It sends `DeskIntent.set_enabled(b)`, which records the owner's choice, and Rust answers with the new mode.
   - **Off → On.** Rust may answer NEEDS_PERMISSION, with a `PermissionRow` in the status line and in Needs attention. The switch stays **On**, so the intent is kept, and sharing starts by itself when the permission arrives. The status line reads "Waiting for permission: Accessibility".
@@ -348,7 +347,7 @@ Other targets:
 - **Settings** shows two lines:
   - "Mac-B → this Mac: shared"
   - "This Mac → Mac-B: waiting for Mac-B to allow"
-- **The panel** shows one `summary` line, the more important direction: "Waiting for Mac-B to allow".
+- Settings lists both directions. The panel omits individual members.
 - **Mutual members** show "Both ways".
 - **Incoming request.** If Y added X first, X shows Y's invite. In Settings, X's candidate row for Y reads "Mac-B added this Mac — Add Mac-B?" (from the incremental architecture proposal).
 
@@ -359,13 +358,13 @@ Other targets:
 
 ### 4.4 Grant and revoke
 
-- **Where.** Each member has one switch, "Share with Mac-B" (ADR 0455; before it, three switches), in Settings › Shared Macs and on the panel's member rows. Both press Rust's `DeskMemberRow.share_action`, which ends in `DeskRequest.set_rights` with `share` on or off (ADR 0436 §5). Before the gaps the Swift slices found were closed, only Settings had it, and it sent `set_share` both ways.
+- **Where.** Each member has one switch in Settings › Shared Macs. The panel exposes only the switch for this Mac (ADR 0497).
 - **Both ways.** Turning one Mac's switch off stops both directions (ADR 0455): that Mac cannot come here, this Mac stops moving onto it (a crossing already on it comes home within the same 250 ms), and no clip goes either way. The entry, its place and its colour stay, so turning it on again needs no new invite. One-way desks are no longer possible.
 - **Revoke is immediate.** Turning the switch off needs no confirmation, because it only takes access away. Rust's ≤ 250 ms revocation applies (desk-and-displays §6.7).
-- **Fast revoke** (from the native UI proposal). The mini map's context menu on a tile, and the right-click on a member row, offer "Stop Sharing with Mac-B". Since it stops both directions and the clipboard, it asks first with an inline Confirm in the panel (a sheet in Settings); ADR 0436 owns the wording.
-- **Granting needs a deliberate act.** It happens only in the Add, Allow and Share confirmations. Turning a member's switch on shows Rust's Share Confirm ("Share with Mac-B?", with what is shared, the locked-Mac rule and the concealed note; inline in the panel, an alert in Settings) and never offers "don't ask again". No surface has a one-click grant: app-core drops `DeskIntent.set_share` with `on: true`.
+- **Fast revoke.** Settings asks for confirmation before stopping sharing from the map or member menu (ADR 0436).
+- **Granting needs a deliberate act.** It happens only in the Add, Allow and Share confirmations. Turning a member's switch on shows Rust's Share Confirm ("Share with Mac-B?", with what is shared, the locked-Mac rule and the concealed note; an alert in Settings) and never offers "don't ask again". No surface has a one-click grant: app-core drops `DeskIntent.set_share` with `on: true`.
 - **The clipboard follows sharing** (ADR 0455). There is no clipboard switch, no "Clipboard: waiting" line and no "Send this Mac's clipboard" option. A peer that is available and lets this Mac's keyboard and mouse in but not its clipboard may run an older Muster; its row may say so, never as a promise (ADR 0436).
-- **One-time notice.** After an upgrade that started the clipboard going to or from a shared Mac, musterd sets `DeskPolicy.clipboard_notice`. The app shows one dismissible attention row, and dismissing it sends `DeskRequest.dismiss_clipboard_notice` (ADR 0455; the row is ADR 0436's).
+- **Clipboard notice.** The legacy policy flag remains available for older clients. The panel excludes the informational notice. Settings retains the clipboard and privacy explanation.
 - **Access page.** Settings › Access to this device (`MA:Sources/MusterUI/NetworkScreens.swift:986-998`) keeps a whole-`Policy` draft. It shows one "Shared Macs" tile with Rust's count and "Manage…", which deep-links to Settings › Shared Macs, and inside it a **read-only** mirror: one line per member with its name and Rust's inbound access line (`DeskMemberRow.inbound`, "Mac-B can use this Mac" or "Not shared with Mac-B") in that line's tone (ADR 0438 §6). The draft ignores `desk` when it enables Save, and a desk-only change keeps its edits. Rust's `set_policy` carries `Policy.desk` over from its current state and ignores the client's copy (desk-and-displays §6.6). A stale Access draft therefore cannot undo a grant change made in between.
 - **Relay.** A member refused because the path is relayed (`RELAY_PATH`, with `allow_relay` off by default) shows "Not connected directly — sharing over a relay is off" with "Allow Over Relay…". That action opens Settings at the receiver-owned "Allow sharing over relay connections" switch, which states its cost: latency, and the relay seeing keystroke timing (desk-and-displays §14 item 15).
 - **Interface** (ADR 0452). A member unavailable with `INTERFACE_DOWN` shows "Not connected over <interface>", naming `DeskPeerStatus.lane.interface` (or the binding when no interface is known). It offers no fallback of its own: the pair is bound until an owner loosens the binding. When this Mac's binding is explicit or the pair learned, this Mac's owner chooses Automatic again (which forgets what was learned) or PeerLink; when the peer's binding is explicit (`lane.peer_binding`), only the peer's owner can, and the row names the peer and its binding. Until the interface picker in Settings › Shared Macs › Options lands (S18), the choice is `muster desk options --interface`.
@@ -373,7 +372,7 @@ Other targets:
 ### 4.5 Arrangement editor
 
 - **Where.** A resizable **sheet** on the main window, over Settings › Shared Macs.
-- **Opening.** From the panel's mini map or a tile's context menu, "Arrange…" is the `arrange` `PanelAction` (`RAISE_MAIN_WINDOW`), sent as `menu_action`. Rust creates the draft and sets `settings_section` to `SETTINGS_SECTION_SHARED_MACS`. Swift presents the sheet while `vm.desk.draft` is present; dismissing it, or Escape, sends the draft's `cancel` action.
+- **Opening.** From the Settings mini map or a tile's context menu, "Arrange…" is the `arrange` `PanelAction` (`RAISE_MAIN_WINDOW`), sent as `menu_action`. Rust creates the draft and sets `settings_section` to `SETTINGS_SECTION_SHARED_MACS`. Swift presents the sheet while `vm.desk.draft` is present; dismissing it, or Escape, sends the draft's `cancel` action.
 - **No new `Screen`** (desk-and-displays §8.1). A sheet keeps the Settings context, the member list and the switches one step away.
 - **Size.** Minimum 640 × 440 pt, default the window's content size, resizable with the window. This fixes Flowbar's fixed 860 × 740 window with its 300 pt canvas.
 - **The draft lives in app-core,** so closing and reopening the window keeps it. Flowbar rebuilt its hosting controller and discarded the draft.
@@ -1089,7 +1088,7 @@ public enum MusterIcon { public static let glyphBox = 16.0, inline = 12.0, contr
 | `AttentionRow` | build | `MenuBar/` | `PanelRow` + `PanelActionButtons`. Allow is a `Confirm` with no checkboxes (ADR 0436). |
 | `MenuSessionRowView` | build | `MenuBar/` | Draws `MenuSessionRow`. The trailing `TurnProgressLabel` appears only when `progress` is set. Its accessibility label adds the progress phrase (§11.1). |
 | `TurnProgressLabel` | **reuse** | `MA:Sources/MusterUI/DesignSystem/TurnProgressLabel.swift:14` (`origin/main`) | Draws " · tokens · clock" with no title (the row has the title), with system timer text, so a tick causes no re-render (ADR 0411). It is `accessibilityHidden` (`:27`). Takes the `ChatTurnProgress` that Rust put on the row. A new `ChatTurnProgress` overload of `TurnProgress.title(_:now:)` builds the row's spoken phrase. |
-| `SharedMacsMiniMap` | build | `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` | Scales Rust rects into 56 pt (panel) or 160 pt (Settings › Shared Macs, the same view with a `height`). Identity stroke and fill, offline hatching, a pointer glyph on `pointer_here`, and a source → target arrow from `DeskLayoutView.arrow`. Each tile is an accessibility element. It is not interactive in the panel except as a whole: click → Arrange…, context menu → fast revoke. |
+| `SharedMacsMiniMap` | build | `MA:Sources/MusterUI/MenuBar/SharedMacsMiniMap.swift` | Scales Rust rects into 160 pt (Settings › Shared Macs, the same view with a `height`). Identity stroke and fill, offline hatching, a pointer glyph on `pointer_here`, and a source → target arrow from `DeskLayoutView.arrow`. Each tile is an accessibility element. It is not interactive in the panel except as a whole: click → Arrange…, context menu → fast revoke. |
 | `ArrangementCanvas` | build | `MA:Sources/MusterUI/Desk/ArrangementSheet.swift` | Drag (raw position while moving, Rust snap on end), guides, issues, inspector, keyboard nudges. |
 | `DeskSettingsView`, `MonitorsSettingsView` | build | `MA:Sources/MusterUI/Desk/DeskSettingsView.swift`, `MA:Sources/MusterUI/Monitors/MonitorsSettingsView.swift` | The new Settings pages (§5.1), inside the token lint. `NetworkScreens.swift` only routes to them. |
 | `MemberAccessRow` | build | `Desk/` | Two `AccessLine`s, the one "Share with {mac}" switch, the path label and Remove. |
