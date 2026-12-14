@@ -391,6 +391,61 @@ mod tests {
         let rows = sources.update(&cfg, &change(&home.join("session_index.jsonl")));
         assert_eq!(rows[0].meta.title, "renamed");
     }
+    #[tokio::test]
+    async fn runtime_codex_needs_its_local_link_and_keeps_home_precedence() {
+        use crate::orca_ide::identity::{
+            self,
+            tests::{link, record},
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut cfg = config(temp.path());
+        let own = cfg.codex_home.clone().unwrap();
+        let orca = temp.path().join("orca");
+        let runtime = orca.join("codex-runtime-home/home");
+        let private = temp.path().join("isolated");
+        cfg.orca.home = Some(orca.clone());
+        cfg.orca_codex_home = Some(private.clone());
+        cfg.orca_runtime_codex_home = Some(runtime.clone());
+        let id = "33333333-3333-4333-8333-333333333333";
+        let write = |home: &Path, title: &str| {
+            let path = home.join(format!("sessions/day/rollout-{id}.jsonl"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let head = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":title,"source":"cli","originator":"codex_cli_rs"}});
+            std::fs::write(&path, format!("{head}\n")).unwrap();
+            path
+        };
+        let db = record(&orca);
+        link(&db, "other-provider", "claude", id, "local");
+        link(&db, "other-host", "codex", id, "remote");
+        let path = write(&runtime, "/runtime");
+        let mut event = change(&path);
+        event.retain_relevant(&cfg);
+        assert!(!event.is_empty());
+        let agent = crate::AgentService::start(cfg.clone());
+        agent.rescan().await;
+        assert!(agent.session(id).is_none());
+        link(&db, "local-agent", "codex", id, "local");
+        let mut wal = change(&orca.join(format!("{}-wal", identity::DB)));
+        wal.retain_relevant(&cfg);
+        assert!(!wal.is_empty());
+        agent.refresh_sources(wal).await;
+        assert_eq!(agent.session(id).unwrap().cwd, "/runtime");
+        assert!(agent.orca_only(id));
+        assert!(agent.require_desktop_input(id).is_err());
+        let isolated = write(&private, "/private-cli");
+        agent.refresh_sources(change(&isolated)).await;
+        assert_eq!(agent.session(id).unwrap().cwd, "/private-cli");
+        let primary = write(&own, "/original");
+        agent.refresh_sources(change(&primary)).await;
+        assert_eq!(agent.session(id).unwrap().cwd, "/original");
+        assert!(agent.orca_only(id));
+        for file in [&primary, &isolated] {
+            std::fs::remove_file(file).unwrap();
+            agent.refresh_sources(change(file)).await;
+        }
+        assert_eq!(agent.session(id).unwrap().cwd, "/runtime");
+    }
+
     #[test]
     fn isolated_codex_titles_wal_and_deletes_stay_in_their_home() {
         let temp = tempfile::tempdir().unwrap();

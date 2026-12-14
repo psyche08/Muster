@@ -18,11 +18,8 @@ impl AgentService {
         let expected = source.clone();
         let target = id.to_owned();
         let Ok((title, time)) = tokio::task::spawn_blocking(move || {
-            let title = if config.in_orca_codex_home(&source.path) {
-                config
-                    .orca_codex_home
-                    .as_deref()
-                    .and_then(|home| sections::codex_title_in(home, &target))
+            let title = if let Some(home) = config.orca_codex_source(&source.path) {
+                sections::codex_title_in(home, &target)
             } else {
                 sections::native_title(&config, source.provider.as_str(), &target)
             };
@@ -170,7 +167,20 @@ impl AgentService {
             // Desktop resumes may create multiple rollout files for one ID.
             // Directory iteration order must not select an obsolete segment.
             let mut new_catalog: HashMap<String, Discovered> = HashMap::new();
+            let ownership_changed = owners.is_some_and(|read| inner.orca_owners.merge(read));
             for d in found {
+                // Orca can mirror desktop history. A runtime path alone
+                // does not prove that the conversation belongs to Orca.
+                if d.provider == codex::PROVIDER
+                    && self
+                        .config
+                        .orca_runtime_codex_home
+                        .as_ref()
+                        .is_some_and(|home| d.path.starts_with(home))
+                    && !inner.orca_owners.contains(&d)
+                {
+                    continue;
+                }
                 let rank = |d: &Discovered| (d.meta.updated_unix, d.modified, d.path.clone());
                 if new_catalog
                     .get(&d.id)
@@ -216,7 +226,7 @@ impl AgentService {
                     }
                 }
             }
-            let changed = owners.is_some_and(|read| inner.orca_owners.merge(read))
+            let changed = ownership_changed
                 || sections != inner.sections
                 || new_catalog.len() != inner.catalog.len()
                 || new_catalog.iter().any(|(id, d)| {

@@ -28,12 +28,19 @@ pub static DRIVER: Driver = Driver;
 
 fn homes(config: &crate::AgentConfig) -> impl Iterator<Item = &PathBuf> {
     let own = config.codex_home.as_ref();
-    own.into_iter().chain(
-        config
-            .orca_codex_home
-            .as_ref()
-            .filter(move |h| Some(*h) != own),
-    )
+    own.into_iter()
+        .chain(
+            config
+                .orca_codex_home
+                .as_ref()
+                .filter(move |h| Some(*h) != own),
+        )
+        .chain(
+            config
+                .orca_runtime_codex_home
+                .as_ref()
+                .filter(move |h| Some(*h) != own && Some(*h) != config.orca_codex_home.as_ref()),
+        )
 }
 
 type Histories = HashMap<PathBuf, RecencyCache>;
@@ -128,6 +135,17 @@ impl crate::provider::AppDriver for Driver {
     fn listed(&self, config: &crate::AgentConfig, rows: &mut Vec<Discovered>) {
         // One native id cannot safely denote two independent histories.
         // Keep the original desktop identity if an old copy still exists.
+        if let Some(runtime) = &config.orca_runtime_codex_home {
+            // Shared runtime history ranks below both explicit homes.
+            let existing: HashSet<_> = rows
+                .iter()
+                .filter(|r| r.provider == PROVIDER && !r.path.starts_with(runtime))
+                .map(|r| r.id.clone())
+                .collect();
+            rows.retain(|r| {
+                r.provider != PROVIDER || !r.path.starts_with(runtime) || !existing.contains(&r.id)
+            });
+        }
         if config.orca_codex_home.is_some() {
             let primary: HashSet<_> = rows
                 .iter()

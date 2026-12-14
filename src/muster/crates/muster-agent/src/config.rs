@@ -13,6 +13,8 @@ pub struct AgentConfig {
     pub codex_home: Option<PathBuf>,
     /// Independent Codex CLI storage used by Orca terminals (ADR 0485).
     pub orca_codex_home: Option<PathBuf>,
+    /// Shared runtime. Only locally linked Codex sessions enter the catalog.
+    pub orca_runtime_codex_home: Option<PathBuf>,
     pub claude_home: Option<PathBuf>,
     /// The Claude Code config folder Orca starts its terminal agents with,
     /// when it is not `claude_home` (ADR 0462): its conversations are listed
@@ -51,9 +53,15 @@ impl AgentConfig {
     }
 
     pub(crate) fn in_orca_codex_home(&self, path: &std::path::Path) -> bool {
+        self.orca_codex_source(path).is_some()
+    }
+
+    pub(crate) fn orca_codex_source(&self, path: &std::path::Path) -> Option<&std::path::Path> {
         self.orca_codex_home
-            .as_ref()
-            .is_some_and(|home| Some(home) != self.codex_home.as_ref() && path.starts_with(home))
+            .iter()
+            .chain(&self.orca_runtime_codex_home)
+            .find(|h| Some(*h) != self.codex_home.as_ref() && path.starts_with(h))
+            .map(PathBuf::as_path)
     }
 
     pub(crate) fn in_orca_agent_home(&self, path: &std::path::Path) -> bool {
@@ -74,6 +82,7 @@ impl std::fmt::Debug for AgentConfig {
         f.debug_struct("AgentConfig")
             .field("codex_home", &self.codex_home)
             .field("orca_codex_home", &self.orca_codex_home)
+            .field("orca_runtime_codex_home", &self.orca_runtime_codex_home)
             .field("claude_home", &self.claude_home)
             .field("orca_claude_home", &self.orca_claude_home)
             .field("claude_desktop", &self.claude_desktop)
@@ -96,6 +105,7 @@ impl Default for AgentConfig {
             side_chat_db: None,
             codex_home: codex::home(),
             orca_codex_home: None,
+            orca_runtime_codex_home: None,
             claude_home: claude::home(),
             // Off unless the daemon reads it from Orca's settings.
             orca_claude_home: None,
