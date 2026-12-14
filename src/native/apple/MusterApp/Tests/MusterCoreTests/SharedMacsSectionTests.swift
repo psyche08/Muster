@@ -1,7 +1,4 @@
-// The panel's Shared Macs section (ADR 0437 §7): its elements and reading
-// order, what every control sends through the panel's slot, where the
-// panel's inline confirmation can open, and that the panel has no
-// one-click grant.
+// Shared Macs menu switch and rich Settings fixtures (ADR 0497).
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -20,10 +17,10 @@ final class SharedMacsRecorder {
     var pressed: [Pressed] = []
     var desk: [Muster_App_DeskIntent.OneOf_Op] = []
 
-    var send: SharedMacsSend {
-        SharedMacsSend(press: { self.pressed.append(Pressed(id: $0.id, rowKey: $1)) },
+    var send: PanelSend {
+        PanelSend(press: { self.pressed.append(Pressed(id: $0.id, rowKey: $1)) },
                        desk: { self.desk.append($0) },
-                       confirmation: { _, _ in AnyView(EmptyView()) })
+                       monitors: { _ in XCTFail("unexpected display intent") })
     }
 }
 
@@ -44,7 +41,6 @@ func withHostedPanelContent<Content: View>(_ content: Content, width: CGFloat = 
 
 @MainActor
 final class SharedMacsSectionTests: XCTestCase {
-    private typealias Pressed = SharedMacsRecorder.Pressed
 
     // MARK: Fixtures, shaped as app-core projects them (ADR 0436 §5, §7, §10)
 
@@ -167,7 +163,7 @@ final class SharedMacsSectionTests: XCTestCase {
     }
 
     /// A sharing Mac controlling Mac-B, with a missing permission and five
-    /// members of which the panel shows four.
+    /// members to exercise Settings-only data.
     static func sharing() -> Muster_App_DeskView {
         Muster_App_DeskView.with {
             $0.supported = true
@@ -246,131 +242,6 @@ final class SharedMacsSectionTests: XCTestCase {
         }
     }
 
-    // MARK: Structure
-
-    func testElementsInOrder() {
-        let ids = SharedMacsSection.elements(Self.sharing()).map(\.id)
-        XCTAssertEqual(ids, [
-            "header", "caption", "note", "status", "release",
-            "permission/desk.permission.accessibility", "permission/desk.permission.post_event",
-            "map",
-            "member/desk.member.b", "member/desk.member.e", "member/desk.member.f", "member/desk.member.d",
-            "more",
-        ])
-    }
-
-    /// While loading, the header shows Rust's loading text and no switch,
-    /// so it never claims Off (ADR 0436 §2.4).
-    func testLoadingShowsTheHeaderAndNoSwitchValue() {
-        XCTAssertEqual(SharedMacsSection.elements(Self.loading()).map(\.id), ["header", "note"])
-        XCTAssertFalse(SharedMacsSection.showsSwitch(Self.loading()))
-        XCTAssertTrue(SharedMacsSection.showsSwitch(Self.sharing()))
-        XCTAssertEqual(SharedMacsSection.accessibilityOrder(Self.loading()), [
-            SharedMacsSection.heading, "Checking sharing…",
-            "Items a password manager marks as concealed are never shared",
-        ])
-    }
-
-    /// The panel shows `members[..panel_members]` in Rust's order, then the
-    /// remainder's row, which opens Settings through `manage`.
-    func testPanelShowsOnlyItsMembersThenMore() {
-        let elements = SharedMacsSection.elements(Self.sharing())
-        let names = elements.compactMap { element -> String? in
-            if case .member(let row) = element { return row.name }
-            return nil
-        }
-        XCTAssertEqual(names, ["Mac-B", "Mac-E", "Mac-F", "Mac-D"])
-        guard case .more(let more, let manage)? = elements.last else { return XCTFail("no more row") }
-        XCTAssertEqual(more.label, "1 more in Muster")
-        XCTAssertEqual(manage?.label, "Manage…")
-
-        var desk = Self.sharing()
-        desk.clearMembersMore()
-        XCTAssertFalse(SharedMacsSection.elements(desk).map(\.id).contains("more"))
-    }
-
-    /// The status line carries Fix… beside it; Take Back and Resume follow
-    /// the hints; the empty text carries its action; a notice shows last.
-    func testStatusFixTakeBackResumeEmptyAndNotice() {
-        var desk = Self.sharing()
-        desk.mode = .needsPermission
-        desk.tone = .failed
-        desk.status = "Waiting for permission: Control by other Macs"
-        desk.statusFix = Self.action("fix", "Fix…")
-        desk.releaseHint = ""
-        desk.detail = "Typing stays on this Mac while a password field is focused"
-        desk.takeBack = Self.action("take_back", "Take Back")
-        desk.resume = Self.action("resume_desk", "Resume Sharing")
-        desk.emptyText = "Add a Mac to share this keyboard and mouse"
-        desk.emptyAction = Self.action("add_a_mac", "Add a Mac…", presentation: .raiseMainWindow)
-        desk.notice = "Couldn't change sharing: refused"
-        desk.noticeTone = .failed
-        let elements = SharedMacsSection.elements(desk)
-        XCTAssertEqual(Array(elements.map(\.id).prefix(8)),
-                       ["header", "caption", "note", "status", "detail", "buttons", "empty", "notice"])
-        XCTAssertEqual(elements[3], .status("Waiting for permission: Control by other Macs", .failed,
-                                            fix: Self.action("fix", "Fix…")))
-        XCTAssertEqual(elements[5], .buttons([Self.action("take_back", "Take Back"),
-                                              Self.action("resume_desk", "Resume Sharing")]))
-    }
-
-    // MARK: Accessibility
-
-    func testAccessibilityOrderIncludesTheMapSentencesAndPresence() {
-        XCTAssertEqual(SharedMacsSection.accessibilityOrder(Self.sharing()), [
-            // The heading reads its scope; the switch reads Rust's label.
-            String(localized: "Shared Macs") + ", " + String(localized: "This Mac"),
-            "Share with other Macs",
-            "Keyboard and mouse, and the clipboard",
-            "Items a password manager marks as concealed are never shared",
-            "Controlling Mac-B",
-            "Press ⌃⌥⇧X to return",
-            // A granted permission keeps one line; a missing one reads whole.
-            "Accessibility, Allowed",
-            "Control by other Macs, Not allowed",
-            "Needed for other Macs to use this Mac",
-            "musterd",
-            "/Applications/Muster.app/Contents/MacOS/musterd",
-            "In System Settings, turn on musterd. If it isn't listed, click ＋ and add the program above.",
-            "Request Access", "Open System Settings", "Copy Path",
-            // The mini map, then each tile's adjacency sentence in Rust's order.
-            "Arrangement of shared Macs",
-            "Built-in Display is left of Mac-B",
-            "Studio Display is right of This Mac",
-            "Display 1 is left of This Mac",
-            "Display 1 is above This Mac",
-            // Each member as one element (name, its one line and Rust's
-            // presence), then its switch.
-            "Mac-B, Controlling Mac-B, Online", "Share with Mac-B",
-            "Mac-E, Both ways, Online", "Share with Mac-E",
-            "Mac-F, Waiting for Mac-F to allow, Reconnecting", "Share with Mac-F",
-            "Mac-D, Not shared with Mac-D, Online", "Share with Mac-D",
-            "1 more in Muster",
-        ])
-    }
-
-    /// Presence is spoken in Rust's words; with none, nothing is added.
-    func testPresenceIsSpoken() {
-        var row = Self.sharing().members[0]
-        row.presenceText = "Offline"
-        XCTAssertEqual(SharedMacsSection.memberLabel(row), "Mac-B, Controlling Mac-B, Offline")
-        row.presence = .unknown
-        row.presenceText = ""
-        XCTAssertEqual(SharedMacsSection.memberLabel(row), "Mac-B, Controlling Mac-B")
-    }
-
-    /// A permission is shown whole until it is granted; its tone is Rust's.
-    func testPermissionExpansion() {
-        var row = Self.sharing().permissions[1]
-        XCTAssertTrue(SharedMacsSection.permissionExpanded(row))
-        row.state = .restartRequired
-        XCTAssertTrue(SharedMacsSection.permissionExpanded(row))
-        row.state = .granted
-        XCTAssertFalse(SharedMacsSection.permissionExpanded(row))
-    }
-
-    // MARK: What the controls send
-
     func testThisMacSwitchSendsSetEnabled() {
         let recorder = SharedMacsRecorder()
         let section = SharedMacsSection(view: Self.sharing(), send: recorder.send)
@@ -378,157 +249,6 @@ final class SharedMacsSectionTests: XCTestCase {
         section.switchToggled(true)
         XCTAssertEqual(recorder.desk, [.setEnabled(false), .setEnabled(true)])
         XCTAssertTrue(recorder.pressed.isEmpty)
-    }
-
-    /// Every button goes through the panel's press with the key of the
-    /// message that carries it; the panel then confirms, sends and applies
-    /// the presentation.
-    func testButtonsGoThroughThePanelsPress() {
-        let recorder = SharedMacsRecorder()
-        let desk = Self.sharing()
-        let section = SharedMacsSection(view: desk, send: recorder.send)
-        section.pressed(desk.switchAction, rowKey: desk.key)
-        section.pressed(desk.manage, rowKey: desk.key)
-        let row = desk.permissions[1]
-        for fix in row.fixes { section.pressed(fix, rowKey: row.key) }
-        XCTAssertEqual(recorder.pressed, [
-            Pressed(id: "pause_sharing", rowKey: "desk"), Pressed(id: "manage", rowKey: "desk"),
-            Pressed(id: "request", rowKey: "desk.permission.post_event"),
-            Pressed(id: "open_settings", rowKey: "desk.permission.post_event"),
-            Pressed(id: "copy_path", rowKey: "desk.permission.post_event"),
-        ])
-        XCTAssertTrue(recorder.desk.isEmpty)
-    }
-
-    /// The panel's inline confirmation can open under the element that
-    /// offers the action, with the key it is sent with: a tile's under the
-    /// map, a member's under its row.
-    func testConfirmationSlotsFollowTheElements() {
-        let desk = Self.sharing()
-        let slots = Dictionary(uniqueKeysWithValues: SharedMacsSection.elements(desk).map {
-            ($0.id, SharedMacsSection.confirmationSlots($0, in: desk))
-        })
-        XCTAssertEqual(slots["header"], [.init(rowKey: "desk", actions: [desk.switchAction])])
-        XCTAssertEqual(slots["status"], [])
-        XCTAssertEqual(slots["caption"], [])
-        XCTAssertEqual(slots["permission/desk.permission.post_event"],
-                       [.init(rowKey: "desk.permission.post_event", actions: desk.permissions[1].fixes)])
-        XCTAssertEqual(slots["map"]?.map(\.rowKey),
-                       ["desk.layout", "desk.tile.a/1", "desk.tile.b/2", "desk.tile.c/3", "desk.tile.d/4"])
-        XCTAssertEqual(slots["member/desk.member.b"],
-                       [.init(rowKey: "desk.member.b",
-                              actions: [Self.stopSharing("Mac-B"), Self.shareSwitch("Mac-B", on: true)])])
-        XCTAssertEqual(slots["member/desk.member.d"],
-                       [.init(rowKey: "desk.member.d", actions: [Self.shareSwitch("Mac-D", on: false)])],
-                       "nothing to stop on a Mac that is not shared, and Share asks under the row")
-        XCTAssertEqual(slots["more"], [.init(rowKey: "desk", actions: [desk.manage])])
-    }
-
-    // MARK: Members
-
-    /// A member row's switch and its Stop Sharing both go through the
-    /// panel's press with Rust's actions, and the row never sends
-    /// `set_share`, so the panel has no one-click grant: Share and Stop
-    /// Sharing carry Rust's Confirm, turning a share off does not.
-    func testMemberRowSendsOnlyThroughThePanelsPress() throws {
-        let recorder = SharedMacsRecorder()
-        let desk = Self.sharing()
-        let member = desk.members[0]
-        let notShared = desk.members[3]
-        let section = SharedMacsSection(view: desk, send: recorder.send)
-        XCTAssertEqual(SharedMacsSection.memberMenu(member).map(\.label), ["Stop Sharing with Mac-B…"])
-        XCTAssertTrue(SharedMacsSection.memberMenu(member)[0].hasConfirm)
-        section.pressed(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
-        let off = try XCTUnwrap(SharedMacsSection.memberSwitch(member))
-        XCTAssertFalse(off.hasConfirm)
-        section.pressed(off, rowKey: member.key)
-        let on = try XCTUnwrap(SharedMacsSection.memberSwitch(notShared))
-        XCTAssertTrue(on.hasConfirm)
-        XCTAssertFalse(on.confirm.offerDontAsk)
-        section.pressed(on, rowKey: notShared.key)
-        XCTAssertEqual(recorder.pressed, [
-            Pressed(id: "stop_sharing", rowKey: "desk.member.b"),
-            Pressed(id: "share_off", rowKey: "desk.member.b"),
-            Pressed(id: "share_on", rowKey: "desk.member.d"),
-        ])
-        XCTAssertTrue(recorder.desk.isEmpty, "a member row never sends set_share")
-        XCTAssertEqual(SharedMacsSection.accessibilityLabels(.member(member), in: desk),
-                       ["Mac-B, Controlling Mac-B, Online", "Share with Mac-B"])
-        var bare = member
-        bare.clearShareAction()
-        XCTAssertNil(SharedMacsSection.memberSwitch(bare), "no switch without Rust's action")
-    }
-
-    /// A disabled menu action shows disabled on right-click and is left out
-    /// of the accessibility actions.
-    func testMemberAccessibilityActionsAreTheEnabledOnes() {
-        var member = Self.sharing().members[0]
-        member.menuActions[0].enabled = false
-        XCTAssertEqual(SharedMacsSection.memberMenu(member).count, 1)
-        XCTAssertTrue(SharedMacsSection.memberAccessibilityActions(member).isEmpty)
-    }
-
-    // MARK: In the panel
-
-    /// The section's controls join the panel's focus order top to bottom:
-    /// the switch, the missing permission's fixes (a granted one shows no
-    /// buttons), the map, the members the panel shows, then Manage….
-    func testFocusOrderFollowsTheSection() {
-        XCTAssertEqual(SharedMacsSection.focusIDs(view: Self.sharing(), pending: nil), [
-            .sharedMacs("desk"),
-            .action("desk.permission.post_event", "request"), .action("desk.permission.post_event", "open_settings"),
-            .action("desk.permission.post_event", "copy_path"),
-            .sharedMacs("desk.layout"),
-            .sharedMacs("desk.member.b"), .memberShare("desk.member.b"),
-            .sharedMacs("desk.member.e"), .memberShare("desk.member.e"),
-            .sharedMacs("desk.member.f"), .memberShare("desk.member.f"),
-            .sharedMacs("desk.member.d"), .memberShare("desk.member.d"),
-            .action("desk", "manage"),
-        ])
-        XCTAssertEqual(SharedMacsSection.focusIDs(view: Self.loading(), pending: nil), [],
-                       "while loading, nothing takes focus")
-    }
-
-    /// Disabled buttons, a switch that cannot change and a map whose
-    /// Arrange… is disabled take no focus; Fix…, Take Back and Resume do.
-    func testFocusOrderSkipsWhatCannotTakeFocus() {
-        var desk = Self.sharing()
-        desk.switchEditable = false
-        desk.layout.arrange.enabled = false
-        desk.statusFix = Self.action("fix", "Fix…", presentation: .raiseMainWindow)
-        desk.takeBack = Self.action("take_back", "Take Back", role: .primary)
-        desk.resume = Self.action("resume", "Resume", enabled: false)
-        desk.permissions[1].fixes[1].enabled = false
-        XCTAssertEqual(Array(SharedMacsSection.focusIDs(view: desk, pending: nil).prefix(5)), [
-            .action("desk", "fix"), .action("desk", "take_back"),
-            .action("desk.permission.post_event", "request"), .action("desk.permission.post_event", "copy_path"),
-            .sharedMacs("desk.member.b"),
-        ])
-    }
-
-    /// An open confirmation's Cancel and confirm buttons follow the element
-    /// it opened under: a member's under its row, a tile's under the map.
-    func testFocusOrderReachesTheConfirmationUnderItsElement() throws {
-        let desk = Self.sharing()
-        let member = PanelPending(rowKey: "desk.member.b", action: Self.stopSharing("Mac-B"))
-        let withMember = SharedMacsSection.focusIDs(view: desk, pending: member)
-        let row = try XCTUnwrap(withMember.firstIndex(of: .sharedMacs("desk.member.b")))
-        XCTAssertEqual(Array(withMember[row...].prefix(5)),
-                       [.sharedMacs("desk.member.b"), .memberShare("desk.member.b"), .confirmCancel, .confirmAction,
-                        .sharedMacs("desk.member.e")])
-        // Share asks under the same row.
-        let sharing = PanelPending(rowKey: "desk.member.d", action: Self.shareSwitch("Mac-D", on: false))
-        let withShare = SharedMacsSection.focusIDs(view: desk, pending: sharing)
-        let switchAt = try XCTUnwrap(withShare.firstIndex(of: .memberShare("desk.member.d")))
-        XCTAssertEqual(Array(withShare[switchAt...].prefix(3)), [.memberShare("desk.member.d"), .confirmCancel, .confirmAction])
-        let tile = PanelPending(rowKey: "desk.tile.b/2", action: Self.stopSharing("Mac-B"))
-        let withTile = SharedMacsSection.focusIDs(view: desk, pending: tile)
-        let map = try XCTUnwrap(withTile.firstIndex(of: .sharedMacs("desk.layout")))
-        XCTAssertEqual(Array(withTile[map...].prefix(3)), [.sharedMacs("desk.layout"), .confirmCancel, .confirmAction])
-        XCTAssertEqual(withTile.filter { $0 == .confirmCancel }.count, 1)
-        // A pending action the section does not offer opens nothing here.
-        let elsewhere = PanelPending(rowKey: "desk.invite.mac-c", action: Self.stopSharing("Mac-C"))
-        XCTAssertFalse(SharedMacsSection.focusIDs(view: desk, pending: elsewhere).contains(.confirmCancel))
     }
 
     /// The panel draws the section between Sessions and Displays while
@@ -548,150 +268,42 @@ final class SharedMacsSectionTests: XCTestCase {
         XCTAssertEqual(PanelLayout.body(menuBar: menuBar, desk: unsupported, monitors: nil), .sections([.sessions, .devices]))
     }
 
-    /// Through the panel model: Stop Sharing asks inline with focus on
-    /// Cancel, survives a desk push, sends `menu_action` with the member's
-    /// key only on Confirm and gives focus back to the row; the switch
-    /// sends `set_enabled`; Manage… sends, closes the panel and raises the
-    /// window.
-    func testThePanelModelConfirmsSendsAndPresents() {
-        let recorder = PanelRecorder()
-        let model = recorder.model()
+    func testOnlyTheGlobalSwitchIsFocusable() {
         var desk = Self.sharing()
-        model.update(menuBar: PanelFixtures.menuBar(attention: [], sessions: [], focus: .none), desk: desk, monitors: nil)
-        let panel = model.send
-        let section = SharedMacsSection(view: desk, send: SharedMacsSend(press: panel.press, desk: panel.desk,
-                                                                          confirmation: { _, _ in AnyView(EmptyView()) }))
-        let member = desk.members[0]
-        section.pressed(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
-        XCTAssertTrue(recorder.events.isEmpty, "Stop Sharing asks first")
-        XCTAssertEqual(model.pending?.rowKey, "desk.member.b")
-        XCTAssertEqual(model.focusRequest?.target, .confirmCancel)
-        XCTAssertTrue(model.focusOrder.contains(.confirmCancel))
-        desk.status = "Ready"
-        model.update(menuBar: model.menuBar, desk: desk, monitors: nil)
-        XCTAssertEqual(model.pending?.rowKey, "desk.member.b", "the confirmation follows Rust's rows")
-        model.confirmPending()
-        XCTAssertEqual(recorder.events, [.menuAction("desk.member.b", "stop_sharing")])
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.member.b"))
-        recorder.events = []
-        section.switchToggled(false)
-        section.pressed(desk.manage, rowKey: desk.key)
-        XCTAssertEqual(recorder.events, [.desk(.setEnabled(false)), .menuAction("desk", "manage"), .close, .showMain])
-        // A member that stops being shared drops its open confirmation.
-        section.pressed(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
-        desk.members[0].menuActions = []
-        model.update(menuBar: model.menuBar, desk: desk, monitors: nil)
-        XCTAssertNil(model.pending)
-
-        // The member switch: Share asks inline and sends only on Confirm;
-        // turning a share off is sent at once.
-        recorder.events = []
-        let notShared = desk.members[3]
-        section.pressed(Self.shareSwitch("Mac-D", on: false), rowKey: notShared.key)
-        XCTAssertTrue(recorder.events.isEmpty, "Share asks first")
-        XCTAssertEqual(model.pending?.rowKey, "desk.member.d")
-        XCTAssertEqual(model.pending?.action.id, "share_on")
-        model.update(menuBar: model.menuBar, desk: desk, monitors: nil)
-        XCTAssertNotNil(model.pending, "the confirmation follows the member's switch")
-        model.confirmPending()
-        XCTAssertEqual(recorder.events, [.menuAction("desk.member.d", "share_on")])
-        recorder.events = []
-        section.pressed(Self.shareSwitch("Mac-B", on: true), rowKey: member.key)
-        XCTAssertNil(model.pending)
-        XCTAssertEqual(recorder.events, [.menuAction("desk.member.b", "share_off")])
-    }
-
-    /// A closing confirmation gives focus back to what opened it (ADR 0437
-    /// §7): a tile's Stop Sharing to the map, a member's Share to its
-    /// switch, the member's right-click Stop Sharing to its row, whether
-    /// it closes by Cancel, Esc or Confirm, and the map still when Rust
-    /// drops the tile meanwhile.
-    func testClosingConfirmationGivesFocusBackToWhatOpenedIt() throws {
-        let recorder = PanelRecorder()
-        let model = recorder.model()
-        var desk = Self.sharing()
-        model.update(menuBar: PanelFixtures.menuBar(attention: [], sessions: [], focus: .none), desk: desk, monitors: nil)
-        let tile = try XCTUnwrap(desk.layout.tiles.first { $0.key == "desk.tile.b/2" })
-        let tileStop = try XCTUnwrap(tile.actions.first { $0.hasConfirm })
-
-        model.press(tileStop, rowKey: tile.key)
-        XCTAssertEqual(model.focusRequest?.target, .confirmCancel)
-        model.cancelPending()
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "Cancel goes back to the map")
-        model.press(tileStop, rowKey: tile.key)
-        XCTAssertTrue(model.escape())
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "so does Esc")
-        model.press(tileStop, rowKey: tile.key)
-        model.confirmPending()
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "and Confirm")
-        XCTAssertEqual(recorder.events, [.menuAction("desk.tile.b/2", "stop_sharing")])
-
-        let notShared = desk.members[3]
-        model.press(notShared.shareAction, rowKey: notShared.key)
-        model.cancelPending()
-        XCTAssertEqual(model.focusRequest?.target, .memberShare("desk.member.d"), "Share goes back to the switch")
-        model.press(notShared.shareAction, rowKey: notShared.key)
-        XCTAssertTrue(model.escape())
-        XCTAssertEqual(model.focusRequest?.target, .memberShare("desk.member.d"))
-
-        let member = desk.members[0]
-        model.press(SharedMacsSection.memberMenu(member)[0], rowKey: member.key)
-        model.cancelPending()
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.member.b"), "the row's own menu goes back to the row")
-
-        model.press(tileStop, rowKey: tile.key)
-        desk.layout.tiles.removeAll { $0.key == tile.key }
-        model.update(menuBar: model.menuBar, desk: desk, monitors: nil)
-        XCTAssertNil(model.pending, "the tile went, and its confirmation with it")
-        XCTAssertEqual(model.focusRequest?.target, .sharedMacs("desk.layout"), "focus still lands on the map")
-    }
-
-    /// The whole panel lays out with the section and an open confirmation
-    /// in it, taller than without the section, and laying out sends
-    /// nothing and keeps the confirmation.
-    func testThePanelLaysOutWithTheSection() {
-        func height(_ desk: Muster_App_DeskView?, confirming: Bool) -> CGFloat {
-            let recorder = PanelRecorder()
-            let model = recorder.model()
-            model.update(menuBar: PanelFixtures.menuBar(attention: [], sessions: [], focus: .none), desk: desk, monitors: nil)
-            if confirming, let desk {
-                model.press(SharedMacsSection.memberMenu(desk.members[0])[0], rowKey: desk.members[0].key)
-            }
-            withHostedPanelContent(MenuPanelView(model: model), width: PanelFrame.width) { _ in
-                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            }
-            XCTAssertTrue(recorder.events.isEmpty, "laying out sends nothing")
-            XCTAssertEqual(model.pending != nil, confirming)
-            return model.contentHeight
+        XCTAssertEqual(SharedMacsSection.focusIDs(view: desk), [.sharedMacs("desk")])
+        desk.switchEditable = false
+        let recorder = SharedMacsRecorder()
+        for unavailable in [desk, Self.loading()] {
+            XCTAssertTrue(SharedMacsSection.focusIDs(view: unavailable).isEmpty)
+            SharedMacsSection(view: unavailable, send: recorder.send).switchToggled(true)
         }
-        let without = height(nil, confirming: false)
-        let with = height(Self.sharing(), confirming: false)
-        let asking = height(Self.sharing(), confirming: true)
-        XCTAssertGreaterThan(without, 0)
-        XCTAssertGreaterThan(with, without + SharedMacsMiniMap.height)
-        XCTAssertGreaterThan(asking, with)
+        XCTAssertTrue(recorder.desk.isEmpty)
     }
 
-    // MARK: Layout
-
-    /// The section lays out at the panel's content width in every state, a
-    /// full one taller than a loading one, and laying it out sends nothing.
-    func testSectionLaysOutAndSendsNothing() {
+    func testDetailsDoNotEnlargeTheMenuOrSendIntents() {
         func height(_ desk: Muster_App_DeskView) -> CGFloat {
             let recorder = SharedMacsRecorder()
             var height: CGFloat = 0
             withHostedPanelContent(SharedMacsSection(view: desk, send: recorder.send)) { host in
-                XCTAssertTrue(recorder.pressed.isEmpty, "laying out sends nothing")
-                XCTAssertTrue(recorder.desk.isEmpty)
                 XCTAssertEqual(host.fittingSize.width, 336, accuracy: 1)
                 height = host.fittingSize.height
             }
+            XCTAssertTrue(recorder.pressed.isEmpty)
+            XCTAssertTrue(recorder.desk.isEmpty)
             return height
         }
-        let waiting = height(Self.loading())
-        let full = height(Self.sharing())
-        XCTAssertGreaterThan(waiting, 0)
-        XCTAssertGreaterThan(full, waiting + SharedMacsMiniMap.height)
+        let full = Self.sharing()
+        let bare = Muster_App_DeskView.with {
+            $0.supported = true
+            $0.switchLabel = full.switchLabel
+            $0.enabled = true
+            $0.switchEditable = true
+        }
+        let compact = height(bare)
+        XCTAssertGreaterThan(compact, 0)
+        XCTAssertLessThan(compact, 40)
+        XCTAssertEqual(height(full), compact, accuracy: 1)
+        XCTAssertGreaterThan(height(Self.loading()), 0)
     }
 }
 #endif

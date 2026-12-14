@@ -1,4 +1,4 @@
-// The mini map of the shared Macs' displays: 56 pt in the panel, 160 pt on
+// The mini map of the shared Macs' displays in
 // Settings › Shared Macs (ADR 0437 §7, ADR 0438 §5, ADR 0436 §10,
 // menu-bar-ui §3.1, §6.6 and §11.1). Tiles come from Rust's
 // DeskLayoutView in its order: filled with the Mac's identity colour,
@@ -16,7 +16,7 @@ import MusterCore
 import SwiftUI
 
 struct SharedMacsMiniMap: View {
-    /// The panel's map.
+    /// Compact rendering used in layout tests.
     static let height: CGFloat = 56
     /// The map on Settings › Shared Macs.
     static let settingsHeight: CGFloat = 160
@@ -28,12 +28,10 @@ struct SharedMacsMiniMap: View {
     static let minLabelWidth: CGFloat = 36
 
     let layout: Muster_App_DeskLayoutView
-    /// The panel's focus; nil where no panel hosts the map (tests). The map
+    /// Optional keyboard focus binding. The map
     /// is `.sharedMacs(layout.key)` while Arrange… is enabled.
     var focus: FocusState<PanelFocusID?>.Binding?
-    /// The panel's press, with the key of the message that carries the
-    /// action (`SharedMacsSend.press` in the panel, `SettingsActions.press`
-    /// in Settings).
+    /// Settings dispatches the action with its row key.
     let press: @MainActor (Muster_App_PanelAction, String) -> Void
     /// How tall the map is drawn.
     var height: CGFloat = SharedMacsMiniMap.height

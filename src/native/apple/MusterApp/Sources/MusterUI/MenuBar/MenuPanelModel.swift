@@ -34,13 +34,8 @@ public enum PanelFocusID: Hashable, Sendable {
     case attentionMore
     case session(String)
     case sessionsMore
-    /// A control of the Shared Macs section that is not one of Rust's
-    /// buttons, by the key of what it draws: this Mac's switch (the
-    /// DeskView's key), the mini map (the layout's) or a member row.
+    /// The global sharing switch, keyed by DeskView.
     case sharedMacs(String)
-    /// A member's "Share with {mac}" switch, by the member's key: Rust
-    /// swaps the action under it when it flips, and focus stays on it.
-    case memberShare(String)
     case monitor(String)
     case disconnected(String)
     case device(String)
@@ -135,7 +130,7 @@ public enum PanelLayout {
                     }
                     if menuBar.hasSessionsMore { order.append(.sessionsMore) }
                 case .sharedMacs:
-                    if let desk { order += SharedMacsSection.focusIDs(view: desk, pending: pending) }
+                    if let desk { order += SharedMacsSection.focusIDs(view: desk) }
                 case .displays:
                     for group in monitors?.groups ?? [] where group.expanded {
                         for row in group.rows {
@@ -184,23 +179,10 @@ public enum PanelLayout {
         order.first { $0.rowKey == rowKey }
     }
 
-    /// Where focus goes back when the confirmation of `action`, opened
-    /// under `rowKey`, closes (ADR 0437 §7): a member's switch for the
-    /// action the switch presses, the map for a tile's action, otherwise
-    /// the row that carries the key, otherwise the button itself. Nil while
-    /// none of them takes focus.
-    public static func returnFocus(rowKey: String, action: Muster_App_PanelAction, desk: Muster_App_DeskView?,
+    /// Restore focus to the row, or to its button if the row is absent.
+    public static func returnFocus(rowKey: String, action: Muster_App_PanelAction,
                                    in order: [PanelFocusID]) -> PanelFocusID? {
-        var targets: [PanelFocusID] = []
-        if let desk {
-            if desk.members.contains(where: { $0.key == rowKey && $0.hasShareAction && $0.shareAction.id == action.id }) {
-                targets.append(.memberShare(rowKey))
-            }
-            if desk.hasLayout, desk.layout.tiles.contains(where: { $0.key == rowKey }) {
-                targets.append(.sharedMacs(desk.layout.key))
-            }
-        }
-        targets += [carrier(of: rowKey, in: order), .action(rowKey, action.id)].compactMap { $0 }
+        let targets = [carrier(of: rowKey, in: order), .action(rowKey, action.id)].compactMap { $0 }
         return targets.first(where: order.contains)
     }
 
@@ -392,7 +374,7 @@ public final class MenuPanelModel: ObservableObject {
     public func press(_ action: Muster_App_PanelAction, rowKey: String) {
         guard action.enabled else { return }
         if action.hasConfirm {
-            let back = PanelLayout.returnFocus(rowKey: rowKey, action: action, desk: desk, in: focusOrder)
+            let back = PanelLayout.returnFocus(rowKey: rowKey, action: action, in: focusOrder)
             pending = PanelPending(rowKey: rowKey, action: action, returnFocus: back)
             request(.confirmCancel)
         } else {
@@ -426,7 +408,7 @@ public final class MenuPanelModel: ObservableObject {
         guard let pending else { return }
         let order = focusOrder
         let target = pending.returnFocus.flatMap { order.contains($0) ? $0 : nil }
-            ?? PanelLayout.returnFocus(rowKey: pending.rowKey, action: pending.action, desk: desk, in: order)
+            ?? PanelLayout.returnFocus(rowKey: pending.rowKey, action: pending.action, in: order)
         self.pending = nil
         if let target { request(target) }
     }
@@ -522,35 +504,6 @@ public final class MenuPanelModel: ObservableObject {
                 for row in group.rows where row.key == rowKey { found += row.actions }
             }
             for row in monitors.disconnected where row.key == rowKey { found += row.actions }
-        }
-        if let desk {
-            found += DeskActions.all(in: desk, rowKey: rowKey)
-        }
-        return found
-    }
-}
-
-/// Every PanelAction a DeskView carries under one row key, so a confirmation
-/// in the Shared Macs section survives pushes while its action does.
-enum DeskActions {
-    static func all(in desk: Muster_App_DeskView, rowKey: String) -> [Muster_App_PanelAction] {
-        var found: [Muster_App_PanelAction] = []
-        if desk.key == rowKey {
-            for (has, action) in [(desk.hasStatusFix, desk.statusFix), (desk.hasSwitchAction, desk.switchAction),
-                                  (desk.hasTakeBack, desk.takeBack), (desk.hasResume, desk.resume),
-                                  (desk.hasEmptyAction, desk.emptyAction), (desk.hasManage, desk.manage)] where has {
-                found.append(action)
-            }
-        }
-        for member in desk.members where member.key == rowKey {
-            found += member.actions + member.menuActions
-            if member.hasShareAction { found.append(member.shareAction) }
-        }
-        for candidate in desk.candidates where candidate.key == rowKey && candidate.hasAdd { found.append(candidate.add) }
-        for permission in desk.permissions where permission.key == rowKey { found += permission.fixes }
-        if desk.hasLayout {
-            if desk.layout.key == rowKey, desk.layout.hasArrange { found.append(desk.layout.arrange) }
-            for tile in desk.layout.tiles where tile.key == rowKey { found += tile.actions }
         }
         return found
     }
