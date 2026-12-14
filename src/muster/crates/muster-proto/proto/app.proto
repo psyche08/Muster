@@ -371,6 +371,7 @@ message NewSessionView {
   bool can_browse = 6;   // device_id lists its folders
   NewSessionBrowser browser = 7;
   bool creating = 8;
+  bool selects_orca_agent = 9; // The optional text field selects an agent instead of a model.
 }
 message NewSessionSelect { string device_id = 1; string provider = 2; }
 message NewSessionBrowse { string device_id = 1; string path = 2; } // "" = home
@@ -1493,6 +1494,14 @@ enum ServiceState {
   SERVICE_UNREACHABLE = 3;
 }
 
+// Remaining quota for a provider-reported window on this Mac only.
+message SubscriptionWindow {
+  string provider = 1;
+  uint32 minutes = 2;
+  double remaining = 3;
+  uint64 reset_unix = 4;
+}
+
 message MenuBarView {
   bool supported = 1;                         // true whenever the view is present
   ServiceState service = 2;
@@ -1515,6 +1524,7 @@ message MenuBarView {
   uint64 focus_id = 19;                       // one-shot: apply `focus` once per id
   string announce = 20;
   uint64 announce_id = 21;                    // one-shot VoiceOver announcement
+  repeated SubscriptionWindow subscription_windows = 23;
   bool panel_open = 22;                       // echo of MenuPanel.open
 }
 

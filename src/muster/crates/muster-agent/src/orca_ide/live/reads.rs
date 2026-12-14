@@ -157,6 +157,7 @@ fn row(v: &Value, launch: &str) -> Option<Discovered> {
         Some("codex") => "orca-codex",
         Some("claude" | "claude-agent-teams") => "orca-claude",
         Some("dsh") => "orca-dsh",
+        Some("orca" | "orca-agent") => "orca-agent",
         _ => "",
     };
     row.muster_archivable = true;

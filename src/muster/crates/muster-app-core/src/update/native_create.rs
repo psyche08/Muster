@@ -59,13 +59,19 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
         directory: directory.clone(),
         ..input.clone()
     });
+    let (model, orca_agent) = if input.provider == "orca-ide" {
+        (String::new(), input.model)
+    } else {
+        (input.model, String::new())
+    };
     let request = v1::AgentNativeCreateRequest {
         op_id: state.op_id(),
         provider: input.provider,
         directory,
         prompt: input.prompt,
         // Empty keeps the Mac app's current choice (ADR 0181, 0389).
-        model: input.model,
+        model,
+        orca_agent,
         ..Default::default()
     };
     super::operations::op_request_from(

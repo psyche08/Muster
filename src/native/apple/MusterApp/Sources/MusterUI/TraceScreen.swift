@@ -13,34 +13,44 @@ struct SessionTraceScreen: View {
     @Environment(\.colorScheme) private var scheme
     @State private var mode: TraceTimelineMode = .sequence
     @State private var search = ""
+    @State private var failuresOnly = false
+    @State private var zoom = 1
     @State private var selectedID: String?
     @State private var collapsedTurns: Set<String> = []
 
     private var palette: SessionChromePalette { SessionChromePalette(scheme: scheme) }
-    private var ledger: TraceLedger { TraceLedger.build(spans: chat.trace) }
-    private var shownLedger: TraceLedger {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty ? ledger : ledger.filtering(query)
-    }
-    private var timeline: TraceTimelineModel {
-        TraceTimelineModel(records: ledger.records, mode: mode)
-    }
-    private var selectedRecord: TraceRecord? {
-        guard let selectedID else { return nil }
-        return ledger.records.first { $0.id == selectedID }
-    }
-
     var body: some View {
+        let ledger = TraceLedger.build(spans: chat.trace)
+        let shownLedger = ledger.filtering(search, failuresOnly: failuresOnly)
+        let records = shownLedger.records
+        let timeline = TraceTimelineModel(records: records, mode: mode)
+        let selectedRecord = records.first { $0.id == selectedID }
         VStack(spacing: 0) {
-            toolbar
-            TraceTimelineOverview(model: timeline,
+            toolbar(ledger)
+            HStack(spacing: 10) {
+                Text("\(records.count) events")
+                    .foregroundStyle(palette.labelSecondary)
+                Button { failuresOnly.toggle() } label: {
+                    Label("\(ledger.records.filter(\.isError).count) failed", systemImage: failuresOnly ? "exclamationmark.circle.fill" : "exclamationmark.circle")
+                }
+                .foregroundStyle(failuresOnly ? Color.red : palette.labelSecondary)
+                .accessibilityIdentifier("trace-failures")
+                Spacer()
+                Button { zoom /= 2 } label: { Label("Zoom out", systemImage: "minus.magnifyingglass") }
+                    .labelStyle(.iconOnly).disabled(zoom == 1)
+                Button { zoom = 1 } label: { Text("\(zoom)×") }
+                Button { zoom *= 2 } label: { Label("Zoom in", systemImage: "plus.magnifyingglass") }
+                    .labelStyle(.iconOnly).disabled(zoom >= 16)
+            }
+            .buttonStyle(.plain).font(.caption.monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 4)
+            TraceTimelineOverview(model: timeline, zoom: zoom,
                                   palette: palette,
                                   hasEarlier: chat.hasEarlier_p,
                                   loadEarlier: loadEarlier,
                                   selectedID: $selectedID)
             #if os(macOS)
             HStack(spacing: 0) {
-                ledgerList
+                ledgerList(shownLedger)
                 if let selectedRecord {
                     Rectangle()
                         .fill(palette.borderL2)
@@ -51,13 +61,13 @@ struct SessionTraceScreen: View {
                 }
             }
             #else
-            ledgerList
+            ledgerList(shownLedger)
             #endif
         }
         .background(palette.bgBase)
         .accessibilityIdentifier("session-trace")
         #if os(iOS)
-        .sheet(item: inspectorItem) { record in
+        .sheet(item: inspectorItem(selectedRecord)) { record in
             TraceInspectorSheet(record: record, palette: palette) {
                 selectedID = nil
             }
@@ -65,10 +75,10 @@ struct SessionTraceScreen: View {
         #endif
     }
 
-    private var ledgerList: some View {
+    private func ledgerList(_ shownLedger: TraceLedger) -> some View {
         TraceLedgerList(ledger: shownLedger,
                         palette: palette,
-                        query: search,
+                        query: failuresOnly ? "failed" : search,
                         loading: chat.loading,
                         loadError: chat.loadError,
                         hasEarlier: chat.hasEarlier_p,
@@ -79,14 +89,14 @@ struct SessionTraceScreen: View {
     }
 
     #if os(iOS)
-    private var inspectorItem: Binding<TraceRecord?> {
+    private func inspectorItem(_ selectedRecord: TraceRecord?) -> Binding<TraceRecord?> {
         Binding(get: { selectedRecord }, set: { selectedID = $0?.id })
     }
     #endif
 
     // MARK: Toolbar
 
-    private var toolbar: some View {
+    private func toolbar(_ ledger: TraceLedger) -> some View {
         HStack(spacing: 4) {
             TraceToolbarButton(title: String(localized: "Duration: \(mode.label)"),
                                systemImage: mode == .sequence ? "arrow.left.and.right" : "clock",
@@ -179,6 +189,7 @@ private struct TraceToolbarButton: View {
 
 private struct TraceTimelineOverview: View {
     let model: TraceTimelineModel
+    let zoom: Int
     let palette: SessionChromePalette
     let hasEarlier: Bool
     let loadEarlier: () -> Void
@@ -200,7 +211,10 @@ private struct TraceTimelineOverview: View {
             .frame(width: SessionChromeMetrics.traceTimelineLabelWidth, alignment: .trailing)
 
             GeometryReader { geometry in
-                plot(size: geometry.size)
+                ScrollView(.horizontal) {
+                    plot(size: CGSize(width: geometry.size.width * CGFloat(zoom), height: geometry.size.height))
+                }
+                .scrollIndicators(.hidden)
             }
             .frame(height: CGFloat(TraceTimelineModel.laneCount) * laneHeight)
         }
@@ -305,37 +319,44 @@ private struct TraceLedgerList: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !loadError.isEmpty {
-                    Label(loadError, systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.warnLabel)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(palette.warnTertiary)
-                }
-                if hasEarlier {
-                    Button(action: loadEarlier) {
-                        Text(loading ? "Loading earlier events…" : "Load earlier events")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(palette.labelSecondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 26)
-                            .contentShape(Rectangle())
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if !loadError.isEmpty {
+                        Label(loadError, systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.warnLabel)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(palette.warnTertiary)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(loading)
-                    .background(palette.bgLayer1)
-                }
-                if ledger.isEmpty {
-                    emptyState
-                } else {
-                    ForEach(ledger.turns) { turn in
-                        turnSection(turn)
+                    if hasEarlier {
+                        Button(action: loadEarlier) {
+                            Text(loading ? "Loading earlier events…" : "Load earlier events")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.labelSecondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(loading)
+                        .background(palette.bgLayer1)
+                    }
+                    if ledger.isEmpty {
+                        emptyState
+                    } else {
+                        ForEach(ledger.turns) { turn in
+                            turnSection(turn)
+                        }
                     }
                 }
+            }
+            .onChange(of: selectedID) { _, id in
+                guard let id, let turn = ledger.turns.first(where: { $0.records.contains { $0.id == id } }) else { return }
+                collapsedTurns.remove(turn.id)
+                DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
             }
         }
         .background(palette.bgBase)
@@ -371,6 +392,7 @@ private struct TraceLedgerList: View {
                                  isSelected: selectedID == record.id) {
                         selectedID = record.id
                     }
+                    .id(record.id)
                 }
             }
         }

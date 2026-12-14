@@ -85,6 +85,7 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
                 "codex" => "orca-codex",
                 "claude" | "claude-agent-teams" => "orca-claude",
                 "dsh" => "orca-dsh",
+                "orca" | "orca-agent" => "orca-agent",
                 _ => "",
             },
             // Orca has no archive, so Muster keeps its own (ADR 0212): the

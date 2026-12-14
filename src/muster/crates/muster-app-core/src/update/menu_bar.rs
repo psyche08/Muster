@@ -26,6 +26,8 @@ use muster_proto::app::{
     Presentation, ServiceState, Tone,
 };
 
+mod subscriptions;
+
 /// The rows each list shows; the rest are counted in its "more" row.
 pub(crate) const ATTENTION_CAP: usize = 3;
 pub(crate) const SESSION_CAP: usize = 4;
@@ -58,6 +60,7 @@ pub(crate) struct AttentionItem {
 /// acknowledgements.
 #[derive(Debug, Default)]
 pub(crate) struct Menu {
+    pub windows: Vec<app::SubscriptionWindow>,
     /// A macOS desktop core: the only place the menu bar exists. A field,
     /// like `DesktopUpdateView.supported`, so tests on any host can turn
     /// the projection on.
@@ -382,6 +385,8 @@ pub(super) fn panel(state: &mut State, ctx: &Ctx, panel: app::MenuPanel) {
     }
     if panel.open && !state.menu.panel_open {
         state.menu.focus_id += 1;
+        state.menu.windows.clear();
+        subscriptions::refresh(ctx, state.menu.focus_id);
         // The person is looking: a host that refused is asked again.
         state.menu_watches.retain(|_, watch| !watch.refused);
         // And this Mac's displays are read again (ADR 0436 §4).
@@ -543,6 +548,13 @@ pub(crate) fn view(state: &State) -> Option<app::MenuBarView> {
         focus: focus as i32,
         focus_id: state.menu.focus_id,
         panel_open: state.menu.panel_open,
+        subscription_windows: state
+            .menu
+            .windows
+            .iter()
+            .filter(|w| w.reset_unix > super::desk::now_ms() / 1000)
+            .cloned()
+            .collect(),
         ..Default::default()
     })
 }

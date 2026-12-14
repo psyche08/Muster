@@ -380,6 +380,7 @@ mod native_create_tests {
             prompt: "Summarize the build".into(),
             model: "GPT-6.1 Sol".into(),
             effort: "High".into(),
+            orca_agent: String::new(),
         };
         let original = operation(&Req::AgentNativeCreate(request.clone())).unwrap();
         assert_eq!(
@@ -387,7 +388,7 @@ mod native_create_tests {
             Some(Req::AgentNativeCreate(request.clone()))
         );
         assert_eq!(turn(&original), Some("operation"));
-        for field in 0..7 {
+        for field in 0..8 {
             let mut changed = request.clone();
             match field {
                 0 => changed.op_id = "other-operation".into(),
@@ -396,6 +397,7 @@ mod native_create_tests {
                 3 => changed.prompt = "Delete the build".into(),
                 4 => changed.model = "GPT-5.5".into(),
                 5 => changed.effort = "Low".into(),
+                6 => changed.orca_agent = "dsh".into(),
                 // Leaving the app's choice is a different request too.
                 _ => changed.effort.clear(),
             };

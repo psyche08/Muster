@@ -182,7 +182,7 @@ pub(super) fn state_of(state: &str) -> SessionState {
 }
 
 /// The terminal agents of an `agent.list` result: `(orca, agent, pane,
-/// worktree, state)` for each terminal row of a Codex or Claude Code agent
+/// worktree, state)` for each terminal row of a Codex, Claude Code or DSH agent
 /// that Orca identified.
 fn rows(result: &Value) -> Vec<(String, Agent, String, String, SessionState)> {
     let Some(agents) = result["agents"].as_array() else {
@@ -286,8 +286,9 @@ pub(super) fn refresh(
     listed: Option<&Value>,
     send: &dyn Fn(&str, ControllerEvent),
 ) {
-    let known =
-        |session: &str, of: Agent| agent.session_provider(session).as_deref() == Some(of.as_str());
+    let known = |session: &str, of: Agent| {
+        agent.session_provider(session).as_deref() == Some(of.provider())
+    };
     let Some(found) = read(link, &bridge.home, &known, listed) else {
         return;
     };
@@ -813,6 +814,9 @@ impl Terminal {
 impl Controller for Terminal {
     fn reports_delivery(&self) -> bool {
         // `rpc::Link::call` marks the attempt before the prompt is written.
+        true
+    }
+    fn orca_terminal(&self) -> bool {
         true
     }
     fn kind(&self) -> ControllerKind {

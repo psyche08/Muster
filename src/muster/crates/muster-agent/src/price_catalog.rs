@@ -1,17 +1,75 @@
 //! The turn price catalog (ADR 0210, ADR 0390). The crate bundles a dated
-//! snapshot; a desktop daemon may install the same tables as published on the
-//! repository's main branch once a day, so new models and changed rates reach
+//! snapshot; a desktop daemon may install the CC Switch pricing data once a day, so new models and changed rates reach
 //! installed builds without a release. Estimates read whichever is current.
 
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
 
-/// The bundled per-model rates, as published on the main branch.
-pub const PRICES_URL: &str = "https://raw.githubusercontent.com/psyche08/Muster/main/src/muster/crates/muster-agent/src/usage-prices.json";
-/// The bundled revision, date and speed multipliers, as published on the main
-/// branch.
-pub const TIERS_URL: &str = "https://raw.githubusercontent.com/psyche08/Muster/main/src/muster/crates/muster-agent/src/usage-price-tiers.json";
+/// CC Switch publishes the base USD/million rates as a data array.
+/// Fetch only as text. No upstream source is compiled or executed.
+pub const CC_SWITCH_URL: &str =
+    "https://raw.githubusercontent.com/farion1231/cc-switch/main/src-tauri/src/database/schema.rs";
+
+/// Accept the complete six-string seed table or reject the refresh. Preserve
+/// bundled context tiers and speed multipliers which are absent upstream.
+pub fn cc_switch(source: &str, date: &str) -> Result<(String, String), String> {
+    let table = source
+        .split_once("fn seed_model_pricing(")
+        .and_then(|(_, s)| s.split_once("let pricing_data = ["))
+        .and_then(|(_, s)| s.split_once("];"))
+        .ok_or("CC Switch price table missing")?
+        .0;
+    let data = table
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let row = regex::Regex::new(r#"^\s*\(\s*"([a-zA-Z0-9_./:+-]{1,160})",\s*"[^"\n]+",\s*"([0-9.]+)",\s*"([0-9.]+)",\s*"([0-9.]+)",\s*"([0-9.]+)",?\s*\),"#).unwrap();
+    let mut rest = data.trim();
+    let mut prices = serde_json::Map::new();
+    while !rest.is_empty() {
+        let fields = row.captures(rest).ok_or("unexpected CC Switch price row")?;
+        let model = &fields[1];
+        let mut entry = BUNDLED
+            .prices
+            .get(model)
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({"cost":{}}));
+        for (index, key) in ["input", "output", "cache_read", "cache_write"]
+            .iter()
+            .enumerate()
+        {
+            let value = fields[index + 2]
+                .parse::<f64>()
+                .map_err(|_| "invalid CC Switch amount")?;
+            entry["cost"][*key] = Value::from(value);
+        }
+        rates(&entry["cost"], true)?;
+        if prices.insert(model.to_owned(), entry).is_some() {
+            return Err("duplicate CC Switch model".into());
+        }
+        rest = rest[fields.get(0).unwrap().end()..].trim_start();
+    }
+    if !["gpt-", "claude-"]
+        .iter()
+        .all(|prefix| prices.keys().any(|id| id.starts_with(prefix)))
+    {
+        return Err("CC Switch price table missing provider".into());
+    }
+    let prices = Value::Object(prices);
+    let raw = prices.to_string();
+    let mut tiers: Value = serde_json::from_str(include_str!("usage-price-tiers.json")).unwrap();
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    digest.update(BUNDLED.tiers.revision.as_bytes());
+    digest.update(raw.as_bytes());
+    tiers["revision"] = Value::String(format!("cc-switch-{:x}", digest.finalize()));
+    tiers["date"] = Value::String(date.into());
+    let tiers = tiers.to_string();
+    build(&raw, &tiers, "")?.ok_or("outdated CC Switch table")?;
+    Ok((raw, tiers))
+}
 
 /// Rates are USD per million tokens; anything above this is not a price.
 const MAX_RATE: f64 = 10_000.0;
@@ -218,6 +276,27 @@ mod tests {
         assert!(build(small, &tiers("small-rev", "2999-01-01"), "bundled").is_err());
         assert!(build(&prices(none()), &tiers("bad-date", "tomorrow"), "bundled").is_err());
         assert!(build(&prices(none()), "{}", "bundled").is_err());
+    }
+
+    #[test]
+    fn cc_switch_seed_is_strict_and_preserves_other_models() {
+        let mut data = "fn seed_model_pricing(conn) { let pricing_data = [\n".to_owned();
+        for id in (0..120)
+            .map(|i| format!("gpt-demo-{i}"))
+            .chain(["claude-example".into()])
+        {
+            data.push_str(&format!(r#"("{id}", "Demo", "2", "4", "0.2", "2.50"),"#));
+        }
+        data.push_str("];");
+        let (prices, tiers) = cc_switch(&data, "2099-01-01").unwrap();
+        let catalog = build(&prices, &tiers, "").unwrap().unwrap();
+        assert_eq!(catalog.prices["claude-example"]["cost"]["cache_read"], 0.2);
+        assert_eq!(catalog.prices["gpt-demo-0"]["cost"]["cache_write"], 2.5);
+        assert!(catalog.prices["claude-3-7-sonnet-20250219"].is_object());
+        assert!(cc_switch(&data.replace("2.50", "999999"), "2099-01-01").is_err());
+        assert!(cc_switch(&data.replace("2.50", "nan"), "2099-01-01").is_err());
+        assert!(cc_switch(data.trim_end_matches("];"), "2099-01-01").is_err());
+        assert!(cc_switch(&data.replace("gpt-demo-1\"", "gpt-demo-2\""), "2099-01-01").is_err());
     }
 
     #[test]

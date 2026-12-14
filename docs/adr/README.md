@@ -609,3 +609,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0497](0497-sharing-menu-switch.md) | Accepted | Keep only the sharing switch in the macOS panel |
 | [0498](0498-device-controls.md) | Accepted | Device controls and bounded send failure reporting |
 | [0499](0499-release-1-8-2.md) | Accepted | Release Muster 1.8.2 |
+| [0500](0500-apple-session-inspection.md) | Accepted | Apple session inspection and local usage |

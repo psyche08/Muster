@@ -22,6 +22,8 @@ struct SessionChromeModel: Equatable {
     var canInterrupt = false
     var canChooseModel = false
     var canBrowseFiles = false
+    var canCreateSideChat = false
+    var canEndSideChat = false
     var terminalAvailable = false
 }
 
@@ -32,6 +34,7 @@ struct SessionChromeActions {
     var modelOptions: () -> Void = {}
     var files: () -> Void = {}
     var git: () -> Void = {}
+    var sideChat: (Bool) -> Void = { _ in }
 }
 
 struct SessionChromeHeader: View {
@@ -226,12 +229,31 @@ struct SessionChromeHeader: View {
 
     // MARK: View tabs
 
+    @State private var confirmingEnd = false
+    @ViewBuilder private var sideChatButton: some View {
+        if model.canCreateSideChat {
+            Button { actions.sideChat(false) } label: {
+                Label("Side chat", systemImage: "bubble.left.and.bubble.right").font(.callout).fixedSize()
+            }.buttonStyle(.plain).accessibilityLabel("Side chat").help("Side chat (/btw)")
+        } else if model.canEndSideChat {
+            Button("End side chat", role: .destructive) { confirmingEnd = true }
+                .confirmationDialog("End this side chat?", isPresented: $confirmingEnd) {
+                    Button("End side chat", role: .destructive) { actions.sideChat(true) }
+                } message: { Text("Its history will remain available to read.") }
+        }
+    }
+
     private var tabsRow: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(alignment: .bottom, spacing: compact ? SessionChromeMetrics.compactTabGap : SessionChromeMetrics.tabGap) {
                     ForEach(tabs, id: \.id) { tab in
                         tabButton(id: tab.id, title: tab.title).id(tab.id)
+                        if tab.id == "Conversation" {
+                            sideChatButton
+                                .padding(.bottom, SessionChromeMetrics.tabBottomInset)
+                                .accessibilityIdentifier("session-side-chat")
+                        }
                     }
                 }
                 .padding(.trailing, compact ? SessionChromeMetrics.compactHeaderPadding : 0)

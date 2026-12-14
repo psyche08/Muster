@@ -1,5 +1,5 @@
 //! Daily price catalog refresh (ADR 0390). A desktop or server daemon fetches
-//! the price tables published on the repository's main branch once a day and
+//! the CC Switch model price table once a day and
 //! installs them when they are valid and newer than the bundled snapshot.
 //! The last download is kept beside the store, so a restart prices with it
 //! at once and offline history never waits for the network.
@@ -26,7 +26,7 @@ const NAP: Duration = Duration::from_secs(3600);
 /// The first check after start waits at least this long (a random point in
 /// the range), so devices that start together do not fetch together.
 const FIRST_DELAY: (u64, u64) = (60, 600);
-/// The published tables are about 40 KB; refuse anything far larger.
+/// Bound the upstream source and decline oversized responses.
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -60,7 +60,11 @@ async fn run(path: PathBuf) {
                 match price_catalog::install(&prices, &tiers) {
                     Ok(true) => log::info!("price catalog {}", price_catalog::date()),
                     Ok(false) => log::debug!("price catalog unchanged"),
-                    Err(error) => log::warn!("price catalog refused: {error}"),
+                    Err(error) => {
+                        log::warn!("price catalog refused: {error}");
+                        checked = now().saturating_sub(INTERVAL.saturating_sub(RETRY).as_secs());
+                        continue;
+                    }
                 }
                 checked = now();
                 save(&path, checked, prices, tiers);
@@ -97,7 +101,8 @@ fn load(path: &Path) -> u64 {
         return 0;
     };
     match price_catalog::install(&cached.prices, &cached.tiers) {
-        Ok(_) => cached.checked,
+        Ok(_) if price_catalog::revision().starts_with("cc-switch-") => cached.checked,
+        Ok(_) => 0,
         Err(error) => {
             log::warn!("price catalog cache refused: {error}");
             0
@@ -130,24 +135,27 @@ async fn fetch() -> anyhow::Result<(String, String)> {
             .user_agent(concat!("musterd/", env!("CARGO_PKG_VERSION"))),
     )?
     .build()?;
-    let prices = text(&client, price_catalog::PRICES_URL).await?;
-    let tiers = text(&client, price_catalog::TIERS_URL).await?;
-    Ok((prices, tiers))
+    let source = text(&client, price_catalog::CC_SWITCH_URL).await?;
+    let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    price_catalog::cc_switch(&source, &date).map_err(anyhow::Error::msg)
 }
 
 async fn text(client: &reqwest::Client, url: &str) -> anyhow::Result<String> {
-    let response = client.get(url).send().await?.error_for_status()?;
+    let mut response = client.get(url).send().await?.error_for_status()?;
     if response
         .content_length()
         .is_some_and(|n| n > MAX_BYTES as u64)
     {
         anyhow::bail!("{url}: larger than {MAX_BYTES} bytes");
     }
-    let bytes = response.bytes().await?;
-    if bytes.len() > MAX_BYTES {
-        anyhow::bail!("{url}: larger than {MAX_BYTES} bytes");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() + chunk.len() > MAX_BYTES {
+            anyhow::bail!("CC Switch catalog too large");
+        }
+        bytes.extend_from_slice(&chunk);
     }
-    Ok(String::from_utf8(bytes.to_vec())?)
+    Ok(String::from_utf8(bytes)?)
 }
 
 #[cfg(test)]

@@ -184,6 +184,32 @@ struct PanelBodyView: View {
             ServiceCard(row: card, focus: focus)
         case .sections(let sections):
             VStack(alignment: .leading, spacing: MusterSpace.l) {
+                if let windows = model.menuBar?.subscriptionWindows, !windows.isEmpty {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("Subscription remaining").fontWeight(.medium)
+                            Spacer()
+                            Text("Resets")
+                        }.font(.caption).foregroundStyle(.secondary)
+                        ForEach(windows, id: \.self) { window in
+                            HStack(spacing: 8) {
+                                Text(verbatim: window.provider).fontWeight(.medium)
+                                Text(Duration.seconds(Int64(window.minutes) * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: .narrow)))
+                                    .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
+                                Text((window.remaining / 100).formatted(.percent.precision(.fractionLength(0...1))))
+                                    .monospacedDigit().help("Remaining")
+                                Image(systemName: "arrow.clockwise").accessibilityLabel("Resets")
+                                Text(Date(timeIntervalSince1970: TimeInterval(window.resetUnix)), format: .dateTime.month().day().hour().minute())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.callout)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }.padding(.horizontal, MusterSpace.l)
+                    .accessibilityIdentifier("panel.subscriptions")
+                    if !sections.isEmpty { PanelSeparator() }
+                }
                 ForEach(Array(sections.enumerated()), id: \.element) { index, section in
                     if index > 0 { PanelSeparator() }
                     sectionView(section)

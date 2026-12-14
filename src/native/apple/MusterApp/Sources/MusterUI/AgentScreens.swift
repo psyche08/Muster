@@ -584,6 +584,8 @@ struct ChatView: View {
         value.canInterrupt = chat.canInterrupt
         value.canChooseModel = chat.canChooseModel
         value.canBrowseFiles = chat.canBrowseFiles
+        value.canCreateSideChat = chat.canCreateSideChat
+        value.canEndSideChat = chat.canEndSideChat
         value.terminalAvailable = chat.terminal.available
         return value
     }
@@ -594,7 +596,8 @@ struct ChatView: View {
             stop: { core.agentInterrupt() },
             modelOptions: { showChatOptions = true },
             files: { core.openFiles() },
-            git: { core.openGit() }
+            git: { core.openGit() },
+            sideChat: { core.sideChat(end: $0) }
         )
     }
 
@@ -1211,9 +1214,7 @@ struct MessageBubble: View, Equatable {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(message.previewJpegs.indices, id: \.self) { index in
                     if let image = rasterThumbnail(message.previewJpegs[index], size: 480) {
-                        Image(decorative: image, scale: 1).resizable().scaledToFit()
-                            .frame(maxWidth: 320, maxHeight: 260, alignment: .leading)
-                            .accessibilityLabel("Image preview")
+                        TranscriptImage(image: image, data: message.previewJpegs[index])
                     }
                 }
                 if MessagePartDisplay.usesParts(parts, rendering: rendering) {

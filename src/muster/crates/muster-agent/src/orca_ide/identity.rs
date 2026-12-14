@@ -33,6 +33,7 @@ pub const VERIFIED_VERSION: i64 = 1;
 pub enum Agent {
     Codex,
     Claude,
+    Dsh,
 }
 
 impl Agent {
@@ -40,7 +41,23 @@ impl Agent {
         match name {
             "codex" => Some(Agent::Codex),
             "claude" => Some(Agent::Claude),
+            "dsh" => Some(Agent::Dsh),
             _ => None,
+        }
+    }
+
+    pub fn provider(self) -> &'static str {
+        match self {
+            Self::Dsh => "deepseek",
+            _ => self.as_str(),
+        }
+    }
+
+    pub fn for_provider(name: &str) -> Option<Self> {
+        match name {
+            "deepseek" => Some(Self::Dsh),
+            "dsh" => None,
+            _ => Self::of(name),
         }
     }
 
@@ -48,6 +65,7 @@ impl Agent {
         match self {
             Agent::Codex => "codex",
             Agent::Claude => "claude",
+            Agent::Dsh => "dsh",
         }
     }
 }
@@ -100,7 +118,7 @@ pub(crate) struct Owners {
 
 impl Owners {
     pub(crate) fn contains(&self, d: &crate::viewer::Discovered) -> bool {
-        Agent::of(d.provider.as_str()).is_some_and(|agent| {
+        Agent::for_provider(d.provider.as_str()).is_some_and(|agent| {
             self.links
                 .get(&agent)
                 .is_some_and(|ids| ids.contains(&d.id))
@@ -108,7 +126,9 @@ impl Owners {
     }
 
     pub(crate) fn uncertain(&self, d: &crate::viewer::Discovered) -> bool {
-        self.unavailable && Agent::of(d.provider.as_str()).is_some() && d.launch != "desktop"
+        self.unavailable
+            && Agent::for_provider(d.provider.as_str()).is_some()
+            && d.launch != "desktop"
     }
 
     pub(crate) fn remember(&mut self, agent: Agent, id: String) -> bool {
@@ -142,7 +162,7 @@ pub(crate) fn owners(home: &Path) -> Result<Vec<(Agent, String)>, Error> {
         .prepare(
             "SELECT agent, provider_session_id FROM provider_links
          WHERE execution_host = 'local' AND wsl_distro = '' AND locator = ''
-           AND agent IN ('codex', 'claude') AND length(provider_session_id) BETWEEN 1 AND 256",
+           AND agent IN ('codex', 'claude', 'dsh') AND length(provider_session_id) BETWEEN 1 AND 256",
         )
         .map_err(io)?;
     let rows = statement
@@ -257,6 +277,25 @@ pub(crate) mod tests {
             [host, agent, native, orca],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn dsh_requires_a_local_link_and_maps_to_deepseek() {
+        let home = tempfile::tempdir().unwrap();
+        let db = record(home.path());
+        link(&db, "orca-local", "dsh", "thread-a", "local");
+        link(&db, "orca-peer", "dsh", "thread-b", "ssh:example");
+        assert_eq!(Agent::for_provider("deepseek"), Some(Agent::Dsh));
+        assert_eq!(Agent::Dsh.provider(), "deepseek");
+        assert_eq!(Agent::of("deepseek"), None);
+        assert_eq!(
+            owners(home.path()).unwrap(),
+            [(Agent::Dsh, "thread-a".into())]
+        );
+        assert!(linked(home.path(), Agent::Dsh, "thread-a").unwrap());
+        let rows = links(&db, &["orca-local", "orca-peer"]).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows["orca-local"].agent, Agent::Dsh);
     }
 
     #[test]

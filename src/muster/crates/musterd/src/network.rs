@@ -405,6 +405,7 @@ impl Daemon {
                 services.push("agent.native_create.v1".to_string());
                 // Its model and effort, chosen before the first message (ADR 0181).
                 services.push("agent.native_create.options.v1".to_string());
+                services.push("agent.native_create.orca_agent.v1".to_string());
             }
         }
         if self.terminal().is_some() {
