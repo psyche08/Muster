@@ -444,6 +444,10 @@ pub(super) fn intent(state: &mut State, ctx: &Ctx, intent: app::DeskIntent) {
             log::warn!("desk: set_share on is refused; Share asks first through share_action");
             return;
         }
+        Some(I::SetLockSource(source)) => Op::SetOptions(v1::DeskOptions {
+            lock_source: Some(source),
+            ..Default::default()
+        }),
         Some(I::SetAllowRelay(allow)) => Op::SetOptions(v1::DeskOptions {
             allow_relay: Some(allow),
             ..Default::default()
@@ -962,6 +966,31 @@ pub(crate) fn view(state: &State) -> Option<app::DeskView> {
     view.empty_action = empty_action;
     view.members = members;
     view.permissions = permissions;
+    view.lock_label = t!(desk::LOCK_SYNC);
+    let choice = |value: &str, label| app::DeskChoice {
+        value: value.into(),
+        label,
+        ..Default::default()
+    };
+    view.lock_sources.push(choice("", t!(desk::LOCK_OFF)));
+    if !state.self_id.is_empty() {
+        view.lock_sources
+            .push(choice(&state.self_id, t!(desk::LOCK_PUBLISH)));
+    }
+    for member in view.members.iter().filter(|m| m.share) {
+        view.lock_sources.push(choice(
+            &member.device_id,
+            t!(desk::LOCK_FOLLOW, mac = member.name),
+        ));
+    }
+    if policy.follow_desk_locks
+        && view
+            .lock_sources
+            .iter()
+            .any(|c| c.value == policy.lock_source)
+    {
+        view.lock_source = policy.lock_source.clone();
+    }
     view.allow_relay = policy.allow_relay;
     view.interface = selected_interface(status).into();
     view.interface_options = interface_options(&view.interface);

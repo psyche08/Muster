@@ -176,6 +176,19 @@ impl Dir {
     }
 }
 
+fn follows(daemon: &Daemon, peer: DeviceId) -> bool {
+    let policy = daemon.policy().read().unwrap();
+    policy.desk.follow_desk_locks && policy.desk.lock_source == Some(peer)
+}
+
+fn consume_lock(offered: &mut u64, received: u64) -> bool {
+    if received == 0 || *offered != received {
+        return false;
+    }
+    *offered = 0;
+    true
+}
+
 struct Link {
     peer: DeviceId,
     dir: Dir,
@@ -185,6 +198,8 @@ struct Link {
     carrier: Carrier,
     /// What the peer declared in its `Hello` on this link (§4.1).
     features: Features,
+    // Outbound: challenge advertised by the receiver. Inbound: our offer.
+    lock_token: u64,
     control: Arc<Outbox>,
     tasks: Vec<AbortHandle>,
     /// The bound input stream of an inbound link: its reader, and its send
@@ -428,6 +443,10 @@ pub(crate) struct Engine {
     source: Source,
     next_request: u64,
     last_local: Option<u64>,
+    last_injected: Option<u64>,
+    locks: muster_desk::policy::LockTogether,
+    lock_edges: (u64, u64),
+    lock_requested_at: Option<u64>,
     admit_delay: Duration,
     /// Peers whose PeerLink path a test reads as relayed.
     relayed: BTreeSet<DeviceId>,
@@ -522,6 +541,7 @@ impl Engine {
         launcher: Option<Arc<dyn Launcher>>,
     ) -> Engine {
         let me = daemon.device_id();
+        let lock_edges = feed.lock_edges();
         let clip = Clipboard::new(launcher, tx.clone());
         let inventory = Inventory {
             rev: next_inventory_rev(daemon),
@@ -587,6 +607,10 @@ impl Engine {
             source: Source::Home,
             next_request: 0,
             last_local: None,
+            last_injected: None,
+            locks: Default::default(),
+            lock_edges,
+            lock_requested_at: None,
             admit_delay: Duration::ZERO,
             relayed: BTreeSet::new(),
             delayed: Vec::new(),
@@ -795,7 +819,7 @@ impl Engine {
             inventory_rev: self.inventory.rev,
             layout: self.replica.layout_stamp(),
             run: self.replica.run().run().stamp,
-            features: self.clip.features(),
+            features: self.clip.features().with(Features::LOCK),
         }
     }
 
@@ -827,6 +851,7 @@ impl Engine {
                 nonce: theirs.link_nonce,
                 carrier,
                 features: theirs.features,
+                lock_token: 0,
                 control,
                 tasks: vec![writer.abort_handle()],
                 input_in: None,
@@ -1613,6 +1638,9 @@ impl Engine {
             (_, F::Inventory(inventory)) => self.inventory(daemon, id, peer, inventory),
             (_, F::Doc(doc)) => self.doc(daemon, id, peer, doc),
             (Dir::Out, F::Status(status)) => {
+                if let Some(link) = self.links.get_mut(&id) {
+                    link.lock_token = status.lock_token;
+                }
                 self.peers.entry(peer).or_default().status = Some(wire::status_from_wire(&status));
                 // Its seat said what it is now (§4.6): a hold over it lifts,
                 // and a placement it never offered ends once this Mac no
@@ -1644,8 +1672,7 @@ impl Engine {
             (Dir::Out, F::Refuse(refuse)) => self.source_refused(id, peer, refuse),
             (Dir::Out, F::Revoke(revoke)) => self.source_revoked(id, peer, revoke),
             (Dir::In, F::Invite(invite)) => self.invited(daemon, peer, invite),
-            // Lock-together is S10's.
-            (_, F::Lock(_)) => {}
+            (Dir::In, F::Lock(request)) => self.receive_lock(daemon, id, peer, request.id),
             (dir, frame) => log::debug!(
                 "desk: {} sent {} on its {dir:?} link",
                 peer.short(),
@@ -2237,6 +2264,9 @@ impl Engine {
                     let received = self
                         .adapter
                         .receive(&peer, gates, &panels, event, size, now_ns);
+                    if fresh && received.is_ok() {
+                        self.last_injected = Some(now_ns);
+                    }
                     if fresh && matches!(received, Err(Refusal::Dropped(_))) {
                         self.diagnostics.dropped(
                             peer,
@@ -2356,10 +2386,22 @@ impl Engine {
                 displays: false,
                 relay: allow_relay,
             };
-            let wire = wire::status_to_wire(status, rights);
+            let mut wire = wire::status_to_wire(status, rights);
+            let offer = granted.input
+                && status.reasons.is_empty()
+                && follows(daemon, peer)
+                && self.path(daemon, &peer) == Path::Direct;
             let Some(link) = self.links.get_mut(&id) else {
                 continue;
             };
+            if offer && link.features.has(Features::LOCK) {
+                if link.lock_token == 0 {
+                    link.lock_token = rand::random::<u64>() | 1;
+                }
+            } else {
+                link.lock_token = 0;
+            }
+            wire.lock_token = link.lock_token;
             if link.status_sent.as_ref() != Some(&wire) {
                 link.status_sent = Some(wire.clone());
                 self.push(id, F::Status(wire));
@@ -3353,6 +3395,86 @@ impl Engine {
     // Tick
     // -----------------------------------------------------------------------
 
+    fn lock_tick(&mut self, daemon: &Daemon, conditions: &Conditions, now: u64) {
+        let (edge, power) = self.feed.lock_edges();
+        if power != self.lock_edges.1 {
+            self.locks.power_changed(now);
+        }
+        let sleeping = conditions.session.suspended(Suspension::Sleep);
+        let publish = conditions.locked()
+            && conditions.enabled
+            && conditions.run_active
+            && !conditions.covered
+            && !conditions.blackout
+            && !conditions.remote_controlled()
+            && !conditions.session.locked_use()
+            && !daemon.locked_use.recently_relocked()
+            && follows(daemon, self.me);
+        if edge != self.lock_edges.0 && publish {
+            let idle = self
+                .last_local
+                .max(self.last_injected)
+                .map_or(u64::MAX, |t| now.saturating_sub(t));
+            self.locks.screen_did_lock(now, idle);
+        }
+        self.lock_edges = (edge, power);
+        if self
+            .locks
+            .poll(now, sleeping, publish, !self.links.is_empty())
+            != Some(true)
+        {
+            return;
+        }
+        let targets: Vec<_> = self
+            .links
+            .iter()
+            .filter_map(|(&id, link)| {
+                (link.dir == Dir::Out
+                    && link.features.has(Features::LOCK)
+                    && link.lock_token != 0
+                    && self.path(daemon, &link.peer) == Path::Direct
+                    && policy::grants(daemon, &link.peer, false, conditions.run_active).input)
+                    .then_some((id, link.lock_token))
+            })
+            .collect();
+        for (id, token) in targets {
+            self.push(id, F::Lock(proto::LockRequest { id: token }));
+        }
+    }
+
+    fn receive_lock(&mut self, daemon: &Daemon, id: u64, peer: DeviceId, token: u64) {
+        let Some(link) = self.links.get_mut(&id) else {
+            return;
+        };
+        if !link.features.has(Features::LOCK) || !consume_lock(&mut link.lock_token, token) {
+            return;
+        }
+        let now = self.now_ns();
+        let (conditions, granted) = self.admission(daemon, self.replica.run().active(), &peer);
+        if !granted.input
+            || !conditions.reasons().is_empty()
+            || !follows(daemon, peer)
+            || self.path(daemon, &peer) != Path::Direct
+            || self
+                .lock_requested_at
+                .is_some_and(|at| now.saturating_sub(at) < 5_000_000_000)
+            || !self
+                .locks
+                .lock_requested(now, peer, conditions.locked(), true)
+        {
+            return;
+        }
+        self.lock_requested_at = Some(now);
+        // The production session feed is attached only to Spec::Mac. Never
+        // invoke a physical OS lock from either fake adapter.
+        #[cfg(target_os = "macos")]
+        if Arc::ptr_eq(&self.feed, &daemon.desk.feed())
+            && !muster_platform::macos::locked_use::lock_now()
+        {
+            self.locks.lock_failed(peer);
+        }
+    }
+
     fn tick(&mut self, daemon: &Arc<Daemon>) {
         let now = Instant::now();
         let now_ns = self.now_ns();
@@ -3423,6 +3545,7 @@ impl Engine {
             }
         }
         self.publish_status(daemon, &status);
+        self.lock_tick(daemon, &conditions, now_ns);
         if self.placing.as_ref().is_some_and(|p| p.until <= now) {
             self.placing = None;
         }
@@ -4395,6 +4518,13 @@ impl Engine {
             .collect();
         peers.sort_by_key(|p| p.id);
         DeskSnapshot {
+            lock_followers: self
+                .links
+                .values()
+                .filter(|l| l.dir == Dir::Out && l.lock_token != 0)
+                .map(|l| l.peer)
+                .collect(),
+            lock_history: self.locks.history().copied().collect(),
             layout: self.replica.layout_stamp(),
             panels: self.replica.topology().panels,
             run_active: self.replica.run().active(),
@@ -5121,4 +5251,13 @@ mod tests {
         assert!(matches!(answer, Answer::Admit { .. }));
         assert_eq!(seat.visitor().map(|v| v.source()), Some(MAC_B));
     }
+}
+
+#[test]
+fn lock_challenge_is_single_use_and_link_bound() {
+    let mut offered = 17;
+    assert!(!consume_lock(&mut offered, 0));
+    assert!(!consume_lock(&mut offered, 18));
+    assert!(consume_lock(&mut offered, 17));
+    assert!(!consume_lock(&mut offered, 17));
 }

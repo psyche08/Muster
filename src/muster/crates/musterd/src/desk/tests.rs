@@ -465,6 +465,7 @@ async fn desk_requests_refused_from_a_member() {
         Op::Release(true),
         Op::Resume(true),
         Op::SetOptions(v1::DeskOptions {
+            lock_source: None,
             follow_desk_locks: Some(false),
             allow_relay: Some(true),
             interface: Some("peerlink".into()),
@@ -885,4 +886,29 @@ fn stored_pairing() -> serde_json::Value {
         viewer: muster_core::roster::EntryHash([3; 32]),
     })
     .unwrap()
+}
+
+#[tokio::test]
+async fn lock_source_must_be_shared_and_is_forgotten_on_revocation() {
+    let f = fixture().await;
+    let daemon = &f.daemon;
+    let choose = |id: DeviceId| {
+        Op::SetOptions(v1::DeskOptions {
+            lock_source: Some(id.to_hex()),
+            ..Default::default()
+        })
+    };
+    assert!(apply(daemon, choose(f.phone)).is_err());
+    assert!(apply(daemon, choose(f.mac_b)).is_err());
+    apply(daemon, Op::AddMember(entry(f.mac_b, true))).unwrap();
+    apply(daemon, choose(f.mac_b)).unwrap();
+    assert_eq!(desk(daemon).lock_source, Some(f.mac_b));
+    assert!(apply(daemon, choose(f.mac_c)).is_err());
+    assert_eq!(desk(daemon).lock_source, Some(f.mac_b));
+    apply(daemon, Op::SetRights(entry(f.mac_b, false))).unwrap();
+    assert!(!desk(daemon).follow_desk_locks);
+    assert_eq!(desk(daemon).lock_source, None);
+    apply(daemon, choose(daemon.device_id())).unwrap();
+    assert_eq!(desk(daemon).lock_source, Some(daemon.device_id()));
+    daemon.shutdown().await;
 }

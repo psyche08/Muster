@@ -13,7 +13,7 @@ import MusterCore
 /// The panel's sections between the header and the footer, in the fixed
 /// order of menu-bar-ui §3.1.
 public enum PanelSectionID: String, CaseIterable, Sendable {
-    case attention, sessions, sharedMacs, displays, devices
+    case attention, sessions, sharedMacs, displays
 }
 
 /// What fills the panel between the header and the footer.
@@ -39,7 +39,6 @@ public enum PanelFocusID: Hashable, Sendable {
     case monitor(String)
     case disconnected(String)
     case device(String)
-    case devicesMore
     /// One of Rust's buttons drawn in a row: the row's key and the action's
     /// id, both as Rust sent them.
     case action(String, String)
@@ -89,7 +88,6 @@ public enum PanelLayout {
         sections.append(.sessions)
         if desk?.supported == true { sections.append(.sharedMacs) }
         if monitors?.supported == true { sections.append(.displays) }
-        sections.append(.devices)
         return .sections(sections)
     }
 
@@ -142,9 +140,6 @@ public enum PanelLayout {
                     for row in monitors?.disconnected ?? [] {
                         order += [.disconnected(row.key)] + buttons(row.actions, of: row.key) + confirm(row.key)
                     }
-                case .devices:
-                    order += menuBar.devices.map { .device($0.deviceID) }
-                    if menuBar.hasDevicesMore { order.append(.devicesMore) }
                 }
             }
         }

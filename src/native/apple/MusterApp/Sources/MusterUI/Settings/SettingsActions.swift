@@ -46,6 +46,10 @@ struct SettingsActions {
         press(member.shareAction, row: member.key)
     }
 
+    func setLockSource(_ value: String) {
+        desk(.setLockSource(value))
+    }
+
     /// "Allow sharing over relay connections".
     func setAllowRelay(_ allow: Bool) {
         desk(.setAllowRelay(allow))

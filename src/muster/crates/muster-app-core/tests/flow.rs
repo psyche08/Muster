@@ -185,6 +185,28 @@ async fn invitations_require_admin_and_disappear_after_demotion() {
         })
         .await;
     assert!(!shells[1].latest().can_invite);
+    assert!(!shells[1].latest().can_rename_devices);
+    assert!(shells[0].latest().can_rename_devices);
+    let target = b.device_id().to_hex();
+    send(
+        &cores[0],
+        It::RenameDevice(v1::NetworkRenameRequest {
+            device_id: target.clone(),
+            name: "Test phone".into(),
+        }),
+    );
+    for shell in &shells {
+        shell
+            .wait("network rename by stable ID", |vm| {
+                vm.network.as_ref().is_some_and(|network| {
+                    network
+                        .members
+                        .iter()
+                        .any(|m| m.device_id == target && m.name == "Test phone")
+                })
+            })
+            .await;
+    }
     assert!(matches!(
         b.make_invite(60),
         Err(musterd::Error::Unauthorized(_))
@@ -240,6 +262,7 @@ async fn invitations_require_admin_and_disappear_after_demotion() {
     a.set_scopes(&b.device_id().to_hex(), &[], "member")
         .unwrap();
     let demoted = shells[1].wait("demoted", |vm| !vm.can_invite).await;
+    assert!(!demoted.can_rename_devices);
     assert!(demoted.invite.is_none());
     assert_ne!(demoted.screen, Screen::Invite as i32);
     for core in &cores {

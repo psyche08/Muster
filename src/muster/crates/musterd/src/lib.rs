@@ -25,6 +25,7 @@ pub mod network;
 mod presence;
 mod price_refresh;
 mod report;
+mod send_report;
 mod service_access;
 pub mod vision;
 pub mod voice;

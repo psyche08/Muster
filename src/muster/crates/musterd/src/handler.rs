@@ -1178,9 +1178,13 @@ where
         } else {
             run.await
         };
+        let category = crate::send_report::category(kind, outcome.as_ref().err());
         let result = match settle(outcome, tracked.then_some(&delivery)) {
             Settled::Applied(id) => op_result(Status::Applied, "", id),
-            Settled::Rejected(message, unconfirmed) => rejected(message, unconfirmed),
+            Settled::Rejected(message, unconfirmed) => {
+                crate::send_report::record(daemon, category);
+                rejected(message, unconfirmed)
+            }
             Settled::Unknown(message) => op_result(Status::Unknown, message, ""),
         };
         let result = with_recovery(result, tracked.then_some(&delivery));
@@ -1216,6 +1220,7 @@ where
                 run.await
             };
             interrupted.settled = true;
+            let category = crate::send_report::category(kind, outcome.as_ref().err());
             let result = match settle(outcome, tracked.then_some(&delivery)) {
                 Settled::Applied(id) => {
                     ledger.confirm(
@@ -1230,6 +1235,7 @@ where
                 Settled::Unknown(message) => op_result(Status::Unknown, message, ""),
                 Settled::Rejected(message, unconfirmed) => {
                     ledger.reject(op_id, message.as_bytes())?;
+                    crate::send_report::record(daemon, category);
                     rejected(message, unconfirmed)
                 }
             };

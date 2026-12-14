@@ -1126,6 +1126,8 @@ pub struct PeerView {
 /// The desk engine's state, for tests.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeskSnapshot {
+    pub lock_followers: Vec<DeviceId>,
+    pub lock_history: Vec<muster_desk::policy::LockEvent>,
     pub layout: Stamp,
     pub panels: Vec<Panel>,
     pub run_active: bool,
@@ -1149,6 +1151,8 @@ pub struct DeskSnapshot {
 impl Default for DeskSnapshot {
     fn default() -> DeskSnapshot {
         DeskSnapshot {
+            lock_followers: Vec::new(),
+            lock_history: Vec::new(),
             layout: Stamp::ZERO,
             panels: Vec::new(),
             run_active: false,

@@ -132,6 +132,7 @@ enum Command {
 }
 
 pub struct Owner {
+    last_relock: std::sync::Mutex<Option<Instant>>,
     pub(crate) writes: Arc<RwLock<()>>,
     current: std::sync::Mutex<Option<Current>>,
     os: Option<Arc<dyn LockedUseOs>>,
@@ -141,9 +142,21 @@ impl Owner {
     pub fn new(os: Option<Arc<dyn LockedUseOs>>) -> Self {
         Self {
             writes: Arc::new(RwLock::new(())),
+            last_relock: Default::default(),
             current: Default::default(),
             os,
         }
+    }
+
+    fn record_relock(&self) {
+        *self.last_relock.lock().unwrap() = Some(Instant::now());
+    }
+
+    pub(crate) fn recently_relocked(&self) -> bool {
+        self.last_relock
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(10))
     }
 
     /// Whether a Locked Use window is open, from its challenge to its end.

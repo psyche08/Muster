@@ -406,6 +406,7 @@ fn unknown_frame_variant_ignored() {
 
     // Unknown codes in a Status.
     let status = proto::Status {
+        lock_token: 0,
         availability: 7,
         reasons: vec![99, reason_to_wire(Reason::Locked), -1],
         occupancy: 5,

@@ -210,8 +210,6 @@ struct PanelBodyView: View {
                 if let monitors = model.monitors {
                     MonitorsPanelSection(view: monitors, focus: focus, send: model.send)
                 }
-            case .devices:
-                DevicesSection(menuBar: menuBar, focus: focus)
             }
         }
     }
@@ -510,47 +508,6 @@ struct PanelMenuAnchorView: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         anchor.view = view
-    }
-}
-
-// MARK: Devices
-
-struct DevicesSection: View {
-    let menuBar: Muster_App_MenuBarView
-    var focus: FocusState<PanelFocusID?>.Binding
-    @EnvironmentObject private var model: MenuPanelModel
-
-    var body: some View {
-        PanelSection(title: String(localized: "Devices"), scope: String(localized: "All devices"), id: .devices) {
-            ForEach(menuBar.devices, id: \.deviceID) { row in
-                Button { model.openDevice(row) } label: {
-                    HStack(spacing: MusterSpace.m) {
-                        PanelGlyph(symbol: PanelGlyphs.device(row.kind), role: PanelGlyphs.presence(row.presence))
-                        Text(row.name)
-                            .chatFont(.control)
-                            .foregroundStyle(MusterTokens.color(.textPrimary))
-                            .lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: MusterSpace.m)
-                        Text(row.presenceText)
-                            .chatFont(.caption)
-                            .foregroundStyle(MusterTokens.color(.textSecondary))
-                            .lineLimit(1)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .focusable()
-                .focused(focus, equals: .device(row.deviceID))
-                .onKeyPress(.return) { model.openDevice(row); return .handled }
-                .id(PanelFocusID.device(row.deviceID))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(PanelSpeech.device(row))
-                .accessibilityAddTraits(.isButton)
-            }
-            if menuBar.hasDevicesMore {
-                MoreRow(more: menuBar.devicesMore, target: .devicesMore, focus: focus) { model.openMore() }
-            }
-        }
     }
 }
 

@@ -827,3 +827,23 @@ zh-Hans = "运行着较旧的 Muster"
 [reason_interface_down]
 en = "its interface is down"
 zh-Hans = "接口已断开"
+
+[lock_sync]
+en = "Sync screen lock"
+zh-Hans = "同步锁屏"
+note = "Receiver-owned screen lock picker."
+
+[lock_off]
+en = "Off"
+zh-Hans = "关闭"
+note = "Do not send or follow screen locks."
+
+[lock_publish]
+en = "Use this Mac as the source"
+zh-Hans = "将本机设为锁屏主机"
+note = "Share a manual lock with shared Macs."
+
+[lock_follow]
+en = "Follow {mac}"
+zh-Hans = "跟随 {mac}"
+note = "Follow only the selected shared Mac. {mac} is its network name."

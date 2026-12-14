@@ -111,8 +111,10 @@ pub(super) async fn run(
                 let _ = job.await;
             }
             if let Some(g) = guard.as_mut() {
+                owner.record_relock();
                 g.lock();
                 if os.observe().console == Some(challenge.console()) {
+                    owner.record_relock();
                     os.lock();
                 }
             }
@@ -590,9 +592,11 @@ pub(super) async fn run(
                     ));
                 }
                 if o.console == Some(challenge.console()) {
+                    owner.record_relock();
                     os.lock();
                 }
                 if let Some(g) = guard.as_mut() {
+                    owner.record_relock();
                     g.lock();
                 }
                 if outcome.is_none() && !stopped.iter().any(|s| s.reply.is_none()) {
@@ -640,9 +644,11 @@ pub(super) async fn run(
                 close_terminal();
                 if !work.is_idle() || terminal_busy() {
                     if o.console == Some(challenge.console()) {
+                        owner.record_relock();
                         os.lock();
                     }
                     if let Some(g) = guard.as_mut() {
+                        owner.record_relock();
                         g.lock();
                     }
                     continue;
@@ -669,6 +675,8 @@ pub(super) async fn run(
                 for (reply, result) in completed {
                     let _ = reply.send(result);
                 }
+                // Also fence a delayed watchdog lock after the cover ends.
+                owner.record_relock();
                 *owner.current.lock().unwrap() = None;
                 drop(owner);
                 return;

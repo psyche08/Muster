@@ -245,7 +245,7 @@ final class MonitorsPanelModelTests: XCTestCase {
         let rustActions = Set((view.groups.flatMap(\.rows).flatMap(\.actions) + view.disconnected.flatMap(\.actions)).map(\.id))
         for id in order {
             switch id {
-            case .monitor, .moreActions, .disconnected, .open, .device, .devicesMore, .sessionsMore, .settings, .quit:
+            case .monitor, .moreActions, .disconnected, .open, .device, .sessionsMore, .settings, .quit:
                 break
             case .action(_, let actionID):
                 XCTAssertTrue(rustActions.contains(actionID), actionID)

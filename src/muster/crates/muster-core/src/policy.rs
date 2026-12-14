@@ -353,6 +353,8 @@ pub struct DeskPolicy {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharing: Option<bool>,
     pub follow_desk_locks: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock_source: Option<DeviceId>,
     pub allow_relay: bool,
     /// One entry per Mac added, one by one, by this Mac's owner.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -389,6 +391,7 @@ struct StoredDeskPolicy {
     /// wrote it, so a `false` there may never have been chosen.
     enabled: Option<bool>,
     follow_desk_locks: bool,
+    lock_source: Option<DeviceId>,
     allow_relay: bool,
     /// "Send this Mac's clipboard" before ADR 0455 (ADR 0431). Every save
     /// wrote it; it is read for the notice only and never written again.
@@ -429,6 +432,7 @@ impl From<StoredDeskPolicy> for DeskPolicy {
         DeskPolicy {
             sharing,
             follow_desk_locks: stored.follow_desk_locks,
+            lock_source: stored.lock_source,
             allow_relay: stored.allow_relay,
             grants: stored
                 .grants

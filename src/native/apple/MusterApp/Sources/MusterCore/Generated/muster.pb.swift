@@ -5027,6 +5027,9 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
 
   public var followDeskLocks: Bool = false
 
+  /// ADR 0498: empty off, own ID publishes, peer ID follows only that Mac.
+  public var lockSource: String = String()
+
   public var allowRelay: Bool = false
 
   public var grants: [Muster_V1_DeskGrant] = []
@@ -5299,6 +5302,15 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
   /// Clears the value of `followDeskLocks`. Subsequent reads from it will return its default value.
   public mutating func clearFollowDeskLocks() {self._followDeskLocks = nil}
 
+  public var lockSource: String {
+    get {_lockSource ?? String()}
+    set {_lockSource = newValue}
+  }
+  /// Returns true if `lockSource` has been explicitly set.
+  public var hasLockSource: Bool {self._lockSource != nil}
+  /// Clears the value of `lockSource`. Subsequent reads from it will return its default value.
+  public mutating func clearLockSource() {self._lockSource = nil}
+
   public var allowRelay: Bool {
     get {_allowRelay ?? false}
     set {_allowRelay = newValue}
@@ -5325,6 +5337,7 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
   public init() {}
 
   fileprivate var _followDeskLocks: Bool? = nil
+  fileprivate var _lockSource: String? = nil
   fileprivate var _allowRelay: Bool? = nil
   fileprivate var _interface: String? = nil
 }
@@ -17038,7 +17051,7 @@ nonisolated extension Muster_V1_PolicySetRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskPolicy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}grants\0\u{3}stopped_reason\0\u{3}enabled_by_default\0\u{1}interface\0\u{3}clipboard_notice\0\u{b}send_clipboard\0\u{c}\u{4}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}grants\0\u{3}stopped_reason\0\u{3}enabled_by_default\0\u{1}interface\0\u{3}clipboard_notice\0\u{3}lock_source\0\u{b}send_clipboard\0\u{c}\u{4}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17054,6 +17067,7 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
       case 7: try { try decoder.decodeSingularBoolField(value: &self.enabledByDefault) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.interface) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.clipboardNotice) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.lockSource) }()
       default: break
       }
     }
@@ -17084,12 +17098,16 @@ nonisolated extension Muster_V1_DeskPolicy: SwiftProtobuf.Message, SwiftProtobuf
     if self.clipboardNotice != false {
       try visitor.visitSingularBoolField(value: self.clipboardNotice, fieldNumber: 9)
     }
+    if !self.lockSource.isEmpty {
+      try visitor.visitSingularStringField(value: self.lockSource, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DeskPolicy, rhs: Muster_V1_DeskPolicy) -> Bool {
     if lhs.enabled != rhs.enabled {return false}
     if lhs.followDeskLocks != rhs.followDeskLocks {return false}
+    if lhs.lockSource != rhs.lockSource {return false}
     if lhs.allowRelay != rhs.allowRelay {return false}
     if lhs.grants != rhs.grants {return false}
     if lhs.stoppedReason != rhs.stoppedReason {return false}
@@ -17421,7 +17439,7 @@ nonisolated extension Muster_V1_DeskRequest: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskOptions"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}interface\0\u{b}send_clipboard\0\u{c}\u{3}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}follow_desk_locks\0\u{3}allow_relay\0\u{2}\u{2}interface\0\u{3}lock_source\0\u{b}send_clipboard\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17432,6 +17450,7 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
       case 1: try { try decoder.decodeSingularBoolField(value: &self._followDeskLocks) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self._allowRelay) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self._interface) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self._lockSource) }()
       default: break
       }
     }
@@ -17451,11 +17470,15 @@ nonisolated extension Muster_V1_DeskOptions: SwiftProtobuf.Message, SwiftProtobu
     try { if let v = self._interface {
       try visitor.visitSingularStringField(value: v, fieldNumber: 4)
     } }()
+    try { if let v = self._lockSource {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 5)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_DeskOptions, rhs: Muster_V1_DeskOptions) -> Bool {
     if lhs._followDeskLocks != rhs._followDeskLocks {return false}
+    if lhs._lockSource != rhs._lockSource {return false}
     if lhs._allowRelay != rhs._allowRelay {return false}
     if lhs._interface != rhs._interface {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

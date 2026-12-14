@@ -264,6 +264,14 @@ fn status(provider: &str, c: &Config, inventory: &Inventory) -> v1::MulticaRoute
         .map(|route| resolve(route, inventory, &roots))
     {
         None => (unavailable(), display!(multica_daemon::ROUTE_UNRECOGNIZED)),
+        Some(Ok(Destination::Unavailable))
+            if route.kind == RouteKind::Auto
+                && inventory.desktop == Some(false)
+                && inventory.cli.is_none()
+                && inventory.orca.is_none() =>
+        {
+            (Text::default(), Text::default())
+        }
         Some(Ok(Destination::Unavailable)) if route.kind == RouteKind::Auto => {
             (unavailable(), display!(multica_daemon::NOTHING_AVAILABLE))
         }
@@ -401,8 +409,8 @@ mod tests {
                 (Kind::Custom, true),
             ]
         );
-        assert_eq!(claude.effective, "Unavailable");
-        assert!(!claude.message.is_empty());
+        assert!(claude.effective.is_empty());
+        assert!(claude.message.is_empty());
     }
 
     #[test]

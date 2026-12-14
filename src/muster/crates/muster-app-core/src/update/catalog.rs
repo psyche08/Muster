@@ -318,6 +318,16 @@ fn start_search(state: &mut State, ctx: &Ctx, more: bool) {
         });
     }
 }
+// An agentless member is an empty catalog. Match only the typed service-off
+// response so transport failures and access denials remain visible.
+pub(super) fn no_agent_service(error: &Error) -> bool {
+    matches!(error, Error::Rpc(_) | Error::Unavailable(_))
+        && muster_agent::display_text::names(
+            error.message().named.as_deref(),
+            muster_i18n::k::daemon_errors::AGENT_SERVICE_OFF_DEVICE,
+        )
+}
+
 pub(super) fn failure_notice(state: &State, device: &str, error: &Error) -> String {
     let name = state
         .network
@@ -390,6 +400,7 @@ pub(super) fn result(
             }
         }
         Ok(_) => {}
+        Err(error) if no_agent_service(&error) => {}
         Err(error) => {
             let notice = failure_notice(state, &device, &error);
             state.agents.search_notices.push(notice);
@@ -524,6 +535,18 @@ mod tests {
 #[cfg(test)]
 mod paging_regressions {
     use super::*;
+
+    #[test]
+    fn only_an_explicitly_absent_agent_service_is_quiet() {
+        let off = muster_agent::display_text::keyed(
+            muster_i18n::k::daemon_errors::AGENT_SERVICE_OFF_DEVICE,
+            &[],
+        );
+        assert!(no_agent_service(&Error::Rpc(off.clone())));
+        assert!(!no_agent_service(&Error::Unauthorized(off)));
+        assert!(!no_agent_service(&Error::Unavailable("timeout".into())));
+    }
+
     fn staged(state: &mut State, key: &str, id: &str) {
         let base = v1::AgentCatalogGroup {
             device_id: "host".into(),

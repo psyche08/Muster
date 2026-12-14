@@ -256,7 +256,7 @@ final class SharedMacsSectionTests: XCTestCase {
     func testPanelDrawsTheSectionAndFocusesTheSwitch() {
         let menuBar = PanelFixtures.menuBar(attention: [], sessions: [], focus: .none)
         let body = PanelLayout.body(menuBar: menuBar, desk: Self.sharing(), monitors: PanelFixtures.monitors())
-        XCTAssertEqual(body, .sections([.sessions, .sharedMacs, .displays, .devices]))
+        XCTAssertEqual(body, .sections([.sessions, .sharedMacs, .displays]))
         let order = PanelLayout.focusOrder(body: body, menuBar: menuBar, desk: Self.sharing(),
                                            monitors: PanelFixtures.monitors())
         let start = order.firstIndex(of: .sharedMacs("desk"))
@@ -265,7 +265,7 @@ final class SharedMacsSectionTests: XCTestCase {
         XCTAssertEqual(PanelLayout.initialFocus(menuBar: menuBar, order: order), .sharedMacs("desk"))
         var unsupported = Self.sharing()
         unsupported.supported = false
-        XCTAssertEqual(PanelLayout.body(menuBar: menuBar, desk: unsupported, monitors: nil), .sections([.sessions, .devices]))
+        XCTAssertEqual(PanelLayout.body(menuBar: menuBar, desk: unsupported, monitors: nil), .sections([.sessions]))
     }
 
     func testOnlyTheGlobalSwitchIsFocusable() {

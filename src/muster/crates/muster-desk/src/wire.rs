@@ -954,6 +954,7 @@ pub struct Rights {
 
 pub fn status_to_wire(status: &SeatStatus, rights: Rights) -> proto::Status {
     proto::Status {
+        lock_token: 0,
         availability: availability_to_wire(status.availability) as i32,
         reasons: status.reasons.iter().map(|r| reason_to_wire(*r)).collect(),
         occupancy: occupancy_to_wire(status.occupancy) as i32,
