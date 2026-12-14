@@ -66,14 +66,26 @@ open -n --env "CODEX_CLI_PATH=/Applications/Muster.app/Contents/Helpers/muster-c
 
 ### Verify the route
 
-When discovery falls back to desktop controls, the host log records
-the endpoint and reason. `no_socket` means neither the preferred relay
-nor a managed socket was found. `owner_unavailable` covers connection,
-peer verification and handshake failures. `thread_unavailable` and
-`thread_not_loaded` refer to the exact thread. `discovery_timeout` means
-the read-only probe exceeded its deadline. A native preparation rejection
-keeps the draft and is recoverable by the original request. A missing
-receipt remains unknown. See [ADR 0494](adr/0494-desktop-send-preparation.md).
+Each recognized macOS launch checks the current bundled CLI before
+reading desktop input. A separate, verified connection must initialize
+and return a loaded-thread list. An empty list is healthy. A failed
+startup check restores the ordinary stdio launch before any desktop input
+is read. Once forwarding begins, a disconnect ends that connection without
+retry. The helper's `--muster-ipc status` reports the last recorded launch
+and separately probes the live private listener. The private diagnostic
+file holds a reason code or a successful check, with no arguments, thread
+IDs or messages. Check this command after a desktop update. If the bundled
+executable moved, disable the override before relaunching and update the
+helper. See [ADR 0496](adr/0496-desktop-ipc-health.md).
+
+The host logs the endpoint and reason when discovery selects native controls.
+`NoSocket`, `Connection`, `Identity`, `Handshake`, `Initialize` and `Timeout`
+describe the listener check. `Thread` and `NotLoaded` concern the exact
+destination. The viewer shows one informational notice for consecutive
+successful fallbacks with the same reason in the open conversation. A
+fresh native failure preserves its recovery guidance. Reading an older
+ledger receipt does not repeat a route notice. A missing receipt remains
+unknown. See [ADR 0494](adr/0494-desktop-send-preparation.md).
 
 Startup configuration does not prove a write. With an approved test thread,
 check the host log for `selected desktop app-server IPC`, then

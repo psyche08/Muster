@@ -70,6 +70,8 @@ pub struct Chat {
     pub response_unknown: bool,
     pub pending_draft_id: String,
     pub sent_draft_id: String,
+    /// Suppress repeat informational notices until the send route changes.
+    pub ipc_fallback_notice: String,
     /// The last send was refused behind an earlier unconfirmed one.
     pub unconfirmed: Option<app::UnconfirmedSend>,
     pub draft: app::ChatDraft,

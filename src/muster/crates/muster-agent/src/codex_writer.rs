@@ -86,6 +86,42 @@ pub async fn connect_owner(path: &Path) -> Option<(UnixStream, u32)> {
 
 type Socket = WebSocketStream<UnixStream>;
 
+/// Diagnostic only. Never use a previous probe to authorize a send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum IpcIssue {
+    NoSocket,
+    Connection,
+    Identity,
+    Handshake,
+    Initialize,
+    Protocol,
+    Timeout,
+    Thread,
+    NotLoaded,
+    Launch,
+    Listener,
+    PrivateDirectory,
+}
+
+impl IpcIssue {
+    pub fn reason(self) -> crate::display_text::Text {
+        match self {
+            Self::NoSocket => crate::display!(agents::IPC_NO_SOCKET),
+            Self::Connection => crate::display!(agents::IPC_CONNECTION),
+            Self::Identity => crate::display!(agents::IPC_IDENTITY),
+            Self::Handshake => crate::display!(agents::IPC_HANDSHAKE),
+            Self::Initialize => crate::display!(agents::IPC_INITIALIZE),
+            Self::Protocol => crate::display!(agents::IPC_PROTOCOL),
+            Self::Timeout => crate::display!(agents::IPC_TIMEOUT),
+            Self::Thread => crate::display!(agents::IPC_THREAD),
+            Self::NotLoaded => crate::display!(agents::IPC_NOT_LOADED),
+            Self::Launch => crate::display!(agents::IPC_LAUNCH),
+            Self::Listener => crate::display!(agents::IPC_LISTENER),
+            Self::PrivateDirectory => crate::display!(agents::IPC_PRIVATE_DIRECTORY),
+        }
+    }
+}
+
 pub struct DesktopWriter {
     rpc: Rpc,
     session: String,
@@ -144,12 +180,12 @@ impl AgentService {
         &self,
         id: &str,
         verify: fn(u32) -> bool,
-    ) -> Result<Option<DesktopWriter>, Error> {
+    ) -> Result<(Option<DesktopWriter>, Option<IpcIssue>), Error> {
         if !self.desktop_codex(id) {
-            return Ok(None);
+            return Ok((None, None));
         }
         let Some(home) = &self.config.codex_home else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let private = home.join("muster-desktop/owner.sock");
         let (endpoint, path) = if tokio::fs::try_exists(&private).await.unwrap_or(false) {
@@ -163,22 +199,22 @@ impl AgentService {
         // Missing daemon or a different runtime: no write has been attempted.
         let discovery = timeout(Duration::from_secs(2), async {
             if matches!(tokio::fs::try_exists(&path).await, Ok(false)) {
-                return Err("no_socket");
+                return Err(IpcIssue::NoSocket);
             }
-            let mut rpc = Rpc::open(&path, verify).await.ok_or("owner_unavailable")?;
-            let thread = rpc.read(id).await.ok_or("thread_unavailable")?;
+            let mut rpc = Rpc::open(&path, verify).await?;
+            let thread = rpc.read(id).await.ok_or(IpcIssue::Thread)?;
             if thread["status"]["type"] == "notLoaded" {
-                return Err("thread_not_loaded");
+                return Err(IpcIssue::NotLoaded);
             }
             Ok((rpc, thread))
         })
         .await
-        .unwrap_or(Err("discovery_timeout"));
+        .unwrap_or(Err(IpcIssue::Timeout));
         let (mut rpc, thread) = match discovery {
             Ok(ready) => ready,
             Err(reason) => {
-                log::info!("Codex desktop IPC skipped endpoint={endpoint} reason={reason}");
-                return Ok(None);
+                log::info!("Codex desktop IPC skipped endpoint={endpoint} reason={reason:?}");
+                return Ok((None, Some(reason)));
             }
         };
         let target = timeout(Duration::from_secs(2), rpc.target(id, &thread))
@@ -186,11 +222,14 @@ impl AgentService {
             .ok()
             .flatten()
             .ok_or_else(changed)?;
-        Ok(Some(DesktopWriter {
-            rpc,
-            session: id.to_owned(),
-            target,
-        }))
+        Ok((
+            Some(DesktopWriter {
+                rpc,
+                session: id.to_owned(),
+                target,
+            }),
+            None,
+        ))
     }
 }
 
@@ -274,32 +313,65 @@ impl DesktopWriter {
     }
 }
 
+/// A new, short-lived connection. No subscriptions, resume, or prompt.
+/// An empty list is a working listener even before a desktop opens a thread.
+pub async fn probe(
+    path: &Path,
+    verify: impl FnOnce(u32) -> bool + Send + 'static,
+) -> Result<(), IpcIssue> {
+    timeout(Duration::from_secs(2), async {
+        if matches!(tokio::fs::try_exists(path).await, Ok(false)) {
+            return Err(IpcIssue::NoSocket);
+        }
+        let mut rpc = Rpc::open(path, verify).await?;
+        let result = rpc
+            .call("thread/loaded/list", json!({"limit":1}))
+            .await
+            .ok_or(IpcIssue::Protocol)?;
+        if !result["data"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().all(Value::is_string))
+        {
+            return Err(IpcIssue::Protocol);
+        }
+        Ok(())
+    })
+    .await
+    .unwrap_or(Err(IpcIssue::Timeout))
+}
+
 struct Rpc {
     socket: Socket,
     next: u64,
 }
 
 impl Rpc {
-    async fn open(path: &Path, verify: fn(u32) -> bool) -> Option<Self> {
-        let (stream, pid) = connect_owner(path).await?;
+    async fn open(
+        path: &Path,
+        verify: impl FnOnce(u32) -> bool + Send + 'static,
+    ) -> Result<Self, IpcIssue> {
+        let (stream, pid) = connect_owner(path).await.ok_or(IpcIssue::Connection)?;
         if !tokio::task::spawn_blocking(move || verify(pid))
             .await
-            .ok()?
+            .unwrap_or(false)
         {
-            return None;
+            return Err(IpcIssue::Identity);
         }
-        let (socket, _) = client_async("ws://localhost/rpc", stream).await.ok()?;
+        let (socket, _) = client_async("ws://localhost/rpc", stream)
+            .await
+            .map_err(|_| IpcIssue::Handshake)?;
         let mut rpc = Self { socket, next: 0 };
         rpc.call(
             "initialize",
             json!({"clientInfo":{"name":"muster","version":env!("CARGO_PKG_VERSION")}}),
         )
-        .await?;
+        .await
+        .ok_or(IpcIssue::Initialize)?;
         rpc.socket
             .send(Message::text(json!({"method":"initialized"}).to_string()))
             .await
-            .ok()?;
-        Some(rpc)
+            .map_err(|_| IpcIssue::Initialize)?;
+        Ok(rpc)
     }
 
     async fn read(&mut self, id: &str) -> Option<Value> {
@@ -469,6 +541,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn probe_checks_the_live_protocol_without_loading_a_thread() {
+        for (data, expected) in [(json!([]), Ok(())), (json!(false), Err(IpcIssue::Protocol))] {
+            let (home, _agent, listener) = fixture().await;
+            let path = home
+                .path()
+                .join("app-server-control/app-server-control.sock");
+            let owner = tokio::spawn(async move {
+                let mut s = join(listener).await;
+                let params = respond(&mut s, "thread/loaded/list", json!({"data":data})).await;
+                assert_eq!(params, json!({"limit":1}));
+                assert!(!matches!(s.next().await, Some(Ok(Message::Text(_)))));
+            });
+            assert_eq!(probe(&path, local).await, expected);
+            owner.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn prefers_the_desktop_relay_over_the_managed_daemon() {
         let (home, agent, _managed) = fixture().await;
         let private = home.path().join("muster-desktop");
@@ -481,7 +571,7 @@ mod tests {
             let mut s = join(listener).await;
             respond(&mut s, "thread/read", json!({"thread":thread()})).await;
         });
-        assert!(agent.desktop_writer(ID, local).await.unwrap().is_some());
+        assert!(agent.desktop_writer(ID, local).await.unwrap().0.is_some());
         owner.await.unwrap();
     }
 
@@ -506,7 +596,7 @@ mod tests {
             );
             assert!(!matches!(s.next().await, Some(Ok(Message::Text(_)))));
         });
-        let writer = agent.desktop_writer(ID, local).await.unwrap().unwrap();
+        let writer = agent.desktop_writer(ID, local).await.unwrap().0.unwrap();
         let delivery = control_guard::Delivery::default();
         let result = delivery
             .scope(writer.send(&agent, ID, "fixture"))
@@ -537,7 +627,7 @@ mod tests {
             }
             assert!(!matches!(s.next().await, Some(Ok(Message::Text(_)))));
         });
-        let mut writer = agent.desktop_writer(ID, local).await.unwrap().unwrap();
+        let mut writer = agent.desktop_writer(ID, local).await.unwrap().0.unwrap();
         for (k, v) in [
             ("id", json!(TURN)),
             ("originator", json!("other")),
@@ -588,7 +678,7 @@ mod tests {
             .await
             .unwrap();
         });
-        let mut writer = agent.desktop_writer(ID, local).await.unwrap().unwrap();
+        let mut writer = agent.desktop_writer(ID, local).await.unwrap().0.unwrap();
         let guard = agent.desktop_write_guard(ID);
         let delivery = control_guard::Delivery::default();
         delivery.set_operation("fixture-op");
@@ -614,7 +704,10 @@ mod tests {
     #[tokio::test]
     async fn no_owner_or_unverified_peer_never_gets_a_prompt() {
         let (_dir, agent, listener) = fixture().await;
-        assert!(agent.desktop_writer(ID, |_| false).await.unwrap().is_none());
+        assert_eq!(
+            agent.desktop_writer(ID, |_| false).await.unwrap().1,
+            Some(IpcIssue::Identity)
+        );
         let (mut rejected, _) = listener.accept().await.unwrap();
         use tokio::io::AsyncReadExt;
         assert_eq!(rejected.read(&mut [0; 1]).await.unwrap(), 0);
@@ -628,7 +721,10 @@ mod tests {
             .await;
             assert!(!matches!(s.next().await, Some(Ok(Message::Text(_)))));
         });
-        assert!(agent.desktop_writer(ID, local).await.unwrap().is_none());
+        assert_eq!(
+            agent.desktop_writer(ID, local).await.unwrap().1,
+            Some(IpcIssue::NotLoaded)
+        );
         owner.await.unwrap();
     }
 }

@@ -3440,6 +3440,57 @@ where
     .await
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn explain_native_send(response: &mut Resp, reason: muster_agent::codex_writer::IpcIssue) {
+    use muster_agent::display_text::{k, keyed_with};
+    let Resp::OpResult(r) = response else { return };
+    let reason = reason.reason();
+    let route = if cfg!(windows) { "UI Automation" } else { "AX" };
+    let args = [("route", route.to_owned())];
+    let text = match Status::try_from(r.status) {
+        Ok(Status::Applied) => keyed_with(k::agents::IPC_AX, &args, &[("reason", reason)]),
+        Ok(Status::Rejected | Status::Unknown) if r.unconfirmed.is_empty() => {
+            let error = Text {
+                english: r.message.clone(),
+                named: r.text.clone().map(Box::new),
+            };
+            keyed_with(
+                k::agents::IPC_AX_ERROR,
+                &args,
+                &[("reason", reason), ("error", error)],
+            )
+        }
+        _ => return,
+    };
+    (r.message, r.text) = text.split();
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+#[test]
+fn desktop_ipc_fallback_preserves_delivery_and_recovery() {
+    use muster_agent::codex_writer::IpcIssue;
+    for status in [
+        Status::Applied,
+        Status::Rejected,
+        Status::Unknown,
+        Status::Duplicate,
+    ] {
+        let mut response = op_result(status, "original", "session");
+        if let Resp::OpResult(r) = &mut response {
+            r.recovery = "show_window".into();
+        }
+        explain_native_send(&mut response, IpcIssue::NotLoaded);
+        let Resp::OpResult(r) = response else {
+            panic!()
+        };
+        assert_eq!(r.status, status as i32);
+        assert_eq!(r.recovery, "show_window");
+        assert_eq!(r.result_id, "session");
+        assert_eq!(r.message.contains("IPC"), status != Status::Duplicate);
+        assert_eq!(r.message.contains("original"), status != Status::Applied);
+    }
+}
+
 async fn native_operation(
     daemon: &Arc<Daemon>,
     request: Req,
@@ -3542,7 +3593,7 @@ async fn native_operation(
         }
     }
     #[cfg(any(windows, target_os = "macos"))]
-    let writer = if !plugin
+    let (writer, ipc_issue) = if !plugin
         && matches!(&request, Req::AgentSend(_))
         && daemon.platform().accessibility() == Some(true)
     {
@@ -3560,7 +3611,7 @@ async fn native_operation(
         };
         agent.desktop_writer(&session, verify).await?
     } else {
-        None
+        (None, None)
     };
     #[cfg(any(windows, target_os = "macos"))]
     if writer.is_some() {
@@ -3643,7 +3694,15 @@ async fn native_operation(
         if let Req::AgentSend(r) = request {
             let agent = agent.clone();
             let root = daemon.config.dir.join("attachments");
-            return Box::pin(prepared_send(daemon, r, prepare, |r| async move {
+            // Only fresh ledger entries poll this operation's preparation.
+            #[cfg(any(windows, target_os = "macos"))]
+            let mut prepared_native = false;
+            #[cfg(any(windows, target_os = "macos"))]
+            let prepare = async {
+                prepared_native = native;
+                prepare.await
+            };
+            let response = Box::pin(prepared_send(daemon, r, prepare, |r| async move {
                 let text = tokio::task::spawn_blocking(move || {
                     muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
                 })
@@ -3687,7 +3746,14 @@ async fn native_operation(
                 // A new desktop chat answers with the conversation it became.
                 Ok(agent.send_to(&r.session, &text).await?)
             }))
-            .await;
+            .await?;
+            #[cfg(any(windows, target_os = "macos"))]
+            if prepared_native && let Some(reason) = ipc_issue {
+                let mut response = response;
+                explain_native_send(&mut response, reason);
+                return Ok(response);
+            }
+            return Ok(response);
         }
         prepare.await?;
         Ok(match request {

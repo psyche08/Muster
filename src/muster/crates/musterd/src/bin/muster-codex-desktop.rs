@@ -12,8 +12,11 @@ fn main() -> std::io::Result<()> {
 
 #[cfg(any(target_os = "macos", windows))]
 mod launcher {
+    #[cfg(target_os = "macos")]
+    mod health;
     mod persistence;
     use futures_util::{SinkExt, StreamExt};
+    use muster_agent::codex_writer::IpcIssue;
     use std::{
         ffi::OsString,
         fs,
@@ -174,25 +177,62 @@ mod launcher {
         Ok((lock, path))
     }
 
+    // Diagnostic classification only. Never expand the interception allowlist.
+    #[cfg(target_os = "macos")]
+    fn unfamiliar_launch(args: &[OsString]) -> bool {
+        args.windows(2)
+            .any(|p| p[0] == "app-server" && p[1] == "--analytics-default-enabled")
+            && !args.iter().any(|a| {
+                a == "--print-startup-config"
+                    || a == "--stdio"
+                    || a.to_string_lossy().starts_with("--listen")
+            })
+    }
+
     pub fn run() -> io::Result<()> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         if let [flag, action] = args.as_slice()
             && flag == "--muster-ipc"
         {
-            return persistence::manage(action);
+            persistence::manage(action)?;
+            #[cfg(target_os = "macos")]
+            if action == "status" {
+                health::status()?;
+            }
+            return Ok(());
         }
         let cli = cli()?;
         if !desktop(&args, cfg!(windows)) {
+            #[cfg(target_os = "macos")]
+            if unfamiliar_launch(&args)
+                && let Ok((_lock, path)) = prepare()
+            {
+                health::note(&path, Some(IpcIssue::Launch));
+            }
             return passthrough(&cli, &args);
         }
         let Ok((_lock, path)) = prepare() else {
             // No child or input yet. Keep a regular desktop usable.
+            eprintln!(
+                "Muster desktop IPC unavailable. {}",
+                IpcIssue::PrivateDirectory.reason()
+            );
             return passthrough(&cli, &args);
         };
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        rt.block_on(serve(&path, &cli, args))
+        let mut startup = Some(IpcIssue::Listener);
+        let result = rt.block_on(serve(&path, &cli, &args, &mut startup));
+        #[cfg(target_os = "macos")]
+        if let Some(issue) = startup {
+            // The listener has exited, and no reader has touched stdin.
+            health::note(&path, Some(issue));
+            drop(rt);
+            drop(_lock);
+            return passthrough(&cli, &args);
+        }
+        result
     }
 
     #[cfg(target_os = "macos")]
@@ -207,7 +247,12 @@ mod launcher {
         std::future::pending().await
     }
 
-    async fn serve(path: &Path, cli: &Path, args: Vec<OsString>) -> io::Result<()> {
+    async fn serve(
+        path: &Path,
+        cli: &Path,
+        args: &[OsString],
+        startup: &mut Option<IpcIssue>,
+    ) -> io::Result<()> {
         let mut command = Command::new(cli);
         #[cfg(windows)]
         command.creation_flags(0x08000000);
@@ -224,8 +269,8 @@ mod launcher {
         let pid = child.id().ok_or_else(|| io::Error::other("No child"))?;
         let result = tokio::select! {
             status = child.wait() => return if status?.success(){Ok(())}else{Err(io::Error::other("App server stopped"))},
-            r = termination() => r,
-            r = relay(path, pid) => r,
+            r = termination() => { *startup = None; r },
+            r = relay(path, pid, startup) => r,
         };
         // Only stop the process started above. Never terminate another daemon.
         if child.try_wait()?.is_none() {
@@ -248,12 +293,13 @@ mod launcher {
         result
     }
 
-    async fn relay(path: &Path, pid: u32) -> io::Result<()> {
+    async fn relay(path: &Path, pid: u32, startup: &mut Option<IpcIssue>) -> io::Result<()> {
         let stream = tokio::time::timeout(Duration::from_secs(12), async {
             loop {
                 if let Some((stream, peer)) = muster_agent::codex_writer::connect_owner(path).await
                 {
                     if peer != pid {
+                        *startup = Some(IpcIssue::Identity);
                         return Err(io::Error::other("Unexpected app-server peer"));
                     }
                     break Ok(stream);
@@ -263,9 +309,29 @@ mod launcher {
         })
         .await
         .map_err(io::Error::other)??;
-        let (mut socket, _) = client_async("ws://localhost/rpc", stream)
+        *startup = Some(IpcIssue::Handshake);
+        let (mut socket, _) = tokio::time::timeout(
+            Duration::from_secs(2),
+            client_async("ws://localhost/rpc", stream),
+        )
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+        #[cfg(target_os = "macos")]
+        {
+            // A second client must be able to join this same desktop listener.
+            if let Err(issue) = muster_agent::codex_writer::probe(path, move |peer| {
+                peer == pid && health::signed(peer)
+            })
             .await
-            .map_err(io::Error::other)?;
+            {
+                *startup = Some(issue);
+                return Err(io::Error::other(issue.reason().english));
+            }
+            health::note(path, None);
+        }
+        // Permanent handoff. Even an immediate disconnect must never replay input.
+        *startup = None;
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
         std::thread::spawn(move || {
             for line in io::stdin().lock().lines() {
