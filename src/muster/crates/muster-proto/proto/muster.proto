@@ -2277,6 +2277,9 @@ message AgentNativeCreateRequest {
   // "agent.native_create.options.v1" ignores these fields.
   string model = 5;
   string effort = 6;
+  // Orca installed-agent ID, only with agent.native_create.orca_agent.v1.
+  // The receiving Mac checks the exact selection in the target workspace.
+  string orca_agent = 7;
 }
 
 // The owner's own vision-capable LLM, which looks at the app window a native

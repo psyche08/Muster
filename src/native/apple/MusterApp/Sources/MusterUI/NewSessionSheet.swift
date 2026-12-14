@@ -70,7 +70,7 @@ struct NewSessionSheet: View {
                 }
                 Section {
                     HStack {
-                        TextField(catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
+                        TextField(form.selectsOrcaAgent ? "Orca Agent ID" : catboss ? "CatBoss model ID" : "Model (provider default)", text: $model)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
@@ -82,16 +82,18 @@ struct NewSessionSheet: View {
                             } label: {
                                 Image(systemName: "chevron.up.chevron.down")
                             }
-                            .accessibilityLabel("Choose a model")
+                            .accessibilityLabel(form.selectsOrcaAgent ? "Choose an Orca agent" : "Choose a model")
                         }
                     }
                     if isCLI {
                         Toggle("Use the CatBoss gateway", isOn: $catboss)
                     }
                 } header: {
-                    Text("Model")
+                    Text(form.selectsOrcaAgent ? "Orca Agent" : "Model")
                 } footer: {
-                    Text(catboss
+                    Text(form.selectsOrcaAgent
+                         ? "Enter an installed agent ID, such as dsh, or leave blank for the Orca default. The Mac checks availability before creating the chat."
+                         : catboss
                          ? "The session runs through the CatBoss gateway on that device with this model."
                          : "Leave empty for the provider's own default. The list shows models this provider offered before.")
                 }
@@ -137,7 +139,10 @@ struct NewSessionSheet: View {
                     core.newSessionSelect()
                 }
             }
-            .onChange(of: form.provider) { _, _ in if !isCLI { catboss = false } }
+            .onChange(of: form.provider) { _, next in
+                if !isCLI { catboss = false }
+                if next != draft?.provider { model = "" }
+            }
         }
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 520)

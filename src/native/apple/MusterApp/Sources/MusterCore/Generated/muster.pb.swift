@@ -9520,6 +9520,10 @@ public nonisolated struct Muster_V1_AgentNativeCreateRequest: Sendable {
 
   public var effort: String = String()
 
+  /// Orca installed-agent ID, only with agent.native_create.orca_agent.v1.
+  /// The receiving Mac checks the exact selection in the target workspace.
+  public var orcaAgent: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -24736,7 +24740,7 @@ nonisolated extension Muster_V1_MulticaPage: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_V1_AgentNativeCreateRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AgentNativeCreateRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}op_id\0\u{1}provider\0\u{1}directory\0\u{1}prompt\0\u{1}model\0\u{1}effort\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}op_id\0\u{1}provider\0\u{1}directory\0\u{1}prompt\0\u{1}model\0\u{1}effort\0\u{3}orca_agent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -24750,6 +24754,7 @@ nonisolated extension Muster_V1_AgentNativeCreateRequest: SwiftProtobuf.Message,
       case 4: try { try decoder.decodeSingularStringField(value: &self.prompt) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.effort) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.orcaAgent) }()
       default: break
       }
     }
@@ -24774,6 +24779,9 @@ nonisolated extension Muster_V1_AgentNativeCreateRequest: SwiftProtobuf.Message,
     if !self.effort.isEmpty {
       try visitor.visitSingularStringField(value: self.effort, fieldNumber: 6)
     }
+    if !self.orcaAgent.isEmpty {
+      try visitor.visitSingularStringField(value: self.orcaAgent, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -24784,6 +24792,7 @@ nonisolated extension Muster_V1_AgentNativeCreateRequest: SwiftProtobuf.Message,
     if lhs.prompt != rhs.prompt {return false}
     if lhs.model != rhs.model {return false}
     if lhs.effort != rhs.effort {return false}
+    if lhs.orcaAgent != rhs.orcaAgent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

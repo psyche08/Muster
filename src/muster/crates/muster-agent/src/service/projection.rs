@@ -230,7 +230,11 @@ impl AgentService {
             device_name: String::new(),
             mode: "code".into(),
             read_only: d.hidden,
-            launch: d.launch.into(),
+            launch: if d.provider == crate::deepseek::PROVIDER && inner.orca_owners.contains(d) {
+                "orca-dsh".into()
+            } else {
+                d.launch.into()
+            },
             muster_archivable: d.muster_archivable && !d.hidden,
             relationship: d.relation.into(),
             parent_title: d

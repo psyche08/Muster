@@ -166,6 +166,30 @@ final class TraceModelTests: XCTestCase {
         XCTAssertFalse(tool.matches(search: "zzz"))
     }
 
+    #if canImport(SwiftUI)
+    func testPreviewDetectsImageWithoutTreatingSourceOrBinaryAsAnImage() throws {
+        XCTAssertFalse(previewableImage(Data("let message = 42".utf8)))
+        XCTAssertFalse(previewableImage(Data([0, 1, 255, 42])))
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+        XCTAssertTrue(previewableImage(png))
+        XCTAssertEqual(rasterThumbnail(png, size: 256)?.width, 1)
+    }
+    #endif
+
+    func testFailureFilterKeepsOriginalTurnAndIntersectsSearch() {
+        let ledger = TraceLedger.build(spans: [
+            span("u1", kind: "turn", title: "User message"),
+            span("a", kind: "tool", title: "Read"),
+            span("u2", kind: "turn", title: "User message"),
+            span("b", kind: "tool", title: "Read", status: "failed"),
+            span("c", kind: "tool", title: "Write", status: "failed"),
+        ])
+        let failures = ledger.filtering("", failuresOnly: true)
+        XCTAssertEqual(failures.turns.map(\.number), [2])
+        XCTAssertEqual(failures.records.map(\.id), ["b", "c"])
+        XCTAssertEqual(ledger.filtering("read", failuresOnly: true).records.map(\.id), ["b"])
+    }
+
     func testFilteringLedgerKeepsMatchingRowsAndDropsEmptyTurns() {
         let ledger = TraceLedger.build(spans: [
             span("u1", kind: "turn", title: "User message"),

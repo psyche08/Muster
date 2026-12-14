@@ -54,6 +54,7 @@ fn app_label(provider: &str) -> String {
     let name = match provider {
         "claude" => "Claude",
         "codex" => "Codex",
+        "orca-ide" => "Orca",
         other => other,
     };
     t!(new_session::APP_LABEL, name = name)
@@ -184,6 +185,23 @@ fn folder_name(path: &str) -> String {
 }
 
 fn models(state: &State, device: &str, provider: &str) -> Vec<String> {
+    if provider == "orca-ide" {
+        return [
+            "dsh",
+            "codex",
+            "claude",
+            "claude-agent-teams",
+            "opencode",
+            "gemini",
+            "antigravity",
+            "cursor",
+            "orca",
+            "orca-agent",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    }
     let seen = state
         .new_session
         .models
@@ -214,6 +232,7 @@ pub(crate) fn view(state: &State) -> app::NewSessionView {
     };
     app::NewSessionView {
         places: places(state, &device_id),
+        selects_orca_agent: provider == "orca-ide",
         models: models(state, &device_id, &provider),
         can_browse: !device_id.is_empty() && can_browse(state, &device_id),
         creating: state.agents.creating || state.agents.native_creating,

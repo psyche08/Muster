@@ -40,7 +40,6 @@ struct ChatComposer: View {
     @Environment(\.keyboardDock) private var keyboardDock
     @ObservedObject private var keyboardPrefs = KeyboardPrefs.shared
     #endif
-    @State private var confirmingEnd = false
     @State private var text = ""
     @State private var draftRevision = ""
     @State private var composerRegistration: UUID?
@@ -126,7 +125,6 @@ struct ChatComposer: View {
                         .disabled(busy)
                         #endif
                         handoffMenu
-                        sideChatButton
                         if showsModel {
                             modelMenu
                         } else {
@@ -226,19 +224,7 @@ struct ChatComposer: View {
             text = ""; attachments = []; submittedDraft = ""; error = nil
         }
         .sheet(item: $preview) { item in
-            VStack(spacing: 12) {
-                HStack {
-                    Text(item.value.name).chatFont(.body.weight(.semibold)).lineLimit(2)
-                    Spacer()
-                    Button("Done") { preview = nil }
-                }
-                if let image = rasterThumbnail(item.value.data, size: 2048) {
-                    Image(decorative: image, scale: 1).resizable().scaledToFit()
-                }
-            }.padding(20)
-            #if os(macOS)
-            .frame(minWidth: 480, idealWidth: 720, minHeight: 360, idealHeight: 560)
-            #endif
+            ImagePreviewSheet(data: item.value.data, title: item.value.name)
         }
         #if os(iOS)
         .photosPicker(isPresented: $photoPicker, selection: $photos, matching: .images)
@@ -263,19 +249,6 @@ struct ChatComposer: View {
     /// Rust sets the limit to zero where attachments are not offered (desktop chats).
     private var acceptsAttachments: Bool { chat.attachmentCountLimit > 0 }
 
-    @ViewBuilder private var sideChatButton: some View {
-        if chat.canCreateSideChat {
-            Button { core.sideChat() } label: {
-                Image(systemName: "bubble.left.and.bubble.right").frame(minWidth: 32, minHeight: 32)
-            }.buttonStyle(.plain).accessibilityLabel("Side chat").help("Side chat (/btw)")
-        } else if chat.canEndSideChat {
-            Button("End side chat", role: .destructive) { confirmingEnd = true }
-                .confirmationDialog("End this side chat?", isPresented: $confirmingEnd) {
-                    Button("End side chat", role: .destructive) { core.sideChat(end: true) }
-                } message: { Text("Its history will remain available to read.") }
-        }
-    }
-
     @ViewBuilder private var handoffMenu: some View {
         if !chat.handoffPeer.isEmpty {
             Menu {
@@ -298,7 +271,6 @@ struct ChatComposer: View {
         HStack(spacing: 12) {
             if acceptsAttachments { attachmentMenu }
             handoffMenu
-            sideChatButton
             if showsModel {
                 modelMenu
                 effortMenu

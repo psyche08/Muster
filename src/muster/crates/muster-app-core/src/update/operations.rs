@@ -135,7 +135,7 @@ pub(super) fn op_request_from(
                     ));
                 }
             }
-            if matches!(&req, Req::AgentNativeCreate(_)) {
+            if let Req::AgentNativeCreate(create) = &req {
                 let Resp::DeviceInfo(info) = diagnostic
                     .call(
                         &client,
@@ -146,6 +146,16 @@ pub(super) fn op_request_from(
                 else {
                     return Err(unexpected());
                 };
+                if !create.orca_agent.is_empty()
+                    && !info
+                        .services
+                        .iter()
+                        .any(|s| s == "agent.native_create.orca_agent.v1")
+                {
+                    return Err(Error::Unavailable(
+                        t!(native::UPDATE_FOR_MODEL_CHOICE).into(),
+                    ));
+                }
                 if !info.services.iter().any(|s| s == "agent.native_create.v1") {
                     return Err(Error::Unavailable(
                         native_create_unavailable(&info.platform).into(),

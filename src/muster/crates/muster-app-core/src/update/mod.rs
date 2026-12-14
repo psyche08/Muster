@@ -287,6 +287,10 @@ pub enum Msg {
         conflict: bool,
         result: Result<Box<v1::DeskStatus>, Error>,
     },
+    MenuSubscriptions {
+        epoch: u64,
+        windows: Vec<app::SubscriptionWindow>,
+    },
     /// The menu bar's ambient feed (ADR 0435): its own path, so a reload of
     /// the main list never drops it. `menu_epoch` names the feed watch.
     MenuCatalog {
@@ -1093,6 +1097,11 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
             device,
             result,
         } => agents::msg_agents(state, ctx, epoch, device, result),
+        Msg::MenuSubscriptions { epoch, windows } => {
+            if state.menu.panel_open && state.menu.focus_id == epoch {
+                state.menu.windows = windows;
+            }
+        }
         Msg::MenuCatalog {
             device,
             menu_epoch,

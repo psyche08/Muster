@@ -2829,6 +2829,34 @@ mod tests {
     }
 
     #[test]
+    fn orca_agent_and_dsh_use_the_named_rpc_agent() {
+        for id in ["dsh", "orca", "orca-agent"] {
+            let script: Script =
+                Box::new(move |request| match request["method"].as_str().unwrap() {
+                    "worktree.show" => Some(json!({"worktree":{"id":"ws-1"}})),
+                    "preflight.installedAgents" => {
+                        Some(json!({"agents":["codex",id],"settings":{"defaultTuiAgent":"codex"}}))
+                    }
+                    _ => chat_started(),
+                });
+            let orca = Orca::start(&LAUNCH, script);
+            let (bridge, chat) = orca.chat();
+            bridge
+                .create_as(
+                    chat.at.clone(),
+                    "op-1",
+                    "/Users/example/project",
+                    "hello",
+                    Some(id),
+                )
+                .unwrap();
+            let params = orca.params(orca.methods().len() - 1);
+            assert_eq!(params["agent"], id);
+            assert_eq!(params["surface"], "chat");
+        }
+    }
+
+    #[test]
     fn a_chat_is_created_in_the_workspace_under_orcas_default_agent() {
         let orca = Orca::start(&LAUNCH, creating(chat_started));
         let (bridge, chat) = orca.chat();
@@ -3736,6 +3764,63 @@ mod tests {
         let refused = service.send_to(THREAD, "hello").await;
         assert!(matches!(refused, Err(Error::Unavailable(_))), "{refused:?}");
         assert!(sent(&orca).is_empty());
+    }
+
+    #[tokio::test]
+    async fn dsh_terminal_binds_exact_identity_and_sends_through_orca() {
+        let panes = Panes::new();
+        let script = panes.script();
+        let orca = Orca::start(
+            PROMPT_CAPS,
+            Box::new(move |request| {
+                let mut reply = script(request)?;
+                if let Some(row) = reply.pointer_mut("/agents/0") {
+                    row["agent"] = json!("dsh");
+                }
+                Some(reply)
+            }),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let session = format!("session-{THREAD}");
+        let project = dir.path().join("sessions/example").join(&session);
+        std::fs::create_dir_all(&project).unwrap();
+        let header =
+            json!({"type":"session","version":4,"id":session,"cwd":"/Users/example/project"});
+        std::fs::write(project.join("session.v4.jsonl"), format!("{header}\n")).unwrap();
+        let identities = crate::orca_ide::identity::tests::record(orca.dir.path());
+        crate::orca_ide::identity::tests::link(&identities, ORCA_AGENT, "dsh", &session, "local");
+        let service = AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            orca_claude_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: Some(dir.path().to_owned()),
+            offline_app_fixtures: true,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+                control: Default::default(),
+            },
+            ..Default::default()
+        });
+        service.rescan().await;
+        let bridge = Bridge::new(orca.dir.path().to_owned(), crate::orca_ide::Switch::on());
+        let mac = Mac::new();
+        assert_ne!(service.session(&session).unwrap().process_state, "running");
+        for (reported, expected) in [("done", "idle"), ("working", "running")] {
+            *panes.listed.lock().unwrap() = Some(reported);
+            refresh(&service, &bridge, &mac);
+            let row = service.session(&session).unwrap();
+            assert_eq!(row.process_state, "running");
+            assert_eq!(row.state, expected);
+        }
+        assert!(service.orca_only(&session));
+        service.send_to_plugin(&session, "hello").await.unwrap();
+        assert_eq!(sent(&orca).len(), 1);
+        *panes.listed.lock().unwrap() = None;
+        refresh(&service, &bridge, &mac);
+        attached(&service, &[]).await;
+        assert_ne!(service.session(&session).unwrap().process_state, "running");
+        assert!(service.require_desktop_input(&session).is_err());
     }
 
     #[tokio::test]

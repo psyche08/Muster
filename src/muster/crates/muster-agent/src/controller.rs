@@ -62,6 +62,10 @@ pub type ControllerEvents = mpsc::Sender<(String, ControllerEvent)>;
 #[async_trait]
 pub trait Controller: Send + Sync {
     fn kind(&self) -> ControllerKind;
+    /// An Orca terminal is distinct from a provider's own plugin.
+    fn orca_terminal(&self) -> bool {
+        false
+    }
     fn session_id(&self) -> String;
     fn state(&self) -> SessionState;
     fn process_identity(&self) -> ProcessIdentity;

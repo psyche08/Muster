@@ -417,10 +417,12 @@ pub(crate) fn client_label(s: &AgentSession) -> &str {
         ("claude-cli", _) | ("claude", "cli" | "exec") => "Claude CLI", // i18n: product name
         ("codex", "sdk") => "Codex SDK",                            // i18n: product name
         ("claude", "sdk") => "Claude SDK",                          // i18n: product name
+        ("deepseek", "orca-dsh") => "Orca DSH",
         ("deepseek", _) => "DSH",
+        ("orca-ide", "orca-agent") => "Orca Agent",
         ("orca-ide", "orca-codex") => "Orca codex", // i18n: product name
         ("orca-ide", "orca-claude") => "Orca claude", // i18n: product name
-        ("orca-ide", "orca-dsh") => "Orca dsh",     // i18n: product name
+        ("orca-ide", "orca-dsh") => "Orca DSH",     // i18n: product name
         ("orca", _) => "",                          // Legacy CLI group without a concrete client.
         (provider, _) => muster_core::apps::source_label(provider).unwrap_or(provider),
     }
@@ -863,9 +865,10 @@ mod projection_tests {
             ("claude", "desktop", "Claude Desktop"),
             ("codex-cli", "muster", "Codex CLI"),
             ("deepseek", "", "DSH"),
+            ("deepseek", "orca-dsh", "Orca DSH"),
             ("orca-ide", "orca-codex", "Orca codex"),
             ("orca-ide", "orca-claude", "Orca claude"),
-            ("orca-ide", "orca-dsh", "Orca dsh"),
+            ("orca-ide", "orca-dsh", "Orca DSH"),
             ("orca-ide", "", "Orca"),
             // A row from an older host naming a provider removed in ADR
             // 0447 shows its own name.

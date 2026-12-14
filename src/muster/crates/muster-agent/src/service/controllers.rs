@@ -12,11 +12,10 @@ impl Inner {
     }
 
     pub(super) fn discard_desktop(&mut self, id: &str) {
-        if self
-            .controllers
-            .get(id)
-            .is_some_and(|c| c.kind() == ControllerKind::NativeApp)
-        {
+        if self.controllers.get(id).is_some_and(|c| {
+            c.kind() == ControllerKind::NativeApp
+                || (c.kind() == ControllerKind::Plugin && !c.orca_terminal())
+        }) {
             self.controllers.remove(id);
             self.interactions.retain(|_, owner| owner != id);
         }
@@ -43,10 +42,12 @@ impl AgentService {
         };
         let Some((agent, launch)) = ({
             let inner = self.inner.lock().unwrap();
-            inner
-                .catalog
-                .get(id)
-                .and_then(|d| Some((identity::Agent::of(d.provider.as_str())?, d.launch)))
+            inner.catalog.get(id).and_then(|d| {
+                Some((
+                    identity::Agent::for_provider(d.provider.as_str())?,
+                    d.launch,
+                ))
+            })
         }) else {
             return Ok(());
         };
@@ -82,7 +83,7 @@ impl AgentService {
         if inner
             .catalog
             .get(id)
-            .is_some_and(|d| d.provider.as_str() == agent.as_str())
+            .is_some_and(|d| d.provider.as_str() == agent.provider())
         {
             inner.orca_owners.remember(agent, id.to_owned());
             inner.discard_desktop(id);
@@ -181,7 +182,7 @@ impl AgentService {
         let id = controller.session_id();
         {
             let mut inner = self.inner.lock().unwrap();
-            if (controller.kind() != ControllerKind::Plugin
+            if (!controller.orca_terminal()
                 && inner
                     .catalog
                     .get(&id)
@@ -276,10 +277,7 @@ impl AgentService {
             .catalog
             .get(id)
             .is_some_and(|d| inner.desktop_excluded(&self.config, d))
-            && !inner
-                .controllers
-                .get(id)
-                .is_some_and(|c| c.kind() == ControllerKind::Plugin)
+            && !inner.controllers.get(id).is_some_and(|c| c.orca_terminal())
         {
             drop(inner);
             return Err(self.orca_unavailable());

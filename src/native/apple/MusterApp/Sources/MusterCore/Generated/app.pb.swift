@@ -2817,6 +2817,9 @@ public nonisolated struct Muster_App_NewSessionView: Sendable {
 
   public var creating: Bool = false
 
+  /// The optional text field selects an agent instead of a model.
+  public var selectsOrcaAgent: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6915,6 +6918,25 @@ public nonisolated struct Muster_App_More: Sendable {
   public init() {}
 }
 
+/// Remaining quota for a provider-reported window on this Mac only.
+public nonisolated struct Muster_App_SubscriptionWindow: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var provider: String = String()
+
+  public var minutes: UInt32 = 0
+
+  public var remaining: Double = 0
+
+  public var resetUnix: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Muster_App_MenuBarView: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7046,6 +7068,11 @@ public nonisolated struct Muster_App_MenuBarView: @unchecked Sendable {
   public var announceID: UInt64 {
     get {_storage._announceID}
     set {_uniqueStorage()._announceID = newValue}
+  }
+
+  public var subscriptionWindows: [Muster_App_SubscriptionWindow] {
+    get {_storage._subscriptionWindows}
+    set {_uniqueStorage()._subscriptionWindows = newValue}
   }
 
   /// echo of MenuPanel.open
@@ -11821,7 +11848,7 @@ nonisolated extension Muster_App_NewSessionBrowser: SwiftProtobuf.Message, Swift
 
 nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".NewSessionView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}devices\0\u{3}device_id\0\u{1}provider\0\u{1}places\0\u{1}models\0\u{3}can_browse\0\u{1}browser\0\u{1}creating\0\u{3}selects_orca_agent\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11837,6 +11864,7 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
       case 6: try { try decoder.decodeSingularBoolField(value: &self.canBrowse) }()
       case 7: try { try decoder.decodeSingularMessageField(value: &self._browser) }()
       case 8: try { try decoder.decodeSingularBoolField(value: &self.creating) }()
+      case 9: try { try decoder.decodeSingularBoolField(value: &self.selectsOrcaAgent) }()
       default: break
       }
     }
@@ -11871,6 +11899,9 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
     if self.creating != false {
       try visitor.visitSingularBoolField(value: self.creating, fieldNumber: 8)
     }
+    if self.selectsOrcaAgent != false {
+      try visitor.visitSingularBoolField(value: self.selectsOrcaAgent, fieldNumber: 9)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -11883,6 +11914,7 @@ nonisolated extension Muster_App_NewSessionView: SwiftProtobuf.Message, SwiftPro
     if lhs.canBrowse != rhs.canBrowse {return false}
     if lhs._browser != rhs._browser {return false}
     if lhs.creating != rhs.creating {return false}
+    if lhs.selectsOrcaAgent != rhs.selectsOrcaAgent {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -18708,9 +18740,54 @@ nonisolated extension Muster_App_More: SwiftProtobuf.Message, SwiftProtobuf._Mes
   }
 }
 
+nonisolated extension Muster_App_SubscriptionWindow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SubscriptionWindow"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}provider\0\u{1}minutes\0\u{1}remaining\0\u{3}reset_unix\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.provider) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.minutes) }()
+      case 3: try { try decoder.decodeSingularDoubleField(value: &self.remaining) }()
+      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.resetUnix) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.provider.isEmpty {
+      try visitor.visitSingularStringField(value: self.provider, fieldNumber: 1)
+    }
+    if self.minutes != 0 {
+      try visitor.visitSingularUInt32Field(value: self.minutes, fieldNumber: 2)
+    }
+    if self.remaining.bitPattern != 0 {
+      try visitor.visitSingularDoubleField(value: self.remaining, fieldNumber: 3)
+    }
+    if self.resetUnix != 0 {
+      try visitor.visitSingularUInt64Field(value: self.resetUnix, fieldNumber: 4)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_SubscriptionWindow, rhs: Muster_App_SubscriptionWindow) -> Bool {
+    if lhs.provider != rhs.provider {return false}
+    if lhs.minutes != rhs.minutes {return false}
+    if lhs.remaining != rhs.remaining {return false}
+    if lhs.resetUnix != rhs.resetUnix {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MenuBarView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}service\0\u{1}mode\0\u{1}badge\0\u{3}icon_label\0\u{1}summary\0\u{1}attention\0\u{3}attention_more\0\u{1}sessions\0\u{3}sessions_more\0\u{3}offline_hosts\0\u{3}sessions_empty\0\u{1}devices\0\u{3}devices_more\0\u{3}quit_keeps_sharing\0\u{3}quit_caption\0\u{3}pause_and_quit_label\0\u{1}focus\0\u{3}focus_id\0\u{1}announce\0\u{3}announce_id\0\u{3}panel_open\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}service\0\u{1}mode\0\u{1}badge\0\u{3}icon_label\0\u{1}summary\0\u{1}attention\0\u{3}attention_more\0\u{1}sessions\0\u{3}sessions_more\0\u{3}offline_hosts\0\u{3}sessions_empty\0\u{1}devices\0\u{3}devices_more\0\u{3}quit_keeps_sharing\0\u{3}quit_caption\0\u{3}pause_and_quit_label\0\u{1}focus\0\u{3}focus_id\0\u{1}announce\0\u{3}announce_id\0\u{3}panel_open\0\u{3}subscription_windows\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -18734,6 +18811,7 @@ nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtob
     var _focusID: UInt64 = 0
     var _announce: String = String()
     var _announceID: UInt64 = 0
+    var _subscriptionWindows: [Muster_App_SubscriptionWindow] = []
     var _panelOpen: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
@@ -18766,6 +18844,7 @@ nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtob
       _focusID = source._focusID
       _announce = source._announce
       _announceID = source._announceID
+      _subscriptionWindows = source._subscriptionWindows
       _panelOpen = source._panelOpen
     }
   }
@@ -18807,6 +18886,7 @@ nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtob
         case 20: try { try decoder.decodeSingularStringField(value: &_storage._announce) }()
         case 21: try { try decoder.decodeSingularUInt64Field(value: &_storage._announceID) }()
         case 22: try { try decoder.decodeSingularBoolField(value: &_storage._panelOpen) }()
+        case 23: try { try decoder.decodeRepeatedMessageField(value: &_storage._subscriptionWindows) }()
         default: break
         }
       }
@@ -18885,6 +18965,9 @@ nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtob
       if _storage._panelOpen != false {
         try visitor.visitSingularBoolField(value: _storage._panelOpen, fieldNumber: 22)
       }
+      if !_storage._subscriptionWindows.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._subscriptionWindows, fieldNumber: 23)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -18915,6 +18998,7 @@ nonisolated extension Muster_App_MenuBarView: SwiftProtobuf.Message, SwiftProtob
         if _storage._focusID != rhs_storage._focusID {return false}
         if _storage._announce != rhs_storage._announce {return false}
         if _storage._announceID != rhs_storage._announceID {return false}
+        if _storage._subscriptionWindows != rhs_storage._subscriptionWindows {return false}
         if _storage._panelOpen != rhs_storage._panelOpen {return false}
         return true
       }

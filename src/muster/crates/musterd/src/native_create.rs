@@ -31,7 +31,14 @@ pub(crate) fn validate(r: &v1::AgentNativeCreateRequest) -> Result<(), Error> {
 }
 
 fn well_formed(r: &v1::AgentNativeCreateRequest, providers: &[&str]) -> Result<(), Error> {
-    if r.op_id.is_empty()
+    if (!r.orca_agent.is_empty()
+        && (r.provider != "orca-ide"
+            || r.orca_agent.len() > 64
+            || !r
+                .orca_agent
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')))
+        || r.op_id.is_empty()
         || r.prompt.trim().is_empty()
         || r.prompt.len() > 1024 * 1024
         || !providers.contains(&r.provider.as_str())
@@ -383,6 +390,7 @@ async fn through_orca(
             let held = (provider_lock, console);
             let platform = daemon.platform().clone();
             let (operation, prompt) = (r.op_id.clone(), r.prompt.clone());
+            let selected = (!r.orca_agent.is_empty()).then(|| r.orca_agent.clone());
             let launched = control_guard::spawn_blocking(move || {
                 let _held = held;
                 // The queue may have waited: check the Mac again just
@@ -392,7 +400,7 @@ async fn through_orca(
                         daemon_errors::MAC_NO_LONGER_UNLOCKED_NOTHING_CREATED
                     )));
                 }
-                bridge.create(process, &operation, &cwd, &prompt)
+                bridge.create_as(process, &operation, &cwd, &prompt, selected.as_deref())
             })
             .await
             .map_err(|e| Error::UnknownOutcome(e.to_string().into()))?;
@@ -685,6 +693,17 @@ mod tests {
 
     /// A model or effort is a name exactly as the app shows it; anything
     /// else is refused before the ledger, the console or the app.
+    #[test]
+    fn only_orca_accepts_an_explicit_agent() {
+        let mut r = request("codex");
+        r.orca_agent = "dsh".into();
+        assert!(validate(&r).is_err());
+        r.provider = "orca-ide".into();
+        assert!(well_formed(&r, &["orca-ide"]).is_ok());
+        r.orca_agent = "dsh --debug".into();
+        assert!(well_formed(&r, &["orca-ide"]).is_err());
+    }
+
     #[test]
     fn options_are_exact_short_names() {
         let mut r = request("claude");

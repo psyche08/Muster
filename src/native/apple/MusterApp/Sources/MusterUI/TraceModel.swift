@@ -332,11 +332,13 @@ struct TraceLedger: Equatable {
 
     /// Keep only records matching `query`, keeping their turns (a turn whose
     /// rows all miss disappears). An empty query returns the ledger itself.
-    func filtering(_ query: String) -> TraceLedger {
+    func filtering(_ query: String, failuresOnly: Bool = false) -> TraceLedger {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return self }
+        guard failuresOnly || !trimmed.isEmpty else { return self }
         let kept = turns.compactMap { turn -> TraceTurn? in
-            let records = turn.records.filter { $0.matches(search: trimmed) }
+            let records = turn.records.filter {
+                (!failuresOnly || $0.isError) && (trimmed.isEmpty || $0.matches(search: trimmed))
+            }
             guard !records.isEmpty else { return nil }
             return TraceTurn(id: turn.id, index: turn.index, number: turn.number, label: turn.label, records: records)
         }
