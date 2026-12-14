@@ -1283,7 +1283,7 @@ async fn thirty_viewer_switches_and_racing_answers_use_one_codex_turn() {
             .await
             .unwrap();
         assert_eq!(page.messages.iter().filter(|m| m.role == "user").count(), 1);
-        assert_eq!(source.pending(&id), [prompt.clone()]);
+        assert_eq!(source.pending(&id), std::slice::from_ref(&prompt));
         first = second;
     }
     let mut second = events.subscribe();
@@ -1359,7 +1359,7 @@ async fn claude_stdio_handoff_delivers_each_explicit_decision_once() {
         let _second = events.subscribe();
         source.watch(std::slice::from_ref(&id));
         source.refresh(&id).await.unwrap();
-        assert_eq!(source.pending(&id), [card.clone()]);
+        assert_eq!(source.pending(&id), std::slice::from_ref(&card));
         let reply = || {
             if action == "two questions" {
                 assert_eq!(card.questions.len(), 2);

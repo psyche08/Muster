@@ -50,6 +50,7 @@ impl AgentService {
                 catalog: HashMap::new(),
                 open: HashMap::new(),
                 controllers: HashMap::new(),
+                orca_owners: Default::default(),
                 interactions: HashMap::new(),
                 exited: HashSet::new(),
                 runtime: HashMap::new(),

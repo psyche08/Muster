@@ -1270,6 +1270,21 @@ en = "Orca is not ready"
 zh-Hans = "Orca 尚未就绪"
 note = "Sent as unavailable."
 
+[orca_identity_unavailable]
+en = "Could not verify the terminal owner. Check Orca’s identity database and try again."
+zh-Hans = "无法确认 terminal 归属。请检查 Orca 身份记录后重试。"
+note = "Sent as unavailable."
+
+[orca_terminal_disabled]
+en = "This session belongs to Orca. Enable Orca control in Muster on the host Mac."
+zh-Hans = "此会话属于 Orca。请在主机 Mac 的 Muster 中开启 Orca 控制。"
+note = "Sent as unavailable."
+
+[orca_terminal_unbound]
+en = "This session belongs to Orca. Open its original terminal in Orca and check that the agent is running."
+zh-Hans = "此会话属于 Orca。请在 Orca 中打开原 terminal 并确认 agent 正在运行。"
+note = "Sent as unavailable."
+
 [orca_not_running_mac_orca_version]
 en = "Orca is not running on this Mac, or this Orca version is not verified"
 zh-Hans = "Orca 未在这台 Mac 上运行，或此 Orca 版本未经验证"

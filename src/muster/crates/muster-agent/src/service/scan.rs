@@ -145,7 +145,7 @@ impl AgentService {
         };
         let sources = self.sources.clone();
         let archive = self.archive.clone();
-        let Ok((found, mut sections)) = tokio::task::spawn_blocking(move || {
+        let Ok((found, mut sections, owners)) = tokio::task::spawn_blocking(move || {
             (
                 Self::scan_all(&config, &archive, &cache, &sources, &changes),
                 if changes.metadata_changed(&config) {
@@ -153,6 +153,12 @@ impl AgentService {
                 } else {
                     previous_sections
                 },
+                config
+                    .orca
+                    .home
+                    .as_deref()
+                    .filter(|home| discovery::store_changed(&changes, home, orca_ide::identity::DB))
+                    .map(orca_ide::identity::owners),
             )
         })
         .await
@@ -210,7 +216,8 @@ impl AgentService {
                     }
                 }
             }
-            let changed = sections != inner.sections
+            let changed = owners.is_some_and(|read| inner.orca_owners.merge(read))
+                || sections != inner.sections
                 || new_catalog.len() != inner.catalog.len()
                 || new_catalog.iter().any(|(id, d)| {
                     inner.catalog.get(id).is_none_or(|old| {
@@ -237,6 +244,11 @@ impl AgentService {
                 .collect();
             for id in &replaced {
                 inner.open.remove(id);
+            }
+            for d in new_catalog.values() {
+                if inner.desktop_excluded(&self.config, d) {
+                    inner.discard_desktop(&d.id);
+                }
             }
             inner.catalog = new_catalog;
             inner.sections = sections;

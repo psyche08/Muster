@@ -34,7 +34,7 @@ impl AgentService {
                 Some(d)
                     if d.provider.driver().predicts()
                         && !d.hidden
-                        && !self.config.in_orca_agent_home(&d.path)
+                        && !inner.desktop_excluded(&self.config, d)
                         && inner.watching.contains_key(&id) =>
                 {
                     d.clone()

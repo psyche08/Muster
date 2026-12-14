@@ -3406,6 +3406,11 @@ async fn native_operation(
     request: Req,
     session: Result<String, Error>,
 ) -> Result<Resp, Error> {
+    if let Ok(id) = &session
+        && let Some(agent) = daemon.agent()
+    {
+        agent.check_terminal_owner(id).await?;
+    }
     // A session driven through its app's plugin (DeepSeek Harness, ADR
     // 0074) needs no Accessibility, input quiet or navigation; the queue,
     // the desktop lock, Locked Use and the ledger apply as to any session.
@@ -3487,6 +3492,16 @@ async fn native_operation(
         "Agent {what} op={op_id:?} target={session:?}: route selection started queue_ms={}",
         preparation_started.elapsed().as_millis()
     );
+    // A host change while this request waited must never transfer an
+    // already prepared operation to a different writer.
+    if !plugin {
+        agent.check_terminal_owner(&session).await?;
+        if agent.orca_only(&session) {
+            return Err(Error::Conflict(muster_agent::display!(
+                agent_errors::SELECTED_SESSION_CHANGED_UNOBSERVABLE
+            )));
+        }
+    }
     #[cfg(any(windows, target_os = "macos"))]
     let writer = if !plugin
         && matches!(&request, Req::AgentSend(_))

@@ -162,7 +162,7 @@ next = "$next"
 back = "$back"
 other = "$other"
 paged = false
-refresh_renderer = false
+refresh_renderer = true
 button_choices = false
 immediate_suggestions = true
 

@@ -277,7 +277,7 @@ impl crate::AgentService {
                     Error::NotFound(crate::display!(agent_errors::SIDE_CHAT_SOURCE))
                 })?;
                 // A side question would fork through the desktop login.
-                if self.config.in_orca_agent_home(&source.path) {
+                if inner.desktop_excluded(&self.config, &source) {
                     return Err(Error::Unavailable(crate::display!(
                         agent_errors::SIDE_CHAT_ORCA_CONFIG_FOLDER
                     )));

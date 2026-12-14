@@ -208,7 +208,7 @@ impl AgentService {
             .ok_or_else(changed)?;
         if super::local_id(&d) != Some(id)
             || d.archived
-            || self.config.in_orca_claude_home(&d.path)
+            || self.orca_only(id)
             || !self
                 .session(id)
                 .is_some_and(|s| s.mode == "code" && !s.read_only)

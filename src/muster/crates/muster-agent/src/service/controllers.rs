@@ -2,7 +2,112 @@
 
 use crate::*;
 
+impl Inner {
+    pub(super) fn orca_only(&self, config: &AgentConfig, d: &Discovered) -> bool {
+        config.in_orca_agent_home(&d.path) || self.orca_owners.contains(d)
+    }
+
+    pub(crate) fn desktop_excluded(&self, config: &AgentConfig, d: &Discovered) -> bool {
+        self.orca_only(config, d) || self.orca_owners.uncertain(d)
+    }
+
+    pub(super) fn discard_desktop(&mut self, id: &str) {
+        if self
+            .controllers
+            .get(id)
+            .is_some_and(|c| c.kind() == ControllerKind::NativeApp)
+        {
+            self.controllers.remove(id);
+            self.interactions.retain(|_, owner| owner != id);
+        }
+    }
+}
+
 impl AgentService {
+    /// History and provider scopes keep their original identity. Only the
+    /// host of the terminal may write, including after a pane disappears.
+    pub fn orca_only(&self, id: &str) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .catalog
+            .get(id)
+            .is_some_and(|d| inner.orca_only(&self.config, d))
+    }
+
+    /// Close the race between terminal creation and discovery. A new link
+    /// can only remove desktop authority. Live RPC still supplies the pane.
+    pub async fn check_terminal_owner(&self, id: &str) -> Result<(), Error> {
+        use orca_ide::identity;
+        let Some(home) = self.config.orca.home.as_ref() else {
+            return Ok(());
+        };
+        let Some((agent, launch)) = ({
+            let inner = self.inner.lock().unwrap();
+            inner
+                .catalog
+                .get(id)
+                .and_then(|d| Some((identity::Agent::of(d.provider.as_str())?, d.launch)))
+        }) else {
+            return Ok(());
+        };
+        if self.orca_only(id) {
+            return Ok(());
+        }
+        let (home, key) = (home.clone(), id.to_owned());
+        let linked = tokio::task::spawn_blocking(move || identity::linked(&home, agent, &key))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?;
+        match linked {
+            Ok(true) => self.bind_terminal(id, agent),
+            Ok(false) => {
+                if launch == "cli" {
+                    log::info!(
+                        "Terminal route: no local Orca identity for {} CLI",
+                        agent.as_str()
+                    );
+                }
+            }
+            Err(_) if launch != "desktop" => {
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::ORCA_IDENTITY_UNAVAILABLE
+                )));
+            }
+            Err(_) => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn bind_terminal(&self, id: &str, agent: orca_ide::identity::Agent) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner
+            .catalog
+            .get(id)
+            .is_some_and(|d| d.provider.as_str() == agent.as_str())
+        {
+            inner.orca_owners.remember(agent, id.to_owned());
+            inner.discard_desktop(id);
+        }
+    }
+
+    pub(crate) fn orca_unavailable(&self) -> Error {
+        if !self.config.orca.control.is_on() {
+            return Error::Unavailable(crate::display!(agent_errors::ORCA_TERMINAL_DISABLED));
+        }
+        let online = self
+            .links
+            .iter()
+            .find(|(p, _)| *p == orca_ide::PROVIDER)
+            .and_then(|(_, l)| l.clone().as_any().downcast::<orca_ide::live::Bridge>().ok())
+            .is_some_and(|b| b.serving().is_ok());
+        if online {
+            Error::Unavailable(crate::display!(agent_errors::ORCA_TERMINAL_UNBOUND))
+        } else {
+            Error::Unavailable(crate::display!(
+                agent_errors::ORCA_NOT_RUNNING_MAC_ORCA_VERSION
+            ))
+        }
+    }
+
     pub(crate) async fn controller_loop(
         self: Arc<Self>,
         mut rx: mpsc::Receiver<(String, ControllerEvent)>,
@@ -80,7 +185,7 @@ impl AgentService {
                 && inner
                     .catalog
                     .get(&id)
-                    .is_some_and(|d| self.config.in_orca_agent_home(&d.path)))
+                    .is_some_and(|d| inner.desktop_excluded(&self.config, d)))
                 || inner
                     .controllers
                     .get(&id)
@@ -166,6 +271,18 @@ impl AgentService {
             return Err(Error::Unavailable(crate::display!(
                 agent_errors::SUBAGENT_TRANSCRIPTS_READ_ONLY_USE_PARENT
             )));
+        }
+        if inner
+            .catalog
+            .get(id)
+            .is_some_and(|d| inner.desktop_excluded(&self.config, d))
+            && !inner
+                .controllers
+                .get(id)
+                .is_some_and(|c| c.kind() == ControllerKind::Plugin)
+        {
+            drop(inner);
+            return Err(self.orca_unavailable());
         }
         if let Some(controller) = inner.controllers.get(id) {
             return Ok(controller.clone());
