@@ -604,3 +604,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0492](0492-orca-session-ownership.md) | Accepted | Keep Orca terminal sessions on Orca and match split Codex questions |
 | [0493](0493-orca-runtime-codex.md) | Accepted | Discover linked Codex sessions in Orca’s runtime home |
 | [0494](0494-desktop-send-preparation.md) | Accepted | Record desktop send preparation failures in the existing ledger |
+| [0495](0495-bundled-app-tools.md) | Accepted | Recognize the compact macOS desktop Code launch |

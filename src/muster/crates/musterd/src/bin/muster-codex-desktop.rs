@@ -36,6 +36,11 @@ mod launcher {
             .ok_or_else(|| io::Error::other("Missing signed desktop CLI"))
     }
 
+    const BUNDLED_APP_TOOLS: &str = concat!(
+        "plugins.codex-app-tools@openai-bundled",
+        ".mcp_servers.codex_app.enabled=true"
+    );
+
     fn desktop(args: &[OsString], windows: bool) -> bool {
         let mut rest = args;
         while let [flag, _, tail @ ..] = rest {
@@ -50,8 +55,22 @@ mod launcher {
             args.windows(2)
                 .any(|pair| pair[0] == "-c" && pair[1].to_string_lossy().starts_with(name))
         };
-        // The same Mac build may omit the storage setting. Require
-        // both desktop MCP roots and the feature gate in that variant.
+        // The compact macOS launch omits storage and both MCP roots.
+        // Match its complete command so a startup probe cannot qualify.
+        if !windows
+            && args.iter().map(OsString::as_os_str).eq([
+                "-c",
+                "features.code_mode_host=true",
+                "app-server",
+                "--analytics-default-enabled",
+                "-c",
+                "features.statsig_gates=true",
+                "-c",
+                BUNDLED_APP_TOOLS,
+            ])
+        {
+            return true;
+        }
         let has_mcp_root = |flag: &str| {
             rest.windows(4).any(|args| {
                 args[0] == flag
@@ -315,6 +334,27 @@ mod launcher {
             "/fixture/tools",
         ] {
             assert!(!matches(&command.replace(missing, ""), false));
+        }
+    }
+
+    #[test]
+    fn compact_mac_launch_requires_the_bundled_app_tools_command() {
+        let command = &format!(
+            "-c features.code_mode_host=true app-server --analytics-default-enabled -c features.statsig_gates=true -c {BUNDLED_APP_TOOLS}"
+        );
+        let args = |s: &str| s.split_whitespace().map(OsString::from).collect::<Vec<_>>();
+        assert!(desktop(&args(command), false));
+        assert!(!desktop(&args(command), true));
+        for change in [
+            command.replace("enabled=true", "enabled=false"),
+            command.replace("openai-bundled", "fixture"),
+            command.replace("-c features.statsig_gates=true ", ""),
+            command.replace("code_mode_host=true", "code_mode_host=false"),
+            format!("{command} --print-startup-config"),
+            format!("{command} --stdio"),
+            format!("{command} --listen=off"),
+        ] {
+            assert!(!desktop(&args(&change), false));
         }
     }
 
