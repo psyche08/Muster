@@ -28,7 +28,7 @@ path = "src/main.rs"
 [dependencies]
 muster-local = { path = "../muster-local" }
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 sha2.workspace = true
 muster-acp = { path = "../muster-acp" }
 url = { version = "2", features = ["serde"] }

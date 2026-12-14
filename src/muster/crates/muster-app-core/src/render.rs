@@ -216,6 +216,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         network: state.network.clone(),
         pending: state.pending.clone(),
         selected_device: state.target(),
+        can_rename_devices: state.can_invite(),
         can_invite: state.can_invite(),
         invite: state.invite.clone().filter(|_| state.can_invite()),
         join: Some(app::JoinView {

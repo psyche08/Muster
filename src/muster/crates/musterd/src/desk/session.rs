@@ -27,6 +27,8 @@ struct State {
     observed: Option<Observed>,
     /// Between `WillSleep` and `DidWake` (or `SleepCancelled`).
     asleep: bool,
+    power_edge: u64,
+    lock_edge: u64,
 }
 
 /// A session on the console, logged in, unlocked, with its screens awake:
@@ -54,6 +56,12 @@ impl Feed {
     pub(crate) fn signal(&self, signal: Signal) {
         let mut state = self.state();
         let mut observed = state.observed.unwrap_or(ACTIVE);
+        if matches!(
+            signal,
+            Signal::WillSleep | Signal::DidWake | Signal::SleepCancelled | Signal::WillPowerOn
+        ) {
+            state.power_edge = state.power_edge.wrapping_add(1);
+        }
         match signal {
             Signal::WillSleep => {
                 state.asleep = true;
@@ -64,7 +72,12 @@ impl Feed {
                 return;
             }
             Signal::WillPowerOn => return,
-            Signal::ScreenLocked => observed.screen_locked = true,
+            Signal::ScreenLocked => {
+                if !observed.screen_locked {
+                    state.lock_edge = state.lock_edge.wrapping_add(1);
+                }
+                observed.screen_locked = true;
+            }
             Signal::ScreenUnlocked => observed.screen_locked = false,
             Signal::ScreensDidSleep => observed.screens_asleep = true,
             Signal::ScreensDidWake => observed.screens_asleep = false,
@@ -74,6 +87,12 @@ impl Feed {
             Signal::LoginEnded => observed.login_done = false,
         }
         state.observed = Some(observed);
+    }
+
+    /// Edges only. Neither startup snapshots nor login changes publish a lock.
+    pub(crate) fn lock_edges(&self) -> (u64, u64) {
+        let state = self.state();
+        (state.lock_edge, state.power_edge)
     }
 
     /// A sleep is under way: nothing may be injected any more. Only an

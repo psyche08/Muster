@@ -57,19 +57,19 @@ final class MenuPanelLayoutTests: XCTestCase {
     func testSectionsKeepTheirFixedOrder() {
         let body = PanelLayout.body(menuBar: PanelFixtures.menuBar(), desk: PanelFixtures.desk(),
                                     monitors: PanelFixtures.monitors())
-        XCTAssertEqual(body, .sections([.attention, .sessions, .sharedMacs, .displays, .devices]))
+        XCTAssertEqual(body, .sections([.attention, .sessions, .sharedMacs, .displays]))
     }
 
     /// Sections show by presence and `supported`; Sessions and Devices
     /// always, with Rust's empty text.
     func testSectionsFollowPresence() {
         XCTAssertEqual(PanelLayout.body(menuBar: PanelFixtures.menuBar(attention: [], sessions: []), desk: nil, monitors: nil),
-                       .sections([.sessions, .devices]))
+                       .sections([.sessions]))
         var unsupported = PanelFixtures.desk()
         unsupported.supported = false
         XCTAssertEqual(PanelLayout.body(menuBar: PanelFixtures.menuBar(attention: []), desk: unsupported,
                                         monitors: PanelFixtures.monitors()),
-                       .sections([.sessions, .displays, .devices]))
+                       .sections([.sessions, .displays]))
     }
 
     func testBeforeTheCoreAndWhileTheServiceStartsTheBodyIsStarting() {
@@ -110,7 +110,6 @@ final class MenuPanelLayoutTests: XCTestCase {
             .session("mac-b/codex/s2"), .session("mac-b/codex/s1"), .sessionsMore,
             .monitor("monitors.uuid-built-in"), .monitor("monitors.uuid-studio"), .moreActions("monitors.uuid-studio"),
             .disconnected(lg), .action(lg, "reconnect"), .action(lg, "forget"),
-            .device("mac-a"), .device("mac-b"),
             .settings, .quit,
         ])
         XCTAssertEqual(PanelLayout.focusOrder(body: .starting, menuBar: nil, monitors: nil), [.open, .settings, .quit])

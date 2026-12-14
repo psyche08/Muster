@@ -2466,3 +2466,17 @@ async fn settings_actions_raise_the_main_window_and_save_the_draft() {
         }
     )));
 }
+
+#[test]
+fn lock_picker_off_host_and_only_shared_peers() {
+    let mut state = macs();
+    let mut status = ready(&[("mac-b", true), ("mac-c", false)]);
+    let policy = status.policy.as_mut().unwrap();
+    policy.lock_source = "mac-b".into();
+    policy.follow_desk_locks = true;
+    set_status(&mut state, status);
+    let view = desk(&state);
+    assert_eq!(view.lock_source, "mac-b");
+    let values: Vec<_> = view.lock_sources.iter().map(|c| c.value.as_str()).collect();
+    assert_eq!(values, ["", state.self_id.as_str(), "mac-b"]);
+}

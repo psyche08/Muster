@@ -742,6 +742,7 @@ async fn raw_target_with(
     )
     .await;
     let free = proto::Status {
+        lock_token: 0,
         availability: proto::Availability::Available as i32,
         reasons: Vec::new(),
         occupancy: proto::Occupancy::Free as i32,
@@ -7396,6 +7397,60 @@ async fn taken_off_the_peers_desk_the_pair_forgets_its_lane() {
     assert!(!lane.required && !lane.learned, "{lane:#?}");
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert!(a.node().lanes_up().is_empty() && b.node().lanes_up().is_empty());
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// Two real encrypted links, fake console adapters only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn selected_lock_source_is_one_way_and_revocable() {
+    use muster_desk::policy::LockEvent;
+    use muster_platform::session_signals::Signal;
+    let (macs, a_desk, b_desk, _) = pair().await;
+    let (a, b) = (&macs[0], &macs[1]);
+    let select = |source: String| {
+        Op::SetOptions(v1::DeskOptions {
+            lock_source: Some(source),
+            ..Default::default()
+        })
+    };
+    assert!(a_desk.snapshot().await.lock_followers.is_empty());
+    owner(a, select(a.id().to_hex())).await.unwrap();
+    owner(b, select(a.id().to_hex())).await.unwrap();
+    until("only B follows A", &a_desk, |s| {
+        s.lock_followers == [b.id()]
+    })
+    .await;
+    assert!(b_desk.snapshot().await.lock_followers.is_empty());
+    a_desk.local_input().await;
+    a_desk.session(Signal::ScreenLocked);
+    until("B to accept one lock", &b_desk, |s| {
+        s.lock_history == [LockEvent::LockedBy(a.id())]
+    })
+    .await;
+    b_desk.session(Signal::ScreenLocked);
+    a_desk.session(Signal::ScreenUnlocked);
+    owner(b, select(String::new())).await.unwrap();
+    b_desk.session(Signal::ScreenUnlocked);
+    until("B to withdraw its lock offer", &a_desk, |s| {
+        s.lock_followers.is_empty()
+    })
+    .await;
+    a_desk.local_input().await;
+    a_desk.session(Signal::ScreenLocked);
+    tokio::time::sleep(Duration::from_millis(1400)).await;
+    assert_eq!(
+        b_desk.snapshot().await.lock_history,
+        [LockEvent::LockedBy(a.id())]
+    );
+    assert!(
+        !a_desk
+            .snapshot()
+            .await
+            .lock_history
+            .iter()
+            .any(|e| matches!(e, LockEvent::LockedBy(_)))
+    );
     a.shutdown().await;
     b.shutdown().await;
 }

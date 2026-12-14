@@ -919,6 +919,7 @@ message ViewModel {
   // The tab the screen belongs to (DESKTOP_CHATS, AGENTS, TERMINALS or HOME):
   // the switcher's selection, and the list beside a Mac's split view.
   Screen workspace = 28;
+  bool can_rename_devices = 418;
   bool can_invite = 29; // Rust-owned local admin capability; shells only render it.
   AccessView device_access = 30;
   AccessView join_access = 31;
@@ -1674,6 +1675,9 @@ message DeskView {
   repeated PermissionRow permissions = 27;
   DeskLayoutView layout = 28;          // the mini map; absent with no tile
   DeskDraftView draft = 29;            // present while the arrangement sheet is open
+  string lock_source = 42;
+  repeated DeskChoice lock_sources = 43;
+  string lock_label = 44;
   bool allow_relay = 30;               // "Allow sharing over relay connections"
   string interface = 31;               // the selected DeskChoice.value
   repeated DeskChoice interface_options = 32;  // "Connect over" (ADR 0452)
@@ -1946,6 +1950,7 @@ message DeskIntent {
   oneof op {
     bool set_enabled = 1;              // "Share with other Macs"
     DeskShare set_share = 2;           // "Share with {mac}" off only; on is share_action
+    string set_lock_source = 10;
     bool set_allow_relay = 3;
     string set_interface = 4;          // a DeskChoice.value
     DragTile drag_tile = 5;

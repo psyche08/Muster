@@ -1777,6 +1777,9 @@ pub(super) fn msg_agents(
                     .then_with(|| a.id.cmp(&b.id))
             });
         }
+        Err(error) if super::catalog::no_agent_service(&error) => {
+            state.agents_errors.remove(&device);
+        }
         Err(error) => {
             let notice = super::catalog::failure_notice(state, &device, &error);
             state.agents_errors.insert(device, notice);

@@ -153,7 +153,9 @@ private struct MulticaRouteRow: View {
                 TextField("可执行文件的绝对路径", text: $draft.customPath)
                     .accessibilityIdentifier("multica-route-\(status.provider)-path")
             }
-            LabeledContent("新任务使用", value: status.effective)
+            if !status.effective.isEmpty {
+                LabeledContent("新任务使用", value: status.effective)
+            }
             if !status.message.isEmpty {
                 Label(status.message, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.orange)

@@ -186,6 +186,7 @@ fn options(
     interface: Option<String>,
 ) -> v1::DeskOptions {
     v1::DeskOptions {
+        lock_source: None,
         follow_desk_locks: follow_locks.map(Switch::on),
         allow_relay: relay.map(Switch::on),
         interface,

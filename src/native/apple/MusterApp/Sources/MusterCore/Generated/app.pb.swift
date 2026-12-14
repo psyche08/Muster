@@ -5029,6 +5029,11 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
     set {_uniqueStorage()._workspace = newValue}
   }
 
+  public var canRenameDevices: Bool {
+    get {_storage._canRenameDevices}
+    set {_uniqueStorage()._canRenameDevices = newValue}
+  }
+
   /// Rust-owned local admin capability; shells only render it.
   public var canInvite: Bool {
     get {_storage._canInvite}
@@ -7408,6 +7413,21 @@ public nonisolated struct Muster_App_DeskView: @unchecked Sendable {
   /// Clears the value of `draft`. Subsequent reads from it will return its default value.
   public mutating func clearDraft() {_uniqueStorage()._draft = nil}
 
+  public var lockSource: String {
+    get {_storage._lockSource}
+    set {_uniqueStorage()._lockSource = newValue}
+  }
+
+  public var lockSources: [Muster_App_DeskChoice] {
+    get {_storage._lockSources}
+    set {_uniqueStorage()._lockSources = newValue}
+  }
+
+  public var lockLabel: String {
+    get {_storage._lockLabel}
+    set {_uniqueStorage()._lockLabel = newValue}
+  }
+
   /// "Allow sharing over relay connections"
   public var allowRelay: Bool {
     get {_storage._allowRelay}
@@ -8350,6 +8370,14 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
     set {op = .setShare(newValue)}
   }
 
+  public var setLockSource: String {
+    get {
+      if case .setLockSource(let v)? = op {return v}
+      return String()
+    }
+    set {op = .setLockSource(newValue)}
+  }
+
   public var setAllowRelay: Bool {
     get {
       if case .setAllowRelay(let v)? = op {return v}
@@ -8418,6 +8446,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
     case setEnabled(Bool)
     /// "Share with {mac}" off only; on is share_action
     case setShare(Muster_App_DeskShare)
+    case setLockSource(String)
     case setAllowRelay(Bool)
     /// a DeskChoice.value
     case setInterface(String)
@@ -15311,7 +15340,7 @@ nonisolated extension Muster_App_MulticaWorkspaceView: SwiftProtobuf.Message, Sw
 
 nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ViewModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{b}presence\0\u{c}\u{e}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{3}can_rename_devices\0\u{b}presence\0\u{c}\u{e}\u{1}")
 
   fileprivate class _StorageClass {
     var _screen: Muster_App_Screen = .onboarding
@@ -15343,6 +15372,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
     var _desktopUpdate: Muster_App_DesktopUpdateView? = nil
     var _desktopChats: Muster_App_DesktopChatsView? = nil
     var _workspace: Muster_App_Screen = .onboarding
+    var _canRenameDevices: Bool = false
     var _canInvite: Bool = false
     var _deviceAccess: Muster_App_AccessView? = nil
     var _joinAccess: Muster_App_AccessView? = nil
@@ -15404,6 +15434,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       _desktopUpdate = source._desktopUpdate
       _desktopChats = source._desktopChats
       _workspace = source._workspace
+      _canRenameDevices = source._canRenameDevices
       _canInvite = source._canInvite
       _deviceAccess = source._deviceAccess
       _joinAccess = source._joinAccess
@@ -15495,6 +15526,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         case 372: try { try decoder.decodeSingularMessageField(value: &_storage._menuBar) }()
         case 373: try { try decoder.decodeSingularMessageField(value: &_storage._settingsSection) }()
         case 417: try { try decoder.decodeSingularMessageField(value: &_storage._appUpdate) }()
+        case 418: try { try decoder.decodeSingularBoolField(value: &_storage._canRenameDevices) }()
         default: break
         }
       }
@@ -15660,6 +15692,9 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       try { if let v = _storage._appUpdate {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 417)
       } }()
+      if _storage._canRenameDevices != false {
+        try visitor.visitSingularBoolField(value: _storage._canRenameDevices, fieldNumber: 418)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -15698,6 +15733,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._desktopUpdate != rhs_storage._desktopUpdate {return false}
         if _storage._desktopChats != rhs_storage._desktopChats {return false}
         if _storage._workspace != rhs_storage._workspace {return false}
+        if _storage._canRenameDevices != rhs_storage._canRenameDevices {return false}
         if _storage._canInvite != rhs_storage._canInvite {return false}
         if _storage._deviceAccess != rhs_storage._deviceAccess {return false}
         if _storage._joinAccess != rhs_storage._joinAccess {return false}
@@ -19220,7 +19256,7 @@ nonisolated extension Muster_App_AccessLine: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0\u{3}release_line\0\u{3}loading_text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{1}key\0\u{1}loading\0\u{1}mode\0\u{1}tone\0\u{1}status\0\u{1}detail\0\u{3}status_fix\0\u{1}enabled\0\u{3}switch_label\0\u{3}switch_caption\0\u{3}switch_editable\0\u{3}switch_disabled_reason\0\u{3}switch_action\0\u{3}concealed_note\0\u{3}sending_to\0\u{1}visitor\0\u{3}release_hint\0\u{3}release_chord\0\u{3}take_back\0\u{1}resume\0\u{3}stopped_by\0\u{1}members\0\u{3}panel_members\0\u{3}members_more\0\u{1}candidates\0\u{1}permissions\0\u{1}layout\0\u{1}draft\0\u{3}allow_relay\0\u{1}interface\0\u{3}interface_options\0\u{3}empty_text\0\u{3}empty_action\0\u{1}notice\0\u{3}notice_tone\0\u{3}paused_for_quit\0\u{3}members_tile\0\u{1}manage\0\u{3}release_line\0\u{3}loading_text\0\u{3}lock_source\0\u{3}lock_sources\0\u{3}lock_label\0")
 
   fileprivate class _StorageClass {
     var _supported: Bool = false
@@ -19252,6 +19288,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
     var _permissions: [Muster_App_PermissionRow] = []
     var _layout: Muster_App_DeskLayoutView? = nil
     var _draft: Muster_App_DeskDraftView? = nil
+    var _lockSource: String = String()
+    var _lockSources: [Muster_App_DeskChoice] = []
+    var _lockLabel: String = String()
     var _allowRelay: Bool = false
     var _interface: String = String()
     var _interfaceOptions: [Muster_App_DeskChoice] = []
@@ -19303,6 +19342,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       _permissions = source._permissions
       _layout = source._layout
       _draft = source._draft
+      _lockSource = source._lockSource
+      _lockSources = source._lockSources
+      _lockLabel = source._lockLabel
       _allowRelay = source._allowRelay
       _interface = source._interface
       _interfaceOptions = source._interfaceOptions
@@ -19374,6 +19416,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         case 39: try { try decoder.decodeSingularMessageField(value: &_storage._manage) }()
         case 40: try { try decoder.decodeSingularStringField(value: &_storage._releaseLine) }()
         case 41: try { try decoder.decodeSingularStringField(value: &_storage._loadingText) }()
+        case 42: try { try decoder.decodeSingularStringField(value: &_storage._lockSource) }()
+        case 43: try { try decoder.decodeRepeatedMessageField(value: &_storage._lockSources) }()
+        case 44: try { try decoder.decodeSingularStringField(value: &_storage._lockLabel) }()
         default: break
         }
       }
@@ -19509,6 +19554,15 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
       if !_storage._loadingText.isEmpty {
         try visitor.visitSingularStringField(value: _storage._loadingText, fieldNumber: 41)
       }
+      if !_storage._lockSource.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lockSource, fieldNumber: 42)
+      }
+      if !_storage._lockSources.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._lockSources, fieldNumber: 43)
+      }
+      if !_storage._lockLabel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._lockLabel, fieldNumber: 44)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -19547,6 +19601,9 @@ nonisolated extension Muster_App_DeskView: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._permissions != rhs_storage._permissions {return false}
         if _storage._layout != rhs_storage._layout {return false}
         if _storage._draft != rhs_storage._draft {return false}
+        if _storage._lockSource != rhs_storage._lockSource {return false}
+        if _storage._lockSources != rhs_storage._lockSources {return false}
+        if _storage._lockLabel != rhs_storage._lockLabel {return false}
         if _storage._allowRelay != rhs_storage._allowRelay {return false}
         if _storage._interface != rhs_storage._interface {return false}
         if _storage._interfaceOptions != rhs_storage._interfaceOptions {return false}
@@ -21008,7 +21065,7 @@ nonisolated extension Muster_App_OpenSettings: SwiftProtobuf.Message, SwiftProto
 
 nonisolated extension Muster_App_DeskIntent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeskIntent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_enabled\0\u{3}set_share\0\u{3}set_allow_relay\0\u{3}set_interface\0\u{3}drag_tile\0\u{3}select_tile\0\u{3}move_tile\0\u{1}place\0\u{3}pause_for_quit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_enabled\0\u{3}set_share\0\u{3}set_allow_relay\0\u{3}set_interface\0\u{3}drag_tile\0\u{3}select_tile\0\u{3}move_tile\0\u{1}place\0\u{3}pause_for_quit\0\u{3}set_lock_source\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21108,6 +21165,14 @@ nonisolated extension Muster_App_DeskIntent: SwiftProtobuf.Message, SwiftProtobu
           self.op = .pauseForQuit(v)
         }
       }()
+      case 10: try {
+        var v: String?
+        try decoder.decodeSingularStringField(value: &v)
+        if let v = v {
+          if self.op != nil {try decoder.handleConflictingOneOf()}
+          self.op = .setLockSource(v)
+        }
+      }()
       default: break
       }
     }
@@ -21154,6 +21219,10 @@ nonisolated extension Muster_App_DeskIntent: SwiftProtobuf.Message, SwiftProtobu
     case .pauseForQuit?: try {
       guard case .pauseForQuit(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularUInt64Field(value: v, fieldNumber: 9)
+    }()
+    case .setLockSource?: try {
+      guard case .setLockSource(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularStringField(value: v, fieldNumber: 10)
     }()
     case nil: break
     }

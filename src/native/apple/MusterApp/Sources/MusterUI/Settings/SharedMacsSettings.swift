@@ -208,6 +208,16 @@ struct SharedMacsSettings: View {
             }
             .toggleStyle(.switch)
             .accessibilityIdentifier("settings-shared-macs-relay")
+            if !desk.lockSources.isEmpty {
+                Picker(desk.lockLabel, selection: Binding(
+                    get: { desk.lockSource }, set: { actions.setLockSource($0) }
+                )) {
+                    ForEach(desk.lockSources, id: \.value) { choice in
+                        Text(choice.label).tag(choice.value)
+                    }
+                }
+                .accessibilityIdentifier("settings-shared-macs-lock-source")
+            }
             if !desk.interfaceOptions.isEmpty {
                 Picker(selection: Binding(
                     get: { desk.interface },

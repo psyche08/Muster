@@ -269,6 +269,7 @@ message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool rel
 message Status {
   Availability availability = 1; repeated Reason reasons = 2;
   Occupancy occupancy = 3; Rights rights_for_you = 4; bool accepts_placement = 5;
+  uint64 lock_token = 6;              // ADR 0498, zero withdraws the offer
 }
 
 message Enter {
@@ -342,6 +343,7 @@ message DeskPolicy {
   bool enabled = 1; bool follow_desk_locks = 2; bool allow_relay = 3;
   reserved 4;                        // send_clipboard, folded into enabled (ADR 0455)
   repeated DeskGrant grants = 5; string stopped_reason = 6;
+  string lock_source = 10;           // ADR 0498, own ID publishes, peer ID follows
   bool clipboard_notice = 9;         // the one-time notice after the ADR 0455 upgrade
 }
 // ADR 0455: one right per Mac. Field 2 was `input`; 3 and 4 were clipboard and displays.
@@ -358,7 +360,7 @@ message DeskRequest { oneof op {
   string decline_invite = 7;
   bool release = 8;                  // Take Back (§5.6 rule 7)
   bool resume = 9;                   // after a chord stop: run.active = true, new epoch (§5.9)
-  DeskOptions set_options = 10;      // follow_desk_locks, allow_relay, interface (send_clipboard reserved, ADR 0455)
+  DeskOptions set_options = 10;      // follow_desk_locks, lock_source, allow_relay, interface (send_clipboard reserved, ADR 0455)
   DeskLayoutApply apply_layout = 11; // tiles + force; musterd validates, publishes lamport + 1
   bool remote_capture = 12;          // held request: RemoteViewerCapture holds while this call is open (R146, §5.8)
   bool restart_adapter = 13;
@@ -724,8 +726,8 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
 ### 5.11 Lock together
 
-- **The switch.** `follow_desk_locks` is per Mac and receiver-owned. It means both "share my locks" and "follow desk locks". The UI labels it "Lock this Mac when a shared Mac locks". Flowbar's coordinator-only switch is gone.
-- **Sending.** When the person locks Mac X, X sends `LockRequest` to each connected member if all of these hold (adapted from `F:Universal/DeskLock.swift`):
+- **Source selection (ADR 0498).** Each Mac chooses Off, This Mac as the source, or one shared Mac to follow. The selection stores the device ID in local policy. Pick This Mac on the source and its name on each follower. The legacy enable bit alone grants no authority. Removing a peer or withdrawing its share clears the selection.
+- **Sending.** A follower offers a random single-use token only on the selected source's authenticated control link with LOCK support, a direct path and current input authorization. A publishing Mac echoes that token as the lock request ID after a manual lock, subject to these checks:
   - `min(HID idle, time since last injected event) < 30 s` (R147);
   - X is not sleeping;
   - it is not within ±5 s of a power change;
@@ -733,7 +735,8 @@ Suspensions form a Rust set in `muster-desk`, fed by `musterd`:
 
   **Deferred evaluation (`LOCK_SHARE_DELAY = 1 s`, as Flowbar).** On the lock signal X records the lock time and the idle value at that instant, then waits 1 s before it evaluates the conditions above, using the sleeping state and the latest power change as they stand then. A will-sleep within the delay therefore counts against the lock, so closing a lid never locks the other Macs. A will-sleep seen during the wait cancels the share early, and a newer lock replaces a pending wait.
 - **Receiving.** Y locks only if all of these hold:
-  - Y's own switch is on;
+  - Y follows X and the request consumes the current nonzero token for this inbound direct link;
+  - the console is available and no lock was accepted in the last five seconds;
   - `authorize(X, Desk(Input))` holds on Y;
   - Y is not already locked;
   - Y is not under a cover or Locked Use.
@@ -767,6 +770,7 @@ pub enum Permission { /* existing variants, :22-53 */ Desk(DeskRight) }
 pub struct DeskPolicy {
     pub sharing: Option<bool>,      // "Share with other Macs" (ADR 0450, ADR 0455); None is on
     pub follow_desk_locks: bool,
+    pub lock_source: Option<DeviceId>,
     pub allow_relay: bool,          // default false
     pub grants: BTreeMap<DeviceId, DeskGrant>,
     pub stopped_reason: Option<String>,
@@ -820,7 +824,7 @@ Displays are no longer a separate right (ADR 0455): from ADR 0433, every Mac thi
 | Clipboard X→Y | **both halves**. Sender X exports only while X's `enabled && run.active && !locked && !covered` and no stop reason, X shares with Y (`authorize(Y, Desk(Clipboard))` on X), Y's latest `Status.availability == AVAILABLE` (not PAUSED, STOPPED, LOCKED, COVERED, LOCKED_USE or BLACKOUT) with `rights_for_you.clipboard`, and X's link to Y is on a lane, over a direct PeerLink path, or Y's `rights_for_you.relay` is set (ADR 0455). Receiver Y checks `authorize(X, Desk(Clipboard))`, its own `run.active`, `ClipHeader.epoch == run.epoch` and the path (a lane, a direct PeerLink path, or Y's own `allow_relay`) at `ClipHeader`, before any chunk is buffered, and again at every chunk, and drops clips from a peer whose last `Status` is PAUSED or STOPPED. Pause, the chord, `run.active = false` and the interruption stop end the pasteboard helper, abort transfers in both directions and drop partial assemblies | sender and receiver | neither sends nor applies | neither |
 | T's monitors: list, watch, set, dim | `Desk(Displays)` on T for the requester: T shares with it and T's switch is on (ADR 0455) | T's handler, `Access::Need` (§7.7) | remote `set_level` and `dim` refused (`REFUSED_LOCKED`); list and watch allowed | refused |
 | T's monitors: restore | an active, non-controlled-only Desktop member whose entry on T shares under the current pairing (T's switch, cover and lock ignored) **or** the requester of the dim being undone | T's monitors dispatcher, `Access::DeskRestore` (§7.7) | DisplayServices and gamma restore at once; DDC deferred to the quiet window | deferred and persisted; completed after the cover drops (§7.4 step 3) |
-| Lock together | `Desk(Input)` on the receiver plus its `follow_desk_locks` | receiver | — | refused |
+| Lock together | `Desk(Input)` on the receiver plus its selected source and link token | receiver | — | refused |
 | Relay path | T's `allow_relay`, on the PeerLink carrier only; a desk lane is never relayed (ADR 0452). It governs the clipboard as well as keyboard and mouse (ADR 0455) | T at `Enter`, at each clip header and chunk, and on path change; the sender reads T's `rights_for_you.relay` | — | — |
 | One Mac not shared (ADR 0455) | T's entry for S has `share` off | T refuses every right to S; a crossing of T's onto S comes home within 250 ms with `GRANT_REVOKED`, and T's capture walls S; no clip either way | — | — |
 

@@ -555,6 +555,8 @@ struct SettingsView: View {
     @State private var newPort = ""
     @State private var loaded = false
     @State private var deciding: Muster_V1_PendingJoin?
+    @State private var renameTarget: String?
+    @State private var renameText = ""
     #if os(iOS)
     @ObservedObject private var keyboardPrefs = KeyboardPrefs.shared
     #endif
@@ -732,9 +734,22 @@ struct SettingsView: View {
                 .padding(.vertical, 4)
             }
             ForEach(vm.network.members, id: \.deviceID) { member in
-                Button { core.selectDevice(member.deviceID) } label: {
-                    MemberRow(member: member)
-                }.buttonStyle(.plain)
+                HStack {
+                    Button { core.selectDevice(member.deviceID) } label: {
+                        MemberRow(member: member)
+                    }.buttonStyle(.plain)
+                    if vm.canRenameDevices {
+                        Button {
+                            renameText = member.name
+                            renameTarget = member.deviceID
+                        } label: {
+                            Label("Rename device…", systemImage: "pencil")
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Rename device…")
+                    }
+                }
                 let lockedUse = vm.deviceLockedUse.first(where: { $0.deviceID == member.deviceID })
                 let mask = vm.deviceBlackout.first(where: { $0.deviceID == member.deviceID })
                 if lockedUse != nil || mask != nil {
@@ -744,6 +759,15 @@ struct SettingsView: View {
             if vm.canInvite {
                 Button { core.showInvite() } label: { Label("Invite device", systemImage: "qrcode") }
             }
+        }
+        .alert("Rename device", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        ), presenting: renameTarget) { id in
+            TextField("Device name", text: $renameText)
+            Button("Save") { core.renameDevice(id, name: renameText) }
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("Cancel", role: .cancel) {}
         }
         sharedMacsTile(showsAccess: false)
     }

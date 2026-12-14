@@ -81,6 +81,9 @@ message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool rel
 message Status {
   Availability availability = 1; repeated Reason reasons = 2;
   Occupancy occupancy = 3; Rights rights_for_you = 4; bool accepts_placement = 5;
+  // Single-use challenge for the chosen lock source on this control link.
+  // Zero disables lock requests. Echo in LockRequest.id (ADR 0498).
+  uint64 lock_token = 6;
 }
 
 message Enter {

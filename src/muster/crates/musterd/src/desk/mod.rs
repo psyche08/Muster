@@ -352,6 +352,7 @@ pub(crate) fn view(desk: &DeskPolicy, held: bool) -> v1::DeskPolicy {
     v1::DeskPolicy {
         enabled: desk.shares(held),
         enabled_by_default: desk.sharing.is_none(),
+        lock_source: desk.lock_source.map(|id| id.to_hex()).unwrap_or_default(),
         follow_desk_locks: desk.follow_desk_locks,
         allow_relay: desk.allow_relay,
         grants: desk
@@ -723,7 +724,23 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                 .transpose()?;
             let edited = write(daemon, |desk| {
                 let mut edited = false;
-                if let Some(on) = options.follow_desk_locks {
+                if let Some(value) = &options.lock_source {
+                    let source = if value.is_empty() {
+                        None
+                    } else {
+                        let id = device(value)?;
+                        if id != daemon.device_id() && !desk.shared_with(&id) {
+                            return Err(Error::Invalid(muster_agent::display!(
+                                daemon_errors::DEVICE_HAS_NOT_ADDED
+                            )));
+                        }
+                        Some(id)
+                    };
+                    edited |=
+                        desk.lock_source != source || desk.follow_desk_locks != source.is_some();
+                    desk.lock_source = source;
+                    desk.follow_desk_locks = source.is_some();
+                } else if let Some(on) = options.follow_desk_locks {
                     edited |= desk.follow_desk_locks != on;
                     desk.follow_desk_locks = on;
                 }
@@ -790,12 +807,22 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
                 let next = rights(&grant, entry.pairing);
                 let edited = *entry != next;
                 *entry = next;
+                if !next.share && desk.lock_source == Some(peer) {
+                    desk.lock_source = None;
+                    desk.follow_desk_locks = false;
+                }
                 Ok(edited)
             })?
         }
         Op::RemoveMember(id) => {
             let peer = device(&id)?;
-            let removed = write(daemon, |desk| Ok(desk.grants.remove(&peer).is_some()))?;
+            let removed = write(daemon, |desk| {
+                if desk.lock_source == Some(peer) {
+                    desk.lock_source = None;
+                    desk.follow_desk_locks = false;
+                }
+                Ok(desk.grants.remove(&peer).is_some())
+            })?;
             let released = kv.release_color_slot(&edit, peer)?;
             removed || released
         }
@@ -818,6 +845,16 @@ pub(crate) fn apply(daemon: &Daemon, op: Op) -> Result<(), Error> {
 /// Stores `next` as `peer`'s entry, answering whether that changed it. An
 /// identical entry, the same rights under the same pairing, is no write.
 fn upsert(desk: &mut DeskPolicy, peer: DeviceId, next: DeskGrant) -> bool {
+    if desk.lock_source == Some(peer)
+        && (!next.share
+            || desk
+                .grants
+                .get(&peer)
+                .is_none_or(|old| old.pairing != next.pairing))
+    {
+        desk.lock_source = None;
+        desk.follow_desk_locks = false;
+    }
     desk.grants.insert(peer, next) != Some(next)
 }
 

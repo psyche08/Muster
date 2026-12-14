@@ -865,6 +865,7 @@ message DeskPolicy {
   // clipboard and displays (ADR 0455).
   bool enabled = 1;
   bool follow_desk_locks = 2;
+  string lock_source = 10; // ADR 0498: empty off, own ID publishes, peer ID follows only that Mac.
   bool allow_relay = 3;
   // The sender's clipboard switch, folded into `enabled` (ADR 0455).
   reserved 4;
@@ -943,6 +944,7 @@ message DeskRequest {
 // The options this Mac's owner sets; an absent field keeps its value.
 message DeskOptions {
   optional bool follow_desk_locks = 1;
+  optional string lock_source = 5;
   optional bool allow_relay = 2;
   // "Send this Mac's clipboard to shared Macs", folded into sharing
   // (ADR 0455).
