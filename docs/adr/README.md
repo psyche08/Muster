@@ -608,3 +608,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0496](0496-desktop-ipc-health.md) | Accepted | Check desktop IPC on launch and explain native fallback |
 | [0497](0497-sharing-menu-switch.md) | Accepted | Keep only the sharing switch in the macOS panel |
 | [0498](0498-device-controls.md) | Accepted | Device controls and bounded send failure reporting |
+| [0499](0499-release-1-8-2.md) | Accepted | Release Muster 1.8.2 |
