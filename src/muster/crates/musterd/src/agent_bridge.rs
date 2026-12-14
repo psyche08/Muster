@@ -627,15 +627,20 @@ pub async fn set_chat_mode(
     }
 }
 
+pub(crate) enum NativePreparation {
+    Send,
+    Inspect,
+    Other,
+}
+
 pub(crate) async fn prepare_native_request(
     daemon: &crate::Daemon,
     agent: Arc<AgentService>,
     session: &str,
-    request: &muster_proto::v1::request::Req,
+    action: NativePreparation,
 ) -> Result<(), crate::Error> {
-    use muster_proto::v1::request::Req;
     #[cfg(windows)]
-    if matches!(request, Req::AgentSend(_))
+    if matches!(action, NativePreparation::Send)
         && drives_desktop(daemon.platform().as_ref())
         && agent
             .session(session)
@@ -663,7 +668,7 @@ pub(crate) async fn prepare_native_request(
         daemon,
         agent,
         session,
-        matches!(request, Req::AgentInspect(_)),
+        matches!(action, NativePreparation::Inspect),
     )
     .await
 }
