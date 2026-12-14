@@ -50,13 +50,30 @@ mod launcher {
             args.windows(2)
                 .any(|pair| pair[0] == "-c" && pair[1].to_string_lossy().starts_with(name))
         };
+        // The same Mac build may omit the storage setting. Require
+        // both desktop MCP roots and the feature gate in that variant.
+        let has_mcp_root = |flag: &str| {
+            rest.windows(4).any(|args| {
+                args[0] == flag
+                    && args[1..3]
+                        .iter()
+                        .all(|v| !v.is_empty() && !v.as_encoded_bytes().starts_with(b"-"))
+                    && (flag != "--mcp-launch-cwd" || args[2].as_encoded_bytes().starts_with(b"/"))
+                    && args[3].as_encoded_bytes().starts_with(b"/")
+            })
+        };
+        let platform_match = if windows {
+            has_config("features.windows_sandbox_service=")
+        } else {
+            has_config("features.secret_auth_storage=")
+                || (has_config("features.statsig_gates=")
+                    && has_mcp_root("--plugin-mcp-launch-cwd")
+                    && has_mcp_root("--mcp-launch-cwd")
+                    && !has_config("features.windows_sandbox_service="))
+        };
         matches!(rest, [cmd, first, ..] if cmd == "app-server" && first == "--analytics-default-enabled")
             && has_config("features.code_mode_host=")
-            && has_config(if windows {
-                "features.windows_sandbox_service="
-            } else {
-                "features.secret_auth_storage="
-            })
+            && platform_match
             && !args.iter().any(|a| {
                 a == "--stdio"
                     || a == "--print-startup-config"
@@ -266,6 +283,39 @@ mod launcher {
         assert!(owner_lock(&path).is_err());
         drop(first);
         assert!(owner_lock(&path).is_ok());
+    }
+
+    #[test]
+    fn mac_desktop_without_optional_storage_still_shares_its_writer() {
+        let command = "-c features.code_mode_host=true app-server --analytics-default-enabled -c features.statsig_gates=true --plugin-mcp-launch-cwd fixture@local test /fixture/plugins --mcp-launch-cwd test /fixture/bin /fixture/tools";
+        let matches = |s: &str, windows| {
+            desktop(
+                &s.split_whitespace().map(OsString::from).collect::<Vec<_>>(),
+                windows,
+            )
+        };
+        assert!(matches(command, false));
+        assert!(!matches(command, true));
+        for extra in [
+            "--stdio",
+            "--print-startup-config",
+            "--listen unix://",
+            "--listen=off",
+            "-c features.windows_sandbox_service=true",
+        ] {
+            assert!(!matches(&format!("{command} {extra}"), false));
+        }
+        for missing in [
+            "-c features.statsig_gates=true",
+            "--plugin-mcp-launch-cwd fixture@local test /fixture/plugins",
+            "--mcp-launch-cwd test /fixture/bin /fixture/tools",
+            "fixture@local",
+            "/fixture/bin",
+            "/fixture/plugins",
+            "/fixture/tools",
+        ] {
+            assert!(!matches(&command.replace(missing, ""), false));
+        }
     }
 
     #[test]

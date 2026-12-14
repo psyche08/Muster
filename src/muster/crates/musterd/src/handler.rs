@@ -3401,6 +3401,45 @@ async fn claude_ax_fallback(
     .await
 }
 
+/// Bind the original request before touching a window. A duplicate must
+/// neither prepare the UI nor run the submission closure (ADR 0494).
+async fn prepared_send<F>(
+    daemon: &Daemon,
+    request: v1::AgentSendRequest,
+    prepare: impl Future<Output = Result<(), Error>>,
+    submit: impl FnOnce(v1::AgentSendRequest) -> F,
+) -> Result<Resp, Error>
+where
+    F: Future<Output = Result<String, Error>>,
+{
+    use muster_proto::Message as _;
+    muster_proto::attachments::validate(&request.text, &request.attachments)
+        .map_err(|e| Error::Invalid(e.into()))?;
+    if muster_agent::desktop_chat::app_of(&request.session).is_some()
+        && !request.attachments.is_empty()
+    {
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::DESKTOP_CHATS_TAKE_TEXT_ONLY_NOTHING
+        )));
+    }
+    let body = request.encode_to_vec();
+    let op_id = request.op_id.clone();
+    let subject = request.session.clone();
+    ledgered(
+        daemon,
+        &op_id,
+        "agent.send",
+        &subject,
+        true,
+        &body,
+        async move {
+            prepare.await?;
+            submit(request).await
+        },
+    )
+    .await
+}
+
 async fn native_operation(
     daemon: &Arc<Daemon>,
     request: Req,
@@ -3562,23 +3601,29 @@ async fn native_operation(
     let ownership = Arc::new(_app);
     #[cfg(target_os = "macos")]
     let fallback_ownership = ownership.clone();
-    let operation = async {
+    use crate::agent_bridge::NativePreparation;
+    let action = match &request {
+        Req::AgentSend(_) => NativePreparation::Send,
+        Req::AgentInspect(_) => NativePreparation::Inspect,
+        _ => NativePreparation::Other,
+    };
+    // Keep the nested AX walk and submission futures off the Locked Use
+    // worker stack, including when the provider has a native fallback.
+    let prepare = Box::pin(async {
         #[cfg(target_os = "macos")]
-        if what == "send"
+        if matches!(action, NativePreparation::Send)
             && native
             && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
         {
             quiet_before_send(agent, &session).await.inspect_err(|error| {
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
             })?;
         }
         if native {
-            crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, &request)
+            crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, action)
             .await
             .inspect_err(|error| {
-                // Pre-ledger failures used to leave only “operation finished” in
-                // Locked Use logs. Record the stage and reason, never the request.
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
             })?;
         }
         let route = if native {
@@ -3592,6 +3637,59 @@ async fn native_operation(
             "Agent {what} op={op_id:?} target={session:?}: {route} preparation ready elapsed_ms={}",
             preparation_started.elapsed().as_millis()
         );
+        Ok::<(), Error>(())
+    });
+    let operation = async {
+        if let Req::AgentSend(r) = request {
+            let agent = agent.clone();
+            let root = daemon.config.dir.join("attachments");
+            return Box::pin(prepared_send(daemon, r, prepare, |r| async move {
+                let text = tokio::task::spawn_blocking(move || {
+                    muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
+                })
+                .await
+                .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+                // The user checked the Mac: the earlier write never arrived.
+                if !r.release_unconfirmed.is_empty() {
+                    let agent = agent.clone();
+                    let session = r.session.clone();
+                    let operation = r.release_unconfirmed.clone();
+                    muster_agent::control_guard::spawn_blocking(move || {
+                        agent.release_unconfirmed(&session, &operation)
+                    })
+                    .await
+                    .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+                }
+                if plugin {
+                    return Ok(agent.send_to_plugin(&r.session, &text).await?);
+                }
+                #[cfg(any(windows, target_os = "macos"))]
+                if let Some(writer) = writer {
+                    return Ok(writer.send(&agent, &r.session, &text).await?);
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(peer) = peer {
+                    let result = peer.send(&agent, &r.session, &text).await?;
+                    return result
+                        .finish(|| async {
+                            require_accessibility()?;
+                            claude_ax_fallback(
+                                daemon,
+                                &agent,
+                                &r.session,
+                                &text,
+                                fallback_ownership,
+                            )
+                            .await
+                        })
+                        .await;
+                }
+                // A new desktop chat answers with the conversation it became.
+                Ok(agent.send_to(&r.session, &text).await?)
+            }))
+            .await;
+        }
+        prepare.await?;
         Ok(match request {
             Req::AgentOrganize(r) => {
                 let agent = agent.clone();
@@ -3624,77 +3722,6 @@ async fn native_operation(
                 .await
                 .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                 Resp::DebugText(v1::DebugText { text })
-            }
-            Req::AgentSend(r) => {
-                let agent = agent_of(daemon)?.clone();
-                use muster_proto::Message as _;
-                muster_proto::attachments::validate(&r.text, &r.attachments)
-                    .map_err(|e| Error::Invalid(e.into()))?;
-                if muster_agent::desktop_chat::app_of(&r.session).is_some()
-                    && !r.attachments.is_empty()
-                {
-                    // Local file references mean nothing to a claude.ai / ChatGPT chat.
-                    return Err(Error::Invalid(muster_agent::display!(
-                        daemon_errors::DESKTOP_CHATS_TAKE_TEXT_ONLY_NOTHING
-                    )));
-                }
-                // Bind filenames, media types and all bytes to the idempotency ledger.
-                let body = r.encode_to_vec();
-                let root = daemon.config.dir.join("attachments");
-                let subject = r.session.clone();
-                ledgered(
-                    daemon,
-                    &r.op_id,
-                    "agent.send",
-                    &subject,
-                    true,
-                    &body,
-                    async move {
-                        let text = tokio::task::spawn_blocking(move || {
-                            muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
-                        })
-                        .await
-                        .map_err(|e| Error::Unavailable(e.to_string().into()))??;
-                        // The user checked the Mac: the earlier write never arrived.
-                        if !r.release_unconfirmed.is_empty() {
-                            let agent = agent.clone();
-                            let session = r.session.clone();
-                            let operation = r.release_unconfirmed.clone();
-                            muster_agent::control_guard::spawn_blocking(move || {
-                                agent.release_unconfirmed(&session, &operation)
-                            })
-                            .await
-                            .map_err(|e| Error::Unavailable(e.to_string().into()))??;
-                        }
-                        if plugin {
-                            return Ok(agent.send_to_plugin(&r.session, &text).await?);
-                        }
-                        #[cfg(any(windows, target_os = "macos"))]
-                        if let Some(writer) = writer {
-                            return Ok(writer.send(&agent, &r.session, &text).await?);
-                        }
-                        #[cfg(target_os = "macos")]
-                        if let Some(peer) = peer {
-                            let result = peer.send(&agent, &r.session, &text).await?;
-                            return result
-                                .finish(|| async {
-                                    require_accessibility()?;
-                                    claude_ax_fallback(
-                                        daemon,
-                                        &agent,
-                                        &r.session,
-                                        &text,
-                                        fallback_ownership,
-                                    )
-                                    .await
-                                })
-                                .await;
-                        }
-                        // A new desktop chat answers with the conversation it became.
-                        Ok(agent.send_to(&r.session, &text).await?)
-                    },
-                )
-                .await?
             }
             Req::AgentRespond(r) => {
                 let agent = agent_of(daemon)?.clone();
@@ -5214,6 +5241,77 @@ mod host_adapter_tests {
         for capability in [Capability::Send, Capability::Files] {
             assert!(host_offers_on(app, thread, capability, "windows", &[]).is_ok());
         }
+    }
+}
+
+#[cfg(test)]
+mod desktop_send_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unavailable_window_is_a_durable_rejection_and_cannot_be_replayed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = crate::DaemonConfig::new(dir.path());
+        config.listen = false;
+        config.cloud = false;
+        config.agent = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let mut request = v1::AgentSendRequest {
+            op_id: "window-test".into(),
+            session: "desktop-thread".into(),
+            text: "fixture".into(),
+            ..Default::default()
+        };
+        let status = |reply| {
+            let Resp::OpResult(result) = reply else {
+                panic!("missing operation result")
+            };
+            assert!(result.unconfirmed.is_empty());
+            assert_eq!(result.status, Status::Rejected as i32);
+            assert!(result.message.contains("window unavailable"));
+        };
+        let no_send = |_| async { panic!("preparation failure must not submit") };
+        status(
+            prepared_send(
+                &daemon,
+                request.clone(),
+                async { Err(Error::Unavailable("window unavailable".into())) },
+                no_send,
+            )
+            .await
+            .unwrap(),
+        );
+        // The initial reply may be lost. Recover only this body, even if
+        // a window has since become available.
+        status(send_status(&daemon, &request).unwrap());
+        status(
+            prepared_send(
+                &daemon,
+                request.clone(),
+                async { panic!("duplicate request prepared the window") },
+                no_send,
+            )
+            .await
+            .unwrap(),
+        );
+        request.text.push('!');
+        assert!(matches!(
+            send_status(&daemon, &request),
+            Err(Error::Conflict(_))
+        ));
+        request.op_id = "no-receipt".into();
+        let Resp::OpResult(missing) = send_status(&daemon, &request).unwrap() else {
+            panic!()
+        };
+        assert_eq!(missing.status, Status::Unknown as i32);
+        daemon.shutdown().await;
     }
 }
 

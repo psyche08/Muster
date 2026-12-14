@@ -24,6 +24,10 @@ and approvals as before. There is no TCP listener.
 
 ### Persistent setup on the host
 
+The macOS 1.8.1 bundle lacks the persistent launcher. Check for the
+helper in the installed build before enabling it. An app-server that only
+speaks to the desktop over stdio has no socket that Muster can join.
+
 Use the helper shipped with the installed host build ([ADR 0491](adr/0491-persistent-desktop-ipc.md)).
 It is built with `cargo build --locked --release -p musterd --bins`. Enable
 once from the final install location, under the ordinary desktop user.
@@ -61,6 +65,15 @@ open -n --env "CODEX_CLI_PATH=/Applications/Muster.app/Contents/Helpers/muster-c
 ```
 
 ### Verify the route
+
+When discovery falls back to desktop controls, the host log records
+the endpoint and reason. `no_socket` means neither the preferred relay
+nor a managed socket was found. `owner_unavailable` covers connection,
+peer verification and handshake failures. `thread_unavailable` and
+`thread_not_loaded` refer to the exact thread. `discovery_timeout` means
+the read-only probe exceeded its deadline. A native preparation rejection
+keeps the draft and is recoverable by the original request. A missing
+receipt remains unknown. See [ADR 0494](adr/0494-desktop-send-preparation.md).
 
 Startup configuration does not prove a write. With an approved test thread,
 check the host log for `selected desktop app-server IPC`, then

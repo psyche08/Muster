@@ -152,24 +152,35 @@ impl AgentService {
             return Ok(None);
         };
         let private = home.join("muster-desktop/owner.sock");
-        let path = if tokio::fs::try_exists(&private).await.unwrap_or(false) {
-            private
+        let (endpoint, path) = if tokio::fs::try_exists(&private).await.unwrap_or(false) {
+            ("relay", private)
         } else {
-            home.join("app-server-control/app-server-control.sock")
+            (
+                "managed",
+                home.join("app-server-control/app-server-control.sock"),
+            )
         };
         // Missing daemon or a different runtime: no write has been attempted.
-        let Ok(Some((mut rpc, thread))) = timeout(Duration::from_secs(2), async {
-            let mut rpc = Rpc::open(&path, verify).await?;
-            let thread = rpc.read(id).await?;
-            Some((rpc, thread))
+        let discovery = timeout(Duration::from_secs(2), async {
+            if matches!(tokio::fs::try_exists(&path).await, Ok(false)) {
+                return Err("no_socket");
+            }
+            let mut rpc = Rpc::open(&path, verify).await.ok_or("owner_unavailable")?;
+            let thread = rpc.read(id).await.ok_or("thread_unavailable")?;
+            if thread["status"]["type"] == "notLoaded" {
+                return Err("thread_not_loaded");
+            }
+            Ok((rpc, thread))
         })
         .await
-        else {
-            return Ok(None);
+        .unwrap_or(Err("discovery_timeout"));
+        let (mut rpc, thread) = match discovery {
+            Ok(ready) => ready,
+            Err(reason) => {
+                log::info!("Codex desktop IPC skipped endpoint={endpoint} reason={reason}");
+                return Ok(None);
+            }
         };
-        if thread["status"]["type"] == "notLoaded" {
-            return Ok(None);
-        }
         let target = timeout(Duration::from_secs(2), rpc.target(id, &thread))
             .await
             .ok()

@@ -517,6 +517,35 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn desktop_preparation_rejection_keeps_draft_without_retry_notice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut state, ctx) = fixture(dir.path()).await;
+        prepare(&mut state, &ctx, "mac", &request("op"), "op:ui").unwrap();
+        let chat = state.chat.as_mut().unwrap();
+        chat.pending_draft_id = "op:ui".into();
+        chat.sending = true;
+        operations::msg_op_done(
+            &mut state,
+            &ctx,
+            "send",
+            "mac".into(),
+            None,
+            Some(("session".into(), "op:ui".into())),
+            Ok(v1::OpResult {
+                status: v1::op_result::Status::Rejected as i32,
+                message: "window unavailable".into(),
+                ..Default::default()
+            }),
+        );
+        let chat = state.chat.as_ref().unwrap();
+        assert!(!chat.sending);
+        assert!(chat.unconfirmed.is_none());
+        assert_eq!(chat.draft.text, "original");
+        assert!(state.send_recoveries.is_empty());
+        assert!(load(&ctx, &key(&state, "mac", "session")).is_none());
+    }
+
+    #[tokio::test]
     async fn uncertain_send_immediately_shows_its_own_check_and_settles_on_duplicate() {
         let dir = tempfile::tempdir().unwrap();
         let (mut state, ctx) = fixture(dir.path()).await;
