@@ -50,11 +50,13 @@ pub(crate) fn prompt<'a>(r: &'a Value, session: &str, expected: Option<&str>) ->
 const QUESTION_TAIL: u64 = 256 * 1024;
 
 /// Whether the conversation's last turn ended by asking the person
-/// something: its final assistant text, with no tool call or prompt after
-/// it, ends in a question mark. A peer message is another program's, not
-/// the person's own input, and an agent rightly refuses to take a decision
-/// or a consent from it, so the answer is typed into the conversation as
-/// the person instead (ADR 0505). Unreadable means no.
+/// something in plain text, the closing question Claude Desktop draws
+/// buttons for without a card: its final assistant text, with no tool call
+/// or prompt after it, ends in a question mark. Cards are read with
+/// [`crate::claude_cards::awaits_person`]. A peer message is another
+/// program's, not the person's own input, and an agent rightly refuses to
+/// take a decision or a consent from it, so the answer is typed into the
+/// conversation as the person instead (ADR 0505). Unreadable means no.
 pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let Ok(mut file) = std::fs::File::open(transcript) else {

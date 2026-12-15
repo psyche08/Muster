@@ -599,3 +599,45 @@ fn claude_code_tasks_are_one_plan_card() {
         ]
     );
 }
+
+/// The cards a reply must answer as the person, not through a peer
+/// (ADR 0505): a question, an offer and a closing question wait for them;
+/// a proposal and Muster's own queued message do not.
+#[test]
+fn questions_offers_and_closing_questions_await_the_person() {
+    let pending = |records: &[Value]| {
+        let mut t = Tracker::new("s");
+        for r in records {
+            t.record(r);
+        }
+        t.snapshot().iter().cloned().collect::<Vec<_>>()
+    };
+    let awaits = |records: &[Value]| pending(records).iter().any(awaits_person);
+    let question = call(
+        "q",
+        "AskUserQuestion",
+        json!({"questions":[{"question":"Flash the test firmware?","header":"Firmware",
+            "multiSelect":false,"options":[{"label":"Yes","description":"Flash it"},
+            {"label":"No","description":"Keep it"}]}]}),
+    );
+    assert!(awaits(std::slice::from_ref(&question)));
+    assert!(!awaits(&[question, result("q", "Yes", false)]));
+    let offer = call("o", START, json!({"initiation":"offer","title":"Where?"}));
+    assert!(awaits(std::slice::from_ref(&offer)));
+    assert!(!awaits(&[offer, result("o", "Do it here", false)]));
+    assert!(awaits(&[call("w", WRAP, args())]));
+    let proposal = call(
+        "p",
+        START,
+        json!({"initiation":"own_initiative","title":"Task","prompt":"Work"}),
+    );
+    let proposed = pending(&[proposal, result("p", "task_id: task_p", false)]);
+    assert!(!proposed.is_empty());
+    assert!(!proposed.iter().any(awaits_person));
+    let queued = PendingInteraction {
+        kind: crate::queue::KIND.into(),
+        questions: vec![InteractionQuestion::default()],
+        ..Default::default()
+    };
+    assert!(!awaits_person(&queued));
+}
