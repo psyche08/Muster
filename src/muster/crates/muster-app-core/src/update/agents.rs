@@ -615,6 +615,9 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     // A recording being transcribed belongs to the conversation, not to
     // this view of it: reopening the same chat keeps it (ADR 0377).
     let voice = super::voice::carried(state, &device, &session_id, &session.mode);
+    // The composer's microphone needs the voice settings; ask again if the
+    // runtime did not answer before (ADR 0503).
+    super::voice::ensure_loaded(state, ctx);
     state.chat = Some(Chat {
         load_trace: None,
         content_revision: crate::state::next_content_revision(),

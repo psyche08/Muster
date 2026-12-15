@@ -205,7 +205,7 @@ struct MonitorRowView: View {
         }
         .contentShape(Rectangle())
         .focusable()
-        .focused(focus, equals: .monitor(row.key))
+        .panelFocused(focus, equals: .monitor(row.key))
         .onKeyPress(.leftArrow) { step(-1) }
         .onKeyPress(.rightArrow) { step(1) }
         .onKeyPress(.return) {
@@ -297,7 +297,7 @@ struct DisconnectedMonitorRow: View {
             PanelActionButtons(actions: row.actions, rowKey: row.key, focus: focus)
         }
         .focusable()
-        .focused(focus, equals: .disconnected(row.key))
+        .panelFocused(focus, equals: .disconnected(row.key))
         .onKeyPress(.return) {
             guard let action = PanelTone.returnAction(row.actions) else { return .ignored }
             model.press(action, rowKey: row.key)

@@ -202,6 +202,7 @@ pub fn effect_result(state: &mut State, ctx: &Ctx, id: u64, result: app::EffectR
             }
         }
         EffectKind::FileGuard(step) => super::file_guard::effect_result(state, ctx, step, result),
+        EffectKind::Speech => super::voice::speech_result(state, id, result),
         EffectKind::Other => {}
     }
 }
@@ -291,6 +292,8 @@ pub(super) fn reconnect(state: &mut State, ctx: &Ctx) {
     activate_network(state, ctx);
     ctx.backend.network_changed();
     load_basics(state, ctx);
+    // A runtime that was not up at launch answers now (ADR 0503).
+    super::voice::ensure_loaded(state, ctx);
     if state.workspace() == Screen::Agents {
         load_catalog(state, ctx);
     }

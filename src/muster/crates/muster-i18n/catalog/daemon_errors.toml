@@ -1119,8 +1119,8 @@ zh-Hans = "显示器 {uuid} 的 {verb} 完成前，显示器辅助程序已停�
 note = "Sent as unavailable."
 
 [native_app_unavailable]
-en = "{app} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was created."
-zh-Hans = "{app} 未在这台 Mac 上运行、其版本不受 Muster 支持，或已关闭通过 Muster 的控制。未创建任何内容。"
+en = "{app} is not running on this Mac, or its version is not one Muster supports. Nothing was created."
+zh-Hans = "{app} 未在这台 Mac 上运行，或其版本不受 Muster 支持。未创建任何内容。"
 note = "Sent as unavailable."
 
 [native_creation_maybe_reached]
@@ -1132,11 +1132,6 @@ note = "Sent as unknown outcome."
 en = "native operation worker failed: {error}"
 zh-Hans = "原生操作进程失败：{error}"
 note = "Sent as unavailable."
-
-[never_read_through_accessibility]
-en = "{app} is never read through Accessibility (ADR 0340); nothing was read"
-zh-Hans = "{app} 从不通过辅助功能读取（ADR 0340）；未读取任何内容"
-note = "Sent as invalid."
 
 [no_cloud_sessions]
 en = "{provider} has no cloud sessions"
@@ -2241,9 +2236,14 @@ en = "voice input is not available on this device"
 zh-Hans = "此设备不支持语音输入"
 note = "Sent as unavailable."
 
+[voice_input_recognized_in_app]
+en = "this device recognizes speech in the Muster app; musterd has no service to send the recording to"
+zh-Hans = "此设备在 Muster App 中识别语音；musterd 没有可发送录音的服务"
+note = "Sent as unavailable (ADR 0503): a transcription request reached musterd while the on-device recognizer is chosen."
+
 [install_desktop_app_with_browser]
-en = "Install the current Muster desktop app containing Agent Halo Browser first"
-zh-Hans = "请先安装包含 Agent Halo Browser 的最新版 Muster 桌面应用"
+en = "Install the current Muster desktop app containing Muster Extension first"
+zh-Hans = "请先安装包含 Muster Extension 的最新版 Muster 桌面应用"
 note = "Sent as unavailable."
 
 [locked_browser_needs_policy]

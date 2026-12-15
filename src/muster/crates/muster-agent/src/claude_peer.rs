@@ -45,6 +45,79 @@ pub(crate) fn prompt<'a>(r: &'a Value, session: &str, expected: Option<&str>) ->
     o["body"].as_str().filter(|s| !s.trim().is_empty())
 }
 
+/// How much of a transcript's end [`awaits_person`] reads: the closing
+/// assistant message and the records after it.
+const QUESTION_TAIL: u64 = 256 * 1024;
+
+/// Whether the conversation's last turn ended by asking the person
+/// something: its final assistant text, with no tool call or prompt after
+/// it, ends in a question mark. A peer message is another program's, not
+/// the person's own input, and an agent rightly refuses to take a decision
+/// or a consent from it, so the answer is typed into the conversation as
+/// the person instead (ADR 0505). Unreadable means no.
+pub(crate) fn awaits_person(transcript: &std::path::Path) -> bool {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(transcript) else {
+        return false;
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(QUESTION_TAIL);
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(start)).is_err() || file.read_to_end(&mut bytes).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines();
+    if start > 0 {
+        // The first line read is the end of a record.
+        lines.next();
+    }
+    for line in lines.rev() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if record["isSidechain"] == true {
+            continue;
+        }
+        match record["type"].as_str() {
+            // The person, a peer or a tool result spoke after it.
+            Some("user") => return false,
+            Some("assistant") => {
+                let Some(blocks) = record["message"]["content"].as_array() else {
+                    continue;
+                };
+                if blocks.iter().any(|b| b["type"] == "tool_use") {
+                    return false;
+                }
+                // A record with only thinking says nothing to the person.
+                if let Some(text) = blocks
+                    .iter()
+                    .rev()
+                    .find_map(|b| (b["type"] == "text").then(|| b["text"].as_str()).flatten())
+                {
+                    return asks(text);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The text's last character, past closing quotes, brackets and Markdown
+/// emphasis, is a question mark.
+fn asks(text: &str) -> bool {
+    text.trim_end()
+        .trim_end_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '*' | '_' | '`' | '"' | '\'' | '”' | '’' | ')' | '）' | '」' | '』'
+                )
+        })
+        .ends_with(['?', '？'])
+}
+
 #[cfg(target_os = "macos")]
 mod writer;
 
@@ -63,6 +136,70 @@ mod tests {
             "entrypoint":"claude-desktop","sessionId":SID,"turnOrigin":"peer","isMeta":true,
             "isSidechain":false,"origin":{"kind":"peer","verifiedLocal":true,"verifiedPeerPid":std::process::id(),
             "fromMode":"prompting","name":"Muster","body":"sample","msg_id":MID,"from":address(MID)}})
+    }
+
+    fn transcript(records: &[Value]) -> tempfile::NamedTempFile {
+        use std::io::Write;
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        for r in records {
+            writeln!(f, "{r}").unwrap();
+        }
+        f
+    }
+
+    fn said(text: &str) -> Value {
+        json!({"type":"assistant","isSidechain":false,
+            "message":{"role":"assistant","content":[{"type":"text","text":text}]}})
+    }
+
+    /// The screenshot's case: the agent asked for a decision and stopped.
+    #[test]
+    fn a_turn_that_ends_with_a_question_awaits_the_person() {
+        let asked = transcript(&[
+            json!({"type":"user","isSidechain":false,"message":{"role":"user","content":"flash it"}}),
+            said("The image is ready.\n\nShall I upload it to the example device?"),
+            json!({"type":"system","subtype":"turn_duration","isSidechain":false}),
+        ]);
+        assert!(awaits_person(asked.path()));
+        for closing in [
+            "要我把固件升到测试版吗？",
+            "Want me to continue?**",
+            "Which one (`a` or `b`)?\n",
+            "Ready? Then I will start.",
+        ] {
+            let f = transcript(&[said(closing)]);
+            assert_eq!(
+                awaits_person(f.path()),
+                !closing.ends_with("start."),
+                "{closing}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_turn_that_goes_on_or_was_answered_does_not() {
+        let question = said("Proceed?");
+        let thinking = json!({"type":"assistant","isSidechain":false,
+            "message":{"role":"assistant","content":[{"type":"thinking","thinking":"next?"}]}});
+        let tool = json!({"type":"assistant","isSidechain":false,
+            "message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash"}]}});
+        let side = json!({"type":"assistant","isSidechain":true,
+            "message":{"role":"assistant","content":[{"type":"text","text":"Sub-question?"}]}});
+        assert!(awaits_person(
+            transcript(&[question.clone(), thinking.clone()]).path()
+        ));
+        assert!(awaits_person(
+            transcript(&[question.clone(), side.clone()]).path()
+        ));
+        assert!(!awaits_person(transcript(&[question.clone(), tool]).path()));
+        assert!(!awaits_person(
+            transcript(&[question.clone(), event()]).path()
+        ));
+        assert!(!awaits_person(transcript(&[said("Done."), side]).path()));
+        assert!(!awaits_person(transcript(&[]).path()));
+        assert!(!awaits_person(std::path::Path::new(
+            "/nonexistent/example.jsonl"
+        )));
     }
 
     #[test]

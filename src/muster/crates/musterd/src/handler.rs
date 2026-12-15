@@ -372,10 +372,6 @@ impl Handler for MusterHandler {
             if let Err(error) = authorize_request(&daemon, &ctx, &request, &access) {
                 return fail(error);
             }
-            // Before any queue, lock, Locked Use or ledger entry.
-            if let Err(error) = require_owner_switch(&daemon, &request) {
-                return fail(error);
-            }
             if let Req::AgentSend(send) = &request
                 && let Some(agent) = daemon.agent()
                 && let Err(error) = agent.check_send_target(&send.session)
@@ -1924,23 +1920,10 @@ async fn dispatch(
                     .await?;
                     format!("AX selected {} ({})", matches[0].title, matches[0].id)
                 }
-                _ => {
-                    #[cfg(target_os = "macos")]
-                    let bundle_of = muster_platform::macos::procs::process_bundle;
-                    #[cfg(not(target_os = "macos"))]
-                    let bundle_of = |_: u32| None;
-                    if let Some(app) = never_read_through_accessibility(&r.what, &r.arg, bundle_of)
-                    {
-                        return Err(Error::Invalid(muster_agent::display!(
-                            daemon_errors::NEVER_READ_THROUGH_ACCESSIBILITY,
-                            app = app.app.agent_label
-                        )));
-                    }
-                    daemon
-                        .platform()
-                        .debug(&r.what, &r.arg)
-                        .map_err(|e| Error::Invalid(e.into()))?
-                }
+                _ => daemon
+                    .platform()
+                    .debug(&r.what, &r.arg)
+                    .map_err(|e| Error::Invalid(e.into()))?,
             };
             Resp::DebugText(v1::DebugText { text })
         }
@@ -3407,6 +3390,60 @@ async fn claude_ax_fallback(
     .await
 }
 
+/// Types a message for a session an Orca terminal runs into that terminal
+/// through Accessibility, after Orca's runtime did not answer before
+/// anything was dispatched (ADR 0502). Same provider FIFO and ledger
+/// entry; Shared Rust identifies the terminal and refuses anything
+/// ambiguous, and the provider's transcript confirms the message.
+#[cfg(target_os = "macos")]
+async fn orca_ax_fallback(
+    daemon: &Arc<Daemon>,
+    agent: &Arc<muster_agent::AgentService>,
+    session: &str,
+    text: &str,
+    mark: muster_agent::orca_ide::ax_fallback::Mark,
+) -> Result<String, Error> {
+    use muster_agent::orca_ide::ax_fallback;
+    use muster_platform::macos::orca_terminal;
+    let refused = |why: &str| {
+        Error::Unavailable(muster_agent::display!(
+            agent_errors::NOT_SENT_BECAUSE,
+            why = why
+        ))
+    };
+    if !crate::agent_bridge::drives_desktop(daemon.platform().as_ref()) {
+        return Err(refused("This device has no desktop Accessibility control"));
+    }
+    if daemon.platform().locked() && !crate::locked_use::navigation_is_covered()? {
+        return Err(refused(
+            "This Mac is locked, so Muster cannot type into Orca",
+        ));
+    }
+    let (pid, start) = mark.process();
+    if !orca_terminal::processes().contains(&(pid, start)) {
+        return Err(refused("Orca is no longer the process Muster last read"));
+    }
+    ax_fallback::typable(text)?;
+    let (before, newest) = agent.transcript_before_typing(session).await?;
+    ax_fallback::quiet_since(&mark, newest)?;
+    log::info!("Orca runtime unreachable before dispatch, trying AX in its terminal");
+    muster_agent::control_guard::wait_for_quiet(
+        move || orca_terminal::input_idle(pid),
+        Duration::from_millis(250),
+        Duration::from_secs(3),
+    )
+    .await?;
+    let typed = text.to_owned();
+    muster_agent::control_guard::spawn_blocking(move || {
+        let mut window = orca_terminal::OrcaWindow::open(pid);
+        ax_fallback::deliver(&mut window, &mark, &typed)
+    })
+    .await
+    .map_err(|e| Error::Unavailable(e.to_string().into()))??;
+    agent.orca_ax_receipt(session, &before, text).await?;
+    Ok(session.to_owned())
+}
+
 /// Bind the original request before touching a window. A duplicate must
 /// neither prepare the UI nor run the submission closure (ADR 0494).
 async fn prepared_send<F>(
@@ -3447,10 +3484,9 @@ where
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn explain_native_send(response: &mut Resp, reason: muster_agent::codex_writer::IpcIssue) {
+fn explain_native_send(response: &mut Resp, reason: Text) {
     use muster_agent::display_text::{k, keyed_with};
     let Resp::OpResult(r) = response else { return };
-    let reason = reason.reason();
     let route = if cfg!(windows) { "UI Automation" } else { "AX" };
     let args = [("route", route.to_owned())];
     let text = match Status::try_from(r.status) {
@@ -3485,7 +3521,7 @@ fn desktop_ipc_fallback_preserves_delivery_and_recovery() {
         if let Resp::OpResult(r) = &mut response {
             r.recovery = "show_window".into();
         }
-        explain_native_send(&mut response, IpcIssue::NotLoaded);
+        explain_native_send(&mut response, IpcIssue::NotLoaded.reason());
         let Resp::OpResult(r) = response else {
             panic!()
         };
@@ -3544,7 +3580,7 @@ async fn native_operation(
     let agent = agent_of(daemon)?;
     let session = session?;
     let app = route.and_then(|r| muster_agent::profile::app(&r.provider));
-    require_capability(daemon, app, &session, &request)?;
+    require_capability(app, &session, &request)?;
     agent.require_desktop_input(&session)?;
     if plugin && !agent.has_controller(&session) {
         return Err(Error::Unavailable(
@@ -3708,6 +3744,10 @@ async fn native_operation(
                 prepared_native = native;
                 prepare.await
             };
+            #[cfg(target_os = "macos")]
+            let orca_fallback = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            #[cfg(target_os = "macos")]
+            let orca_fallen_back = orca_fallback.clone();
             let response = Box::pin(prepared_send(daemon, r, prepare, |r| async move {
                 let text = tokio::task::spawn_blocking(move || {
                     muster_agent::attachments::prepare(&root, &r.text, &r.attachments)
@@ -3726,7 +3766,21 @@ async fn native_operation(
                     .map_err(|e| Error::Unavailable(e.to_string().into()))??;
                 }
                 if plugin {
-                    return Ok(agent.send_to_plugin(&r.session, &text).await?);
+                    let sent = agent.send_to_plugin(&r.session, &text).await;
+                    // Once, only when Orca's runtime did not answer before
+                    // anything was dispatched (ADR 0502).
+                    #[cfg(target_os = "macos")]
+                    if sent.is_err()
+                        && muster_agent::control_guard::current_delivery()
+                            .is_some_and(|d| d.not_started())
+                        && let Some(mark) = agent.orca_ax_fallback(&r.session)
+                    {
+                        orca_fallen_back.store(true, std::sync::atomic::Ordering::Release);
+                        let mark = mark?;
+                        require_accessibility()?;
+                        return orca_ax_fallback(daemon, &agent, &r.session, &text, mark).await;
+                    }
+                    return Ok(sent?);
                 }
                 #[cfg(any(windows, target_os = "macos"))]
                 if let Some(writer) = writer {
@@ -3756,7 +3810,18 @@ async fn native_operation(
             #[cfg(any(windows, target_os = "macos"))]
             if prepared_native && let Some(reason) = ipc_issue {
                 let mut response = response;
-                explain_native_send(&mut response, reason);
+                explain_native_send(&mut response, reason.reason());
+                return Ok(response);
+            }
+            // Orca's runtime did not answer: the message went, or was
+            // refused, through Accessibility (ADR 0502).
+            #[cfg(target_os = "macos")]
+            if orca_fallback.load(std::sync::atomic::Ordering::Acquire) {
+                let mut response = response;
+                explain_native_send(
+                    &mut response,
+                    muster_agent::display!(agents::ORCA_RUNTIME_UNREACHABLE),
+                );
                 return Ok(response);
             }
             return Ok(response);
@@ -3905,7 +3970,7 @@ fn no_local_interface(agent: &muster_agent::AgentService, session: &str) -> Stri
         .filter(|app| app.runtime.is_some());
     match own {
         Some(app) => format!(
-            "{} is not running on this Mac, its version is not one Muster supports, or its control through Muster is turned off. Nothing was sent.",
+            "{} is not running on this Mac, or its version is not one Muster supports. Nothing was sent.",
             app.app.agent_label
         ),
         None => "DeepSeek Harness is not running with Muster's plugin on this Mac; install it (deploy/deepseek-harness) and restart the app. Nothing was sent.".into(),
@@ -4002,7 +4067,6 @@ fn host_offers_on(
 /// does not list, driven by a controller attached in-process): the engine's
 /// own checks decide those.
 fn require_capability(
-    daemon: &Daemon,
     app: Option<&muster_agent::profile::App>,
     session: &str,
     request: &Req,
@@ -4011,13 +4075,6 @@ fn require_capability(
         return Ok(());
     };
     require_host_adapter(app, session, request)?;
-    // What the profile declares for an app with an owner's switch holds
-    // only while the switch is on.
-    if capability_of(request).is_some()
-        && let Some(off) = switched_off(app, &daemon.policy().read().unwrap())
-    {
-        return Err(Error::Unavailable(off.into()));
-    }
     match undeclared(&app.capabilities, request) {
         None => Ok(()),
         Some(what) => Err(Error::Unavailable(muster_agent::display!(
@@ -4026,43 +4083,6 @@ fn require_capability(
             what = what
         ))),
     }
-}
-
-/// The answer to a request on an app whose control route this machine's
-/// owner has not turned on (`crate::control_allowed`; ADR 0340, section
-/// 14): `None` while it is on, and for an app that has no such switch.
-fn switched_off(
-    app: &muster_agent::profile::App,
-    policy: &muster_core::LocalPolicy,
-) -> Option<String> {
-    (!crate::control_allowed(policy, app)).then(|| {
-        format!(
-            "{}'s control through Muster is turned off on this Mac",
-            app.app.agent_label
-        )
-    })
-}
-
-/// Refuses, by name, a request that would drive an app whose control
-/// route this machine's owner has not turned on: an operation on one of
-/// its sessions, or a session's creation in it. Reading its sessions is
-/// not driving it. This runs before the request waits for anything.
-fn require_owner_switch(daemon: &Daemon, request: &Req) -> Result<(), Error> {
-    let provider = match request {
-        Req::AgentNativeCreate(r) => Some(r.provider.clone()),
-        Req::AgentSend(_)
-        | Req::AgentRespond(_)
-        | Req::AgentInterrupt(_)
-        | Req::AgentChatOptions(_)
-        | Req::AgentChatSetOptions(_) => native_session(daemon, request)
-            .ok()
-            .and_then(|session| daemon.agent()?.session_provider(&session)),
-        _ => None,
-    };
-    let off = provider
-        .and_then(|provider| muster_agent::profile::app(&provider))
-        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()));
-    off.map_or(Ok(()), |off| Err(Error::Unavailable(off.into())))
 }
 
 /// What `request` needs that `caps` does not declare, if anything: a send,
@@ -4133,9 +4153,6 @@ async fn session_options(
         )));
     }
     host_offers(app, session, muster_agent::route::Capability::ModelOptions)?;
-    if let Some(off) = switched_off(app, &daemon.policy().read().unwrap()) {
-        return Err(Error::Unavailable(off.into()));
-    }
     let _guard =
         crate::agent_bridge::hold_session(daemon, &agent, session, "model and effort").await?;
     if let Some(chat) = chat {
@@ -4186,41 +4203,6 @@ fn chat_app(provider: &str) -> Result<muster_agent::desktop_chat::ChatApp, Error
                 .join(", ")
         ))
     })
-}
-
-/// The app an Accessibility diagnostic (`muster debug ax-dump`,
-/// `ax-windows`, `ax-sessions`) would read although it is never read
-/// through Accessibility: one whose sessions are served by a runtime of
-/// its own behind an owner's switch (Orca, ADR 0340 decision 10.2). `arg`
-/// names the target as the diagnostic takes it, a pid or an app's name;
-/// `bundle_of` says which application bundle a pid's executable is in, so
-/// that the app's helper processes are the app as well.
-fn never_read_through_accessibility(
-    what: &str,
-    arg: &str,
-    bundle_of: impl Fn(u32) -> Option<std::path::PathBuf>,
-) -> Option<&'static muster_agent::profile::App> {
-    if !matches!(what, "ax-dump" | "ax-windows" | "ax-sessions") {
-        return None;
-    }
-    let target = arg.split_whitespace().next().unwrap_or_default();
-    let bundle = target.parse::<u32>().ok().and_then(bundle_of);
-    muster_agent::profile::APPS
-        .iter()
-        .copied()
-        .filter(|app| app.runtime.is_some_and(|runtime| runtime.switch.is_some()))
-        .find(|app| {
-            // `Orca.app/Contents/MacOS/Orca`: the bundle's directory, and
-            // the name a diagnostic takes for it.
-            let directory = app.executable.split('/').next().unwrap_or_default();
-            let name = directory.strip_suffix(".app").unwrap_or(directory);
-            match &bundle {
-                Some(bundle) => bundle
-                    .components()
-                    .any(|part| part.as_os_str() == directory),
-                None => !name.is_empty() && target.eq_ignore_ascii_case(name),
-            }
-        })
 }
 
 /// For local diagnostics: a desktop app with a Chat mode, by any name a
@@ -4343,7 +4325,6 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     crate::multica::ownership::ordinary(daemon, &session)?;
     let provider = native_provider(daemon, request)?;
     let info = agent_of(daemon)?.session(&session);
-    require_owner_switch(daemon, request)?;
     let bundle = muster_core::apps::app(&provider)
         .ok_or_else(|| {
             Error::Invalid(muster_agent::display!(
@@ -4351,14 +4332,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
             ))
         })?
         .bundle_id;
-    if !daemon
-        .policy()
-        .read()
-        .unwrap()
-        .ax_allowlist
-        .iter()
-        .any(|x| x == bundle)
-    {
+    if !daemon.policy().read().unwrap().allows_app(bundle) {
         return Err(Error::Unauthorized(muster_agent::display!(
             daemon_errors::NATIVE_APP_NOT_DEVICE_ALLOWLIST
         )));
@@ -4375,7 +4349,7 @@ pub(crate) fn require_native_operation(daemon: &Daemon, request: &Req) -> Result
     let app = info
         .as_ref()
         .and_then(|row| muster_agent::profile::app(&row.provider));
-    require_capability(daemon, app, &session, request)?;
+    require_capability(app, &session, request)?;
     Ok(provider)
 }
 
@@ -4389,11 +4363,6 @@ fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<
             daemon_errors::OPERATION_ID_TOO_LONG
         )));
     }
-    if let Some(off) = muster_agent::profile::app(&r.provider)
-        .and_then(|app| switched_off(app, &daemon.policy().read().unwrap()))
-    {
-        return Err(Error::Unavailable(off.into()));
-    }
     let bundle = muster_core::apps::app(&r.provider)
         .ok_or_else(|| {
             Error::Invalid(muster_agent::display!(
@@ -4401,14 +4370,7 @@ fn native_creation(daemon: &Daemon, r: &v1::AgentNativeCreateRequest) -> Result<
             ))
         })?
         .bundle_id;
-    if !daemon
-        .policy()
-        .read()
-        .unwrap()
-        .ax_allowlist
-        .iter()
-        .any(|x| x == bundle)
-    {
+    if !daemon.policy().read().unwrap().allows_app(bundle) {
         return Err(Error::Unauthorized(muster_agent::display!(
             daemon_errors::NATIVE_APP_NOT_DEVICE_ALLOWLIST
         )));
@@ -4934,26 +4896,15 @@ mod setup_permission_tests {
         assert_ne!(Route::of_app("unknown"), Route::Plugin);
     }
 
-    /// Orca's control route is off until this machine's owner puts the
-    /// app in the local list, and then every operation its profile
-    /// declares is admitted; an app without such a route has no switch.
+    /// Orca's control is always on (ADR 0502): every operation its
+    /// profile declares is admitted, and the local list neither needs nor
+    /// withholds its entry.
     #[test]
-    fn an_app_with_an_owners_switch_is_refused_by_name_while_it_is_off() {
-        use muster_agent::profile::{APPS, ORCA_IDE_APP};
+    fn orca_admits_every_declared_operation_without_an_entry() {
+        use muster_agent::profile::ORCA_IDE_APP;
         let mut policy = muster_core::LocalPolicy::default();
-        assert_eq!(
-            switched_off(&ORCA_IDE_APP, &policy).as_deref(),
-            Some("Orca's control through Muster is turned off on this Mac")
-        );
-        assert!(!crate::control_allowed(&policy, &ORCA_IDE_APP));
-        for app in APPS.iter().filter(|app| app.runtime.is_none()) {
-            assert_eq!(switched_off(app, &policy), None, "{}", app.provider());
-        }
-        // Another app's entry is not Orca's.
-        policy.ax_allowlist.push("com.example.other".into());
-        assert!(switched_off(&ORCA_IDE_APP, &policy).is_some());
-        policy.ax_allowlist.push(ORCA_IDE_APP.app.bundle_id.into());
-        assert_eq!(switched_off(&ORCA_IDE_APP, &policy), None);
+        policy.ax_allowlist.clear();
+        assert!(policy.allows_app(ORCA_IDE_APP.app.bundle_id));
         let caps = &ORCA_IDE_APP.capabilities;
         let respond = |interaction: &str, answers: usize| {
             Req::AgentRespond(v1::AgentRespondRequest {
@@ -4972,36 +4923,6 @@ mod setup_permission_tests {
             respond("queued:1", 0),
         ] {
             assert_eq!(undeclared(caps, &request), None, "{request:?}");
-        }
-    }
-
-    /// A diagnostic that reads an app's windows by pid or by name refuses
-    /// Orca, its helper processes included, and no other app.
-    #[test]
-    fn an_accessibility_diagnostic_refuses_an_app_that_is_never_read_that_way() {
-        use std::path::PathBuf;
-        let bundle_of = |pid: u32| match pid {
-            41 => Some(PathBuf::from("/Applications/Orca.app")),
-            42 => Some(PathBuf::from(
-                "/Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app",
-            )),
-            43 => Some(PathBuf::from("/Applications/Claude.app")),
-            _ => None,
-        };
-        let refused = |what: &str, arg: &str| {
-            never_read_through_accessibility(what, arg, bundle_of).map(|app| app.provider())
-        };
-        for what in ["ax-dump", "ax-windows", "ax-sessions"] {
-            for arg in ["Orca", "orca", "41", "42", "41 10,20", "Orca 10,20"] {
-                assert_eq!(refused(what, arg), Some("orca-ide"), "{what} {arg}");
-            }
-            for arg in ["", "Claude", "ChatGPT", "43", "44", "Orca.app"] {
-                assert_eq!(refused(what, arg), None, "{what} {arg}");
-            }
-        }
-        // Diagnostics that read no window of a named process.
-        for what in ["procs", "locked-use", "ax-chat"] {
-            assert_eq!(refused(what, "Orca"), None, "{what}");
         }
     }
 

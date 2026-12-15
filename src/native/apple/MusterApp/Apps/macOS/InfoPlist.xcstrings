@@ -70,13 +70,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muster records your voice only after you tap the microphone in the composer, and sends it to the speech-to-text service you set up in Settings."
+            "value" : "Muster records your voice only after you tap the microphone in the composer, and turns it into text on this device or with the speech-to-text service you choose in Settings."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅在你轻点输入框旁的麦克风后，Muster 才会录音，并发送到你在设置中配置的语音转文字服务。"
+            "value" : "仅在你轻点输入框旁的麦克风后，Muster 才会录音，并在本机或用你在设置中选择的语音转文字服务将其转成文字。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster turns what you record with the composer's microphone into text with Apple's speech recognition, on this device whenever it can."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 使用 Apple 语音识别，把你用输入框麦克风录下的语音转成文字；只要可以，就在本机完成。"
           }
         }
       }

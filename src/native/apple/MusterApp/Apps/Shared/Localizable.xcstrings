@@ -437,6 +437,22 @@
         }
       }
     },
+    "API URL" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API URL"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 地址"
+          }
+        }
+      }
+    },
     "API 地址" : {
       "localizations" : {
         "en" : {
@@ -740,9 +756,6 @@
           }
         }
       }
-    },
-    "Agent Halo Browser" : {
-      "shouldTranslate" : false
     },
     "Agent sessions" : {
       "localizations" : {
@@ -1899,22 +1912,6 @@
         }
       }
     },
-    "Control Orca sessions" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Control Orca sessions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "控制 Orca 会话"
-          }
-        }
-      }
-    },
     "Control while the screen is locked" : {
       "localizations" : {
         "en" : {
@@ -2263,6 +2260,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前文件内容"
+          }
+        }
+      }
+    },
+    "Delete API Key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete API Key"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 API Key"
           }
         }
       }
@@ -4458,21 +4471,8 @@
     "Muster" : {
       "shouldTranslate" : false
     },
-    "Muster can send messages and answer prompts using the access key Orca keeps on this Mac. Reading Orca chats does not use Accessibility. When control is off, you can still list and read chats." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Muster can send messages and answer prompts using the access key Orca keeps on this Mac. Reading Orca chats does not use Accessibility. When control is off, you can still list and read chats."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Muster 可使用 Orca 保存在这台 Mac 上的访问密钥发送消息和回答 prompt。读取 Orca 聊天不使用辅助功能。关闭控制后，仍可列出和读取聊天。"
-          }
-        }
-      }
+    "Muster Extension" : {
+      "shouldTranslate" : false
     },
     "Muster could not start" : {
       "localizations" : {
@@ -4502,6 +4502,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Muster 正在启动"
+          }
+        }
+      }
+    },
+    "Muster may not use speech recognition. Allow it in Settings › Privacy & Security › Speech Recognition." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster may not use speech recognition. Allow it in Settings › Privacy & Security › Speech Recognition."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 无权使用语音识别。请在“设置 › 隐私与安全性 › 语音识别”中允许。"
           }
         }
       }
@@ -5430,6 +5446,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在那台 Mac 的应用中新建会话并发送此消息。那台 Mac 锁屏时，Muster 会检查你的 Locked Use 权限。"
+          }
+        }
+      }
+    },
+    "Optional, e.g. zh or en; leave empty to auto-detect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional, e.g. zh or en; leave empty to auto-detect"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选，如 zh 或 en；留空自动识别"
+          }
+        }
+      }
+    },
+    "Optional, e.g. zh or en; leave empty to follow the app language" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional, e.g. zh or en; leave empty to follow the app language"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可选，如 zh 或 en；留空则跟随 App 语言"
           }
         }
       }
@@ -6493,6 +6541,22 @@
         }
       }
     },
+    "Required" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Required"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "必填"
+          }
+        }
+      }
+    },
     "Restart terminal" : {
       "localizations" : {
         "en" : {
@@ -6880,6 +6944,22 @@
         }
       }
     },
+    "Saved; leave empty to keep" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved; leave empty to keep"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存；留空则保留"
+          }
+        }
+      }
+    },
     "Scan an invite" : {
       "localizations" : {
         "en" : {
@@ -7088,6 +7168,22 @@
         }
       }
     },
+    "Service" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Service"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务"
+          }
+        }
+      }
+    },
     "Session" : {
       "localizations" : {
         "en" : {
@@ -7168,18 +7264,18 @@
         }
       }
     },
-    "Set up Agent Halo Browser" : {
+    "Set up Muster Extension" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set up Agent Halo Browser"
+            "value" : "Set up Muster Extension"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "设置 Agent Halo Browser"
+            "value" : "设置 Muster Extension"
           }
         }
       }
@@ -7331,6 +7427,22 @@
         }
       }
     },
+    "Show microphone in the input field" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show microphone in the input field"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在输入框显示麦克风"
+          }
+        }
+      }
+    },
     "Show raw text" : {
       "localizations" : {
         "en" : {
@@ -7423,6 +7535,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "部分已记录的更改无法显示"
+          }
+        }
+      }
+    },
+    "Speech recognition is restricted on this device." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition is restricted on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备限制了语音识别。"
+          }
+        }
+      }
+    },
+    "Speech-to-text model" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech-to-text model"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音转文字模型"
           }
         }
       }
@@ -7862,6 +8006,38 @@
     "Tab" : {
       "shouldTranslate" : false
     },
+    "Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点输入框里的麦克风开始录音，最长 120 秒；录音以 16 kHz 单声道 WAV 发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读：Mac 上保存在 musterd 自己的钥匙串条目里，iPhone 和 iPad 上保存在 Muster App 自己的钥匙串里，只留在这台设备上。测试连接使用已保存的设置。"
+          }
+        }
+      }
+    },
+    "Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点输入框里的麦克风开始录音，最长 120 秒；识别出的文字会接在草稿后面。Muster 不保存录音，也不把录音或识别内容写进日志。"
+          }
+        }
+      }
+    },
     "Terminal" : {
       "localizations" : {
         "en" : {
@@ -7922,6 +8098,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Terminal"
+          }
+        }
+      }
+    },
+    "Test connection" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "测试连接"
           }
         }
       }
@@ -10612,22 +10804,6 @@
         }
       }
     },
-    "可选，如 zh 或 en；留空自动识别" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional, e.g. zh or en; leave empty to auto-detect"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可选，如 zh 或 en；留空自动识别"
-          }
-        }
-      }
-    },
     "名称" : {
       "localizations" : {
         "en" : {
@@ -10800,22 +10976,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 terminal 页面授权"
-          }
-        }
-      }
-    },
-    "在输入框显示麦克风" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show microphone in the input field"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在输入框显示麦克风"
           }
         }
       }
@@ -12276,22 +12436,6 @@
         }
       }
     },
-    "服务" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Service"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "服务"
-          }
-        }
-      }
-    },
     "未知" : {
       "localizations" : {
         "en" : {
@@ -12672,22 +12816,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "点击开始安装后，将准备数据目录、创建容器、安装容器和本机 Multica CLI，并检查服务状态。安装脚本将在容器及本机执行，请确认其来源可信。"
-          }
-        }
-      }
-    },
-    "点输入框里的麦克风开始录音，最长 120 秒；录音以 16 kHz 单声道 WAV 发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读：Mac 上保存在 musterd 自己的钥匙串条目里，iPhone 和 iPad 上保存在 Muster App 自己的钥匙串里，只留在这台设备上。测试连接使用已保存的设置。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点输入框里的麦克风开始录音，最长 120 秒；录音以 16 kHz 单声道 WAV 发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读：Mac 上保存在 musterd 自己的钥匙串条目里，iPhone 和 iPad 上保存在 Muster App 自己的钥匙串里，只留在这台设备上。测试连接使用已保存的设置。"
           }
         }
       }
@@ -13171,54 +13299,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "详情"
-          }
-        }
-      }
-    },
-    "语言" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Language"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语言"
-          }
-        }
-      }
-    },
-    "语音转文字模型" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speech-to-text model"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音转文字模型"
-          }
-        }
-      }
-    },
-    "语音输入" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voice input"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "语音输入"
           }
         }
       }

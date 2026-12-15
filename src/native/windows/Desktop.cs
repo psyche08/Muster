@@ -1312,7 +1312,7 @@ internal sealed class Desktop : Form
             }
             break;
         case Page.Browser:
-            title.Text = "Agent Halo Browser"; // i18n: product name of the Chrome extension
+            title.Text = "Muster Extension"; // i18n: product name of the Chrome extension
             break;
         case Page.Multica:
             if (v.MulticaWorkspace is {} space)

@@ -18,6 +18,7 @@ mod access;
 mod engine;
 mod fold;
 mod names;
+mod profile;
 mod rules;
 mod status;
 
@@ -29,6 +30,7 @@ pub use engine::{
     Role, Target, Verdict,
 };
 pub use names::{same_name, within};
+pub use profile::{POLICY_DOMAIN, POLICY_KEY, PROFILE_IDENTIFIER, policy_profile};
 pub use rules::{
     Allowed, DroppedRule, FORMAT, FORMAT_VERSION, Field, MAX_ALLOWED, MAX_NOTE, MAX_PATH,
     MAX_RULES, Mode, Operation, READ_GUARDS, Rule, RuleError, RuleSet, Scope, SigningTeam,

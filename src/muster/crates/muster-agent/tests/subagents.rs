@@ -698,3 +698,221 @@ async fn claude_desktop_subsessions_resolve_scoped_ids_and_clear_descendant_acti
     assert!(service.session(CHILD).unwrap().parent_session_id.is_empty());
     assert!(matches!(events.try_recv(), Ok(Event::ListChanged)));
 }
+
+/// A Claude project whose parent session has the named subagents, each
+/// transcript written from its records.
+fn claude_children(home: &Path, children: &[(&str, &[serde_json::Value])]) {
+    let project = home.join("projects/test");
+    let dir = project.join(PARENT).join("subagents");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        project.join(format!("{PARENT}.jsonl")),
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"parent\"}}\n",
+    )
+    .unwrap();
+    for (name, records) in children {
+        let mut file = std::fs::File::create(dir.join(format!("agent-{name}.jsonl"))).unwrap();
+        for record in *records {
+            writeln!(file, "{record}").unwrap();
+        }
+    }
+}
+
+fn child_reply(at: &str, stop: &str) -> serde_json::Value {
+    json!({"type":"assistant","isSidechain":true,"timestamp":at,"sessionId":PARENT,"message":{"role":"assistant","content":[{"type":"text","text":"child work"}],"stop_reason":stop}})
+}
+
+/// What Claude Code records when the person stops a subagent's tool call.
+fn child_interrupted(at: &str) -> [serde_json::Value; 2] {
+    [
+        json!({"type":"user","isSidechain":true,"timestamp":at,"toolUseResult":"User rejected tool use","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_synthetic","content":"rejected","is_error":true}]}}),
+        json!({"type":"user","isSidechain":true,"timestamp":at,"message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}),
+    ]
+}
+
+fn child_of(parent: &muster_agent::AgentSession, name: &str) -> muster_agent::AgentSession {
+    let id = format!("claude-subagent:{PARENT}:{name}");
+    parent
+        .subagents
+        .iter()
+        .find(|s| s.id == id)
+        .unwrap_or_else(|| panic!("no subagent {name}"))
+        .clone()
+}
+
+#[tokio::test]
+async fn claude_subagents_without_a_live_worker_are_done_once_their_transcript_says_so() {
+    use muster_agent::controller::{ProcessIdentity, ProcessState};
+    use muster_agent::model::{SessionState, parse_ts};
+    let dir = tempfile::tempdir().unwrap();
+    let [rejected, marker] = child_interrupted("2026-09-29T01:00:02Z");
+    claude_children(
+        dir.path(),
+        &[
+            ("done", &[child_reply("2026-09-29T01:00:00Z", "end_turn")]),
+            (
+                "handback",
+                &[
+                    json!({"type":"user","isSidechain":true,"toolEndsTurn":true,"timestamp":"2026-09-29T01:00:01Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"handback","content":"returned"}]}}),
+                ],
+            ),
+            (
+                "stopped",
+                &[
+                    child_reply("2026-09-29T01:00:00Z", "tool_use"),
+                    rejected,
+                    marker,
+                ],
+            ),
+            ("open", &[child_reply("2026-09-29T01:00:00Z", "tool_use")]),
+        ],
+    );
+    // A CLI parent: Claude Code registers no desktop worker for it.
+    let service = AgentService::start(config(None, Some(dir.path())));
+    service.rescan().await;
+    let parent = service.session(PARENT).unwrap();
+    assert_eq!(parent.subagents.len(), 4);
+    for (name, state, outcome) in [
+        ("done", "idle", "completed"),
+        ("handback", "idle", "completed"),
+        ("stopped", "ended", "interrupted"),
+        // An open turn without a live worker is not evidence of work.
+        ("open", "unknown", ""),
+    ] {
+        let child = child_of(&parent, name);
+        assert_eq!(
+            (child.state.as_str(), child.last_turn_outcome.as_str()),
+            (state, outcome),
+            "{name}"
+        );
+    }
+    assert!(parent.descendant_activity.is_empty());
+    // The parent's worker exited: its open subagent ended with it, and the
+    // finished ones stay finished.
+    service.observe_runtime(
+        vec![],
+        vec![(
+            muster_agent::claude_runtime::Registration {
+                session: PARENT.into(),
+                process: ProcessIdentity {
+                    pid: 42,
+                    start: parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
+                },
+                activity: SessionState::Unknown,
+                status_unix: 0,
+            },
+            ProcessState::Ended,
+        )],
+    );
+    let parent = service.session(PARENT).unwrap();
+    for (name, state, outcome) in [
+        ("done", "idle", "completed"),
+        ("stopped", "ended", "interrupted"),
+        ("open", "ended", ""),
+    ] {
+        let child = child_of(&parent, name);
+        assert_eq!(
+            (child.state.as_str(), child.last_turn_outcome.as_str()),
+            (state, outcome),
+            "{name}"
+        );
+    }
+}
+
+/// A plugin that shows the parent session in a live terminal (an Orca
+/// terminal running Claude Code).
+struct TerminalWorker(u64);
+#[async_trait::async_trait]
+impl muster_agent::controller::Controller for TerminalWorker {
+    fn kind(&self) -> muster_agent::model::ControllerKind {
+        muster_agent::model::ControllerKind::Plugin
+    }
+    fn session_id(&self) -> String {
+        PARENT.into()
+    }
+    fn state(&self) -> muster_agent::model::SessionState {
+        muster_agent::model::SessionState::Idle
+    }
+    fn process_identity(&self) -> muster_agent::controller::ProcessIdentity {
+        muster_agent::controller::ProcessIdentity {
+            pid: 7,
+            start: self.0,
+        }
+    }
+    fn process_state(&self) -> muster_agent::controller::ProcessState {
+        muster_agent::controller::ProcessState::Running
+    }
+    fn pending(&self) -> Vec<muster_agent::PendingInteraction> {
+        vec![]
+    }
+    async fn send(&self, _: &str) -> Result<(), muster_agent::Error> {
+        unreachable!()
+    }
+    async fn respond(&self, _: &str, _: &str, _: &str) -> Result<(), muster_agent::Error> {
+        unreachable!()
+    }
+    async fn interrupt(&self) -> Result<(), muster_agent::Error> {
+        unreachable!()
+    }
+    async fn stop(&self) {}
+}
+
+#[tokio::test]
+async fn a_live_plugin_worker_serves_its_claude_subagents() {
+    use muster_agent::model::parse_ts;
+    let dir = tempfile::tempdir().unwrap();
+    claude_children(
+        dir.path(),
+        &[
+            ("live", &[child_reply("2026-09-29T01:00:00Z", "tool_use")]),
+            ("done", &[child_reply("2026-09-29T01:00:00Z", "end_turn")]),
+            // Left open before this worker started.
+            (
+                "earlier",
+                &[child_reply("2026-09-29T00:10:00Z", "tool_use")],
+            ),
+        ],
+    );
+    let service = AgentService::start(config(None, Some(dir.path())));
+    service.rescan().await;
+    service.attach(std::sync::Arc::new(TerminalWorker(
+        parse_ts("2026-09-29T00:30:00Z") * 1_000_000,
+    )));
+    service.observe_runtime(vec![], vec![]);
+    let parent = service.session(PARENT).unwrap();
+    assert_eq!(parent.descendant_activity, "running");
+    for (name, state, outcome) in [
+        ("live", "running", ""),
+        ("done", "idle", "completed"),
+        ("earlier", "ended", ""),
+    ] {
+        let child = child_of(&parent, name);
+        assert_eq!(
+            (child.state.as_str(), child.last_turn_outcome.as_str()),
+            (state, outcome),
+            "{name}"
+        );
+        assert!(child.read_only);
+        assert_eq!(child.controller, "none");
+    }
+    // The person stops the live subagent.
+    let path = dir
+        .path()
+        .join(format!("projects/test/{PARENT}/subagents/agent-live.jsonl"));
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    for record in child_interrupted("2026-09-29T01:00:05Z") {
+        writeln!(file, "{record}").unwrap();
+    }
+    drop(file);
+    service.observe_runtime(vec![], vec![]);
+    let parent = service.session(PARENT).unwrap();
+    let live = child_of(&parent, "live");
+    assert_eq!(
+        (live.state.as_str(), live.last_turn_outcome.as_str()),
+        ("ended", "interrupted")
+    );
+    assert!(parent.descendant_activity.is_empty());
+}

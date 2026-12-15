@@ -161,9 +161,8 @@ enum Command {
         #[arg(long)]
         offer_tasks: Option<bool>,
         /// Let the Accessibility controller drive this app (bundle id, e.g. com.openai.codex).
-        /// For Orca (com.stablyai.orca), which is not driven through
-        /// Accessibility, the entry lets Muster use the credential Orca
-        /// keeps on this Mac to control its sessions.
+        /// Orca (com.stablyai.orca) needs no entry: its control is always
+        /// on (ADR 0502).
         #[arg(long = "ax-allow")]
         ax_allow: Vec<String>,
         /// Stop the Accessibility controller from driving this app (bundle id)
@@ -201,7 +200,7 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         local_port: u16,
     },
-    /// Agent Halo browser. Remote locked operations can be reviewed and authenticated in Muster.
+    /// Browser access through Muster Extension. Remote locked operations can be reviewed and authenticated in Muster.
     Browser {
         request: String,
         /// Open the exact request for review and hardware authentication in Muster (macOS).

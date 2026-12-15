@@ -173,9 +173,7 @@ async fn owned(
         .policy()
         .read()
         .unwrap()
-        .ax_allowlist
-        .iter()
-        .any(|b| b == app.app.bundle_id)
+        .allows_app(app.app.bundle_id)
     {
         return Err(Error::Unauthorized(muster_agent::display!(
             daemon_errors::NATIVE_APP_NOT_ALLOWLISTED

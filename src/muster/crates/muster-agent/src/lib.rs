@@ -130,6 +130,8 @@ struct RuntimeObservation {
     observed: Instant,
     activity: SessionState,
     process_state: ProcessState,
+    /// The verified worker's launch (`ProcessIdentity::start`).
+    start: u64,
 }
 
 /// A cloud session as last listed, and its transcript once someone read it.

@@ -401,6 +401,17 @@ public final class MusterModel: ObservableObject {
             // (ADR 0436).
             copyToPasteboard(copy.text)
             core.answer(effect: id, ok: true)
+        case .transcribeSpeech(let request):
+            // The composer's recording, recognized on this device (ADR 0503);
+            // Rust words whatever the facts say.
+            #if canImport(Speech)
+            Task {
+                let facts = await SpeechTranscriber.transcribe(request)
+                core.answer(effect: id, ok: true, data: (try? facts.serializedData()) ?? Data())
+            }
+            #else
+            core.answer(effect: id, ok: false, error: "Requires Apple's Speech framework") // i18n: diagnostic; Rust never asks this platform
+            #endif
         case .none:
             core.answer(effect: id, ok: false, error: "unknown effect")
         }

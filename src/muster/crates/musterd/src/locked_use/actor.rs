@@ -1046,7 +1046,7 @@ pub(super) fn start_scheduled(
                 p.allow_locked_control
                     && p.offer_agent
                     && muster_core::apps::app(&provider)
-                        .is_some_and(|app| p.ax_allowlist.iter().any(|id| id == app.bundle_id))
+                        .is_some_and(|app| p.allows_app(app.bundle_id))
             })
             && holder.live(&checked)
     });

@@ -131,7 +131,29 @@ impl ActivityReader {
     }
 }
 
-/// The newest dated lifecycle or conversation record for this worker generation.
+/// A subagent's transcript, whose own turn the scan reads into its
+/// `meta.state` (see [`child_turn`]): a hidden child of a provider that keeps
+/// one JSONL file per session. A shared store (Codex's history database,
+/// Orca's journal) or an app's snapshot is not one.
+pub(crate) fn child_transcript(d: &crate::viewer::Discovered) -> bool {
+    d.hidden
+        && d.provider.file_transcripts()
+        && !crate::app_rpc::is(d)
+        && !crate::codex_history::is(d)
+}
+
+/// How a child transcript's newest turn stands, whichever launch wrote it:
+/// `Idle` when it completed, `Ended` when the person interrupted it,
+/// `Running` while it is open, `Unknown` without a dated turn record.
+pub(crate) fn child_turn(path: &Path, provider: Provider) -> crate::model::SessionState {
+    activity_at_scope(path, provider, 0, true)
+        .map(|(state, _)| state)
+        .unwrap_or(crate::model::SessionState::Unknown)
+}
+
+/// The newest dated lifecycle or conversation record for this worker
+/// generation. In a child's scope (`sidechain`) a turn the person
+/// interrupted is `Ended`.
 fn activity_at_scope(
     path: &Path,
     provider: Provider,
@@ -139,7 +161,7 @@ fn activity_at_scope(
     sidechain: bool,
 ) -> std::io::Result<Activity> {
     use crate::model::SessionState as S;
-    let Some((records, _)) = provider.jsonl() else {
+    let Some((records, hooks)) = provider.jsonl() else {
         return Ok((S::Unknown, 0));
     };
     Ok(last_record(path, |r| {
@@ -154,6 +176,12 @@ fn activity_at_scope(
         } else {
             r
         };
+        if sidechain && hooks.child_interrupted(r) && !crate::jsonl::skipped(records, r) {
+            let ts = crate::jsonl::timestamp(records, r);
+            if ts > 0 {
+                return Some((S::Ended, ts));
+            }
+        }
         let (state, ts) = record_state(records, r)?;
         // A start left behind by a previous worker launch is not current work.
         Some((

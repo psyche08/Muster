@@ -9642,10 +9642,11 @@ public nonisolated struct Muster_V1_VisionStatus: Sendable {
   fileprivate var _messageText: Muster_V1_DisplayText? = nil
 }
 
-/// Voice input (ADR 0377): the owner's own speech-to-text service. Local
-/// owner only: a desktop configures its own musterd, a phone its embedded
-/// core. The API key is write-only: it is kept in that platform's keychain
-/// and never returned.
+/// Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or
+/// the owner's own speech-to-text service. Local owner only: a desktop
+/// configures its own musterd, a phone its embedded core. With nothing
+/// saved, a Mac or an iPhone uses Apple's on-device recognizer. The API key
+/// is write-only: it is kept in that platform's keychain and never returned.
 public nonisolated struct Muster_V1_VoiceInputRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -9655,6 +9656,8 @@ public nonisolated struct Muster_V1_VoiceInputRequest: Sendable {
 
   public var enabled: Bool = false
 
+  /// apple: Apple's speech recognizer on this device (Effect.transcribe_speech;
+  ///   no endpoint, model or key; macOS and iOS only).
   /// openai: {base_url}/audio/transcriptions (OpenAI-compatible, multipart
   ///   file + model + optional language).
   /// deepseek: {base_url}/v1/tools/asr (DeepSeek's ASR tool: multipart file
@@ -9666,7 +9669,8 @@ public nonisolated struct Muster_V1_VoiceInputRequest: Sendable {
   /// openai only, e.g. gpt-4o-mini-transcribe
   public var model: String = String()
 
-  /// openai only: optional ISO-639-1 hint, e.g. zh
+  /// openai and apple: optional ISO-639-1 code, e.g. zh. For openai a hint;
+  /// for apple the recognizer's language (empty: the app's language).
   public var language: String = String()
 
   /// SAVE only; empty keeps the stored key
@@ -9725,7 +9729,7 @@ public nonisolated struct Muster_V1_VoiceInputPreset: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// openai | deepseek | custom
+  /// apple | deepseek | openai | custom
   public var id: String = String()
 
   /// English; label_text names it
@@ -9739,6 +9743,10 @@ public nonisolated struct Muster_V1_VoiceInputPreset: Sendable {
 
   /// English; hint_text names it
   public var hint: String = String()
+
+  /// Recognized by this device itself (ADR 0503): no base URL, model, key
+  /// or connection test applies.
+  public var onDevice: Bool = false
 
   /// The label and hint as catalog text, shown in the client's language
   /// (ADR 0412, ADR 0454).
@@ -25002,7 +25010,7 @@ nonisolated extension Muster_V1_VoiceInputRequest.Action: SwiftProtobuf._ProtoNa
 
 nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".VoiceInputPreset"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{3}api_format\0\u{3}base_url\0\u{1}model\0\u{1}hint\0\u{4}\u{e}label_text\0\u{3}hint_text\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}label\0\u{3}api_format\0\u{3}base_url\0\u{1}model\0\u{1}hint\0\u{3}on_device\0\u{4}\u{d}label_text\0\u{3}hint_text\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25016,6 +25024,7 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
       case 4: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.hint) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.onDevice) }()
       case 20: try { try decoder.decodeSingularMessageField(value: &self._labelText) }()
       case 21: try { try decoder.decodeSingularMessageField(value: &self._hintText) }()
       default: break
@@ -25046,6 +25055,9 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
     if !self.hint.isEmpty {
       try visitor.visitSingularStringField(value: self.hint, fieldNumber: 6)
     }
+    if self.onDevice != false {
+      try visitor.visitSingularBoolField(value: self.onDevice, fieldNumber: 7)
+    }
     try { if let v = self._labelText {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
     } }()
@@ -25062,6 +25074,7 @@ nonisolated extension Muster_V1_VoiceInputPreset: SwiftProtobuf.Message, SwiftPr
     if lhs.baseURL != rhs.baseURL {return false}
     if lhs.model != rhs.model {return false}
     if lhs.hint != rhs.hint {return false}
+    if lhs.onDevice != rhs.onDevice {return false}
     if lhs._labelText != rhs._labelText {return false}
     if lhs._hintText != rhs._hintText {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}

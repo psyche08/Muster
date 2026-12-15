@@ -91,9 +91,6 @@ impl AgentService {
     }
 
     pub(crate) fn orca_unavailable(&self) -> Error {
-        if !self.config.orca.control.is_on() {
-            return Error::Unavailable(crate::display!(agent_errors::ORCA_TERMINAL_DISABLED));
-        }
         let online = self
             .links
             .iter()
@@ -106,6 +103,62 @@ impl AgentService {
             Error::Unavailable(crate::display!(
                 agent_errors::ORCA_NOT_RUNNING_MAC_ORCA_VERSION
             ))
+        }
+    }
+
+    /// Whether a send to `session` that just failed may be typed into the
+    /// session's Orca terminal through Accessibility: `None` unless the
+    /// failure was Orca's runtime not answering before anything was
+    /// dispatched; otherwise the terminal's last known place, or why it
+    /// cannot be used (ADR 0502). Answered once per failure.
+    pub fn orca_ax_fallback(
+        &self,
+        session: &str,
+    ) -> Option<Result<orca_ide::ax_fallback::Mark, Error>> {
+        self.links
+            .iter()
+            .find(|(p, _)| *p == orca_ide::PROVIDER)
+            .and_then(|(_, l)| l.clone().as_any().downcast::<orca_ide::live::Bridge>().ok())
+            .and_then(|bridge| bridge.ax_fallback(session))
+    }
+
+    /// The ids of the transcript's recent messages, and the time of the
+    /// newest in Unix seconds: what a typed message is compared against.
+    pub async fn transcript_before_typing(
+        &self,
+        session: &str,
+    ) -> Result<(std::collections::HashSet<String>, Option<u64>), Error> {
+        // Opened by the first read, brought up to date by the poll.
+        self.messages(session, 1, None).await?;
+        self.poll_transcripts(vec![session.to_owned()]);
+        let (messages, _) = self.messages(session, 200, None).await?;
+        let newest = messages.iter().map(|m| m.ts_unix).max();
+        Ok((messages.into_iter().map(|m| m.id).collect(), newest))
+    }
+
+    /// Watches the session's transcript for `text` as a new user message
+    /// after it was typed into Orca's terminal (ADR 0502). Unconfirmed is
+    /// an unknown outcome: the message is never typed again.
+    pub async fn orca_ax_receipt(
+        &self,
+        session: &str,
+        before: &std::collections::HashSet<String>,
+        text: &str,
+    ) -> Result<(), Error> {
+        use orca_ide::ax_fallback::{RECEIPT_WAIT, Receipt, receipt, settled};
+        let deadline = std::time::Instant::now() + RECEIPT_WAIT;
+        loop {
+            self.poll_transcripts(vec![session.to_owned()]);
+            let (messages, _) = self.messages(session, 200, None).await?;
+            let rows: Vec<(String, String, String)> = messages
+                .into_iter()
+                .map(|m| (m.id, m.role, m.text))
+                .collect();
+            let seen = receipt(before, &rows, text);
+            if seen != Receipt::Unseen || std::time::Instant::now() >= deadline {
+                return settled(seen);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
     }
 

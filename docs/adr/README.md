@@ -491,7 +491,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0374](0374-multica-runtime-routing.md) | Accepted; source and tests verified, live Multica tasks pending | Choose a runtime route for each Multica provider |
 | [0375](0375-turn-usage-for-new-conversations.md) | Accepted | Show per-turn usage for new conversations |
 | [0376](0376-terminal-source-appearance.md) | Accepted | Draw terminals with their source application's appearance |
-| [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending | Name the model in the composer and add voice input |
+| [0377](0377-orca-style-composer-model-and-voice.md) | Accepted for implementation; device acceptance pending; partly superseded by 0503 | Name the model in the composer and add voice input |
 | [0378](0378-endpoint-security-file-protection.md) | Proposed | Protect chosen files with an Endpoint Security system extension |
 | [0379](0379-multica-host-only-launchers.md) | Accepted; source and tests verified, live Multica tasks pending | Keep what the Multica host trusts out of the container's reach |
 | [0380](0380-pairing-under-load-and-flaky-tests.md) | Accepted | Make pairing robust to load and fix three flaky tests |
@@ -610,3 +610,8 @@ superseding decisions get new numbers and bidirectional links.
 | [0498](0498-device-controls.md) | Accepted | Device controls and bounded send failure reporting |
 | [0499](0499-release-1-8-2.md) | Accepted | Release Muster 1.8.2 |
 | [0500](0500-apple-session-inspection.md) | Accepted | Apple session inspection and local usage |
+| [0501](0501-desk-fixes-and-file-access-policy-profile.md) | Accepted | Desk fixes and the file access policy profile |
+| [0502](0502-orca-control-always-on.md) | Accepted; device acceptance pending | Orca control is always on, with an Accessibility fallback |
+| [0503](0503-on-device-voice-recognition.md) | Accepted | Recognize voice input on the device by default |
+| [0504](0504-subagent-states-and-groups.md) | Accepted | Subagent states and Waiting/Working/Done groups |
+| [0505](0505-answers-to-claude-go-through-ax.md) | Accepted | Answers to a Claude question are typed, not relayed |

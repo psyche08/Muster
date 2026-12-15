@@ -14,6 +14,27 @@ zh-Hans = "已归档 · 只读"
 en = "Read only"
 zh-Hans = "只读"
 
+# The Subagents tab's group headings (ChatView.subagent_groups), in the
+# order shown.
+[subagents_waiting]
+en = "Waiting"
+zh-Hans = "等待中"
+note = "Subagents that wait for the person (an approval or a question)."
+
+[subagents_working]
+en = "Working"
+zh-Hans = "进行中"
+
+[subagents_done]
+en = "Done"
+zh-Hans = "已完成"
+note = "Subagents whose turn completed or was interrupted, or whose worker exited."
+
+[subagents_unknown]
+en = "Status unknown"
+zh-Hans = "状态未知"
+note = "Subagents with no evidence of what they are doing."
+
 [exited_on_older_host]
 en = "Not running · Update Muster on {host} to resume it"
 zh-Hans = "未运行 · 在 {host} 上更新 Muster 后即可恢复"

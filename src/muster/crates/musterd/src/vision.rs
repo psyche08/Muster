@@ -323,7 +323,11 @@ mod key {
     use muster_platform::macos::vision::Secret;
 
     fn secret() -> Secret {
-        Secret::new(super::KEY_SERVICE, super::KEY_ACCOUNT)
+        Secret::new(
+            super::KEY_SERVICE,
+            super::KEY_ACCOUNT,
+            "Muster vision API key",
+        )
     }
     pub fn exists() -> bool {
         secret().exists()

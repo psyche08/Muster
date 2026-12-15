@@ -126,21 +126,19 @@ pub(crate) fn scan(db: &Path) -> Result<Vec<Discovered>, crate::Error> {
 
 /// The messages Orca holds in `session`'s queue, in queue order, each with
 /// the row the service shows for it. A row's id follows from the message's
-/// id and revision, so an edited message is another row. `actionable`
-/// offers the row's actions (send now, delete), which go through the
-/// runtime interface.
+/// id and revision, so an edited message is another row. Every row offers
+/// its actions (send now, delete), which go through the runtime interface:
+/// Orca's control is always on (ADR 0502).
 pub(crate) fn queued(
     db: &Path,
     session: &str,
-    actionable: bool,
 ) -> Result<Vec<(journal::QueuedCard, QueuedMessage)>, crate::Error> {
     let cards = journal::queued(db, session)?;
-    Ok(queue_rows(cards, session, actionable))
+    Ok(queue_rows(cards, session))
 }
 pub(super) fn queue_rows(
     cards: Vec<journal::QueuedCard>,
     session: &str,
-    actionable: bool,
 ) -> Vec<(journal::QueuedCard, QueuedMessage)> {
     cards
         .into_iter()
@@ -153,7 +151,7 @@ pub(super) fn queue_rows(
                 &card.message_id,
                 &token,
                 card.text.clone(),
-                actionable,
+                true,
             );
             (card, row)
         })
@@ -364,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_messages_are_rows_only_the_control_route_can_act_on() {
+    fn queued_messages_are_rows_the_control_route_acts_on() {
         use crate::provider::AppDriver;
         let dir = tempfile::tempdir().unwrap();
         let db = new_store(dir.path());
@@ -390,18 +388,10 @@ mod tests {
         card("q-1", 1, 1.0, "run the tests");
         let found = scan(&db).unwrap();
         let discovered = &found[0];
-        let rows = |rpc: bool| {
-            let control = if rpc {
-                crate::orca_ide::Switch::on()
-            } else {
-                crate::orca_ide::Switch::default()
-            };
+        let rows = || {
             let config = crate::AgentConfig {
                 offline_app_fixtures: true,
-                orca: crate::orca_ide::Settings {
-                    home: None,
-                    control,
-                },
+                orca: crate::orca_ide::Settings { home: None },
                 ..Default::default()
             };
             let mut reader = crate::queue::Reader::default();
@@ -409,27 +399,24 @@ mod tests {
             rows.unwrap()
         };
 
-        // Listed in queue order; without the control route nothing is
-        // offered on a row.
-        let listed = rows(false);
-        let texts: Vec<&str> = listed.iter().map(|row| row.text.as_str()).collect();
+        // Listed in queue order, each row offering its actions: Orca's
+        // control needs no owner's switch (ADR 0502).
+        let offered = rows();
+        let texts: Vec<&str> = offered.iter().map(|row| row.text.as_str()).collect();
         assert_eq!(texts, ["run the tests", "then the docs"]);
-        let shown = listed[0].interaction(SESSION);
+        let shown = offered[0].interaction(SESSION);
         assert_eq!(shown.kind, crate::queue::KIND);
-        assert!(shown.options.is_empty());
-        let offered = rows(true);
-        assert_eq!(offered[0].id, listed[0].id);
         assert_eq!(
-            offered[0].interaction(SESSION).options,
+            shown.options,
             [crate::queue::SEND_NOW, crate::queue::DELETE]
         );
 
         // An edited message is another row; the others keep theirs.
         card("q-1", 2, 1.0, "run all the tests");
-        let edited = rows(true);
+        let edited = rows();
         assert_ne!(edited[0].id, offered[0].id);
         assert_eq!(edited[1].id, offered[1].id);
-        assert_eq!(queued(&db, SESSION, true).unwrap()[0].0.message_id, "q-1");
+        assert_eq!(queued(&db, SESSION).unwrap()[0].0.message_id, "q-1");
     }
 
     #[test]
@@ -561,7 +548,7 @@ mod tests {
         add_record(&db, SESSION, &chat());
         add_item(&db, SESSION, "item-1", 1, 1, "one");
         add_subagent_item(&db, "agent-1", "sub-1", 2, "looking");
-        // The owner's switch is off: the archive is Muster's alone.
+        // The archive is Muster's alone: nothing is asked of Orca.
         let service = crate::AgentService::start(crate::AgentConfig {
             codex_home: None,
             claude_home: None,
@@ -570,7 +557,6 @@ mod tests {
             offline_app_fixtures: true,
             orca: crate::orca_ide::Settings {
                 home: Some(dir.path().to_owned()),
-                control: Default::default(),
             },
             ..Default::default()
         });

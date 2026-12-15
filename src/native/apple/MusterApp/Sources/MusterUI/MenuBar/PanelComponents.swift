@@ -6,6 +6,41 @@
 import MusterCore
 import SwiftUI
 
+/// Whether the reader has moved focus in the panel with the arrow keys since
+/// it opened. The panel focuses Rust's initial row on every open; that focus
+/// is for the keyboard, not something to draw (ADR 0501).
+struct PanelKeyboardFocusKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var panelKeyboardFocus: Bool {
+        get { self[PanelKeyboardFocusKey.self] }
+        set { self[PanelKeyboardFocusKey.self] = newValue }
+    }
+}
+
+/// The panel draws no system focus ring (the accent-colored box around a
+/// row). A row the reader reached with the keyboard gets a quiet wash, as a
+/// menu highlights the item under the arrow keys.
+private struct PanelFocusHighlight: ViewModifier {
+    let focused: Bool
+    @Environment(\.panelKeyboardFocus) private var keyboard
+    func body(content: Content) -> some View {
+        content
+            .focusEffectDisabled()
+            .background(
+                RoundedRectangle(cornerRadius: MusterRadius.s, style: .continuous)
+                    .fill(MusterTokens.color(.wash))
+                    .padding(.horizontal, -MusterSpace.xs)
+                    .opacity(focused && keyboard ? 1 : 0))
+    }
+}
+
+extension View {
+    /// `focused(_:equals:)` for a panel row, without the system focus ring.
+    func panelFocused(_ focus: FocusState<PanelFocusID?>.Binding, equals id: PanelFocusID) -> some View {
+        focused(focus, equals: id).modifier(PanelFocusHighlight(focused: focus.wrappedValue == id))
+    }
+}
+
 /// A section: its title and scope label as one heading, then its rows.
 struct PanelSection<Content: View>: View {
     let title: String
@@ -203,7 +238,7 @@ struct InlineConfirm: View {
                     .buttonStyle(.bordered).controlSize(.small)
                     .foregroundStyle(MusterTokens.color(.textPrimary))
                     .focusable()
-                    .focused(focus, equals: .confirmCancel)
+                    .panelFocused(focus, equals: .confirmCancel)
                     .onKeyPress(keys: [.return, .space]) { _ in
                         cancel()
                         return .handled
@@ -236,7 +271,7 @@ extension View {
     @ViewBuilder
     func panelFocus(_ focus: FocusState<PanelFocusID?>.Binding?, _ id: PanelFocusID) -> some View {
         if let focus {
-            focused(focus, equals: id).id(id)
+            panelFocused(focus, equals: id).id(id)
         } else {
             self.id(id)
         }

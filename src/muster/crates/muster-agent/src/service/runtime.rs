@@ -15,7 +15,17 @@ impl AgentService {
         files: Vec<(controller::ProcessIdentity, PathBuf)>,
         claude: Vec<(claude_runtime::Registration, ProcessState)>,
     ) {
-        let catalog = self.inner.lock().unwrap().catalog.clone();
+        let (catalog, plugins) = {
+            let inner = self.inner.lock().unwrap();
+            // A live plugin knows the terminal its session runs in (ADR 0446).
+            let plugins: Vec<_> = inner
+                .controllers
+                .iter()
+                .filter(|(_, c)| c.kind() == ControllerKind::Plugin)
+                .map(|(id, c)| (id.clone(), c.process_state(), c.process_identity().start))
+                .collect();
+            (inner.catalog.clone(), plugins)
+        };
         let mut reader = self.activity_reader.lock().unwrap();
         let mut observed = HashMap::new();
         for (process, path) in files {
@@ -31,11 +41,13 @@ impl AgentService {
                         observed: Instant::now(),
                         activity: reader.read(id, &path, d.provider, process.start, false).0,
                         process_state: ProcessState::Running,
+                        start: process.start,
                     },
                 );
             }
         }
         crate::claude::observe(claude, &catalog, &mut reader, &mut observed);
+        Self::observe_subagents(&catalog, &plugins, &mut reader, &mut observed);
         reader.retain(|id| observed.contains_key(id));
         let changed = {
             let mut inner = self.inner.lock().unwrap();
@@ -53,6 +65,59 @@ impl AgentService {
         drop(reader);
         if changed {
             let _ = self.events.send(Event::ListChanged);
+        }
+    }
+
+    /// A subagent runs inside its parent's worker and has none of its own.
+    /// Under each verified worker (one the OS reported for the parent's
+    /// session, or a live plugin's terminal), every provider-declared child
+    /// that no worker reported itself is read from its own transcript, in
+    /// the child's scope and only since that worker's launch. The parent's
+    /// turn is not its children's: a parent can be idle while background
+    /// work continues. Only direct children count; a child's own children
+    /// need a worker reported for that child.
+    fn observe_subagents(
+        catalog: &HashMap<String, Discovered>,
+        plugins: &[(String, ProcessState, u64)],
+        reader: &mut recency::ActivityReader,
+        observed: &mut HashMap<String, RuntimeObservation>,
+    ) {
+        let workers: Vec<_> = observed
+            .iter()
+            .map(|(id, o)| (id.clone(), o.process_state, o.start))
+            .chain(
+                plugins
+                    .iter()
+                    .filter(|(id, ..)| !observed.contains_key(id))
+                    .cloned(),
+            )
+            .collect();
+        for (parent, process_state, start) in workers {
+            let Some(provider) = catalog.get(&parent).map(|p| p.provider) else {
+                continue;
+            };
+            for child in catalog.values().filter(|child| {
+                recency::child_transcript(child)
+                    && !child.archived
+                    && child.provider == provider
+                    && child.parent_id.as_deref() == Some(parent.as_str())
+            }) {
+                if observed.contains_key(&child.id) {
+                    continue;
+                }
+                let activity = reader
+                    .read(&child.id, &child.path, child.provider, start, true)
+                    .0;
+                observed.insert(
+                    child.id.clone(),
+                    RuntimeObservation {
+                        observed: Instant::now(),
+                        activity,
+                        process_state,
+                        start,
+                    },
+                );
+            }
         }
     }
 }

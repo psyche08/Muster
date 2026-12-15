@@ -652,6 +652,16 @@ impl LocalPolicy {
         self.open_ports.iter().any(|rule| rule.matches(proto, port))
     }
 
+    /// Whether Muster may drive the desktop app `bundle_id` names on this
+    /// machine: one the owner put in [`Self::ax_allowlist`], or Orca, whose
+    /// control is always on and needs no entry (ADR 0502). An entry for
+    /// Orca stored by an earlier build changes nothing, and removing it
+    /// turns nothing off.
+    pub fn allows_app(&self, bundle_id: &str) -> bool {
+        bundle_id == crate::apps::ORCA_IDE.bundle_id
+            || self.ax_allowlist.iter().any(|id| id == bundle_id)
+    }
+
     /// `desk` is the subject's desk entry, looked up and pairing-checked by
     /// `authorize`; it is read only for `Permission::Desk`.
     fn allows(
@@ -862,6 +872,24 @@ pub fn authorize_port(
 mod tests {
     use super::*;
     use crate::identity::{HwSigner, SoftSigner};
+
+    /// Orca's control is always on (ADR 0502): no entry is needed, and a
+    /// stored list without one, or one that had it removed, still allows
+    /// it. Every other app still needs its entry.
+    #[test]
+    fn orca_is_allowed_without_an_entry_and_others_need_theirs() {
+        let orca = crate::apps::ORCA_IDE.bundle_id;
+        let mut policy = LocalPolicy::default();
+        assert!(!policy.ax_allowlist.iter().any(|id| id == orca));
+        assert!(policy.allows_app(orca));
+        assert!(policy.allows_app(crate::apps::CODEX.bundle_id));
+        policy.ax_allowlist.clear();
+        assert!(policy.allows_app(orca));
+        assert!(!policy.allows_app(crate::apps::CODEX.bundle_id));
+        assert!(!policy.allows_app("com.example.editor"));
+        policy.ax_allowlist.push("com.example.editor".into());
+        assert!(policy.allows_app("com.example.editor"));
+    }
 
     #[test]
     fn multica_is_independent_default_off_and_workspace_scoped() {

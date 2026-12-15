@@ -398,7 +398,7 @@ pub fn install_host(executable: &Path, directory: &Path) -> Result<()> {
     let executable = executable.canonicalize()?;
     ensure!(executable.is_file(), "native host executable missing");
     std::fs::create_dir_all(directory)?;
-    let manifest = json!({"name":HOST,"description":"Agent Halo browser accessibility","path":executable,"type":"stdio","allowed_origins":[ORIGIN]});
+    let manifest = json!({"name":HOST,"description":"Muster Extension browser accessibility","path":executable,"type":"stdio","allowed_origins":[ORIGIN]});
     std::fs::write(
         directory.join(format!("{HOST}.json")),
         serde_json::to_vec_pretty(&manifest)?,

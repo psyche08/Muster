@@ -22,11 +22,15 @@
 #   cd addons/l4forwarder && cargo build --release --locked
 # all in one shell: with CARGO_TARGET_DIR set they land there and the build
 # reads them from there, else from each workspace's target/ (ADR 0140).
-# and MUSTER_MAC_PROFILE set to the installed provisioning profile's name, or
-# xcodebuild refuses the Presence entitlement ("requires a provisioning
-# profile"); see docs/PRESENCE_ENROLLMENT.md. The Developer ID certificate has
-# to be in the login keychain -- unlock it yourself if signing fails with
-# errSecInternalComponent.
+# The app's provisioning profile (MUSTER_MAC_PROFILE, default "Muster
+# Developer ID Presence G2") must be installed, or xcodebuild refuses the
+# Presence entitlement ("requires a provisioning profile"); see
+# docs/PRESENCE_ENROLLMENT.md. File protection is built in (ADR 0378, ADR
+# 0501): the extension's profile (MUSTER_FILEGUARD_PROFILE, default "Muster
+# File Guard Developer ID") must be installed too, and the app's must carry
+# the system-extension entitlement. MUSTER_FILEGUARD=NO leaves it out. The
+# Developer ID certificate has to be in the login keychain -- unlock it
+# yourself if signing fails with errSecInternalComponent.
 set -eu
 cd "$(dirname "$0")/.."
 install_uid=$(id -u)
@@ -45,11 +49,21 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
   echo "move the edit into project.yml, or commit the regenerated project." >&2
   exit 1
 fi
-xcodebuild -project Muster.xcodeproj -scheme MusterMac -configuration Release \
+fileguard="${MUSTER_FILEGUARD:-YES}"
+mac_profile="${MUSTER_MAC_PROFILE:-Muster Developer ID Presence G2}"
+fileguard_profile="${MUSTER_FILEGUARD_PROFILE:-Muster File Guard Developer ID}"
+scheme=MusterMac
+[ "$fileguard" = YES ] && scheme=MusterMacFileGuard
+xcodebuild -project Muster.xcodeproj -scheme "$scheme" -configuration Release \
   -derivedDataPath build/DerivedData CODE_SIGN_STYLE=Manual "DEVELOPMENT_TEAM=$team" \
-  "CODE_SIGN_IDENTITY=$identity" OTHER_CODE_SIGN_FLAGS=--timestamp build
+  "CODE_SIGN_IDENTITY=$identity" OTHER_CODE_SIGN_FLAGS=--timestamp \
+  "MUSTER_FILEGUARD=$fileguard" "MUSTER_MAC_PROFILE=$mac_profile" \
+  "MUSTER_FILEGUARD_PROFILE=$fileguard_profile" build
 app=build/DerivedData/Build/Products/Release/Muster.app
 codesign --verify --deep --strict "$app"
+if [ "$fileguard" = YES ]; then
+  /usr/bin/python3 ../../../muster/deploy/desktop/check-fileguard.py "$app"
+fi
 plugin="$app/Contents/PlugIns/MusterLockedUse.bundle"
 installer="$app/Contents/Resources/LockedUse/install.py"
 socket="$HOME/Library/Application Support/Muster/locked-use.sock"

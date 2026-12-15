@@ -3,7 +3,8 @@
 - Date: 2026-11-27
 - Status: Accepted for implementation (design approved at the checkpoint;
   remote chat creation, one follow-up send, its status and history readback
-  verified on device; see Verification)
+  verified on device; see Verification); section 14 (the owner's switch) and
+  decision 10.2 superseded by [ADR 0502](0502-orca-control-always-on.md)
 - Related: `docs/AGENT_CONTROL_DESIGN.md` section 4, ADR 0322 (the `orca`
   name), ADR 0341 (provider registry and session routes), ADR 0073/0074
   (DeepSeek: read-only source plus an app-owned control channel),

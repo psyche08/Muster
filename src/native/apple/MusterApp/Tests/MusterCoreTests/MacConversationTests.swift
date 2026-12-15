@@ -309,6 +309,130 @@ final class MacConversationTests: XCTestCase {
         }
     }
 
+    /// Every row the layout places in the viewport must be realized and
+    /// hosting its content: a reader must never see an empty transcript.
+    private func assertViewportCovered(_ c: MacConversationController, _ step: String,
+                                       file: StaticString = #filePath, line: UInt = #line) {
+        let visible = c.scroll.contentView.bounds
+        let layout = c.collection.collectionViewLayout!
+        let maximum = max(0, layout.collectionViewContentSize.height - visible.height)
+        XCTAssertLessThanOrEqual(visible.minY, maximum + 1, "viewport beyond content at \(step)", file: file, line: line)
+        let placed = layout.layoutAttributesForElements(in: visible.insetBy(dx: 0, dy: 2))
+            .filter { $0.representedElementCategory == .item }
+        XCTAssertFalse(placed.isEmpty, "no row placed in the viewport at \(step)", file: file, line: line)
+        for attributes in placed {
+            guard let path = attributes.indexPath else { continue }
+            guard let item = c.collection.item(at: path) else {
+                XCTFail("row \(path.item) placed but not realized at \(step)", file: file, line: line); continue
+            }
+            XCTAssertFalse(item.view.isHidden, "row \(path.item) hidden at \(step)", file: file, line: line)
+            XCTAssertGreaterThan(item.view.alphaValue, 0.5, "row \(path.item) transparent at \(step)", file: file, line: line)
+            XCTAssertTrue(item.view.superview === c.collection, "row \(path.item) detached at \(step)", file: file, line: line)
+            XCTAssertEqual(item.view.frame.minY, attributes.frame.minY, accuracy: 2,
+                "row \(path.item) drawn away from its layout frame at \(step)", file: file, line: line)
+            let host = item.view.subviews.first
+            XCTAssertNotNil(host, "row \(path.item) has no content at \(step)", file: file, line: line)
+            if let host {
+                XCTAssertGreaterThan(host.frame.height, 1, "row \(path.item) content collapsed at \(step)", file: file, line: line)
+            }
+        }
+    }
+
+    func testScrollingWhileTheAgentStreamsNeverShowsAnEmptyViewport() throws {
+        try scrollWhileStreaming(slides: false)
+    }
+    /// A page that shares no row with the one being read (latest after
+    /// browsing, a reset, a shorter window) must not leave the viewport past
+    /// its end: no anchor survives, and the old offset points at nothing.
+    func testAReplacedPageWithoutSurvivingRowsKeepsContentOnScreen() throws {
+        let c = MacConversationController(); var value = chat(0..<300)
+        for index in value.timeline.indices {
+            value.timeline[index].message.text = String(repeating: "Paragraph that wraps across the column.\n\n", count: 1 + index % 6)
+        }
+        update(c, value); let window = show(c); defer { window.close() }
+        c.collection.beginScrolling()
+        c.collection.scrollToItems(at: [IndexPath(item: 150, section: 0)], scrollPosition: .top)
+        settle(); c.collection.endScrolling(); settle()
+        XCTAssertGreaterThan(c.scroll.contentView.bounds.minY, 2000)
+        // During a gesture, while the rows are replaced and afterwards.
+        try wheel(c, .began, delta: 40)
+        value = chat(900..<910); value.hasEarlier_p = true
+        update(c, value, settleAfter: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        assertViewportCovered(c, "replaced under a gesture")
+        try wheel(c, .ended, delta: 0); settle()
+        assertViewportCovered(c, "replaced page")
+        // And with no gesture at all.
+        value = chat(0..<300); update(c, value)
+        c.scroll.contentView.scroll(to: NSPoint(x: 0, y: 6000)); c.scroll.reflectScrolledClipView(c.scroll.contentView); settle()
+        value = chat(2000..<2004); update(c, value, hold: 1)
+        assertViewportCovered(c, "replaced while held")
+    }
+
+    func testScrollingWhileTheLiveWindowSlidesNeverShowsAnEmptyViewport() throws {
+        try scrollWhileStreaming(slides: true)
+    }
+    private func scrollWhileStreaming(slides: Bool) throws {
+        let c = MacConversationController(); var value = chat(0..<160)
+        // Short tool rows and very long replies, far from the 100-point estimate.
+        for index in value.timeline.indices {
+            value.timeline[index].message.text = index % 4 == 0
+                ? "Ran `tool \(index)`"
+                : String(repeating: "A long **Markdown** paragraph that wraps across the reading column.\n\n",
+                         count: 1 + (index * 7) % 23)
+        }
+        update(c, value); let window = show(c); defer { window.close() }
+        assertViewportCovered(c, "initial")
+        var streamed = 0
+        func stream() {
+            streamed += 1
+            value.timeline[value.timeline.count - 1].message.text += "\n\nStreamed paragraph \(streamed)."
+            if streamed % 3 == 0 {
+                var b = Muster_App_ChatBlock(); b.id = "live-\(streamed)"; b.kind = "message"
+                b.message.id = b.id; b.message.kind = "text"; b.message.role = "assistant"
+                b.message.text = "Live row \(streamed)"
+                value.timeline.append(b)
+                // Rust's live window keeps the latest turns: the oldest rows
+                // leave the top while the agent works.
+                if slides { value.timeline.removeFirst(2) }
+                value.messageCount = UInt32(value.timeline.count)
+            }
+            update(c, value, settleAfter: false)
+        }
+        // Fling up through unmeasured rows while the agent keeps writing.
+        for step in 0..<30 {
+            try wheel(c, step == 0 ? .began : .changed, delta: 900)
+            if step % 2 == 0 { stream() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            assertViewportCovered(c, "up \(step)")
+        }
+        try wheel(c, .ended, delta: 0); settle()
+        assertViewportCovered(c, "after up")
+        // And back down past rows measured on the way up.
+        for step in 0..<30 {
+            try wheel(c, step == 0 ? .began : .changed, delta: -700)
+            if step % 2 == 1 { stream() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            assertViewportCovered(c, "down \(step)")
+        }
+        try wheel(c, .ended, delta: 0); settle()
+        assertViewportCovered(c, "after down")
+        // Scroller drags jump straight to unmeasured history.
+        for fraction in [0.1, 0.8, 0.3, 0.0, 0.6] {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: c.scroll)
+            let height = c.collection.collectionViewLayout!.collectionViewContentSize.height - c.scroll.contentView.bounds.height
+            c.scroll.contentView.scroll(to: NSPoint(x: 0, y: height * fraction))
+            c.scroll.reflectScrolledClipView(c.scroll.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: c.scroll)
+            stream()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            assertViewportCovered(c, "drag \(fraction)")
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: c.scroll)
+            settle()
+            assertViewportCovered(c, "drag end \(fraction)")
+        }
+    }
+
     func testAViewportMoveWithoutACallbackIsAdoptedNotPulledBack() throws {
         let c = MacConversationController(); var value = chat(200..<500)
         update(c, value); let window = show(c); defer { window.close() }

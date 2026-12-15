@@ -31,6 +31,10 @@
 // Root-owned (0700) and protected by a built-in rule of the engine.
 static const char *const kStateDir = "/Library/Application Support/dev.linsheng.muster.fileguard";
 static NSString *const kAppIdentifier = @"dev.linsheng.muster";
+// The managed preference a configuration profile forces the rules with
+// (ADR 0501; muster_fileguard::POLICY_DOMAIN, POLICY_KEY).
+static NSString *const kPolicyDomain = @"dev.linsheng.muster.fileguard";
+static NSString *const kPolicyKey = @"FileAccessPolicy";
 static const gid_t kAdminGroup = 80;
 
 static MusterFileGuard *gEngine;
@@ -432,6 +436,49 @@ static void CheckRoots(void) {
     }
 }
 
+// MARK: - Managed policy (gConfig)
+
+static NSString *gPolicyError = @"";
+
+// The rule set a configuration profile forces, read again every time: a
+// profile installed or removed in System Settings changes the managed
+// preferences without telling this process. Only a forced value counts;
+// one written to the domain any other way changes nothing.
+static void CheckManagedPolicy(void) {
+    CFStringRef domain = (__bridge CFStringRef)kPolicyDomain;
+    CFStringRef key = (__bridge CFStringRef)kPolicyKey;
+    CFPreferencesAppSynchronize(domain);
+    bool present = false;
+    NSData *policy = nil;
+    if (CFPreferencesAppValueIsForced(key, domain)) {
+        id value = CFBridgingRelease(CFPreferencesCopyAppValue(key, domain));
+        present = value != nil;
+        if ([value isKindOfClass:NSString.class]) {
+            policy = [(NSString *)value dataUsingEncoding:NSUTF8StringEncoding];
+        } else if ([value isKindOfClass:NSData.class]) {
+            policy = value;
+        } else if (value && [NSJSONSerialization isValidJSONObject:value]) {
+            policy = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+        }
+    }
+    MfgBuffer error = {NULL, 0};
+    int32_t result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
+    NSString *message = [[NSString alloc] initWithData:Take(error) encoding:NSUTF8StringEncoding] ?: @"";
+    if (result < 0 && ![message isEqualToString:gPolicyError]) {
+        os_log_error(gLog, "the profile's file access policy was not applied: %{public}@", message);
+    }
+    gPolicyError = result < 0 ? message : @"";
+    if (result == 1) {
+        os_log(gLog, "file access policy %{public}s", present ? "forced by a profile" : "released");
+        // The engine already decides by the new rules.
+        SyncWatchList();
+        ForgetCachedAnswers();
+        dispatch_async(gConfig, ^{
+          CheckRoots();
+        });
+    }
+}
+
 // MARK: - Client (gConfig)
 
 static void SetState(uint32_t state, NSString *detail) {
@@ -558,6 +605,8 @@ static MfgCaller CurrentCaller(void) {
 - (void)statusWithReply:(void (^)(NSData *))reply {
     MfgCaller caller = CurrentCaller();
     dispatch_async(gConfig, ^{
+      // A profile installed a moment ago shows at once.
+      CheckManagedPolicy();
       uint32_t flags = atomic_load(&gNoCache) ? MFG_STATUS_CACHE_PENDING : 0;
       reply(Take(muster_fileguard_status(gEngine, caller, atomic_load(&gClientState),
                                          gClientDetail.UTF8String, flags)));
@@ -631,8 +680,16 @@ int main(void) {
             [listener resume];
         }
         dispatch_async(gConfig, ^{
+          CheckManagedPolicy();
           StartClient();
         });
+        dispatch_source_t policy = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gConfig);
+        dispatch_source_set_timer(policy, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC),
+                                  15 * NSEC_PER_SEC, NSEC_PER_SEC);
+        dispatch_source_set_event_handler(policy, ^{
+          CheckManagedPolicy();
+        });
+        dispatch_resume(policy);
         // A root taken while its chroot was not delivered (by a process the
         // extension never hears from, the default mute set) is found here.
         dispatch_source_t roots = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gConfig);

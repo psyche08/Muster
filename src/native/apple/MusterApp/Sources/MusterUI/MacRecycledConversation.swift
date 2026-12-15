@@ -278,6 +278,10 @@ final class MacConversationController: NSViewController {
                 break
             }
         }
+        // No surviving anchor (a replaced page, rows that left the live
+        // window) must not leave the reader past the end of a shorter
+        // transcript, looking at an empty column.
+        if target == nil, scroll.contentView.bounds.minY > maximum + 0.5 { target = maximum }
         if let target, abs(scroll.contentView.bounds.minY - target) > 0.5 {
             changedGeometry = true
             scroll.contentView.scroll(to: NSPoint(x: 0, y: target)); scroll.reflectScrolledClipView(scroll.contentView)

@@ -1,10 +1,12 @@
-//! Voice input (ADR 0377): the composer's recording, transcribed by the
-//! owner's own speech-to-text service. The configuration is local-owner
-//! only; the API key is write-only and lives in this platform's keychain:
-//! musterd's own login-keychain item on a Mac, the app's keychain on a
-//! phone whose core embeds this daemon. The rules (formats, endpoints,
-//! bounds, what an error says) are `muster_agent::voice`. Neither the audio
-//! nor the key is stored or logged.
+//! Voice input (ADR 0377, ADR 0503): the composer's recording, turned into
+//! text by the device's own recognizer (in the app, as an effect) or by the
+//! owner's own speech-to-text service (here). The configuration is
+//! local-owner only; with nothing saved, a Mac or an iPhone uses Apple's
+//! on-device recognizer. The API key is write-only and lives in this
+//! platform's keychain: musterd's own login-keychain item on a Mac, the
+//! app's keychain on a phone whose core embeds this daemon. The rules
+//! (providers, formats, endpoints, bounds, what an error says) are
+//! `muster_agent::voice`. Neither the audio nor the key is stored or logged.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -22,6 +24,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_KEY: usize = 4096;
 
+/// The saved configuration, or what a device with nothing saved uses: the
+/// on-device recognizer where the shell has one (ADR 0503).
 pub fn config(daemon: &Daemon) -> Config {
     daemon
         .store()
@@ -29,7 +33,7 @@ pub fn config(daemon: &Daemon) -> Config {
         .ok()
         .flatten()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+        .unwrap_or_else(|| Config::initial(rules::ON_DEVICE))
 }
 
 fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
@@ -65,17 +69,21 @@ pub async fn request(
         Action::ClearKey => {
             blocking(key::delete).await?;
             let mut config = config(daemon);
-            config.enabled = false;
-            save_config(daemon, &config)?;
-            display!(settings_status::VOICE_KEY_REMOVED)
+            if config.format.needs_key() {
+                config.enabled = false;
+                save_config(daemon, &config)?;
+                display!(settings_status::VOICE_KEY_REMOVED)
+            } else {
+                // The on-device recognizer never used the key.
+                display!(settings_status::VOICE_KEY_REMOVED_KEPT_ON)
+            }
         }
     };
     Ok(status(daemon, message).await)
 }
 
 fn presets() -> Vec<v1::VoiceInputPreset> {
-    rules::PRESETS
-        .iter()
+    rules::offered(rules::ON_DEVICE)
         .map(|p| {
             let (label, label_text) = p.label_text().split();
             let (hint, hint_text) = p.hint_text().split();
@@ -88,6 +96,7 @@ fn presets() -> Vec<v1::VoiceInputPreset> {
                 hint,
                 label_text,
                 hint_text,
+                on_device: p.format.on_device(),
             }
         })
         .collect()
@@ -113,20 +122,31 @@ async fn status(daemon: &Daemon, message: Text) -> v1::VoiceInputStatus {
 
 async fn save(daemon: &Daemon, r: v1::VoiceInputRequest) -> Result<Text, Error> {
     let format = Format::parse(&r.api_format).map_err(|e| Error::Invalid(e.into()))?;
+    if format.on_device() && !rules::ON_DEVICE {
+        return Err(Error::Invalid(muster_agent::display!(
+            daemon_errors::VOICE_INPUT_NOT_AVAILABLE_DEVICE
+        )));
+    }
     let config = Config {
         enabled: r.enabled,
         format,
-        base_url: r.base_url.trim().into(),
-        // DeepSeek's tool takes neither; keep what is stored honest.
-        model: if format == Format::DeepSeek {
+        // The on-device recognizer has no endpoint and no model, and
+        // DeepSeek's tool takes neither a model nor a language: keep what
+        // is stored honest.
+        base_url: if format.on_device() {
             String::new()
         } else {
-            r.model.trim().into()
+            r.base_url.trim().into()
         },
-        language: if format == Format::DeepSeek {
-            String::new()
+        model: if format == Format::OpenAi {
+            r.model.trim().into()
         } else {
+            String::new()
+        },
+        language: if format.takes_language() {
             r.language.trim().into()
+        } else {
+            String::new()
         },
     };
     let new_key = r.api_key.trim().to_owned();
@@ -157,6 +177,9 @@ async fn test(daemon: &Daemon) -> Text {
         enabled: true,
         ..config(daemon)
     };
+    if config.format.on_device() {
+        return display!(settings_status::VOICE_ON_DEVICE_NO_TEST);
+    }
     let result = async {
         let key = stored_key(&config).await?;
         let upload = rules::test_request(&config, &key, &boundary())?;
@@ -194,6 +217,12 @@ pub async fn transcribe(
     if !config.enabled {
         return Err(Error::Unavailable(muster_agent::display!(
             daemon_errors::TURN_VOICE_INPUT_SETTINGS_FIRST
+        )));
+    }
+    if config.format.on_device() {
+        // The app recognizes the recording itself (ADR 0503).
+        return Err(Error::Unavailable(muster_agent::display!(
+            daemon_errors::VOICE_INPUT_RECOGNIZED_IN_APP
         )));
     }
     let key = stored_key(&config)
@@ -305,7 +334,11 @@ mod key {
     pub const SUPPORTED: bool = true;
 
     fn secret() -> Secret {
-        Secret::new("dev.linsheng.musterd.voice", "api-key")
+        Secret::new(
+            "dev.linsheng.musterd.voice",
+            "api-key",
+            "Muster voice input API key",
+        )
     }
     pub fn exists() -> bool {
         secret().exists()
@@ -375,5 +408,32 @@ mod key {
     }
     pub fn delete() -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ADR 0503: the settings screen learns from Rust which preset is the
+    /// device's own recognizer; a build without one does not offer it.
+    #[test]
+    fn the_presets_mark_the_on_device_recognizer() {
+        let presets = presets();
+        assert_eq!(presets.iter().any(|p| p.id == "apple"), rules::ON_DEVICE);
+        for preset in &presets {
+            assert_eq!(preset.on_device, preset.id == "apple", "{}", preset.id);
+            assert!(preset.label_text.is_some() && preset.hint_text.is_some());
+        }
+        let first = if rules::ON_DEVICE {
+            "apple"
+        } else {
+            "deepseek"
+        };
+        assert_eq!(presets[0].id, first);
+        assert_eq!(
+            Config::initial(rules::ON_DEVICE).format.on_device(),
+            rules::ON_DEVICE
+        );
     }
 }

@@ -1,7 +1,7 @@
 # ADR 0377: Name the model in the composer and add voice input
 
 - Date: 2026-12-03
-- Status: Accepted for implementation; device acceptance pending
+- Status: Accepted for implementation; device acceptance pending; Speech framework rejection superseded by [ADR 0503](0503-on-device-voice-recognition.md)
 - Related: [Native CLI identities](0322-native-cli-provider-identities.md), [CatBoss CLI sessions](0336-catboss-cli-sessions.md), [Failure screenshot analysis](0116-failure-screenshot-analysis.md), [NATIVE_CLI.md](../NATIVE_CLI.md)
 
 ## Context

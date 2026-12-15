@@ -146,14 +146,7 @@ impl Operation {
             let Some(token) = d.navigation_returns.take_if(app.provider(), &token) else {
                 return;
             };
-            if !d
-                .policy()
-                .read()
-                .unwrap()
-                .ax_allowlist
-                .iter()
-                .any(|id| id == app.app.bundle_id)
-            {
+            if !d.policy().read().unwrap().allows_app(app.app.bundle_id) {
                 log::info!("native navigation restoration skipped: provider revoked");
                 return;
             }

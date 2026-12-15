@@ -30,6 +30,44 @@ fn session_row(session: &muster_proto::v1::AgentSession) -> muster_proto::v1::Ag
     row
 }
 
+/// The Subagents tab's groups, in the order shown: waiting, working, done,
+/// then unknown, each with its subagents in `rows` order (rows as
+/// `session_row` shows them). A group without a subagent is left out.
+fn subagent_groups(rows: &[muster_proto::v1::AgentSession]) -> Vec<app::SubagentGroup> {
+    [
+        ("waiting", k::render::SUBAGENTS_WAITING),
+        ("working", k::render::SUBAGENTS_WORKING),
+        ("done", k::render::SUBAGENTS_DONE),
+        ("unknown", k::render::SUBAGENTS_UNKNOWN),
+    ]
+    .into_iter()
+    .filter_map(|(key, title)| {
+        let session_ids: Vec<_> = rows
+            .iter()
+            .filter(|row| subagent_group(row) == key)
+            .map(|row| row.id.clone())
+            .collect();
+        (!session_ids.is_empty()).then(|| app::SubagentGroup {
+            key: key.into(),
+            session_ids,
+            title: muster_i18n::text(title).into(),
+        })
+    })
+    .collect()
+}
+
+/// A subagent waits when it or a descendant needs the person, works while
+/// a turn runs, and is done once its turn completed, was interrupted, or its
+/// worker exited. Without such evidence its state is unknown.
+fn subagent_group(row: &muster_proto::v1::AgentSession) -> &'static str {
+    match row.state.as_str() {
+        "waiting_approval" => "waiting",
+        "running" => "working",
+        "idle" | "ended" => "done",
+        _ => "unknown",
+    }
+}
+
 /// The state a shell prints. Only a side chat ends (ADR 0383): an ordinary
 /// session whose app or worker process exited is idle until a send resumes
 /// it. `process_state` keeps that evidence, and Rust's own decisions read the
@@ -311,7 +349,6 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 app::ApplicationAccessView {
                     bundles: bundles.clone(),
                     orca_bundle_id: orca.app.bundle_id.into(),
-                    orca_enabled: orca.runtime_control_allowed(bundles),
                     orca_separate_history: state.orca_separate_history,
                     changed: bundles != &policy.ax_allowlist,
                 }
@@ -382,6 +419,18 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         };
         let (handoff_peer, handoff_save, handoff_receive) =
             crate::update::handoff::labels(state, chat);
+        let session = {
+            let mut session = chat.session.clone();
+            session.state = shown_state(&chat.session).into();
+            for child in session
+                .subagents
+                .iter_mut()
+                .chain(session.subsessions.iter_mut())
+            {
+                *child = session_row(child);
+            }
+            session
+        };
         vm.chat = Some(app::ChatView {
             handoff_peer,
             handoff_save,
@@ -389,18 +438,8 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             handoff_busy: chat.handoff.is_some(),
             handoff_previous_revision: chat.handoff_previous_revision.clone(),
             device_id: chat.device.clone(),
-            session: Some({
-                let mut session = chat.session.clone();
-                session.state = shown_state(&chat.session).into();
-                for child in session
-                    .subagents
-                    .iter_mut()
-                    .chain(session.subsessions.iter_mut())
-                {
-                    *child = session_row(child);
-                }
-                session
-            }),
+            subagent_groups: subagent_groups(&session.subagents),
+            session: Some(session),
             message_count: chat.messages.len() as u32,
             content_revision: chat.content_revision,
             timeline: if content {
@@ -495,6 +534,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
             voice: Some(app::ComposerVoiceView {
                 available: crate::update::voice::available(state) && disabled.is_empty(),
                 setup: crate::update::voice::needs_setup(state) && disabled.is_empty(),
+                on_device: crate::update::voice::on_device(state),
                 ..chat.voice.clone()
             }),
             can_browse_files: !matches!(chat.session.mode.as_str(), "cli" | "orca" | "sidechat")
@@ -867,6 +907,104 @@ mod tests {
             );
             assert_eq!(state.agents.sessions[0].state, own);
         }
+    }
+
+    #[test]
+    fn subagents_are_grouped_by_what_each_one_is_doing() {
+        let mut state = State::new(false, Some("local".into()));
+        state.screen = app::Screen::Chat;
+        let child = |id: &str, own: &str, descendant: &str| v1::AgentSession {
+            id: id.into(),
+            provider: "claude".into(),
+            state: own.into(),
+            descendant_activity: descendant.into(),
+            read_only: true,
+            relationship: "subagent".into(),
+            ..Default::default()
+        };
+        state.chat = Some(crate::state::Chat {
+            session: v1::AgentSession {
+                id: "parent".into(),
+                provider: "claude".into(),
+                state: "idle".into(),
+                subagents: vec![
+                    child("done-1", "idle", ""),
+                    child("working-1", "running", ""),
+                    child("unknown-1", "unknown", ""),
+                    child("waiting-1", "waiting_approval", ""),
+                    // Its worker exited: over, whatever its turn was.
+                    child("done-2", "ended", ""),
+                    // A descendant's activity is the row's, as the list shows it.
+                    child("waiting-2", "idle", "waiting_approval"),
+                    child("working-2", "unknown", "running"),
+                ],
+                subsessions: vec![child("subsession", "running", "")],
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let groups = |state: &State| -> Vec<(String, Vec<String>)> {
+            view_model(state)
+                .chat
+                .unwrap()
+                .subagent_groups
+                .into_iter()
+                .map(|g| (g.key, g.session_ids))
+                .collect()
+        };
+        let group = |key: &str, ids: &[&str]| {
+            (
+                key.to_owned(),
+                ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            groups(&state),
+            [
+                group("waiting", &["waiting-1", "waiting-2"]),
+                group("working", &["working-1", "working-2"]),
+                group("done", &["done-1", "done-2"]),
+                group("unknown", &["unknown-1"]),
+            ]
+        );
+        // Rust writes each heading in the app's language.
+        let titles: Vec<_> = view_model(&state)
+            .chat
+            .unwrap()
+            .subagent_groups
+            .into_iter()
+            .map(|g| g.title)
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                t!(render::SUBAGENTS_WAITING),
+                t!(render::SUBAGENTS_WORKING),
+                t!(render::SUBAGENTS_DONE),
+                t!(render::SUBAGENTS_UNKNOWN),
+            ]
+        );
+        // Each row keeps the state its badge shows.
+        let session = view_model(&state).chat.unwrap().session.unwrap();
+        let shown: Vec<_> = session.subagents.iter().map(|s| s.state.as_str()).collect();
+        assert_eq!(
+            shown,
+            [
+                "idle",
+                "running",
+                "unknown",
+                "waiting_approval",
+                "idle",
+                "waiting_approval",
+                "running"
+            ]
+        );
+        // An empty group is left out, and no subagent means no group.
+        let subagents = &mut state.chat.as_mut().unwrap().session.subagents;
+        subagents.retain(|s| s.id.starts_with("done"));
+        assert_eq!(groups(&state), [group("done", &["done-1", "done-2"])]);
+        state.chat.as_mut().unwrap().session.subagents.clear();
+        assert!(groups(&state).is_empty());
     }
 
     /// ADR 0389: the switcher lists this device, then the online ones, then
@@ -1823,7 +1961,22 @@ mod tests {
             ..Default::default()
         };
         let voice = view_model(&state).chat.unwrap().voice.unwrap();
-        assert!(voice.available && !voice.setup);
+        assert!(voice.available && !voice.setup && !voice.on_device);
+        // ADR 0503: Apple's on-device recognizer needs no key, and the
+        // shell is told to ask for the Speech Recognition permission.
+        state.voice_input = v1::VoiceInputStatus {
+            supported: true,
+            enabled: true,
+            api_format: "apple".into(),
+            ..Default::default()
+        };
+        let voice = view_model(&state).chat.unwrap().voice.unwrap();
+        let apple = muster_agent::voice::ON_DEVICE;
+        assert_eq!(
+            (voice.available, voice.on_device, voice.setup),
+            (apple, apple, !apple)
+        );
+        state.voice_input.key_stored = true;
         state.chat.as_mut().unwrap().session.read_only = true;
         let voice = view_model(&state).chat.unwrap().voice.unwrap();
         assert!(!voice.available && !voice.setup);
@@ -1901,23 +2054,6 @@ fn current_model(chat: &crate::state::Chat) -> String {
         .to_owned()
 }
 
-/// Whether the session's app declares a capability in its profile, on
-/// the machine the session is on (`muster_agent::route`): an app whose
-/// control waits for its owner's switch offers it only where that
-/// machine advertises the switch. A provider this build has no profile
-/// for (a newer daemon's app) is not hidden: the target still decides
-/// every call.
-fn host_of<'a>(
-    state: &'a State,
-    session: &muster_proto::v1::AgentSession,
-) -> Option<&'a v1::DeviceInfo> {
-    if state.is_self(&session.device_id) {
-        state.self_info.as_ref()
-    } else {
-        state.manual_devices.get(&session.device_id)
-    }
-}
-
 /// The platform and services `device` last reported: this device's own,
 /// or a member's from its latest DeviceInfo poll that succeeded. A failed
 /// poll or a reconnect does not forget them; they go when the member leaves
@@ -1960,11 +2096,16 @@ pub(crate) fn host_limit(
     )
 }
 
+/// Whether the session's app declares a capability in its profile
+/// (`muster_agent::route`) and the adapter of its host implements it.
+/// Orca's control needs no owner's switch (ADR 0502), so no machine's
+/// services narrow its profile. A provider this build has no profile for
+/// (a newer daemon's app) is not hidden: the target still decides every
+/// call.
 fn offers(state: &State, session: &muster_proto::v1::AgentSession, capability: Capability) -> bool {
-    let services = host_of(state, session).map_or(&[][..], |info| info.services.as_slice());
     !session.read_only
         && host_limit(state, session).offers(capability)
-        && muster_agent::route::capabilities_on(&session.provider, Domain::App, services)
+        && muster_agent::route::capabilities(&session.provider, Domain::App)
             .is_none_or(|offered| offered.offers(capability))
 }
 
@@ -2280,61 +2421,47 @@ fn terminal_authorization(state: &State) -> Option<app::TerminalAuthorizationVie
 }
 
 #[cfg(test)]
-mod owner_switch_tests {
+mod host_capability_tests {
     use super::*;
     use muster_proto::v1;
 
-    /// Orca's operations are offered for a session of a machine that
-    /// advertises its owner's switch, and nowhere else: not on a machine
-    /// that does not, nor on one this client knows nothing of.
+    /// Orca's control is always on (ADR 0502): its operations are offered
+    /// for a session of any Mac, whether or not the Mac advertises the
+    /// service an older build used for its owner's switch, and also of one
+    /// this client knows nothing of. A read-only session offers none.
     #[test]
-    fn an_orca_session_offers_control_only_where_its_mac_advertises_the_switch() {
-        let switch = muster_agent::route::owner_switch("orca-ide").unwrap();
+    fn an_orca_session_offers_control_on_every_mac() {
         let mut state = State::new(true, Some("phone".into()));
         let info = |services: &[&str]| v1::DeviceInfo {
             services: services.iter().map(|s| s.to_string()).collect(),
             ..Default::default()
         };
+        state.manual_devices.insert(
+            "advertised".into(),
+            info(&["agent", muster_proto::ORCA_IDE_CONTROL]),
+        );
         state
             .manual_devices
-            .insert("on".into(), info(&["agent", switch]));
-        state.manual_devices.insert("off".into(), info(&["agent"]));
+            .insert("older".into(), info(&["agent"]));
         let session = |provider: &str, device: &str| v1::AgentSession {
             provider: provider.into(),
             device_id: device.into(),
             ..Default::default()
         };
-        for capability in [Capability::Interrupt, Capability::ModelOptions] {
-            assert!(offers(&state, &session("orca-ide", "on"), capability));
-            assert!(!offers(&state, &session("orca-ide", "off"), capability));
-            assert!(!offers(&state, &session("orca-ide", "unknown"), capability));
-            // This device's own daemon is asked through `self_info`.
-            assert!(!offers(&state, &session("orca-ide", "phone"), capability));
-            // An app without a switch is offered as its profile declares.
-            assert!(offers(&state, &session("claude", "off"), capability));
-            assert!(offers(&state, &session("claude", "unknown"), capability));
+        for capability in [
+            Capability::Send,
+            Capability::Interrupt,
+            Capability::ModelOptions,
+            Capability::Files,
+        ] {
+            for device in ["advertised", "older", "unknown", "phone", ""] {
+                assert!(
+                    offers(&state, &session("orca-ide", device), capability),
+                    "{device} {capability:?}"
+                );
+            }
         }
-        // Files are read by the daemon from the session's directory, not
-        // through the control route: offered with the switch on or off.
-        for device in ["on", "off", "unknown", "phone"] {
-            assert!(offers(
-                &state,
-                &session("orca-ide", device),
-                Capability::Files
-            ));
-        }
-        state.self_info = Some(info(&[switch]));
-        assert!(offers(
-            &state,
-            &session("orca-ide", "phone"),
-            Capability::Interrupt
-        ));
-        assert!(offers(
-            &state,
-            &session("orca-ide", ""),
-            Capability::Interrupt
-        ));
-        let mut read_only = session("orca-ide", "on");
+        let mut read_only = session("orca-ide", "advertised");
         read_only.read_only = true;
         assert!(!offers(&state, &read_only, Capability::Interrupt));
     }

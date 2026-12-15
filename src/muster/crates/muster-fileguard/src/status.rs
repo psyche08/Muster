@@ -86,9 +86,18 @@ pub struct ExtensionStatus {
     /// Oldest first. Only for an account that may manage the rules.
     #[serde(default)]
     pub events: Vec<EventRecord>,
-    /// The asking account may replace the rules ([`crate::Caller`]).
+    /// The asking account may manage the rules ([`crate::Caller`]): replace
+    /// them, or, while a profile forces them, draft the next profile.
     #[serde(default)]
     pub editable: bool,
+    /// A configuration profile forces the rules in force
+    /// ([`crate::POLICY_DOMAIN`]); nobody can replace them from the app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub managed: bool,
+    /// Why the policy a profile forces is not in force; the rules shown
+    /// are the ones that stayed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub policy_error: String,
     /// The account that manages the rules, when one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<u32>,
@@ -123,6 +132,8 @@ impl ExtensionStatus {
             stats: Stats::default(),
             events: Vec::new(),
             editable: false,
+            managed: false,
+            policy_error: String::new(),
             owner: None,
             cache_pending: false,
             roots_notice: String::new(),

@@ -1104,6 +1104,16 @@ en = "{why}; nothing was sent"
 zh-Hans = "{why}；未发送任何内容"
 note = "Sent as unavailable."
 
+[orca_ax_unconfirmed]
+en = "Muster typed the message into the session's Orca terminal and pressed Return, but the session's transcript has not shown it. It is not sent again; check the terminal"
+zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息并按下 Return，但会话记录中尚未出现该消息。不会再次发送；请检查该 terminal"
+note = "Sent as an unknown outcome."
+
+[orca_ax_different]
+en = "Muster typed the message into the session's Orca terminal and pressed Return, but the session recorded a different message, perhaps with a draft that was already there. It is not sent again; check the terminal"
+zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息并按下 Return，但会话记录的是另一条消息，可能连同原有草稿一起提交。不会再次发送；请检查该 terminal"
+note = "Sent as an unknown outcome."
+
 [not_sent_earlier_send_did_reach]
 en = "Not sent: the earlier send did reach the provider after all; check the conversation before sending again"
 zh-Hans = "未发送：之前的发送最终已到达提供方；再次发送前请检查对话"
@@ -1275,11 +1285,6 @@ en = "Could not verify the terminal owner. Check Orca’s identity database and 
 zh-Hans = "无法确认 terminal 归属。请检查 Orca 身份记录后重试。"
 note = "Sent as unavailable."
 
-[orca_terminal_disabled]
-en = "This session belongs to Orca. Enable Orca control in Muster on the host Mac."
-zh-Hans = "此会话属于 Orca。请在主机 Mac 的 Muster 中开启 Orca 控制。"
-note = "Sent as unavailable."
-
 [orca_terminal_unbound]
 en = "This session belongs to Orca. Open its original terminal in Orca and check that the agent is running."
 zh-Hans = "此会话属于 Orca。请在 Orca 中打开原 terminal 并确认 agent 正在运行。"
@@ -1293,16 +1298,6 @@ note = "Sent as unavailable."
 [orca_not_sent]
 en = "Orca: {why}; nothing was sent"
 zh-Hans = "Orca：{why}；未发送任何内容"
-note = "Sent as unavailable."
-
-[orca_off_recorded_unknown]
-en = "Orca: its control through Muster is turned off on this Mac; whether it recorded the message cannot be asked, so the send stays held"
-zh-Hans = "Orca：这台 Mac 已关闭通过 Muster 的控制；无法询问它是否已记录该消息，因此发送保持挂起"
-note = "Sent as unavailable."
-
-[orca_off_typed_unknown]
-en = "Orca: its control through Muster is turned off on this Mac; whether it typed the message cannot be asked, so the send stays held"
-zh-Hans = "Orca：这台 Mac 已关闭通过 Muster 的控制；无法询问它是否已输入该消息，因此发送保持挂起"
 note = "Sent as unavailable."
 
 [orca_opened_terminal_agent_instead_chat]

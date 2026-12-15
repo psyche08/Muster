@@ -1201,25 +1201,25 @@ async fn user_cancellation_withdraws_a_pending_operation_and_leaves_later_reads_
 
 #[test]
 #[cfg(target_os = "macos")]
-fn orca_history_is_local_persistent_and_independent_of_control() {
+fn orca_history_is_local_persistent_and_leaves_the_policy_draft_alone() {
     let temp = tempfile::tempdir().unwrap();
     let mut state = State::new(false, None);
     state.go(Screen::Settings);
     state.policy = Some(v1::Policy::default());
     let view = |s: &State| crate::render::view_model(s).application_access.unwrap();
     assert!(!view(&state).orca_separate_history);
-    let control = view(&state).orca_enabled;
     for on in [true, false] {
         network::orca_history(&mut state, temp.path(), on);
         assert_eq!(view(&state).orca_separate_history, on);
         assert_eq!(crate::orca_history::enabled(temp.path()), on);
-        assert_eq!(view(&state).orca_enabled, control);
         assert!(!view(&state).changed);
     }
 }
 
+/// The bundle list is one draft, edited entry by entry; Orca's bundle is
+/// an ordinary entry there, since its control needs none (ADR 0502).
 #[test]
-fn settings_orca_switch_and_bundle_list_edit_the_same_draft() {
+fn settings_bundle_list_edits_one_draft() {
     let mut state = State::new(false, None);
     state.go(Screen::Settings);
     let orca = muster_agent::profile::ORCA_IDE_APP.app.bundle_id;
@@ -1239,16 +1239,15 @@ fn settings_orca_switch_and_bundle_list_edit_the_same_draft() {
     };
 
     let saved = view(&state);
-    assert!(saved.orca_enabled && !saved.changed);
-    edit(&mut state, &saved.orca_bundle_id, false);
-    let off = view(&state);
-    assert!(off.changed && !off.orca_enabled);
-    assert_eq!(off.bundles, ["com.example.editor"]);
+    assert!(!saved.changed);
+    assert_eq!(saved.orca_bundle_id, orca);
+    edit(&mut state, orca, false);
+    let removed = view(&state);
+    assert!(removed.changed);
+    assert_eq!(removed.bundles, ["com.example.editor"]);
     edit(&mut state, orca, true);
     edit(&mut state, orca, true);
-    let on = view(&state);
-    assert!(on.orca_enabled);
-    assert_eq!(on.bundles, ["com.example.editor", orca]);
+    assert_eq!(view(&state).bundles, ["com.example.editor", orca]);
 
     state.back();
     state.go(Screen::Settings);

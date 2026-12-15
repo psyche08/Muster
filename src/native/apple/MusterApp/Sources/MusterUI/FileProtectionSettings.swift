@@ -36,6 +36,13 @@ struct FileProtectionSettings: View {
                     Button(view.installLabel) { core.fileGuard(.install) }
                         .accessibilityIdentifier("fileguard-install")
                 }
+                // The rules as a configuration profile the extension reads
+                // (ADR 0501): offered once there is a rule to force.
+                if view.state == .active {
+                    Button(view.installProfileLabel) { core.fileGuard(.installProfile) }
+                        .disabled(!view.canInstallProfile)
+                        .accessibilityIdentifier("fileguard-install-profile")
+                }
                 if !view.settingsLabel.isEmpty {
                     Button(view.settingsLabel) { core.fileGuard(.openSettings) }
                 }
