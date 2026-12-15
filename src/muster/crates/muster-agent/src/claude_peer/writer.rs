@@ -215,9 +215,15 @@ impl AgentService {
         {
             return Ok(None);
         }
-        // The person's answer to the agent's question must arrive as theirs:
-        // typed into the conversation (AX), not relayed by a peer.
-        if super::awaits_person(&d.path) {
+        // The person's answer must arrive as theirs: typed into the
+        // conversation (AX), not relayed by a peer. Claude Desktop waits for
+        // it behind the same cards Muster shows (ADR 0505).
+        if self
+            .pending(id)
+            .iter()
+            .any(crate::claude_cards::awaits_person)
+            || super::awaits_person(&d.path)
+        {
             log::info!("Claude peer not used: the conversation awaits the person's answer");
             return Ok(None);
         }

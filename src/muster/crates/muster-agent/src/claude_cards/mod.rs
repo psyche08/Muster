@@ -22,6 +22,17 @@ pub fn is_wrap(p: &PendingInteraction) -> bool {
 pub fn uses_composer(p: &PendingInteraction) -> bool {
     is_wrap(p) || p.questions.len() == 1 && p.questions[0].id == OFFER_QUESTION
 }
+/// Whether the card waits for the person's own answer: an `AskUserQuestion`,
+/// a session offer or a closing question (wrap-up). A task proposal only
+/// offers work and stays open for days, so it does not.
+pub fn awaits_person(p: &PendingInteraction) -> bool {
+    p.kind == "question"
+        && !p.questions.is_empty()
+        && !p
+            .questions
+            .iter()
+            .any(|q| q.id.starts_with(PROPOSAL_QUESTION))
+}
 pub fn immediate(q: &InteractionQuestion) -> bool {
     matches!(q.id.as_str(), WRAP_QUESTION | OFFER_QUESTION) || q.id.starts_with(PROPOSAL_QUESTION)
 }
