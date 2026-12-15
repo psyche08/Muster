@@ -2,13 +2,19 @@
 import AVFoundation
 import Foundation
 import MusterCore
+#if canImport(Speech)
+import Speech
+#endif
 import SwiftUI
 
 /// The composer's microphone (ADR 0377): an OS-only effect. It records one
-/// clip as 16 kHz mono 16-bit PCM WAV (both speech-to-text formats accept
-/// it), at most `maxSeconds` long, into a private temporary file that is read
-/// once and deleted. Shared Rust bounds, sends and transcribes the bytes;
-/// nothing here keeps or logs them. Used from the main thread only.
+/// clip as 16 kHz mono 16-bit PCM WAV (Apple's recognizer and both
+/// speech-to-text formats accept it), at most `maxSeconds` long, into a
+/// private temporary file that is read once and deleted. Shared Rust bounds,
+/// sends and transcribes the bytes; nothing here keeps or logs them. When
+/// Rust says this device recognizes the clip (ADR 0503), the Speech
+/// Recognition permission is asked before recording, not after the person
+/// has spoken. Used from the main thread only.
 final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     /// Matches `muster_agent::voice::MAX_SECONDS`: about 3.8 MB of audio.
     static let maxSeconds: TimeInterval = 120
@@ -28,20 +34,41 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var generation = 0
     /// The microphone permission, asked of the OS (a test answers itself).
     private let permission: () async -> Bool
+    /// The Speech Recognition permission, for a clip this device recognizes.
+    private let speechPermission: () async -> SpeechPermission
 
-    init(permission: @escaping () async -> Bool = VoiceRecorder.systemPermission) {
+    /// What the OS says about Speech Recognition.
+    enum SpeechPermission {
+        case allowed
+        case denied
+        case restricted
+    }
+
+    init(permission: @escaping () async -> Bool = VoiceRecorder.systemPermission,
+         speechPermission: @escaping () async -> SpeechPermission = VoiceRecorder.systemSpeechPermission) {
         self.permission = permission
+        self.speechPermission = speechPermission
         super.init()
     }
 
-    /// Starts a clip after the microphone permission. Throws a message the
-    /// composer shows.
+    /// Starts a clip after the microphone permission and, when `onDevice`,
+    /// the Speech Recognition permission. Throws a message the composer shows.
     @MainActor
-    func start(finished: @escaping (Data?) -> Void) async throws {
+    func start(onDevice: Bool = false, finished: @escaping (Data?) -> Void) async throws {
         guard !recording else { return }
         let ticket = generation
         guard await permission() else {
             throw VoiceError(String(localized: "Muster may not use the microphone. Allow it in Settings › Privacy & Security › Microphone."))
+        }
+        if onDevice {
+            switch await speechPermission() {
+            case .allowed:
+                break
+            case .denied:
+                throw VoiceError(String(localized: "Muster may not use speech recognition. Allow it in Settings › Privacy & Security › Speech Recognition."))
+            case .restricted:
+                throw VoiceError(String(localized: "Speech recognition is restricted on this device."))
+            }
         }
         guard !recording, ticket == generation else { return }
         #if os(iOS)
@@ -135,6 +162,22 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
         default: return false
         }
+        #endif
+    }
+
+    static func systemSpeechPermission() async -> SpeechPermission {
+        #if canImport(Speech)
+        switch await SpeechTranscriber.authorize() {
+        case .authorized: return .allowed
+        case .restricted: return .restricted
+        case .denied: return .denied
+        // Only a build that cannot ask stays undetermined: it records, and
+        // the recognizer's answer says why nothing was recognized.
+        case .notDetermined: return .allowed
+        @unknown default: return .denied
+        }
+        #else
+        return .allowed
         #endif
     }
 }

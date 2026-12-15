@@ -2312,14 +2312,17 @@ message VisionStatus {
   DisplayText message_text = 20;
 }
 
-// Voice input (ADR 0377): the owner's own speech-to-text service. Local
-// owner only: a desktop configures its own musterd, a phone its embedded
-// core. The API key is write-only: it is kept in that platform's keychain
-// and never returned.
+// Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or
+// the owner's own speech-to-text service. Local owner only: a desktop
+// configures its own musterd, a phone its embedded core. With nothing
+// saved, a Mac or an iPhone uses Apple's on-device recognizer. The API key
+// is write-only: it is kept in that platform's keychain and never returned.
 message VoiceInputRequest {
   enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; }
   Action action = 1;
   bool enabled = 2;
+  // apple: Apple's speech recognizer on this device (Effect.transcribe_speech;
+  //   no endpoint, model or key; macOS and iOS only).
   // openai: {base_url}/audio/transcriptions (OpenAI-compatible, multipart
   //   file + model + optional language).
   // deepseek: {base_url}/v1/tools/asr (DeepSeek's ASR tool: multipart file
@@ -2327,17 +2330,22 @@ message VoiceInputRequest {
   string api_format = 3;
   string base_url = 4;
   string model = 5;    // openai only, e.g. gpt-4o-mini-transcribe
-  string language = 6; // openai only: optional ISO-639-1 hint, e.g. zh
+  // openai and apple: optional ISO-639-1 code, e.g. zh. For openai a hint;
+  // for apple the recognizer's language (empty: the app's language).
+  string language = 6;
   string api_key = 7;  // SAVE only; empty keeps the stored key
 }
 // A starting point the settings screen offers; Rust owns the values.
 message VoiceInputPreset {
-  string id = 1;     // openai | deepseek | custom
+  string id = 1;     // apple | deepseek | openai | custom
   string label = 2;  // English; label_text names it
   string api_format = 3;
   string base_url = 4;
   string model = 5;
   string hint = 6;   // English; hint_text names it
+  // Recognized by this device itself (ADR 0503): no base URL, model, key
+  // or connection test applies.
+  bool on_device = 7;
   // The label and hint as catalog text, shown in the client's language
   // (ADR 0412, ADR 0454).
   DisplayText label_text = 20;

@@ -664,6 +664,7 @@ struct ChatView: View {
             } else {
                 RelatedSessionView(core: core, device: chat.deviceID,
                     sessions: contentTab == "Subagents" ? chat.session.subagents : chat.session.subsessions,
+                    groups: contentTab == "Subagents" ? chat.subagentGroups : [],
                     title: contentTab)
             }
         }
@@ -700,9 +701,18 @@ struct ChatView: View {
             if chat.session.subagents.isEmpty {
                 Text("No subagents")
             }
-            ForEach(chat.session.subagents + chat.session.subsessions, id: \.id) { child in
-                Button { core.openAgent(child.id, device: chat.deviceID) } label: {
-                    Text("\(child.title.isEmpty ? child.id : child.title) · \(child.state)")
+            ForEach(SubagentSection.of(chat.subagentGroups, in: chat.session.subagents)) { section in
+                Section(section.title) {
+                    ForEach(section.sessions, id: \.id) { child in
+                        Button(child.title.isEmpty ? child.id : child.title) { core.openAgent(child.id, device: chat.deviceID) }
+                    }
+                }
+            }
+            if !chat.session.subsessions.isEmpty {
+                Section("Sessions") {
+                    ForEach(chat.session.subsessions, id: \.id) { child in
+                        Button(child.title.isEmpty ? child.id : child.title) { core.openAgent(child.id, device: chat.deviceID) }
+                    }
                 }
             }
         } label: {
@@ -1239,32 +1249,66 @@ struct MessageBubble: View, Equatable {
     }
 }
 
-private struct RelatedSessionView: View {
+/// One of Rust's subagent groups (`ChatView.subagentGroups`) with its rows.
+struct SubagentSection: Identifiable {
+    let id: String
+    let title: String
+    let sessions: [Muster_V1_AgentSession]
+
+    /// The groups in Rust's order, each with the rows it names; a row it
+    /// names that `sessions` no longer has is skipped.
+    static func of(_ groups: [Muster_App_SubagentGroup], in sessions: [Muster_V1_AgentSession]) -> [SubagentSection] {
+        let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return groups.compactMap { group in
+            let rows = group.sessionIds.compactMap { byID[$0] }
+            return rows.isEmpty ? nil : SubagentSection(id: group.key, title: group.title, sessions: rows)
+        }
+    }
+}
+
+struct RelatedSessionView: View {
     let core: MusterCore
     let device: String
     let sessions: [Muster_V1_AgentSession]
+    /// Rust's groups of `sessions` (the Subagents tab); without any the
+    /// rows are listed as they come.
+    var groups: [Muster_App_SubagentGroup] = []
     let title: String
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if sessions.isEmpty { Text(title == "Subagents" ? String(localized: "No subagents") : String(localized: "No sessions")).foregroundStyle(.secondary).padding() }
-                ForEach(sessions, id: \.id) { session in
-                    Button { core.openAgent(session.id, device: device) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(session.title.isEmpty ? session.id : session.title).multilineTextAlignment(.leading)
-                                Spacer()
-                                StateBadge(state: session.state)
-                                Image(systemName: "chevron.right")
-                            }
-                            Text(session.relationship == "sidechat" ? "Side chat" : (session.relationship == "fork" ? "Fork" : (session.readOnly ? "Subagent · read only" : "Sub-session")))
-                                .chatFont(.caption).foregroundStyle(.secondary)
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                    Divider()
+                if groups.isEmpty {
+                    ForEach(sessions, id: \.id) { row($0) }
+                } else {
+                    ForEach(SubagentSection.of(groups, in: sessions)) { section in
+                        Text(section.title)
+                            .chatFont(.secondary.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 12).padding(.top, 8)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("subagent-group-\(section.id)")
+                        ForEach(section.sessions, id: \.id) { row($0) }
+                    }
                 }
             }.padding(12).frame(maxWidth: 1000).frame(maxWidth: .infinity)
         }.accessibilityIdentifier("related-sessions")
+    }
+
+    @ViewBuilder
+    private func row(_ session: Muster_V1_AgentSession) -> some View {
+        Button { core.openAgent(session.id, device: device) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(session.title.isEmpty ? session.id : session.title).multilineTextAlignment(.leading)
+                    Spacer()
+                    StateBadge(state: session.state)
+                    Image(systemName: "chevron.right")
+                }
+                Text(session.relationship == "sidechat" ? "Side chat" : (session.relationship == "fork" ? "Fork" : (session.readOnly ? "Subagent · read only" : "Sub-session")))
+                    .chatFont(.caption).foregroundStyle(.secondary)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(.plain)
+        Divider()
     }
 }
 

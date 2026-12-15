@@ -140,9 +140,7 @@ const CLI_WITH_MODELS: CapabilitySet = CLI.with(Capability::ModelOptions, true);
 
 /// What never goes through an app's own control route, whatever the app:
 /// the working tree, its files and its Git history are read by the daemon
-/// from the session's directory. An app whose control waits for its
-/// owner's switch still offers these while the switch is off
-/// ([`capabilities_on`]).
+/// from the session's directory.
 pub const APART_FROM_CONTROL: CapabilitySet = CapabilitySet::NONE.with(Capability::Files, true);
 
 /// What a session of `provider` in `domain` offers; `None` when this build
@@ -158,36 +156,6 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
             profile::app(provider).map(|app| CapabilitySet::declared(&app.capabilities))
         }
     }
-}
-
-/// The service a machine advertises while its owner lets Muster use the
-/// interface `provider`'s app serves; `None` for an app whose
-/// capabilities need no such consent.
-pub fn owner_switch(provider: &str) -> Option<&'static str> {
-    profile::app(provider)?.runtime?.switch
-}
-
-/// What a session of `provider` in `domain` offers on a machine that
-/// advertises `services`: what [`capabilities`] says, cut down to
-/// [`APART_FROM_CONTROL`] where the app's control waits for an
-/// [`owner_switch`] the machine does not advertise (an older daemon, or
-/// one whose owner has it off).
-pub fn capabilities_on<S: AsRef<str>>(
-    provider: &str,
-    domain: Domain,
-    services: &[S],
-) -> Option<CapabilitySet> {
-    let declared = capabilities(provider, domain)?;
-    let on = match domain {
-        Domain::Cli | Domain::Cloud => true,
-        Domain::App | Domain::Chat | Domain::SideChat => owner_switch(provider)
-            .is_none_or(|switch| services.iter().any(|service| service.as_ref() == switch)),
-    };
-    Some(if on {
-        declared
-    } else {
-        declared.both(APART_FROM_CONTROL)
-    })
 }
 
 /// What a desktop app's agent session reached through Accessibility offers
@@ -364,7 +332,7 @@ pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
     let (agent, source) = (app.agent_label, app.source_label);
     Some(if launch == "cli" {
         format!(
-            "This {agent} session was started from the command line, and Muster reaches it through the {source} app, which is not running on this Mac. Of the terminals a {agent} CLI runs in, Muster reaches only Orca's, while Orca runs it and Orca's control through Muster is turned on: otherwise continue in the terminal, or open the session in the {source} app and try again. Nothing was changed."
+            "This {agent} session was started from the command line, and Muster reaches it through the {source} app, which is not running on this Mac. Of the terminals a {agent} CLI runs in, Muster reaches only Orca's, while Orca runs it: otherwise continue in the terminal, or open the session in the {source} app and try again. Nothing was changed."
         )
     } else {
         format!(
@@ -390,7 +358,7 @@ mod tests {
             "started from the command line",
             "the Codex app, which is not running on this Mac",
             "Muster reaches only Orca's",
-            "Orca's control through Muster is turned on",
+            "while Orca runs it: otherwise",
             "Nothing was changed.",
         ] {
             assert!(terminal.contains(words), "{words:?} in {terminal:?}");
@@ -415,13 +383,10 @@ mod tests {
         assert_eq!(app_not_running("nobody", "desktop"), None);
     }
 
-    /// Orca's control route is offered only by a machine that advertises
-    /// its owner's switch; what never uses the route is offered either
-    /// way, and an app with no switch is offered as declared.
+    /// Orca's control route needs no owner's switch (ADR 0502): its
+    /// sessions offer what the profile declares on every machine.
     #[test]
-    fn a_switched_app_offers_only_what_is_apart_from_control_where_its_switch_is_not_advertised() {
-        let switch = owner_switch("orca-ide").unwrap();
-        assert_eq!(switch, "agent.orca-ide.control.v1");
+    fn orca_offers_its_declared_control_everywhere() {
         let declared = capabilities("orca-ide", Domain::App).unwrap();
         for capability in [
             Capability::Send,
@@ -434,38 +399,12 @@ mod tests {
         ] {
             assert!(declared.offers(capability), "{capability:?}");
         }
-        let off = capabilities_on("orca-ide", Domain::App, &["agent", "agent.chat"]).unwrap();
-        for capability in Capability::ALL {
-            assert_eq!(
-                off.offers(capability),
-                capability == Capability::Files,
-                "{capability:?}"
-            );
-        }
-        assert_eq!(off, declared.both(APART_FROM_CONTROL));
-        // The set is cut down, never added to: an app that declares no
-        // files offers none with its switch off.
+        // What never uses the route is cut from a set, never added to it.
         assert_eq!(
             CapabilitySet::NONE
                 .with(Capability::Send, true)
                 .both(APART_FROM_CONTROL),
             CapabilitySet::NONE
-        );
-        assert_eq!(
-            capabilities_on("orca-ide", Domain::App, &["agent", switch]),
-            Some(declared)
-        );
-        for provider in ["claude", "codex", "deepseek"] {
-            assert_eq!(owner_switch(provider), None);
-            assert_eq!(
-                capabilities_on::<&str>(provider, Domain::App, &[]),
-                capabilities(provider, Domain::App)
-            );
-        }
-        assert_eq!(capabilities_on::<&str>("nobody", Domain::App, &[]), None);
-        assert_eq!(
-            capabilities_on::<&str>("orca-ide", Domain::Cli, &[]),
-            capabilities("orca-ide", Domain::Cli)
         );
     }
 
@@ -605,7 +544,6 @@ mod tests {
         assert!(crate::profile::app(RETIRED).is_none());
         assert!(Provider::all().all(|p| p.as_str() != RETIRED));
         assert_eq!(capabilities(RETIRED, Domain::App), None);
-        assert_eq!(capabilities_on::<&str>(RETIRED, Domain::App, &[]), None);
         assert_eq!(Route::of_app(RETIRED), Route::Accessibility);
         assert_eq!(Domain::of("cloud:catdesk:1"), Domain::App);
         const ID: &str = "0199a4e7-1d2c-7ab0-8c3d-4e5f60718293";

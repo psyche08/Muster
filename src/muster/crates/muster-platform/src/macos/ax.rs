@@ -234,6 +234,13 @@ impl Element {
         self.keyboard_pair(36) // kVK_Return
     }
 
+    /// Return into a terminal's input, which submits the line typed there.
+    /// Only after Shared Rust identified the exact terminal and saw it take
+    /// the focus (ADR 0502). Application-directed, never global input.
+    pub fn terminal_return(&self) -> Result<(), AXError> {
+        self.keyboard_pair(36) // kVK_Return
+    }
+
     /// Delete only after the caller proves the exact focused editor's full range.
     pub fn backspace(&self) -> Result<(), AXError> {
         self.keyboard_pair(51) // kVK_Delete; application-directed, never Return.
@@ -1031,6 +1038,25 @@ pub fn value_string(value: &CFType) -> Option<String> {
         .downcast::<core_foundation::number::CFNumber>()
         .and_then(|n| n.to_i64())
         .map(|n| n.to_string())
+}
+
+/// A list of strings, such as `AXDOMClassList`, joined by spaces; a
+/// single string as itself. Any other element of the list is skipped.
+pub fn value_words(value: &CFType) -> Option<String> {
+    if let Some(s) = value.downcast::<CFString>() {
+        return Some(s.to_string());
+    }
+    if value.type_of() != CFArray::<CFType>::type_id() {
+        return None;
+    }
+    // SAFETY: the type id matched; get rule because `value` keeps its reference.
+    let list: CFArray<CFType> =
+        unsafe { CFArray::wrap_under_get_rule(value.as_CFTypeRef() as CFArrayRef) };
+    let words: Vec<String> = list
+        .iter()
+        .filter_map(|item| item.downcast::<CFString>().map(|s| s.to_string()))
+        .collect();
+    Some(words.join(" "))
 }
 
 /// A boolean (or 0/1 number) attribute value.

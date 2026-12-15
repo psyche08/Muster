@@ -29,21 +29,55 @@ const ATTRIBUTES: [&str; 14] = [
     "AXLabel",
     "AXARIACurrent",
 ];
+/// [`ATTRIBUTES`], then the web element's class names: read only by the
+/// walks that tell elements apart by them (Orca's terminals, ADR 0502).
+const ATTRIBUTES_WITH_CLASSES: [&str; 15] = [
+    "AXRole",
+    "AXSubrole",
+    "AXTitle",
+    "AXDescription",
+    "AXValue",
+    "AXURL",
+    "AXIdentifier",
+    "AXDOMIdentifier",
+    "AXPlaceholderValue",
+    "AXEnabled",
+    "AXSelected",
+    "AXChildren",
+    "AXLabel",
+    "AXARIACurrent",
+    "AXDOMClassList",
+];
 const SNAPSHOT_NODES: usize = 12_000;
 const SNAPSHOT_TIME: Duration = Duration::from_secs(3);
 const MAX_DEPTH: usize = 256;
 /// The app's element tree in document order, bounded by nodes and time.
 /// The menu bar is included only when asked (mode and menu fallbacks).
 pub fn snapshot(root: &Element, menu_bar: bool) -> (AxTree, Vec<Element>) {
-    snapshot_impl(root, menu_bar, false)
+    snapshot_impl(root, menu_bar, false, false)
 }
 
 /// Permission controls require an explicit enabled flag; absent is unavailable.
 pub fn approval_snapshot(root: &Element) -> (AxTree, Vec<Element>) {
-    snapshot_impl(root, false, true)
+    snapshot_impl(root, false, true, false)
 }
 
-fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<Element>) {
+/// [`snapshot`] without the menu bar, with each element's class names.
+pub fn class_snapshot(root: &Element) -> (AxTree, Vec<Element>) {
+    snapshot_impl(root, false, false, true)
+}
+
+fn snapshot_impl(
+    root: &Element,
+    menu_bar: bool,
+    strict: bool,
+    classes: bool,
+) -> (AxTree, Vec<Element>) {
+    let names: &[&str] = if classes {
+        &ATTRIBUTES_WITH_CLASSES
+    } else {
+        &ATTRIBUTES
+    };
     // A snapshot takes its turn at the app like any walk (ADR 0343 D1).
     let mut turn = super::ax_port::Turn::take(root);
     let started = Instant::now();
@@ -60,7 +94,7 @@ fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<E
             break;
         }
         let values = if strict {
-            match element.try_attributes(&ATTRIBUTES) {
+            match element.try_attributes(names) {
                 Ok(values) => values,
                 Err(_) => {
                     tree.complete = false;
@@ -68,11 +102,12 @@ fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<E
                 }
             }
         } else {
-            element.attributes(&ATTRIBUTES)
+            element.attributes(names)
         };
         let text = |i: usize| {
-            values[i]
-                .as_ref()
+            values
+                .get(i)
+                .and_then(Option::as_ref)
                 .and_then(ax::value_string)
                 .unwrap_or_default()
         };
@@ -106,6 +141,11 @@ fn snapshot_impl(root: &Element, menu_bar: bool, strict: bool) -> (AxTree, Vec<E
             selected: flag(10).unwrap_or(false)
                 || (checkable && flag(4) == Some(true))
                 || !matches!(text(13).as_str(), "" | "false" | "0"),
+            classes: values
+                .get(14)
+                .and_then(Option::as_ref)
+                .and_then(ax::value_words)
+                .unwrap_or_default(),
             children: Vec::new(),
             parent,
             role,

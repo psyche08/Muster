@@ -17,6 +17,10 @@ pub struct AxNode {
     pub enabled: bool,
     /// AXSelected, a radio button's AXValue of 1, or aria-current.
     pub selected: bool,
+    /// AXDOMClassList: a web element's class names, space-separated. Read
+    /// only where a profile tells elements apart by them (Orca's terminal
+    /// panes, ADR 0502); empty elsewhere.
+    pub classes: String,
     pub children: Vec<usize>,
     pub parent: Option<usize>,
 }

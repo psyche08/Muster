@@ -20,6 +20,7 @@ unsafe extern "C" {
     fn muster_secret_set(
         service: *const c_char,
         account: *const c_char,
+        label: *const c_char,
         secret: *const u8,
         len: usize,
     ) -> i32;
@@ -90,25 +91,31 @@ fn take(out: *mut u8, len: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// musterd's own generic password in the login keychain.
+/// musterd's own generic password in the login keychain. `label` is the
+/// name Keychain Access shows for it; each key names its own feature.
 pub struct Secret {
     service: CString,
     account: CString,
+    label: CString,
 }
 
 impl Secret {
-    pub fn new(service: &str, account: &str) -> Self {
+    pub fn new(service: &str, account: &str, label: &str) -> Self {
         Self {
             service: CString::new(service).expect("service without NUL"),
             account: CString::new(account).expect("account without NUL"),
+            label: CString::new(label).expect("label without NUL"),
         }
     }
 
+    /// Stores the secret; an existing item also takes this label, which
+    /// renames one an older build stored under another feature's name.
     pub fn set(&self, secret: &str) -> Result<(), String> {
         let status = unsafe {
             muster_secret_set(
                 self.service.as_ptr(),
                 self.account.as_ptr(),
+                self.label.as_ptr(),
                 secret.as_ptr(),
                 secret.len(),
             )

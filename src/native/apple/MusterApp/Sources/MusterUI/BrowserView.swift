@@ -59,7 +59,7 @@ struct BrowserView: View {
         .groupedForm()
         .disabled(browser.busy)
         .overlay { if browser.busy { ProgressView("Waiting for browser…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)) } }
-        .navigationTitle("Agent Halo Browser")
+        .navigationTitle("Muster Extension")
         .onAppear { request = browser.draft }
         .onChange(of: browser.draft) { _, draft in request = draft }
     }

@@ -6,6 +6,29 @@ import MusterCore
 @testable import MusterUI
 
 final class AgentRenderingTests: XCTestCase {
+    /// The Subagents tab shows Rust's groups in Rust's order under Rust's
+    /// headings; it never regroups rows by their state.
+    func testSubagentSectionsFollowRustGroups() {
+        func child(_ id: String, _ state: String) -> Muster_V1_AgentSession {
+            Muster_V1_AgentSession.with { $0.id = id; $0.title = id; $0.state = state; $0.readOnly = true }
+        }
+        func group(_ key: String, _ title: String, _ ids: [String]) -> Muster_App_SubagentGroup {
+            Muster_App_SubagentGroup.with { $0.key = key; $0.title = title; $0.sessionIds = ids }
+        }
+        let rows = [child("a", "idle"), child("b", "running"), child("c", "waiting_approval")]
+        let sections = SubagentSection.of([
+            group("waiting", "Waiting", ["c"]),
+            group("working", "Working", ["b"]),
+            // A row the session no longer has is skipped, and so is a group left without one.
+            group("done", "Done", ["a", "gone"]),
+            group("unknown", "Status unknown", ["gone"]),
+        ], in: rows)
+        XCTAssertEqual(sections.map(\.id), ["waiting", "working", "done"])
+        XCTAssertEqual(sections.map(\.title), ["Waiting", "Working", "Done"])
+        XCTAssertEqual(sections.map { $0.sessions.map(\.id) }, [["c"], ["b"], ["a"]])
+        XCTAssertTrue(SubagentSection.of([], in: rows).isEmpty)
+    }
+
     /// The Rust token label and the stopwatch beside a running turn's title,
     /// with nothing shown for what Rust left out (ADR 0411).
     func testWorkingTitleShowsTokensAndElapsedTime() {

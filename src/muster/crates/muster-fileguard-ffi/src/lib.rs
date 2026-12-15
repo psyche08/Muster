@@ -35,6 +35,9 @@ pub const RULES_FILE: &str = "rules.json";
 /// The account that manages the rules (`muster_fileguard::Owner`), next to
 /// them.
 pub const OWNER_FILE: &str = "owner.json";
+/// Present while a configuration profile forces the rules (ADR 0501): the
+/// stored rules are the profile's, and go with it.
+pub const MANAGED_FILE: &str = "managed";
 /// The most files one event names (rename, link, clone, copy, exchange: 2).
 const MAX_TARGETS: usize = 4;
 /// How long `apply` and `check_roots` wait for the scan of process roots,
@@ -103,6 +106,8 @@ pub struct Engine {
     reading: Arc<AtomicI32>,
     /// What the last look at process roots found (`ExtensionStatus`).
     roots_notice: Mutex<String>,
+    /// Why the policy a profile forces is not in force (`ExtensionStatus`).
+    policy_error: Mutex<String>,
     denied: AtomicU64,
     audited: AtomicU64,
     deadline_allows: AtomicU64,
@@ -116,6 +121,8 @@ struct Active {
     /// The stored rules left out when they were loaded (`ExtensionStatus`).
     dropped: Vec<DroppedRule>,
     owner: Option<Owner>,
+    /// A configuration profile forces these rules.
+    managed: bool,
     /// Which manager's records decisions under these rules make.
     era: u64,
 }
@@ -169,6 +176,7 @@ impl Engine {
                 load_error,
                 dropped,
                 owner: read_owner(dir),
+                managed: dir.join(MANAGED_FILE).exists(),
                 era: 0,
             }),
             applying: Mutex::new(()),
@@ -179,6 +187,7 @@ impl Engine {
             scanning: Arc::new(AtomicBool::new(false)),
             reading: Arc::new(AtomicI32::new(0)),
             roots_notice: Mutex::new(String::new()),
+            policy_error: Mutex::new(String::new()),
             denied: AtomicU64::new(0),
             audited: AtomicU64::new(0),
             deadline_allows: AtomicU64::new(0),
@@ -202,30 +211,21 @@ impl Engine {
     /// changes nothing.
     pub fn apply(&self, bytes: &[u8], caller: Caller) -> Result<(), String> {
         let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
-        let (owner, current) = {
+        let (owner, current, managed) = {
             let active = self.read();
-            (active.owner, active.set.clone())
+            (active.owner, active.set.clone(), active.managed)
         };
+        if managed {
+            return Err(
+                "这些规则由已安装的描述文件强制设定；请在描述文件中修改，或先在“系统设置 › 设备管理”中移除它"
+                    .into(),
+            );
+        }
         if !caller.may_manage(owner) {
             return Err(caller.refusal(owner));
         }
         let set = RuleSet::parse(bytes).map_err(|e| e.to_string())?;
-        let newly = newly_blocked(&current, &set);
-        if !newly.is_empty() {
-            if let Some(found) = mount_showing(&newly, &(self.system.mounts)()) {
-                return Err(found);
-            }
-        }
-        if blocks_more(&current, &set) {
-            let roots = self.scan_roots().map_err(|why| {
-                format!("{why}。无法确认没有进程把根目录设在新规则保护的位置或其上层，规则没有改变")
-            })?;
-            if let Some(found) = root_under_rule(&set, &roots) {
-                return Err(format!(
-                    "{found}；这个进程装载的宗卷无法与规则比对，请先结束它再保存"
-                ));
-            }
-        }
+        self.admit(&current, &set)?;
         let next_owner = caller.next_owner(owner, &set);
         let store_error =
             |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
@@ -240,10 +240,44 @@ impl Engine {
             // The previous manager stays recorded: stricter, not weaker.
             self.count_error();
         }
+        self.activate(set, owner, next_owner, false);
+        Ok(())
+    }
+
+    /// Refuses `set` in place of `current` while a mount or a process root
+    /// would escape it ([`Engine::apply`]).
+    fn admit(&self, current: &RuleSet, set: &RuleSet) -> Result<(), String> {
+        let newly = newly_blocked(current, set);
+        if !newly.is_empty() {
+            if let Some(found) = mount_showing(&newly, &(self.system.mounts)()) {
+                return Err(found);
+            }
+        }
+        if blocks_more(current, set) {
+            let roots = self.scan_roots().map_err(|why| {
+                format!("{why}。无法确认没有进程把根目录设在新规则保护的位置或其上层，规则没有改变")
+            })?;
+            if let Some(found) = root_under_rule(set, &roots) {
+                return Err(format!(
+                    "{found}；这个进程装载的宗卷无法与规则比对，请先结束它再保存"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes `set`, already stored, the rules in force.
+    fn activate(
+        &self,
+        set: RuleSet,
+        owner: Option<Owner>,
+        next_owner: Option<Owner>,
+        managed: bool,
+    ) {
         let compiled = Arc::new(compile(&self.dir, &set, &self.system.startup));
         let mut active = self.write();
         let mut era = active.era;
-        if next_owner != owner {
+        if next_owner != owner || managed != active.managed {
             // Records made under the previous manager's rules are theirs,
             // including one a decision under those rules adds later.
             let mut records = self.events.lock().unwrap_or_else(|e| e.into_inner());
@@ -257,8 +291,72 @@ impl Engine {
             load_error: String::new(),
             dropped: Vec::new(),
             owner: next_owner,
+            managed,
             era,
         };
+    }
+
+    /// The policy a configuration profile forces (ADR 0501): `Some` with
+    /// its rule set while one does, `None` once none does. A forced policy
+    /// replaces the rules in force, whoever manages them, and nobody can
+    /// change it from the app; when its profile is removed its rules go
+    /// with it and any administrator may set rules again. A policy that is
+    /// not valid, or that a mount or a process root would escape, changes
+    /// nothing and is reported in the status. True when the rules in force
+    /// changed.
+    pub fn apply_managed(&self, policy: Option<&[u8]>) -> Result<bool, String> {
+        let _one = self.applying.lock().unwrap_or_else(|e| e.into_inner());
+        let (owner, current, managed) = {
+            let active = self.read();
+            (active.owner, active.set.clone(), active.managed)
+        };
+        let result = match policy {
+            None if !managed => Ok(false),
+            None => self.release_managed(owner).map(|()| true),
+            Some(bytes) => self.force(owner, &current, managed, bytes),
+        };
+        *self.policy_error.lock().unwrap_or_else(|e| e.into_inner()) =
+            result.as_ref().err().cloned().unwrap_or_default();
+        result
+    }
+
+    fn force(
+        &self,
+        owner: Option<Owner>,
+        current: &RuleSet,
+        managed: bool,
+        bytes: &[u8],
+    ) -> Result<bool, String> {
+        let set = RuleSet::parse(bytes).map_err(|e| format!("描述文件中的规则无效：{e}"))?;
+        if managed && set == *current {
+            return Ok(false);
+        }
+        self.admit(current, &set)?;
+        let store_error =
+            |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
+        // Marked managed before the rules are stored: a failure in between
+        // leaves rules nobody can change from the app, never a profile's
+        // rules an account can.
+        persist(&self.dir, MANAGED_FILE, b"").map_err(store_error)?;
+        persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
+        if owner.is_some() && write_owner(&self.dir, None).is_err() {
+            self.count_error();
+        }
+        self.activate(set, owner, None, true);
+        Ok(true)
+    }
+
+    /// The profile is gone: so are its rules.
+    fn release_managed(&self, owner: Option<Owner>) -> Result<(), String> {
+        let set = RuleSet::default();
+        let store_error =
+            |e: io::Error| format!("cannot store rules in {}: {e}", self.dir.display());
+        persist(&self.dir, RULES_FILE, &set.to_json()).map_err(store_error)?;
+        match fs::remove_file(self.dir.join(MANAGED_FILE)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(store_error(e)),
+            _ => {}
+        }
+        self.activate(set, owner, None, false);
         Ok(())
     }
 
@@ -402,6 +500,12 @@ impl Engine {
         status.load_error = active.load_error.clone();
         status.owner = active.owner.map(|owner| owner.uid);
         status.editable = caller.may_manage(active.owner);
+        status.managed = active.managed;
+        status.policy_error = self
+            .policy_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         status.cache_pending = cache_pending;
         status.stats = Stats {
             denied: self.denied.load(Ordering::Relaxed),
@@ -1094,6 +1198,43 @@ pub unsafe extern "C" fn muster_fileguard_apply(
     }
 }
 
+/// Applies the policy a configuration profile forces (ADR 0501): its rule
+/// set (JSON) while `present`, none otherwise. 1 when the rules in force
+/// changed, 0 when they did not, -1 when the policy changed nothing
+/// because it was refused (`error` says why, as the status does).
+///
+/// # Safety
+/// `engine` must be live; `bytes` must point to `len` bytes or be null;
+/// `error` must be null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_apply_managed(
+    engine: *const Engine,
+    bytes: *const u8,
+    len: usize,
+    present: bool,
+    error: *mut MfgBuffer,
+) -> i32 {
+    // SAFETY: the caller's contract above.
+    let input = unsafe { MfgBytes { ptr: bytes, len }.slice() };
+    let result = match unsafe { engine.as_ref() } {
+        None => Err("no engine".to_string()),
+        Some(engine) => catch_unwind(AssertUnwindSafe(|| {
+            engine.apply_managed(present.then_some(input))
+        }))
+        .unwrap_or_else(|_| Err("internal error".to_string())),
+    };
+    match result {
+        Ok(changed) => i32::from(changed),
+        Err(message) => {
+            if !error.is_null() {
+                // SAFETY: non-null and writable per the contract.
+                unsafe { error.write(MfgBuffer::new(message.into_bytes())) };
+            }
+            -1
+        }
+    }
+}
+
 /// The status (JSON, `muster_fileguard::ExtensionStatus`) as `caller` may
 /// see it. `client_state` is an `MFG_CLIENT_*` value; `detail` a C string
 /// or null; `flags` `MFG_STATUS_*` bits.
@@ -1296,6 +1437,11 @@ mod tests {
         uid: 503,
         guid: [3; 16],
         admin: false,
+    };
+    const ROOT: MfgCaller = MfgCaller {
+        uid: 0,
+        guid: [0; 16],
+        admin: true,
     };
 
     fn bytes(text: &[u8]) -> MfgBytes {
@@ -2297,5 +2443,85 @@ mod tests {
         assert!(blocks_more(&exact, &set(&[(notes, Subtree, Block)])));
         assert!(blocks_more(&exact, &set(&[(inside, Exact, Block)])));
         assert!(blocks_more(&set(&[(notes, Subtree, Audit)]), &current));
+    }
+
+    /// A profile's policy replaces the rules whoever manages them, nobody
+    /// changes it from the app, and it leaves with the profile (ADR 0501).
+    #[test]
+    fn a_forced_policy_replaces_the_rules_until_its_profile_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        engine.apply(&rules(5), OWNER.into()).unwrap();
+        assert!(dir.path().join(OWNER_FILE).exists());
+
+        let policy = secret_rules(Mode::Audit);
+        assert_eq!(engine.apply_managed(Some(&policy)), Ok(true));
+        assert_eq!(engine.apply_managed(Some(&policy)), Ok(false));
+        assert!(dir.path().join(MANAGED_FILE).exists());
+        assert!(!dir.path().join(OWNER_FILE).exists());
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(status.managed && status.editable);
+        assert_eq!(status.rules.rules[0].id, "secret");
+        let refused = engine.apply(&rules(6), OWNER.into()).unwrap_err();
+        assert!(refused.contains("描述文件"), "{refused}");
+        assert!(engine.apply(&rules(6), ROOT.into()).is_err());
+
+        // Still forced after a restart, before the profile is read again.
+        drop(engine);
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        assert!(
+            engine
+                .status(ClientState::Running, "", OWNER.into(), false)
+                .managed
+        );
+        assert_eq!(engine.apply_managed(Some(&policy)), Ok(false));
+
+        assert_eq!(engine.apply_managed(None), Ok(true));
+        assert_eq!(engine.apply_managed(None), Ok(false));
+        let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
+        assert!(!status.managed && status.editable && status.rules.rules.is_empty());
+        assert!(!dir.path().join(MANAGED_FILE).exists());
+        engine.apply(&rules(7), OTHER_ADMIN.into()).unwrap();
+    }
+
+    #[test]
+    fn an_invalid_policy_changes_nothing_and_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        engine.apply(&rules(5), OWNER.into()).unwrap();
+        let error = engine.apply_managed(Some(b"{not json")).unwrap_err();
+        assert!(error.contains("描述文件中的规则无效"), "{error}");
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(!status.managed);
+        assert_eq!(status.policy_error, error);
+        assert_eq!(status.rules.revision, 5);
+        // No profile at all clears the report.
+        assert_eq!(engine.apply_managed(None), Ok(false));
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert!(status.policy_error.is_empty());
+    }
+
+    #[test]
+    fn the_c_abi_reports_a_forced_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open_with(dir.path(), Fake::default().system());
+        let policy = secret_rules(Mode::Audit);
+        let mut error = MfgBuffer::EMPTY;
+        let applied = unsafe {
+            muster_fileguard_apply_managed(&engine, policy.as_ptr(), policy.len(), true, &mut error)
+        };
+        assert_eq!(applied, 1);
+        assert!(error.ptr.is_null());
+        let gone = unsafe {
+            muster_fileguard_apply_managed(&engine, std::ptr::null(), 0, false, &mut error)
+        };
+        assert_eq!(gone, 1);
+        let bad = b"[]";
+        let refused = unsafe {
+            muster_fileguard_apply_managed(&engine, bad.as_ptr(), bad.len(), true, &mut error)
+        };
+        assert_eq!(refused, -1);
+        assert!(!error.ptr.is_null());
+        unsafe { muster_fileguard_buffer_free(error) };
     }
 }

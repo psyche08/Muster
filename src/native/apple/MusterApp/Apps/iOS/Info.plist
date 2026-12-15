@@ -34,7 +34,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Muster reaches your other devices directly on the local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Muster records your voice only after you tap the microphone in the composer, and sends it to the speech-to-text service you set up in Settings.</string>
+	<string>Muster records your voice only after you tap the microphone in the composer, and turns it into text on this device or with the speech-to-text service you choose in Settings.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Muster turns what you record with the composer's microphone into text with Apple's speech recognition, on this device whenever it can.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

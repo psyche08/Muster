@@ -25,6 +25,7 @@ pub mod native_chat;
 pub mod nethelper;
 pub mod netif;
 pub mod notice;
+pub mod orca_terminal;
 pub mod pasteboard;
 pub mod pasteboard_client;
 pub mod procs;

@@ -74,8 +74,8 @@ The App-managed service is `dev.linsheng.muster.helper`, registered with `SMAppS
 
 It then passes the utun fd to `musterd` through XPC and **never reads or writes packets itself**. Caller verification reuses the existing implementation (audit token + SecRequirement for the fixed team ID and `musterd` identifier). `musterd` calls it directly through the libxpc C API (as the existing backend already calls tls-broker), eliminating `muster-net-bridge`.
 
-**File protection (optional, macOS)**: builds made with
-`MUSTER_FILEGUARD=YES` embed the Endpoint Security system extension
+**File protection (macOS)**: builds made with `MUSTER_FILEGUARD=YES` (the
+default of `install-mac.sh` and releases) embed the Endpoint Security system extension
 `dev.linsheng.muster.fileguard` in `Contents/Library/SystemExtensions`. Once
 the owner approves it and grants it Full Disk Access it runs as root, answers
 AUTH file events under the protected paths with verdicts from Shared Rust
@@ -94,8 +94,13 @@ state machine and validates every rule. Block rules are refused on volumes
 other than the startup disk and over folder trees that contain another
 volume's mount point, because such a volume can be unmounted and mounted
 elsewhere; rules there can only audit. It fails open on deadlines and
-errors. See
-[ADR 0378](../adr/0378-endpoint-security-file-protection.md).
+errors. A configuration profile can force the rules instead: the extension
+reads the managed preference `dev.linsheng.muster.fileguard` /
+`FileAccessPolicy` as root, applies it whoever manages the rules, refuses
+changes from the app while it is forced, and drops its rules when the
+profile is removed; Rust renders the profile from the settings draft. See
+[ADR 0378](../adr/0378-endpoint-security-file-protection.md) and
+[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 
@@ -161,7 +166,7 @@ src/
     muster-agent/     Agent Halo: viewers (codex/claude/deepseek/orca-ide), desktop Chat mode (desktop_chat), controllers (NativeApp AX only),
                       app profiles (profiles/*.toml compiled by build.rs into profile, §3.6.4, docs/APP_PROFILES.md);
                       tests/fixtures/ax: redacted recorded AX trees
-    muster-browser/   Agent Halo Browser: Rust native host / typed local client / AX projection
+    muster-browser/   Muster Extension: Rust native host / typed local client / AX projection
     muster-terminal/  iTerm2 API client (prost + WebSocket over UDS), row deltas, VT state/grid,
                       SSH client (russh), independent Ghostty adapter (pending migration); later PTY/ConPTY
     muster-platform/  OS adapter traits + cfg implementations: macos (AX, NativeApp app bindings, IOPM, lock state,

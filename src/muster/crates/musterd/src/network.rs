@@ -359,14 +359,9 @@ impl Daemon {
                         .map(|c| format!("agent.{}.v1", c.provider)),
                 );
             }
-            // An app's own control route, only while this machine's owner
-            // has it on (ADR 0340, section 14).
-            services.extend(
-                muster_agent::profile::APPS
-                    .iter()
-                    .filter(|app| self.control_allowed(app))
-                    .filter_map(|app| app.runtime?.switch.map(str::to_string)),
-            );
+            // Orca's control is always on (ADR 0502). Clients built before
+            // it offer Orca's operations only where this is advertised.
+            services.push(muster_proto::ORCA_IDE_CONTROL.to_string());
             // Folder names for a new session's directory (ADR 0389).
             services.push(muster_proto::AGENT_DIRECTORIES.to_string());
             // Problem reports about this device's sessions (ADR 0391).

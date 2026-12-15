@@ -115,6 +115,14 @@ impl AgentService {
                         .unwrap_or(0)
                 }
             };
+            if recency::child_transcript(d) {
+                // A subagent has no worker of its own: its turn is what its
+                // transcript recorded, read again only when the file changed.
+                d.meta.state = match unchanged.filter(|known| recency::child_transcript(known)) {
+                    Some(known) => known.meta.state,
+                    None => recency::child_turn(&d.path, d.provider),
+                };
+            }
             let cached = cache.get(&d.id);
             d.provider
                 .driver()
@@ -233,6 +241,7 @@ impl AgentService {
                     inner.catalog.get(id).is_none_or(|old| {
                         old.meta.title != d.meta.title
                             || old.meta.updated_unix != d.meta.updated_unix
+                            || old.meta.state != d.meta.state
                             || old.meta.cwd != d.meta.cwd
                             || old.path != d.path
                             || old.modified != d.modified

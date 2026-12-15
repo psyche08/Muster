@@ -19,6 +19,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use super::*;
+use crate::orca_ide::ax_fallback;
 use crate::orca_ide::identity::{self, Agent};
 
 /// How long Orca watches for the agent to start a turn after a prompt is
@@ -42,6 +43,8 @@ pub(super) struct Hosted {
     /// The panes that show it, as `(paneKey, worktreeId)`.
     pub(super) panes: Vec<(String, String)>,
     pub(super) state: SessionState,
+    /// The title Orca gives the agent, from its first row.
+    pub(super) title: String,
 }
 
 /// The terminal agents the last successful read found, by Muster session.
@@ -184,7 +187,7 @@ pub(super) fn state_of(state: &str) -> SessionState {
 /// The terminal agents of an `agent.list` result: `(orca, agent, pane,
 /// worktree, state)` for each terminal row of a Codex, Claude Code or DSH agent
 /// that Orca identified.
-fn rows(result: &Value) -> Vec<(String, Agent, String, String, SessionState)> {
+fn rows(result: &Value) -> Vec<(String, Agent, String, String, SessionState, String)> {
     let Some(agents) = result["agents"].as_array() else {
         return Vec::new();
     };
@@ -203,6 +206,7 @@ fn rows(result: &Value) -> Vec<(String, Agent, String, String, SessionState)> {
                     pane.to_owned(),
                     worktree.to_owned(),
                     state_of(row["state"].as_str().unwrap_or_default()),
+                    row["title"].as_str().unwrap_or_default().to_owned(),
                 )
             })
         })
@@ -246,7 +250,7 @@ fn read(
         .inspect_err(|error| log::debug!(target: "agent", "Orca's agent identities: {error}"))
         .ok()?;
     let mut hosted: HashMap<String, Hosted> = HashMap::new();
-    for (orca, agent, pane, worktree, state) in rows {
+    for (orca, agent, pane, worktree, state, title) in rows {
         let Some(link) = links.get(&orca).filter(|link| link.agent == agent) else {
             continue;
         };
@@ -258,6 +262,7 @@ fn read(
             agent,
             panes: Vec::new(),
             state,
+            title,
         });
         // One conversation is one Orca session; a second id for it would
         // leave the target unclear, so neither is driven.
@@ -273,6 +278,40 @@ fn read(
     }
     hosted.retain(|_, hosted| !hosted.orca.is_empty());
     Some(hosted)
+}
+
+/// Where each session found in one pane is, for the Accessibility
+/// fallback (ADR 0502). A session in several panes gets no mark.
+fn marks(at: &Serving, found: &HashMap<String, Hosted>) -> HashMap<String, ax_fallback::Mark> {
+    let tab = |pane: &str| pane.split_once(':').map_or(pane, |(tab, _)| tab).to_owned();
+    let tabs: Vec<String> = found
+        .values()
+        .flat_map(|hosted| hosted.panes.iter().map(|(pane, _)| tab(pane)))
+        .collect();
+    let read_unix = now_ms() / 1000;
+    found
+        .iter()
+        .filter_map(|(session, hosted)| {
+            let [(pane, worktree)] = hosted.panes.as_slice() else {
+                return None;
+            };
+            let siblings = tabs.iter().filter(|t| **t == tab(pane)).count() - 1;
+            Some((
+                session.clone(),
+                ax_fallback::Mark {
+                    agent: hosted.agent,
+                    worktree: worktree.clone(),
+                    pane: pane.clone(),
+                    title: hosted.title.clone(),
+                    siblings,
+                    state: hosted.state,
+                    process: at.process,
+                    read_at: Instant::now(),
+                    read_unix,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Brings the terminal agents up to date after a read of the launch `at`
@@ -299,6 +338,7 @@ pub(super) fn refresh(
             sessions: found.clone(),
         },
     );
+    *bridge.marks.lock().unwrap() = marks(at, &found);
     for (session, process) in agent.controllers_of(ControllerKind::Plugin) {
         if process == at.process
             && previous.sessions.contains_key(&session)
@@ -377,19 +417,43 @@ fn refused(result: &Value) -> String {
 }
 
 impl Bridge {
+    /// A read of Orca's runtime for a prompt to `session` was not answered
+    /// before anything was dispatched.
+    fn note_unreachable(&self, session: &str) {
+        self.unreachable
+            .lock()
+            .unwrap()
+            .insert(session.to_owned(), Instant::now());
+    }
+
+    /// Whether the last prompt to `session` found Orca's runtime
+    /// unreachable before dispatch, and if so the mark the Accessibility
+    /// fallback may use, or why it may not (ADR 0502). Taken once.
+    pub fn ax_fallback(&self, session: &str) -> Option<Result<ax_fallback::Mark, Error>> {
+        let since = self.unreachable.lock().unwrap().remove(session)?;
+        let now = Instant::now();
+        if now.saturating_duration_since(since) > ax_fallback::UNREACHABLE_TTL {
+            return None;
+        }
+        Some(ax_fallback::eligible(
+            self.marks.lock().unwrap().get(session),
+            now,
+        ))
+    }
+
     /// The terminal a prompt for `session` goes to, checked right before
     /// it is sent: the one pane that shows the session still runs its
     /// agent, its terminal is connected, and the agent is not waiting for
     /// an approval. Nothing is typed by any of these reads.
-    fn terminal_of(&self, leave: Leave, at: &Serving, session: &str) -> Result<Target, Error> {
+    fn terminal_of(&self, at: &Serving, session: &str) -> Result<Target, Error> {
         let not_sent = |why: &str| {
             Error::Unavailable(crate::display!(agent_errors::NOT_SENT_BECAUSE, why = why))
         };
-        let Some((link, _)) = self.live(leave, at) else {
-            return Err(CallError::NotSent(Self::absent(
-                leave,
-                "it is not running in the launch this session was read from",
-            ))
+        let Some((link, _)) = self.live(at) else {
+            self.note_unreachable(session);
+            return Err(CallError::NotSent(
+                "it is not running in the launch this session was read from".into(),
+            )
             .into());
         };
         let hosted = self
@@ -416,6 +480,11 @@ impl Bridge {
         let baseline = Baseline::capture(&link, at, &hosted);
         let call = |request: Request| {
             link.call(&Launch(at.process), &request, TIMEOUT)
+                .inspect_err(|error| {
+                    if matches!(error, CallError::NotSent(_)) {
+                        self.note_unreachable(session);
+                    }
+                })
                 .map_err(unread)
         };
         let now = call(Request::terminal_agent_id(pane, worktree)?)?;
@@ -463,10 +532,6 @@ impl Bridge {
     /// Read one pending receipt on the existing refresh, even when the
     /// viewer has left. Never issue terminal.send here, including replays.
     fn check_idle_prompt(&self, at: &Serving, found: &HashMap<String, Hosted>) {
-        let leave = self.leave();
-        if !leave.0 {
-            return;
-        }
         let candidate = {
             let mut prompts = self.prompts.lock().unwrap();
             prompts.iter_mut().find_map(|(id, row)| {
@@ -484,7 +549,7 @@ impl Bridge {
             })
         };
         if let Some((session, operation)) = candidate
-            && self.consumed(leave, at, &session, &operation, None, IDLE_CHECK_BUDGET)
+            && self.consumed(at, &session, &operation, None, IDLE_CHECK_BUDGET)
             && let Err(error) = self.settle_prompt(&session, &operation)
         {
             log::debug!(target: "agent", "Orca idle receipt could not be stored: {error}");
@@ -493,7 +558,6 @@ impl Bridge {
 
     fn consumed(
         &self,
-        leave: Leave,
         at: &Serving,
         session: &str,
         operation: &str,
@@ -526,7 +590,7 @@ impl Bridge {
         let (Some(before), Some(handle)) = (row.baseline, row.handle) else {
             return false;
         };
-        let Some((link, _)) = self.live(leave, at) else {
+        let Some((link, _)) = self.live(at) else {
             return false;
         };
         let Some(users) = Baseline::users(
@@ -555,7 +619,7 @@ impl Bridge {
             && resolved.is_some_and(|v| {
                 v["terminal"]["connected"] == true && v["terminal"]["handle"] == handle
             })
-            && self.live(leave, at).is_some()
+            && self.live(at).is_some()
             && self
                 .hosting
                 .lock()
@@ -569,7 +633,6 @@ impl Bridge {
     /// shown", never "not sent".
     pub(super) fn prompt_lookup(
         &self,
-        leave: Leave,
         at: &Serving,
         session: &str,
         operation: &str,
@@ -588,23 +651,16 @@ impl Bridge {
         let Some(handle) = &row.handle else {
             return Ok(false);
         };
-        if row.entered && self.consumed(leave, at, session, operation, None, TIMEOUT) {
+        if row.entered && self.consumed(at, session, operation, None, TIMEOUT) {
             self.settle_prompt(session, operation)?;
             return Ok(true);
         }
         let request = Request::terminal_prompt(handle, &row.text, &row.key, row.wait, true)?;
-        match self.operate(leave, at, &request, SEND_TIMEOUT) {
+        match self.operate(at, &request, SEND_TIMEOUT) {
             Ok(result)
                 if outcome(&result) == Some(true)
                     || (!row.entered
-                        && self.consumed(
-                            leave,
-                            at,
-                            session,
-                            operation,
-                            Some(&result),
-                            TIMEOUT,
-                        )) =>
+                        && self.consumed(at, session, operation, Some(&result), TIMEOUT)) =>
             {
                 self.settle_prompt(session, operation)?;
                 Ok(true)
@@ -666,12 +722,12 @@ impl Bridge {
         text: &str,
         confirmation: Option<crate::control_guard::Confirmation>,
     ) -> Result<(), Error> {
-        let leave = self.leave();
         let operation = match operation {
             Some(operation) => operation,
             None => format!("unnamed-{}", fresh_id()?),
         };
         let key = prompt_key(session, &operation);
+        self.unreachable.lock().unwrap().remove(session);
         // One unconfirmed prompt per session, taken under the lock.
         loop {
             let held = {
@@ -701,7 +757,7 @@ impl Bridge {
                 }
             };
             let Some(held) = held else { break };
-            if !self.prompt_lookup(leave, at, session, &held)? {
+            if !self.prompt_lookup(at, session, &held)? {
                 return Err(Error::Unconfirmed {
                     operation: held,
                     message: crate::display!(
@@ -715,7 +771,7 @@ impl Bridge {
         }
         // The hold is taken. Every way out that typed nothing gives it
         // back; every other keeps it.
-        let prepared = self.terminal_of(leave, at, session).and_then(|target| {
+        let prepared = self.terminal_of(at, session).and_then(|target| {
             let request = Request::terminal_prompt(&target.handle, text, &key, target.wait, false)?;
             Ok((target, request))
         });
@@ -751,7 +807,7 @@ impl Bridge {
                         why = refused(&result)
                     )))
                 }
-                None if self.consumed(leave, at, session, &operation, Some(&result), TIMEOUT) => {
+                None if self.consumed(at, session, &operation, Some(&result), TIMEOUT) => {
                     self.settle_prompt(session, &operation)
                 }
                 None => {
@@ -777,7 +833,7 @@ impl Bridge {
             // does not say nothing was typed: Orca is asked once for its
             // receipt, and the prompt is never typed again.
             Err(error) => {
-                if self.prompt_lookup(leave, at, session, &operation)? {
+                if self.prompt_lookup(at, session, &operation)? {
                     Ok(())
                 } else {
                     Err(match error {
@@ -826,9 +882,6 @@ impl Controller for Terminal {
         self.session.clone()
     }
     fn state(&self) -> SessionState {
-        if !self.bridge.leave().0 {
-            return SessionState::Unknown;
-        }
         self.bridge
             .hosting
             .lock()
@@ -884,23 +937,15 @@ impl Controller for Terminal {
             self.session.clone(),
             operation.to_owned(),
         );
-        tokio::task::spawn_blocking(move || {
-            bridge.prompt_lookup(bridge.leave(), &at, &session, &operation)
-        })
-        .await
-        .map_err(|e| Error::Unavailable(e.to_string().into()))?
+        tokio::task::spawn_blocking(move || bridge.prompt_lookup(&at, &session, &operation))
+            .await
+            .map_err(|e| Error::Unavailable(e.to_string().into()))?
     }
 
     fn release_unconfirmed(&self, operation: &str) -> Result<(), Error> {
-        let leave = self.bridge.leave();
-        if !leave.0 {
-            return Err(Error::Unavailable(crate::display!(
-                agent_errors::ORCA_OFF_TYPED_UNKNOWN
-            )));
-        }
         if self
             .bridge
-            .prompt_lookup(leave, &self.at, &self.session, operation)?
+            .prompt_lookup(&self.at, &self.session, operation)?
         {
             return Err(Error::Conflict(crate::display!(
                 agent_errors::ORCA_ALREADY_TYPED_ORIGINAL_MESSAGE
@@ -953,4 +998,93 @@ impl Controller for Terminal {
     }
 
     async fn stop(&self) {}
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+
+    fn hosted(panes: &[(&str, &str)], state: SessionState) -> Hosted {
+        Hosted {
+            orca: "orca-session-1".into(),
+            agent: Agent::Codex,
+            panes: panes
+                .iter()
+                .map(|(pane, worktree)| (pane.to_string(), worktree.to_string()))
+                .collect(),
+            state,
+            title: "codex".into(),
+        }
+    }
+
+    /// Each session in one pane gets a mark with the agents beside it in
+    /// its tab; a session in two panes gets none.
+    #[test]
+    fn a_read_marks_each_terminal_with_its_tab_neighbours() {
+        let at = Serving {
+            process: ProcessIdentity { pid: 41, start: 7 },
+            runtime: "runtime-1".into(),
+        };
+        let found: HashMap<String, Hosted> = [
+            (
+                "alone".to_string(),
+                hosted(&[("tab-1:leaf-1", "wt-1")], SessionState::Idle),
+            ),
+            (
+                "left".to_string(),
+                hosted(&[("tab-2:leaf-1", "wt-1")], SessionState::Idle),
+            ),
+            (
+                "right".to_string(),
+                hosted(&[("tab-2:leaf-2", "wt-1")], SessionState::Running),
+            ),
+            (
+                "twice".to_string(),
+                hosted(
+                    &[("tab-3:leaf-1", "wt-2"), ("tab-4:leaf-1", "wt-2")],
+                    SessionState::Idle,
+                ),
+            ),
+        ]
+        .into();
+        let marks = marks(&at, &found);
+        assert_eq!(marks.len(), 3);
+        let alone = &marks["alone"];
+        assert_eq!((alone.siblings, alone.worktree.as_str()), (0, "wt-1"));
+        assert_eq!(alone.process(), (41, 7));
+        assert_eq!(marks["left"].siblings, 1);
+        assert_eq!(marks["right"].state, SessionState::Running);
+        assert!(!marks.contains_key("twice"));
+        assert!(ax_fallback::eligible(marks.get("alone"), Instant::now()).is_ok());
+        assert!(ax_fallback::eligible(marks.get("left"), Instant::now()).is_err());
+    }
+
+    /// Only a prompt that found the runtime unreachable before dispatch
+    /// offers the fallback, once.
+    #[test]
+    fn the_fallback_is_offered_once_after_an_unreachable_runtime() {
+        let home = tempfile::tempdir().unwrap();
+        let bridge = Bridge::new(home.path().to_path_buf());
+        assert!(bridge.ax_fallback("alone").is_none());
+        bridge.note_unreachable("alone");
+        // No mark: offered, and refused for want of a place.
+        assert!(matches!(bridge.ax_fallback("alone"), Some(Err(_))));
+        assert!(bridge.ax_fallback("alone").is_none());
+        let at = Serving {
+            process: ProcessIdentity { pid: 41, start: 7 },
+            runtime: "runtime-1".into(),
+        };
+        let found: HashMap<String, Hosted> = [(
+            "alone".to_string(),
+            hosted(&[("tab-1:leaf-1", "wt-1")], SessionState::Idle),
+        )]
+        .into();
+        *bridge.marks.lock().unwrap() = marks(&at, &found);
+        bridge.note_unreachable("alone");
+        assert!(matches!(bridge.ax_fallback("alone"), Some(Ok(_))));
+        // A later prompt clears what an earlier one noted.
+        bridge.note_unreachable("alone");
+        bridge.unreachable.lock().unwrap().remove("alone");
+        assert!(bridge.ax_fallback("alone").is_none());
+    }
 }

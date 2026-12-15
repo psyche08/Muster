@@ -1,5 +1,5 @@
-# Voice input (update/voice.rs, ADR 0377, ADR 0412) and the settings
-# screen's presets (muster-agent voice.rs, ADR 0454).
+# Voice input (update/voice.rs, ADR 0377, ADR 0412, ADR 0503) and the
+# settings screen's presets (muster-agent voice.rs, ADR 0454).
 
 [busy]
 en = "Still working on the last request; please wait"
@@ -20,6 +20,64 @@ zh-Hans = "录音为空或过长"
 [no_speech]
 en = "No speech was recognized"
 zh-Hans = "未识别到语音"
+
+[speech_not_allowed]
+en = "Muster may not use speech recognition. Allow it in Settings › Privacy & Security › Speech Recognition."
+zh-Hans = "Muster 无权使用语音识别。请在“设置 › 隐私与安全性 › 语音识别”中允许。"
+note = "The on-device recognizer (ADR 0503): the person declined or has not answered the Speech Recognition permission."
+
+[speech_restricted]
+en = "Speech recognition is restricted on this device"
+zh-Hans = "此设备限制了语音识别"
+note = "The Speech Recognition permission is blocked by Screen Time or a device profile, not by the person."
+
+[speech_no_recognizer]
+en = "This device has no speech recognizer for {language}"
+zh-Hans = "此设备没有适用于 {language} 的语音识别"
+note = "{language} is a BCP 47 tag such as zh-CN or en-US."
+
+[speech_no_on_device]
+en = "This device cannot recognize {language} on its own"
+zh-Hans = "此设备无法在本机识别 {language}"
+note = "{language} is a BCP 47 tag such as zh-CN or en-US."
+
+[speech_unavailable]
+en = "Speech recognition is not available right now; try again in a moment"
+zh-Hans = "语音识别暂时不可用，请稍后再试"
+
+[speech_dictation_off]
+en = "Speech recognition needs Dictation: turn it on in Settings › Keyboard, then try again ({error})"
+zh-Hans = "语音识别需要听写功能：请在“设置 › 键盘”中打开听写后重试（{error}）"
+note = "{error} is the system's own description of the failure."
+
+[speech_timed_out]
+en = "Speech recognition took too long"
+zh-Hans = "语音识别耗时过长"
+
+[speech_failed]
+en = "Speech recognition failed: {error}"
+zh-Hans = "语音识别失败：{error}"
+note = "{error} is the system's own description of the failure."
+
+[speech_no_answer]
+en = "the speech recognizer did not answer"
+zh-Hans = "语音识别没有回应"
+note = "Fills {error} in speech_failed when the app reported nothing."
+
+[speech_on_server]
+en = "This device cannot recognize {language} on its own, so Apple's servers recognized the recording"
+zh-Hans = "此设备无法在本机识别 {language}，录音已由 Apple 的服务器识别"
+note = "Shown once per launch when the on-device recognizer fell back to Apple's server. {language} is a BCP 47 tag."
+
+[preset_apple]
+en = "On this device (Apple)"
+zh-Hans = "本机识别（Apple）"
+note = "A preset in the voice input settings: Apple's speech recognizer on this device."
+
+[hint_apple]
+en = "Apple's speech recognition turns the recording into text on this device; no API key or network is needed. If this device cannot recognize the language on its own, Apple's servers do, and Muster says so. The language follows the app unless you set one below."
+zh-Hans = "由 Apple 语音识别在本机把录音转成文字，无需 API 密钥或网络。如果此设备无法在本机识别该语言，则由 Apple 的服务器识别，Muster 会提示。语言默认跟随 App，也可以在下方指定。"
+note = "Under the preset picker."
 
 [preset_deepseek]
 en = "DeepSeek"

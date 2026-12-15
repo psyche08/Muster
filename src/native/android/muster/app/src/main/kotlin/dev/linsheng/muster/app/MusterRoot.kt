@@ -303,7 +303,7 @@ private fun title(vm: ViewModel): String = when (vm.screen) {
     Screen.DESKTOP_CHATS -> stringResource(R.string.title_chat)
     Screen.TERMINALS -> stringResource(R.string.workspace_terminals)
     Screen.TERMINAL -> if (vm.terminal.session.isEmpty()) stringResource(R.string.title_terminal) else "${vm.terminal.source} · ${vm.terminal.session.take(8)}"
-    Screen.BROWSER -> "Agent Halo Browser" // i18n: product name, the same in both languages
+    Screen.BROWSER -> "Muster Extension" // i18n: product name, the same in both languages
     Screen.SETTINGS -> stringResource(R.string.settings_title)
     Screen.FILES -> vm.files.path.ifEmpty { stringResource(R.string.title_files) }
     Screen.FILE -> vm.file.path

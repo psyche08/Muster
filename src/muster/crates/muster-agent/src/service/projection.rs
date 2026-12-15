@@ -183,19 +183,24 @@ impl AgentService {
                     }
                 })
         };
-        let state = match process_state {
-            ProcessState::Running => {
-                let ax = controller
-                    .map(|c| c.state())
-                    .unwrap_or(SessionState::Unknown);
-                match runtime.map(|r| r.activity) {
-                    _ if ax == SessionState::WaitingApproval => ax,
-                    Some(state) if state != SessionState::Unknown => state,
-                    _ => ax,
+        let (state, last_turn_outcome) = if d.hidden {
+            Self::subagent_turn(inner, d, runtime.map(|r| r.activity), process_state)
+        } else {
+            let state = match process_state {
+                ProcessState::Running => {
+                    let ax = controller
+                        .map(|c| c.state())
+                        .unwrap_or(SessionState::Unknown);
+                    match runtime.map(|r| r.activity) {
+                        _ if ax == SessionState::WaitingApproval => ax,
+                        Some(state) if state != SessionState::Unknown => state,
+                        _ => ax,
+                    }
                 }
-            }
-            ProcessState::Ended => SessionState::Ended,
-            ProcessState::Unknown => SessionState::Unknown,
+                ProcessState::Ended => SessionState::Ended,
+                ProcessState::Unknown => SessionState::Unknown,
+            };
+            (state, "")
         };
         // A suggestion follows a finished turn, never a running one.
         let prediction = inner
@@ -255,6 +260,7 @@ impl AgentService {
                 .unwrap_or_default()
                 .to_owned(),
             composer_suggestion_state: prediction.map(|p| p.state()).unwrap_or_default(),
+            last_turn_outcome: last_turn_outcome.into(),
             parent_session_id: d
                 .parent_id
                 .as_ref()
@@ -270,6 +276,55 @@ impl AgentService {
         };
         inner.sections.apply(&mut session);
         Some(session)
+    }
+
+    /// A subagent's turn and, once it is over, how it ended (`completed`,
+    /// `interrupted`, or empty when its record does not say). A subagent has
+    /// no worker of its own, so its own record decides: a live app's snapshot
+    /// of it (approvals included), else its transcript as `observed` under
+    /// the verified worker that serves its parent (`process`), else as the
+    /// scan last read it. An open turn is work only under a live worker; a
+    /// turn that completed or that the person interrupted is over whatever
+    /// became of the parent.
+    fn subagent_turn(
+        inner: &Inner,
+        d: &Discovered,
+        observed: Option<SessionState>,
+        process: ProcessState,
+    ) -> (SessionState, &'static str) {
+        use SessionState as S;
+        if app_rpc::is(d) {
+            return (d.meta.state, "");
+        }
+        let recorded = if recency::child_transcript(d) {
+            d.meta.state
+        } else {
+            S::Unknown
+        };
+        // Under a live worker an unknown read means the open turn predates
+        // its launch: it ended with the worker that ran it.
+        let (turn, cut_off) = match (process, observed) {
+            (ProcessState::Running, Some(S::Unknown)) if recorded == S::Running => (S::Ended, true),
+            (_, Some(turn)) if turn != S::Unknown => (turn, false),
+            _ => (recorded, false),
+        };
+        let parent_exited = d
+            .parent_id
+            .as_ref()
+            .is_some_and(|parent| inner.exited.contains(parent));
+        let state = match (turn, process) {
+            (S::Idle | S::Ended, _) => turn,
+            (S::Running | S::WaitingApproval, ProcessState::Running) => turn,
+            (_, ProcessState::Ended) => S::Ended,
+            (S::Running, _) if parent_exited => S::Ended,
+            _ => S::Unknown,
+        };
+        let outcome = match turn {
+            S::Idle => "completed",
+            S::Ended if !cut_off => "interrupted",
+            _ => "",
+        };
+        (state, outcome)
     }
 
     /// Resolve the provider for access checks without constructing a detail tree.
@@ -420,5 +475,75 @@ impl AgentService {
         let limit = if limit == 0 { 200 } else { limit };
         sessions.truncate(limit);
         sessions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// DeepSeek Harness reports each of its sessions, subagents included,
+    /// with its own live state: a child's approval or question is that
+    /// child's, so it waits while its parent does not.
+    #[tokio::test]
+    async fn an_app_subagent_is_as_its_app_shows_it() {
+        let service = AgentService::start(AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            orca: Default::default(),
+            poll: Duration::from_secs(3600),
+            rescan: Duration::from_secs(3600),
+            ..Default::default()
+        });
+        let row = |id: &str, parent: Option<&str>, state| {
+            let mut row = app_rpc::row(
+                crate::deepseek::PROVIDER,
+                id.into(),
+                "7:1:1",
+                model::SessionMeta {
+                    title: id.into(),
+                    state,
+                    updated_unix: 1,
+                    ..Default::default()
+                },
+                1_000,
+            );
+            row.hidden = parent.is_some();
+            row.parent_id = parent.map(str::to_owned);
+            row.relation = if row.hidden { "subagent" } else { "" };
+            row
+        };
+        let parent = "session-11111111-1111-4111-8111-111111111111";
+        service.publish_app(
+            crate::deepseek::PROVIDER,
+            vec![
+                row(parent, None, SessionState::Idle),
+                row("session-a", Some(parent), SessionState::WaitingApproval),
+                row("session-b", Some(parent), SessionState::Running),
+                row("session-c", Some(parent), SessionState::Idle),
+                row("session-d", Some(parent), SessionState::Unknown),
+            ],
+            Arc::new(|_| Ok(vec![])),
+            None,
+        );
+        let session = service.session(parent).unwrap();
+        let states: HashMap<_, _> = session
+            .subagents
+            .iter()
+            .map(|s| (s.id.as_str(), s.state.as_str()))
+            .collect();
+        assert_eq!(
+            states,
+            HashMap::from([
+                ("session-a", "waiting_approval"),
+                ("session-b", "running"),
+                ("session-c", "idle"),
+                ("session-d", "unknown"),
+            ])
+        );
+        assert_eq!(session.state, "unknown");
+        assert_eq!(session.descendant_activity, "waiting_approval");
     }
 }

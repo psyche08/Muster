@@ -742,7 +742,7 @@ pub(crate) fn preflight(daemon: &Daemon, provider: &str) -> Result<(), Error> {
     let app = muster_core::apps::app(provider).ok_or_else(|| {
         Error::Invalid(muster_agent::display!(daemon_errors::UNKNOWN_PROVIDER_APP))
     })?;
-    if !policy.offer_agent || !policy.ax_allowlist.iter().any(|id| id == app.bundle_id) {
+    if !policy.offer_agent || !policy.allows_app(app.bundle_id) {
         return Err(Error::Unauthorized(muster_agent::display!(
             daemon_errors::MAC_DOES_NOT_OFFER_AGENT_CONTROL
         )));
@@ -1065,11 +1065,16 @@ mod tests {
         preflight(&daemon, claude.provider).unwrap();
         preflight(&daemon, orca.provider).unwrap();
 
-        // The allowlist entry is Orca's switch and is asked either way.
+        // Orca's control is always on (ADR 0502): an empty list refuses
+        // an app driven through its windows, never Orca.
         for granted in [false, true] {
             let (_dir, daemon) = offering(granted, Vec::new()).await;
-            let refused = preflight(&daemon, orca.provider).unwrap_err();
-            assert!(matches!(refused, Error::Unauthorized(_)));
+            preflight(&daemon, orca.provider).unwrap();
+            let refused = preflight(&daemon, claude.provider).unwrap_err();
+            assert!(
+                matches!(refused, Error::Unauthorized(_) | Error::Unavailable(_)),
+                "{refused:?}"
+            );
         }
     }
 

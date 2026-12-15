@@ -82,7 +82,7 @@ struct Index {
       case pb.app.Screen.FILES: return vm.files?.path || $r('app.string.files_title');
       case pb.app.Screen.FILE: return vm.file?.path ?? $r('app.string.file_title');
       case pb.app.Screen.GIT: return vm.git?.diffCommit ? vm.git.diffCommit.substring(0, 8) : $r('app.string.git_log_title');
-      case pb.app.Screen.BROWSER: return 'Agent Halo Browser'; // i18n: product name
+      case pb.app.Screen.BROWSER: return 'Muster Extension'; // i18n: product name
       default: return 'Muster'; // i18n: brand
     }
   }

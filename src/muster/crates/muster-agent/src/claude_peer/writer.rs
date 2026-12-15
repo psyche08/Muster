@@ -215,6 +215,12 @@ impl AgentService {
         {
             return Ok(None);
         }
+        // The person's answer to the agent's question must arrive as theirs:
+        // typed into the conversation (AX), not relayed by a peer.
+        if super::awaits_person(&d.path) {
+            log::info!("Claude peer not used: the conversation awaits the person's answer");
+            return Ok(None);
+        }
         let dir = home.join("sessions");
         if !dir.try_exists().map_err(|_| changed())? {
             return Ok(None);

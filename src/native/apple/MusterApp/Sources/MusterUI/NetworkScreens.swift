@@ -791,7 +791,7 @@ struct SettingsView: View {
         if vm.localDeviceHasServices {
             Section("Chrome extension") {
                 Button { core.openBrowser(device: vm.self_p.deviceID) } label: {
-                    Label("Set up Agent Halo Browser", systemImage: "puzzlepiece.extension")
+                    Label("Set up Muster Extension", systemImage: "puzzlepiece.extension")
                 }
                 Text("Install the extension, check its connection, and manage browser access.").font(.footnote).foregroundStyle(.secondary)
             }
@@ -824,16 +824,6 @@ struct SettingsView: View {
         }
         #endif
         Section("Application access") {
-            #if os(macOS)
-            if orcaInstalled && vm.hasApplicationAccess {
-                Toggle("Control Orca sessions", isOn: Binding(
-                    get: { vm.applicationAccess.orcaEnabled },
-                    set: { core.editApplicationAccess(bundleID: vm.applicationAccess.orcaBundleID, enabled: $0) }
-                ))
-                Text("Muster can send messages and answer prompts using the access key Orca keeps on this Mac. Reading Orca chats does not use Accessibility. When control is off, you can still list and read chats.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            #endif
             ForEach(vm.applicationAccess.bundles.indices, id: \.self) { index in
                 let bundle = vm.applicationAccess.bundles[index]
                 HStack {

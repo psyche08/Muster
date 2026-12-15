@@ -2540,8 +2540,6 @@ public nonisolated struct Muster_App_ApplicationAccessView: Sendable {
 
   public var orcaBundleID: String = String()
 
-  public var orcaEnabled: Bool = false
-
   public var orcaSeparateHistory: Bool = false
 
   public var changed: Bool = false
@@ -3779,6 +3777,10 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
 
     /// the System Settings pane FileGuardView names
     case openSettings // = 9
+
+    /// Write the draft as a configuration profile that forces it (ADR
+    /// 0501) and open it with System Settings › Device Management.
+    case installProfile // = 10
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -3797,6 +3799,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case 7: self = .apply
       case 8: self = .discard
       case 9: self = .openSettings
+      case 10: self = .installProfile
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -3813,6 +3816,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case .apply: return 7
       case .discard: return 8
       case .openSettings: return 9
+      case .installProfile: return 10
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -3829,6 +3833,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       .apply,
       .discard,
       .openSettings,
+      .installProfile,
     ]
 
   }
@@ -4026,6 +4031,17 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
     set {_uniqueStorage()._allowedHint = newValue}
   }
 
+  /// offer INSTALL_PROFILE
+  public var canInstallProfile: Bool {
+    get {_storage._canInstallProfile}
+    set {_uniqueStorage()._canInstallProfile = newValue}
+  }
+
+  public var installProfileLabel: String {
+    get {_storage._installProfileLabel}
+    set {_uniqueStorage()._installProfileLabel = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum State: SwiftProtobuf.Enum, Swift.CaseIterable {
@@ -4221,6 +4237,16 @@ public nonisolated struct Muster_App_Effect: Sendable {
     set {ef = .fileGuard(newValue)}
   }
 
+  /// The composer's recording, recognized by the OS (ADR 0503); macOS and
+  /// iOS only, answered with SpeechFacts.
+  public var transcribeSpeech: Muster_App_TranscribeSpeech {
+    get {
+      if case .transcribeSpeech(let v)? = ef {return v}
+      return Muster_App_TranscribeSpeech()
+    }
+    set {ef = .transcribeSpeech(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Ef: Equatable, Sendable {
@@ -4240,6 +4266,123 @@ public nonisolated struct Muster_App_Effect: Sendable {
     case copyText(Muster_App_CopyText)
     /// macOS only; answered with FileGuardFacts
     case fileGuard(Muster_App_FileGuardEffect)
+    /// The composer's recording, recognized by the OS (ADR 0503); macOS and
+    /// iOS only, answered with SpeechFacts.
+    case transcribeSpeech(Muster_App_TranscribeSpeech)
+
+  }
+
+  public init() {}
+}
+
+/// Effect.transcribe_speech (ADR 0503): turn one recording into text with the
+/// OS's own speech recognizer (Apple's Speech framework). Rust chose the
+/// provider, the locale and whether a server may help; the shell asks for the
+/// Speech Recognition permission if it was never asked, recognizes, and
+/// reports what it observed as SpeechFacts in EffectResult.data. Rust words
+/// every outcome. The audio is never stored beyond the recognition.
+public nonisolated struct Muster_App_TranscribeSpeech: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var audio: Data = Data()
+
+  /// the extension to read it as: wav, m4a, …
+  public var fileExtension: String = String()
+
+  /// BCP 47, e.g. zh-CN or en-US
+  public var locale: String = String()
+
+  /// Recognize on the device whenever the recognizer supports it. Only when
+  /// it does not may the OS's server recognize the recording instead.
+  public var serverFallback: Bool = false
+
+  /// give up and report timed_out after this long
+  public var timeoutMs: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// What the speech adapter observed; Shared Rust decides what it means.
+public nonisolated struct Muster_App_SpeechFacts: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var authorization: Muster_App_SpeechFacts.Authorization = .notDetermined
+
+  /// a recognizer exists for the locale
+  public var recognizer: Bool = false
+
+  /// ... and can recognize without a server
+  public var supportsOnDevice: Bool = false
+
+  /// ... and reported itself available
+  public var available: Bool = false
+
+  /// the recognition ran on this device
+  public var onDevice: Bool = false
+
+  /// a final result arrived
+  public var recognized: Bool = false
+
+  /// its best transcription
+  public var text: String = String()
+
+  /// a failed recognition's NSError domain
+  public var errorDomain: String = String()
+
+  public var errorCode: Int64 = 0
+
+  /// its localized description
+  public var error: String = String()
+
+  public var timedOut: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public nonisolated enum Authorization: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case notDetermined // = 0
+    case denied // = 1
+    case restricted // = 2
+    case authorized // = 3
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .notDetermined
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .notDetermined
+      case 1: self = .denied
+      case 2: self = .restricted
+      case 3: self = .authorized
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .notDetermined: return 0
+      case .denied: return 1
+      case .restricted: return 2
+      case .authorized: return 3
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_App_SpeechFacts.Authorization] = [
+      .notDetermined,
+      .denied,
+      .restricted,
+      .authorized,
+    ]
 
   }
 
@@ -6012,6 +6155,14 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._handoffPreviousRevision = newValue}
   }
 
+  /// session.subagents by what each one is doing, Rust-projected from its
+  /// row: waiting, working, done, then unknown. A group without a subagent
+  /// is left out, and every subagent is in exactly one group.
+  public var subagentGroups: [Muster_App_SubagentGroup] {
+    get {_storage._subagentGroups}
+    set {_uniqueStorage()._subagentGroups = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -6019,8 +6170,29 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// Voice input in the composer (ADR 0377). The shell records; Rust sends the
-/// recording to the owner's speech-to-text service and answers here.
+/// One group of ChatView.subagent_groups.
+public nonisolated struct Muster_App_SubagentGroup: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// waiting | working | done | unknown
+  public var key: String = String()
+
+  /// ids in session.subagents, in its order
+  public var sessionIds: [String] = []
+
+  /// the group's heading, in the app's language
+  public var title: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Voice input in the composer (ADR 0377, ADR 0503). The shell records; Rust
+/// has the device's own recognizer (Effect.transcribe_speech) or the owner's
+/// speech-to-text service turn the recording into text and answers here.
 public nonisolated struct Muster_App_ComposerVoiceView: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6042,6 +6214,10 @@ public nonisolated struct Muster_App_ComposerVoiceView: Sendable {
   /// Voice input is possible here but not yet set up: the mic is shown and
   /// opens the voice settings instead of recording (ADR 0389).
   public var setup: Bool = false
+
+  /// The recording will be recognized on this device: the shell asks for the
+  /// Speech Recognition permission before it records (ADR 0503).
+  public var onDevice: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -11355,7 +11531,7 @@ nonisolated extension Muster_App_EditApplicationAccess: SwiftProtobuf.Message, S
 
 nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ApplicationAccessView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}bundles\0\u{3}orca_bundle_id\0\u{3}orca_enabled\0\u{1}changed\0\u{3}orca_separate_history\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}bundles\0\u{3}orca_bundle_id\0\u{2}\u{2}changed\0\u{3}orca_separate_history\0\u{b}orca_enabled\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -11365,7 +11541,6 @@ nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, S
       switch fieldNumber {
       case 1: try { try decoder.decodeRepeatedStringField(value: &self.bundles) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.orcaBundleID) }()
-      case 3: try { try decoder.decodeSingularBoolField(value: &self.orcaEnabled) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.changed) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.orcaSeparateHistory) }()
       default: break
@@ -11380,9 +11555,6 @@ nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, S
     if !self.orcaBundleID.isEmpty {
       try visitor.visitSingularStringField(value: self.orcaBundleID, fieldNumber: 2)
     }
-    if self.orcaEnabled != false {
-      try visitor.visitSingularBoolField(value: self.orcaEnabled, fieldNumber: 3)
-    }
     if self.changed != false {
       try visitor.visitSingularBoolField(value: self.changed, fieldNumber: 4)
     }
@@ -11395,7 +11567,6 @@ nonisolated extension Muster_App_ApplicationAccessView: SwiftProtobuf.Message, S
   public static func ==(lhs: Muster_App_ApplicationAccessView, rhs: Muster_App_ApplicationAccessView) -> Bool {
     if lhs.bundles != rhs.bundles {return false}
     if lhs.orcaBundleID != rhs.orcaBundleID {return false}
-    if lhs.orcaEnabled != rhs.orcaEnabled {return false}
     if lhs.orcaSeparateHistory != rhs.orcaSeparateHistory {return false}
     if lhs.changed != rhs.changed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
@@ -13739,7 +13910,7 @@ nonisolated extension Muster_App_FileGuardAction: SwiftProtobuf.Message, SwiftPr
 }
 
 nonisolated extension Muster_App_FileGuardAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0\u{1}INSTALL_PROFILE\0")
 }
 
 nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -13909,7 +14080,7 @@ nonisolated extension Muster_App_FileGuardEventView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0")
 
   fileprivate class _StorageClass {
     var _visible: Bool = false
@@ -13932,6 +14103,8 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
     var _editorError: String = String()
     var _editorField: String = String()
     var _allowedHint: String = String()
+    var _canInstallProfile: Bool = false
+    var _installProfileLabel: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -13962,6 +14135,8 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       _editorError = source._editorError
       _editorField = source._editorField
       _allowedHint = source._allowedHint
+      _canInstallProfile = source._canInstallProfile
+      _installProfileLabel = source._installProfileLabel
     }
   }
 
@@ -14000,6 +14175,8 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._editorError) }()
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._editorField) }()
         case 20: try { try decoder.decodeSingularStringField(value: &_storage._allowedHint) }()
+        case 21: try { try decoder.decodeSingularBoolField(value: &_storage._canInstallProfile) }()
+        case 22: try { try decoder.decodeSingularStringField(value: &_storage._installProfileLabel) }()
         default: break
         }
       }
@@ -14072,6 +14249,12 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       if !_storage._allowedHint.isEmpty {
         try visitor.visitSingularStringField(value: _storage._allowedHint, fieldNumber: 20)
       }
+      if _storage._canInstallProfile != false {
+        try visitor.visitSingularBoolField(value: _storage._canInstallProfile, fieldNumber: 21)
+      }
+      if !_storage._installProfileLabel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._installProfileLabel, fieldNumber: 22)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14101,6 +14284,8 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         if _storage._editorError != rhs_storage._editorError {return false}
         if _storage._editorField != rhs_storage._editorField {return false}
         if _storage._allowedHint != rhs_storage._allowedHint {return false}
+        if _storage._canInstallProfile != rhs_storage._canInstallProfile {return false}
+        if _storage._installProfileLabel != rhs_storage._installProfileLabel {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -14116,7 +14301,7 @@ nonisolated extension Muster_App_FileGuardView.State: SwiftProtobuf._ProtoNamePr
 
 nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Effect"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}scan_qr\0\u{1}authenticate\0\u{1}notify\0\u{4}\u{4}open_url\0\u{1}cover\0\u{3}local_auth\0\u{3}authorize_desktop_helper\0\u{3}restart_desktop\0\u{3}prepare_desktop_update\0\u{3}finish_desktop_update\0\u{3}activate_network\0\u{3}send_diagnostic\0\u{3}copy_text\0\u{4}p\u{4}file_guard\0\u{b}log\0\u{b}keep_awake\0\u{b}haptic\0\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}scan_qr\0\u{1}authenticate\0\u{1}notify\0\u{4}\u{4}open_url\0\u{1}cover\0\u{3}local_auth\0\u{3}authorize_desktop_helper\0\u{3}restart_desktop\0\u{3}prepare_desktop_update\0\u{3}finish_desktop_update\0\u{3}activate_network\0\u{3}send_diagnostic\0\u{3}copy_text\0\u{4}p\u{4}file_guard\0\u{4}\u{15}transcribe_speech\0\u{b}log\0\u{b}keep_awake\0\u{b}haptic\0\u{c}\u{4}\u{1}\u{c}\u{5}\u{1}\u{c}\u{6}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14306,6 +14491,19 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
           self.ef = .fileGuard(v)
         }
       }()
+      case 341: try {
+        var v: Muster_App_TranscribeSpeech?
+        var hadOneofValue = false
+        if let current = self.ef {
+          hadOneofValue = true
+          if case .transcribeSpeech(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.ef = .transcribeSpeech(v)
+        }
+      }()
       default: break
       }
     }
@@ -14373,6 +14571,10 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
       guard case .fileGuard(let v)? = self.ef else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 320)
     }()
+    case .transcribeSpeech?: try {
+      guard case .transcribeSpeech(let v)? = self.ef else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 341)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -14383,6 +14585,140 @@ nonisolated extension Muster_App_Effect: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Muster_App_TranscribeSpeech: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TranscribeSpeech"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}audio\0\u{3}file_extension\0\u{1}locale\0\u{3}server_fallback\0\u{3}timeout_ms\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBytesField(value: &self.audio) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.fileExtension) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.locale) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.serverFallback) }()
+      case 5: try { try decoder.decodeSingularUInt32Field(value: &self.timeoutMs) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.audio.isEmpty {
+      try visitor.visitSingularBytesField(value: self.audio, fieldNumber: 1)
+    }
+    if !self.fileExtension.isEmpty {
+      try visitor.visitSingularStringField(value: self.fileExtension, fieldNumber: 2)
+    }
+    if !self.locale.isEmpty {
+      try visitor.visitSingularStringField(value: self.locale, fieldNumber: 3)
+    }
+    if self.serverFallback != false {
+      try visitor.visitSingularBoolField(value: self.serverFallback, fieldNumber: 4)
+    }
+    if self.timeoutMs != 0 {
+      try visitor.visitSingularUInt32Field(value: self.timeoutMs, fieldNumber: 5)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_TranscribeSpeech, rhs: Muster_App_TranscribeSpeech) -> Bool {
+    if lhs.audio != rhs.audio {return false}
+    if lhs.fileExtension != rhs.fileExtension {return false}
+    if lhs.locale != rhs.locale {return false}
+    if lhs.serverFallback != rhs.serverFallback {return false}
+    if lhs.timeoutMs != rhs.timeoutMs {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_SpeechFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SpeechFacts"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}authorization\0\u{1}recognizer\0\u{3}supports_on_device\0\u{1}available\0\u{3}on_device\0\u{1}recognized\0\u{1}text\0\u{3}error_domain\0\u{3}error_code\0\u{1}error\0\u{3}timed_out\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularEnumField(value: &self.authorization) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.recognizer) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.supportsOnDevice) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.available) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.onDevice) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.recognized) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.errorDomain) }()
+      case 9: try { try decoder.decodeSingularInt64Field(value: &self.errorCode) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.error) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.timedOut) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.authorization != .notDetermined {
+      try visitor.visitSingularEnumField(value: self.authorization, fieldNumber: 1)
+    }
+    if self.recognizer != false {
+      try visitor.visitSingularBoolField(value: self.recognizer, fieldNumber: 2)
+    }
+    if self.supportsOnDevice != false {
+      try visitor.visitSingularBoolField(value: self.supportsOnDevice, fieldNumber: 3)
+    }
+    if self.available != false {
+      try visitor.visitSingularBoolField(value: self.available, fieldNumber: 4)
+    }
+    if self.onDevice != false {
+      try visitor.visitSingularBoolField(value: self.onDevice, fieldNumber: 5)
+    }
+    if self.recognized != false {
+      try visitor.visitSingularBoolField(value: self.recognized, fieldNumber: 6)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 7)
+    }
+    if !self.errorDomain.isEmpty {
+      try visitor.visitSingularStringField(value: self.errorDomain, fieldNumber: 8)
+    }
+    if self.errorCode != 0 {
+      try visitor.visitSingularInt64Field(value: self.errorCode, fieldNumber: 9)
+    }
+    if !self.error.isEmpty {
+      try visitor.visitSingularStringField(value: self.error, fieldNumber: 10)
+    }
+    if self.timedOut != false {
+      try visitor.visitSingularBoolField(value: self.timedOut, fieldNumber: 11)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_SpeechFacts, rhs: Muster_App_SpeechFacts) -> Bool {
+    if lhs.authorization != rhs.authorization {return false}
+    if lhs.recognizer != rhs.recognizer {return false}
+    if lhs.supportsOnDevice != rhs.supportsOnDevice {return false}
+    if lhs.available != rhs.available {return false}
+    if lhs.onDevice != rhs.onDevice {return false}
+    if lhs.recognized != rhs.recognized {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs.errorDomain != rhs.errorDomain {return false}
+    if lhs.errorCode != rhs.errorCode {return false}
+    if lhs.error != rhs.error {return false}
+    if lhs.timedOut != rhs.timedOut {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_App_SpeechFacts.Authorization: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NOT_DETERMINED\0\u{1}DENIED\0\u{1}RESTRICTED\0\u{1}AUTHORIZED\0")
 }
 
 nonisolated extension Muster_App_FileGuardEffect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -16649,7 +16985,7 @@ nonisolated extension Muster_App_AgentsView: SwiftProtobuf.Message, SwiftProtobu
 
 nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ChatView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{2}\u{2}interactions\0\u{3}has_earlier\0\u{1}sending\0\u{3}locked_use_status\0\u{3}can_cancel_locked_use\0\u{1}timeline\0\u{3}sent_draft_id\0\u{3}attachment_bytes_limit\0\u{3}attachment_count_limit\0\u{1}loading\0\u{3}load_error\0\u{3}responding_interaction\0\u{3}response_error\0\u{3}response_unknown\0\u{3}chat_options\0\u{3}chat_options_busy\0\u{3}chat_options_error\0\u{1}draft\0\u{1}queue\0\u{3}can_interrupt\0\u{3}can_choose_model\0\u{3}can_browse_files\0\u{3}provider_label\0\u{3}message_count\0\u{1}unconfirmed\0\u{3}content_revision\0\u{3}composer_placeholder\0\u{3}composer_suggestion\0\u{3}can_complete\0\u{1}completing\0\u{3}completion_error\0\u{1}trace\0\u{1}terminal\0\u{3}code_preview\0\u{3}code_runs\0\u{3}code_error\0\u{3}has_newer\0\u{3}compact_wrap_up_ids\0\u{3}can_create_side_chat\0\u{3}can_end_side_chat\0\u{3}composer_disabled_reason\0\u{3}current_model\0\u{3}current_effort\0\u{3}model_editable\0\u{1}voice\0\u{3}handoff_peer\0\u{3}handoff_save\0\u{3}handoff_receive\0\u{3}handoff_busy\0\u{3}handoff_previous_revision\0\u{b}messages\0\u{c}\u{3}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_id\0\u{1}session\0\u{2}\u{2}interactions\0\u{3}has_earlier\0\u{1}sending\0\u{3}locked_use_status\0\u{3}can_cancel_locked_use\0\u{1}timeline\0\u{3}sent_draft_id\0\u{3}attachment_bytes_limit\0\u{3}attachment_count_limit\0\u{1}loading\0\u{3}load_error\0\u{3}responding_interaction\0\u{3}response_error\0\u{3}response_unknown\0\u{3}chat_options\0\u{3}chat_options_busy\0\u{3}chat_options_error\0\u{1}draft\0\u{1}queue\0\u{3}can_interrupt\0\u{3}can_choose_model\0\u{3}can_browse_files\0\u{3}provider_label\0\u{3}message_count\0\u{1}unconfirmed\0\u{3}content_revision\0\u{3}composer_placeholder\0\u{3}composer_suggestion\0\u{3}can_complete\0\u{1}completing\0\u{3}completion_error\0\u{1}trace\0\u{1}terminal\0\u{3}code_preview\0\u{3}code_runs\0\u{3}code_error\0\u{3}has_newer\0\u{3}compact_wrap_up_ids\0\u{3}can_create_side_chat\0\u{3}can_end_side_chat\0\u{3}composer_disabled_reason\0\u{3}current_model\0\u{3}current_effort\0\u{3}model_editable\0\u{1}voice\0\u{3}handoff_peer\0\u{3}handoff_save\0\u{3}handoff_receive\0\u{3}handoff_busy\0\u{3}handoff_previous_revision\0\u{3}subagent_groups\0\u{b}messages\0\u{c}\u{3}\u{1}")
 
   fileprivate class _StorageClass {
     var _deviceID: String = String()
@@ -16704,6 +17040,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
     var _handoffReceive: String = String()
     var _handoffBusy: Bool = false
     var _handoffPreviousRevision: String = String()
+    var _subagentGroups: [Muster_App_SubagentGroup] = []
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -16766,6 +17103,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
       _handoffReceive = source._handoffReceive
       _handoffBusy = source._handoffBusy
       _handoffPreviousRevision = source._handoffPreviousRevision
+      _subagentGroups = source._subagentGroups
     }
   }
 
@@ -16836,6 +17174,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
         case 51: try { try decoder.decodeSingularStringField(value: &_storage._handoffReceive) }()
         case 52: try { try decoder.decodeSingularBoolField(value: &_storage._handoffBusy) }()
         case 53: try { try decoder.decodeSingularStringField(value: &_storage._handoffPreviousRevision) }()
+        case 54: try { try decoder.decodeRepeatedMessageField(value: &_storage._subagentGroups) }()
         default: break
         }
       }
@@ -17004,6 +17343,9 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
       if !_storage._handoffPreviousRevision.isEmpty {
         try visitor.visitSingularStringField(value: _storage._handoffPreviousRevision, fieldNumber: 53)
       }
+      if !_storage._subagentGroups.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._subagentGroups, fieldNumber: 54)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -17065,6 +17407,7 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
         if _storage._handoffReceive != rhs_storage._handoffReceive {return false}
         if _storage._handoffBusy != rhs_storage._handoffBusy {return false}
         if _storage._handoffPreviousRevision != rhs_storage._handoffPreviousRevision {return false}
+        if _storage._subagentGroups != rhs_storage._subagentGroups {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -17074,9 +17417,49 @@ nonisolated extension Muster_App_ChatView: SwiftProtobuf.Message, SwiftProtobuf.
   }
 }
 
+nonisolated extension Muster_App_SubagentGroup: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".SubagentGroup"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{3}session_ids\0\u{1}title\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeRepeatedStringField(value: &self.sessionIds) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.title) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
+    }
+    if !self.sessionIds.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.sessionIds, fieldNumber: 2)
+    }
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_App_SubagentGroup, rhs: Muster_App_SubagentGroup) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.sessionIds != rhs.sessionIds {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Muster_App_ComposerVoiceView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ComposerVoiceView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}available\0\u{1}transcribing\0\u{3}transcript_id\0\u{1}text\0\u{1}error\0\u{1}setup\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}available\0\u{1}transcribing\0\u{3}transcript_id\0\u{1}text\0\u{1}error\0\u{1}setup\0\u{3}on_device\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -17090,6 +17473,7 @@ nonisolated extension Muster_App_ComposerVoiceView: SwiftProtobuf.Message, Swift
       case 4: try { try decoder.decodeSingularStringField(value: &self.text) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.error) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.setup) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.onDevice) }()
       default: break
       }
     }
@@ -17114,6 +17498,9 @@ nonisolated extension Muster_App_ComposerVoiceView: SwiftProtobuf.Message, Swift
     if self.setup != false {
       try visitor.visitSingularBoolField(value: self.setup, fieldNumber: 6)
     }
+    if self.onDevice != false {
+      try visitor.visitSingularBoolField(value: self.onDevice, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -17124,6 +17511,7 @@ nonisolated extension Muster_App_ComposerVoiceView: SwiftProtobuf.Message, Swift
     if lhs.text != rhs.text {return false}
     if lhs.error != rhs.error {return false}
     if lhs.setup != rhs.setup {return false}
+    if lhs.onDevice != rhs.onDevice {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

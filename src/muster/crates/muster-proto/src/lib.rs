@@ -50,6 +50,13 @@ pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 /// a Windows one advertises it; a Windows host's Codex adapter only sends
 /// (ADR 0384).
 pub const APP_CONTROL: &str = "agent.app.control.v1";
+/// DeviceInfo capability: Orca's sessions are controlled through Orca's own
+/// runtime on this host. Advertised by every host with an agent service:
+/// Orca's control is always on (ADR 0502). It used to mean that the Mac's
+/// owner had turned Orca's control on (ADR 0340, section 14), and clients
+/// built before ADR 0502 still offer Orca's operations only where it is
+/// advertised; newer clients do not read it.
+pub const ORCA_IDE_CONTROL: &str = "agent.orca-ide.control.v1";
 /// DeviceInfo capability: the host resumes an ordinary session whose app or
 /// worker process exited, and starts a side chat on it, instead of refusing
 /// both as ended (ADR 0383). A client keeps the older read-only gate for a

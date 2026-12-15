@@ -1330,10 +1330,7 @@ fn unattended(
         ));
     }
     let app = crate::apps::app(provider).ok_or_else(|| reject("unknown provider app"))?;
-    if !policy.allow_locked_control
-        || !policy.offer_agent
-        || !policy.ax_allowlist.iter().any(|id| id == app.bundle_id)
-    {
+    if !policy.allow_locked_control || !policy.offer_agent || !policy.allows_app(app.bundle_id) {
         return Err(reject(
             "this Mac does not allow unattended Locked Use of this app",
         ));

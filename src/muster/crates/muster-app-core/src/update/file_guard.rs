@@ -5,13 +5,17 @@
 //! the OS again, and every label. The shell performs four effects (status,
 //! activate, deactivate, apply) and reports facts; it never decides whether
 //! a rule is valid or what an install state means.
+//!
+//! The draft can also leave as a configuration profile that forces it (ADR
+//! 0501): the core writes the profile and asks the shell to open it, and
+//! the extension reads the policy once System Settings installs it.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
     Allowed, ClientState, DroppedRule, ExtensionStatus, Field, Mode, Operation, READ_GUARDS, Rule,
-    RuleError, RuleSet, Scope, SigningTeam,
+    RuleError, RuleSet, Scope, SigningTeam, policy_profile,
 };
 use muster_i18n::{k, t};
 use muster_proto::app::file_guard_action::Action;
@@ -26,6 +30,11 @@ use super::*;
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const POLLS: u32 = 60;
 const MAX_SHOWN_EVENTS: usize = 20;
+/// System Settings › General › Device Management, where a downloaded
+/// profile waits to be installed.
+const DEVICE_MANAGEMENT_URL: &str =
+    "x-apple.systempreferences:com.apple.Profiles-Settings.extension";
+const PROFILE_FILE: &str = "Muster File Access Policy.mobileconfig"; // i18n: a file name, not shown as text
 
 /// The effect in flight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +61,8 @@ impl Step {
 pub enum Request {
     Effect(Step, Vec<u8>),
     OpenUrl(String),
+    /// Write this configuration profile and open it.
+    Profile(Vec<u8>),
 }
 
 #[derive(Debug)]
@@ -78,6 +89,9 @@ pub struct FileGuard {
     message: String,
     polls_left: u32,
     pub(crate) poll_pending: bool,
+    /// The rules of the profile last handed to System Settings, until the
+    /// extension reports them forced.
+    profile: Option<Vec<Rule>>,
 }
 
 impl FileGuard {
@@ -155,7 +169,32 @@ impl FileGuard {
                 None
             }
             Action::OpenSettings => self.settings_url().map(Request::OpenUrl),
+            Action::InstallProfile if self.can_install_profile() => {
+                let set = RuleSet::new(self.base_revision + 1, self.draft.clone());
+                match set.normalize() {
+                    Ok(set) => {
+                        self.message = t!(file_guard::PROFILE_OPENED);
+                        self.profile = Some(set.rules.clone());
+                        self.polls_left = POLLS;
+                        Some(Request::Profile(policy_profile(
+                            &set,
+                            muster_i18n::text(k::file_guard::PROFILE_NAME),
+                            muster_i18n::text(k::file_guard::PROFILE_DESCRIPTION),
+                        )))
+                    }
+                    Err(error) => {
+                        self.message = error.message;
+                        None
+                    }
+                }
+            }
+            Action::InstallProfile => None,
         }
+    }
+
+    fn profile_failed(&mut self, error: &str) {
+        self.profile = None;
+        self.message = t!(file_guard::PROFILE_FAILED, error = error);
     }
 
     fn request(&mut self, step: Step, rules: Vec<u8>) -> Option<Request> {
@@ -265,6 +304,15 @@ impl FileGuard {
         if facts.reachable {
             match ExtensionStatus::parse(&facts.status) {
                 Ok(status) => {
+                    // The profile handed to System Settings is in force:
+                    // the draft it carried is no longer a change.
+                    if status.managed && self.profile.as_ref() == Some(&status.rules.rules) {
+                        self.profile = None;
+                        if self.dirty && self.draft == status.rules.rules {
+                            self.dirty = false;
+                        }
+                        self.message = t!(file_guard::RULES_APPLIED);
+                    }
                     if !self.dirty {
                         self.draft = status.rules.rules.clone();
                         self.base_revision = status.rules.revision;
@@ -290,13 +338,14 @@ impl FileGuard {
     pub fn wants_poll(&self) -> bool {
         self.polls_left > 0
             && self.busy.is_none()
-            && matches!(
-                self.phase().0,
-                Phase::AwaitingApproval
-                    | Phase::NeedsFullDiskAccess
-                    | Phase::Uninstalling
-                    | Phase::Error
-            )
+            && (self.profile.is_some()
+                || matches!(
+                    self.phase().0,
+                    Phase::AwaitingApproval
+                        | Phase::NeedsFullDiskAccess
+                        | Phase::Uninstalling
+                        | Phase::Error
+                ))
     }
 
     pub fn poll(&mut self) -> Option<Request> {
@@ -349,8 +398,19 @@ impl FileGuard {
             && self.status.as_ref().is_some_and(|s| s.editable)
     }
 
+    /// A profile forces the rules: only a newer profile replaces them.
     fn can_apply(&self) -> bool {
-        self.can_edit() && self.dirty && self.editor.is_none()
+        self.can_edit() && self.dirty && self.editor.is_none() && !self.managed()
+    }
+
+    fn managed(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.managed)
+    }
+
+    /// The draft as a profile: whoever may manage the rules, once there is
+    /// a rule to force.
+    fn can_install_profile(&self) -> bool {
+        self.can_edit() && self.editor.is_none() && !self.draft.is_empty()
     }
 
     fn settings_url(&self) -> Option<String> {
@@ -440,6 +500,12 @@ impl FileGuard {
                 let mut notes = Vec::new();
                 if !status.load_error.is_empty() {
                     notes.push(t!(file_guard::RULES_UNREADABLE, error = status.load_error));
+                }
+                if status.managed {
+                    notes.push(t!(file_guard::MANAGED));
+                }
+                if !status.policy_error.is_empty() {
+                    notes.push(t!(file_guard::POLICY_REFUSED, error = status.policy_error));
                 }
                 // The notices name paths and processes: only for the account
                 // that manages the rules (the extension leaves them out for
@@ -576,6 +642,12 @@ impl FileGuard {
             editor_error,
             editor_field,
             allowed_hint: allowed_hint(self.editor.as_ref().map(|e| &e.rule)),
+            can_install_profile: self.can_install_profile(),
+            install_profile_label: if self.managed() {
+                t!(file_guard::UPDATE_PROFILE)
+            } else {
+                t!(file_guard::INSTALL_PROFILE)
+            },
         }
     }
 }
@@ -1107,6 +1179,26 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
                 app::effect::Ef::OpenUrl(app::OpenUrl { url }),
             );
         }
+        Some(Request::Profile(profile)) => {
+            let path = std::env::temp_dir().join(PROFILE_FILE);
+            match write_profile(&path, &profile) {
+                // Opening the file hands it to System Settings, which keeps
+                // it under Device Management for the user to install.
+                Ok(()) => {
+                    for url in [file_url(&path), DEVICE_MANAGEMENT_URL.to_string()] {
+                        effect(
+                            state,
+                            ctx,
+                            EffectKind::Other,
+                            app::effect::Ef::OpenUrl(app::OpenUrl { url }),
+                        );
+                    }
+                }
+                Err(error) => {
+                    state.file_guard.profile_failed(&error.to_string());
+                }
+            }
+        }
         None => {}
     }
     if state.file_guard.wants_poll() && !state.file_guard.poll_pending {
@@ -1116,6 +1208,39 @@ fn perform(state: &mut State, ctx: &Ctx, request: Option<Request>) {
             Msg::FileGuardPoll
         });
     }
+}
+
+/// Replaces the file atomically, readable by its owner alone: the rules
+/// name protected paths.
+fn write_profile(path: &Path, profile: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let temporary = path.with_extension("mobileconfig.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temporary)?;
+    file.write_all(profile)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&temporary, path)
+}
+
+/// A `file://` URL for an absolute path, its bytes percent-encoded where a
+/// URL path cannot carry them.
+fn file_url(path: &Path) -> String {
+    let mut url = String::from("file://");
+    for byte in path.to_string_lossy().bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
+                url.push(byte as char)
+            }
+            _ => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    url
 }
 
 pub(crate) fn view(state: &State) -> Option<app::FileGuardView> {
@@ -1222,6 +1347,78 @@ mod tests {
             None
         );
         guard
+    }
+
+    /// The draft leaves as a profile that forces it; the page waits for
+    /// the extension to report it forced and then offers only a newer
+    /// profile (ADR 0501).
+    #[test]
+    fn the_draft_installs_as_a_profile_the_extension_then_forces() {
+        let mut guard = refreshed(running(ClientState::Running, Vec::new()));
+        // Nothing to force yet.
+        assert!(!guard.view(0).can_install_profile);
+        assert_eq!(guard.intent(&act(Action::InstallProfile), &same), None);
+
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        let view = guard.view(0);
+        assert!(view.can_install_profile);
+        assert_eq!(view.install_profile_label, t!(file_guard::INSTALL_PROFILE));
+        let Some(Request::Profile(profile)) = guard.intent(&act(Action::InstallProfile), &same)
+        else {
+            panic!("no profile");
+        };
+        let profile = String::from_utf8(profile).unwrap();
+        assert!(profile.contains("<key>FileAccessPolicy</key>"));
+        assert!(profile.contains("/Users/example/Contracts"));
+        assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED));
+        // Waiting for the extension to read it, though the page is active.
+        assert!(guard.wants_poll());
+
+        let forced = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.managed = true;
+        });
+        guard.effect_result(Step::Status, &answer(true, forced));
+        assert!(!guard.wants_poll());
+        let view = guard.view(0);
+        assert_eq!(view.message, t!(file_guard::RULES_APPLIED));
+        assert!(view.detail.contains(&t!(file_guard::MANAGED)));
+        assert_eq!(view.install_profile_label, t!(file_guard::UPDATE_PROFILE));
+        assert!(view.can_edit && view.can_install_profile);
+
+        // A change to forced rules goes out as a newer profile, never an apply.
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Remove as i32,
+                rule_id: "r1".into(),
+                ..Default::default()
+            },
+            &same,
+        );
+        assert!(guard.view(0).dirty);
+        assert!(!guard.view(0).can_apply);
+        assert_eq!(guard.intent(&act(Action::Apply), &same), None);
+    }
+
+    #[test]
+    fn a_refused_policy_is_named_on_the_page() {
+        let facts = with_status(running(ClientState::Running, vec![stored_rule()]), |s| {
+            s.policy_error = "描述文件中的规则无效".into();
+        });
+        let guard = refreshed(facts);
+        assert!(guard.view(0).detail.contains(&t!(
+            file_guard::POLICY_REFUSED,
+            error = "描述文件中的规则无效"
+        )));
+    }
+
+    #[test]
+    fn a_profile_url_names_the_file() {
+        assert_eq!(
+            file_url(Path::new(
+                "/var/folders/x y/T/Muster File Access Policy.mobileconfig"
+            )),
+            "file:///var/folders/x%20y/T/Muster%20File%20Access%20Policy.mobileconfig"
+        );
     }
 
     #[test]

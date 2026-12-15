@@ -281,9 +281,10 @@ message EditApplicationAccess {
   bool enabled = 2;
 }
 message ApplicationAccessView {
+  reserved 3; // Orca's control switch: always on since ADR 0502.
+  reserved "orca_enabled";
   repeated string bundles = 1;
   string orca_bundle_id = 2;
-  bool orca_enabled = 3;
   bool orca_separate_history = 5;
   bool changed = 4;
 }
@@ -627,6 +628,9 @@ message FileGuardAction {
     APPLY = 7;         // send the draft to the extension
     DISCARD = 8;       // drop draft changes
     OPEN_SETTINGS = 9; // the System Settings pane FileGuardView names
+    // Write the draft as a configuration profile that forces it (ADR
+    // 0501) and open it with System Settings › Device Management.
+    INSTALL_PROFILE = 10;
   }
   Action action = 1;
   string rule_id = 2;
@@ -690,6 +694,8 @@ message FileGuardView {
   string editor_error = 18;
   string editor_field = 19;       // path | operations | allowed | note
   string allowed_hint = 20;
+  bool can_install_profile = 21; // offer INSTALL_PROFILE
+  string install_profile_label = 22;
 }
 
 // --------------------------------------------------------------- effects
@@ -715,7 +721,46 @@ message Effect {
     CopyText copy_text = 16; // macOS: the menu bar and Settings (ADR 0436)
 
     FileGuardEffect file_guard = 320; // macOS only; answered with FileGuardFacts
+    // The composer's recording, recognized by the OS (ADR 0503); macOS and
+    // iOS only, answered with SpeechFacts.
+    TranscribeSpeech transcribe_speech = 341;
   }
+}
+
+// Effect.transcribe_speech (ADR 0503): turn one recording into text with the
+// OS's own speech recognizer (Apple's Speech framework). Rust chose the
+// provider, the locale and whether a server may help; the shell asks for the
+// Speech Recognition permission if it was never asked, recognizes, and
+// reports what it observed as SpeechFacts in EffectResult.data. Rust words
+// every outcome. The audio is never stored beyond the recognition.
+message TranscribeSpeech {
+  bytes audio = 1;
+  string file_extension = 2; // the extension to read it as: wav, m4a, …
+  string locale = 3;     // BCP 47, e.g. zh-CN or en-US
+  // Recognize on the device whenever the recognizer supports it. Only when
+  // it does not may the OS's server recognize the recording instead.
+  bool server_fallback = 4;
+  uint32 timeout_ms = 5; // give up and report timed_out after this long
+}
+// What the speech adapter observed; Shared Rust decides what it means.
+message SpeechFacts {
+  enum Authorization {
+    NOT_DETERMINED = 0;
+    DENIED = 1;
+    RESTRICTED = 2;
+    AUTHORIZED = 3;
+  }
+  Authorization authorization = 1;
+  bool recognizer = 2;         // a recognizer exists for the locale
+  bool supports_on_device = 3; // ... and can recognize without a server
+  bool available = 4;          // ... and reported itself available
+  bool on_device = 5;          // the recognition ran on this device
+  bool recognized = 6;         // a final result arrived
+  string text = 7;             // its best transcription
+  string error_domain = 8;     // a failed recognition's NSError domain
+  int64 error_code = 9;
+  string error = 10;           // its localized description
+  bool timed_out = 11;
 }
 
 // What the file protection adapter does with the OS. Every answer carries
@@ -1143,10 +1188,22 @@ message ChatView {
   string handoff_receive = 51;
   bool handoff_busy = 52;
   string handoff_previous_revision = 53;
+  // session.subagents by what each one is doing, Rust-projected from its
+  // row: waiting, working, done, then unknown. A group without a subagent
+  // is left out, and every subagent is in exactly one group.
+  repeated SubagentGroup subagent_groups = 54;
 }
 
-// Voice input in the composer (ADR 0377). The shell records; Rust sends the
-// recording to the owner's speech-to-text service and answers here.
+// One group of ChatView.subagent_groups.
+message SubagentGroup {
+  string key = 1;                  // waiting | working | done | unknown
+  repeated string session_ids = 2; // ids in session.subagents, in its order
+  string title = 3;                // the group's heading, in the app's language
+}
+
+// Voice input in the composer (ADR 0377, ADR 0503). The shell records; Rust
+// has the device's own recognizer (Effect.transcribe_speech) or the owner's
+// speech-to-text service turn the recording into text and answers here.
 message ComposerVoiceView {
   bool available = 1;      // configured and on; the mic button is shown
   bool transcribing = 2;
@@ -1156,6 +1213,9 @@ message ComposerVoiceView {
   // Voice input is possible here but not yet set up: the mic is shown and
   // opens the voice settings instead of recording (ADR 0389).
   bool setup = 6;
+  // The recording will be recognized on this device: the shell asks for the
+  // Speech Recognition permission before it records (ADR 0503).
+  bool on_device = 7;
 }
 
 // The shell offers to release the earlier send once the user has checked the

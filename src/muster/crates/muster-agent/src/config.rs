@@ -26,8 +26,8 @@ pub struct AgentConfig {
     pub claude_desktop: Option<PathBuf>,
     /// DeepSeek Harness's state directory (`~/.dsh`, its session logs).
     pub deepseek_home: Option<PathBuf>,
-    /// Orca.app: its data directory and the switch of its control route.
-    /// Nothing of Orca is read unless the home is given.
+    /// Orca.app: its data directory. Nothing of Orca is read unless the
+    /// home is given; with it, Orca's control is always on (ADR 0502).
     pub orca: orca_ide::Settings,
     pub poll: Duration,
     pub rescan: Duration,

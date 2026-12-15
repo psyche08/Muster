@@ -36,6 +36,32 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(delivered)
     }
 
+    /// ADR 0503: a clip this device recognizes needs the Speech Recognition
+    /// permission before anything is recorded; refused, nothing records and
+    /// the composer says why. A refused microphone never asks for it.
+    @MainActor
+    func testARefusedSpeechPermissionNeverRecords() async {
+        for refusal in [VoiceRecorder.SpeechPermission.denied, .restricted] {
+            let recorder = VoiceRecorder(permission: { true }, speechPermission: { refusal })
+            var delivered = false
+            do {
+                try await recorder.start(onDevice: true) { _ in delivered = true }
+                XCTFail("recorded without the Speech Recognition permission")
+            } catch {
+                XCTAssertFalse(error.localizedDescription.isEmpty)
+            }
+            XCTAssertFalse(recorder.recording)
+            XCTAssertFalse(delivered)
+        }
+        var asked = false
+        let muted = VoiceRecorder(permission: { false }, speechPermission: { asked = true; return .allowed })
+        do {
+            try await muted.start(onDevice: true) { _ in }
+            XCTFail("recorded without the microphone permission")
+        } catch {}
+        XCTAssertFalse(asked)
+    }
+
     /// Only this recording's answer is taken; an emptied slot means the
     /// words will not come, so nothing may be sent for them.
     func testTheVoiceSlotIsReadOnlyForTheAwaitedRecording() {

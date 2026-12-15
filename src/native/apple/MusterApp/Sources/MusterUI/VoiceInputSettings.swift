@@ -1,11 +1,13 @@
 import MusterCore
 import SwiftUI
 
-/// The owner's own speech-to-text service for the composer's microphone
-/// (ADR 0377), on the Mac and the phone alike. It mirrors VisionSettings:
-/// presets fill the fields, the key field is write-only, and Shared Rust
-/// validates, stores and tests. The key stays on this device: in musterd's
-/// own keychain item on a Mac, in this app's keychain on an iPhone or iPad.
+/// Voice input for the composer's microphone (ADR 0377, ADR 0503), on the
+/// Mac and the phone alike: this device's own speech recognizer, which is
+/// the default and needs nothing set up, or the owner's own speech-to-text
+/// service. Presets come from Shared Rust and fill the fields; the key field
+/// is write-only, and Shared Rust validates, stores and tests. The key stays
+/// on this device: in musterd's own keychain item on a Mac, in this app's
+/// keychain on an iPhone or iPad.
 struct VoiceInputSettings: View {
     let core: MusterCore
     let status: Muster_V1_VoiceInputStatus
@@ -21,42 +23,45 @@ struct VoiceInputSettings: View {
     var body: some View {
         if status.supported {
             Section {
-                Picker("服务", selection: Binding(get: { preset }, set: { choose($0) })) {
+                Picker("Service", selection: Binding(get: { preset }, set: { choose($0) })) {
                     ForEach(status.presets, id: \.id) { Text($0.label).tag($0.id) }
                 }
                 .accessibilityIdentifier("voice-preset")
-                TextField("API 地址", text: $baseURL, prompt: Text(urlPrompt))
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never).keyboardType(.URL)
-                    #endif
-                    .accessibilityIdentifier("voice-base-url")
-                if format == "openai" {
-                    TextField("模型", text: $model, prompt: Text("语音转文字模型"))
+                if onDevice {
+                    languageField(Text("Optional, e.g. zh or en; leave empty to follow the app language"))
+                } else {
+                    TextField("API URL", text: $baseURL, prompt: Text(urlPrompt))
                         .autocorrectionDisabled()
                         #if os(iOS)
-                        .textInputAutocapitalization(.never)
+                        .textInputAutocapitalization(.never).keyboardType(.URL)
                         #endif
-                        .accessibilityIdentifier("voice-model")
-                    TextField("语言", text: $language, prompt: Text("可选，如 zh 或 en；留空自动识别"))
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .accessibilityIdentifier("voice-language")
+                        .accessibilityIdentifier("voice-base-url")
+                    if format == "openai" {
+                        TextField("Model", text: $model, prompt: Text("Speech-to-text model"))
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .accessibilityIdentifier("voice-model")
+                        languageField(Text("Optional, e.g. zh or en; leave empty to auto-detect"))
+                    }
+                    SecureField("API Key", text: $apiKey,
+                                prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
+                        .accessibilityIdentifier("voice-api-key")
                 }
-                SecureField("API Key", text: $apiKey, prompt: Text(status.keyStored ? "已保存；留空则保留" : "必填"))
-                    .accessibilityIdentifier("voice-api-key")
-                Toggle("在输入框显示麦克风", isOn: $enabled)
+                Toggle("Show microphone in the input field", isOn: $enabled)
                     .accessibilityIdentifier("voice-enabled")
                 HStack {
-                    Button("保存") { save() }.disabled(status.busy)
-                    Button("测试连接") { core.voiceInput(.with { $0.action = .test }) }
-                        .disabled(status.busy || !status.keyStored || status.baseURL.isEmpty)
+                    Button("Save") { save() }.disabled(status.busy)
+                    if !onDevice {
+                        Button("Test connection") { core.voiceInput(.with { $0.action = .test }) }
+                            .disabled(status.busy || !status.keyStored || status.baseURL.isEmpty)
+                    }
                     if status.keyStored {
-                        Button("删除 API Key", role: .destructive) {
+                        Button("Delete API Key", role: .destructive) {
                             apiKey = ""
-                            enabled = false
+                            // Only a service needs the key; the recognizer stays on.
+                            if !onDevice { enabled = false }
                             core.voiceInput(.with { $0.action = .clearKey })
                         }.disabled(status.busy)
                     }
@@ -68,11 +73,15 @@ struct VoiceInputSettings: View {
                         .accessibilityIdentifier("voice-message")
                 }
             } header: {
-                Text("语音输入")
+                Text("Voice input")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     if let hint = current?.hint, !hint.isEmpty { Text(hint) }
-                    Text("点输入框里的麦克风开始录音，最长 120 秒；录音以 16 kHz 单声道 WAV 发送到上面的服务转成文字，再接在草稿后面。Muster 不保存录音，也不把录音或 API Key 写进日志。API Key 只写不读：Mac 上保存在 musterd 自己的钥匙串条目里，iPhone 和 iPad 上保存在 Muster App 自己的钥匙串里，只留在这台设备上。测试连接使用已保存的设置。")
+                    if onDevice {
+                        Text("Tap the microphone in the input field to record, up to 120 seconds; the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or what you said to logs.")
+                    } else {
+                        Text("Tap the microphone in the input field to record, up to 120 seconds. The recording is sent as 16 kHz mono WAV to the service above for transcription, and the text is appended to your draft. Muster doesn't keep recordings and never writes recordings or the API Key to logs. The API Key is write-only: on Mac it's stored in musterd's own keychain item, and on iPhone and iPad in the Muster app's own keychain; it stays on this device. Test connection uses the saved settings.")
+                    }
                 }
             }
             .onAppear { load() }
@@ -80,9 +89,20 @@ struct VoiceInputSettings: View {
         }
     }
 
+    private func languageField(_ prompt: Text) -> some View {
+        TextField("Language", text: $language, prompt: prompt)
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .accessibilityIdentifier("voice-language")
+    }
+
     private var current: Muster_V1_VoiceInputPreset? { status.presets.first { $0.id == preset } }
+    /// The chosen preset is this device's own recognizer, as Rust marks it.
+    private var onDevice: Bool { current?.onDevice == true }
     private var urlPrompt: String {
-        guard let url = current?.baseURL, !url.isEmpty else { return "https://example.com/v1" }
+        guard let url = current?.baseURL, !url.isEmpty else { return "https://example.com/v1" } // i18n: example URL
         return url
     }
 
@@ -93,13 +113,14 @@ struct VoiceInputSettings: View {
         format = chosen.apiFormat.isEmpty ? "openai" : chosen.apiFormat
         if !chosen.baseURL.isEmpty { baseURL = chosen.baseURL }
         if id != "custom" { model = chosen.model }
-        if format != "openai" { language = "" }
+        if format == "deepseek" { language = "" }
     }
 
     private func load() {
         guard !loaded, !status.presets.isEmpty else { return }
         loaded = true
-        guard status.keyStored || !status.baseURL.isEmpty else {
+        let saved = status.presets.first { $0.onDevice && $0.apiFormat == status.apiFormat }
+        guard saved != nil || status.keyStored || !status.baseURL.isEmpty else {
             choose(status.presets.first?.id ?? "custom")
             return
         }
@@ -108,8 +129,8 @@ struct VoiceInputSettings: View {
         model = status.model
         language = status.language
         enabled = status.enabled
-        preset = status.presets.first {
-            $0.id != "custom" && $0.apiFormat == format && $0.baseURL == baseURL
+        preset = saved?.id ?? status.presets.first {
+            !$0.onDevice && $0.id != "custom" && $0.apiFormat == format && $0.baseURL == baseURL
         }?.id ?? "custom"
     }
 
@@ -144,12 +165,12 @@ struct VoiceSetupSheet: View {
                 VoiceInputSettings(core: core, status: status)
             }
             .groupedForm()
-            .navigationTitle("语音输入")
+            .navigationTitle("Voice input")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成", action: done) }
+                ToolbarItem(placement: .cancellationAction) { Button("Done", action: done) }
             }
         }
         .onAppear { core.voiceInput(.with { $0.action = .get }) }

@@ -229,13 +229,14 @@ requirement, and the daemon's rules apply as for `[plugin]`. Like
 | Field | Values | Meaning |
 |---|---|---|
 | `descriptor` | relative path | The file under the app's home that names the running instance and its socket (`orca-runtime.json`); no leading `/`, no `..` |
-| `switch` | service name, optional | The service a Mac advertises while its owner lets Muster use the interface (`agent.orca-ide.control.v1`). The interface carries a credential the app wrote for its own clients, so what the profile declares of it holds only on a Mac that advertises it: elsewhere `route::capabilities_on` keeps only what never uses the interface (`route::APART_FROM_CONTROL`: `files`), and the daemon refuses every control operation while the switch is off |
 | `questions` | bool | Question cards are answered through it (the `questions` capability) |
 | `queue` | bool, optional | Messages are queued and their queue is managed through it (the `queue` capability); false when absent |
 
 A profile declares only what the build offers. Orca's declares what its
-interface offers; the owner's switch decides, per Mac, whether any of it
-is offered there (ADR 0340, section 14).
+interface offers, and it is offered on every Mac that runs Orca: there is
+no owner's switch (ADR 0502, superseding ADR 0340 section 14). A daemon
+still advertises `agent.orca-ide.control.v1` for clients built before
+ADR 0502, which offer Orca's operations only where it is advertised.
 
 ### `[controls]`: the agent conversation
 

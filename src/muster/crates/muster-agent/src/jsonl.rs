@@ -78,6 +78,13 @@ pub trait Hooks: Send + Sync {
     fn child_record(&self, _record: &Value) -> Option<Value> {
         None
     }
+    /// Whether a record of a child transcript says the person stopped the
+    /// child's turn. Read only in a child's scope: a child has no worker of
+    /// its own to report that its turn is over, while a parent's worker
+    /// reports the parent's.
+    fn child_interrupted(&self, _record: &Value) -> bool {
+        false
+    }
     /// The text a person typed, when the app records what it made of it
     /// instead (a command it ran).
     fn typed_text(&self, _text: &str) -> Option<String> {

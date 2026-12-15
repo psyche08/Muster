@@ -796,12 +796,6 @@ pub struct Plugin {
 pub struct Runtime {
     /// The descriptor file's name, under the app's home.
     pub descriptor: &'static str,
-    /// The service a machine advertises while its owner lets Muster use
-    /// the interface. The interface carries a credential the app wrote
-    /// for its own clients, so the profile's capabilities hold only on a
-    /// machine that advertises it (`route::capabilities_on`). `None`: the
-    /// interface needs no such consent.
-    pub switch: Option<&'static str>,
 }
 
 /// One desktop app, as compiled from `profiles/<provider>.toml`.
@@ -839,12 +833,6 @@ pub struct App {
 }
 
 impl App {
-    /// The local owner opts in to a switched runtime by listing its bundle.
-    pub fn runtime_control_allowed(&self, allowlist: &[String]) -> bool {
-        self.runtime.and_then(|runtime| runtime.switch).is_none()
-            || allowlist.iter().any(|id| id == self.app.bundle_id)
-    }
-
     /// The agent provider (`claude`, `codex`, `deepseek`, `orca-ide`).
     pub fn provider(&self) -> &'static str {
         self.app.provider
@@ -2306,21 +2294,18 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(capabilities("nobody"), None);
     }
 
-    /// The owner's consent for such an app is an entry in the list of
-    /// apps Muster may drive (ADR 0340, section 14). The entry must not
-    /// let anything look for the app's windows: what does is chosen by
-    /// these fields.
+    /// An app driven through a runtime of its own is never found by its
+    /// windows through its profile: what does is chosen by these fields.
+    /// An Accessibility fallback for it (ADR 0502) must come with its own
+    /// recorded selectors, not with these.
     #[test]
-    fn an_app_with_an_owners_switch_is_never_found_by_its_windows() {
-        let switched: Vec<_> = APPS
-            .iter()
-            .filter(|a| a.runtime.is_some_and(|runtime| runtime.switch.is_some()))
-            .collect();
+    fn an_app_with_a_runtime_of_its_own_is_never_found_by_its_windows() {
+        let served: Vec<_> = APPS.iter().filter(|a| a.runtime.is_some()).collect();
         assert_eq!(
-            switched.iter().map(|a| a.provider()).collect::<Vec<_>>(),
+            served.iter().map(|a| a.provider()).collect::<Vec<_>>(),
             ["orca-ide"]
         );
-        for a in switched {
+        for a in served {
             assert!(!a.driven() && a.local_interface(), "{}", a.provider());
             assert!(
                 a.gui.is_none() && a.session_key.is_none(),

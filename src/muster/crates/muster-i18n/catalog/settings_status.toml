@@ -47,6 +47,14 @@ zh-Hans = "语音输入的 API 密钥只能存放在 Mac 或 iPhone 的钥匙串
 en = "API key removed; voice input is off"
 zh-Hans = "已删除 API 密钥；语音输入已关闭"
 
+[voice_key_removed_kept_on]
+en = "API key removed; on-device voice input stays on"
+zh-Hans = "已删除 API 密钥；本机语音输入仍然开启"
+
+[voice_on_device_no_test]
+en = "Speech is recognized on this device, so there is no service to test; record in the composer to try it"
+zh-Hans = "语音在本机识别，没有需要测试的服务；在输入框中录一段试试"
+
 [voice_saved_on]
 en = "Saved; the composer offers voice input"
 zh-Hans = "已保存；输入框会提供语音输入"

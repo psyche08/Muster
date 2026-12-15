@@ -220,7 +220,7 @@ impl Bridge {
             Arc::new(move |id| {
                 let at = at.as_ref().ok_or_else(invalid)?;
                 transcript(id, |request| {
-                    let (link, _) = bridge.live(bridge.leave(), at).ok_or_else(invalid)?;
+                    let (link, _) = bridge.live(at).ok_or_else(invalid)?;
                     page(&link, id, request)
                 })
             }),
@@ -234,7 +234,7 @@ impl Bridge {
     ) -> Result<Vec<(journal::QueuedCard, crate::queue::QueuedMessage)>, Error> {
         let at = self.serving()?;
         let (link, _) = self
-            .live(self.leave(), &at)
+            .live(&at)
             .ok_or_else(|| Error::Io(invalid().to_string()))?;
         let tail =
             page(&link, id, Request::history_tail(id, 1)?).map_err(|e| Error::Io(e.to_string()))?;
@@ -255,6 +255,6 @@ impl Bridge {
                 })
             })
             .collect();
-        Ok(source::queue_rows(cards, id, true))
+        Ok(source::queue_rows(cards, id))
     }
 }

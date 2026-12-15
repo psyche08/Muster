@@ -1,4 +1,4 @@
-# Agent Halo Browser (JavaScript + Rust)
+# Muster Extension (JavaScript + Rust)
 
 Chrome web accessibility is a local Agent Halo capability. JavaScript adapts `chrome.debugger`,
 `chrome.tabs`, and Native Messaging; Shared Rust `muster-browser` owns request types,
@@ -53,7 +53,7 @@ The Rust host / protocol integration tests and JavaScript API mock tests in this
 ## Build and Installation
 
 The production macOS App bundles the extension and signed native host. In **Settings → Chrome extension →
-Set up Agent Halo Browser**, proceed in order: set up the native host, reveal the extension directory, open Chrome's
+Set up Muster Extension**, proceed in order: set up the native host, reveal the extension directory, open Chrome's
 extensions page, enable Developer mode and Load unpacked, then Check connection.
 Installation registration is restricted to the local user; remote pages instruct the user to finish on the target Mac. Connection status comes from an actual Rust
 ping; copying files or writing a manifest does not establish a successful connection.

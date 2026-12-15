@@ -1,11 +1,15 @@
-//! Voice input (ADR 0377): the owner's own speech-to-text service turns a
-//! recording made in the composer into text.
+//! Voice input (ADR 0377, ADR 0503): a recording made in the composer turns
+//! into text, either with the device's own speech recognizer or with the
+//! owner's own speech-to-text service.
 //!
-//! This module owns the rules: the two request formats, which endpoints are
-//! acceptable, how a recording is bounded and packed, how a reply is read
-//! and what of an error reaches the screen. The runtime the shell talks to
+//! This module owns the rules: which providers there are and which one a
+//! device with nothing saved uses, the two cloud request formats, which
+//! endpoints are acceptable, how a recording is bounded and packed, how a
+//! reply is read, which locale the on-device recognizer is asked for and
+//! what of an error reaches the screen. The runtime the shell talks to
 //! (musterd on a desktop, the embedded core on a phone) supplies the key
-//! and the transport. Nothing here stores or logs the audio or the key.
+//! and the transport; the Apple shells run the on-device recognizer as an
+//! effect. Nothing here stores or logs the audio or the key.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -24,7 +28,12 @@ pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(90);
 pub const MAX_TEXT: usize = 20_000;
 const MAX_MODEL: usize = 200;
 
-/// The request and reply format the endpoint speaks.
+/// Whether this build's shell can recognize speech on the device itself:
+/// the Apple shells run Apple's Speech framework as an effect (ADR 0503).
+pub const ON_DEVICE: bool = cfg!(any(target_os = "macos", target_os = "ios"));
+
+/// Who turns a recording into text, and for a service the request and
+/// reply format its endpoint speaks. Stored and sent by its `name`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
@@ -35,6 +44,10 @@ pub enum Format {
     /// DeepSeek's ASR tool, `{base}/v1/tools/asr`: multipart `file` only;
     /// 16-bit PCM WAV or Ogg Opus, at most 120 s; the language is detected.
     DeepSeek,
+    /// Apple's speech recognizer on this device (ADR 0503): no endpoint,
+    /// model or key. The shell recognizes the recording as an effect, in
+    /// the locale [`recognition_locale`] picks.
+    Apple,
 }
 
 impl Format {
@@ -42,6 +55,7 @@ impl Format {
         match text.trim() {
             "" | "openai" => Ok(Self::OpenAi),
             "deepseek" => Ok(Self::DeepSeek),
+            "apple" => Ok(Self::Apple),
             other => Err(format!("unknown API format {other:?}")),
         }
     }
@@ -49,16 +63,34 @@ impl Format {
         match self {
             Self::OpenAi => "openai",
             Self::DeepSeek => "deepseek",
+            Self::Apple => "apple",
         }
     }
-    fn suffix(self) -> &'static str {
+    fn suffix(self) -> Option<&'static str> {
         match self {
-            Self::OpenAi => "/audio/transcriptions",
-            Self::DeepSeek => "/v1/tools/asr",
+            Self::OpenAi => Some("/audio/transcriptions"),
+            Self::DeepSeek => Some("/v1/tools/asr"),
+            Self::Apple => None,
         }
     }
     fn takes_model(self) -> bool {
         self == Self::OpenAi
+    }
+    /// Whether the provider is a service reached with the owner's API key;
+    /// the on-device recognizer needs none.
+    pub fn needs_key(self) -> bool {
+        self != Self::Apple
+    }
+    /// Whether the stored `language` means anything to the provider: a
+    /// hint for an OpenAI-compatible service, the recognizer's language on
+    /// the device. DeepSeek's tool detects the language itself.
+    pub fn takes_language(self) -> bool {
+        self != Self::DeepSeek
+    }
+    /// Whether the recording is recognized by this device's shell rather
+    /// than sent to a service.
+    pub fn on_device(self) -> bool {
+        self == Self::Apple
     }
 }
 
@@ -84,11 +116,21 @@ impl Preset {
     }
 }
 
-/// The presets, in the order they are offered; the first is the default
-/// for a device with nothing saved (ADR 0389). DeepSeek's values are its
-/// published ASR tool (api-docs.deepseek.com, "Speech to Text"); a 16 kHz
-/// mono WAV sent to it in this multipart shape was transcribed on 2026-12-07.
-pub const PRESETS: [Preset; 3] = [
+/// The presets, in the order they are offered (see [`offered`]); the first
+/// offered is the default for a device with nothing saved (ADR 0389, ADR
+/// 0503): Apple's on-device recognizer where the shell has one, else
+/// DeepSeek. DeepSeek's values are its published ASR tool
+/// (api-docs.deepseek.com, "Speech to Text"); a 16 kHz mono WAV sent to it
+/// in this multipart shape was transcribed on 2026-12-07.
+pub const PRESETS: [Preset; 4] = [
+    Preset {
+        id: "apple",
+        label: k::voice::PRESET_APPLE,
+        format: Format::Apple,
+        base_url: "",
+        model: "",
+        hint: k::voice::HINT_APPLE,
+    },
     Preset {
         id: "deepseek",
         label: k::voice::PRESET_DEEPSEEK,
@@ -115,6 +157,14 @@ pub const PRESETS: [Preset; 3] = [
     },
 ];
 
+/// The presets a device offers: the on-device recognizer only where the
+/// shell has one.
+pub fn offered(on_device: bool) -> impl Iterator<Item = &'static Preset> {
+    PRESETS
+        .iter()
+        .filter(move |p| on_device || !p.format.on_device())
+}
+
 /// The non-secret configuration, as stored.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -129,18 +179,38 @@ pub struct Config {
 }
 
 impl Config {
+    /// What a device with nothing saved uses (ADR 0503): Apple's on-device
+    /// recognizer, on and needing no key, where the shell has one; else
+    /// nothing until the owner sets up a service (ADR 0389).
+    pub fn initial(on_device: bool) -> Self {
+        if on_device {
+            Self {
+                enabled: true,
+                format: Format::Apple,
+                ..Self::default()
+            }
+        } else {
+            Self::default()
+        }
+    }
+
     /// The endpoint a recording goes to; the base URL follows the vision
     /// rule (HTTPS, or HTTP to this machine; no credentials, query or
-    /// fragment).
+    /// fragment). The on-device recognizer has none.
     pub fn endpoint(&self) -> Result<url::Url, String> {
+        let suffix = self
+            .format
+            .suffix()
+            .ok_or("speech is recognized on this device; there is no endpoint")?;
         let url = checked_base_url(&self.base_url)?;
         let path = url.path().trim_end_matches('/');
         let mut endpoint = url.clone();
-        endpoint.set_path(&format!("{path}{}", self.format.suffix()));
+        endpoint.set_path(&format!("{path}{suffix}"));
         Ok(endpoint)
     }
 
-    /// A configuration that can be saved; turning it on also needs a key.
+    /// A configuration that can be saved; turning a service on also needs
+    /// a key, the on-device recognizer nothing.
     pub fn validate(&self, has_key: bool) -> Result<(), String> {
         let model = self.model.trim();
         if model.chars().count() > MAX_MODEL || model.chars().any(char::is_control) {
@@ -151,6 +221,9 @@ impl Config {
             (2..=3).contains(&language.len()) && language.chars().all(|c| c.is_ascii_lowercase());
         if !language.is_empty() && !code {
             return Err("the language is an ISO-639-1 code such as zh or en".into());
+        }
+        if self.format.on_device() {
+            return Ok(());
         }
         if !self.enabled {
             if !self.base_url.trim().is_empty() {
@@ -170,8 +243,41 @@ impl Config {
 
     /// Whether the composer offers the microphone.
     pub fn usable(&self, has_key: bool) -> bool {
-        self.enabled && has_key && self.validate(true).is_ok()
+        self.enabled && (has_key || !self.format.needs_key()) && self.validate(true).is_ok()
     }
+}
+
+/// The locale the on-device recognizer is asked for (ADR 0503), as a BCP 47
+/// tag: the language set in the voice settings (an ISO-639 code) where one
+/// is, else the app's display language. A code this table does not name is
+/// passed as it is; the recognizer reports when it has no such locale.
+pub fn recognition_locale(language: &str, app: muster_i18n::Locale) -> String {
+    let language = language.trim();
+    let tag = match language {
+        "" => match app {
+            muster_i18n::Locale::ZhHans => "zh-CN",
+            muster_i18n::Locale::En => "en-US",
+        },
+        "zh" => "zh-CN",
+        "yue" => "zh-HK",
+        "en" => "en-US",
+        "ja" => "ja-JP",
+        "ko" => "ko-KR",
+        "fr" => "fr-FR",
+        "de" => "de-DE",
+        "es" => "es-ES",
+        "it" => "it-IT",
+        "pt" => "pt-BR",
+        "ru" => "ru-RU",
+        other => return other.to_owned(),
+    };
+    tag.to_owned()
+}
+
+/// The file name extension a recording is handed to the on-device
+/// recognizer with: the formats Apple's audio file reader opens.
+pub fn on_device_extension(media_type: &str) -> Result<&'static str, String> {
+    extension(Format::Apple, media_type)
 }
 
 /// One recording, as the shell made it.
@@ -209,6 +315,9 @@ fn extension(format: Format, media_type: &str) -> Result<&'static str, String> {
     };
     if format == Format::DeepSeek && !matches!(extension, "wav" | "ogg") {
         return Err("DeepSeek's ASR tool takes 16-bit PCM WAV or Ogg Opus only".into());
+    }
+    if format == Format::Apple && !matches!(extension, "wav" | "m4a" | "mp3" | "flac") {
+        return Err("this device's speech recognizer reads WAV, M4A, MP3 or FLAC only".into());
     }
     Ok(extension)
 }
@@ -374,8 +483,9 @@ pub fn reply(key: &str, response: &Reply<'_>) -> Result<String, String> {
     Ok(transcript(&redact(text, key)))
 }
 
-/// What the composer receives: printable text, bounded, trimmed.
-fn transcript(text: &str) -> String {
+/// What the composer receives: printable text, bounded, trimmed. The words
+/// the on-device recognizer returns go through the same rule.
+pub fn transcript(text: &str) -> String {
     let clean: String = text
         .chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
@@ -454,8 +564,70 @@ mod tests {
             };
             assert!(config.validate(true).is_ok(), "{}", preset.id);
         }
-        // A device with nothing saved starts from DeepSeek (ADR 0389).
-        assert_eq!(PRESETS[0].id, "deepseek");
+        // A device with nothing saved starts from the first preset it
+        // offers: the on-device recognizer where the shell has one (ADR
+        // 0503), else DeepSeek (ADR 0389).
+        assert_eq!(offered(true).next().unwrap().id, "apple");
+        assert_eq!(offered(false).next().unwrap().id, "deepseek");
+        assert!(offered(false).all(|p| !p.format.on_device()));
+        assert_eq!(offered(true).count(), PRESETS.len());
+    }
+
+    /// ADR 0503: with nothing saved, an Apple device turns voice input on
+    /// with its own recognizer, which needs no endpoint, model or key.
+    #[test]
+    fn the_on_device_recognizer_is_the_default_and_needs_no_key() {
+        let initial = Config::initial(true);
+        assert!(initial.enabled);
+        assert_eq!(initial.format, Format::Apple);
+        assert!(initial.validate(false).is_ok());
+        assert!(initial.usable(false));
+        assert!(initial.endpoint().is_err());
+        assert!(test_request(&initial, "sk-test-0000", BOUNDARY).is_err());
+        // Elsewhere nothing is on until a service is set up.
+        assert_eq!(Config::initial(false), Config::default());
+        assert!(!Config::initial(false).usable(false));
+        // Turned off, it is not offered; a language must still be a code.
+        let off = Config {
+            enabled: false,
+            ..initial.clone()
+        };
+        assert!(off.validate(false).is_ok() && !off.usable(true));
+        let bad = Config {
+            language: "zh-CN".into(),
+            ..initial
+        };
+        assert!(bad.validate(false).is_err() && !bad.usable(true));
+        // Stored by name; a configuration saved before the provider
+        // existed still reads as the OpenAI-compatible format.
+        assert_eq!(Format::parse("apple").unwrap(), Format::Apple);
+        assert_eq!(Format::Apple.name(), "apple");
+        let stored: Config =
+            serde_json::from_str(r#"{"enabled":true,"format":"apple","base_url":""}"#).unwrap();
+        assert_eq!(stored.format, Format::Apple);
+        let old: Config =
+            serde_json::from_str(r#"{"enabled":true,"base_url":"https://a.example"}"#).unwrap();
+        assert_eq!(old.format, Format::OpenAi);
+        assert!(!Format::Apple.needs_key() && Format::DeepSeek.needs_key());
+        assert!(Format::Apple.takes_language() && !Format::DeepSeek.takes_language());
+    }
+
+    #[test]
+    fn the_recognizer_follows_the_set_language_else_the_app_language() {
+        use muster_i18n::Locale;
+        assert_eq!(recognition_locale("", Locale::ZhHans), "zh-CN");
+        assert_eq!(recognition_locale("", Locale::En), "en-US");
+        assert_eq!(recognition_locale(" zh ", Locale::En), "zh-CN");
+        assert_eq!(recognition_locale("en", Locale::ZhHans), "en-US");
+        assert_eq!(recognition_locale("yue", Locale::En), "zh-HK");
+        assert_eq!(recognition_locale("ja", Locale::En), "ja-JP");
+        // A code the table does not name is passed through.
+        assert_eq!(recognition_locale("nl", Locale::En), "nl");
+        assert_eq!(on_device_extension("audio/wav").unwrap(), "wav");
+        assert_eq!(on_device_extension("audio/x-m4a").unwrap(), "m4a");
+        assert!(on_device_extension("audio/ogg").is_err());
+        assert!(on_device_extension("video/mp4").is_err());
+        assert_eq!(transcript(" 你好\u{7} "), "你好");
     }
 
     #[test]
@@ -479,7 +651,8 @@ mod tests {
             );
         }
         assert_eq!(text_in(Locale::ZhHans, k::voice::PRESET_CUSTOM), "自定义");
-        let deepseek = text_in(Locale::En, PRESETS[0].hint);
+        let deepseek = PRESETS.iter().find(|p| p.id == "deepseek").unwrap();
+        let deepseek = text_in(Locale::En, deepseek.hint);
         assert!(deepseek.contains("120 seconds") && !deepseek.contains("POST"));
     }
 

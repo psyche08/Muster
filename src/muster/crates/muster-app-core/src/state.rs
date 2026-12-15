@@ -394,6 +394,9 @@ pub enum EffectKind {
     ActivateNetwork,
     /// macOS file protection (ADR 0378).
     FileGuard(crate::update::file_guard::Step),
+    /// A recording for the OS's own speech recognizer (ADR 0503); its
+    /// chat is in `State::voice_runtime`.
+    Speech,
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.
@@ -524,6 +527,9 @@ pub struct State {
     pub vision: v1::VisionStatus,
     pub file_guard: crate::update::file_guard::FileGuard,
     pub voice_input: v1::VoiceInputStatus,
+    /// Whether `voice_input` was loaded, and the recordings the shell's
+    /// own recognizer is working on (ADR 0503).
+    pub voice_runtime: crate::update::voice::Runtime,
     /// Latest catalog failure per device, kept across sibling updates and retries.
     pub agents_errors: BTreeMap<String, String>,
     pub chat: Option<Chat>,
@@ -686,6 +692,7 @@ impl State {
             vision: v1::VisionStatus::default(),
             file_guard: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
+            voice_runtime: Default::default(),
             agents_errors: BTreeMap::new(),
             chat: None,
             desktop_chats: app::DesktopChatsView::default(),

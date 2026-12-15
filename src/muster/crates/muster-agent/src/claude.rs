@@ -292,37 +292,14 @@ pub(crate) fn observe(
             transcript
         };
         // Claude's inline subagents share this verified worker, but not its
-        // turn state: a parent can be idle while background work continues.
-        // Only provider-declared children and records from this launch count.
-        for child in catalog.values().filter(|child| {
-            child.provider == PROVIDER
-                && child.hidden
-                && !child.archived
-                && child.parent_id.as_deref() == Some(registration.session.as_str())
-        }) {
-            observed.insert(
-                child.id.clone(),
-                crate::RuntimeObservation {
-                    observed: std::time::Instant::now(),
-                    activity: reader
-                        .read(
-                            &child.id,
-                            &child.path,
-                            child.provider,
-                            registration.process.start,
-                            true,
-                        )
-                        .0,
-                    process_state,
-                },
-            );
-        }
+        // turn state: `AgentService::observe_runtime` reads theirs.
         observed.insert(
             registration.session,
             crate::RuntimeObservation {
                 observed: std::time::Instant::now(),
                 activity,
                 process_state,
+                start: registration.process.start,
             },
         );
     }
@@ -400,6 +377,22 @@ impl Hooks for ClaudeHooks {
             own["isSidechain"] = Value::Bool(false);
             own
         })
+    }
+
+    /// Claude Code closes a turn the person stopped, or a tool call they
+    /// rejected without saying what to do instead, with a user text of its
+    /// own: `[Request interrupted by user]` or `[Request interrupted by user
+    /// for tool use]`. Nothing follows it in a subagent's transcript.
+    fn child_interrupted(&self, record: &Value) -> bool {
+        let marker = |text: &str| text.starts_with("[Request interrupted by user");
+        let content = &record["message"]["content"];
+        record["type"] == "user"
+            && (content.as_str().is_some_and(marker)
+                || content.as_array().is_some_and(|blocks| {
+                    blocks.first().is_some_and(|b| {
+                        b["type"] == "text" && b["text"].as_str().is_some_and(marker)
+                    })
+                }))
     }
 
     /// A slash command is recorded as the tags of the command it ran.

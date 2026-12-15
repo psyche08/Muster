@@ -10,6 +10,7 @@ import SwiftUI
 public struct MenuPanelView: View {
     @ObservedObject var model: MenuPanelModel
     @FocusState private var focus: PanelFocusID?
+    @State private var keyboardFocus = false
     @State private var heights: [PanelPart: CGFloat] = [:]
 
     public init(model: MenuPanelModel) {
@@ -44,6 +45,8 @@ public struct MenuPanelView: View {
         .overlay(RoundedRectangle(cornerRadius: MusterRadius.l, style: .continuous)
             .strokeBorder(MusterTokens.color(.separator)))
         .environmentObject(model)
+        .environment(\.panelKeyboardFocus, keyboardFocus)
+        .focusEffectDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: "Muster"))
         .accessibilityIdentifier("panel")
@@ -57,7 +60,10 @@ public struct MenuPanelView: View {
             guard let request else { return }
             DispatchQueue.main.async { focus = request.target }
         }
+        .onChange(of: model.openCount) { _, _ in keyboardFocus = false }
+        .onKeyPress(.tab) { keyboardFocus = true; return .ignored }
         .onMoveCommand { direction in
+            keyboardFocus = true
             switch direction {
             case .up: focus = PanelLayout.move(from: focus, by: -1, in: model.focusOrder)
             case .down: focus = PanelLayout.move(from: focus, by: 1, in: model.focusOrder)
@@ -119,7 +125,7 @@ struct PanelHeader: View {
                 .accessibilityLabel(Text("Open Muster"))
                 .help(Text("Open Muster"))
                 .focusable()
-                .focused(focus, equals: .open)
+                .panelFocused(focus, equals: .open)
                 .id(PanelFocusID.open)
         }
         .padding(.horizontal, MusterSpace.l)
@@ -145,14 +151,14 @@ struct PanelFooter: View {
                 .foregroundStyle(MusterTokens.color(.textPrimary))
                 .disabled(!model.settingsAvailable)
                 .focusable()
-                .focused(focus, equals: .settings)
+                .panelFocused(focus, equals: .settings)
                 .id(PanelFocusID.settings)
                 Spacer(minLength: MusterSpace.m)
                 Button { model.quit() } label: { Text(model.quitTitle).lineLimit(1).fixedSize() }
                     .buttonStyle(.bordered).controlSize(.small)
                     .foregroundStyle(MusterTokens.color(.textPrimary))
                     .focusable()
-                    .focused(focus, equals: .quit)
+                    .panelFocused(focus, equals: .quit)
                     .id(PanelFocusID.quit)
                     .accessibilityIdentifier("panel.quit")
             }
@@ -328,7 +334,7 @@ struct AttentionRowView: View {
         }
         .padding(.vertical, MusterSpace.xxs)
         .focusable()
-        .focused(focus, equals: .attention(row.key))
+        .panelFocused(focus, equals: .attention(row.key))
         .id(PanelFocusID.attention(row.key))
         .onKeyPress(.return) {
             guard let action = PanelTone.returnAction(row.actions) else { return .ignored }
@@ -387,7 +393,7 @@ struct MenuSessionRowView: View {
                 Button { model.openSession(row) } label: { content }
                     .buttonStyle(.plain)
                     .focusable()
-                    .focused(focus, equals: .session(row.key))
+                    .panelFocused(focus, equals: .session(row.key))
                     .onKeyPress(.return) { model.openSession(row); return .handled }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(PanelSpeech.session(row, now: Date()))
@@ -457,7 +463,7 @@ struct PanelActionMenu: View {
         .fixedSize()
         .foregroundStyle(MusterTokens.color(.textSecondary))
         .focusable()
-        .focused(focus, equals: .moreActions(rowKey))
+        .panelFocused(focus, equals: .moreActions(rowKey))
         .onKeyPress(keys: [.return, .space]) { _ in
             open()
             return .handled
@@ -560,7 +566,7 @@ struct MoreRow: View {
         }
         .buttonStyle(.plain)
         .focusable()
-        .focused(focus, equals: target)
+        .panelFocused(focus, equals: target)
         .onKeyPress(.return) { open(); return .handled }
         .id(target)
     }

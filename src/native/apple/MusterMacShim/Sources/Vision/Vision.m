@@ -146,17 +146,24 @@ static NSMutableDictionary *item_query(const char *service, const char *account)
     } mutableCopy];
 }
 
-int32_t muster_secret_set(const char *service, const char *account, const uint8_t *secret,
-                          size_t len) {
+// `label` is what Keychain Access shows: each caller names its own feature.
+// An update sets it too, so an item an older build labelled as the vision
+// key is renamed the next time its own key is saved.
+int32_t muster_secret_set(const char *service, const char *account, const char *label,
+                          const uint8_t *secret, size_t len) {
     @autoreleasepool {
-        if (!service || !account || !secret) return errSecParam;
+        if (!service || !account || !label || !secret) return errSecParam;
         NSData *data = [NSData dataWithBytes:secret length:len];
+        NSString *name = @(label);
         NSMutableDictionary *query = item_query(service, account);
         OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query,
-                                        (__bridge CFDictionaryRef) @{(__bridge id)kSecValueData : data});
+                                        (__bridge CFDictionaryRef) @{
+                                            (__bridge id)kSecValueData : data,
+                                            (__bridge id)kSecAttrLabel : name,
+                                        });
         if (status != errSecItemNotFound) return status;
         query[(__bridge id)kSecValueData] = data;
-        query[(__bridge id)kSecAttrLabel] = @"Muster vision API key";
+        query[(__bridge id)kSecAttrLabel] = name;
         return SecItemAdd((__bridge CFDictionaryRef)query, NULL);
     }
 }

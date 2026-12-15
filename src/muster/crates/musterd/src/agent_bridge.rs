@@ -1007,23 +1007,10 @@ async fn installed_dots_catalog_read_only() {
 
 #[cfg(all(test, target_os = "macos"))]
 #[tokio::test]
-#[ignore = "requires installed Orca and an enabled owner switch"]
+#[ignore = "requires installed Orca"]
 async fn installed_orca_rpc_read_only() {
-    use muster_agent::orca_ide::{self, Switch};
-    // The same opt-in as the installed daemon. Never enable it from this test.
-    let output = std::process::Command::new("/Applications/Muster.app/Contents/Helpers/muster")
-        .args(["rpc", "--request", "-", "--timeout", "5"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn();
-    let mut child = output.unwrap();
-    std::io::Write::write_all(&mut child.stdin.take().unwrap(), br#"{"policy_get":{}}"#).unwrap();
-    let reply = child.wait_with_output().unwrap();
-    let value: serde_json::Value = serde_json::from_slice(&reply.stdout).unwrap();
-    let allowed = value["response"]["policy"]["ax_allowlist"]
-        .as_array()
-        .is_some_and(|list| list.iter().any(|s| s == "com.stablyai.orca"));
-    assert!(allowed, "Orca runtime access is off");
+    use muster_agent::orca_ide;
+    // Orca's control is always on (ADR 0502); this test only reads.
     let host = SignedApp {
         requirement: muster_core::apps::app("orca-ide").unwrap().requirement(),
     };
@@ -1034,7 +1021,6 @@ async fn installed_orca_rpc_read_only() {
         claude_desktop: None,
         orca: orca_ide::Settings {
             home: orca_ide::store::home(),
-            control: Switch::on(),
         },
         ..Default::default()
     });

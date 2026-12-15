@@ -226,6 +226,17 @@ struct ChatComposer: View {
         .sheet(item: $preview) { item in
             ImagePreviewSheet(data: item.value.data, title: item.value.name)
         }
+        // On the composer, not on the setup mic: that button goes away the
+        // moment voice input is ready, and a sheet whose presenter went away
+        // could stay on screen with `voiceSetup` still set.
+        .sheet(isPresented: $voiceSetup) {
+            VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
+                voiceSetup = false
+            }
+        }
+        .onChange(of: chat.voice.available) { _, ready in
+            if ready { voiceSetup = false }
+        }
         #if os(iOS)
         .photosPicker(isPresented: $photoPicker, selection: $photos, matching: .images)
         .onChange(of: photos) { _, items in
@@ -385,18 +396,14 @@ struct ChatComposer: View {
             .buttonStyle(.plain).foregroundStyle(palette.text).disabled(busy)
             .accessibilityLabel("Voice input").help("Voice input")
         } else if chat.voice.setup {
-            // Not set up yet: the same mic opens the voice settings.
+            // Not set up yet: the same mic opens the voice settings (the
+            // sheet hangs off the composer, which outlives this button).
             Button { voiceSetup = true } label: {
                 Image(systemName: "mic.badge.plus").font(.system(size: 16))
                     .frame(width: side, height: side).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(palette.text.opacity(0.7))
             .accessibilityLabel("Set up voice input").help("Set up voice input")
-            .sheet(isPresented: $voiceSetup) {
-                VoiceSetupSheet(core: core, status: voiceInput, ready: chat.voice.available) {
-                    voiceSetup = false
-                }
-            }
         }
     }
 
@@ -406,9 +413,11 @@ struct ChatComposer: View {
         VoiceSlot.release(voiceID, by: composerID)
         voiceID = ""; sendAfterVoice = false
         let recorder = voice
+        // Rust says whether this device recognizes the clip (ADR 0503).
+        let onDevice = chat.voice.onDevice
         Task { @MainActor in
             do {
-                try await recorder.start { data in transcribe(data) }
+                try await recorder.start(onDevice: onDevice) { data in transcribe(data) }
             } catch {
                 self.error = error.localizedDescription
             }

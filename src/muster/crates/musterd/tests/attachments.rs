@@ -170,7 +170,8 @@ async fn missing_accessibility_is_actionable_and_does_not_stage_attachments() {
 
 /// A daemon whose platform drives no desktop apps (Linux, or a test with
 /// `DefaultPlatform` on a Mac) selects nothing through Accessibility: without
-/// an attached controller a send fails clearly before the ledger or any
+/// an attached controller a send is rejected clearly, with the failed
+/// preparation recorded under its operation (ADR 0494), before any
 /// attachment write, and desktop chats are unavailable.
 #[tokio::test]
 async fn platform_without_desktop_control_never_selects_through_accessibility() {
@@ -191,7 +192,7 @@ async fn platform_without_desktop_control_never_selects_through_accessibility() 
         .unwrap();
     let client =
         muster_rpc::Client::new(muster_local::connect(&daemon.socket_path()).await.unwrap());
-    let error = client
+    let Resp::OpResult(rejected) = client
         .call(Req::AgentSend(v1::AgentSendRequest {
             op_id: "no-controller".into(),
             session: "unattached-session".into(),
@@ -204,11 +205,22 @@ async fn platform_without_desktop_control_never_selects_through_accessibility() 
             release_unconfirmed: String::new(),
         }))
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap()
+    else {
+        panic!("a send without a controller answers with its operation's result")
+    };
+    assert_eq!(
+        rejected.status,
+        v1::op_result::Status::Rejected as i32,
+        "{}",
+        rejected.message
+    );
     assert!(
-        error.contains("no desktop Accessibility control"),
-        "{error}"
+        rejected
+            .message
+            .contains("no desktop Accessibility control"),
+        "{}",
+        rejected.message
     );
     assert!(!dir.path().join("attachments").exists());
     let error = client
