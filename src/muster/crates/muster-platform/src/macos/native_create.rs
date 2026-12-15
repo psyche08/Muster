@@ -554,6 +554,12 @@ async fn choose(
     if let [item] = matching.as_slice() {
         return guard.press(item);
     }
+    // The menu's size, never its names, for the next report (ADR 0506).
+    log::info!(
+        "Native picker: {} items, {} matching",
+        items.len(),
+        matching.len()
+    );
     // Toggle only the picker this step opened; never a global Escape.
     guard.press(picker)?;
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -568,16 +574,58 @@ async fn choose(
     })
 }
 
+/// The open menu's items with the title of the nearest titled group around
+/// each, for Shared Rust to choose from (ADR 0506).
+fn environment_items(
+    window: &Element,
+) -> Result<
+    (
+        Vec<Element>,
+        Vec<muster_agent::native_runtime::EnvironmentItem>,
+    ),
+    Error,
+> {
+    let elements = menu_items(window)?;
+    let mut groups = vec![None; elements.len()];
+    // Outer groups come first in the walk, so an inner title wins.
+    for group in nodes(window)?.into_iter().filter(|n| n.role() == "AXGroup") {
+        let Some(title) = group
+            .string("AXTitle")
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        for item in nodes(&group)?
+            .into_iter()
+            .filter(|n| n.role().starts_with("AXMenuItem"))
+        {
+            if let Some(i) = elements.iter().position(|e| *e == item) {
+                groups[i] = Some(title.clone());
+            }
+        }
+    }
+    let items = elements
+        .iter()
+        .zip(groups)
+        .map(|(e, group)| muster_agent::native_runtime::EnvironmentItem {
+            group,
+            labels: item_labels(e),
+        })
+        .collect();
+    Ok((elements, items))
+}
+
 /// Opens the environment picker and presses the local environment `name`,
-/// first showing the rest of the local list when the app folds it. Only
-/// items under the picker's "Local" group count; the picker is closed again
-/// without one.
+/// first showing the rest of the list when the app folds it. Shared Rust
+/// picks the item; the picker is closed again without one.
 async fn choose_claude_environment(
     guard: &Guard,
     window: &Element,
     environment: &Element,
     name: &str,
 ) -> Result<(), Error> {
+    use muster_agent::native_runtime::{EnvironmentStep, claude_environment_step};
     if !menu_items(window)?.is_empty() {
         return Err(conflict("A menu is already open in the provider window"));
     }
@@ -586,47 +634,38 @@ async fn choose_claude_environment(
     let mut deadline = Instant::now() + Duration::from_secs(2);
     let outcome = loop {
         guard.check()?;
-        let local = unique(window, |n| {
-            n.role() == "AXGroup" && n.string("AXTitle").as_deref() == Some("Local")
-        });
-        let items = match local {
-            Ok(Some(group)) => nodes(&group)?
-                .into_iter()
-                .filter(|n| n.role().starts_with("AXMenuItem"))
-                .collect(),
-            Ok(None) => Vec::new(),
-            Err(error) => break Err(error),
-        };
-        let matching: Vec<_> = items
-            .iter()
-            .filter(|i| item_labels(i).iter().any(|l| l == name))
-            .collect();
-        match matching.as_slice() {
-            [item] => break Ok((*item).clone()),
-            [_, _, ..] => break Err(conflict("Claude lists the environment more than once")),
-            [] => {}
-        }
-        let more: Vec<_> = items
-            .iter()
-            .filter(|i| {
-                i.string("AXTitle")
-                    .and_then(|t| t.strip_prefix("More ").map(|n| n.parse::<u32>().is_ok()))
-                    .unwrap_or(false)
-            })
-            .collect();
-        if !expanded && let [more] = more.as_slice() {
-            guard.press(more)?;
-            expanded = true;
-            deadline = Instant::now() + Duration::from_secs(2);
-        } else if Instant::now() >= deadline {
-            break Err(if items.is_empty() {
-                unavailable("The environment picker did not open; nothing was submitted")
-            } else {
-                Error::Invalid(
-                    format!("Claude does not list the {name} environment; nothing was submitted")
+        let (elements, items) = environment_items(window)?;
+        match claude_environment_step(&items, name, expanded) {
+            EnvironmentStep::Press(i) => break Ok(elements[i].clone()),
+            EnvironmentStep::Ambiguous => {
+                break Err(conflict("Claude lists the environment more than once"));
+            }
+            EnvironmentStep::Expand(i) => {
+                guard.press(&elements[i])?;
+                expanded = true;
+                deadline = Instant::now() + Duration::from_secs(2);
+            }
+            EnvironmentStep::Wait if Instant::now() >= deadline => {
+                // The menu's shape, never its names, for the next report.
+                let mut titles: Vec<&str> =
+                    items.iter().filter_map(|i| i.group.as_deref()).collect();
+                titles.dedup();
+                log::info!(
+                    "Claude environment menu: {} items, groups {titles:?}",
+                    items.len()
+                );
+                break Err(if items.is_empty() {
+                    unavailable("The environment picker did not open; nothing was submitted")
+                } else {
+                    Error::Invalid(
+                        format!(
+                            "Claude does not list the {name} environment; nothing was submitted"
+                        )
                         .into(),
-                )
-            });
+                    )
+                });
+            }
+            EnvironmentStep::Wait => {}
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };

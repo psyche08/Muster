@@ -739,6 +739,98 @@ pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
     Some(name.to_owned())
 }
 
+/// One item of Claude's open environment menu, as the platform read it: the
+/// title of the nearest titled group around it, if any, and every name it
+/// shows (ADR 0506).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EnvironmentItem {
+    pub group: Option<String>,
+    pub labels: Vec<String>,
+}
+
+/// What to do next with Claude's open environment menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnvironmentStep {
+    /// Press this item: the one local environment with the name.
+    Press(usize),
+    /// Show the rest of a folded list ("More N") first.
+    Expand(usize),
+    /// The menu has not opened yet, or shows no such environment yet.
+    Wait,
+    /// Two local items carry the name.
+    Ambiguous,
+}
+
+/// A group for environments that do not run on this computer. Its items
+/// never stand for a local preset, even one with the same name.
+fn remote_environment_group(title: &str) -> bool {
+    let title = title.trim().to_lowercase();
+    ["cloud", "remote", "ssh"].iter().any(|w| title.contains(w))
+}
+
+fn folded(labels: &[String]) -> bool {
+    labels.iter().any(|l| {
+        l.trim()
+            .strip_prefix("More ")
+            .is_some_and(|n| n.parse::<u32>().is_ok())
+    })
+}
+
+/// Which item of Claude's open environment menu is the local environment
+/// `name`. The app's group titles are not relied on to find it: any item
+/// outside a cloud, remote or SSH group counts, and a group titled "Local"
+/// settles a tie. A folded list is shown once.
+pub fn claude_environment_step(
+    items: &[EnvironmentItem],
+    name: &str,
+    expanded: bool,
+) -> EnvironmentStep {
+    let local: Vec<usize> = (0..items.len())
+        .filter(|&i| {
+            items[i]
+                .group
+                .as_deref()
+                .is_none_or(|g| !remote_environment_group(g))
+        })
+        .collect();
+    let named: Vec<usize> = local
+        .iter()
+        .copied()
+        .filter(|&i| items[i].labels.iter().any(|l| l.trim() == name))
+        .collect();
+    match named.as_slice() {
+        [one] => return EnvironmentStep::Press(*one),
+        [] => {}
+        many => {
+            let titled: Vec<usize> = many
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    items[i]
+                        .group
+                        .as_deref()
+                        .is_some_and(|g| g.trim().eq_ignore_ascii_case("local"))
+                })
+                .collect();
+            return match titled.as_slice() {
+                [one] => EnvironmentStep::Press(*one),
+                _ => EnvironmentStep::Ambiguous,
+            };
+        }
+    }
+    if !expanded
+        && let [more] = local
+            .iter()
+            .copied()
+            .filter(|&i| folded(&items[i].labels))
+            .collect::<Vec<_>>()
+            .as_slice()
+    {
+        return EnvironmentStep::Expand(*more);
+    }
+    EnvironmentStep::Wait
+}
+
 pub fn selected_codex_directory(bytes: &[u8], cwd: &Path) -> bool {
     let Ok(json) = serde_json::from_slice::<serde_json::Value>(bytes) else {
         return false;
@@ -837,6 +929,47 @@ mod tests {
         );
         assert!(mode.target_scoped_input(false));
         assert!(mode.creation_focus_holds(false, Background(8)));
+    }
+
+    /// Issue 6: the menu opened, but Muster only looked under a group titled
+    /// "Local" and reported that the picker never opened (ADR 0506).
+    #[test]
+    fn the_local_environment_is_found_whatever_its_group_is_called() {
+        use EnvironmentStep::*;
+        let item = |group: Option<&str>, labels: &[&str]| EnvironmentItem {
+            group: group.map(str::to_owned),
+            labels: labels.iter().map(|l| (*l).to_owned()).collect(),
+        };
+        // No group, an untitled list, or a group the app renamed.
+        for group in [None, Some("Local"), Some("Environments"), Some("本地")] {
+            let menu = [
+                item(group, &["This computer"]),
+                item(group, &["WS", "~/srv/ws-1"]),
+            ];
+            assert_eq!(claude_environment_step(&menu, "WS", false), Press(1));
+        }
+        // A cloud, remote or SSH environment of the same name never counts.
+        for remote in ["Cloud", "Remote Control", "SSH"] {
+            let menu = [item(Some(remote), &["WS"])];
+            assert_eq!(claude_environment_step(&menu, "WS", false), Wait);
+            let menu = [item(Some(remote), &["WS"]), item(None, &["WS"])];
+            assert_eq!(claude_environment_step(&menu, "WS", false), Press(1));
+        }
+        // Two local items: a group titled Local settles it, else nothing.
+        let menu = [item(Some("Recent"), &["WS"]), item(Some("Local"), &["WS"])];
+        assert_eq!(claude_environment_step(&menu, "WS", false), Press(1));
+        let menu = [item(None, &["WS"]), item(Some("Recent"), &["WS"])];
+        assert_eq!(claude_environment_step(&menu, "WS", false), Ambiguous);
+        // A folded list is shown once, then the menu waits.
+        let menu = [item(None, &["Other"]), item(None, &["More 3"])];
+        assert_eq!(claude_environment_step(&menu, "WS", false), Expand(1));
+        assert_eq!(claude_environment_step(&menu, "WS", true), Wait);
+        let menu = [item(Some("Cloud"), &["More 2"])];
+        assert_eq!(claude_environment_step(&menu, "WS", false), Wait);
+        // A closed menu and an exact name only.
+        assert_eq!(claude_environment_step(&[], "WS", false), Wait);
+        let menu = [item(None, &["WS-2", "ws"])];
+        assert_eq!(claude_environment_step(&menu, "WS", false), Wait);
     }
 
     #[test]
