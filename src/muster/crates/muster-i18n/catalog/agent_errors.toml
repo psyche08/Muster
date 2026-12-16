@@ -1837,6 +1837,16 @@ en = "The desktop app has not confirmed this send. Check the original conversati
 zh-Hans = "桌面应用尚未确认发送结果。重试前请检查原会话。"
 note = "A shared desktop write may have reached the owner."
 
+[codex_approval_unconfirmed]
+en = "Codex has not confirmed this answer. Check the approval in the desktop app before answering again."
+zh-Hans = "Codex 尚未确认此答复。再次作答前请先在桌面应用中查看该审批。"
+note = "An approval answer written over the desktop app-server IPC (ADR 0517) may have reached Codex."
+
+[codex_approval_in_flight]
+en = "An answer to this approval is already on its way."
+zh-Hans = "此审批的答复已在发送中。"
+note = "A second answer to the same Codex desktop approval while the first awaits confirmation."
+
 [claude_peer_changed]
 en = "Cannot verify the idle Claude Desktop Code session. Check the open session on the Mac. Nothing was sent"
 zh-Hans = "无法确认 Claude 桌面 Code 会话处于空闲状态或验证其身份。请在 Mac 上检查原会话。未发送任何内容"

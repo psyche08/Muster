@@ -20,6 +20,8 @@ pub mod claude_runtime;
 pub mod cli;
 pub mod cloud;
 pub mod codex;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod codex_approvals;
 pub mod codex_global_state;
 mod codex_history;
 #[cfg(any(windows, target_os = "macos"))]
@@ -155,6 +157,38 @@ pub struct CatalogSnapshot {
     pub notices: Vec<(String, String)>,
 }
 
+/// The catalog the pages of every watching client are built from, built
+/// once for all of them (`AgentService::watched_catalog`, ADR 0514).
+#[derive(Default)]
+struct CatalogFeed {
+    /// Open [`CatalogWatch`]es.
+    watchers: usize,
+    /// The service's events, received only while some client watches: a
+    /// receiver nobody reads would keep the last 1,024 events alive.
+    events: Option<broadcast::Receiver<Event>>,
+    /// A catalog event came since `current` was built.
+    dirty: bool,
+    current: Option<Arc<CatalogSnapshot>>,
+    /// Never goes back, so a number from before an idle spell never matches.
+    generation: u64,
+}
+
+/// A client watching the catalog (`AgentService::watch_catalog`). While one
+/// is open the shared catalog follows the service's events; when the last
+/// one closes it lets go of them and of its last build.
+pub struct CatalogWatch(Arc<AgentService>);
+
+impl Drop for CatalogWatch {
+    fn drop(&mut self) {
+        let mut feed = self.0.catalog_feed.lock().unwrap();
+        feed.watchers -= 1;
+        if feed.watchers == 0 {
+            feed.events = None;
+            feed.current = None;
+        }
+    }
+}
+
 struct Inner {
     rpc: HashMap<String, app_rpc::Reader>,
     sides: Option<side_chat::journal::Store>,
@@ -236,9 +270,13 @@ pub struct AgentService {
     history_warming: Mutex<HashSet<String>>,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
+    /// Codex desktop approvals answered over IPC (ADR 0517).
+    #[cfg(any(windows, target_os = "macos"))]
+    desktop_approvals: codex_approvals::DesktopApprovals,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     chatgpt_catalog: Mutex<chat_catalog::LocalCatalog>,
     inner: Mutex<Inner>,
+    catalog_feed: Mutex<CatalogFeed>,
     events: broadcast::Sender<Event>,
     controller_events: mpsc::Sender<(String, ControllerEvent)>,
     /// One source per provider whose profile declares cloud sessions.

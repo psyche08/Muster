@@ -785,6 +785,13 @@ impl Daemon {
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
         }
+        // Codex desktop approvals over the app-server IPC (ADR 0517).
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(agent) = &daemon.agent
+            && daemon.platform.accessibility().is_some()
+        {
+            agent.spawn_desktop_approvals(handler::codex_owner);
+        }
         // The standing unlock needs only desktop control (ADR 0511).
         #[cfg(target_os = "macos")]
         if daemon.platform.accessibility().is_some() {

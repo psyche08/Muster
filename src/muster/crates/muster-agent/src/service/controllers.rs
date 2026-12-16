@@ -222,12 +222,21 @@ impl AgentService {
                     }
                 }
                 ControllerEvent::Interaction(interaction) => {
+                    // The window's copy of an approval answered over IPC
+                    // stays out of sight (ADR 0517).
+                    #[cfg(any(windows, target_os = "macos"))]
+                    let withdrawn =
+                        interaction.kind == "approval" && self.desktop_approvals_own(&session);
+                    #[cfg(not(any(windows, target_os = "macos")))]
+                    let withdrawn = false;
                     self.inner
                         .lock()
                         .unwrap()
                         .interactions
                         .insert(interaction.id.clone(), session.clone());
-                    let _ = self.events.send(Event::Interaction(interaction));
+                    if !withdrawn {
+                        let _ = self.events.send(Event::Interaction(interaction));
+                    }
                 }
                 ControllerEvent::Resolved { interaction } => {
                     self.inner.lock().unwrap().interactions.remove(&interaction);

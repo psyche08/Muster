@@ -2,6 +2,15 @@
 
 use crate::*;
 
+/// What a catalog entry's summary says of its turn ([`AgentService::turn`]).
+struct Turn<'a> {
+    state: SessionState,
+    /// How a subagent's last turn ended; empty for any other session.
+    outcome: &'static str,
+    process_state: ProcessState,
+    controller: Option<&'a Arc<dyn Controller>>,
+}
+
 impl AgentService {
     /// Summarize verified activity without changing any session's own turn or
     /// controller state. Walk upward so descendants outside the 200-child wire
@@ -35,20 +44,22 @@ impl AgentService {
                     .filter(|_| nested(parent.relation));
             }
         };
+        // Only each child's state is read here, and a catalog holds
+        // thousands of subagents: build no full summary for them (ADR 0514).
         for child in inner
             .catalog
             .values()
             .filter(|d| nested(d.relation) && !d.archived)
         {
-            let Some(summary) = Self::project_summary(inner, &child.id) else {
+            let Some(state) = Self::summary_state(inner, &child.id) else {
                 continue;
             };
-            if matches!(summary.state.as_str(), "running" | "waiting_approval") {
+            if matches!(state.as_ref(), "running" | "waiting_approval") {
                 raise(
                     &child.id,
                     child.parent_id.as_deref(),
                     child.provider.as_str(),
-                    &summary.state,
+                    &state,
                 );
             }
         }
@@ -150,6 +161,21 @@ impl AgentService {
         Some(session)
     }
 
+    /// The `state` [`Self::project_summary`] gives `id`, without the rest
+    /// of the projection: titles, paths and sections are what make a
+    /// summary cost something.
+    pub(crate) fn summary_state(inner: &Inner, id: &str) -> Option<std::borrow::Cow<'static, str>> {
+        match SessionRef::parse(id) {
+            SessionRef::Cli { .. } | SessionRef::App { .. } => {
+                let d = inner.catalog.get(id)?;
+                Some(Self::turn(inner, d, id).state.as_str().into())
+            }
+            SessionRef::SideChat { .. } | SessionRef::Chat { .. } | SessionRef::Cloud { .. } => {
+                Self::project_summary(inner, id).map(|summary| summary.state.into())
+            }
+        }
+    }
+
     pub(crate) fn project_summary(inner: &Inner, id: &str) -> Option<AgentSession> {
         match SessionRef::parse(id) {
             SessionRef::SideChat { .. } => return inner.sides.as_ref()?.rows.get(id).cloned(),
@@ -159,49 +185,12 @@ impl AgentService {
         }
         let d = inner.catalog.get(id)?;
         let open = inner.open.get(id);
-        let controller = inner.controllers.get(id).filter(|_| !d.hidden);
-        let runtime = inner
-            .runtime
-            .get(id)
-            .filter(|r| r.observed.elapsed() < RUNTIME_FRESHNESS);
-        let process_state = if let Some(runtime) = runtime {
-            runtime.process_state
-        } else {
-            controller
-                // A live plugin knows its own terminal even when the
-                // provider's desktop controller relies on registered workers.
-                .filter(|c| {
-                    c.kind() == ControllerKind::Plugin
-                        || d.provider.driver().controller_knows_process()
-                })
-                .map(|c| c.process_state())
-                .unwrap_or_else(|| {
-                    if inner.exited.contains(id) {
-                        ProcessState::Ended
-                    } else {
-                        ProcessState::Unknown
-                    }
-                })
-        };
-        let (state, last_turn_outcome) = if d.hidden {
-            Self::subagent_turn(inner, d, runtime.map(|r| r.activity), process_state)
-        } else {
-            let state = match process_state {
-                ProcessState::Running => {
-                    let ax = controller
-                        .map(|c| c.state())
-                        .unwrap_or(SessionState::Unknown);
-                    match runtime.map(|r| r.activity) {
-                        _ if ax == SessionState::WaitingApproval => ax,
-                        Some(state) if state != SessionState::Unknown => state,
-                        _ => ax,
-                    }
-                }
-                ProcessState::Ended => SessionState::Ended,
-                ProcessState::Unknown => SessionState::Unknown,
-            };
-            (state, "")
-        };
+        let Turn {
+            state,
+            outcome: last_turn_outcome,
+            process_state,
+            controller,
+        } = Self::turn(inner, d, id);
         // A suggestion follows a finished turn, never a running one.
         let prediction = inner
             .predictions
@@ -276,6 +265,61 @@ impl AgentService {
         };
         inner.sections.apply(&mut session);
         Some(session)
+    }
+
+    /// A catalog entry's turn as its summary reports it: the state, the
+    /// worker's process state, the controller shown, and how a subagent's
+    /// last turn ended.
+    fn turn<'a>(inner: &'a Inner, d: &Discovered, id: &str) -> Turn<'a> {
+        let controller = inner.controllers.get(id).filter(|_| !d.hidden);
+        let runtime = inner
+            .runtime
+            .get(id)
+            .filter(|r| r.observed.elapsed() < RUNTIME_FRESHNESS);
+        let process_state = if let Some(runtime) = runtime {
+            runtime.process_state
+        } else {
+            controller
+                // A live plugin knows its own terminal even when the
+                // provider's desktop controller relies on registered workers.
+                .filter(|c| {
+                    c.kind() == ControllerKind::Plugin
+                        || d.provider.driver().controller_knows_process()
+                })
+                .map(|c| c.process_state())
+                .unwrap_or_else(|| {
+                    if inner.exited.contains(id) {
+                        ProcessState::Ended
+                    } else {
+                        ProcessState::Unknown
+                    }
+                })
+        };
+        let (state, last_turn_outcome) = if d.hidden {
+            Self::subagent_turn(inner, d, runtime.map(|r| r.activity), process_state)
+        } else {
+            let state = match process_state {
+                ProcessState::Running => {
+                    let ax = controller
+                        .map(|c| c.state())
+                        .unwrap_or(SessionState::Unknown);
+                    match runtime.map(|r| r.activity) {
+                        _ if ax == SessionState::WaitingApproval => ax,
+                        Some(state) if state != SessionState::Unknown => state,
+                        _ => ax,
+                    }
+                }
+                ProcessState::Ended => SessionState::Ended,
+                ProcessState::Unknown => SessionState::Unknown,
+            };
+            (state, "")
+        };
+        Turn {
+            state,
+            outcome: last_turn_outcome,
+            process_state,
+            controller,
+        }
     }
 
     /// A subagent's turn and, once it is over, how it ended (`completed`,
@@ -423,6 +467,52 @@ impl AgentService {
         }
     }
 
+    /// Opens a [`CatalogWatch`], for [`Self::watched_catalog`], for as long
+    /// as a client watches the catalog.
+    pub fn watch_catalog(self: &Arc<Self>) -> CatalogWatch {
+        let mut feed = self.catalog_feed.lock().unwrap();
+        feed.watchers += 1;
+        if feed.events.is_none() {
+            feed.events = Some(self.events.subscribe());
+            // Nothing was followed while nobody watched.
+            feed.dirty = true;
+        }
+        CatalogWatch(self.clone())
+    }
+
+    /// [`Self::catalog_snapshot`] as of every catalog event (`ListChanged`,
+    /// `State`) sent so far, shared by every watching client, with a number
+    /// that changes each time it is built. It is built again only when such
+    /// an event came since the last build: clients that ask with none in
+    /// between share one build instead of making one each (ADR 0514). How
+    /// often a client asks stays its own (ADR 0168).
+    pub fn watched_catalog(&self, _watch: &CatalogWatch) -> (u64, Arc<CatalogSnapshot>) {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let mut feed = self.catalog_feed.lock().unwrap();
+        let feed = &mut *feed;
+        while let Some(events) = &mut feed.events {
+            match events.try_recv() {
+                // The events a watched catalog was rebuilt on before it was
+                // shared (ADR 0168).
+                Ok(Event::ListChanged | Event::State(_)) | Err(TryRecvError::Lagged(_)) => {
+                    feed.dirty = true
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        if feed.dirty || feed.current.is_none() {
+            // An event sent while this builds stays queued: the next ask
+            // builds again.
+            feed.dirty = false;
+            let snapshot = Arc::new(self.catalog_snapshot());
+            feed.current = Some(snapshot);
+            feed.generation += 1;
+        }
+        let snapshot = feed.current.clone().unwrap();
+        (feed.generation, snapshot)
+    }
+
     pub(crate) fn list_locked(
         &self,
         inner: &Inner,
@@ -485,8 +575,11 @@ mod tests {
     /// DeepSeek Harness reports each of its sessions, subagents included,
     /// with its own live state: a child's approval or question is that
     /// child's, so it waits while its parent does not.
-    #[tokio::test]
-    async fn an_app_subagent_is_as_its_app_shows_it() {
+    const PARENT: &str = "session-11111111-1111-4111-8111-111111111111";
+
+    /// A DeepSeek Harness parent whose subagents show each state, and an
+    /// open subsession that is working.
+    fn app_family() -> Arc<AgentService> {
         let service = AgentService::start(AgentConfig {
             codex_home: None,
             claude_home: None,
@@ -497,7 +590,7 @@ mod tests {
             rescan: Duration::from_secs(3600),
             ..Default::default()
         });
-        let row = |id: &str, parent: Option<&str>, state| {
+        let row = |id: &str, parent: Option<&str>, relation: &'static str, state| {
             let mut row = app_rpc::row(
                 crate::deepseek::PROVIDER,
                 id.into(),
@@ -510,24 +603,44 @@ mod tests {
                 },
                 1_000,
             );
-            row.hidden = parent.is_some();
+            row.hidden = relation == "subagent";
             row.parent_id = parent.map(str::to_owned);
-            row.relation = if row.hidden { "subagent" } else { "" };
+            row.relation = relation;
             row
         };
-        let parent = "session-11111111-1111-4111-8111-111111111111";
         service.publish_app(
             crate::deepseek::PROVIDER,
             vec![
-                row(parent, None, SessionState::Idle),
-                row("session-a", Some(parent), SessionState::WaitingApproval),
-                row("session-b", Some(parent), SessionState::Running),
-                row("session-c", Some(parent), SessionState::Idle),
-                row("session-d", Some(parent), SessionState::Unknown),
+                row(PARENT, None, "", SessionState::Idle),
+                row(
+                    "session-a",
+                    Some(PARENT),
+                    "subagent",
+                    SessionState::WaitingApproval,
+                ),
+                row("session-b", Some(PARENT), "subagent", SessionState::Running),
+                row("session-c", Some(PARENT), "subagent", SessionState::Idle),
+                row("session-d", Some(PARENT), "subagent", SessionState::Unknown),
+                row(
+                    "session-e",
+                    Some(PARENT),
+                    "subsession",
+                    SessionState::Running,
+                ),
             ],
             Arc::new(|_| Ok(vec![])),
             None,
         );
+        service
+    }
+
+    /// DeepSeek Harness reports each of its sessions, subagents included,
+    /// with its own live state: a child's approval or question is that
+    /// child's, so it waits while its parent does not.
+    #[tokio::test]
+    async fn an_app_subagent_is_as_its_app_shows_it() {
+        let service = app_family();
+        let parent = PARENT;
         let session = service.session(parent).unwrap();
         let states: HashMap<_, _> = session
             .subagents
@@ -545,5 +658,101 @@ mod tests {
         );
         assert_eq!(session.state, "unknown");
         assert_eq!(session.descendant_activity, "waiting_approval");
+    }
+    /// Descendant activity reads each nested child's state without building
+    /// its summary (ADR 0514): that state is the summary's, for a
+    /// subagent, an open subsession, a top-level session and an unknown id.
+    #[tokio::test]
+    async fn summary_state_is_the_state_of_the_summary() {
+        let service = app_family();
+        let inner = service.inner.lock().unwrap();
+        assert_eq!(inner.catalog.len(), 6);
+        // Ids no catalog row has: one the catalog alone would answer, and
+        // a chat key, which the chat projection answers.
+        let others = ["session-missing", "codex-chat-missing"];
+        for id in inner.catalog.keys().map(String::as_str).chain(others) {
+            assert_eq!(
+                AgentService::summary_state(&inner, id).as_deref(),
+                AgentService::project_summary(&inner, id)
+                    .map(|summary| summary.state)
+                    .as_deref(),
+                "{id}"
+            );
+        }
+        assert_eq!(AgentService::summary_state(&inner, "session-missing"), None);
+    }
+
+    /// Watching clients share one catalog: it is built again only after an
+    /// event, and then shows what changed (ADR 0514).
+    #[tokio::test]
+    async fn the_watched_catalog_is_built_once_per_change() {
+        let service = app_family();
+        let watch = service.watch_catalog();
+        let other = service.watch_catalog();
+        let (first, catalog) = service.watched_catalog(&watch);
+        let listed = |catalog: &CatalogSnapshot| {
+            catalog
+                .sessions
+                .iter()
+                .filter(|s| s.id.starts_with("session-"))
+                .count()
+        };
+        assert_eq!(listed(&catalog), listed(&service.catalog_snapshot()));
+        // Nothing sent since: every client gets the same build.
+        let (again, same) = service.watched_catalog(&other);
+        assert_eq!(again, first);
+        assert!(Arc::ptr_eq(&catalog, &same));
+
+        // A change is built once, for whichever client asks first.
+        let row = app_rpc::row(
+            crate::deepseek::PROVIDER,
+            "session-22222222-2222-4222-8222-222222222222".into(),
+            "7:1:1",
+            model::SessionMeta {
+                title: "another".into(),
+                updated_unix: 2,
+                ..Default::default()
+            },
+            1_000,
+        );
+        let mut rows: Vec<_> = service
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .values()
+            .cloned()
+            .collect();
+        rows.push(row);
+        service.publish_app(
+            crate::deepseek::PROVIDER,
+            rows,
+            Arc::new(|_| Ok(vec![])),
+            None,
+        );
+        let (rebuilt, changed) = service.watched_catalog(&other);
+        assert_eq!(rebuilt, first + 1);
+        assert_eq!(listed(&changed), listed(&catalog) + 1);
+        let (later, shared) = service.watched_catalog(&watch);
+        assert_eq!(later, rebuilt);
+        assert!(Arc::ptr_eq(&changed, &shared));
+
+        // A burst counts once; a message does not change the catalog.
+        for _ in 0..3 {
+            let _ = service.events.send(Event::ListChanged);
+        }
+        assert_eq!(service.watched_catalog(&watch).0, rebuilt + 1);
+        let _ = service.events.send(Event::Reset {
+            session: PARENT.into(),
+        });
+        assert_eq!(service.watched_catalog(&other).0, rebuilt + 1);
+
+        // Once nobody watches, the catalog stops following events and lets
+        // go of its build; the next watcher gets a new one.
+        drop((watch, other));
+        assert!(service.catalog_feed.lock().unwrap().events.is_none());
+        assert!(service.catalog_feed.lock().unwrap().current.is_none());
+        let watch = service.watch_catalog();
+        assert_eq!(service.watched_catalog(&watch).0, rebuilt + 2);
     }
 }
