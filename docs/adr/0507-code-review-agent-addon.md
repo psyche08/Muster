@@ -95,8 +95,10 @@ Add `addons/code-review-agent/`, a Python package (`review_agent`, CLI
 
 ## Consequences
 
-- The addon is outside the Rust layering and CI; it carries its own pytest
-  suite. Muster's architecture rules do not apply to it, and nothing in
+- The addon is outside the Rust layering and the Muster core CI; it carries
+  its own pytest suite, run by `.github/workflows/code-review-agent.yml`
+  (ruff and pytest on Python 3.11 and 3.13, path-filtered like the
+  l4forwarder workflow, and runnable on demand per ADR 0013). Muster's architecture rules do not apply to it, and nothing in
   Muster depends on it.
 - The credit ledger is an estimate. The Console's billing is authoritative,
   so `monthly_usd` should sit below the plan's credit.
