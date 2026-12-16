@@ -72,6 +72,39 @@ pub(super) fn refresh(
         return;
     }
     chat.approval_refresh_attempted = true;
+    // A running worker is read only in case its file hint missed a card
+    // (ADR 0109). That guess never unlocks a locked Mac: a session that
+    // reports a pending approval is read through Locked Use, as before
+    // (ADR 0521).
+    if chat.session.state != "waiting_approval" {
+        let route = desktop_chats::chat_route(state, &device);
+        let op_id = state.op_id();
+        let backend = ctx.backend.clone();
+        spawn(ctx, async move {
+            let read = async {
+                let client = backend.client_for(&device, &route).await?;
+                let response = client
+                    .call(Req::AgentInspect(v1::AgentInspectRequest {
+                        session: session.clone(),
+                        op_id,
+                    }))
+                    .await;
+                speculative_result(response)
+            };
+            let result = tokio::select! {
+                _ = token.cancelled() => return Msg::Ignored,
+                result = tokio::time::timeout(Duration::from_secs(30), read) => result
+                    .unwrap_or_else(|_| Err(Error::Unavailable(t!(operations::CHAT_LOADING_TIMED_OUT).into()))),
+            };
+            Msg::ApprovalsRefreshed {
+                token,
+                device,
+                session,
+                error: result.err().map(|e| e.to_string()),
+            }
+        });
+        return;
+    }
     let epoch = state.chat_call_epoch;
     let tx = ctx.tx.clone();
     spawn(ctx, async move {
@@ -89,6 +122,29 @@ pub(super) fn refresh(
         }
     });
 }
+
+/// What a speculative read's reply says. A locked Mac is not unlocked for it.
+fn speculative_result(response: Result<Resp, muster_rpc::Error>) -> Result<(), Error> {
+    match response {
+        Ok(Resp::OpResult(r))
+            if !matches!(
+                v1::op_result::Status::try_from(r.status),
+                Ok(v1::op_result::Status::Applied | v1::op_result::Status::Duplicate)
+            ) =>
+        {
+            Err(Error::Unavailable(r.message.into()))
+        }
+        Ok(_) => Ok(()),
+        Err(muster_rpc::Error::Remote {
+            code: v1::error::Code::LockedUseRequired,
+            ..
+        }) => Err(Error::Unavailable(LOCKED.into())),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Logged when a running worker's speculative read met a locked Mac.
+const LOCKED: &str = "the Mac is locked; a running worker is not unlocked for a speculative read";
 
 pub(super) fn finished(
     state: &mut State,
@@ -146,6 +202,28 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn a_locked_mac_fails_a_speculative_read_instead_of_unlocking() {
+        let locked = speculative_result(Err(muster_rpc::Error::Remote {
+            code: v1::error::Code::LockedUseRequired,
+            message: "locked".into(),
+            text: None,
+        }));
+        assert!(locked.unwrap_err().to_string().contains(LOCKED));
+        assert!(speculative_result(Ok(Resp::DebugText(v1::DebugText::default()))).is_ok());
+        let applied = v1::OpResult {
+            status: v1::op_result::Status::Applied as i32,
+            ..Default::default()
+        };
+        assert!(speculative_result(Ok(Resp::OpResult(applied))).is_ok());
+        let rejected = v1::OpResult {
+            status: v1::op_result::Status::Rejected as i32,
+            message: "no".into(),
+            ..Default::default()
+        };
+        assert!(speculative_result(Ok(Resp::OpResult(rejected))).is_err());
+    }
+
     #[test]
     fn only_missing_required_local_claude_interactions_need_inspection() {
         let mut c = waiting();

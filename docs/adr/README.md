@@ -628,3 +628,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0516](0516-find-an-orca-terminal-cli-by-its-process.md) | Accepted; source tests verified, installed check pending | Find the Orca terminal of a CLI that Orca's record does not name by the CLI's process |
 | [0517](0517-answer-codex-desktop-approvals-over-ipc.md) | Accepted; source and bundled app-server verified, device check pending | Answer Codex desktop approvals over the app-server IPC |
 | [0518](0518-release-1-9-1.md) | Accepted; published for macOS | Muster 1.9.1 |
+| [0519](0519-attach-presence-enrollment-only-with-a-proof.md) | Accepted; source tests verified, device measurement pending | A forwarded call carries the Presence enrollment only with a presence proof, and a target skips decoding it when the binding is already installed |
+| [0520](0520-cache-an-app-launchs-signature-check.md) | Accepted; source tests verified, device measurement pending | Reuse a desktop app launch's passed signature check for a minute |
+| [0521](0521-speculative-card-reads-never-unlock.md) | Accepted; source tests verified, locked-device acceptance pending | A speculative permission-card read for a running session never starts Locked Use |

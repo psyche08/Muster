@@ -3,7 +3,9 @@
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](../PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
 - Date: 2026-10-21
-- Status: Proposed
+- Status: Proposed. Amended by
+  [ADR 0519](0519-attach-presence-enrollment-only-with-a-proof.md): the
+  enrollment travels only with calls that carry a presence proof.
 - Related: ADR 0005; ARCHITECTURE.md §3.4; LOCKED_USE.md
 
 ## Context

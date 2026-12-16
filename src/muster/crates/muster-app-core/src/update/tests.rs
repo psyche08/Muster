@@ -4045,6 +4045,64 @@ async fn permission_reads_are_bounded_cancelled_and_yield_to_initial_cards() {
     assert!(result.await.unwrap().is_err());
 }
 
+#[tokio::test]
+async fn a_running_workers_speculative_read_never_takes_the_locked_use_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let shell = Arc::new(QuietShell);
+    let config = crate::AppConfig {
+        dir: dir.path().into(),
+        mode: crate::Mode::Embedded {
+            relay: None,
+            name: "phone".into(),
+            kind: "phone".into(),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            version: String::new(),
+        },
+        allow_loopback: true,
+    };
+    let backend = Arc::new(
+        crate::backend::Backend::connect(&config, shell.clone())
+            .await
+            .unwrap(),
+    );
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = Ctx {
+        shell,
+        backend,
+        tx,
+        cache: Arc::new(crate::cache::Cache::new(dir.path().join("cache"))),
+    };
+    for (activity, locked_use) in [("running", false), ("waiting_approval", true)] {
+        let mut state = running_chat();
+        state.foreground = true;
+        let session = "11111111-1111-4111-8111-111111111111".to_owned();
+        let chat = state.chat.as_mut().unwrap();
+        chat.session.id = session.clone();
+        chat.session.state = activity.into();
+        chat.session.process_state = "running".into();
+        approval_cards::refresh(
+            &mut state,
+            &ctx,
+            CancellationToken::new(),
+            "mac".into(),
+            session,
+        );
+        // The Locked Use path goes through the loop's ChatControl; the
+        // speculative read calls the Mac itself and only reports back.
+        let next = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap();
+        match next {
+            Some(Loop::Msg(m)) => assert_eq!(
+                matches!(*m, Msg::ChatControl { .. }),
+                locked_use,
+                "{activity}"
+            ),
+            _ => panic!("{activity}: no message"),
+        }
+    }
+}
+
 #[test]
 fn new_subscription_replaces_stale_card_handles_only_for_its_live_source() {
     let mut state = running_chat();
