@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS kv (
 
 pub struct Store {
     conn: Mutex<Connection>,
+    /// The owned native sessions at the last ownership revision read
+    /// (`multica::OwnerSet`).
+    owners: Mutex<Option<std::sync::Arc<multica::OwnerSet>>>,
 }
 
 impl std::fmt::Debug for Store {
@@ -124,6 +127,7 @@ impl Store {
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
+            owners: Mutex::new(None),
         })
     }
 

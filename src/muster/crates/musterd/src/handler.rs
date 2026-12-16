@@ -986,6 +986,15 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
     Ok((session, provider))
 }
 
+/// What one pass of visibility checks over many sessions shares: Multica
+/// ownership read once, and each provider's grant asked once (ADR 0514).
+/// Make one for each pass: a later pass must read both again.
+struct VisibilityPass {
+    /// `None` when the store could not be read: nothing is shown.
+    ownership: Option<crate::multica::ownership::Ownership>,
+    grants: std::cell::RefCell<std::collections::HashMap<String, bool>>,
+}
+
 /// Which agent providers the caller may see. Asked again on every use, so a
 /// narrowed grant reaches streams already open; the lock state stays the
 /// one the request was admitted under.
@@ -1027,37 +1036,79 @@ impl<'a> AgentVisibility<'a> {
         .is_allow()
     }
 
+    /// The checks of one pass over many sessions, read now.
+    fn pass(&self) -> VisibilityPass {
+        VisibilityPass {
+            ownership: crate::multica::ownership::Ownership::read(self.daemon).ok(),
+            grants: Default::default(),
+        }
+    }
+
+    /// [`Self::allows`] for one provider, asked once in a pass.
+    fn allowed(&self, pass: &VisibilityPass, provider: &str) -> bool {
+        if let Some(&allowed) = pass.grants.borrow().get(provider) {
+            return allowed;
+        }
+        let allowed = self.allows(Some(provider));
+        pass.grants
+            .borrow_mut()
+            .insert(provider.to_owned(), allowed);
+        allowed
+    }
+
     fn session(&self, agent: &muster_agent::AgentService, session: &str) -> bool {
-        crate::multica::ownership::ordinary(self.daemon, session).is_ok()
+        self.session_in(&self.pass(), agent, session)
+    }
+
+    fn session_in(
+        &self,
+        pass: &VisibilityPass,
+        agent: &muster_agent::AgentService,
+        session: &str,
+    ) -> bool {
+        pass.ownership
+            .as_ref()
+            .is_some_and(|ownership| ownership.ordinary(self.daemon, session).is_ok())
             && (self.peer.is_none()
                 || agent
                     .session_provider(session)
-                    .is_some_and(|provider| self.allows(Some(&provider))))
+                    .is_some_and(|provider| self.allowed(pass, &provider)))
     }
 
     fn project(
         &self,
         agent: &muster_agent::AgentService,
+        row: v1::AgentSession,
+    ) -> Option<v1::AgentSession> {
+        self.project_in(&self.pass(), agent, row)
+    }
+
+    fn project_in(
+        &self,
+        pass: &VisibilityPass,
+        agent: &muster_agent::AgentService,
         mut row: v1::AgentSession,
     ) -> Option<v1::AgentSession> {
-        if !self.session(agent, &row.id) {
+        if !self.session_in(pass, agent, &row.id) {
             return None;
         }
         let descendants = row.subagents.len() + row.subsessions.len();
         row.subagents = row
             .subagents
             .into_iter()
-            .filter_map(|child| self.project(agent, child))
+            .filter_map(|child| self.project_in(pass, agent, child))
             .collect();
         row.subsessions = row
             .subsessions
             .into_iter()
-            .filter_map(|child| self.project(agent, child))
+            .filter_map(|child| self.project_in(pass, agent, child))
             .collect();
         if descendants != row.subagents.len() + row.subsessions.len() {
             row.descendant_activity.clear();
         }
-        if !row.parent_session_id.is_empty() && !self.session(agent, &row.parent_session_id) {
+        if !row.parent_session_id.is_empty()
+            && !self.session_in(pass, agent, &row.parent_session_id)
+        {
             row.parent_session_id.clear();
             row.parent_title.clear();
         }
@@ -1073,31 +1124,59 @@ impl<'a> AgentVisibility<'a> {
     }
     fn snapshot(&self, agent: &muster_agent::AgentService) -> v1::AgentSessionPage {
         let snapshot = agent.catalog_snapshot();
+        self.visible_page(agent, snapshot.sessions, snapshot.sections)
+    }
+
+    /// [`Self::snapshot`] of the catalog every watching client shares
+    /// (`AgentService::watched_catalog`), with that catalog's number.
+    fn watched_snapshot(
+        &self,
+        agent: &muster_agent::AgentService,
+        watch: &muster_agent::CatalogWatch,
+    ) -> (u64, v1::AgentSessionPage) {
+        let (generation, snapshot) = agent.watched_catalog(watch);
+        let page = self.visible_page(
+            agent,
+            snapshot.sessions.iter().cloned(),
+            snapshot.sections.iter().cloned(),
+        );
+        (generation, page)
+    }
+
+    fn visible_page(
+        &self,
+        agent: &muster_agent::AgentService,
+        sessions: impl IntoIterator<Item = v1::AgentSession>,
+        sections: impl IntoIterator<Item = v1::AgentSection>,
+    ) -> v1::AgentSessionPage {
+        let pass = self.pass();
         v1::AgentSessionPage {
-            sessions: snapshot
-                .sessions
+            sessions: sessions
                 .into_iter()
-                .filter_map(|s| self.project(agent, s))
+                .filter_map(|s| self.project_in(&pass, agent, s))
                 .collect(),
-            sections: snapshot
-                .sections
+            sections: sections
                 .into_iter()
-                .filter(|s| self.allows(Some(&s.provider)))
+                .filter(|s| self.allowed(&pass, &s.provider))
                 .collect(),
             ..Default::default()
         }
     }
 
+    /// A watching client's page, from the shared catalog, and that
+    /// catalog's number.
+    #[allow(clippy::too_many_arguments)]
     fn catalog_page(
         &self,
         agent: &muster_agent::AgentService,
+        watch: &muster_agent::CatalogWatch,
         grouped: bool,
         limit: usize,
         visible: &[String],
         provider_pages: bool,
         shown_sessions: &mut std::collections::BTreeSet<String>,
-    ) -> Result<v1::AgentSessionPage, Error> {
-        let mut snapshot = self.snapshot(agent);
+    ) -> Result<(u64, v1::AgentSessionPage), Error> {
+        let (generation, mut snapshot) = self.watched_snapshot(agent, watch);
         agent.merge_bound_transcripts(&mut snapshot.sessions);
         for row in &snapshot.sessions {
             session_ids(row, shown_sessions);
@@ -1108,11 +1187,14 @@ impl<'a> AgentVisibility<'a> {
             } else {
                 muster_agent::catalog::page
             };
-            Ok(page(snapshot.sessions, snapshot.sections, "", "", visible)?)
+            Ok((
+                generation,
+                page(snapshot.sessions, snapshot.sections, "", "", visible)?,
+            ))
         } else {
             let mut page = snapshot;
             page.sessions.truncate(if limit == 0 { 200 } else { limit });
-            Ok(page)
+            Ok((generation, page))
         }
     }
 
@@ -1125,11 +1207,12 @@ impl<'a> AgentVisibility<'a> {
         provider: Option<Provider>,
     ) -> Vec<v1::AgentSession> {
         // Filter every provider, including independent adapters, before limiting.
+        let pass = self.pass();
         let mut sessions: Vec<_> = agent
             .list(provider, usize::MAX)
             .into_iter()
             .filter(muster_agent::catalog::listed)
-            .filter_map(|session| self.project(agent, session))
+            .filter_map(|session| self.project_in(&pass, agent, session))
             .collect();
         sessions.sort_by(|a, b| {
             b.updated_unix
@@ -2553,15 +2636,16 @@ async fn dispatch(
                     )
                     .await?;
                 // Recheck narrowed grants after blocking transcript reads.
+                let pass = visible.pass();
                 page.sessions = page
                     .sessions
                     .into_iter()
                     .filter(|s| {
                         transcripts
                             .get(&s.id)
-                            .is_none_or(|sdk| visible.session(agent, sdk))
+                            .is_none_or(|sdk| visible.session_in(&pass, agent, sdk))
                     })
-                    .filter_map(|s| visible.project(agent, s))
+                    .filter_map(|s| visible.project_in(&pass, agent, s))
                     .collect();
                 return Ok(Resp::AgentSessions(page));
             }
@@ -2600,9 +2684,11 @@ async fn dispatch(
             // The watched session's provider, fixed for the stream's life.
             let mut provider = None;
             let mut _watch = None;
+            let catalog_watch = agent.watch_catalog();
             let catalog_page = |shown: &mut _| {
                 visible.catalog_page(
                     &agent,
+                    &catalog_watch,
                     r.grouped,
                     limit,
                     &r.visible_sessions,
@@ -2620,9 +2706,12 @@ async fn dispatch(
             };
             let mut grants = catalog_grants();
             let mut last_page = None;
+            // The shared catalog this client's page was last built from.
+            let mut catalog_generation = 0;
             // Current state first so the watcher starts from a known view.
             if filter.is_empty() {
-                let page = catalog_page(&mut shown_sessions)?;
+                let (generation, page) = catalog_page(&mut shown_sessions)?;
+                catalog_generation = generation;
                 if catalog_only {
                     last_page = Some(page.clone());
                 }
@@ -2632,7 +2721,7 @@ async fn dispatch(
                     }))
                     .await?;
             } else {
-                for row in visible.snapshot(&agent).sessions {
+                for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
                     session_ids(&row, &mut shown_sessions);
                 }
                 let session = agent.session(&filter).ok_or_else(|| {
@@ -2668,26 +2757,34 @@ async fn dispatch(
             }
             const CATALOG_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
             let mut next_refresh = tokio::time::Instant::now() + CATALOG_REFRESH_INTERVAL;
-            let mut catalog_dirty = false;
             loop {
                 let event = tokio::select! {
                     _ = events.cancelled().cancelled() => break,
                     _ = ownership_tick.tick() => {
-                        if !filter.is_empty() && !visible.session(&agent, &filter) {
+                        let pass = visible.pass();
+                        if !filter.is_empty() && !visible.session_in(&pass, &agent, &filter) {
                             events.send(v1::event::Ev::AgentEvent(v1::AgentEvent { ev: Some(v1::agent_event::Ev::Unavailable(v1::AgentUnavailable { sessions: vec![filter.clone()] })) })).await?;
                             return Err(Error::Unauthorized(muster_agent::display!(daemon_errors::SESSION_OWNERSHIP_ACCESS_CHANGED)));
                         }
-                        let revision = daemon.store().multica_ownership_revision()?;
+                        let revision = match &pass.ownership {
+                            Some(ownership) => ownership.revision(),
+                            None => daemon.store().multica_ownership_revision()?,
+                        };
                         if revision != ownership_revision {
                             ownership_revision = revision;
-                            let removed: Vec<_> = shown_sessions.iter().filter(|id| !visible.session(&agent, id)).cloned().collect();
+                            let removed: Vec<_> = shown_sessions.iter().filter(|id| !visible.session_in(&pass, &agent, id)).cloned().collect();
                             if !removed.is_empty() {
                                 for id in &removed { shown_sessions.remove(id); }
                                 events.send(v1::event::Ev::AgentEvent(v1::AgentEvent { ev: Some(v1::agent_event::Ev::Unavailable(v1::AgentUnavailable { sessions: removed })) })).await?;
                             }
                         } else {
                             let current_grants = catalog_grants();
-                            let refresh_due = catalog_dirty && tokio::time::Instant::now() >= next_refresh;
+                            // At most once a refresh interval (ADR 0168), and
+                            // only once the shared catalog is newer than this
+                            // page: some event came since.
+                            let refresh_due = catalog_only
+                                && tokio::time::Instant::now() >= next_refresh
+                                && agent.watched_catalog(&catalog_watch).0 != catalog_generation;
                             if grants == current_grants && !refresh_due {
                                 continue;
                             }
@@ -2696,13 +2793,14 @@ async fn dispatch(
                         muster_agent::Event::ListChanged
                     }
                     next = rx.recv() => match next {
+                        // The shared catalog sees every event itself
+                        // (`AgentService::watched_catalog`); the tick
+                        // asks it whether one came.
                         Ok(muster_agent::Event::ListChanged | muster_agent::Event::State(_)) if catalog_only => {
-                            catalog_dirty = true;
                             continue;
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) if catalog_only => {
-                            // The next full catalog also covers changes skipped in a burst.
-                            catalog_dirty = true;
+                            // The next shared catalog also covers changes skipped in a burst.
                             continue;
                         }
                         Ok(event) => event,
@@ -2716,7 +2814,7 @@ async fn dispatch(
                     }
                 };
                 if !filter.is_empty() && matches!(event, muster_agent::Event::ListChanged) {
-                    for row in visible.snapshot(&agent).sessions {
+                    for row in visible.watched_snapshot(&agent, &catalog_watch).1.sessions {
                         session_ids(&row, &mut shown_sessions);
                     }
                 }
@@ -2740,8 +2838,8 @@ async fn dispatch(
                 }
                 if catalog_only {
                     if matches!(event, muster_agent::Event::ListChanged) {
-                        let page = catalog_page(&mut shown_sessions)?;
-                        catalog_dirty = false;
+                        let (generation, page) = catalog_page(&mut shown_sessions)?;
+                        catalog_generation = generation;
                         next_refresh = tokio::time::Instant::now() + CATALOG_REFRESH_INTERVAL;
                         if last_page.as_ref() != Some(&page) {
                             last_page = Some(page.clone());
@@ -2757,7 +2855,7 @@ async fn dispatch(
                 let shown = |session: &str| visible.session(&agent, session);
                 let ev = match event {
                     muster_agent::Event::ListChanged if filter.is_empty() => {
-                        v1::agent_event::Ev::ListChanged(catalog_page(&mut shown_sessions)?)
+                        v1::agent_event::Ev::ListChanged(catalog_page(&mut shown_sessions)?.1)
                     }
                     muster_agent::Event::ListChanged => match agent
                         .session(&filter)

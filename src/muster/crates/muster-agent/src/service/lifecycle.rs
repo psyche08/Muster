@@ -62,6 +62,7 @@ impl AgentService {
                 watching: HashMap::new(),
                 predictions: HashMap::new(),
             }),
+            catalog_feed: Mutex::default(),
             events,
             controller_events: ctl_tx,
             cloud,
