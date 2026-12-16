@@ -78,6 +78,53 @@ impl AgentService {
         Ok(())
     }
 
+    /// The conversation Muster lists under `id`.
+    pub(crate) fn discovered(&self, id: &str) -> Option<crate::viewer::Discovered> {
+        self.inner.lock().unwrap().catalog.get(id).cloned()
+    }
+
+    /// A Codex or Claude Code CLI session that Orca's identity record does
+    /// not name, while Orca runs (ADR 0516): its agent, its record, and
+    /// Orca's data directory and live link. The daemon then looks for the
+    /// CLI's process in one of Orca's terminals. `None` for any other
+    /// session, and for one already driven through a plugin.
+    pub fn unnamed_terminal_cli(
+        &self,
+        id: &str,
+    ) -> Option<(
+        orca_ide::identity::Agent,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        Arc<orca_ide::live::Bridge>,
+    )> {
+        use orca_ide::identity;
+        let home = self.config.orca.home.clone()?;
+        if self.driven_by_plugin(id) || self.orca_only(id) {
+            return None;
+        }
+        let (agent, path) = {
+            let inner = self.inner.lock().unwrap();
+            let d = inner.catalog.get(id)?;
+            if d.launch != "cli" {
+                return None;
+            }
+            (
+                identity::Agent::for_provider(d.provider.as_str())?,
+                d.path.clone(),
+            )
+        };
+        if identity::linked(&home, agent, id).unwrap_or(true) {
+            return None;
+        }
+        let bridge = self
+            .links
+            .iter()
+            .find(|(p, _)| *p == orca_ide::PROVIDER)
+            .and_then(|(_, l)| l.clone().as_any().downcast::<orca_ide::live::Bridge>().ok())?;
+        bridge.serving().ok()?;
+        Some((agent, path, home, bridge))
+    }
+
     pub(crate) fn bind_terminal(&self, id: &str, agent: orca_ide::identity::Agent) {
         let mut inner = self.inner.lock().unwrap();
         if inner

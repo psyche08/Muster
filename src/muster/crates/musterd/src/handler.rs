@@ -3659,6 +3659,10 @@ async fn native_operation(
         && let Some(agent) = daemon.agent()
     {
         agent.check_terminal_owner(id).await?;
+        // A CLI in an Orca terminal that Orca's record does not name is
+        // found by its process instead (ADR 0516).
+        #[cfg(target_os = "macos")]
+        crate::orca_pane::adopt(agent, id).await;
     }
     // A session driven through its app's plugin (DeepSeek Harness, ADR
     // 0074) needs no Accessibility, input quiet or navigation; the queue,

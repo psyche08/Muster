@@ -34,7 +34,7 @@ use crate::{AgentService, Error};
 
 mod reads;
 mod terminal;
-pub use terminal::Terminal;
+pub use terminal::{PaneCheck, PaneProcess, Terminal};
 
 /// How often the daemon reads the link.
 const PERIOD: Duration = Duration::from_secs(2);
@@ -322,6 +322,9 @@ pub struct Bridge {
     /// The sessions whose last prompt found Orca's runtime unreachable
     /// before anything was dispatched, and when.
     unreachable: Mutex<HashMap<String, std::time::Instant>>,
+    /// The CLIs in Orca's terminals that Orca's identity record does not
+    /// name, found by their own processes (ADR 0516).
+    adopted: Mutex<HashMap<String, terminal::Adopted>>,
 }
 
 fn now_ms() -> u64 {
@@ -382,6 +385,7 @@ impl Bridge {
             prompted: Mutex::new(HashMap::new()),
             marks: Mutex::new(HashMap::new()),
             unreachable: Mutex::new(HashMap::new()),
+            adopted: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1410,6 +1414,7 @@ pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
         }
         terminal::refresh(agent, bridge, link, &at, listed.as_ref(), &send);
     }
+    terminal::prune_adopted(bridge, &status, host, &send);
     let mut launches = Vec::new();
     for process in [previous.process(), status.process()].into_iter().flatten() {
         if Some(process) != ended && !launches.contains(&process) {
@@ -3026,6 +3031,8 @@ mod tests {
         runs: Arc<Mutex<&'static str>>,
         /// What `terminal.agentStatus` says.
         status: Arc<Mutex<&'static str>>,
+        /// Whether `terminal.agentStatus` sees an agent in the pane.
+        agent_running: Arc<AtomicBool>,
         /// The stages of a receipt; a replay of a key Orca never answered
         /// is refused as Orca refuses it.
         stages: Arc<Mutex<Vec<&'static str>>>,
@@ -3039,6 +3046,7 @@ mod tests {
                 listed: Arc::new(Mutex::new(Some("done"))),
                 runs: Arc::new(Mutex::new(ORCA_AGENT)),
                 status: Arc::new(Mutex::new("idle")),
+                agent_running: Arc::new(AtomicBool::new(true)),
                 stages: Arc::new(Mutex::new(vec!["input_accepted", "turn_started"])),
                 log: Arc::new(Mutex::new(Value::Null)),
                 answered: Arc::new(Mutex::new(Vec::new())),
@@ -3071,7 +3079,8 @@ mod tests {
                         json!({"terminal": {"handle": HANDLE, "connected": true, "worktreeId": "wt-1"}})
                     }
                     "terminal.agentStatus" => json!({"agentStatus": {"handle": HANDLE,
-                        "isRunningAgent": true, "status": *panes.status.lock().unwrap()}}),
+                        "isRunningAgent": panes.agent_running.load(Ordering::SeqCst),
+                        "status": *panes.status.lock().unwrap()}}),
                     "terminal.send" => {
                         let key = request["orchestrationRequestId"]
                             .as_str()
@@ -3803,6 +3812,157 @@ mod tests {
         identity::tests::link(&db, ORCA_AGENT, "codex", "another-thread", "local");
         assert!(service.send_to_plugin(THREAD, "ambiguous").await.is_err());
         assert!(sent(&orca).is_empty());
+    }
+
+    /// A Codex CLI in an Orca terminal that Orca's identity record does not
+    /// name, its rollout, and an Orca that types into the pane as it is:
+    /// each prompt typed is appended to the rollout when `records` is set,
+    /// as the CLI would.
+    struct Unnamed {
+        panes: Panes,
+        orca: Orca,
+        _codex: tempfile::TempDir,
+        service: Arc<AgentService>,
+        bridge: Arc<Bridge>,
+        mac: Mac,
+        records: Arc<AtomicBool>,
+        foreground: Arc<AtomicBool>,
+    }
+
+    async fn unnamed() -> Unnamed {
+        let panes = Panes::new();
+        *panes.listed.lock().unwrap() = None;
+        *panes.stages.lock().unwrap() = vec![];
+        panes.agent_running.store(false, Ordering::SeqCst);
+        let records = Arc::new(AtomicBool::new(true));
+        let rollout = Arc::new(Mutex::new(None::<PathBuf>));
+        let script = panes.script();
+        let orca = Orca::start(PROMPT_CAPS, {
+            let (records, rollout) = (records.clone(), rollout.clone());
+            Box::new(move |request| {
+                if request["method"] == "terminal.send"
+                    && request["orchestrationContractVersion"] != 2
+                    && records.load(Ordering::SeqCst)
+                    && let Some(path) = rollout.lock().unwrap().as_ref()
+                {
+                    let text = request["params"]["text"].as_str().unwrap();
+                    let record = json!({"type":"response_item","payload":{"type":"message",
+                        "role":"user","content":[{"type":"input_text","text":text}]}});
+                    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+                    std::io::Write::write_all(&mut file, format!("{record}\n").as_bytes()).unwrap();
+                }
+                script(request)
+            })
+        });
+        let codex = codex_thread(&orca);
+        let db = crate::orca_ide::identity::path(orca.dir.path());
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute("DELETE FROM provider_links", [])
+            .unwrap();
+        *rollout.lock().unwrap() = Some(codex.path().join(format!(
+            "sessions/2026/12/01/rollout-2026-12-01T09-00-00-{THREAD}.jsonl"
+        )));
+        let service = codex_service(&orca, codex.path()).await;
+        let bridge = Bridge::new(orca.dir.path().to_owned());
+        let mac = Mac::new();
+        refresh(&service, &bridge, &mac);
+        let foreground = Arc::new(AtomicBool::new(true));
+        let check = {
+            let foreground = foreground.clone();
+            Arc::new(move || {
+                if foreground.load(Ordering::SeqCst) {
+                    Ok(())
+                } else {
+                    Err("the CLI is not in the foreground of its Orca terminal".to_owned())
+                }
+            }) as PaneCheck
+        };
+        assert!(!plugin(&service));
+        assert!(bridge.adopt(
+            &service,
+            THREAD,
+            PaneProcess {
+                pid: 4242,
+                start: 9,
+                pane: PANE.into(),
+                worktree: "wt-1".into(),
+            },
+            check,
+        ));
+        Unnamed {
+            panes,
+            orca,
+            _codex: codex,
+            service,
+            bridge,
+            mac,
+            records,
+            foreground,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_cli_is_driven_through_its_pane_and_confirmed_by_its_rollout() {
+        let t = unnamed().await;
+        assert!(plugin(&t.service));
+        assert!(!t.service.orca_only(THREAD));
+        // Orca's own receipt shows no turn: the rollout confirms the send.
+        t.service.send_to_plugin(THREAD, "hello").await.unwrap();
+        let sent = sent(&t.orca);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["params"]["terminal"], HANDLE);
+        assert_eq!(sent[0]["params"]["text"], "hello");
+        // Orca's identity questions are never asked of a pane it does not
+        // name.
+        assert!(!t.orca.methods().iter().any(|m| m == "terminal.agentId"));
+        // A refresh keeps the binding while the process runs.
+        refresh(&t.service, &t.bridge, &t.mac);
+        assert!(t.service.driven_by_plugin(THREAD));
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_cli_out_of_the_foreground_is_never_typed_into() {
+        let t = unnamed().await;
+        t.foreground.store(false, Ordering::SeqCst);
+        let error = t.service.send_to_plugin(THREAD, "hello").await.unwrap_err();
+        assert!(error.to_string().contains("foreground"), "{error}");
+        assert!(sent(&t.orca).is_empty());
+        // The binding is let go of; a later send finds the process again.
+        assert!(!t.service.driven_by_plugin(THREAD));
+    }
+
+    #[tokio::test]
+    async fn a_line_break_is_not_typed_raw_into_an_unnamed_cli() {
+        let t = unnamed().await;
+        assert!(t.service.send_to_plugin(THREAD, "one\ntwo").await.is_err());
+        assert!(sent(&t.orca).is_empty());
+        // Where Orca sees the agent, it takes the prompt as one.
+        t.panes.agent_running.store(true, Ordering::SeqCst);
+        t.service.send_to_plugin(THREAD, "one\ntwo").await.unwrap();
+        assert_eq!(sent(&t.orca).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unconfirmed_prompt_to_an_unnamed_cli_is_never_typed_again() {
+        let t = unnamed().await;
+        t.records.store(false, Ordering::SeqCst);
+        let error = t.service.send_to_plugin(THREAD, "hello").await.unwrap_err();
+        assert!(matches!(error, Error::UnknownOutcome(_)), "{error}");
+        assert!(t.service.send_to_plugin(THREAD, "again").await.is_err());
+        // Neither a second prompt nor a replay of the first reached Orca.
+        assert_eq!(sent(&t.orca).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_cli_that_exits_is_let_go_of() {
+        let t = unnamed().await;
+        t.mac.exited.store(true, Ordering::SeqCst);
+        refresh(&t.service, &t.bridge, &t.mac);
+        attached(&t.service, &[]).await;
+        assert!(!plugin(&t.service));
+        assert!(t.service.send_to_plugin(THREAD, "late").await.is_err());
+        assert!(sent(&t.orca).is_empty());
     }
 
     #[tokio::test]
