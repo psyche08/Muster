@@ -222,16 +222,16 @@ class ReviewTools:
                  "kinds": {"type": "array", "items": {"type": "string", "enum": list(KINDS)}},
                  "limit": {"type": "integer"}}, "required": ["query"]},
              self.memory_search, True),
-            ("sandbox_run", "Run one of a project's configured steps (for example build, test, lint) in the "
-             "isolated sandbox at the PR head. Setup commands run first, once per round.",
+            ("sandbox_run", "Run one of a project's configured steps (for example build, test, lint) "
+             f"{self._where()} at the PR head. Setup commands run first, once per round.",
              {"type": "object", "properties": {"project": project, "step": {"type": "string"}},
               "required": ["project", "step"]},
              self.sandbox_run, False),
         ]
         if self.allow_exec:
             specs.append(
-                ("sandbox_exec", "Run a shell command in the project's isolated sandbox (no network) at the PR "
-                 "head, for targeted follow-up such as one failing test.",
+                ("sandbox_exec", f"Run a shell command {self._where()} at the PR head, for targeted "
+                 "follow-up such as one failing test.",
                  {"type": "object", "properties": {"project": project, "command": {"type": "string"},
                                                    "timeout_s": {"type": "integer"}},
                   "required": ["project", "command"]},
@@ -253,6 +253,11 @@ class ReviewTools:
                   "required": ["content", "kind"]},
                  self.memory_propose, False))
         return specs
+
+    def _where(self) -> str:
+        if self.sandbox.cfg.backend == "docker":
+            return f"in the project's isolated container (network: {self.sandbox.cfg.network})"
+        return "in the project's checkout on the reviewer's machine (not isolated)"
 
     def tool_names(self) -> list[str]:
         return [f"mcp__{SERVER_NAME}__{name}" for name, *_ in self.tool_specs()]

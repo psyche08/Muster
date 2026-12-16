@@ -34,6 +34,14 @@ publish = ["file"]           # add "github" to post each round as a PR comment v
 trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
 
+[notify]
+# Push results to a chat: your own send command gets the message on stdin
+# (see examples/personal.toml and examples/notify/im-send.sh). Empty: no push.
+command = []
+# format = "im"                       # im | json
+# on = ["round", "failed", "deferred"]  # also: done, skipped
+# foreground = false                  # also push results that `emit` printed
+
 [sandbox]
 backend = "docker"           # docker | local (local = no isolation; trusted repos only)
 cpus = "4"
@@ -41,7 +49,7 @@ memory = "8g"
 network = "none"             # network for build/test steps
 setup_network = "bridge"     # network for setup steps (dependency downloads)
 timeout_s = 1800
-allow_exec = true            # let the agent run ad-hoc commands in the sandbox
+allow_exec = true            # sandbox_exec: ad-hoc commands chosen by the model (default: on for docker, off for local)
 
 [projects.api]
 repo = "https://git.example.com/example-org/api.git"

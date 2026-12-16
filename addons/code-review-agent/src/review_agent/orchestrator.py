@@ -25,7 +25,7 @@ import socket
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .budget import CreditLedger
 from .config import Config
@@ -116,7 +116,9 @@ class Orchestrator:
         )
         return outcome
 
-    async def drain(self, *, max_events: int | None = None) -> list[Outcome]:
+    async def drain(self, *, max_events: int | None = None,
+                    on_outcome: Callable[[Outcome], None] | None = None) -> list[Outcome]:
+        """Handle runnable events oldest first; on_outcome sees each as soon as it is done."""
         self.store.requeue_stale_running(LEASE_TTL)
         outcomes: list[Outcome] = []
         while max_events is None or len(outcomes) < max_events:
@@ -124,6 +126,8 @@ class Orchestrator:
             if outcome is None:
                 break
             outcomes.append(outcome)
+            if on_outcome is not None:
+                on_outcome(outcome)
         return outcomes
 
     # ---- dispatch ---------------------------------------------------------------
@@ -133,6 +137,11 @@ class Orchestrator:
             missing = [k for k in keys if p.get(k) in (None, "")]
             if missing:
                 raise EventError(f"{type_} needs {', '.join(missing)}")
+
+        # reply_to is opaque to the agent: it tells the notify command which
+        # chat (or thread) asked, so the result goes back there.
+        if "reply_to" in p and (not isinstance(p["reply_to"], str) or len(p["reply_to"]) > 512):
+            raise EventError("reply_to must be a string of at most 512 characters")
 
         if type_ in (*PR_EVENTS, "pr.comment", "pr.closed") or (type_ == "review.run" and "project" in p):
             need("project", "pr")
@@ -333,12 +342,13 @@ class Orchestrator:
         if allowance is None:
             when = iso(self.ledger.next_cycle_start())
             return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
-                           review_key=key, not_before=when, details={"budget": self.ledger.status().as_dict()})
+                           review_key=key, not_before=when,
+                           details={"reason": "budget", "budget": self.ledger.status().as_dict()})
 
         if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
             later = iso(self.store.clock() + timedelta(minutes=2))
             return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
-                           not_before=later)
+                           not_before=later, details={"reason": "busy"})
         try:
             return await self._round(key, kind, prs, event_id=event_id, trigger=trigger, allowance=allowance,
                                      require_new_commits=require_new_commits, trigger_comment=trigger_comment)
@@ -422,7 +432,7 @@ class Orchestrator:
             workspaces=self.workspaces, scopes=scopes,
             integrations={n: self.cfg.integrations[n] for n in integrations}, log_dir=log_dir,
             requirement=req_id, compose_project=f"review-{slug(key).lower()}-{round_no}",
-            allow_exec=self.cfg.sandbox.allow_exec,
+            allow_exec=self.cfg.sandbox.exec_allowed,
         )
         review = self.store.get_review(key)
         request = AgentRequest(
@@ -475,7 +485,8 @@ class Orchestrator:
             f"round {round_no}: {result.structured['verdict']} - {summary['new']} new, "
             f"{summary['still_open']} still open, {summary['resolved']} resolved",
             review_key=key, round=round_no, verdict=result.structured["verdict"], cost_usd=result.cost_usd,
-            report=report_paths.get("file"), details={"reconcile": summary, "published": report_paths},
+            report=report_paths.get("file"),
+            details={"summary": result.structured["summary"], "reconcile": summary, "published": report_paths},
         )
 
     def _reconcile(self, key: str, round_no: int, scopes: dict[str, ProjectScope], out: dict[str, Any],

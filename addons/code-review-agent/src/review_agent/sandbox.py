@@ -15,8 +15,12 @@ Several projects can be brought up together with Docker Compose for
 integration tests; each project's worktree path is passed to the compose
 file as REVIEW_WS_<PROJECT>.
 
-The "local" backend runs commands directly on the host. It is for trusted
-repositories and development only: PR code then runs with your privileges.
+The "local" backend runs commands directly on the host, for a machine
+without Docker. It is for trusted repositories only: PR code (build scripts,
+tests, install hooks) then runs as you, with your files and network. It does
+keep credentials out of reach of the environment: commands get only the
+variables in LOCAL_ENV_PASSTHROUGH and sandbox.env_passthrough, plus the
+project's env, never the agent's API key or OAuth token.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .config import IntegrationConfig, ProjectConfig, SandboxConfig
+from .config import LOCAL_ENV_PASSTHROUGH, IntegrationConfig, ProjectConfig, SandboxConfig
 
 
 class SandboxError(RuntimeError):
@@ -138,9 +142,15 @@ class Sandbox:
             return self._exec(argv, cwd=None, log_path=log_path, label=label, command=command, timeout=timeout,
                               on_timeout=lambda: subprocess.run([self.cfg.docker_bin, "kill", name],
                                                                 capture_output=True))
-        env = {**os.environ, **self.projects[project].env, "CI": "1"}
+        env = {**self.local_env(), **self.projects[project].env, "CI": "1"}
         return self._exec(["sh", "-lc", command], cwd=worktree, log_path=log_path, label=label,
                           command=command, timeout=timeout, env=env)
+
+    def local_env(self, environ: dict[str, str] | None = None) -> dict[str, str]:
+        """The part of this process's environment that local commands may see."""
+        source = os.environ if environ is None else environ
+        names = (*LOCAL_ENV_PASSTHROUGH, *self.cfg.env_passthrough)
+        return {name: source[name] for name in names if name in source}
 
     def run_step(self, project: str, worktree: Path, step: str, *, log_dir: Path) -> RunResult:
         steps = self.projects[project].steps

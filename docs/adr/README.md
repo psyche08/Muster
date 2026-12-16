@@ -617,3 +617,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0505](0505-answers-to-claude-go-through-ax.md) | Accepted | Answers to a Claude question are typed, not relayed |
 | [0506](0506-claude-environment-menu-without-group-titles.md) | Accepted; source and tests verified, device acceptance pending | Find a Claude environment without relying on the menu's group titles |
 | [0507](0507-code-review-agent-addon.md) | Accepted; live model and Docker runs pending | An event-driven, multi-round, cross-project code review agent on the Claude Agent SDK as an addon |
+| [0508](0508-review-agent-on-a-personal-machine-via-chat.md) | Accepted; live IM push and model run pending | Run the review agent on a personal machine from a chat: chat output, IM push, credential-free local builds |

@@ -1,0 +1,73 @@
+# review-agent on your own computer, driven from a chat, without Docker.
+#
+# Your IM bot turns a chat message into `review-agent emit ...` and posts what
+# it prints (use --format im, or REVIEW_AGENT_FORMAT=im, for chat-ready text).
+# A `review-agent worker` running in the background (see examples/service/)
+# handles queued and deferred events and sends their results back through
+# [notify]. Settings not listed here keep the defaults described in
+# examples/review-agent.toml. Relative paths resolve against this file.
+state_dir = "~/.review-agent"
+
+[auth]
+# The plan's monthly API credits: a key from the Claude Console organization
+# linked to your Max, Ultra or Team plan. Never write the key in this file.
+mode = "api_key"
+api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"
+# Used when that variable is unset, so the key need not sit in a shell profile
+# or a launchd plist. Store it once with:
+#   security add-generic-password -s review-agent -a "$USER" -w
+api_key_command = ["security", "find-generic-password", "-s", "review-agent", "-w"]
+
+[model]
+name = "claude-opus-5-5"
+effort = "high"
+max_concurrent_subagents = 2   # builds run on this machine; keep it responsive
+
+[budget]
+monthly_usd = 95.0             # a little below your plan's monthly API credit
+cycle_anchor_day = 1           # the day of the month your plan renews
+per_round_usd = 4.0
+reserve_usd = 5.0
+
+[review]
+publish = ["file"]             # reports stay on this machine; add "github" to post them on the PR
+
+[sandbox]
+# No Docker here: commands run in the PR's checkout as you, with your files
+# and network. Review only repositories whose authors you trust. Commands do
+# not see the agent's API key: they get a short list of variables (PATH, HOME,
+# toolchain homes, proxies) plus the project's env.
+backend = "local"
+timeout_s = 1800
+# sandbox_exec (commands the model chooses) is off on the local backend;
+# configured steps still run. Turn it on only for repositories you trust:
+# allow_exec = true
+# env_passthrough = ["GRADLE_USER_HOME"]   # extra variables your builds need
+
+[notify]
+# Your own send-to-IM program. It gets the message on stdin and
+# REVIEW_AGENT_REPLY_TO (the event's reply_to, else default_reply_to),
+# REVIEW_AGENT_KIND, _STATUS, _EVENT_ID, _REVIEW, _ROUND, _VERDICT and
+# _REPORT in its environment. "{reply_to}" in an argument is replaced too.
+command = ["~/.review-agent/im-send.sh"]   # e.g. a copy of examples/notify/im-send.sh
+format = "im"                  # im: the chat text; json: the outcome as JSON with a "text" field
+on = ["round", "failed", "deferred"]
+foreground = false             # `emit` without --no-wait already prints the result to the bot
+default_reply_to = ""          # where results go when an event has no reply_to
+max_findings = 5
+
+[projects.api]
+repo = "https://git.example.com/example-org/api.git"
+default_branch = "main"
+setup = ["cargo fetch --locked"]
+steps = { build = "cargo build --all-targets --offline", test = "cargo test --offline --no-fail-fast" }
+env = { CARGO_TERM_COLOR = "never" }
+
+[projects.web]
+repo = "https://git.example.com/example-org/web.git"
+default_branch = "main"
+setup = ["npm ci --ignore-scripts --no-audit --no-fund"]
+steps = { build = "npm run build", test = "npm test -- --ci", typecheck = "npx tsc --noEmit" }
+
+# Integration profiles start several projects with Docker Compose, so they
+# need backend = "docker" and are left out here.

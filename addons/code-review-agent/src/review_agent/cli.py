@@ -5,6 +5,11 @@ External systems (a CI job, a git hook, a webhook relay) call
 handled at once in the same process; with --no-wait it is only queued and a
 long-running `review-agent worker` handles it.
 
+Output is JSON, or with --format im (or REVIEW_AGENT_FORMAT=im) a few lines
+meant to be posted to a chat as they are. With [notify] command set, results
+of events nobody waits on (queued, deferred, handled by the worker) are sent
+to that command too.
+
 Exit codes: 0 done or skipped, 1 failed, 2 usage or configuration error,
 3 deferred (budget exhausted or another worker holds the review).
 """
@@ -14,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,11 +28,14 @@ from typing import Any, Callable
 from .budget import CreditLedger
 from .config import Config, ConfigError, load_config
 from .memory import KINDS, MemoryStore
-from .orchestrator import EVENT_TYPES, EventError, Orchestrator
+from .notify import (Notifier, render_budget, render_findings, render_outcome, render_queued, render_review,
+                     render_reviews)
+from .orchestrator import EVENT_TYPES, EventError, Orchestrator, Outcome
 from .runner import AgentRunner
 from .store import Store
 
 EXIT = {"done": 0, "skipped": 0, "failed": 1, "deferred": 3}
+FORMATS = ("json", "im")
 RunnerFactory = Callable[[Config], AgentRunner]
 
 
@@ -39,33 +48,41 @@ def _default_runner(cfg: Config) -> AgentRunner:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="review-agent", description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", "-c", help="config file (default $REVIEW_AGENT_CONFIG or ./review-agent.toml)")
+    ap.add_argument("--format", choices=FORMATS, default=os.environ.get("REVIEW_AGENT_FORMAT") or "json",
+                    help="json (default), or im for short chat-ready text ($REVIEW_AGENT_FORMAT)")
+    # Also accepted after the subcommand; SUPPRESS keeps the global value otherwise.
+    fmt = argparse.ArgumentParser(add_help=False)
+    fmt.add_argument("--format", choices=FORMATS, default=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="command", required=True)
 
-    emit = sub.add_parser("emit", help="queue an event and (by default) handle it now")
+    def add(name: str, **kw: Any) -> argparse.ArgumentParser:
+        return sub.add_parser(name, parents=[fmt], **kw)
+
+    emit = add("emit", help="queue an event and (by default) handle it now")
     emit.add_argument("type", choices=EVENT_TYPES)
     emit.add_argument("--payload", "-p", default="-",
                       help="JSON object, @file, or - for stdin (default)")
     emit.add_argument("--delivery-id", help="idempotency key; a repeated id is not queued twice")
     emit.add_argument("--no-wait", action="store_true", help="only queue the event")
 
-    worker = sub.add_parser("worker", help="handle queued events")
+    worker = add("worker", help="handle queued events")
     worker.add_argument("--once", action="store_true", help="drain the queue and exit")
     worker.add_argument("--poll", type=float, default=10.0, help="seconds between polls")
 
-    sub.add_parser("budget", help="show this billing cycle's credit use")
+    add("budget", help="show this billing cycle's credit use")
 
-    status = sub.add_parser("status", help="list reviews, or show one review's rounds")
+    status = add("status", help="list reviews, or show one review's rounds")
     status.add_argument("key", nargs="?")
 
-    findings = sub.add_parser("findings", help="list a review's findings")
+    findings = add("findings", help="list a review's findings")
     findings.add_argument("key")
     findings.add_argument("--all", action="store_true", help="include resolved and dismissed findings")
 
-    events = sub.add_parser("events", help="list recent events")
+    events = add("events", help="list recent events")
     events.add_argument("--status")
     events.add_argument("--limit", type=int, default=30)
 
-    retry = sub.add_parser("retry", help="queue a failed or deferred event again")
+    retry = add("retry", help="queue a failed or deferred event again")
     retry.add_argument("event_id", type=int)
 
     mem = sub.add_parser("memory", help="manage review memory")
@@ -100,6 +117,8 @@ def main(argv: list[str] | None = None, *, runner_factory: RunnerFactory = _defa
     except ConfigError as exc:
         print(f"review-agent: {exc}", file=sys.stderr)
         return 2
+    if args.format == "im" and args.command in ("memory", "sandbox-check"):
+        args.format = "json"  # no chat rendering for these; keep them machine-readable
     store = Store(cfg.state_dir / "review-agent.db")
     try:
         return _dispatch(args, cfg, store, runner_factory)
@@ -112,32 +131,48 @@ def main(argv: list[str] | None = None, *, runner_factory: RunnerFactory = _defa
 
 def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factory: RunnerFactory) -> int:
     cmd = args.command
+    im = args.format == "im"
     if cmd == "emit":
         payload = _read_payload(args.payload)
         orch = Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory))
+        notifier = Notifier(cfg.notify, store, auth=cfg.auth)
         event_id, created = orch.emit(args.type, payload, delivery_id=args.delivery_id)
         if args.no_wait or not created:
-            _print({"event_id": event_id, "status": "queued" if created else "duplicate"})
+            status = "queued" if created else "duplicate"
+            if im:
+                row = store.get_event(event_id)
+                print(render_queued(event_id, status, row["subject"] if row else None,
+                                    will_notify=created and notifier.will_notify_rounds()))
+            else:
+                _print({"event_id": event_id, "status": status})
             return 0
         outcome = asyncio.run(orch.process(event_id))
         if outcome is None:
             row = store.get_event(event_id)
-            _print({"event_id": event_id, "status": row["status"] if row else "unknown"})
+            state = row["status"] if row else "unknown"
+            if im:
+                print(f"Event {event_id} is {state}; another process is handling it.")
+            else:
+                _print({"event_id": event_id, "status": state})
             return 0
-        _print(outcome.as_dict())
+        _report(outcome, cfg, store, notifier, im=im, foreground=True)
         return EXIT.get(outcome.status, 1)
 
     if cmd == "worker":
         orch = Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory))
+        notifier = Notifier(cfg.notify, store, auth=cfg.auth)
         while True:
-            for outcome in asyncio.run(orch.drain()):
-                _print(outcome.as_dict())
+            asyncio.run(orch.drain(on_outcome=lambda o: _report(o, cfg, store, notifier, im=im)))
             if args.once:
                 return 0
             time.sleep(args.poll)
 
     if cmd == "budget":
-        _print(CreditLedger(store, cfg.budget).status().as_dict() | {"auth_mode": cfg.auth.mode})
+        status = CreditLedger(store, cfg.budget).status()
+        if im:
+            print(render_budget(status, cfg.auth.mode))
+        else:
+            _print(status.as_dict() | {"auth_mode": cfg.auth.mode})
         return 0
 
     if cmd == "status":
@@ -145,10 +180,16 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
             review = store.get_review(args.key)
             if review is None:
                 raise ValueError(f"no review {args.key}")
+            if im:
+                print(render_review(review, store.rounds(args.key),
+                                    len(store.findings(args.key, ("open", "acknowledged")))))
+                return 0
             rounds = [{k: r[k] for k in ("number", "status", "trigger", "verdict", "cost_usd", "report_path",
                                          "error", "started_at")} for r in store.rounds(args.key)]
             _print({"key": review["key"], "status": review["status"], "session_id": review["session_id"],
                     "rounds": rounds})
+        elif im:
+            print(render_reviews(store.list_reviews()))
         else:
             _print([{k: r[k] for k in ("key", "kind", "status", "updated_at")} for r in store.list_reviews()])
         return 0
@@ -156,6 +197,9 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
     if cmd == "findings":
         statuses = None if args.all else ("open", "acknowledged")
         rows = store.findings(args.key, statuses)
+        if im:
+            print(render_findings(store, args.key, rows, max_chars=cfg.notify.max_chars))
+            return 0
         _print([{k: r[k] for k in ("id", "status", "severity", "category", "project", "file", "line", "title",
                                    "first_round", "last_round", "resolution_note")} for r in rows])
         return 0
@@ -171,7 +215,10 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
         if row is None or row["status"] not in ("failed", "deferred"):
             raise ValueError("only failed or deferred events can be retried")
         store.finish_event(args.event_id, "queued")
-        _print({"event_id": args.event_id, "status": "queued"})
+        if im:
+            print(f"📥 Event {args.event_id} is queued again; a worker will pick it up.")
+        else:
+            _print({"event_id": args.event_id, "status": "queued"})
         return 0
 
     if cmd == "memory":
@@ -222,6 +269,24 @@ def _sandbox_check(args: argparse.Namespace, cfg: Config) -> int:
         print(r.render(), file=sys.stderr)
     _print([{k: v for k, v in r.as_dict().items() if k != "output_tail"} for r in results])
     return 0 if all(r.passed for r in results) else 1
+
+
+def _report(outcome: Outcome, cfg: Config, store: Store, notifier: Notifier, *, im: bool,
+            foreground: bool = False) -> None:
+    """Print one outcome and push it to the IM when [notify] asks for it."""
+    try:
+        sent = notifier.notify(outcome, foreground=foreground)
+    except Exception as exc:  # noqa: BLE001 - a push must never stop the worker
+        sent = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    if sent is not None and not sent["ok"]:
+        print(f"review-agent: notify failed for event {outcome.event_id}: {sent['error']}", file=sys.stderr)
+    if im:
+        print(render_outcome(outcome, store, max_findings=cfg.notify.max_findings, max_chars=cfg.notify.max_chars))
+        if not foreground:
+            print()  # the worker prints a stream of messages; keep them apart
+    else:
+        _print(outcome.as_dict() | ({"notified": sent} if sent is not None else {}))
+    sys.stdout.flush()
 
 
 class _LazyRunner:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,21 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 SANDBOX_BACKENDS = ("docker", "local")
 AGENT_WRITES = ("pending", "auto", "off")
 PUBLISHERS = ("file", "github")
+NOTIFY_FORMATS = ("im", "json")
+# What a notification can be about: a completed round, any other handled
+# event (feedback, linking, a stored comment), or a skipped, deferred or
+# failed event.
+NOTIFY_KINDS = ("round", "done", "skipped", "deferred", "failed")
+# Variables the local sandbox passes through from the agent's own
+# environment, so host toolchains keep working. Everything else, credentials
+# included, is left out; add names with sandbox.env_passthrough.
+LOCAL_ENV_PASSTHROUGH = (
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
+    "JAVA_HOME", "GOPATH", "GOROOT", "GOCACHE", "GOMODCACHE", "CARGO_HOME", "RUSTUP_HOME", "NVM_DIR",
+    "PNPM_HOME", "VOLTA_HOME", "PYENV_ROOT", "SDKMAN_DIR", "ANDROID_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy",
+    "no_proxy",
+)
 
 
 class ConfigError(ValueError):
@@ -29,6 +44,11 @@ class AuthConfig:
     # `claude setup-token`), so runs draw from the plan's usage limits.
     mode: str = "api_key"
     api_key_env: str = "ANTHROPIC_API_KEY"
+    # Optional argv that prints the key, used when api_key_env is unset; for
+    # example the macOS Keychain: ["security", "find-generic-password",
+    # "-s", "review-agent", "-w"]. Keeps the key out of shell profiles and
+    # launchd plists.
+    api_key_command: tuple[str, ...] = ()
     oauth_token_env: str = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
@@ -76,8 +96,34 @@ class SandboxConfig:
     setup_network: str = "bridge"
     timeout_s: int = 1800
     output_tail_chars: int = 12000
-    allow_exec: bool = True
+    # sandbox_exec lets the model run commands of its choosing. On by default
+    # in Docker; off by default on the local backend, where a command runs on
+    # this machine as you.
+    allow_exec: bool | None = None
     run_as_host_user: bool = True
+    # Local backend only: extra variable names to pass through to commands.
+    env_passthrough: tuple[str, ...] = ()
+
+    @property
+    def exec_allowed(self) -> bool:
+        return self.backend == "docker" if self.allow_exec is None else self.allow_exec
+
+
+@dataclass(frozen=True)
+class NotifyConfig:
+    # argv of your own send-to-IM command. After an event is handled, the
+    # message is written to its stdin; "{reply_to}" in an argument is
+    # replaced by the event's reply_to (or default_reply_to). Empty: no push.
+    command: tuple[str, ...] = ()
+    format: str = "im"
+    on: tuple[str, ...] = ("round", "failed", "deferred")
+    # Also push results of `emit` calls that waited for them (their caller
+    # already has the result on stdout).
+    foreground: bool = False
+    default_reply_to: str = ""
+    max_findings: int = 5
+    max_chars: int = 1800
+    timeout_s: int = 30
 
 
 @dataclass(frozen=True)
@@ -117,6 +163,7 @@ class Config:
     sandbox: SandboxConfig
     projects: dict[str, ProjectConfig]
     integrations: dict[str, IntegrationConfig]
+    notify: NotifyConfig = field(default_factory=NotifyConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -148,7 +195,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f"[{name}] must be a table")
         return value
 
-    auth = _build(AuthConfig, section("auth"), "auth")
+    auth = _build(AuthConfig, _tuples(section("auth"), "api_key_command"), "auth")
+    auth = replace(auth, api_key_command=_resolve_argv(auth.api_key_command, base_dir))
     if auth.mode not in AUTH_MODES:
         raise ConfigError(f"auth.mode must be one of {AUTH_MODES}")
 
@@ -174,9 +222,24 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if unknown:
         raise ConfigError(f"review.publish has unknown publishers {sorted(unknown)}")
 
-    sandbox = _build(SandboxConfig, section("sandbox"), "sandbox")
+    sandbox = _build(SandboxConfig, _tuples(section("sandbox"), "env_passthrough"), "sandbox")
     if sandbox.backend not in SANDBOX_BACKENDS:
         raise ConfigError(f"sandbox.backend must be one of {SANDBOX_BACKENDS}")
+    secrets = {auth.api_key_env, auth.oauth_token_env, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+               "CLAUDE_CODE_OAUTH_TOKEN"}
+    leaked = sorted(secrets & set(sandbox.env_passthrough))
+    if leaked:
+        raise ConfigError(f"sandbox.env_passthrough must not pass credentials to PR code: {leaked}")
+
+    notify = _build(NotifyConfig, _tuples(section("notify"), "command", "on"), "notify")
+    if notify.format not in NOTIFY_FORMATS:
+        raise ConfigError(f"notify.format must be one of {NOTIFY_FORMATS}")
+    unknown_kinds = set(notify.on) - set(NOTIFY_KINDS)
+    if unknown_kinds:
+        raise ConfigError(f"notify.on has unknown kinds {sorted(unknown_kinds)}; known: {NOTIFY_KINDS}")
+    if notify.command and not all(isinstance(a, str) and a for a in notify.command):
+        raise ConfigError("notify.command must be a list of non-empty strings (argv, not a shell line)")
+    notify = replace(notify, command=_resolve_argv(notify.command, base_dir))
 
     projects: dict[str, ProjectConfig] = {}
     for name, body in section("projects").items():
@@ -195,6 +258,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f"[projects.{name}] needs image or dockerfile for the docker sandbox")
 
     integrations: dict[str, IntegrationConfig] = {}
+    if section("integrations") and sandbox.backend != "docker":
+        raise ConfigError("[integrations] profiles run with Docker Compose and need sandbox.backend = \"docker\"")
     for name, body in section("integrations").items():
         body = dict(body)
         body["projects"] = tuple(body.get("projects", ()))
@@ -216,7 +281,18 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         sandbox=sandbox,
         projects=projects,
         integrations=integrations,
+        notify=notify,
     )
+
+
+def _tuples(values: dict[str, Any], *keys: str) -> dict[str, Any]:
+    out = dict(values)
+    for key in keys:
+        if key in out:
+            if not isinstance(out[key], (list, tuple)) or not all(isinstance(v, str) for v in out[key]):
+                raise ConfigError(f"{key} must be a list of strings")
+            out[key] = tuple(out[key])
+    return out
 
 
 def _build(cls: type, values: dict[str, Any], where: str):
@@ -233,6 +309,14 @@ def _build(cls: type, values: dict[str, Any], where: str):
 def _resolve_path(value: str, base_dir: Path) -> Path:
     p = Path(os.path.expandvars(os.path.expanduser(str(value))))
     return p if p.is_absolute() else (base_dir / p).resolve()
+
+
+def _resolve_argv(argv: tuple[str, ...], base_dir: Path) -> tuple[str, ...]:
+    # A program given as a path (~/bin/send, ./send.sh) is resolved like other
+    # paths; a bare name (security, curl) is looked up on PATH when it runs.
+    if not argv or not isinstance(argv[0], str) or not (argv[0].startswith("~") or "/" in argv[0]):
+        return argv
+    return (str(_resolve_path(argv[0], base_dir)), *argv[1:])
 
 
 def _resolve_repo(value: str, base_dir: Path) -> str:
