@@ -368,6 +368,32 @@ pub async fn hold(
     detail: &str,
 ) -> Result<Option<ProviderGuard>, crate::Error> {
     let guard = reserve(daemon, app, kind, detail).await?;
+    quiet_window(daemon, app).await?;
+    Ok(Some(guard))
+}
+
+/// Holds a session's app for a send without looking at the foreground
+/// window. Only a send that turns out to drive the app's controls checks it
+/// afterwards (`quiet_window`); a Claude peer or app-server IPC delivery
+/// never touches the window, so a busy or missing one cannot stop it
+/// (ADR 0509).
+pub async fn hold_send(
+    daemon: &crate::Daemon,
+    agent: &AgentService,
+    session: &str,
+) -> Result<Option<ProviderGuard>, crate::Error> {
+    let short: String = session.chars().take(20).collect();
+    let Some((app, kind)) = session_app(agent, session) else {
+        return Ok(None);
+    };
+    reserve(daemon, app, kind, &format!("send {short}"))
+        .await
+        .map(Some)
+}
+
+/// Refuses while a person may be using the app's foreground window: when the
+/// app is in front, its focused window must exist and have been quiet.
+pub async fn quiet_window(daemon: &crate::Daemon, app: &App) -> Result<(), crate::Error> {
     // A platform without desktop control never reads the host's foreground
     // window: the operation is refused for lack of control (ADR 0343).
     // Under a Locked Use lease the cover owns the focus and the lease's own
@@ -392,7 +418,9 @@ pub async fn hold(
         .await
         .map_err(|e| crate::Error::Unavailable(e.to_string().into()))??;
     }
-    Ok(Some(guard))
+    #[cfg(not(target_os = "macos"))]
+    let _ = (daemon, app);
+    Ok(())
 }
 
 /// Holds the app a session lives in: a desktop chat's app for a chat
