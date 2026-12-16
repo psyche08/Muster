@@ -623,3 +623,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0511](0511-standing-unlock-under-the-locked-use-cover.md) | Accepted; source verified, device check pending | A standing unlock under the Locked Use cover, from a locked-and-idle delay until local input |
 | [0512](0512-release-1-9-0.md) | Accepted; published for macOS | Muster 1.9.0 |
 | [0513](0513-provider-quota-through-provider-clis.md) | Accepted; source verified, installed menu check pending | Read Claude, Gemini (Antigravity) and Grok quota windows through each provider's own CLI |
+| [0517](0517-answer-codex-desktop-approvals-over-ipc.md) | Accepted; source and bundled app-server verified, device check pending | Answer Codex desktop approvals over the app-server IPC |
