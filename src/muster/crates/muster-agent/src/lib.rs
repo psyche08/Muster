@@ -24,6 +24,8 @@ pub mod codex;
 pub mod codex_approvals;
 pub mod codex_global_state;
 mod codex_history;
+#[cfg(target_os = "macos")]
+pub mod codex_resume;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod codex_writer;
 pub mod controller;
@@ -270,6 +272,10 @@ pub struct AgentService {
     history_warming: Mutex<HashSet<String>>,
     #[cfg(any(windows, target_os = "macos"))]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
+    /// The children that run a turn Muster continued in a thread while its
+    /// desktop app is closed, by session (ADR 0515).
+    #[cfg(target_os = "macos")]
+    resumed_turns: Mutex<HashMap<String, Arc<cli::runtime::process::Process>>>,
     /// Codex desktop approvals answered over IPC (ADR 0517).
     #[cfg(any(windows, target_os = "macos"))]
     desktop_approvals: codex_approvals::DesktopApprovals,

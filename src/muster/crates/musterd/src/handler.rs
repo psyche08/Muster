@@ -3796,8 +3796,31 @@ async fn native_operation(
     } else {
         None
     };
+    // A Codex thread whose app is closed and that no other process has
+    // open continues in Muster's own app-server child, with the same
+    // queue, ledger and write guard (ADR 0515). Its refusals are recorded
+    // like the app's: a duplicate of an earlier operation gets that
+    // operation's outcome, not a new refusal.
     #[cfg(target_os = "macos")]
-    let native = !plugin && writer.is_none() && peer.is_none() && !ipc_answer;
+    let (resumed, refused) = if !plugin
+        && writer.is_none()
+        && peer.is_none()
+        && matches!(&request, Req::AgentSend(_))
+        && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+    {
+        match crate::agent_bridge::closed_app_thread(agent, &session).await {
+            Ok(thread) => (thread, None),
+            Err(error) => (None, Some(error)),
+        }
+    } else {
+        (None, None)
+    };
+    #[cfg(target_os = "macos")]
+    let resuming = resumed.is_some() || refused.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let resuming = false;
+    #[cfg(target_os = "macos")]
+    let native = !plugin && writer.is_none() && peer.is_none() && !resuming && !ipc_answer;
     #[cfg(windows)]
     let native = !plugin && writer.is_none() && !ipc_answer;
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -3833,6 +3856,10 @@ async fn native_operation(
     // worker stack, including when the provider has a native fallback.
     let prepare = Box::pin(async {
         #[cfg(target_os = "macos")]
+        if let Some(error) = refused {
+            return Err(error);
+        }
+        #[cfg(target_os = "macos")]
         if matches!(action, NativePreparation::Send)
             && native
             && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
@@ -3852,6 +3879,8 @@ async fn native_operation(
             "native"
         } else if plugin {
             "plugin"
+        } else if resuming {
+            "resume"
         } else {
             "IPC"
         };
@@ -3914,6 +3943,10 @@ async fn native_operation(
                 #[cfg(any(windows, target_os = "macos"))]
                 if let Some(writer) = writer {
                     return Ok(writer.send(&agent, &r.session, &text).await?);
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(thread) = resumed {
+                    return Ok(thread.send(&agent, &text, None).await?);
                 }
                 #[cfg(target_os = "macos")]
                 if let Some(peer) = peer {

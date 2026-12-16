@@ -554,7 +554,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0442](0442-read-claude-desktop-suggestion-before-forking.md) | Accepted; macOS source tests verified, integration rerun and installed acceptance pending | Read Claude Desktop's own suggestion before forking |
 | [0443](0443-plain-windows-folder-paths.md) | Accepted; source tests verified on macOS, Windows and Linux, fixture follow-up included; installed acceptance pending | Write Windows folders without the verbatim prefix |
 | [0444](0444-windows-system-updater-trusted-by-the-release-key.md) | Proposed; nothing implemented | Update Windows installations from a SYSTEM updater that trusts the release key instead of Windows Installer patches |
-| [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending; command-socket case superseded by 0447 | Refuse with the cause when a session's desktop app is not running |
+| [0445](0445-refuse-with-the-cause-when-a-sessions-app-is-not-running.md) | Accepted; source tests verified, installed-device acceptance pending; command-socket case superseded by 0447; amended by 0515 | Refuse with the cause when a session's desktop app is not running |
 | [0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md) | Accepted; source tests verified against a scripted Orca, running-instance and installed-device acceptance pending | Send to a Codex or Claude Code CLI in an Orca terminal through Orca |
 | [0447](0447-remove-catdesk-support.md) | Accepted; source tests verified on macOS, other platforms and installed-device acceptance pending | Remove CatDesk support; settings, grants and rows that still name it load and match nothing |
 | [0448](0448-reconnect-a-display-when-none-is-left-active.md) | Accepted (owner decision 2026-12-10); source and narrow checks only, coordinator checks and device acceptance pending | Reconnect a disconnected display by itself when none is left active, once someone is at the Mac, within bounds |
@@ -600,7 +600,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0488](0488-windows-codex-title-menu.md) | Accepted | Resolve the Windows Codex title menu before 1.8.0 |
 | [0489](0489-single-dots-home.md) | Accepted | Show the single ChatGPT Dots home conversation |
 | [0490](0490-release-1-8-1.md) | Accepted, released | Release Muster 1.8.1 from the Dots integration |
-| [0491](0491-persistent-desktop-ipc.md) | Accepted | Keep desktop Code IPC available across launches on Mac and Windows |
+| [0491](0491-persistent-desktop-ipc.md) | Accepted; amended by 0515 | Keep desktop Code IPC available across launches on Mac and Windows |
 | [0492](0492-orca-session-ownership.md) | Accepted | Keep Orca terminal sessions on Orca and match split Codex questions |
 | [0493](0493-orca-runtime-codex.md) | Accepted | Discover linked Codex sessions in Orca’s runtime home |
 | [0494](0494-desktop-send-preparation.md) | Accepted | Record desktop send preparation failures in the existing ledger |
@@ -624,5 +624,6 @@ superseding decisions get new numbers and bidirectional links.
 | [0512](0512-release-1-9-0.md) | Accepted; published for macOS | Muster 1.9.0 |
 | [0513](0513-provider-quota-through-provider-clis.md) | Accepted; source verified, installed menu check pending | Read Claude, Gemini (Antigravity) and Grok quota windows through each provider's own CLI |
 | [0514](0514-cheaper-catalog-projection-and-visibility.md) | Accepted; source verified, device measurement pending | Watching clients share one catalog build, check visibility against a cached exact owner set, and read nested children's states without building their summaries |
+| [0515](0515-continue-a-codex-thread-while-the-app-is-closed.md) | Accepted; source verified, device check pending | Continue a Codex thread in Muster's own app-server child while the Codex app is closed and nothing holds the thread |
 | [0516](0516-find-an-orca-terminal-cli-by-its-process.md) | Accepted; source tests verified, installed check pending | Find the Orca terminal of a CLI that Orca's record does not name by the CLI's process |
 | [0517](0517-answer-codex-desktop-approvals-over-ipc.md) | Accepted; source and bundled app-server verified, device check pending | Answer Codex desktop approvals over the app-server IPC |
