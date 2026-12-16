@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs `review-agent worker` in the background on macOS, so queued and
+  deferred events are handled and their results pushed through [notify].
+  Adjust the two paths in the command, then:
+    cp com.example.review-agent.worker.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.review-agent.worker.plist
+  A login shell (zsh -l) gives builds the same PATH as your terminal. The API
+  key comes from auth.api_key_command (Keychain), not from this file.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.review-agent.worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>exec "$HOME/src/Muster/addons/code-review-agent/.venv/bin/review-agent" -c "$HOME/.review-agent/review-agent.toml" worker --poll 15</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/review-agent-worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/review-agent-worker.log</string>
+</dict>
+</plist>

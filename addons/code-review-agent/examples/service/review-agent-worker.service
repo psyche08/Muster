@@ -1,0 +1,17 @@
+# Runs `review-agent worker` as a systemd user service on Linux.
+# Adjust the paths, then:
+#   cp review-agent-worker.service ~/.config/systemd/user/
+#   systemctl --user enable --now review-agent-worker
+# Put REVIEW_AGENT_ANTHROPIC_API_KEY in an EnvironmentFile readable only by
+# you (chmod 600), or use auth.api_key_command with your secret store.
+[Unit]
+Description=review-agent worker
+
+[Service]
+ExecStart=/bin/sh -lc 'exec "$HOME/src/Muster/addons/code-review-agent/.venv/bin/review-agent" -c "$HOME/.review-agent/review-agent.toml" worker --poll 15'
+EnvironmentFile=-%h/.review-agent/env
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

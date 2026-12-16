@@ -17,7 +17,11 @@ It does not depend on any Muster crate.
   dedicated to the contracts between them.
 - **Simulated environment**: builds, tests and ad-hoc commands run in
   disposable Docker containers without network, and several projects can be
-  brought up together with Docker Compose for integration tests.
+  brought up together with Docker Compose for integration tests. Without
+  Docker, the `local` backend builds in the PR checkouts on your machine.
+- **Chat-driven**: `--format im` prints short chat-ready text, and a
+  `[notify]` command pushes results that nobody is waiting for (queued,
+  deferred) back to the chat that asked.
 - **Memory**: conventions, known false positives, recurring pitfalls and
   cross-project contracts are kept per project and fed into later reviews.
 - **Monthly credit budget**: spending is tracked per billing cycle and capped
@@ -69,8 +73,77 @@ cp examples/review-agent.toml review-agent.toml   # then edit projects and budge
 export REVIEW_AGENT_ANTHROPIC_API_KEY=...          # key from the linked Console org
 ```
 
-Requires Python 3.11+, git, and Docker for the sandbox. The SDK package
-bundles the Claude Code binary it drives.
+Requires Python 3.11+ and git; Docker for the isolated sandbox, or the
+`local` backend without it. The SDK package bundles the Claude Code binary
+it drives. On your own computer without Docker, start from
+`examples/personal.toml` instead (next section).
+
+## Running on your own computer from a chat
+
+`examples/personal.toml` is set up for a machine without Docker that an IM
+bot drives:
+
+1. **Key**: keep `auth.mode = "api_key"` (the plan's monthly API credits)
+   and store the key once in the macOS Keychain:
+   `security add-generic-password -s review-agent -a "$USER" -w`. With
+   `auth.api_key_command` set, the agent reads it from there when
+   `api_key_env` is unset, so the key is in no shell profile or plist.
+2. **Config**: copy the example to `~/.review-agent/review-agent.toml` and
+   edit the projects. `sandbox.backend = "local"` builds and tests in the PR
+   checkouts as you: review only repositories whose authors you trust.
+3. **Worker**: run `review-agent worker` in the background so queued and
+   deferred events are handled: `examples/service/` has a launchd agent for
+   macOS and a systemd user unit for Linux.
+4. **Bot**: have the bot call `review-agent --format im emit ...` (or set
+   `REVIEW_AGENT_FORMAT=im`) and post what it prints. Put the chat's id in
+   the payload as `reply_to`.
+5. **Push**: set `notify.command` to a program that sends a message to your
+   IM (`examples/notify/im-send.sh` posts it to an HTTP endpoint). After the
+   worker handles an event, the agent runs it with the message on stdin.
+
+The bot can wait or not:
+
+```sh
+# Wait for the round (minutes); stdout is the chat message.
+review-agent --format im emit pr.opened --payload \
+  '{"project": "api", "pr": 42, "head_sha": "...", "reply_to": "chat-1234"}'
+
+# Answer at once; the worker reviews it and pushes the result to chat-1234.
+review-agent --format im emit pr.opened --no-wait --payload '{...same...}'
+#   📥 Queued as event 17 (api#42). The result will be sent here when it is done.
+```
+
+A finished round reads like this in the chat:
+
+```text
+❌ Request changes · pr:api#42 round 2
+1 new · 2 open · 3 resolved · $1.84
+The retry loop now holds the lock across the network call; ...
+• blocker F-3fa9c1d2 Lock held across await (api/src/sync.rs:88) (new)
+• major F-91b0e7aa Retry count not reset on success (api/src/sync.rs:120)
+Report: ~/.review-agent/reports/pr-api-42/round-2.md
+```
+
+`findings`, `status`, `budget` and `retry` also print chat text with
+`--format im`; `memory` and `sandbox-check` stay JSON.
+
+The notify command is an argv list, not a shell line. It gets:
+
+- on stdin, the chat text (`format = "im"`), or the outcome as JSON with a
+  `text` field (`format = "json"`);
+- `REVIEW_AGENT_REPLY_TO` (the event's `reply_to`, else
+  `notify.default_reply_to`), `REVIEW_AGENT_KIND` (`round`, `done`,
+  `skipped`, `deferred`, `failed`), `REVIEW_AGENT_STATUS`,
+  `REVIEW_AGENT_EVENT_ID`, `REVIEW_AGENT_REVIEW`, `REVIEW_AGENT_ROUND`,
+  `REVIEW_AGENT_VERDICT` and `REVIEW_AGENT_REPORT` in its environment, but
+  not the Claude API key or OAuth token;
+- `{reply_to}` in any argument replaced by the same value.
+
+`notify.on` chooses what is pushed (default: finished rounds, failures and
+budget deferrals; a round waiting a few minutes for another worker is not
+pushed). Results of an `emit` that waited are not pushed, since the bot
+already has them, unless `notify.foreground = true`. A failed push is logged
+to stderr and does not fail the event.
 
 ## Events
 
@@ -148,8 +221,21 @@ An `[integrations.<name>]` profile runs a Docker Compose file with
 `REVIEW_WS_<PROJECT>` pointing at each worktree, and reports the exit code of
 its test service. See `examples/integration/docker-compose.yml`.
 
-`backend = "local"` runs commands on the host and is only for trusted
-repositories: PR code then runs with your privileges.
+`backend = "local"` runs commands on the host, in the PR's checkout, for a
+machine without Docker. It is only for trusted repositories: PR code (build
+scripts, tests, install hooks) then runs as you, with your files and
+network. Two things are still kept from it:
+
+- Commands get only a short list of variables from the agent's environment
+  (`PATH`, `HOME`, locale, toolchain homes such as `CARGO_HOME` or
+  `JAVA_HOME`, proxies), plus the project's `env` and `CI=1`. The Claude API
+  key and OAuth token are never passed; add other names with
+  `sandbox.env_passthrough`.
+- `sandbox_exec`, which runs commands the model chooses, is off unless
+  `allow_exec = true`. Configured steps still run.
+
+Integration profiles need Docker Compose, so they require
+`backend = "docker"`.
 
 Setup commands run the PR's own dependency manifests with network access
 (`setup_network`), and package managers can run install scripts from them.
@@ -187,8 +273,9 @@ The PR under review is untrusted input, so the agent is locked down:
   general-purpose subagents are disabled.
 - A `PreToolUse` hook keeps file reads inside the review workspace, for the
   subagents too.
-- Code runs only in the sandbox; subagents cannot start subagents; each round
-  has a cost cap.
+- Code runs only through the sandbox tools; subagents cannot start
+  subagents; each round has a cost cap. With the `local` backend that code is
+  not isolated from your machine (see Sandbox).
 - Agent-written memories need approval by default, and GitHub posting is
   opt-in.
 
@@ -201,6 +288,7 @@ pip install -e '.[test]' && pytest
 The suite drives complete flows with a scripted agent against real git
 repositories, SQLite and the local sandbox: multi-round reviews, feedback and
 suppression, requirement linking across two projects, budget deferral,
-superseded events and the CLI. It checks the SDK options and the path guard
+superseded events, the CLI, chat output and IM pushes, and the local
+sandbox's environment. It checks the SDK options and the path guard
 but makes no model calls. The Docker backend is covered by its command line
 only.
