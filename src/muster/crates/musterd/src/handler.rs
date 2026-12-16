@@ -3381,6 +3381,8 @@ async fn claude_ax_fallback(
         ownership,
         Default::default(),
         async {
+            // The send was held without the window check for the peer.
+            crate::agent_bridge::quiet_window(daemon, app).await?;
             quiet_before_send(agent, session).await?;
             agent.require_desktop_input(session)?;
             crate::agent_bridge::ensure_native(daemon, agent.clone(), session, false).await?;
@@ -3608,6 +3610,10 @@ async fn native_operation(
     // FIFO for this provider, including navigation, input and its receipt.
     let held = if plugin && matches!(&request, Req::AgentSend(_)) {
         crate::agent_bridge::hold_plugin_prompt(daemon, agent, &session).await
+    } else if matches!(&request, Req::AgentSend(_)) {
+        // The foreground window is checked once the send is known to drive
+        // the app (below), never for a peer or IPC delivery (ADR 0509).
+        crate::agent_bridge::hold_send(daemon, agent, &session).await
     } else {
         crate::agent_bridge::hold_session(daemon, agent, &session, what).await
     };
@@ -3682,6 +3688,13 @@ async fn native_operation(
     let native = !plugin;
     if native && matches!(&request, Req::AgentSend(_)) {
         require_accessibility()?;
+        if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session) {
+            crate::agent_bridge::quiet_window(daemon, app)
+                .await
+                .inspect_err(|error| {
+                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=foreground_window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                })?;
+        }
     }
     #[cfg(target_os = "macos")]
     let app = native
