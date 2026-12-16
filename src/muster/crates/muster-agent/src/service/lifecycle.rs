@@ -53,6 +53,8 @@ impl AgentService {
             desktop_writes: Default::default(),
             #[cfg(target_os = "macos")]
             resumed_turns: Default::default(),
+            #[cfg(any(windows, target_os = "macos"))]
+            desktop_approvals: Default::default(),
             open_locks: Mutex::new(HashMap::new()),
             chatgpt_catalog: Mutex::new(chat_catalog::LocalCatalog::default()),
             config,
@@ -74,6 +76,7 @@ impl AgentService {
                 watching: HashMap::new(),
                 predictions: HashMap::new(),
             }),
+            catalog_feed: Mutex::default(),
             events,
             controller_events: ctl_tx,
             cloud,

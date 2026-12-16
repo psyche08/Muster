@@ -382,11 +382,22 @@ pub async fn hold_send(
     agent: &AgentService,
     session: &str,
 ) -> Result<Option<ProviderGuard>, crate::Error> {
+    hold_without_window(daemon, agent, session, "send").await
+}
+
+/// Holds a session's app for an operation that never touches its window,
+/// such as an approval answered over app-server IPC (ADR 0517).
+pub async fn hold_without_window(
+    daemon: &crate::Daemon,
+    agent: &AgentService,
+    session: &str,
+    what: &str,
+) -> Result<Option<ProviderGuard>, crate::Error> {
     let short: String = session.chars().take(20).collect();
     let Some((app, kind)) = session_app(agent, session) else {
         return Ok(None);
     };
-    reserve(daemon, app, kind, &format!("send {short}"))
+    reserve(daemon, app, kind, &format!("{what} {short}"))
         .await
         .map(Some)
 }

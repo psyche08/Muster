@@ -68,9 +68,12 @@ impl<'a> SessionRef<'a> {
         if let Some((provider, remote)) = cloud(id) {
             return SessionRef::Cloud { provider, remote };
         }
+        // As `chat_prefix`, matched without building it: every catalog
+        // lookup parses its id.
         for app in ChatApp::ALL {
-            let prefix = chat_prefix(app);
-            if let Some(key) = id.strip_prefix(prefix.as_str())
+            if let Some(key) = id
+                .strip_prefix(app.provider().as_str())
+                .and_then(|rest| rest.strip_prefix(CHAT_INFIX))
                 && !key.is_empty()
             {
                 return SessionRef::Chat { app, key };
@@ -91,8 +94,10 @@ impl<'a> SessionRef<'a> {
 }
 
 /// The prefix of an app's chat session ids.
+const CHAT_INFIX: &str = "-chat-";
+
 pub fn chat_prefix(app: ChatApp) -> String {
-    format!("{}-chat-", app.provider().as_str())
+    format!("{}{CHAT_INFIX}", app.provider().as_str())
 }
 
 fn side_chat(id: &str) -> Option<(&str, &str)> {

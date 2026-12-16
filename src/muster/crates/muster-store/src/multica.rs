@@ -157,6 +157,55 @@ fn read(conn: &Connection, reference: &str) -> Result<Option<Record>> {
     .transpose()
 }
 
+/// The owned native sessions as of one ownership revision: the number of
+/// rows it was read from.
+#[derive(Debug)]
+pub struct OwnerSet {
+    revision: u64,
+    native: std::collections::HashSet<String>,
+    sessions: std::collections::HashSet<(String, String)>,
+}
+
+impl OwnerSet {
+    fn load(conn: &Connection) -> Result<Self> {
+        let mut query = conn.prepare("SELECT native_key FROM multica_owners")?;
+        let mut native = std::collections::HashSet::new();
+        let mut sessions = std::collections::HashSet::new();
+        for key in query.query_map([], |row| row.get::<_, String>(0))? {
+            let key = key?;
+            // As `json_extract(native_key, '$.device' | '$.session')`.
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&key)
+                && let (Some(device), Some(session)) =
+                    (value["device"].as_str(), value["session"].as_str())
+            {
+                sessions.insert((device.to_owned(), session.to_owned()));
+            }
+            native.insert(key);
+        }
+        Ok(Self {
+            revision: native.len() as u64,
+            native,
+            sessions,
+        })
+    }
+
+    /// The ownership revision this set was read at.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Whether a task owns `native`: [`Store::multica_owner`] is `Some`.
+    pub fn owned(&self, native: &NativeSession) -> Result<bool> {
+        Ok(self.native.contains(&serde_json::to_string(native)?))
+    }
+
+    /// As [`Store::multica_has_session`].
+    pub fn has_session(&self, device: &str, session: &str) -> bool {
+        self.sessions
+            .contains(&(device.to_owned(), session.to_owned()))
+    }
+}
+
 impl Store {
     /// Deny-only fallback when native discovery cannot prove a store identity.
     /// It must never authorize a session or associate an unknown store with a task.
@@ -175,6 +224,23 @@ impl Store {
             [],
             |row| row.get::<_, i64>(0),
         )? as u64)
+    }
+
+    /// Every owned native session at the current ownership revision, read
+    /// again only when the revision has moved. Rows are only ever added
+    /// (`INSERT OR IGNORE` on a primary key), so a set loaded at a revision
+    /// answers [`Self::multica_owner`] and [`Self::multica_has_session`]
+    /// exactly as they would until the row count changes. A visibility pass
+    /// asks for hundreds of sessions at once; this is one count query.
+    pub fn multica_owner_set(&self) -> Result<std::sync::Arc<OwnerSet>> {
+        let mut cached = self.owners.lock().unwrap();
+        let revision = self.multica_ownership_revision()?;
+        if let Some(set) = cached.as_ref().filter(|set| set.revision == revision) {
+            return Ok(set.clone());
+        }
+        let set = std::sync::Arc::new(OwnerSet::load(&self.conn.lock().unwrap())?);
+        *cached = Some(set.clone());
+        Ok(set)
     }
 
     /// Returns the existing exact operation without authorizing another create.
@@ -408,6 +474,45 @@ mod tests {
         );
         assert!(store.multica_unconfirmed(&record.reference).is_err());
     }
+    /// The owner set answers as the queries it replaces, and is read again
+    /// once a reservation adds an owner.
+    #[test]
+    fn the_owner_set_answers_as_the_store_and_follows_new_owners() {
+        let store = Store::open_memory().unwrap();
+        let empty = store.multica_owner_set().unwrap();
+        assert_eq!(empty.revision(), 0);
+        let request = reservation();
+        assert!(!empty.owned(&request.native).unwrap());
+        assert!(!empty.has_session(&request.native.device, &request.native.session));
+        assert!(std::sync::Arc::ptr_eq(
+            &empty,
+            &store.multica_owner_set().unwrap()
+        ));
+
+        store.multica_reserve(&request).unwrap();
+        let set = store.multica_owner_set().unwrap();
+        assert_eq!(set.revision(), store.multica_ownership_revision().unwrap());
+        let mut other = request.native.clone();
+        other.store = "store-b".into();
+        for native in [&request.native, &other] {
+            assert_eq!(
+                set.owned(native).unwrap(),
+                store.multica_owner(native).unwrap().is_some()
+            );
+        }
+        for (device, session) in [
+            ("device-a", "session-a"),
+            ("other-device", "session-a"),
+            ("device-a", "session-b"),
+        ] {
+            assert_eq!(
+                set.has_session(device, session),
+                store.multica_has_session(device, session).unwrap(),
+                "{device} {session}"
+            );
+        }
+    }
+
     #[test]
     fn restart_and_unknown_keep_identity_and_do_not_authorize_recreation() {
         let dir = tempfile::tempdir().unwrap();

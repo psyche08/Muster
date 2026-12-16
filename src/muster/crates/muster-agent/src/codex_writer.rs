@@ -84,7 +84,68 @@ pub async fn connect_owner(path: &Path) -> Option<(UnixStream, u32)> {
     Some((UnixStream::from_std(socket.into()).ok()?, pid))
 }
 
-type Socket = WebSocketStream<UnixStream>;
+pub(crate) type Socket = WebSocketStream<UnixStream>;
+
+/// Where a desktop's app-server serves Muster: the opt-in relay first, then
+/// the managed daemon (ADR 0476).
+pub(crate) async fn endpoint(home: &Path) -> (&'static str, std::path::PathBuf) {
+    let private = home.join("muster-desktop/owner.sock");
+    if tokio::fs::try_exists(&private).await.unwrap_or(false) {
+        ("relay", private)
+    } else {
+        (
+            "managed",
+            home.join("app-server-control/app-server-control.sock"),
+        )
+    }
+}
+
+/// A verified, initialized connection. `capabilities` is sent as is in
+/// `initialize`; frames that arrive before its reply are dropped.
+pub(crate) async fn connect(
+    path: &Path,
+    verify: impl FnOnce(u32) -> bool + Send + 'static,
+    capabilities: Option<Value>,
+) -> Result<Socket, IpcIssue> {
+    let (stream, pid) = connect_owner(path).await.ok_or(IpcIssue::Connection)?;
+    if !tokio::task::spawn_blocking(move || verify(pid))
+        .await
+        .unwrap_or(false)
+    {
+        return Err(IpcIssue::Identity);
+    }
+    let (mut socket, _) = client_async("ws://localhost/rpc", stream)
+        .await
+        .map_err(|_| IpcIssue::Handshake)?;
+    let mut params = json!({"clientInfo":{"name":"muster","version":env!("CARGO_PKG_VERSION")}});
+    if let Some(capabilities) = capabilities {
+        params["capabilities"] = capabilities;
+    }
+    let message = json!({"id":0,"method":"initialize","params":params});
+    socket
+        .send(Message::text(message.to_string()))
+        .await
+        .map_err(|_| IpcIssue::Initialize)?;
+    loop {
+        let Some(Ok(frame)) = socket.next().await else {
+            return Err(IpcIssue::Initialize);
+        };
+        let Message::Text(text) = frame else { continue };
+        let reply: Value = serde_json::from_str(&text).map_err(|_| IpcIssue::Protocol)?;
+        if reply.get("method").is_some() || reply["id"] != 0 {
+            continue;
+        }
+        if reply.get("result").is_none() {
+            return Err(IpcIssue::Initialize);
+        }
+        break;
+    }
+    socket
+        .send(Message::text(json!({"method":"initialized"}).to_string()))
+        .await
+        .map_err(|_| IpcIssue::Initialize)?;
+    Ok(socket)
+}
 
 /// Diagnostic only. Never use a previous probe to authorize a send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -159,7 +220,7 @@ impl AgentService {
             .filter(|g| g.is_unconfirmed())
     }
 
-    fn desktop_codex(&self, id: &str) -> bool {
+    pub(crate) fn desktop_codex(&self, id: &str) -> bool {
         let candidate = is_uuid(id)
             && !self.orca_only(id)
             && self.inner.lock().unwrap().catalog.get(id).is_some_and(|d| {
@@ -187,15 +248,7 @@ impl AgentService {
         let Some(home) = &self.config.codex_home else {
             return Ok((None, None));
         };
-        let private = home.join("muster-desktop/owner.sock");
-        let (endpoint, path) = if tokio::fs::try_exists(&private).await.unwrap_or(false) {
-            ("relay", private)
-        } else {
-            (
-                "managed",
-                home.join("app-server-control/app-server-control.sock"),
-            )
-        };
+        let (endpoint, path) = endpoint(home).await;
         // Missing daemon or a different runtime: no write has been attempted.
         let discovery = timeout(Duration::from_secs(2), async {
             if matches!(tokio::fs::try_exists(&path).await, Ok(false)) {
@@ -350,28 +403,10 @@ impl Rpc {
         path: &Path,
         verify: impl FnOnce(u32) -> bool + Send + 'static,
     ) -> Result<Self, IpcIssue> {
-        let (stream, pid) = connect_owner(path).await.ok_or(IpcIssue::Connection)?;
-        if !tokio::task::spawn_blocking(move || verify(pid))
-            .await
-            .unwrap_or(false)
-        {
-            return Err(IpcIssue::Identity);
-        }
-        let (socket, _) = client_async("ws://localhost/rpc", stream)
-            .await
-            .map_err(|_| IpcIssue::Handshake)?;
-        let mut rpc = Self { socket, next: 0 };
-        rpc.call(
-            "initialize",
-            json!({"clientInfo":{"name":"muster","version":env!("CARGO_PKG_VERSION")}}),
-        )
-        .await
-        .ok_or(IpcIssue::Initialize)?;
-        rpc.socket
-            .send(Message::text(json!({"method":"initialized"}).to_string()))
-            .await
-            .map_err(|_| IpcIssue::Initialize)?;
-        Ok(rpc)
+        Ok(Self {
+            socket: connect(path, verify, None).await?,
+            next: 0,
+        })
     }
 
     async fn read(&mut self, id: &str) -> Option<Value> {
@@ -435,25 +470,25 @@ impl Rpc {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[cfg(target_os = "macos")]
     use std::os::unix::fs::PermissionsExt;
     #[cfg(target_os = "macos")]
-    use tokio::net::UnixListener;
+    pub(crate) use tokio::net::UnixListener;
 
     #[cfg(windows)]
-    struct UnixListener(socket2::Socket);
+    pub(crate) struct UnixListener(socket2::Socket);
     #[cfg(windows)]
     impl UnixListener {
-        fn bind(path: &Path) -> std::io::Result<Self> {
+        pub(crate) fn bind(path: &Path) -> std::io::Result<Self> {
             use socket2::{Domain, SockAddr, Socket, Type};
             let listener = Socket::new(Domain::UNIX, Type::STREAM, None)?;
             listener.bind(&SockAddr::unix(path)?)?;
             listener.listen(4)?;
             Ok(Self(listener))
         }
-        async fn accept(&self) -> std::io::Result<(UnixStream, ())> {
+        pub(crate) async fn accept(&self) -> std::io::Result<(UnixStream, ())> {
             let listener = self.0.try_clone()?;
             listener.set_nonblocking(true)?;
             let (socket, _) = timeout(Duration::from_secs(5), async {
@@ -473,7 +508,7 @@ mod tests {
     }
     use tokio_tungstenite::accept_async;
 
-    const ID: &str = "00000000-1234-4567-89ab-000000000001";
+    pub(crate) const ID: &str = "00000000-1234-4567-89ab-000000000001";
     const TURN: &str = "00000000-1234-4567-89ab-000000000002";
 
     fn thread() -> Value {
@@ -481,12 +516,12 @@ mod tests {
             "status":{"type":"idle"},"canAcceptDirectInput":true,"ephemeral":false})
     }
 
-    async fn frame(ws: &mut Socket) -> Value {
+    pub(crate) async fn frame(ws: &mut Socket) -> Value {
         let msg = ws.next().await.unwrap().unwrap();
         serde_json::from_str(msg.to_text().unwrap()).unwrap()
     }
 
-    async fn respond(ws: &mut Socket, method: &str, result: Value) -> Value {
+    pub(crate) async fn respond(ws: &mut Socket, method: &str, result: Value) -> Value {
         let call = frame(ws).await;
         assert_eq!(call["method"], method);
         let reply = json!({"id":call["id"],"result":result});
@@ -494,7 +529,7 @@ mod tests {
         call["params"].clone()
     }
 
-    async fn fixture() -> (tempfile::TempDir, Arc<AgentService>, UnixListener) {
+    pub(crate) async fn fixture() -> (tempfile::TempDir, Arc<AgentService>, UnixListener) {
         let home = tempfile::Builder::new()
             .prefix("owner")
             .tempdir_in(if cfg!(windows) {
@@ -528,7 +563,7 @@ mod tests {
         (home, agent, listener)
     }
 
-    async fn join(listener: UnixListener) -> Socket {
+    pub(crate) async fn join(listener: UnixListener) -> Socket {
         let (stream, _) = listener.accept().await.unwrap();
         let mut s = accept_async(stream).await.unwrap();
         respond(&mut s, "initialize", json!({})).await;
@@ -536,7 +571,7 @@ mod tests {
         s
     }
 
-    fn local(pid: u32) -> bool {
+    pub(crate) fn local(pid: u32) -> bool {
         pid == std::process::id()
     }
 
