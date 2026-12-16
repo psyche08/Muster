@@ -1,0 +1,131 @@
+"""Round reports and where they are published.
+
+Every round writes Markdown and JSON under <state>/reports/<review>/.
+With "github" in review.publish, the round's report is also posted as a
+comment on each PR in scope through the `gh` CLI (projects need a `github`
+owner/name). Posting is opt-in because it speaks for you on the PR.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from .budget import BudgetStatus
+from .config import Config
+from .context import ProjectScope
+from .sandbox import RunResult
+from .workspace import slug
+
+SEVERITY_ORDER = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
+VERDICT_LABEL = {"approve": "Approve", "comment": "Comment", "request_changes": "Request changes"}
+
+
+def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings: list[Any],
+                    scopes: dict[str, ProjectScope], runs: list[RunResult], reconcile: dict[str, Any],
+                    cost_usd: float, budget: BudgetStatus, requirement: Any = None,
+                    only_project: str | None = None) -> str:
+    out: list[str] = []
+    w = out.append
+    w(f"## Code review: {key}, round {round_no}")
+    w(f"**Verdict: {VERDICT_LABEL.get(output['verdict'], output['verdict'])}**")
+    if requirement is not None:
+        w(f"Requirement **{requirement['id']}**: {requirement['title']}")
+    heads = ", ".join(f"{p}#{s.pr} @ `{s.changes.head_sha[:10]}`" for p, s in scopes.items())
+    w(f"Reviewed: {heads}\n")
+    w(output.get("summary", "").strip() + "\n")
+
+    open_rows = [f for f in findings if f["status"] in ("open", "acknowledged")
+                 and (only_project is None or f["project"] == only_project)]
+    open_rows.sort(key=lambda f: (SEVERITY_ORDER.get(f["severity"], 9), f["project"], f["file"], f["line"] or 0))
+    if open_rows:
+        w("### Open findings")
+        for f in open_rows:
+            loc = f"{f['project']}/{f['file']}" + (f":{f['line']}" if f["line"] else "")
+            new = " (new)" if f["first_round"] == round_no else ""
+            w(f"- **{f['severity']}** `{f['id']}` {f['title']} - `{loc}`{new}")
+            if f["detail"]:
+                w(f"  {_indent(f['detail'])}")
+            if f["suggestion"]:
+                w(f"  Suggestion: {_indent(f['suggestion'])}")
+        w("")
+    resolved_now = [f for f in findings if f["status"] == "resolved" and f["last_round"] == round_no
+                    and (only_project is None or f["project"] == only_project)]
+    if resolved_now:
+        w("### Resolved this round")
+        for f in resolved_now:
+            w(f"- `{f['id']}` {f['title']} - {f['resolution_note']}")
+        w("")
+    if reconcile.get("suppressed"):
+        w(f"_{len(reconcile['suppressed'])} finding(s) were not repeated because a reviewer dismissed them._\n")
+
+    cross = output.get("cross_project") or []
+    if cross:
+        w("### Cross-project contracts")
+        for c in cross:
+            w(f"- **{c['risk']}** {c['from_project']} → {c['to_project']}: {c['contract']} - {c['detail']}")
+        w("")
+
+    checks = output.get("checks") or []
+    if checks or runs:
+        w("### Build and test checks")
+        for c in checks:
+            w(f"- {c['status']}: `{c['target']}` `{c['command']}` - {c['summary']}")
+        for r in runs:
+            state = "timed out" if r.timed_out else ("passed" if r.passed else f"failed ({r.exit_code})")
+            w(f"  - sandbox {r.label}: {state} in {r.duration_s:.0f}s")
+        w("")
+
+    w(f"<sub>Round cost ≈ ${cost_usd:.2f} (SDK estimate). Cycle {budget.cycle_start:%Y-%m-%d}: "
+      f"${budget.spent_usd:.2f} of ${budget.limit_usd:.2f} used. "
+      f"Reply `/review` to request another round; dismiss a finding with "
+      f"`review-agent emit review.feedback`.</sub>")
+    return "\n".join(out) + "\n"
+
+
+def _indent(text: str) -> str:
+    return text.strip().replace("\n", "\n  ")
+
+
+class Publisher:
+    def __init__(self, cfg: Config) -> None:
+        self.cfg = cfg
+        self.reports = cfg.state_dir / "reports"
+
+    def publish(self, *, key: str, round_no: int, markdown: str, output: dict[str, Any],
+                scopes: dict[str, ProjectScope]) -> dict[str, Any]:
+        published: dict[str, Any] = {}
+        directory = self.reports / slug(key)
+        directory.mkdir(parents=True, exist_ok=True)
+        md = directory / f"round-{round_no}.md"
+        md.write_text(markdown)
+        (directory / f"round-{round_no}.json").write_text(json.dumps(output, indent=2, default=str))
+        published["file"] = str(md)
+        if "github" in self.cfg.review.publish:
+            posted = []
+            for project, scope in scopes.items():
+                repo = self.cfg.projects[project].github
+                if not repo:
+                    continue
+                posted.append(self.post_github(repo, scope.pr, markdown))
+            published["github"] = posted
+        return published
+
+    def post_github(self, repo: str, pr: int, body: str) -> dict[str, Any]:
+        proc = subprocess.run(
+            ["gh", "api", "--method", "POST", f"repos/{repo}/issues/{pr}/comments", "--input", "-"],
+            input=json.dumps({"body": body}), capture_output=True, text=True, timeout=60,
+        )
+        if proc.returncode != 0:
+            return {"repo": repo, "pr": pr, "ok": False, "error": proc.stderr.strip()[-500:]}
+        try:
+            url = json.loads(proc.stdout).get("html_url")
+        except json.JSONDecodeError:
+            url = None
+        return {"repo": repo, "pr": pr, "ok": True, "url": url}
+
+
+def report_dir(cfg: Config, key: str) -> Path:
+    return cfg.state_dir / "reports" / slug(key)

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "review-agent"
+version = "0.1.0"
+description = "Event-driven, multi-round, multi-project code review agent built on the Claude Agent SDK"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "See repository LICENSE" }
+dependencies = [
+  "claude-agent-sdk>=0.2.195",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+review-agent = "review_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]

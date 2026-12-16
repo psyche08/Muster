@@ -1,0 +1,506 @@
+"""SQLite state: the event queue, PRs, requirements, reviews, rounds, findings,
+comments, memories, the credit ledger and per-review leases.
+
+The database is the source of truth across rounds. Agent sessions may be
+resumed for context, but every round's prompt is rebuilt from these tables.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    delivery_id TEXT UNIQUE,
+    type TEXT NOT NULL,
+    subject TEXT,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    not_before TEXT,
+    result TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_status ON events(status, not_before, id);
+CREATE INDEX IF NOT EXISTS events_subject ON events(subject, id);
+
+CREATE TABLE IF NOT EXISTS requirements (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS prs (
+    project TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    base_ref TEXT NOT NULL DEFAULT '',
+    head_ref TEXT NOT NULL DEFAULT '',
+    head_sha TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'open',
+    requirement TEXT REFERENCES requirements(id),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project, number)
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    session_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rounds (
+    id INTEGER PRIMARY KEY,
+    review_key TEXT NOT NULL REFERENCES reviews(key),
+    number INTEGER NOT NULL,
+    trigger_event INTEGER,
+    trigger TEXT NOT NULL DEFAULT '',
+    heads TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'running',
+    verdict TEXT,
+    summary TEXT,
+    output TEXT,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    session_id TEXT,
+    report_path TEXT,
+    error TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    UNIQUE (review_key, number)
+);
+
+CREATE TABLE IF NOT EXISTS findings (
+    id TEXT PRIMARY KEY,
+    review_key TEXT NOT NULL REFERENCES reviews(key),
+    fingerprint TEXT NOT NULL,
+    project TEXT NOT NULL,
+    pr INTEGER,
+    file TEXT NOT NULL DEFAULT '',
+    line INTEGER,
+    severity TEXT NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    suggestion TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    first_round INTEGER NOT NULL,
+    last_round INTEGER NOT NULL,
+    resolution_note TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS findings_review ON findings(review_key, status);
+CREATE INDEX IF NOT EXISTS findings_fingerprint ON findings(review_key, fingerprint);
+
+CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,
+    pr INTEGER NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comments_pr ON comments(project, pr, id);
+
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY,
+    project TEXT,
+    requirement TEXT,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    confidence REAL NOT NULL DEFAULT 1.0,
+    hits INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS memories_scope ON memories(status, project, kind);
+
+CREATE TABLE IF NOT EXISTS spend (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    review_key TEXT,
+    round INTEGER,
+    auth_mode TEXT NOT NULL,
+    cost_usd REAL NOT NULL,
+    usage TEXT,
+    model_usage TEXT,
+    session_id TEXT
+);
+CREATE INDEX IF NOT EXISTS spend_at ON spend(at);
+
+CREATE TABLE IF NOT EXISTS leases (
+    key TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+"""
+
+FTS_SCHEMA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
+    content, tags, kind, content='memories', content_rowid='id'
+);
+CREATE TRIGGER IF NOT EXISTS memories_ai AFTER INSERT ON memories BEGIN
+    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_ad AFTER DELETE ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
+END;
+CREATE TRIGGER IF NOT EXISTS memories_au AFTER UPDATE OF content, tags, kind ON memories BEGIN
+    INSERT INTO memories_fts(memories_fts, rowid, content, tags, kind) VALUES ('delete', old.id, old.content, old.tags, old.kind);
+    INSERT INTO memories_fts(rowid, content, tags, kind) VALUES (new.id, new.content, new.tags, new.kind);
+END;
+"""
+
+OPEN = "open"
+DISMISSED_STATUSES = ("false_positive", "wont_fix")
+FINDING_STATUSES = ("open", "acknowledged", "resolved", "false_positive", "wont_fix")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+class Store:
+    def __init__(self, path: Path | str, *, clock=utcnow) -> None:
+        self.path = Path(path)
+        if str(path) != ":memory:":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.clock = clock
+        self.db = sqlite3.connect(str(path), timeout=30, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript(SCHEMA)
+        try:
+            self.db.executescript(FTS_SCHEMA)
+            self.has_fts = True
+        except sqlite3.OperationalError:
+            self.has_fts = False
+
+    def now(self) -> str:
+        return iso(self.clock())
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.db
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+        else:
+            self.db.execute("COMMIT")
+
+    def close(self) -> None:
+        self.db.close()
+
+    # ---- events -------------------------------------------------------------
+
+    def enqueue_event(
+        self, type_: str, payload: dict[str, Any], *, subject: str | None, delivery_id: str | None = None
+    ) -> tuple[int, bool]:
+        now = self.now()
+        with self.tx() as db:
+            if delivery_id:
+                row = db.execute("SELECT id FROM events WHERE delivery_id = ?", (delivery_id,)).fetchone()
+                if row:
+                    return int(row["id"]), False
+            cur = db.execute(
+                "INSERT INTO events(delivery_id, type, subject, payload, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                (delivery_id, type_, subject, json.dumps(payload, sort_keys=True), now, now),
+            )
+            return int(cur.lastrowid), True
+
+    def claim_event(self, event_id: int | None = None) -> sqlite3.Row | None:
+        """Mark one runnable event as running and return it.
+
+        With an id, claim exactly that event; otherwise the oldest queued or
+        deferred event whose not_before has passed.
+        """
+        now = self.now()
+        with self.tx() as db:
+            if event_id is not None:
+                row = db.execute(
+                    "SELECT * FROM events WHERE id = ? AND status IN ('queued','deferred')", (event_id,)
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT * FROM events WHERE status IN ('queued','deferred') "
+                    "AND (not_before IS NULL OR not_before <= ?) ORDER BY id LIMIT 1",
+                    (now,),
+                ).fetchone()
+            if row is None:
+                return None
+            db.execute(
+                "UPDATE events SET status='running', attempts=attempts+1, updated_at=? WHERE id=?",
+                (now, row["id"]),
+            )
+            return db.execute("SELECT * FROM events WHERE id = ?", (row["id"],)).fetchone()
+
+    def finish_event(
+        self,
+        event_id: int,
+        status: str,
+        *,
+        result: dict[str, Any] | None = None,
+        error: str | None = None,
+        not_before: str | None = None,
+    ) -> None:
+        self.db.execute(
+            "UPDATE events SET status=?, result=?, error=?, not_before=?, updated_at=? WHERE id=?",
+            (status, json.dumps(result) if result is not None else None, error, not_before, self.now(), event_id),
+        )
+
+    def get_event(self, event_id: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+
+    def list_events(self, status: str | None = None, limit: int = 50) -> list[sqlite3.Row]:
+        if status:
+            return self.db.execute(
+                "SELECT * FROM events WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit)
+            ).fetchall()
+        return self.db.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+    def newer_pending_event(self, subject: str, after_id: int, types: tuple[str, ...]) -> int | None:
+        marks = ",".join("?" * len(types))
+        row = self.db.execute(
+            f"SELECT id FROM events WHERE subject = ? AND id > ? AND type IN ({marks}) "
+            "AND status IN ('queued','deferred','running') ORDER BY id DESC LIMIT 1",
+            (subject, after_id, *types),
+        ).fetchone()
+        return int(row["id"]) if row else None
+
+    def requeue_stale_running(self, older_than: timedelta) -> int:
+        """Return events left 'running' by a crashed process to the queue."""
+        cutoff = iso(self.clock() - older_than)
+        cur = self.db.execute(
+            "UPDATE events SET status='queued', updated_at=? WHERE status='running' AND updated_at < ?",
+            (self.now(), cutoff),
+        )
+        return cur.rowcount
+
+    # ---- requirements and PRs ----------------------------------------------
+
+    def upsert_requirement(self, req_id: str, *, title: str | None = None, description: str | None = None) -> None:
+        now = self.now()
+        self.db.execute(
+            "INSERT INTO requirements(id, title, description, created_at, updated_at) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET title=COALESCE(?, title), description=COALESCE(?, description), updated_at=?",
+            (req_id, title or "", description or "", now, now, title, description, now),
+        )
+
+    def get_requirement(self, req_id: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM requirements WHERE id = ?", (req_id,)).fetchone()
+
+    def upsert_pr(self, project: str, number: int, **fields: Any) -> sqlite3.Row:
+        allowed = {"title", "body", "author", "base_ref", "head_ref", "head_sha", "state", "requirement"}
+        fields = {k: v for k, v in fields.items() if k in allowed and v is not None}
+        now = self.now()
+        with self.tx() as db:
+            exists = db.execute("SELECT 1 FROM prs WHERE project=? AND number=?", (project, number)).fetchone()
+            if not exists:
+                db.execute("INSERT INTO prs(project, number, updated_at) VALUES (?,?,?)", (project, number, now))
+            if fields:
+                sets = ", ".join(f"{k}=?" for k in fields)
+                db.execute(
+                    f"UPDATE prs SET {sets}, updated_at=? WHERE project=? AND number=?",
+                    (*fields.values(), now, project, number),
+                )
+            return db.execute("SELECT * FROM prs WHERE project=? AND number=?", (project, number)).fetchone()
+
+    def get_pr(self, project: str, number: int) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM prs WHERE project=? AND number=?", (project, number)).fetchone()
+
+    def prs_for_requirement(self, req_id: str, *, open_only: bool = True) -> list[sqlite3.Row]:
+        sql = "SELECT * FROM prs WHERE requirement = ?"
+        if open_only:
+            sql += " AND state = 'open'"
+        return self.db.execute(sql + " ORDER BY project, number", (req_id,)).fetchall()
+
+    # ---- reviews and rounds ---------------------------------------------------
+
+    def ensure_review(self, key: str, kind: str) -> sqlite3.Row:
+        now = self.now()
+        self.db.execute(
+            "INSERT INTO reviews(key, kind, created_at, updated_at) VALUES (?,?,?,?) ON CONFLICT(key) DO NOTHING",
+            (key, kind, now, now),
+        )
+        return self.get_review(key)
+
+    def get_review(self, key: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM reviews WHERE key = ?", (key,)).fetchone()
+
+    def list_reviews(self, status: str | None = None) -> list[sqlite3.Row]:
+        if status:
+            return self.db.execute("SELECT * FROM reviews WHERE status=? ORDER BY updated_at DESC", (status,)).fetchall()
+        return self.db.execute("SELECT * FROM reviews ORDER BY updated_at DESC").fetchall()
+
+    def set_review(self, key: str, **fields: Any) -> None:
+        allowed = {"status", "session_id"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.db.execute(f"UPDATE reviews SET {sets}, updated_at=? WHERE key=?", (*fields.values(), self.now(), key))
+
+    def start_round(self, review_key: str, *, trigger_event: int | None, trigger: str, heads: dict[str, str]) -> sqlite3.Row:
+        now = self.now()
+        with self.tx() as db:
+            row = db.execute(
+                "SELECT COALESCE(MAX(number), 0) AS n FROM rounds WHERE review_key = ?", (review_key,)
+            ).fetchone()
+            number = int(row["n"]) + 1
+            cur = db.execute(
+                "INSERT INTO rounds(review_key, number, trigger_event, trigger, heads, started_at) VALUES (?,?,?,?,?,?)",
+                (review_key, number, trigger_event, trigger, json.dumps(heads, sort_keys=True), now),
+            )
+            db.execute("UPDATE reviews SET updated_at=? WHERE key=?", (now, review_key))
+            return db.execute("SELECT * FROM rounds WHERE id = ?", (cur.lastrowid,)).fetchone()
+
+    def finish_round(self, round_id: int, **fields: Any) -> None:
+        allowed = {"status", "verdict", "summary", "output", "cost_usd", "session_id", "report_path", "error"}
+        fields = {k: (json.dumps(v) if k == "output" and v is not None else v) for k, v in fields.items() if k in allowed}
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.db.execute(
+            f"UPDATE rounds SET {sets}, finished_at=? WHERE id=?", (*fields.values(), self.now(), round_id)
+        )
+
+    def rounds(self, review_key: str) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM rounds WHERE review_key=? ORDER BY number", (review_key,)).fetchall()
+
+    def last_completed_round(self, review_key: str) -> sqlite3.Row | None:
+        return self.db.execute(
+            "SELECT * FROM rounds WHERE review_key=? AND status='completed' ORDER BY number DESC LIMIT 1",
+            (review_key,),
+        ).fetchone()
+
+    # ---- findings -------------------------------------------------------------
+
+    def new_finding_id(self) -> str:
+        return "F-" + uuid.uuid4().hex[:8]
+
+    def insert_finding(self, review_key: str, round_no: int, f: dict[str, Any]) -> str:
+        fid = self.new_finding_id()
+        self.db.execute(
+            "INSERT INTO findings(id, review_key, fingerprint, project, pr, file, line, severity, category, title, "
+            "detail, suggestion, status, first_round, last_round, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                fid, review_key, f["fingerprint"], f["project"], f.get("pr"), f.get("file", ""), f.get("line"),
+                f["severity"], f["category"], f["title"], f.get("detail", ""), f.get("suggestion", ""),
+                OPEN, round_no, round_no, self.now(),
+            ),
+        )
+        return fid
+
+    def update_finding(self, finding_id: str, **fields: Any) -> None:
+        allowed = {"file", "line", "severity", "category", "title", "detail", "suggestion", "status",
+                   "last_round", "resolution_note", "review_key", "fingerprint"}
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if not fields:
+            return
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.db.execute(f"UPDATE findings SET {sets}, updated_at=? WHERE id=?", (*fields.values(), self.now(), finding_id))
+
+    def get_finding(self, finding_id: str) -> sqlite3.Row | None:
+        return self.db.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
+
+    def findings(self, review_key: str, statuses: tuple[str, ...] | None = None) -> list[sqlite3.Row]:
+        if statuses:
+            marks = ",".join("?" * len(statuses))
+            return self.db.execute(
+                f"SELECT * FROM findings WHERE review_key=? AND status IN ({marks}) ORDER BY first_round, id",
+                (review_key, *statuses),
+            ).fetchall()
+        return self.db.execute(
+            "SELECT * FROM findings WHERE review_key=? ORDER BY first_round, id", (review_key,)
+        ).fetchall()
+
+    def findings_by_fingerprint(self, review_key: str, fingerprint: str) -> list[sqlite3.Row]:
+        return self.db.execute(
+            "SELECT * FROM findings WHERE review_key=? AND fingerprint=? ORDER BY first_round", (review_key, fingerprint)
+        ).fetchall()
+
+    def move_findings(self, from_key: str, to_key: str) -> int:
+        return self.db.execute("UPDATE findings SET review_key=? WHERE review_key=?", (to_key, from_key)).rowcount
+
+    # ---- comments -------------------------------------------------------------
+
+    def add_comment(self, project: str, pr: int, author: str, body: str) -> int:
+        cur = self.db.execute(
+            "INSERT INTO comments(project, pr, author, body, created_at) VALUES (?,?,?,?,?)",
+            (project, pr, author, body, self.now()),
+        )
+        return int(cur.lastrowid)
+
+    def comments_after(self, prs: list[tuple[str, int]], after_id: int) -> list[sqlite3.Row]:
+        rows: list[sqlite3.Row] = []
+        for project, number in prs:
+            rows += self.db.execute(
+                "SELECT * FROM comments WHERE project=? AND pr=? AND id>? ORDER BY id", (project, number, after_id)
+            ).fetchall()
+        return sorted(rows, key=lambda r: r["id"])
+
+    def max_comment_id(self) -> int:
+        return int(self.db.execute("SELECT COALESCE(MAX(id),0) AS m FROM comments").fetchone()["m"])
+
+    # ---- spend ----------------------------------------------------------------
+
+    def record_spend(self, *, review_key: str | None, round_no: int | None, auth_mode: str, cost_usd: float,
+                     usage: Any = None, model_usage: Any = None, session_id: str | None = None) -> None:
+        self.db.execute(
+            "INSERT INTO spend(at, review_key, round, auth_mode, cost_usd, usage, model_usage, session_id) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (self.now(), review_key, round_no, auth_mode, float(cost_usd or 0.0),
+             json.dumps(usage) if usage is not None else None,
+             json.dumps(model_usage) if model_usage is not None else None, session_id),
+        )
+
+    def spent_between(self, start: str, end: str) -> float:
+        row = self.db.execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS s FROM spend WHERE at >= ? AND at < ?", (start, end)
+        ).fetchone()
+        return float(row["s"])
+
+    # ---- leases ---------------------------------------------------------------
+
+    def acquire_lease(self, key: str, owner: str, ttl: timedelta) -> bool:
+        now = self.clock()
+        with self.tx() as db:
+            row = db.execute("SELECT owner, expires_at FROM leases WHERE key=?", (key,)).fetchone()
+            if row and row["owner"] != owner and parse_iso(row["expires_at"]) > now:
+                return False
+            db.execute(
+                "INSERT INTO leases(key, owner, expires_at) VALUES (?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET owner=excluded.owner, expires_at=excluded.expires_at",
+                (key, owner, iso(now + ttl)),
+            )
+            return True
+
+    def release_lease(self, key: str, owner: str) -> None:
+        self.db.execute("DELETE FROM leases WHERE key=? AND owner=?", (key, owner))
