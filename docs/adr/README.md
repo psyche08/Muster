@@ -621,5 +621,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0509](0509-peer-sends-need-no-foreground-window.md) | Accepted; source verified, device check pending | A send through the Claude peer or app-server IPC needs no foreground window |
 | [0510](0510-locked-use-cover-is-black-before-the-screen-wakes.md) | Accepted; source verified, device check pending | The Locked Use cover is black before the screen wakes |
 | [0511](0511-standing-unlock-under-the-locked-use-cover.md) | Accepted; source verified, device check pending | A standing unlock under the Locked Use cover, from a locked-and-idle delay until local input |
-| [0512](0512-release-1-9-0.md) | Accepted; not published | Muster 1.9.0 |
+| [0512](0512-release-1-9-0.md) | Accepted; published for macOS | Muster 1.9.0 |
 | [0513](0513-provider-quota-through-provider-clis.md) | Accepted; source verified, installed menu check pending | Read Claude, Gemini (Antigravity) and Grok quota windows through each provider's own CLI |
