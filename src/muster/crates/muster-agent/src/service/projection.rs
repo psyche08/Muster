@@ -467,6 +467,52 @@ impl AgentService {
         }
     }
 
+    /// Opens a [`CatalogWatch`], for [`Self::watched_catalog`], for as long
+    /// as a client watches the catalog.
+    pub fn watch_catalog(self: &Arc<Self>) -> CatalogWatch {
+        let mut feed = self.catalog_feed.lock().unwrap();
+        feed.watchers += 1;
+        if feed.events.is_none() {
+            feed.events = Some(self.events.subscribe());
+            // Nothing was followed while nobody watched.
+            feed.dirty = true;
+        }
+        CatalogWatch(self.clone())
+    }
+
+    /// [`Self::catalog_snapshot`] as of every catalog event (`ListChanged`,
+    /// `State`) sent so far, shared by every watching client, with a number
+    /// that changes each time it is built. It is built again only when such
+    /// an event came since the last build: clients that ask with none in
+    /// between share one build instead of making one each (ADR 0514). How
+    /// often a client asks stays its own (ADR 0168).
+    pub fn watched_catalog(&self, _watch: &CatalogWatch) -> (u64, Arc<CatalogSnapshot>) {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let mut feed = self.catalog_feed.lock().unwrap();
+        let feed = &mut *feed;
+        while let Some(events) = &mut feed.events {
+            match events.try_recv() {
+                // The events a watched catalog was rebuilt on before it was
+                // shared (ADR 0168).
+                Ok(Event::ListChanged | Event::State(_)) | Err(TryRecvError::Lagged(_)) => {
+                    feed.dirty = true
+                }
+                Ok(_) => {}
+                Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+            }
+        }
+        if feed.dirty || feed.current.is_none() {
+            // An event sent while this builds stays queued: the next ask
+            // builds again.
+            feed.dirty = false;
+            let snapshot = Arc::new(self.catalog_snapshot());
+            feed.current = Some(snapshot);
+            feed.generation += 1;
+        }
+        let snapshot = feed.current.clone().unwrap();
+        (feed.generation, snapshot)
+    }
+
     pub(crate) fn list_locked(
         &self,
         inner: &Inner,
@@ -634,5 +680,79 @@ mod tests {
             );
         }
         assert_eq!(AgentService::summary_state(&inner, "session-missing"), None);
+    }
+
+    /// Watching clients share one catalog: it is built again only after an
+    /// event, and then shows what changed (ADR 0514).
+    #[tokio::test]
+    async fn the_watched_catalog_is_built_once_per_change() {
+        let service = app_family();
+        let watch = service.watch_catalog();
+        let other = service.watch_catalog();
+        let (first, catalog) = service.watched_catalog(&watch);
+        let listed = |catalog: &CatalogSnapshot| {
+            catalog
+                .sessions
+                .iter()
+                .filter(|s| s.id.starts_with("session-"))
+                .count()
+        };
+        assert_eq!(listed(&catalog), listed(&service.catalog_snapshot()));
+        // Nothing sent since: every client gets the same build.
+        let (again, same) = service.watched_catalog(&other);
+        assert_eq!(again, first);
+        assert!(Arc::ptr_eq(&catalog, &same));
+
+        // A change is built once, for whichever client asks first.
+        let row = app_rpc::row(
+            crate::deepseek::PROVIDER,
+            "session-22222222-2222-4222-8222-222222222222".into(),
+            "7:1:1",
+            model::SessionMeta {
+                title: "another".into(),
+                updated_unix: 2,
+                ..Default::default()
+            },
+            1_000,
+        );
+        let mut rows: Vec<_> = service
+            .inner
+            .lock()
+            .unwrap()
+            .catalog
+            .values()
+            .cloned()
+            .collect();
+        rows.push(row);
+        service.publish_app(
+            crate::deepseek::PROVIDER,
+            rows,
+            Arc::new(|_| Ok(vec![])),
+            None,
+        );
+        let (rebuilt, changed) = service.watched_catalog(&other);
+        assert_eq!(rebuilt, first + 1);
+        assert_eq!(listed(&changed), listed(&catalog) + 1);
+        let (later, shared) = service.watched_catalog(&watch);
+        assert_eq!(later, rebuilt);
+        assert!(Arc::ptr_eq(&changed, &shared));
+
+        // A burst counts once; a message does not change the catalog.
+        for _ in 0..3 {
+            let _ = service.events.send(Event::ListChanged);
+        }
+        assert_eq!(service.watched_catalog(&watch).0, rebuilt + 1);
+        let _ = service.events.send(Event::Reset {
+            session: PARENT.into(),
+        });
+        assert_eq!(service.watched_catalog(&other).0, rebuilt + 1);
+
+        // Once nobody watches, the catalog stops following events and lets
+        // go of its build; the next watcher gets a new one.
+        drop((watch, other));
+        assert!(service.catalog_feed.lock().unwrap().events.is_none());
+        assert!(service.catalog_feed.lock().unwrap().current.is_none());
+        let watch = service.watch_catalog();
+        assert_eq!(service.watched_catalog(&watch).0, rebuilt + 2);
     }
 }
