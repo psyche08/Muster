@@ -96,3 +96,4 @@
 1.8.1 daf4d6244c0404d9f500480ae50aa7017812f4b1 Single Dots home, notarized Apple silicon portable and signed feed, iOS OTA 241, Windows x64 ZIP, Linux ARM64 server, Android APK and HarmonyOS HAP (ADR 0490).
 1.8.2 0061645505b02ee90061e498cea81dc6154da0bf Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 251 (ADR 0499).
 1.8.3 f9718fde528f13a0d46c006d9ed3890cf095e6f0 Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 253 (ADR 0500).
+1.9.0 bbe41b54ca0ea5c5bb656a609da9bc069b6cec6e Notarized Apple silicon portable and signed desktop update; iOS stays on 1.8.3 (253) (ADR 0512).
