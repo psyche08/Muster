@@ -60,6 +60,7 @@ pub mod prediction;
 pub mod price_catalog;
 pub mod profile;
 mod provider;
+pub mod provider_quota;
 pub mod questions;
 pub mod queue;
 pub mod receipt;

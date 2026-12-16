@@ -870,7 +870,7 @@ const MAX_ENV_VALUE: usize = 4096;
 /// Node switched with nvm since the last one is picked up; see
 /// [`program::child_path`]. A session's own `PATH` still replaces it.
 #[cfg(unix)]
-async fn child_path() -> Option<std::ffi::OsString> {
+pub(crate) async fn child_path() -> Option<std::ffi::OsString> {
     let home = std::env::home_dir();
     let nvm = match &home {
         Some(home) => program::nvm_current(home).await,
@@ -884,7 +884,7 @@ async fn child_path() -> Option<std::ffi::OsString> {
 }
 
 #[cfg(not(unix))]
-async fn child_path() -> Option<std::ffi::OsString> {
+pub(crate) async fn child_path() -> Option<std::ffi::OsString> {
     None
 }
 
