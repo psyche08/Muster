@@ -1,6 +1,6 @@
 # Desktop session writers
 
-See [ADR 0476](adr/0476-desktop-writer.md) and [ADR 0477](adr/0477-claude-desktop-peer.md).
+See [ADR 0476](adr/0476-desktop-writer.md), [ADR 0477](adr/0477-claude-desktop-peer.md) and [ADR 0517](adr/0517-answer-codex-desktop-approvals-over-ipc.md).
 Results below are specific to the tested desktop builds. A session listing alone confers no write access.
 
 ## ChatGPT Code on macOS and Windows
@@ -9,7 +9,7 @@ A loaded Codex thread can be written by another client of its existing
 [app-server](https://learn.chatgpt.com/docs/app-server). The host reads the
 exact ID, checks the provider's direct-input flag and idle or active state,
 then sends one turn/start or one turn/steer with the observed turn ID.
-It checks the result on that same connection. There is no thread/resume,
+It checks the result on that same connection. A send makes no thread/resume,
 desktop subscription change, model override or retry. A missed receipt
 continues to block a second write even if the next controller uses native controls.
 Normal ChatGPT Chat and Dots have different identities and transports.
@@ -19,8 +19,32 @@ launcher. Some desktop builds use a private stdio child even when a managed
 daemon is running. The optional Muster relay forwards the desktop arguments
 to the bundled CLI and shares that exact child over a private local Unix
 socket. It recognizes only the observed Code runtime command. Other commands
-and policy probes pass through. The desktop handles permissions, questions
-and approvals as before. There is no TCP listener.
+and policy probes pass through. The desktop handles permissions and questions
+as before. There is no TCP listener.
+
+### Approvals over the same socket
+
+With the relay or the managed daemon, the host answers command and
+file-change approvals through the same app-server ([ADR 0517](adr/0517-answer-codex-desktop-approvals-over-ipc.md)).
+One verified connection watches thread status. When a writable desktop
+thread waits for an approval, it joins that thread with `thread/resume`
+(`threadId` and `excludeTurns` only, no override), receives the pending
+request and shows it as an approval card: Allow once, Deny or Cancel turn.
+It leaves the thread with `thread/unsubscribe` once nothing is pending.
+
+The first answer wins, from the desktop or from Muster. Both clients see
+`serverRequest/resolved`, which withdraws the other card. The host writes
+an answer once and reports it only when that notification (or the thread
+leaving `waitingOnApproval`) confirms it; otherwise the outcome is unknown.
+No foreground window or Accessibility is needed. Locked Use still applies
+to a remote answer on a locked Mac.
+
+The host never replies to permission requests, terminal-input or managed
+human approvals, questions, MCP elicitations, tool calls, sign-in refreshes
+or unknown requests. While one is pending in a thread, that thread's
+approvals stay with the desktop window (AX on macOS). In the host log,
+look for `Codex desktop approvals listening` and, after an answer,
+`desktop app-server resolved an approval`.
 
 ### Persistent setup on the host
 

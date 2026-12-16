@@ -21,3 +21,13 @@ note = "DeepSeek Harness approval option."
 en = "Reject"
 zh-Hans = "拒绝"
 note = "DeepSeek Harness approval option."
+
+[approval_deny]
+en = "Deny"
+zh-Hans = "拒绝"
+note = "Codex desktop approval option answered over IPC: decline the command or change and let the turn continue."
+
+[approval_cancel_turn]
+en = "Cancel turn"
+zh-Hans = "拒绝并停止本轮"
+note = "Codex desktop approval option answered over IPC: decline and stop the running turn."
