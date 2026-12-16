@@ -68,6 +68,17 @@ Other routes were checked and none replaces the form:
   settled by "Local", a folded list, a closed menu and exact names.
 - `cargo test -p muster-platform native_create` and
   `cargo clippy -p muster-platform -p muster-agent --tests` pass.
-- Not yet verified on a device: the current shape of Claude's environment
-  menu (an Accessibility recording with the picker open) and a new Claude
-  session created from a preset through it.
+- Device, 2026-12-16: a Developer ID build of main at 267e1dfc, with file
+  protection, was installed on a locked second Mac. A temporary dispatch grant
+  (ADR 0199), revoked afterwards, created a Claude session in the main folder
+  of one of its local presets through Locked Use. The submission was
+  reconciled as applied. The new session ran in that preset's environment and
+  answered. Claude's form already showed that environment, so Muster did not
+  open the picker.
+- Not yet verified on a device: switching the picker to another preset, the
+  current shape of Claude's environment menu, and a creation started from the
+  phone.
+- `xcodegen generate` 2.49.1, run by the signed build, writes
+  `buildArchitectures = "Automatic"` in every shared scheme. Three committed
+  schemes lacked it. They now match the generator, so a build no longer
+  leaves them modified.
