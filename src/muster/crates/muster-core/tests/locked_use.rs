@@ -2145,3 +2145,233 @@ fn local_switches_a_locked_console_and_local_input_gate_a_scheduled_lease() {
         assert!(f.action(target, "op-1", &reserved.digest()).is_err());
     }
 }
+
+impl Fixture {
+    fn standing_on(&mut self) {
+        self.policy.standing.enabled = true;
+    }
+
+    fn issue_standing(&mut self) -> Result<Challenge, muster_core::Error> {
+        self.gate.issue_standing(
+            self.roster.state(),
+            &self.policy,
+            "standing-1",
+            [3; 32],
+            self.now,
+            self.observation,
+        )
+    }
+
+    /// This Mac's own standing unlock, armed without a signature, unlocked,
+    /// with its own action taken.
+    fn standing_active(&mut self) -> Challenge {
+        self.standing_on();
+        let c = self.issue_standing().unwrap();
+        assert_eq!(
+            self.gate
+                .arm_standing(
+                    self.roster.state(),
+                    &self.policy,
+                    self.now,
+                    self.observation
+                )
+                .unwrap(),
+            Directive::PrepareCoverAndWatchdog
+        );
+        self.observation.cover_nonce = Some(*c.nonce());
+        self.observation.watchdog_nonce = Some(*c.nonce());
+        self.consume(&c).unwrap();
+        self.gate
+            .plugin_finished(c.nonce(), PluginOutcome::Allowed, self.now)
+            .unwrap();
+        self.tick(1);
+        self.observation.screen = Screen::Unlocked;
+        assert_eq!(self.poll(), Directive::ReadyForAction);
+        let target = self.target();
+        self.action(target, "standing-1", &[3; 32]).unwrap();
+        c
+    }
+
+    fn queue(&mut self, requester: DeviceId, provider: &str) -> Result<(), muster_core::Error> {
+        self.gate.take_queued_action(
+            requester,
+            provider,
+            self.roster.state(),
+            &self.policy,
+            self.now,
+            self.observation,
+        )
+    }
+
+    fn maintain(&mut self) -> Result<Instant, muster_core::Error> {
+        self.gate.maintain_device(
+            self.roster.state(),
+            &self.policy,
+            self.now,
+            self.observation,
+        )
+    }
+}
+
+/// ADR 0511: the standing unlock is this Mac's own device lease, armed by
+/// its local switches, kept until local input, and open to any member's
+/// operation on that member's own grants.
+#[test]
+fn a_standing_unlock_holds_until_local_input_and_admits_members_on_their_grants() {
+    let mut f = Fixture::new();
+    f.standing_active();
+    assert!(f.gate.is_standing() && f.gate.is_device());
+    // Its deadline is extended by the host for as long as it holds.
+    for _ in 0..3 {
+        f.tick(10_000);
+        assert!(f.maintain().unwrap() > f.now);
+    }
+    assert_eq!(f.poll(), Directive::MonitorAction);
+    // A member's operation is admitted on its own grants, any provider it
+    // holds; not on a provider it lacks.
+    f.queue(f.peer, "codex").unwrap();
+    assert!(f.queue(f.peer, "claude").is_err());
+    // Not for this Mac itself, which is no remote member.
+    let target = f.target();
+    assert!(f.queue(target, "codex").is_err());
+    // Local input ends it: a confirmed relock, then the cover comes off.
+    f.tick(1);
+    f.observation.input_generation = Some(8);
+    assert_eq!(
+        f.poll(),
+        Directive::LockAndKeepCovered(StopReason::LocalInput)
+    );
+    f.tick(1);
+    f.observation.screen = Screen::Locked;
+    assert_eq!(f.poll(), Directive::ReleaseCover);
+    assert_eq!(f.gate.phase(), Phase::Idle);
+}
+
+#[test]
+fn local_switches_and_a_locked_console_gate_a_standing_unlock() {
+    type Change = fn(&mut Fixture);
+    let refused: &[Change] = &[
+        |_| {},
+        |f| {
+            f.standing_on();
+            f.policy.allow_locked_control = false;
+        },
+        |f| {
+            f.standing_on();
+            f.observation.screen = Screen::Unlocked;
+        },
+        |f| {
+            f.standing_on();
+            f.observation.input_generation = None;
+        },
+    ];
+    for change in refused {
+        let mut f = Fixture::new();
+        change(&mut f);
+        assert!(f.issue_standing().is_err());
+    }
+    // No signature arms it, and a signed lease is not armed as one.
+    let mut f = Fixture::new();
+    f.standing_on();
+    let c = f.issue_standing().unwrap();
+    let signature = f.presence.sign(&c.signing_message()).unwrap();
+    assert!(
+        f.gate
+            .arm(
+                f.roster.state(),
+                &f.policy,
+                f.peer,
+                &c,
+                &signature,
+                f.now,
+                f.observation
+            )
+            .is_err()
+    );
+    let mut signed = Fixture::new();
+    signed.standing_on();
+    signed.issue();
+    assert!(
+        signed
+            .gate
+            .arm_standing(
+                signed.roster.state(),
+                &signed.policy,
+                signed.now,
+                signed.observation
+            )
+            .is_err()
+    );
+
+    // Turning either switch off stops a running one.
+    let revoked: &[Change] = &[
+        |f| f.policy.standing.enabled = false,
+        |f| f.policy.allow_locked_control = false,
+    ];
+    for change in revoked {
+        let mut f = Fixture::new();
+        f.standing_active();
+        change(&mut f);
+        f.tick(1);
+        assert_eq!(
+            f.poll(),
+            Directive::LockAndKeepCovered(StopReason::AuthorizationChanged)
+        );
+    }
+}
+
+/// ADR 0511: with the standing unlock on, a member's operation on a locked
+/// Mac leaves it unlocked under the cover instead of relocking.
+#[test]
+fn a_members_lease_is_kept_as_a_standing_unlock_only_with_the_switch_on() {
+    let keep = |f: &mut Fixture| {
+        f.gate
+            .keep_standing(f.roster.state(), &f.policy, f.now, f.observation)
+    };
+    // Off: refused and the lease is unchanged, so it relocks as before.
+    let mut f = Fixture::new();
+    f.active();
+    f.action(f.peer, "turn-1", &[9; 32]).unwrap();
+    assert!(keep(&mut f).is_err());
+    assert!(!f.gate.is_standing());
+    assert!(f.maintain().is_err());
+    // Not before the operation was taken.
+    let mut f = Fixture::new();
+    f.standing_on();
+    f.active();
+    assert!(keep(&mut f).is_err());
+    // On: kept, host-maintained, and any member's operation is admitted.
+    f.action(f.peer, "turn-1", &[9; 32]).unwrap();
+    keep(&mut f).unwrap();
+    assert!(f.gate.is_standing() && f.gate.is_device());
+    assert!(keep(&mut f).is_err());
+    f.tick(10_000);
+    assert!(f.maintain().unwrap() > f.now);
+    f.queue(f.peer, "codex").unwrap();
+    // It now holds on this Mac's switch, not the member's original scope.
+    f.policy.standing.enabled = false;
+    f.tick(1);
+    assert_eq!(
+        f.poll(),
+        Directive::LockAndKeepCovered(StopReason::AuthorizationChanged)
+    );
+    // A terminal session never becomes one.
+    let mut f = Fixture::new();
+    f.standing_on();
+    f.terminal_active();
+    assert!(keep(&mut f).is_err());
+}
+
+#[test]
+fn the_standing_delay_is_clamped() {
+    use muster_core::StandingUnlock;
+    let at = |delay_secs| StandingUnlock {
+        enabled: true,
+        delay_secs,
+    };
+    assert_eq!(StandingUnlock::default().delay(), Duration::from_secs(60));
+    assert!(!StandingUnlock::default().enabled);
+    assert_eq!(at(0).delay(), Duration::from_secs(10));
+    assert_eq!(at(300).delay(), Duration::from_secs(300));
+    assert_eq!(at(u32::MAX).delay(), Duration::from_secs(24 * 60 * 60));
+}

@@ -337,6 +337,51 @@ pub struct LocalPolicy {
     /// the local owner's desk requests; a whole-policy save carries it over.
     #[serde(default)]
     pub desk: DeskPolicy,
+    /// The standing unlock (ADR 0511): this Mac unlocks itself under the
+    /// Locked Use cover once it has been locked for a while, and stays so
+    /// until a person touches it. Off until the owner turns it on.
+    #[serde(default)]
+    pub standing: StandingUnlock,
+}
+
+/// This Mac's own standing unlock (ADR 0511). Once the console has been
+/// locked, with no local input, for `delay_secs`, or as soon as a member's
+/// Locked Use operation has run, the Mac stays unlocked under the cover
+/// until local input. Requires `allow_locked_control`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StandingUnlock {
+    pub enabled: bool,
+    pub delay_secs: u32,
+}
+
+impl StandingUnlock {
+    pub const DEFAULT_DELAY_SECS: u32 = 60;
+    pub const MIN_DELAY_SECS: u32 = 10;
+    pub const MAX_DELAY_SECS: u32 = 24 * 60 * 60;
+
+    /// How long the console must have been locked, with no local input,
+    /// before the Mac unlocks itself; clamped to the allowed range.
+    pub fn delay(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(
+            self.delay_secs
+                .clamp(Self::MIN_DELAY_SECS, Self::MAX_DELAY_SECS),
+        ))
+    }
+
+    /// Whether this Mac may hold a standing unlock under `policy`.
+    pub fn active_in(policy: &LocalPolicy) -> bool {
+        policy.allow_locked_control && policy.standing.enabled
+    }
+}
+
+impl Default for StandingUnlock {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            delay_secs: Self::DEFAULT_DELAY_SECS,
+        }
+    }
 }
 
 /// This Mac's own say over sharing with other Macs (ADR 0426): keyboard and
@@ -630,6 +675,7 @@ impl Default for LocalPolicy {
             multica_workspaces: BTreeSet::new(),
             web_window: None,
             desk: DeskPolicy::default(),
+            standing: StandingUnlock::default(),
         }
     }
 }

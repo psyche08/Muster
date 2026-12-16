@@ -461,6 +461,7 @@ async fn start_fixture(
         accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         terminal: lease.clone(),
         manual: None,
+        standing: Arc::default(),
     });
     let write = owner.writes.clone().write_owned().await;
     let runtime = owner_runtime().unwrap();
@@ -657,6 +658,73 @@ async fn an_unattended_compaction_needs_locked_use_on_this_mac() {
     daemon.policy().write().unwrap().allow_locked_control = false;
     let (owner, os, reply) = unattended(&daemon).await;
     assert!(reply.await.unwrap().is_err());
+    assert!(!os.unlock_started.load(Ordering::SeqCst));
+    assert!(owner.current.lock().unwrap().is_none());
+    assert!(owner.writes.clone().try_write_owned().is_ok());
+    daemon.shutdown().await;
+}
+
+/// ADR 0511: the standing unlock unlocks under the cover, stays unlocked
+/// with nothing to run, takes any member's operation on its own grants, and
+/// ends only on local input, with a relock before the cover comes off.
+#[tokio::test]
+async fn a_standing_unlock_holds_until_local_input_then_relocks() {
+    let (_dir, daemon, _owner, _os, _c, _key, peer, _job) = start().await;
+    daemon.policy().write().unwrap().standing.enabled = true;
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
+    let (task_owner, task_daemon) = (owner.clone(), daemon.clone());
+    let reply = tokio::spawn(async move { task_owner.standing(task_daemon).await });
+    unlock_started(&os).await;
+    let nonce = consume(&owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    // It answers once the console is unlocked, and keeps holding.
+    tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(owner.holds_standing());
+    assert!(os.unlocked.load(Ordering::SeqCst));
+    assert!(!os.released.load(Ordering::SeqCst));
+    // A member's operation is not refused as another requester's console.
+    let queued = owner
+        .enqueue(
+            &daemon,
+            peer,
+            send_request("missing", "hello", "op-2"),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(
+        !format!("{queued:?}").contains("Another requester owns"),
+        "{queued:?}"
+    );
+    assert!(owner.holds_standing());
+    // Local input ends it: relocked, then uncovered.
+    os.input.fetch_add(1, Ordering::SeqCst);
+    ended(&owner).await;
+    assert!(os.released.load(Ordering::SeqCst));
+    assert!(!os.unlocked.load(Ordering::SeqCst));
+    assert!(os.locks.load(Ordering::SeqCst) > 0);
+    daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_standing_unlock_needs_its_switch_on() {
+    let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
+    assert!(owner.standing(daemon.clone()).await.is_err());
     assert!(!os.unlock_started.load(Ordering::SeqCst));
     assert!(owner.current.lock().unwrap().is_none());
     assert!(owner.writes.clone().try_write_owned().is_ok());
@@ -2671,6 +2739,7 @@ fn active_from_challenge_to_end_and_while_being_changed() {
         accepting: Arc::new(AtomicBool::new(true)),
         terminal: None,
         manual: None,
+        standing: Arc::default(),
     });
     assert!(owner.active());
     assert!(crate::desk::covered_by(false, &owner, None));

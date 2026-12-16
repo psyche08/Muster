@@ -757,6 +757,22 @@
         }
       }
     },
+    "After %lld min locked with no input" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After %lld min locked with no input"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁屏且无输入 %lld 分钟后"
+          }
+        }
+      }
+    },
     "Agent sessions" : {
       "localizations" : {
         "en" : {
@@ -4534,6 +4550,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Muster 无权使用麦克风。请在“设置 › 隐私与安全性 › 麦克风”中允许。"
+          }
+        }
+      }
+    },
+    "Muster unlocks this Mac behind a black cover so members' tasks can run, and keeps it unlocked until someone uses it. A key, click or Touch ID press locks the screen again, then removes the cover." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster unlocks this Mac behind a black cover so members' tasks can run, and keeps it unlocked until someone uses it. A key, click or Touch ID press locks the screen again, then removes the cover."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muster 会在黑色遮罩后解锁这台 Mac，供成员的任务运行，并保持解锁直到有人使用。按任意键、点击或按 Touch ID 会先重新锁屏，再撤下遮罩。"
           }
         }
       }
@@ -8690,6 +8722,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不限"
+          }
+        }
+      }
+    },
+    "Unlock under the cover when left locked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock under the cover when left locked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无人使用时在遮罩下解锁"
           }
         }
       }

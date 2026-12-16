@@ -13,6 +13,20 @@ unlock, plugin terminal-state ordering, physical input, and multiple-display beh
 
 ## 1. Confirmed Direction and Choices for This Phase
 
+### 2026-12-16: a standing unlock until local input
+
+[ADR 0511](adr/0511-standing-unlock-under-the-locked-use-cover.md) decouples
+the lease from tasks, behind a local switch that is off by default.
+
+- **When.** Once the Mac has been locked, with no local input, for the delay
+  (one minute by default, 10 s – 24 h), it unlocks under the cover. A member's
+  lease whose queue drains is kept the same way instead of relocking.
+- **While.** Any member's operation is admitted on that member's own grants.
+  The host maintains the lease like the manual device cover; there is no
+  upper bound.
+- **End.** Local input, either switch turning off, or any failed check stops
+  it: relock first, then the cover comes off.
+
 ### 2026-11-17: the cover blackens the displays with a gamma table
 
 [ADR 0223](adr/0223-locked-use-blackens-displays-with-a-gamma-table.md)

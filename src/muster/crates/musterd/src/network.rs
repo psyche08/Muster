@@ -958,6 +958,10 @@ impl Daemon {
                 origin: window.origin.clone(),
             }),
             desk: Some(Box::new(crate::desk::view(&policy.desk, self.desk.held()))),
+            standing: Some(v1::StandingUnlock {
+                enabled: policy.standing.enabled,
+                delay_seconds: policy.standing.delay_secs,
+            }),
         }
     }
 
@@ -1056,6 +1060,16 @@ impl Daemon {
             // whole-policy save, whatever its copy says, keeps the stored ones
             // and leaves the desk lease generation alone.
             desk: current.desk.clone(),
+            // Absent keeps the stored one; the delay is kept in range.
+            standing: view.standing.as_ref().map_or(current.standing, |standing| {
+                muster_core::StandingUnlock {
+                    enabled: standing.enabled,
+                    delay_secs: standing.delay_seconds.clamp(
+                        muster_core::StandingUnlock::MIN_DELAY_SECS,
+                        muster_core::StandingUnlock::MAX_DELAY_SECS,
+                    ),
+                }
+            }),
         };
         self.store().set_policy(&policy)?;
         if desktop_changed {

@@ -51,7 +51,8 @@ pub(super) async fn run(
     terminal: Option<TerminalLease>,
     local: Option<LocalJob>,
 ) {
-    let manual = gate.is_device();
+    // A member's lease kept as the standing unlock becomes one (ADR 0511).
+    let mut manual = gate.is_device();
     let mut last_maintenance = Instant::now();
     let close_terminal = || {
         if let Some((_, _, active)) = owner
@@ -205,7 +206,7 @@ pub(super) async fn run(
                             .send(Ok(not_started("Locked Use queue closed or full")));
                     } else {
                         accepted = accepted.saturating_add(1);
-                        queue.push_back(queued);
+                        queue.push_back(*queued);
                     }
                 }
                 Command::Execute {
@@ -234,7 +235,14 @@ pub(super) async fn run(
                 }
                 Command::Unattended { reply } => {
                     // Each local lease is armed only as what it was issued as.
-                    let result = if gate.is_scheduled() {
+                    let result = if gate.is_standing() {
+                        gate.arm_standing(
+                            daemon.roster().read().unwrap().state(),
+                            &daemon.policy().read().unwrap(),
+                            Instant::now(),
+                            o,
+                        )
+                    } else if gate.is_scheduled() {
                         gate.arm_scheduled(
                             daemon.roster().read().unwrap().state(),
                             &daemon.policy().read().unwrap(),
@@ -725,7 +733,7 @@ pub(super) async fn run(
                         }
                     };
                     match gate.take_queued_action(
-                        peer,
+                        next.peer,
                         &provider,
                         daemon.roster().read().unwrap().state(),
                         &daemon.policy().read().unwrap(),
@@ -738,7 +746,7 @@ pub(super) async fn run(
                             let (job, delivery) = start_action(
                                 daemon.clone(),
                                 next.request,
-                                peer,
+                                next.peer,
                                 if manual { Instant::now() } else { started },
                                 os.clone(),
                                 live.clone(),
@@ -759,7 +767,35 @@ pub(super) async fn run(
                 // Atomic empty-queue barrier against RPC enqueue. Commands
                 // already accepted into the mailbox must be handled first.
                 let current = owner.current.lock().unwrap();
-                if rx.is_empty() {
+                // With the standing unlock on, the console stays unlocked
+                // under the cover once the operations are done, until local
+                // input (ADR 0511). A failed check stops the lease instead.
+                let kept = rx.is_empty() && {
+                    let policy = daemon.policy().read().unwrap();
+                    muster_core::StandingUnlock::active_in(&policy)
+                        && gate
+                            .keep_standing(
+                                daemon.roster().read().unwrap().state(),
+                                &policy,
+                                Instant::now(),
+                                o,
+                            )
+                            .is_ok()
+                };
+                if kept {
+                    log::info!(
+                        "Locked Use: operations done; the console stays unlocked under cover as the standing unlock"
+                    );
+                    manual = true;
+                    // The member's request has ended; its connection no
+                    // longer holds the lease up.
+                    cancel = CancellationToken::new();
+                    if let Some(current) = current.as_ref() {
+                        current
+                            .standing
+                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                } else if rx.is_empty() {
                     if let Some(current) = current.as_ref() {
                         current
                             .accepting
