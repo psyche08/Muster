@@ -8,11 +8,13 @@
 #import <dlfcn.h>
 #import <unistd.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
+#import <QuartzCore/QuartzCore.h>
 
 #import "ConsoleSession.h"
 
 // The black panels, by display: only the displays Rust could not blacken (ADR 0223).
 static NSMutableDictionary<NSNumber *, NSWindow *> *panels;
+void muster_console_pump(void);
 
 // Remote activity wakes the real system lock UI without synthetic input.
 // Rust owns the lifetime and releases the assertion before submitting auth.
@@ -137,7 +139,9 @@ static NSScreen *screen_for(uint32_t display) {
     return nil;
 }
 
-// Panels on exactly these displays.
+// Panels on exactly these displays, drawn and handed to the window server
+// before this returns: nothing may wake or unlock a display before its panel
+// is black (ADR 0510).
 bool muster_console_cover(const uint32_t *displays, uint32_t count) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -150,6 +154,10 @@ bool muster_console_cover(const uint32_t *displays, uint32_t count) {
         panels[@(displays[i])] = muster_black_panel(screen, NO);
     }
     [NSApp finishLaunching];
+    for (NSWindow *panel in panels.allValues) [panel display];
+    [CATransaction flush];
+    // One run loop pass commits what AppKit still holds for the new windows.
+    muster_console_pump();
     return covered;
 }
 
