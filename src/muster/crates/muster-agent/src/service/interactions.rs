@@ -192,6 +192,15 @@ impl AgentService {
                 }
             }
         }
+        // One card per approval: the IPC card replaces the window's (ADR 0517).
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let cards = self.desktop_approval_cards(id);
+            if !cards.is_empty() {
+                pending.retain(|i| i.kind != "approval");
+                pending.extend(cards);
+            }
+        }
         if let Ok(messages) = self.queued_messages(id) {
             pending.extend(messages.iter().map(|m| m.interaction(id)));
         }
@@ -226,6 +235,12 @@ impl AgentService {
                 ))
             })?;
         self.require_writable(&session)?;
+        #[cfg(any(windows, target_os = "macos"))]
+        if crate::codex_approvals::is_ipc(interaction) {
+            return self
+                .answer_desktop_approval(&session, interaction, option, answer)
+                .await;
+        }
         let controller = self
             .inner
             .lock()
@@ -263,6 +278,12 @@ impl AgentService {
             queue::selected(&self.queued_messages(session)?, interaction, action)?;
             return entered(self.controller(session)?)
                 .queued_action(interaction, action)
+                .await;
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if crate::codex_approvals::is_ipc(interaction) {
+            return self
+                .answer_desktop_approval(session, interaction, option, answer)
                 .await;
         }
         let controller = {

@@ -3633,6 +3633,23 @@ fn desktop_ipc_fallback_preserves_delivery_and_recovery() {
     }
 }
 
+/// The Codex app-server serving the desktop: the opt-in relay's child or
+/// the managed daemon, checked before any RPC (ADR 0476, 0517).
+#[cfg(windows)]
+pub(crate) fn codex_owner(pid: u32) -> bool {
+    crate::desktop_session::console_worker::codex_owner(pid)
+}
+#[cfg(target_os = "macos")]
+pub(crate) fn codex_owner(pid: u32) -> bool {
+    muster_platform::macos::codesign::process_satisfies(
+        pid,
+        &format!(
+            "anchor apple generic and identifier \"codex\" and certificate leaf[subject.OU] = \"{}\"",
+            muster_core::apps::CODEX.team_id
+        ),
+    )
+}
+
 async fn native_operation(
     daemon: &Arc<Daemon>,
     request: Req,
@@ -3704,6 +3721,13 @@ async fn native_operation(
     }
     .to_owned();
     let preparation_started = std::time::Instant::now();
+    // A Codex desktop approval the app-server asked Muster too is answered
+    // over IPC: no window, navigation or Accessibility (ADR 0517).
+    #[cfg(any(windows, target_os = "macos"))]
+    let ipc_answer = matches!(&request, Req::AgentRespond(r)
+        if r.answers.is_empty() && agent.answers_over_ipc(&session, &r.interaction));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let ipc_answer = false;
     log::info!("Agent {what} op={op_id:?} target={session:?}: waiting for provider queue");
     // FIFO for this provider, including navigation, input and its receipt.
     let held = if plugin && matches!(&request, Req::AgentSend(_)) {
@@ -3712,6 +3736,8 @@ async fn native_operation(
         // The foreground window is checked once the send is known to drive
         // the app (below), never for a peer or IPC delivery (ADR 0509).
         crate::agent_bridge::hold_send(daemon, agent, &session).await
+    } else if ipc_answer {
+        crate::agent_bridge::hold_without_window(daemon, agent, &session, what).await
     } else {
         crate::agent_bridge::hold_session(daemon, agent, &session, what).await
     };
@@ -3743,19 +3769,7 @@ async fn native_operation(
         && matches!(&request, Req::AgentSend(_))
         && daemon.platform().accessibility() == Some(true)
     {
-        #[cfg(windows)]
-        let verify = crate::desktop_session::console_worker::codex_owner;
-        #[cfg(target_os = "macos")]
-        let verify = |pid| {
-            muster_platform::macos::codesign::process_satisfies(
-                pid,
-                &format!(
-                    "anchor apple generic and identifier \"codex\" and certificate leaf[subject.OU] = \"{}\"",
-                    muster_core::apps::CODEX.team_id
-                ),
-            )
-        };
-        agent.desktop_writer(&session, verify).await?
+        agent.desktop_writer(&session, codex_owner).await?
     } else {
         (None, None)
     };
@@ -3779,11 +3793,11 @@ async fn native_operation(
         None
     };
     #[cfg(target_os = "macos")]
-    let native = !plugin && writer.is_none() && peer.is_none();
+    let native = !plugin && writer.is_none() && peer.is_none() && !ipc_answer;
     #[cfg(windows)]
-    let native = !plugin && writer.is_none();
+    let native = !plugin && writer.is_none() && !ipc_answer;
     #[cfg(not(any(windows, target_os = "macos")))]
-    let native = !plugin;
+    let native = !plugin && !ipc_answer;
     if native && matches!(&request, Req::AgentSend(_)) {
         require_accessibility()?;
         if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session) {

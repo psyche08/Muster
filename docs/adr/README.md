@@ -624,3 +624,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0512](0512-release-1-9-0.md) | Accepted; published for macOS | Muster 1.9.0 |
 | [0513](0513-provider-quota-through-provider-clis.md) | Accepted; source verified, installed menu check pending | Read Claude, Gemini (Antigravity) and Grok quota windows through each provider's own CLI |
 | [0514](0514-cheaper-catalog-projection-and-visibility.md) | Accepted; source verified, device measurement pending | Watching clients share one catalog build, check visibility against a cached exact owner set, and read nested children's states without building their summaries |
+| [0517](0517-answer-codex-desktop-approvals-over-ipc.md) | Accepted; source and bundled app-server verified, device check pending | Answer Codex desktop approvals over the app-server IPC |

@@ -1,7 +1,9 @@
 # ADR 0476: Send through the existing desktop thread owner
 
 - Date: 2026-12-12
-- Status: Accepted, paired idle-send acceptance verified
+- Status: Accepted, paired idle-send acceptance verified; "never resume or
+  unsubscribe" and desktop-owned approvals are amended by
+  [ADR 0517](0517-answer-codex-desktop-approvals-over-ipc.md) for approvals
 - Related: [0475](0475-session-continuity.md), 0409, 0469, 0061, 0468
 
 ## Context
