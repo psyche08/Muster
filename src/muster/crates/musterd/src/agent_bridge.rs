@@ -701,8 +701,65 @@ pub(crate) async fn prepare_native_request(
     .await
 }
 
+/// The Codex thread a prompt continues in Muster's own `codex app-server`
+/// child (ADR 0515): Shared Rust decides from what this Mac shows, whether
+/// a Codex app process runs and who has the thread's writer lock or rollout
+/// open. `Ok(None)` leaves the prompt on its route. A thread another
+/// process has open is refused before anything is sent, as before, with
+/// words that say so. Nothing here opens the app or reads its window.
+#[cfg(target_os = "macos")]
+pub(crate) async fn closed_app_thread(
+    agent: &AgentService,
+    session: &str,
+) -> Result<Option<muster_agent::codex_resume::Thread>, crate::Error> {
+    use muster_agent::route::{ClosedApp, ClosedAppRoute, Holders, closed_app_route};
+    use muster_platform::macos::native_app::{app_pids, profiles};
+    let Some(thread) = agent.closed_app_thread(session) else {
+        return Ok(None);
+    };
+    let provider = muster_agent::codex::PROVIDER.as_str();
+    let app_running = profiles()
+        .into_iter()
+        .filter(|profile| profile.app.provider == provider)
+        .any(|profile| !app_pids(profile).is_empty());
+    let resumed_turn = agent.resumed_turn_running(session);
+    // Open files are read only when they decide anything.
+    let holders = if thread.orca || resumed_turn || app_running {
+        Holders::Unknown
+    } else {
+        muster_platform::macos::procs::holders(&thread.marks).await
+    };
+    let facts = ClosedApp {
+        provider,
+        app_running,
+        orca: thread.orca,
+        resumed_turn,
+        holders,
+    };
+    let route = closed_app_route(&facts);
+    log::info!(
+        "Agent send target={session:?}: closed-app route={route:?} app_running={app_running} orca={} holders={:?}",
+        facts.orca,
+        facts.holders
+    );
+    match route {
+        ClosedAppRoute::Unchanged => Ok(None),
+        ClosedAppRoute::Resume => Ok(Some(thread)),
+        ClosedAppRoute::Busy => Err(crate::Error::Conflict(
+            muster_agent::route::RESUMED_TURN_RUNNING.into(),
+        )),
+        ClosedAppRoute::Held => Err(crate::Error::Unavailable(
+            muster_agent::route::thread_held(provider, thread.launch)
+                .unwrap_or_default()
+                .into(),
+        )),
+    }
+}
+
 /// Select and verify the requested native session through Accessibility.
-/// Never create an owned provider CLI when the desktop is unavailable.
+/// Never create an owned provider CLI when the desktop is unavailable; a
+/// Codex thread whose app is closed and that no other process has open was
+/// already sent to Muster's own child before this (ADR 0515).
 /// A platform without desktop Accessibility selects nothing: only a
 /// controller attached in-process (by an embedder or a test) can act.
 pub async fn ensure_native(

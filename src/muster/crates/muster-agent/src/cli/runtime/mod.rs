@@ -1,7 +1,7 @@
 //! Owns native provider children and their durable CLI session journal.
 pub mod catboss;
 mod options;
-mod process;
+pub(crate) mod process;
 pub(crate) mod program;
 mod suggestion;
 mod translate;
@@ -1627,6 +1627,14 @@ impl NativeRuntime {
             return Ok(None);
         }
         translate::event(self, &s, frame)
+    }
+}
+impl process::Owner for NativeRuntime {
+    fn event(&self, id: &str, generation: &str, frame: &Value) -> Result<Option<Value>, Error> {
+        NativeRuntime::event(self, id, generation, frame)
+    }
+    fn exited(&self, id: &str, generation: &str) {
+        NativeRuntime::exited(self, id, generation)
     }
 }
 

@@ -21,8 +21,22 @@ impl Reply {
 
     /// None is positive evidence for one exact unsaved thread (ADR 0475).
     fn resumed(self, thread: &str) -> Result<Option<Value>, Error> {
-        let Self::Refusal(error) = self else {
-            return self.result().map(Some);
+        match self.resume_outcome(thread) {
+            Resumed::Thread(reply) => Ok(Some(reply)),
+            Resumed::NoRollout => Ok(None),
+            Resumed::OtherWriter => Err(Error::Conflict(crate::display!(
+                agent_errors::CODEX_OTHER_WRITER
+            ))),
+            Resumed::Refused => Err(Error::Conflict(crate::display!(
+                agent_errors::CODEX_RESUME_REFUSED
+            ))),
+        }
+    }
+
+    fn resume_outcome(self, thread: &str) -> Resumed {
+        let error = match self {
+            Self::Value(reply) => return Resumed::Thread(reply),
+            Self::Refusal(error) => error,
         };
         if error["code"].as_i64() == Some(-32600)
             && let Some(message) = error["message"].as_str()
@@ -30,21 +44,40 @@ impl Reply {
             if !thread.is_empty()
                 && message.strip_prefix("no rollout found for thread id ") == Some(thread)
             {
-                return Ok(None);
+                return Resumed::NoRollout;
             }
+            // Codex 0.177 and 0.178 refuse a thread whose writer lock
+            // another process holds with these words (ADR 0515).
             if message.contains("already has an active writer") {
-                return Err(Error::Conflict(crate::display!(
-                    agent_errors::CODEX_OTHER_WRITER
-                )));
+                return Resumed::OtherWriter;
             }
         }
-        Err(Error::Conflict(crate::display!(
-            agent_errors::CODEX_RESUME_REFUSED
-        )))
+        Resumed::Refused
     }
 }
 
-pub(super) struct Process {
+/// What Codex answered a `thread/resume`. The refusal's own words stay
+/// here: they may name local paths.
+pub(crate) enum Resumed {
+    Thread(Value),
+    /// No saved rollout of this exact thread.
+    NoRollout,
+    /// Another process holds the thread's writer lock.
+    OtherWriter,
+    Refused,
+}
+
+/// Who reads a child's frames that are not replies, and learns that it
+/// exited: the CLI runtime's journal, or the turn a closed app's thread
+/// continues in (ADR 0515).
+pub(crate) trait Owner: Send + Sync {
+    /// `Some` is a reply the child needs at once.
+    fn event(&self, session: &str, generation: &str, frame: &Value)
+    -> Result<Option<Value>, Error>;
+    fn exited(&self, session: &str, generation: &str);
+}
+
+pub(crate) struct Process {
     stdin: tokio::sync::Mutex<tokio::process::ChildStdin>,
     waiting: Mutex<HashMap<String, oneshot::Sender<Reply>>>,
     next: AtomicU64,
@@ -81,7 +114,7 @@ impl Process {
         args: &[String],
         cwd: &str,
         claude: bool,
-        owner: Weak<NativeRuntime>,
+        owner: Weak<dyn Owner>,
         session: String,
         path: Option<&std::ffi::OsStr>,
         env: &[(String, String)],
@@ -295,6 +328,18 @@ impl Process {
         self.rpc("thread/resume", params, Duration::from_secs(30))
             .await?
             .resumed(thread)
+    }
+    /// `thread/resume`, with Codex's answer kept apart from a lost child.
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn resume_thread(
+        &self,
+        params: Value,
+        thread: &str,
+    ) -> Result<Resumed, Error> {
+        Ok(self
+            .rpc("thread/resume", params, Duration::from_secs(30))
+            .await?
+            .resume_outcome(thread))
     }
     async fn rpc(&self, method: &str, params: Value, limit: Duration) -> Result<Reply, Error> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);

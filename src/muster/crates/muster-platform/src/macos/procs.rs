@@ -171,6 +171,68 @@ pub async fn codex_runtime_files() -> Vec<(
     files
 }
 
+/// The processes other than this one that have any of `files` open, as
+/// `lsof` finds them by device and inode (ADR 0515). Only files that exist
+/// are asked about: `lsof` refuses the whole request over a missing one, and
+/// a file can go between the check and the call, so a refused request is
+/// asked once more. `Holders::Unknown` when `lsof` cannot answer.
+pub async fn holders(files: &[std::path::PathBuf]) -> muster_agent::route::Holders {
+    use muster_agent::route::Holders;
+    for _ in 0..2 {
+        let present: Vec<_> = files.iter().filter(|f| f.exists()).collect();
+        if present.is_empty() {
+            return Holders::Processes(Vec::new());
+        }
+        let output = match tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            tokio::process::Command::new("/usr/sbin/lsof")
+                .args(["-n", "-P", "-w", "-F", "p", "--"])
+                .args(&present)
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        {
+            Ok(Ok(output)) => output,
+            _ => return Holders::Unknown,
+        };
+        match lsof_holders(&output.stdout, &output.stderr, output.status.code()) {
+            Some(pids) => {
+                let me = std::process::id();
+                return Holders::Processes(pids.into_iter().filter(|pid| *pid != me).collect());
+            }
+            None => continue,
+        }
+    }
+    Holders::Unknown
+}
+
+/// The pids of `lsof -F p` output. `lsof` exits 0 when every named file is
+/// open somewhere and 1 when some are not, still listing the processes
+/// that have the others open; with no file open at all it prints nothing.
+/// A message on standard error, such as a file it could not find, a line
+/// that is not a process or descriptor, or any other exit is not an answer.
+fn lsof_holders(stdout: &[u8], stderr: &[u8], code: Option<i32>) -> Option<Vec<u32>> {
+    let text = std::str::from_utf8(stdout).ok()?;
+    if !matches!(code, Some(0 | 1)) || !stderr.is_empty() {
+        return None;
+    }
+    let mut pids = Vec::new();
+    for line in text.lines() {
+        match line.split_at_checked(1)? {
+            ("p", pid) => pids.push(pid.parse().ok()?),
+            ("f", _) => {}
+            _ => return None,
+        }
+    }
+    if code == Some(0) && pids.is_empty() {
+        return None;
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    Some(pids)
+}
+
 /// Read Claude's per-worker registration and validate the actual launch and signer.
 /// The signed GUI remaining alive is not evidence that a session worker exists.
 pub fn claude_runtime_sessions() -> Vec<(
@@ -284,6 +346,59 @@ mod bundle_tests {
         assert!(pids_by_executable(&exe).contains(&std::process::id()));
         let elsewhere = Path::new("/nonexistent").join(exe.strip_prefix("/").unwrap());
         assert!(!pids_by_executable(&elsewhere).contains(&std::process::id()));
+    }
+
+    /// ADR 0515: a thread is held while another process keeps its lock or
+    /// rollout open; this daemon's own handles do not count, and a file
+    /// that does not exist is held by nobody.
+    #[tokio::test]
+    async fn names_the_other_processes_that_hold_a_file_open() {
+        use muster_agent::route::Holders;
+        let dir = std::env::temp_dir().join(format!("muster-holders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (lock, rollout) = (dir.join("t.lock"), dir.join("t.jsonl"));
+        std::fs::write(&lock, b"").unwrap();
+        std::fs::write(&rollout, b"{}\n").unwrap();
+        let missing = dir.join("gone.jsonl");
+        let files = [lock.clone(), rollout.clone(), missing.clone()];
+        let _own = std::fs::File::open(&rollout).unwrap();
+        assert_eq!(holders(&files).await, Holders::Processes(Vec::new()));
+        let mut writer = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(std::fs::File::open(&lock).unwrap())
+            .spawn()
+            .unwrap();
+        assert_eq!(holders(&files).await, Holders::Processes(vec![writer.id()]));
+        assert_eq!(
+            holders(std::slice::from_ref(&missing)).await,
+            Holders::Processes(Vec::new())
+        );
+        writer.kill().unwrap();
+        writer.wait().unwrap();
+        assert_eq!(holders(&files).await, Holders::Processes(Vec::new()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reads_lsof_answers_and_refuses_anything_else() {
+        assert_eq!(
+            lsof_holders(b"p12\nf3\np7\nf4\np12\nf5\n", b"", Some(0)),
+            Some(vec![7, 12])
+        );
+        // Some of the files are open, or none.
+        assert_eq!(lsof_holders(b"p12\nf3\n", b"", Some(1)), Some(vec![12]));
+        assert_eq!(lsof_holders(b"", b"", Some(1)), Some(Vec::new()));
+        // A refused request (a file that went away) or a crash is no answer.
+        assert_eq!(
+            lsof_holders(b"", b"lsof: status error on /x: No such file", Some(1)),
+            None
+        );
+        assert_eq!(lsof_holders(b"p12\n", b"lsof: warning", Some(0)), None);
+        assert_eq!(lsof_holders(b"", b"", Some(0)), None);
+        assert_eq!(lsof_holders(b"", b"", None), None);
+        assert_eq!(lsof_holders(b"p1\n", b"", Some(2)), None);
+        assert_eq!(lsof_holders(b"pX\n", b"", Some(0)), None);
+        assert_eq!(lsof_holders(b"p1\nn/x\n", b"", Some(0)), None);
     }
 
     #[test]

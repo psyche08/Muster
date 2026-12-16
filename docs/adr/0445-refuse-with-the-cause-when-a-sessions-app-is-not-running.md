@@ -5,7 +5,9 @@
   Decision 4 and the command-line words are amended by
   [ADR 0446](0446-send-to-a-cli-in-an-orca-terminal-through-orca.md); the
   command-socket case of "no process" is superseded by
-  [ADR 0447](0447-remove-catdesk-support.md)
+  [ADR 0447](0447-remove-catdesk-support.md); a Codex thread that no other
+  process holds is continued by Muster instead of refused, by
+  [ADR 0515](0515-continue-a-codex-thread-while-the-app-is-closed.md)
 - Related: [ADR 0212](0212-forced-mask-tiles-and-session-launch.md) (launch
   origin), [ADR 0340](0340-orca-app-provider.md) section 15 (Orca terminal
   agents), [ADR 0414](0414-align-accessibility-failures-with-orca-computer-use.md)

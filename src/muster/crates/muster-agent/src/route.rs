@@ -341,6 +341,98 @@ pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
     })
 }
 
+/// Who has a Codex thread open on this Mac: a process that holds the
+/// thread's writer lock (`<CODEX_HOME>/thread-writer-locks/<id>.lock`) or
+/// its rollout open, other than Muster's daemon (ADR 0515).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Holders {
+    /// These processes; none when the list is empty.
+    Processes(Vec<u32>),
+    /// The open files could not be read.
+    Unknown,
+}
+
+/// What decides where a prompt to a desktop app's session goes once the
+/// app's own writers (app-server IPC, a peer) are ruled out (ADR 0515).
+#[derive(Clone, Debug)]
+pub struct ClosedApp<'a> {
+    pub provider: &'a str,
+    /// A process of the provider's desktop app runs on this Mac.
+    pub app_running: bool,
+    /// The session goes through Orca: an Orca terminal's controller drives
+    /// it, only Orca can reach it, or it lives in Orca's Codex home.
+    pub orca: bool,
+    /// A turn Muster continued in this thread is still running.
+    pub resumed_turn: bool,
+    pub holders: Holders,
+}
+
+/// Where such a prompt goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosedAppRoute {
+    /// As before: the app's window, or the refusal of ADR 0445.
+    Unchanged,
+    /// Muster continues the thread in its own `codex app-server` child.
+    Resume,
+    /// Muster's own child still runs a turn of this thread.
+    Busy,
+    /// Another process has the thread open: refused, with
+    /// [`thread_held`]'s words.
+    Held,
+}
+
+/// The owner's rule (ADR 0515): a Codex thread whose app is not running
+/// and that no other process has open is continued in Muster's own
+/// `codex app-server` child. A session Orca routes keeps Orca's route,
+/// a running app keeps the app's, and a thread another process has open,
+/// such as a Codex CLI in a terminal, is refused as before. Open files that
+/// cannot be read leave everything as it was.
+pub fn closed_app_route(facts: &ClosedApp) -> ClosedAppRoute {
+    if facts.provider != crate::codex::PROVIDER.as_str() || facts.orca {
+        return ClosedAppRoute::Unchanged;
+    }
+    // Muster's own child holds the thread until its turn ends; no other
+    // route may write the thread meanwhile.
+    if facts.resumed_turn {
+        return ClosedAppRoute::Busy;
+    }
+    if facts.app_running {
+        return ClosedAppRoute::Unchanged;
+    }
+    match &facts.holders {
+        Holders::Processes(pids) if pids.is_empty() => ClosedAppRoute::Resume,
+        Holders::Processes(_) => ClosedAppRoute::Held,
+        Holders::Unknown => ClosedAppRoute::Unchanged,
+    }
+}
+
+/// Why a prompt to a session of `provider` stopped: its desktop app is not
+/// running and another process on this Mac has the thread open, so Muster
+/// does not continue it on its own (ADR 0515). The words keep ADR 0445's
+/// shape: they name the terminal Muster reaches for a session started from
+/// the command line. `None` for a provider whose threads Muster does not
+/// continue.
+pub fn thread_held(provider: &str, launch: &str) -> Option<String> {
+    if provider != crate::codex::PROVIDER.as_str() {
+        return None;
+    }
+    let app = muster_core::apps::app(provider)?;
+    let (agent, source) = (app.agent_label, app.source_label);
+    Some(if launch == "cli" {
+        format!(
+            "This {agent} session was started from the command line, and another process on this Mac still has its thread open, such as the {agent} CLI in a terminal. The {source} app is not running, and Muster continues a thread itself only when no other process has it open. Of the terminals a {agent} CLI runs in, Muster reaches only Orca's, while Orca runs it: otherwise continue in the terminal, or quit the CLI there and try again. Nothing was changed."
+        )
+    } else {
+        format!(
+            "The {source} app is not running on this Mac, and another process still has this thread open, such as the {agent} CLI in a terminal. Muster continues a thread itself only when no other process has it open: continue where it is open, or quit that process and try again. Nothing was changed."
+        )
+    })
+}
+
+/// Why a prompt waits: Muster's own child still runs the turn it continued
+/// in this thread while the desktop app is closed (ADR 0515).
+pub const RESUMED_TURN_RUNNING: &str = "Muster is still running the turn it continued in this Codex thread while the Codex app is closed. Wait for it to finish, then try again. Nothing was sent.";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,6 +473,102 @@ mod tests {
         // Not a desktop app: the caller keeps its own words.
         assert_eq!(app_not_running("codex-cli", "cli"), None);
         assert_eq!(app_not_running("nobody", "desktop"), None);
+    }
+
+    fn closed(app_running: bool, orca: bool, holders: Holders) -> ClosedApp<'static> {
+        ClosedApp {
+            provider: "codex",
+            app_running,
+            orca,
+            resumed_turn: false,
+            holders,
+        }
+    }
+
+    /// ADR 0515: Muster continues a Codex thread in its own app-server
+    /// child only while the Codex app is not running, Orca does not route
+    /// the session and no other process has the thread open.
+    #[test]
+    fn a_closed_apps_thread_that_nothing_holds_is_continued_by_muster() {
+        let nobody = || Holders::Processes(Vec::new());
+        assert_eq!(
+            closed_app_route(&closed(false, false, nobody())),
+            ClosedAppRoute::Resume
+        );
+        // The app is running: its own writers, or its window, as before.
+        assert_eq!(
+            closed_app_route(&closed(true, false, nobody())),
+            ClosedAppRoute::Unchanged
+        );
+        assert_eq!(
+            closed_app_route(&closed(true, false, Holders::Processes(vec![42]))),
+            ClosedAppRoute::Unchanged
+        );
+        // Another process, such as a Codex CLI in a terminal, has it open.
+        assert_eq!(
+            closed_app_route(&closed(false, false, Holders::Processes(vec![42]))),
+            ClosedAppRoute::Held
+        );
+        // Orca routes the session: Orca's route, held or not.
+        for holders in [nobody(), Holders::Processes(vec![42]), Holders::Unknown] {
+            assert_eq!(
+                closed_app_route(&closed(false, true, holders)),
+                ClosedAppRoute::Unchanged
+            );
+        }
+        // Open files that cannot be read change nothing: today's refusal.
+        assert_eq!(
+            closed_app_route(&closed(false, false, Holders::Unknown)),
+            ClosedAppRoute::Unchanged
+        );
+        // Muster's own child still runs a turn of this thread: it waits,
+        // whatever else holds the thread.
+        let mut running = closed(false, false, Holders::Processes(vec![42]));
+        running.resumed_turn = true;
+        assert_eq!(closed_app_route(&running), ClosedAppRoute::Busy);
+        running.app_running = true;
+        assert_eq!(closed_app_route(&running), ClosedAppRoute::Busy);
+        // Other providers keep their routes.
+        for provider in ["claude", "deepseek", "orca-ide", "codex-cli"] {
+            let mut other = closed(false, false, nobody());
+            other.provider = provider;
+            assert_eq!(closed_app_route(&other), ClosedAppRoute::Unchanged);
+        }
+    }
+
+    /// The refusal for a thread another process has open says so, names
+    /// the app that is closed and, for a session started from the command
+    /// line, the one terminal Muster reaches, as ADR 0445's words do.
+    #[test]
+    fn a_held_thread_is_refused_with_words_that_say_who_holds_it() {
+        let terminal = thread_held("codex", "cli").unwrap();
+        for words in [
+            "started from the command line",
+            "another process on this Mac still has its thread open",
+            "such as the Codex CLI in a terminal",
+            "The Codex app is not running",
+            "Muster continues a thread itself only when no other process has it open",
+            "Muster reaches only Orca's, while Orca runs it",
+            "Nothing was changed.",
+        ] {
+            assert!(terminal.contains(words), "{words:?} in {terminal:?}");
+        }
+        for launch in ["desktop", "", "ide", "exec"] {
+            let held = thread_held("codex", launch).unwrap();
+            assert!(
+                held.starts_with(
+                    "The Codex app is not running on this Mac, and another process still has this thread open"
+                ),
+                "{launch:?}: {held:?}"
+            );
+            assert!(held.contains("such as the Codex CLI in a terminal"));
+            assert!(held.ends_with("Nothing was changed."), "{held:?}");
+            assert_ne!(Some(held), app_not_running("codex", launch));
+        }
+        // Muster continues no other provider's threads.
+        assert_eq!(thread_held("claude", "desktop"), None);
+        assert_eq!(thread_held("codex-cli", "cli"), None);
+        assert!(RESUMED_TURN_RUNNING.ends_with("Nothing was sent."));
     }
 
     /// Orca's control route needs no owner's switch (ADR 0502): its

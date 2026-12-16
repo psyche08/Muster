@@ -4,9 +4,21 @@ use crate::service::watch::watch_homes;
 use crate::*;
 
 impl AgentService {
-    /// CLI agent turns in progress in this daemon (ADR 0417).
+    /// CLI agent turns in progress in this daemon (ADR 0417), with the
+    /// turns Muster continued in its own Codex child while the Codex app
+    /// is closed (ADR 0515).
     pub fn cli_turns_running(&self) -> usize {
-        self.cli.as_ref().map_or(0, |cli| cli.running_turns())
+        let resumed = {
+            #[cfg(target_os = "macos")]
+            {
+                self.resumed_turns_running()
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                0
+            }
+        };
+        self.cli.as_ref().map_or(0, |cli| cli.running_turns()) + resumed
     }
 
     pub fn start(config: AgentConfig) -> Arc<Self> {
@@ -39,6 +51,8 @@ impl AgentService {
             history_warming: Mutex::new(HashSet::new()),
             #[cfg(any(windows, target_os = "macos"))]
             desktop_writes: Default::default(),
+            #[cfg(target_os = "macos")]
+            resumed_turns: Default::default(),
             open_locks: Mutex::new(HashMap::new()),
             chatgpt_catalog: Mutex::new(chat_catalog::LocalCatalog::default()),
             config,

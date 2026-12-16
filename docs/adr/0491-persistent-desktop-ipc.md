@@ -1,7 +1,9 @@
 # ADR 0491: Keep desktop Code IPC available across launches on Mac and Windows
 
 - Date: 2026-12-13
-- Status: Accepted
+- Status: Accepted; "never resume or take ownership" is amended by
+  [ADR 0515](0515-continue-a-codex-thread-while-the-app-is-closed.md) for
+  a Codex thread whose app is closed and that no other process holds
 - Related: supersedes the single-launch restriction of [0476](0476-desktop-writer.md), [0488](0488-windows-codex-title-menu.md)
 
 ## Context
