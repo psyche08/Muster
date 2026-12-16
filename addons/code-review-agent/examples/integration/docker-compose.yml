@@ -1,0 +1,26 @@
+# Integration profile "shop": builds both PR heads and runs end-to-end tests.
+# review-agent sets REVIEW_WS_API and REVIEW_WS_WEB to the review's worktrees.
+services:
+  api:
+    build: ${REVIEW_WS_API}
+    environment:
+      DATABASE_URL: postgres://shop:shop@db:5432/shop
+    depends_on: [db]
+  web:
+    build: ${REVIEW_WS_WEB}
+    environment:
+      API_URL: http://api:8080
+    depends_on: [api]
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+  e2e:
+    build:
+      context: ${REVIEW_WS_WEB}
+      dockerfile: e2e/Dockerfile
+    environment:
+      BASE_URL: http://web:3000
+    depends_on: [web]

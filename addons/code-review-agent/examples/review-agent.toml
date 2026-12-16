@@ -1,0 +1,71 @@
+# review-agent configuration example. Relative paths resolve against this file.
+state_dir = "~/.review-agent"
+
+[auth]
+# api_key: a key from the Claude Console organization linked to your Max,
+#          Ultra or Team plan. Runs use the plan's monthly API credits first.
+# subscription: the signed-in plan (`claude login` or `claude setup-token`);
+#          runs count against the plan's usage limits. Personal use only.
+mode = "api_key"
+api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"   # the variable that holds the key; never put the key here
+
+[model]
+name = "claude-opus-5-5"
+effort = "high"              # low | medium | high | xhigh | max
+subagent_model = "inherit"   # or an alias / model id for the three review subagents
+max_turns = 150
+max_concurrent_subagents = 4
+
+[budget]
+monthly_usd = 95.0           # a little below the plan's monthly API credit
+cycle_anchor_day = 1         # day of month your plan renews (1-28)
+per_round_usd = 4.0          # max_budget_usd for one review round
+reserve_usd = 5.0            # never spend this part of the allowance
+min_round_usd = 0.75         # do not start a round with less than this left
+
+[memory]
+agent_writes = "pending"     # pending: a person approves agent memories; auto; off
+inject_limit = 12
+
+[review]
+resume_sessions = true       # continue the review's agent session across rounds
+max_rounds = 10
+publish = ["file"]           # add "github" to post each round as a PR comment via `gh`
+trigger_command = "/review"  # a PR comment containing this starts a new round
+max_files_in_prompt = 300
+
+[sandbox]
+backend = "docker"           # docker | local (local = no isolation; trusted repos only)
+cpus = "4"
+memory = "8g"
+network = "none"             # network for build/test steps
+setup_network = "bridge"     # network for setup steps (dependency downloads)
+timeout_s = 1800
+allow_exec = true            # let the agent run ad-hoc commands in the sandbox
+
+[projects.api]
+repo = "https://git.example.com/example-org/api.git"
+github = "example-org/api"
+default_branch = "main"
+image = "rust:1.86"
+setup = ["cargo fetch --locked"]
+steps = { build = "cargo build --all-targets --offline", test = "cargo test --offline --no-fail-fast", lint = "cargo clippy --offline --all-targets -- -D warnings" }
+cache_volumes = { "/usr/local/cargo/registry" = "review-api-cargo-registry" }
+env = { CARGO_TERM_COLOR = "never" }
+review_notes = "Public HTTP handlers live in src/http; every handler must check authorization first."
+
+[projects.web]
+repo = "https://git.example.com/example-org/web.git"
+github = "example-org/web"
+default_branch = "main"
+dockerfile = "docker/web-review.Dockerfile"
+setup = ["npm ci --ignore-scripts --no-audit --no-fund"]
+steps = { build = "npm run build", test = "npm test -- --ci", typecheck = "npx tsc --noEmit" }
+cache_volumes = { "/cache/npm" = "review-web-npm" }
+env = { npm_config_cache = "/cache/npm" }
+
+[integrations.shop]
+projects = ["api", "web"]
+compose_file = "integration/docker-compose.yml"   # receives REVIEW_WS_API and REVIEW_WS_WEB
+test_service = "e2e"
+timeout_s = 3600

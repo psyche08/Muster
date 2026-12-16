@@ -1,0 +1,203 @@
+"""Long-term review memory.
+
+Three scopes share one table:
+
+* global (project NULL): rules for every review, written by people;
+* project: conventions, recurring patterns, hotspots and known false positives
+  of one repository;
+* requirement: cross-project contracts noted while reviewing one requirement.
+
+Memories come from three sources. People add them with the CLI ("human").
+Review feedback adds them ("feedback"), for example when a finding is judged
+a false positive. The agent may propose them ("agent"); because the agent
+reads untrusted PR content, its proposals stay "pending" until a person
+approves them unless the configuration says otherwise.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from typing import Iterable
+
+from .store import Store
+
+KINDS = ("convention", "pattern", "false_positive", "decision", "contract", "hotspot", "note")
+SOURCES = ("human", "feedback", "agent")
+STATUSES = ("active", "pending", "archived")
+_WORD = re.compile(r"[A-Za-z0-9_]{3,}")
+
+
+@dataclass(frozen=True)
+class Memory:
+    id: int
+    project: str | None
+    requirement: str | None
+    kind: str
+    content: str
+    tags: str
+    source: str
+    status: str
+    confidence: float
+    hits: int
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "Memory":
+        return cls(
+            id=row["id"], project=row["project"], requirement=row["requirement"], kind=row["kind"],
+            content=row["content"], tags=row["tags"], source=row["source"], status=row["status"],
+            confidence=row["confidence"], hits=row["hits"],
+        )
+
+    def render(self) -> str:
+        scope = self.project or "global"
+        if self.requirement:
+            scope += f"/{self.requirement}"
+        flag = "" if self.source != "agent" else " (agent-written)"
+        return f"[M{self.id} {self.kind} @{scope}{flag}] {self.content}"
+
+
+class MemoryStore:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+        self.db = store.db
+
+    def add(
+        self,
+        content: str,
+        *,
+        kind: str,
+        project: str | None = None,
+        requirement: str | None = None,
+        tags: Iterable[str] = (),
+        source: str = "human",
+        status: str = "active",
+        confidence: float = 1.0,
+    ) -> int:
+        if kind not in KINDS:
+            raise ValueError(f"memory kind must be one of {KINDS}")
+        if source not in SOURCES or status not in STATUSES:
+            raise ValueError("invalid memory source or status")
+        content = " ".join(content.split())
+        if not content:
+            raise ValueError("memory content is empty")
+        if len(content) > 2000:
+            raise ValueError("memory content is longer than 2000 characters")
+        dup = self.db.execute(
+            "SELECT id, status FROM memories WHERE kind=? AND content=? AND project IS ? AND requirement IS ?",
+            (kind, content, project, requirement),
+        ).fetchone()
+        if dup:
+            # Seen again: reinforce instead of duplicating. A human or feedback
+            # source upgrades an agent proposal to active.
+            new_status = "active" if (status == "active" or dup["status"] == "active") else dup["status"]
+            self.db.execute(
+                "UPDATE memories SET confidence=MIN(1.0, confidence+0.1), status=? WHERE id=?", (new_status, dup["id"])
+            )
+            return int(dup["id"])
+        cur = self.db.execute(
+            "INSERT INTO memories(project, requirement, kind, content, tags, source, status, confidence, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (project, requirement, kind, content, " ".join(tags), source, status, confidence, self.store.now()),
+        )
+        return int(cur.lastrowid)
+
+    def set_status(self, memory_id: int, status: str) -> bool:
+        if status not in STATUSES:
+            raise ValueError(f"status must be one of {STATUSES}")
+        return self.db.execute("UPDATE memories SET status=? WHERE id=?", (status, memory_id)).rowcount == 1
+
+    def get(self, memory_id: int) -> Memory | None:
+        row = self.db.execute("SELECT * FROM memories WHERE id=?", (memory_id,)).fetchone()
+        return Memory.from_row(row) if row else None
+
+    def list(self, *, status: str | None = "active", project: str | None = None, limit: int = 100) -> list[Memory]:
+        sql, args = "SELECT * FROM memories WHERE 1=1", []
+        if status:
+            sql += " AND status=?"
+            args.append(status)
+        if project:
+            sql += " AND project=?"
+            args.append(project)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(limit)
+        return [Memory.from_row(r) for r in self.db.execute(sql, args).fetchall()]
+
+    def search(
+        self,
+        query: str,
+        *,
+        projects: Iterable[str] | None = None,
+        requirement: str | None = None,
+        kinds: Iterable[str] | None = None,
+        limit: int = 10,
+        include_pending: bool = False,
+    ) -> list[Memory]:
+        """Rank memories in scope by text relevance, confidence and use."""
+        statuses = ("active", "pending") if include_pending else ("active",)
+        where = [f"m.status IN ({','.join('?' * len(statuses))})"]
+        args: list[object] = list(statuses)
+        projects = list(projects or [])
+        if projects:
+            where.append(f"(m.project IS NULL OR m.project IN ({','.join('?' * len(projects))}))")
+            args += projects
+        if requirement:
+            where.append("(m.requirement IS NULL OR m.requirement = ?)")
+            args.append(requirement)
+        else:
+            where.append("m.requirement IS NULL")
+        kinds = list(kinds or [])
+        if kinds:
+            where.append(f"m.kind IN ({','.join('?' * len(kinds))})")
+            args += kinds
+
+        terms = _terms(query)
+        if terms and self.store.has_fts:
+            match = " OR ".join(f'"{t}"' for t in terms)
+            sql = (
+                "SELECT m.* FROM memories_fts JOIN memories m ON m.id = memories_fts.rowid "
+                f"WHERE memories_fts MATCH ? AND {' AND '.join(where)} "
+                "ORDER BY bm25(memories_fts) - m.confidence - (m.hits * 0.01) LIMIT ?"
+            )
+            rows = self.db.execute(sql, [match, *args, limit]).fetchall()
+        elif terms:
+            like = " OR ".join("m.content LIKE ?" for _ in terms)
+            sql = f"SELECT m.* FROM memories m WHERE ({like}) AND {' AND '.join(where)} ORDER BY m.confidence DESC LIMIT ?"
+            rows = self.db.execute(sql, [*(f"%{t}%" for t in terms), *args, limit]).fetchall()
+        else:
+            sql = f"SELECT m.* FROM memories m WHERE {' AND '.join(where)} ORDER BY m.confidence DESC, m.hits DESC LIMIT ?"
+            rows = self.db.execute(sql, [*args, limit]).fetchall()
+        return [Memory.from_row(r) for r in rows]
+
+    def relevant(self, *, projects: list[str], requirement: str | None, hints: Iterable[str], limit: int) -> list[Memory]:
+        """Memories injected into a round's prompt.
+
+        Human and feedback memories for the projects in scope come first
+        (conventions and known false positives always apply), then
+        text-matched memories for the changed paths and titles.
+        """
+        chosen: dict[int, Memory] = {}
+        for kind in ("convention", "false_positive", "decision", "contract"):
+            for m in self.search("", projects=projects, requirement=requirement, kinds=[kind], limit=limit):
+                if m.source != "agent":
+                    chosen.setdefault(m.id, m)
+        query = " ".join(hints)
+        for m in self.search(query, projects=projects, requirement=requirement, limit=limit):
+            chosen.setdefault(m.id, m)
+        picked = list(chosen.values())[:limit]
+        if picked:
+            marks = ",".join("?" * len(picked))
+            self.db.execute(
+                f"UPDATE memories SET hits=hits+1, last_used_at=? WHERE id IN ({marks})",
+                (self.store.now(), *[m.id for m in picked]),
+            )
+        return picked
+
+
+def _terms(query: str) -> list[str]:
+    seen: list[str] = []
+    for word in _WORD.findall(query.lower()):
+        if word not in seen:
+            seen.append(word)
+    return seen[:24]
