@@ -627,4 +627,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0515](0515-continue-a-codex-thread-while-the-app-is-closed.md) | Accepted; source verified, device check pending | Continue a Codex thread in Muster's own app-server child while the Codex app is closed and nothing holds the thread |
 | [0516](0516-find-an-orca-terminal-cli-by-its-process.md) | Accepted; source tests verified, installed check pending | Find the Orca terminal of a CLI that Orca's record does not name by the CLI's process |
 | [0517](0517-answer-codex-desktop-approvals-over-ipc.md) | Accepted; source and bundled app-server verified, device check pending | Answer Codex desktop approvals over the app-server IPC |
-| [0518](0518-release-1-9-1.md) | Accepted; not published | Muster 1.9.1 |
+| [0518](0518-release-1-9-1.md) | Accepted; published for macOS | Muster 1.9.1 |
