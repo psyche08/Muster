@@ -6,7 +6,10 @@
 //! desktop app.
 //!
 //! Which conversation a terminal agent is comes from Orca's identity record
-//! ([`identity`]); which panes show it, from `agent.list`. Right before a
+//! ([`identity`]); which panes show it, from `agent.list`. A CLI that
+//! record does not name is found by its own process instead (ADR 0516):
+//! the one process in an Orca terminal that holds the conversation open,
+//! whose environment names its pane. Right before a
 //! prompt is typed, the pane is asked again which agent it runs, its
 //! terminal is resolved, and the terminal must run an agent that is not
 //! waiting for an approval. A prompt is keyed by Muster's operation, so
@@ -64,6 +67,32 @@ impl Hosting {
     }
 }
 
+/// A Codex or Claude Code CLI in an Orca terminal, found by its own
+/// process when Orca's identity record does not name it (ADR 0516). Its
+/// environment names the pane Orca started it in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneProcess {
+    pub pid: u32,
+    /// Start time, in the unit of [`ProcessIdentity::start`].
+    pub start: u64,
+    pub pane: String,
+    pub worktree: String,
+}
+
+/// Checked right before a prompt is typed: the process still runs, is the
+/// foreground of its terminal, is in the same pane and still holds the
+/// conversation. `Err` says why not, for the person who sent it.
+pub type PaneCheck = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
+/// One session [`Bridge::adopt`] bound to a pane through its process.
+pub(super) struct Adopted {
+    at: Serving,
+    process: PaneProcess,
+    check: PaneCheck,
+    /// The conversation as Muster lists it, whose record confirms a prompt.
+    discovered: crate::viewer::Discovered,
+}
+
 /// A prompt Orca has not confirmed, with what it takes to ask for its
 /// receipt again: the same key, terminal and text.
 #[derive(Clone)]
@@ -78,6 +107,9 @@ pub(super) struct PendingPrompt {
     idle_checks: u8,
     text: String,
     confirmation: Option<crate::control_guard::Confirmation>,
+    /// For a session bound through its process: the conversation's own
+    /// record, read from before the prompt (ADR 0516).
+    receipt: Option<Arc<Mutex<crate::receipt::Receipt>>>,
 }
 
 /// Orca can miss a Codex turn start, or Codex can steer an existing
@@ -168,6 +200,9 @@ struct Target {
     link: Arc<rpc::Link>,
     handle: String,
     baseline: Option<Baseline>,
+    /// Orca sees no agent in the terminal and so types the text as it is,
+    /// then Return (ADR 0516): a line break in it would submit early.
+    raw: bool,
 }
 
 pub(super) fn bare(id: &str) -> &str {
@@ -366,6 +401,58 @@ pub(super) fn refresh(
     bridge.check_idle_prompt(at, &found);
 }
 
+/// Lets go of the sessions bound through their processes (ADR 0516) whose
+/// process exited, whose Orca launch no longer serves the runtime, or that
+/// Orca's identity record now names. Their controllers detach.
+pub(super) fn prune_adopted(
+    bridge: &Bridge,
+    status: &Status,
+    host: &dyn Host,
+    send: &dyn Fn(&str, ControllerEvent),
+) {
+    let serving = match status {
+        Status::Live(link, _) => Some(Serving::of(link)),
+        _ => None,
+    };
+    let hosting = bridge.hosting.lock().unwrap().clone();
+    let mut ended = Vec::new();
+    bridge.adopted.lock().unwrap().retain(|session, entry| {
+        let keep = serving.as_ref() == Some(&entry.at)
+            && hosting.get(&entry.at, session).is_none()
+            && !host.exited(ProcessIdentity {
+                pid: entry.process.pid,
+                start: entry.process.start,
+            });
+        if !keep {
+            ended.push((session.clone(), entry.at.process));
+        }
+        keep
+    });
+    for (session, process) in ended {
+        if hosting.sessions.contains_key(&session) {
+            continue;
+        }
+        send(&session, ControllerEvent::Detached { process });
+    }
+    // A prompt still unconfirmed when its send returned is confirmed once
+    // the conversation's record shows it.
+    let waiting: Vec<_> = bridge
+        .prompts
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, row)| row.receipt.is_some())
+        .map(|(session, row)| (session.clone(), row.operation.clone()))
+        .collect();
+    for (session, operation) in waiting {
+        if bridge.recorded(&session, &operation, Duration::ZERO)
+            && let Err(error) = bridge.settle_prompt(&session, &operation)
+        {
+            log::debug!(target: "agent", "Orca terminal receipt could not be stored: {error}");
+        }
+    }
+}
+
 /// The key of the prompt of `operation`: the same operation is always the
 /// same key, also after a daemon restart.
 fn prompt_key(session: &str, operation: &str) -> String {
@@ -456,13 +543,10 @@ impl Bridge {
             )
             .into());
         };
-        let hosted = self
-            .hosting
-            .lock()
-            .unwrap()
-            .get(at, session)
-            .cloned()
-            .ok_or_else(|| not_sent("This session no longer runs in an Orca terminal"))?;
+        let hosted = self.hosting.lock().unwrap().get(at, session).cloned();
+        let Some(hosted) = hosted else {
+            return self.adopted_target(at, link, session);
+        };
         let [(pane, worktree)] = hosted.panes.as_slice() else {
             return Err(not_sent(
                 "This session is open in more than one Orca terminal; send from Orca",
@@ -526,7 +610,177 @@ impl Bridge {
             link,
             handle: handle.to_owned(),
             baseline,
+            raw: false,
         })
+    }
+
+    /// The terminal for a session bound through its process (ADR 0516),
+    /// checked right before a prompt is typed. Orca knows no agent session
+    /// for it, so the checks are the process's own: it still runs in the
+    /// foreground of the same pane and holds the conversation. Then the
+    /// pane's terminal must be connected and not at an approval.
+    fn adopted_target(
+        &self,
+        at: &Serving,
+        link: Arc<rpc::Link>,
+        session: &str,
+    ) -> Result<Target, Error> {
+        let not_sent = |why: &str| {
+            Error::Unavailable(crate::display!(agent_errors::NOT_SENT_BECAUSE, why = why))
+        };
+        let (process, check) = {
+            let adopted = self.adopted.lock().unwrap();
+            let entry = adopted
+                .get(session)
+                .filter(|entry| entry.at == *at)
+                .ok_or_else(|| not_sent("This session no longer runs in an Orca terminal"))?;
+            (entry.process.clone(), entry.check.clone())
+        };
+        let call = |request: Request| {
+            link.call(&Launch(at.process), &request, TIMEOUT)
+                .inspect_err(|error| {
+                    if matches!(error, CallError::NotSent(_)) {
+                        self.note_unreachable(session);
+                    }
+                })
+                .map_err(unread)
+        };
+        let terminal = call(Request::terminal_resolve_pane(
+            &process.pane,
+            &process.worktree,
+        )?)?;
+        let terminal = &terminal["terminal"];
+        let handle = terminal["handle"]
+            .as_str()
+            .filter(|handle| rpc::valid_terminal_handle(handle))
+            .ok_or_else(|| not_sent("Orca did not name the CLI's terminal"))?;
+        if terminal["connected"] != true {
+            return Err(not_sent("The CLI's Orca terminal is not connected"));
+        }
+        let status = call(Request::terminal_agent_status(handle)?)?;
+        let status = &status["agentStatus"];
+        if status["status"] == "permission" {
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::AGENT_ORCA_TERMINAL_WAITING_APPROVAL_ANSWER
+            )));
+        }
+        // Last, so that nothing but the send itself follows it.
+        if let Err(why) = check() {
+            self.adopted.lock().unwrap().remove(session);
+            return Err(not_sent(&why));
+        }
+        Ok(Target {
+            wait: SUBMIT_WAIT,
+            link,
+            handle: handle.to_owned(),
+            baseline: None,
+            raw: status["isRunningAgent"] != true,
+        })
+    }
+
+    /// Binds `session` to the Orca pane its CLI `process` runs in, for a
+    /// CLI Orca's identity record does not name (ADR 0516), and attaches
+    /// its controller. `check` is asked again before every prompt. Nothing
+    /// changes for a session the record names or while Orca's runtime is
+    /// not live.
+    pub fn adopt(
+        self: &Arc<Self>,
+        agent: &AgentService,
+        session: &str,
+        process: PaneProcess,
+        check: PaneCheck,
+    ) -> bool {
+        let Ok(at) = self.serving() else {
+            return false;
+        };
+        if self.hosting.lock().unwrap().get(&at, session).is_some() {
+            return false;
+        }
+        let Some(discovered) = agent.discovered(session) else {
+            return false;
+        };
+        log::info!(
+            target: "agent",
+            "session {} runs in Orca pane {} by its process {}; Orca's identity record does not name it",
+            session.chars().take(8).collect::<String>(),
+            process.pane,
+            process.pid
+        );
+        self.adopted.lock().unwrap().insert(
+            session.to_owned(),
+            Adopted {
+                at: at.clone(),
+                process,
+                check,
+                discovered,
+            },
+        );
+        let controller = Terminal::new(session.to_owned(), at, self.clone());
+        agent.attach_native(controller as Arc<dyn Controller>);
+        true
+    }
+
+    /// The record of a process-bound session, read from now on, that shows
+    /// `text` once the CLI takes it.
+    fn adopted_receipt(&self, session: &str, text: &str) -> Result<crate::receipt::Receipt, Error> {
+        let discovered = self
+            .adopted
+            .lock()
+            .unwrap()
+            .get(session)
+            .map(|entry| entry.discovered.clone())
+            .ok_or_else(|| {
+                Error::Unavailable(crate::display!(
+                    agent_errors::NOT_SENT_BECAUSE,
+                    why = "This session no longer runs in an Orca terminal"
+                ))
+            })?;
+        crate::receipt::Receipt::for_session(&discovered, text).map_err(|e| {
+            Error::Unavailable(crate::display!(
+                agent_errors::SEND_RECEIPT_UNOBSERVABLE,
+                e = e
+            ))
+        })
+    }
+
+    /// Whether `session` is bound through its process under `at`.
+    fn adopted_at(&self, at: &Serving, session: &str) -> bool {
+        self.adopted
+            .lock()
+            .unwrap()
+            .get(session)
+            .is_some_and(|entry| entry.at == *at)
+    }
+
+    /// Waits up to `wait` for the conversation's own record to show the
+    /// prompt of `operation` (ADR 0516).
+    fn recorded(&self, session: &str, operation: &str, wait: Duration) -> bool {
+        let Some(receipt) = self
+            .prompts
+            .lock()
+            .unwrap()
+            .get(session)
+            .filter(|row| row.operation == operation)
+            .and_then(|row| row.receipt.clone())
+        else {
+            return false;
+        };
+        let deadline = Instant::now() + wait;
+        loop {
+            {
+                let mut receipt = receipt.lock().unwrap();
+                if receipt.confirmed() {
+                    return true;
+                }
+                if receipt.invalidated() {
+                    return false;
+                }
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     /// Read one pending receipt on the existing refresh, even when the
@@ -651,6 +905,16 @@ impl Bridge {
         let Some(handle) = &row.handle else {
             return Ok(false);
         };
+        if self.recorded(session, operation, Duration::ZERO) {
+            self.settle_prompt(session, operation)?;
+            return Ok(true);
+        }
+        // Orca kept no receipt of a prompt it typed as it was: only the
+        // conversation's record can confirm it, and nothing is asked of
+        // Orca that could type it again.
+        if row.receipt.is_some() {
+            return Ok(false);
+        }
         if row.entered && self.consumed(at, session, operation, None, TIMEOUT) {
             self.settle_prompt(session, operation)?;
             return Ok(true);
@@ -750,6 +1014,7 @@ impl Bridge {
                                 idle_checks: 0,
                                 text: text.to_owned(),
                                 confirmation: confirmation.clone(),
+                                receipt: None,
                             },
                         );
                         None
@@ -776,6 +1041,13 @@ impl Bridge {
             Ok((target, request))
         });
         let (target, request) = match prepared {
+            Ok((target, _)) if target.raw && text.contains(['\n', '\r']) => {
+                self.release_prompt(session, &operation);
+                return Err(Error::Unavailable(crate::display!(
+                    agent_errors::NOT_SENT_BECAUSE,
+                    why = "Orca does not recognize the CLI in this terminal, so a message of more than one line would be submitted early; send it as one line or from the terminal"
+                )));
+            }
             Ok(prepared) => prepared,
             Err(error) => {
                 self.release_prompt(session, &operation);
@@ -783,6 +1055,19 @@ impl Bridge {
             }
         };
         let captured = target.baseline.is_some();
+        // A session bound through its process has no Orca agent session to
+        // read back: its own record confirms the prompt (ADR 0516).
+        let receipt = if self.adopted_at(at, session) {
+            match self.adopted_receipt(session, text) {
+                Ok(receipt) => Some(Arc::new(Mutex::new(receipt))),
+                Err(error) => {
+                    self.release_prompt(session, &operation);
+                    return Err(error);
+                }
+            }
+        } else {
+            None
+        };
         if let Some(row) = self
             .prompts
             .lock()
@@ -793,6 +1078,7 @@ impl Bridge {
             row.wait = target.wait;
             row.handle = Some(target.handle.clone());
             row.baseline = target.baseline;
+            row.receipt = receipt;
         }
         let answer = target
             .link
@@ -808,6 +1094,9 @@ impl Bridge {
                     )))
                 }
                 None if self.consumed(at, session, &operation, Some(&result), TIMEOUT) => {
+                    self.settle_prompt(session, &operation)
+                }
+                None if self.recorded(session, &operation, target.wait) => {
                     self.settle_prompt(session, &operation)
                 }
                 None => {
@@ -902,6 +1191,13 @@ impl Controller for Terminal {
             Status::Gone(process) if *process == self.at.process => return ProcessState::Ended,
             _ => false,
         };
+        if self.bridge.adopted_at(&self.at, &self.session) {
+            return if live {
+                ProcessState::Running
+            } else {
+                ProcessState::Unknown
+            };
+        }
         let hosting = self.bridge.hosting.lock().unwrap();
         match hosting.get(&self.at, &self.session) {
             Some(_) if live => ProcessState::Running,

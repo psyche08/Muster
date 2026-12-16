@@ -22,6 +22,8 @@ pub mod multica;
 #[cfg(target_os = "macos")]
 mod navigation_restore;
 pub mod network;
+#[cfg(target_os = "macos")]
+mod orca_pane;
 mod presence;
 mod price_refresh;
 mod report;

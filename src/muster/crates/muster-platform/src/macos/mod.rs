@@ -33,6 +33,7 @@ pub mod procs;
 pub mod sep;
 pub mod session_signals;
 mod session_window;
+pub mod terminal_process;
 pub mod vision;
 
 mod cover;
