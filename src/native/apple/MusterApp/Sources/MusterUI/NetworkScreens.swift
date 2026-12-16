@@ -786,6 +786,35 @@ struct SettingsView: View {
         #endif
     }
 
+    #if os(macOS)
+    /// The standing unlock (ADR 0511): after the delay locked and untouched,
+    /// this Mac unlocks under the Locked Use cover until local input.
+    @ViewBuilder
+    private var standingUnlockSettings: some View {
+        if policy.allowLockedControl {
+            Toggle("Unlock under the cover when left locked", isOn: Binding(
+                get: { policy.standing.enabled },
+                set: { enabled in
+                    policy.standing.enabled = enabled
+                    if policy.standing.delaySeconds < 60 { policy.standing.delaySeconds = 60 }
+                }
+            ))
+            .accessibilityIdentifier("settings-standing-unlock")
+            if policy.standing.enabled {
+                Stepper(value: Binding(
+                    get: { max(1, Int(policy.standing.delaySeconds) / 60) },
+                    set: { policy.standing.delaySeconds = UInt32($0 * 60) }
+                ), in: 1...1440) {
+                    Text("After \(max(1, Int(policy.standing.delaySeconds) / 60)) min locked with no input")
+                }
+                .accessibilityIdentifier("settings-standing-unlock-delay")
+            }
+            Text("Muster unlocks this Mac behind a black cover so members' tasks can run, and keeps it unlocked until someone uses it. A key, click or Touch ID press locks the screen again, then removes the cover.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+    #endif
+
     @ViewBuilder
     private var sharingSettings: some View {
         if vm.localDeviceHasServices {
@@ -800,6 +829,9 @@ struct SettingsView: View {
                 Toggle("Terminals", isOn: $policy.offerTerminal)
                 Toggle("External task runtime", isOn: $policy.offerTasks)
                 Toggle("Control while the screen is locked", isOn: $policy.allowLockedControl)
+                #if os(macOS)
+                standingUnlockSettings
+                #endif
             }
         }
         if vm.localDeviceHasServices {

@@ -620,3 +620,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0508](0508-review-agent-on-a-personal-machine-via-chat.md) | Accepted; live IM push and model run pending | Run the review agent on a personal machine from a chat: chat output, IM push, credential-free local builds |
 | [0509](0509-peer-sends-need-no-foreground-window.md) | Accepted; source verified, device check pending | A send through the Claude peer or app-server IPC needs no foreground window |
 | [0510](0510-locked-use-cover-is-black-before-the-screen-wakes.md) | Accepted; source verified, device check pending | The Locked Use cover is black before the screen wakes |
+| [0511](0511-standing-unlock-under-the-locked-use-cover.md) | Accepted; source verified, device check pending | A standing unlock under the Locked Use cover, from a locked-and-idle delay until local input |

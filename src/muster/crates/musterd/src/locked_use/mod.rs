@@ -37,6 +37,9 @@ struct Current {
     accepting: Arc<std::sync::atomic::AtomicBool>,
     terminal: Option<TerminalLease>,
     manual: Option<(DeviceId, Vec<u8>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// This Mac's own standing unlock (ADR 0511): any member queues on its
+    /// own grants. Set from the start, or once a member's lease is kept.
+    standing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// A terminal session the console is kept unlocked for: which requester and
@@ -77,15 +80,21 @@ pub(crate) enum LocalJob {
     /// One operation a task scheduler grant (ADR 0097) or a local dispatch
     /// grant (ADR 0199) reserved. The job names its grant.
     Scheduled { job: Box<crate::scheduler::Job> },
+    /// The standing unlock (ADR 0511): nothing to run; the console stays
+    /// unlocked under the cover for members' operations until local input.
+    Standing,
 }
 
 struct Queued {
+    /// Who asked: the lease's own requester, or under a standing unlock any
+    /// member, whose own grants admit the operation.
+    peer: DeviceId,
     request: Req,
     reply: Reply,
     cancel: CancellationToken,
 }
 enum Command {
-    Enqueue(Queued),
+    Enqueue(Box<Queued>),
     Execute {
         peer: DeviceId,
         challenge: Box<Challenge>,
@@ -357,6 +366,7 @@ impl Owner {
             accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             terminal: None,
             manual: None,
+            standing: Arc::default(),
         });
         self.spawn_owner(
             runtime,
@@ -425,6 +435,7 @@ impl Owner {
             accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             terminal: terminal.clone(),
             manual: manual.then(|| (peer, c.nonce().to_vec(), Arc::default())),
+            standing: Arc::default(),
         });
         self.spawn_owner(
             runtime, &daemon, os, gate, issued_at, c, peer, None, digest, rx, write, None,
@@ -492,6 +503,7 @@ impl Owner {
             accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             terminal: None,
             manual: None,
+            standing: Arc::default(),
         });
         self.spawn_owner(
             runtime,
@@ -510,6 +522,86 @@ impl Owner {
             Some(LocalJob::Compact(session.to_owned())),
         )?;
         self.ask(|reply| Command::Unattended { reply }).await
+    }
+
+    /// This Mac's own standing unlock (ADR 0511): unlock the console under
+    /// the cover and keep it so, for members' operations, until local input
+    /// ends it with a confirmed relock. Answers once the console is
+    /// unlocked; the lease then holds by itself.
+    pub(crate) async fn standing(self: &Arc<Self>, daemon: Arc<Daemon>) -> Result<Resp, Error> {
+        use sha2::{Digest, Sha256};
+        let os = self.os.clone().ok_or_else(|| {
+            Error::Unavailable(muster_agent::display!(
+                daemon_errors::LOCKED_USE_UNSUPPORTED
+            ))
+        })?;
+        os.available().map_err(|e| Error::Unavailable(e.into()))?;
+        let write =
+            self.writes.clone().try_write_owned().map_err(|_| {
+                Error::Conflict(muster_agent::display!(daemon_errors::CONSOLE_BUSY))
+            })?;
+        let me = daemon.device_id();
+        let turn = format!(
+            "standing-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        );
+        let mut hash = Sha256::new();
+        hash.update(b"MUSTER-STANDING-UNLOCK-V1\0");
+        hash.update(turn.as_bytes());
+        let digest: [u8; 32] = hash.finalize().into();
+        let mut gate = Gate::new(me)?;
+        let observed = observation(&*os, None, true);
+        let issued_at = Instant::now();
+        let c = gate.issue_standing(
+            daemon.roster().read().unwrap().state(),
+            &daemon.policy().read().unwrap(),
+            &turn,
+            digest,
+            issued_at,
+            observed,
+        )?;
+        log::info!("Locked Use: standing unlock lease issued");
+        let runtime = owner_runtime()?;
+        let (tx, rx) = mpsc::channel(16);
+        *self.current.lock().unwrap() = Some(Current {
+            desktop_turn: false,
+            receipt: None,
+            tx,
+            scope: Some((me, String::new())),
+            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            terminal: None,
+            manual: None,
+            standing: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        });
+        self.spawn_owner(
+            runtime,
+            &daemon,
+            os,
+            gate,
+            issued_at,
+            c,
+            me,
+            None,
+            digest,
+            rx,
+            write,
+            None,
+            None,
+            Some(LocalJob::Standing),
+        )?;
+        self.ask(|reply| Command::Unattended { reply }).await
+    }
+
+    /// Whether this Mac holds its standing unlock now (ADR 0511).
+    pub(crate) fn holds_standing(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// One operation of a task scheduler grant (ADR 0097) or a local
@@ -568,6 +660,7 @@ impl Owner {
             accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             terminal: None,
             manual: None,
+            standing: Arc::default(),
         });
         let digest = reservation.digest();
         self.spawn_owner(
@@ -850,12 +943,19 @@ impl Owner {
             let active = current.as_ref()?;
             let (reply, result) = oneshot::channel();
             let admitted = (|| {
-                let Some((requester, provider)) = &active.scope else {
+                // A standing unlock queues any member, whatever the lease
+                // was first opened for (ADR 0511).
+                let standing = active.standing.load(std::sync::atomic::Ordering::SeqCst);
+                let owner = active
+                    .scope
+                    .clone()
+                    .or_else(|| standing.then(|| (peer, String::new())));
+                let Some((requester, provider)) = &owner else {
                     return Err(Error::Conflict(muster_agent::display!(
                         daemon_errors::LOCKED_USE_AUTHORIZES_ONE_OPERATION_ONLY
                     )));
                 };
-                if *requester != peer {
+                if *requester != peer && !standing {
                     log::warn!(
                         "Locked Use enqueue rejected: foreign requester={peer} owner={requester}; operation not started"
                     );
@@ -873,6 +973,7 @@ impl Owner {
                 }
                 crate::handler::require_native_operation(daemon, &request)?;
                 if active.manual.is_none()
+                    && !standing
                     && crate::handler::native_provider(daemon, &request)? != *provider
                 {
                     return Err(Error::Conflict(muster_agent::display!(
@@ -888,15 +989,16 @@ impl Owner {
                     })?;
                 drop(operation);
                 log::info!(
-                    "Locked Use reuse admission: requester={peer} manual={} provider={provider}",
+                    "Locked Use reuse admission: requester={peer} manual={} standing={standing} provider={provider}",
                     active.manual.is_some()
                 );
                 active
-                    .try_send(Command::Enqueue(Queued {
+                    .try_send(Command::Enqueue(Box::new(Queued {
+                        peer,
                         request,
                         reply,
                         cancel,
-                    }))
+                    })))
                     .map_err(|_| {
                         Error::Conflict(muster_agent::display!(
                             daemon_errors::LOCKED_USE_QUEUE_FULL_CLOSING_OPERATION

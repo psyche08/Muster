@@ -57,6 +57,8 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+#[cfg(target_os = "macos")]
+mod standing_unlock;
 // This Mac's interfaces for the desk lanes (ADR 0452).
 #[cfg(target_os = "macos")]
 mod lanes;
@@ -780,6 +782,12 @@ impl Daemon {
             daemon.tasks.lock().unwrap().push(plugin);
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));
             daemon.tasks.lock().unwrap().push(compact);
+        }
+        // The standing unlock needs only desktop control (ADR 0511).
+        #[cfg(target_os = "macos")]
+        if daemon.platform.accessibility().is_some() {
+            let standing = tokio::spawn(standing_unlock::run(Arc::downgrade(&daemon)));
+            daemon.tasks.lock().unwrap().push(standing);
         }
         log::info!(
             "musterd {} ({}) as {} [{}], socket {}; {BUILD_STAMP}",

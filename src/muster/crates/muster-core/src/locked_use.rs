@@ -285,6 +285,10 @@ struct Lease {
     /// This Mac's own lease for one operation a task grant reserved (ADR
     /// 0097): nobody signed it either, and it is not an unattended one.
     scheduled: bool,
+    /// The standing unlock (ADR 0511): this Mac's own device lease, kept
+    /// until local input, that admits any member's operation on its own
+    /// grants. Always `device` too.
+    standing: bool,
     initial_screen: Screen,
     // A signed manual lease can cover an already unlocked console. This is
     // distinct from plugin consumption and carries its own relock obligation.
@@ -404,8 +408,9 @@ impl Gate {
         self.lease.as_ref().is_some_and(|l| l.device)
     }
 
-    /// Only the explicit signed device scope authorizes host renewal. Ordinary
-    /// operations and terminals can never become persistent this way.
+    /// Only the explicit signed device scope, or this Mac's own standing
+    /// unlock (ADR 0511), authorizes host renewal. Ordinary operations and
+    /// terminals can never become persistent this way.
     pub fn maintain_device(
         &mut self,
         state: &State,
@@ -524,6 +529,94 @@ impl Gate {
         self.lease.as_ref().is_some_and(|l| l.unattended)
     }
 
+    /// This Mac's own standing unlock (ADR 0511): a device lease nobody
+    /// signs, admitted on this Mac's local switches alone (`allow_locked_control`
+    /// and the standing unlock turned on). It keeps every other rule of a
+    /// device lease: a freshly observed locked console, one plugin
+    /// consumption, an observed unlock, the cover, the watchdog, and local
+    /// input or any failed check ending it with a confirmed relock. Its
+    /// deadline is only ever extended by `maintain_device`.
+    pub fn issue_standing(
+        &mut self,
+        state: &State,
+        policy: &LocalPolicy,
+        turn: &str,
+        operation: [u8; 32],
+        now: Instant,
+        observation: Observation,
+    ) -> Result<Challenge, Error> {
+        if observation.screen != Screen::Locked {
+            return Err(reject("a standing unlock starts on a locked console"));
+        }
+        self.issue_with_proof(
+            state,
+            policy,
+            self.target,
+            Scope::Standing,
+            turn,
+            operation,
+            MAX_TTL,
+            now,
+            observation,
+        )
+    }
+
+    pub fn is_standing(&self) -> bool {
+        self.lease.as_ref().is_some_and(|l| l.standing)
+    }
+
+    /// Arms the outstanding standing lease in place of a signature, after
+    /// the same live checks `arm` makes.
+    pub fn arm_standing(
+        &mut self,
+        state: &State,
+        policy: &LocalPolicy,
+        now: Instant,
+        observation: Observation,
+    ) -> Result<Directive, Error> {
+        if self.phase != Phase::AwaitingSignature || !self.is_standing() {
+            return Err(reject("no standing lease to arm"));
+        }
+        self.arm_local(state, policy, now, observation)
+    }
+
+    /// Keeps an active lease, once its own operations are done, as this
+    /// Mac's standing unlock instead of relocking (ADR 0511): only with the
+    /// standing unlock on, only after its own operation was taken, and never
+    /// for a terminal session, which ends on its own terms. From here the lease is
+    /// this Mac's own: its member's grant no longer holds it up, and any
+    /// member's operation is admitted on that member's own grants.
+    pub fn keep_standing(
+        &mut self,
+        state: &State,
+        policy: &LocalPolicy,
+        now: Instant,
+        observation: Observation,
+    ) -> Result<(), Error> {
+        let lease = self
+            .lease
+            .as_ref()
+            .ok_or_else(|| reject("no transaction"))?;
+        if self.phase != Phase::Active
+            || lease.standing
+            || lease.terminal
+            || !lease.action_taken
+            || observation.screen != Screen::Unlocked
+            || !crate::policy::StandingUnlock::active_in(policy)
+        {
+            return Err(reject("this lease cannot become a standing unlock"));
+        }
+        let keys = authorization(state, policy, self.target, self.target, Scope::Standing)?;
+        let lease = self.lease.as_mut().unwrap();
+        lease.standing = true;
+        lease.device = true;
+        lease.keys = keys;
+        lease.provider_queue = None;
+        lease.deadline = now + MAX_TTL;
+        // A failed check stops the lease, which then relocks as before.
+        self.check(state, policy, now, observation, true)
+    }
+
     /// This Mac's own lease for one operation its task scheduler grant
     /// reserved (ADR 0097). Only a `Reservation` opens it: its provider, op_id
     /// (the turn) and digest come from the grant, so no other operation can
@@ -629,11 +722,12 @@ impl Gate {
                 inspection,
             } => (provider, inspection, false, false, false),
             Scope::Terminal => ("", false, true, false, false),
-            Scope::Device => ("", false, false, true, false),
+            Scope::Device | Scope::Standing => ("", false, false, true, false),
             Scope::Unattended { provider } => (provider, false, false, false, true),
             Scope::Scheduled { provider } => (provider, false, false, false, false),
         };
         let scheduled = matches!(scope, Scope::Scheduled { .. });
+        let standing = matches!(scope, Scope::Standing);
         if !fresh(now, observation.at)
             || (observation.screen != Screen::Locked
                 && !(device && observation.screen == Screen::Unlocked))
@@ -671,6 +765,7 @@ impl Gate {
             device,
             unattended,
             scheduled,
+            standing,
             initial_screen: observation.screen,
             covered_unlocked: false,
             renewal: None,
@@ -1011,7 +1106,9 @@ impl Gate {
             .lease
             .as_ref()
             .ok_or_else(|| reject("no transaction"))?;
-        if lease.challenge.requester != requester
+        // A standing unlock is this Mac's own: any member may queue on its
+        // own grants, which are checked below (ADR 0511).
+        if (lease.challenge.requester != requester && !lease.standing)
             || !lease.action_taken
             || (!lease.device && lease.provider_queue.as_deref() != Some(provider))
         {
@@ -1149,7 +1246,9 @@ impl Gate {
         require_cover: bool,
     ) -> Result<(), Error> {
         let lease = self.lease.as_mut().unwrap();
-        let scope = if lease.device {
+        let scope = if lease.standing {
+            Scope::Standing
+        } else if lease.device {
             Scope::Device
         } else if lease.terminal {
             Scope::Terminal
@@ -1257,6 +1356,8 @@ enum Scope<'a> {
     Scheduled {
         provider: &'a str,
     },
+    /// This Mac's own standing unlock (ADR 0511).
+    Standing,
 }
 
 fn authorization(
@@ -1268,6 +1369,9 @@ fn authorization(
 ) -> Result<Authorization, Error> {
     if let Scope::Unattended { provider } | Scope::Scheduled { provider } = scope {
         return unattended(state, policy, target, requester, provider);
+    }
+    if let Scope::Standing = scope {
+        return standing(state, policy, target, requester);
     }
     if target == requester || state.active(&target).is_none() {
         return Err(reject("target is not an active remote member"));
@@ -1284,7 +1388,9 @@ fn authorization(
             control: true,
         }),
         Scope::Terminal => Some(Permission::Terminal { control: true }),
-        Scope::Device | Scope::Unattended { .. } | Scope::Scheduled { .. } => None,
+        Scope::Device | Scope::Unattended { .. } | Scope::Scheduled { .. } | Scope::Standing => {
+            None
+        }
     };
     if !authorize(
         state,
@@ -1301,9 +1407,10 @@ fn authorization(
         return Err(reject(match scope {
             Scope::Agent { .. } => "locked.control and Agents for this provider are required",
             Scope::Terminal => "locked.control and Terminal control are required",
-            Scope::Device | Scope::Unattended { .. } | Scope::Scheduled { .. } => {
-                "locked.control is required"
-            }
+            Scope::Device
+            | Scope::Unattended { .. }
+            | Scope::Scheduled { .. }
+            | Scope::Standing => "locked.control is required",
         }));
     }
     // ADR 0120: no enrolled key is looked up. The admin granted the scope when
@@ -1334,6 +1441,26 @@ fn unattended(
         return Err(reject(
             "this Mac does not allow unattended Locked Use of this app",
         ));
+    }
+    Ok(Authorization::OwnMachine)
+}
+
+/// A standing unlock has no requester to authorize: only this Mac, while it
+/// is an active member, allows Locked Use and has the standing unlock on.
+/// A lease kept standing after a member's operation is checked the same way.
+fn standing(
+    state: &State,
+    policy: &LocalPolicy,
+    target: DeviceId,
+    requester: DeviceId,
+) -> Result<Authorization, Error> {
+    if state.active(&target).is_none()
+        || (requester != target && state.active(&requester).is_none())
+    {
+        return Err(reject("a standing unlock belongs to this active Mac"));
+    }
+    if !crate::policy::StandingUnlock::active_in(policy) {
+        return Err(reject("this Mac does not keep a standing unlock"));
     }
     Ok(Authorization::OwnMachine)
 }

@@ -816,6 +816,18 @@ message Policy {
   // ignores it and keeps the stored one. Only the local principal sees it;
   // other members read it as absent (ADR 0426).
   DeskPolicy desk = 10;
+  // The standing unlock (ADR 0511). Absent in a PolicySetRequest keeps the
+  // stored one.
+  StandingUnlock standing = 11;
+}
+
+// This Mac unlocks itself under the Locked Use cover once it has been locked,
+// with no local input, for `delay_seconds` (10 s to 24 h; 60 by default), or
+// once a member's Locked Use operation has run, and stays so until local
+// input locks it again (ADR 0511). Needs `allow_locked_control`.
+message StandingUnlock {
+  bool enabled = 1;
+  uint32 delay_seconds = 2;
 }
 
 // A missing service retains its earlier authorization rule. A present

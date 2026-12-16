@@ -4877,11 +4877,40 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
   /// Clears the value of `desk`. Subsequent reads from it will return its default value.
   public mutating func clearDesk() {_uniqueStorage()._desk = nil}
 
+  /// The standing unlock (ADR 0511). Absent in a PolicySetRequest keeps the
+  /// stored one.
+  public var standing: Muster_V1_StandingUnlock {
+    get {_storage._standing ?? Muster_V1_StandingUnlock()}
+    set {_uniqueStorage()._standing = newValue}
+  }
+  /// Returns true if `standing` has been explicitly set.
+  public var hasStanding: Bool {_storage._standing != nil}
+  /// Clears the value of `standing`. Subsequent reads from it will return its default value.
+  public mutating func clearStanding() {_uniqueStorage()._standing = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// This Mac unlocks itself under the Locked Use cover once it has been locked,
+/// with no local input, for `delay_seconds` (10 s to 24 h; 60 by default), or
+/// once a member's Locked Use operation has run, and stays so until local
+/// input locks it again (ADR 0511). Needs `allow_locked_control`.
+public nonisolated struct Muster_V1_StandingUnlock: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var enabled: Bool = false
+
+  public var delaySeconds: UInt32 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 /// A missing service retains its earlier authorization rule. A present
@@ -16737,7 +16766,7 @@ nonisolated extension Muster_V1_PolicyGetRequest: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Policy"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}open_ports\0\u{3}allow_locked_control\0\u{3}ax_allowlist\0\u{3}offer_agent\0\u{3}offer_terminal\0\u{3}offer_tasks\0\u{3}web_window\0\u{3}offer_network\0\u{3}service_grants\0\u{1}desk\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}open_ports\0\u{3}allow_locked_control\0\u{3}ax_allowlist\0\u{3}offer_agent\0\u{3}offer_terminal\0\u{3}offer_tasks\0\u{3}web_window\0\u{3}offer_network\0\u{3}service_grants\0\u{1}desk\0\u{1}standing\0")
 
   fileprivate class _StorageClass {
     var _openPorts: [String] = []
@@ -16750,6 +16779,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _offerNetwork: Bool? = nil
     var _serviceGrants: Muster_V1_ServiceGrants? = nil
     var _desk: Muster_V1_DeskPolicy? = nil
+    var _standing: Muster_V1_StandingUnlock? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -16770,6 +16800,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
       _offerNetwork = source._offerNetwork
       _serviceGrants = source._serviceGrants
       _desk = source._desk
+      _standing = source._standing
     }
   }
 
@@ -16798,6 +16829,7 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 8: try { try decoder.decodeSingularBoolField(value: &_storage._offerNetwork) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._serviceGrants) }()
         case 10: try { try decoder.decodeSingularMessageField(value: &_storage._desk) }()
+        case 11: try { try decoder.decodeSingularMessageField(value: &_storage._standing) }()
         default: break
         }
       }
@@ -16840,6 +16872,9 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
       try { if let v = _storage._desk {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
       } }()
+      try { if let v = _storage._standing {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16859,10 +16894,46 @@ nonisolated extension Muster_V1_Policy: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._offerNetwork != rhs_storage._offerNetwork {return false}
         if _storage._serviceGrants != rhs_storage._serviceGrants {return false}
         if _storage._desk != rhs_storage._desk {return false}
+        if _storage._standing != rhs_storage._standing {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Muster_V1_StandingUnlock: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".StandingUnlock"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}enabled\0\u{3}delay_seconds\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.enabled) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self.delaySeconds) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.enabled != false {
+      try visitor.visitSingularBoolField(value: self.enabled, fieldNumber: 1)
+    }
+    if self.delaySeconds != 0 {
+      try visitor.visitSingularUInt32Field(value: self.delaySeconds, fieldNumber: 2)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Muster_V1_StandingUnlock, rhs: Muster_V1_StandingUnlock) -> Bool {
+    if lhs.enabled != rhs.enabled {return false}
+    if lhs.delaySeconds != rhs.delaySeconds {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
