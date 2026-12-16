@@ -87,6 +87,7 @@ fn main() {
         "ScreenCaptureKit",
         "ImageIO",
         "CoreGraphics",
+        "QuartzCore",
         "Carbon",
     ] {
         println!("cargo:rustc-link-lib=framework={framework}");

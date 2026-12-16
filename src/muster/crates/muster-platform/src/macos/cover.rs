@@ -4,7 +4,8 @@
 //! every window under it, and an occluded Electron window (the Claude app)
 //! stops updating what Accessibility reads. A black table occludes nothing.
 //!
-//! Every display starts under the black panel. Its table is set only once the
+//! Every display starts under the black panel, drawn before any display is
+//! woken or the console unlocked (ADR 0510). Its table is set only once the
 //! console has been unlocked and the displays have stayed as they are for a
 //! while, so that a display still waking or reconfiguring does not get its
 //! ColorSync table back right after. The tables need no record: macOS puts
@@ -213,6 +214,17 @@ impl Shield {
             raised: true,
             note: None,
         };
+        let targets = panel_targets(&shield.online);
+        // Always called: it also starts AppKit for the watchdog. The panels
+        // are black before any display is woken, so a sleeping display
+        // lights up black, never showing the lock screen or the desktop
+        // first (ADR 0510).
+        let covered = unsafe { muster_console_cover(targets.as_ptr(), targets.len() as u32) };
+        shield.panels = targets;
+        if !covered {
+            shield.release();
+            return Err("cannot cover every display".into());
+        }
         if any_asleep(&shield.online) {
             // A display that cannot be woken keeps its panel.
             let mut assertion = 0;
@@ -222,14 +234,6 @@ impl Shield {
                 shield.note = Some(Note::Unwoken);
                 shield.settled = true;
             }
-        }
-        let targets = panel_targets(&shield.online);
-        // Always called: it also starts AppKit for the watchdog.
-        let covered = unsafe { muster_console_cover(targets.as_ptr(), targets.len() as u32) };
-        shield.panels = targets;
-        if !covered {
-            shield.release();
-            return Err("cannot cover every display".into());
         }
         Ok(shield)
     }
