@@ -317,6 +317,25 @@ fn node_version(output: &str) -> Option<String> {
     valid.then(|| version.to_owned())
 }
 
+/// `agent` in the directories [`resolve_standalone`] searches, as any
+/// executable file: a provider CLI that ships as a launcher script, such as
+/// Antigravity's Homebrew `agy`, runs only to answer a quota probe
+/// (ADR 0513).
+pub(crate) fn resolve_executable(agent: &str) -> Option<PathBuf> {
+    candidates(agent, false).into_iter().find(|path| {
+        path.metadata().is_ok_and(|m| {
+            #[cfg(unix)]
+            let runnable = {
+                use std::os::unix::fs::PermissionsExt;
+                m.permissions().mode() & 0o111 != 0
+            };
+            #[cfg(not(unix))]
+            let runnable = true;
+            m.is_file() && runnable
+        })
+    })
+}
+
 fn first_native(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     candidates.into_iter().find(|path| native_executable(path))
 }
