@@ -103,8 +103,8 @@ internal sealed class ComposerSurface : Panel
     public ComposerSurface()
     {
         Dock = DockStyle.Bottom;
-        Height = 82;
-        Padding = new Padding(16, 14, 14, 14);
+        Height = LogicalToDeviceUnits(136);
+        Padding = new Padding(LogicalToDeviceUnits(16));
         DoubleBuffered = true;
         ResizeRedraw = true;
         BackColor = WorkspaceStyle.Canvas;
@@ -117,8 +117,8 @@ internal sealed class ComposerSurface : Panel
         var bounds = Rectangle.Inflate(ClientRectangle, -inset, -inset);
         if (bounds.Width < 2 || bounds.Height < 2) return;
         using var path = new System.Drawing.Drawing2D.GraphicsPath();
-        int radius = Math.Min(LogicalToDeviceUnits(14), Math.Min(bounds.Width, bounds.Height) / 2);
-        path.AddRoundedRectangle(bounds, new Size(radius, radius));
+        int radius = Math.Min(LogicalToDeviceUnits(24), Math.Min(bounds.Width, bounds.Height) / 2);
+        path.AddRoundedRectangle(bounds, new Size(radius * 2, radius * 2));
         using var pen = new Pen(WorkspaceStyle.Edge, Math.Max(1, inset / 2f));
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         e.Graphics.DrawPath(pen, path);

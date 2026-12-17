@@ -6,6 +6,32 @@ namespace Muster.Windows;
 internal readonly record struct TranscriptBlock(string Id, int Line, int Picture);
 internal readonly record struct BlockOffset(string Id, int Start);
 
+// Native Edit and RichEdit windows paint independently of the parent panel.
+// Hold only the active reader while replacing and formatting its document.
+internal readonly struct ReaderUpdate : IDisposable
+{
+    const uint SetRedraw = 0x000B;
+    readonly TextBoxBase reader;
+    readonly nint handle;
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern nint Message(nint hwnd, uint message, nint wParam, nint lParam);
+
+    public ReaderUpdate(TextBoxBase reader)
+    {
+        this.reader = reader;
+        handle = reader.IsHandleCreated && reader.Visible ? reader.Handle : 0;
+        if (handle != 0) Message(handle, SetRedraw, 0, 0);
+    }
+
+    public void Dispose()
+    {
+        if (handle == 0 || !reader.IsHandleCreated || reader.Handle != handle) return;
+        Message(handle, SetRedraw, 1, 0);
+        reader.Invalidate();
+    }
+}
+
 internal sealed class TranscriptViewport
 {
     readonly List<BlockOffset> blocks;

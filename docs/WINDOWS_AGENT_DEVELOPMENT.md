@@ -9,7 +9,10 @@
 或按左右方向键展开、收起子会话，按 Enter 打开选中会话。打开会话后，按 Alt+Left 返回。
 右侧标题栏显示设备和可用的文件操作。下文的 WindowsAgentCatalog 截图命令可生成
 `workspace-desktop.png`、`workspace-agents.png`、`workspace-conversation.png` 和
-`workspace-compact.png`，均使用合成内容。
+`workspace-compact.png`，均使用合成内容。`session-desktop.png` 展示 1841 × 1050
+逻辑像素窗口中的会话。正文与输入区在右侧居中，最大宽度为 760，编辑框下方是附件、
+模型和发送操作。刷新时核对输入内容、文本选区和阅读位置。滚动到底部后应跟随新回复；
+向上阅读时应留在原处。实机跨设备刷新另按配对测试的 AX-08 验收。
 
 ## 普通用户联调 GUI、FFI 和 daemon
 
