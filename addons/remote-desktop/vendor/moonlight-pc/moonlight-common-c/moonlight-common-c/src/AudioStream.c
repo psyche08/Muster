@@ -42,7 +42,7 @@ static void AudioPingThreadProc(void* context) {
     LC_ASSERT(AudioPortNumber != 0);
 
     memcpy(&saddr, &RemoteAddr, sizeof(saddr));
-    SET_PORT(&saddr, AudioPortNumber);
+    SET_PORT(&saddr, UDP_DESTINATION(Audio));
 
     // We do not check for errors here. Socket errors will be handled
     // on the read-side in ReceiveThreadProc(). This avoids potential

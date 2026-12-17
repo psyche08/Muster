@@ -147,27 +147,28 @@ pub struct ViewerPorts {
 }
 impl ViewerPorts {
     pub async fn bind(ports: EnginePorts) -> Result<Self, Error> {
-        Self::bind_rtsp(ports, ports.rtsp_addr()).await
+        Self::bind_local(ports.rtsp_addr(), UDP_OFFSETS.map(|o| ports.media_addr(o))).await
     }
 
-    /// The local viewer is told its RTSP listener explicitly. UDP destinations
-    /// come from the host's RTSP reply and retain their negotiated offsets.
+    /// Windows may exclude the entire host port range. Hold every socket from
+    /// allocation through streaming and give the child only its loopback ports.
     #[cfg(windows)]
-    pub async fn bind_windows(ports: EnginePorts) -> Result<(Self, u16), Error> {
-        let listeners = Self::bind_rtsp(ports, SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).await?;
-        let port = listeners.rtsp.local_addr().map_err(io)?.port();
-        Ok((listeners, port))
+    pub async fn bind_windows() -> Result<(Self, u16, [u16; 3]), Error> {
+        let any = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+        let listeners = Self::bind_local(any, [any; 3]).await?;
+        let rtsp = listeners.rtsp.local_addr().map_err(io)?.port();
+        let mut media = [0; 3];
+        for (port, socket) in media.iter_mut().zip(&listeners.udp) {
+            *port = socket.local_addr().map_err(io)?.port();
+        }
+        Ok((listeners, rtsp, media))
     }
 
-    async fn bind_rtsp(ports: EnginePorts, address: SocketAddrV4) -> Result<Self, Error> {
+    async fn bind_local(address: SocketAddrV4, media: [SocketAddrV4; 3]) -> Result<Self, Error> {
         let rtsp = TcpListener::bind(address).await.map_err(io)?;
-        let mut udp = Vec::new();
-        for offset in UDP_OFFSETS {
-            udp.push(
-                UdpSocket::bind(ports.media_addr(offset))
-                    .await
-                    .map_err(io)?,
-            );
+        let mut udp = Vec::with_capacity(media.len());
+        for addr in media {
+            udp.push(UdpSocket::bind(addr).await.map_err(io)?);
         }
         Ok(Self { rtsp, udp })
     }
@@ -196,27 +197,29 @@ fn host_uses_three_available_tcp_ports_and_preserves_udp_destinations() {
 
 #[cfg(all(test, windows))]
 #[tokio::test]
-async fn viewer_keeps_the_dynamic_rtsp_listener_when_the_fixed_port_is_busy() {
-    // Use an independent test base with an available UDP triplet.
-    for base in (53000..55000).step_by(24) {
-        let ports = EnginePorts::from_local_base(base).unwrap();
-        let Ok(occupied) = TcpListener::bind(ports.rtsp_addr()).await else {
-            continue;
-        };
-        let Ok((listeners, port)) = ViewerPorts::bind_windows(ports).await else {
-            continue;
-        };
-        assert_ne!(port, occupied.local_addr().unwrap().port());
-        assert_eq!(listeners.rtsp.local_addr().unwrap().port(), port);
-        for (socket, offset) in listeners.udp.iter().zip(UDP_OFFSETS) {
-            assert_eq!(
-                socket.local_addr().unwrap(),
-                std::net::SocketAddr::V4(ports.media_addr(offset))
-            );
-        }
-        return;
+async fn windows_viewers_hold_independent_loopback_channels_in_bootstrap_order() {
+    let first = ViewerPorts::bind_windows().await.unwrap();
+    let (listeners, rtsp, media) = ViewerPorts::bind_windows().await.unwrap();
+    assert_ne!(rtsp, first.1);
+    assert_eq!(listeners.rtsp.local_addr().unwrap().port(), rtsp);
+    let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    for (channel, port) in media.into_iter().enumerate() {
+        assert_ne!(port, 0);
+        assert!(!first.2.contains(&port));
+        let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        let socket = &listeners.udp[channel];
+        assert_eq!(socket.local_addr().unwrap(), std::net::SocketAddr::V4(addr));
+        sender.send_to(&[channel as u8], addr).await.unwrap();
+        let mut received = [0xff];
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            socket.recv(&mut received),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(received, [channel as u8]);
     }
-    panic!("could not bind a viewer with an occupied legacy RTSP port");
 }
 
 enum SocketEvent {

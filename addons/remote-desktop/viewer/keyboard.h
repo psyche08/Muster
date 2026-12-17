@@ -17,13 +17,27 @@ struct Bootstrap {
 inline bool decode(const unsigned char *record, Bootstrap &out)
 {
     const bool legacy = std::memcmp(record, "MVW1", 4) == 0;
-    if ((!legacy && std::memcmp(record, "MVW2", 4) != 0 && std::memcmp(record, "MVW3", 4) != 0)
+    if ((!legacy && std::memcmp(record, "MVW2", 4) != 0 && std::memcmp(record, "MVW3", 4) != 0
+         && std::memcmp(record, "MVW4", 4) != 0)
         || record[4] > (legacy ? 1 : 2) || record[5] > 1)
         return false;
     unsigned port = (unsigned(record[6]) << 8) | record[7];
     if (!port || (legacy && (port < 49157 || port > 65514)))
         return false;
     out = {record[4] != 0, !legacy && record[4] == 2, legacy ? port + 21 : port};
+    return true;
+}
+
+// MVW4 appends three big-endian loopback ports to the MVW3 profile.
+inline bool decodePorts(const unsigned char *bytes, STREAM_CONFIGURATION &config)
+{
+    auto port = [&](size_t i) { return static_cast<uint16_t>((bytes[i] << 8) | bytes[i + 1]); };
+    const auto video = port(0), control = port(2), audio = port(4);
+    if (!video || !control || !audio || video == control || video == audio || control == audio)
+        return false;
+    config.localVideoPort = video;
+    config.localControlPort = control;
+    config.localAudioPort = audio;
     return true;
 }
 
