@@ -124,6 +124,11 @@ class Workspaces:
                     continue
         raise GitError(f"{project} PR #{pr}: no head_sha in the event and no fetchable head ref")
 
+    def default_head(self, project: str) -> str:
+        """Fetch and return the head of the project's default branch."""
+        self.fetch(project)
+        return self.resolve(project, f"refs/heads/{self.projects[project].default_branch}")
+
     def merge_base(self, project: str, base_ref: str, head: str) -> str:
         base = base_ref if base_ref.startswith("refs/") or SHA.match(base_ref) else f"refs/heads/{base_ref}"
         return git("merge-base", base, head, git_dir=self.mirror(project)).strip()

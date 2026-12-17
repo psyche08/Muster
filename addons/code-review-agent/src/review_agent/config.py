@@ -15,6 +15,9 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 SANDBOX_BACKENDS = ("docker", "local")
 AGENT_WRITES = ("pending", "auto", "off")
 PUBLISHERS = ("file", "github")
+# Claude is the lead: it runs the sandbox tools, answers operator messages
+# and merges the reports. Codex is an optional second, independent reviewer.
+ENGINES = ("claude", "codex")
 NOTIFY_FORMATS = ("im", "json")
 # What a notification can be about: a completed round, any other handled
 # event (feedback, linking, a stored comment), or a skipped, deferred or
@@ -83,6 +86,38 @@ class ReviewConfig:
     publish: tuple[str, ...] = ("file",)
     trigger_command: str = "/review"
     max_files_in_prompt: int = 300
+    engines: tuple[str, ...] = ("claude",)
+    # Language of everything the reviewers write (summary, findings, replies).
+    language: str = "English"
+
+
+@dataclass(frozen=True)
+class CodexConfig:
+    # Empty: Codex's default model for the signed-in account.
+    model: str = ""
+    effort: str = "high"
+    # Empty: the runtime installed with the openai-codex package.
+    codex_bin: str = ""
+    # Codex's home for reviews (CODEX_HOME): its sign-in, settings and review
+    # threads. Separate from your own ~/.codex, so your MCP servers, skills,
+    # hooks and global AGENTS.md do not reach reviews of untrusted code.
+    # Empty: <state_dir>/codex. Sign in with `review-agent codex-login`.
+    home: str = ""
+    timeout_s: int = 1800
+    # Prices per million tokens, to estimate API-key spend in the credit
+    # ledger. Leave at 0 when Codex runs on a ChatGPT plan.
+    input_usd_per_mtok: float = 0.0
+    cached_input_usd_per_mtok: float = 0.0
+    output_usd_per_mtok: float = 0.0
+
+
+@dataclass(frozen=True)
+class KnowledgeConfig:
+    # Earlier PRs (same files) and requirement siblings shown to reviewers.
+    earlier_prs: int = 5
+    # Optional directory that receives the Markdown knowledge base (projects,
+    # requirements, PRs) after every round, for people and coding agents.
+    export_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,6 +175,9 @@ class ProjectConfig:
     cache_volumes: dict[str, str] = field(default_factory=dict)
     env: dict[str, str] = field(default_factory=dict)
     review_notes: str = ""
+    # Projects checked out at their default branch beside every PR of this
+    # one, so reviewers can read the other side of its contracts.
+    related: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,6 +202,8 @@ class Config:
     projects: dict[str, ProjectConfig]
     integrations: dict[str, IntegrationConfig]
     notify: NotifyConfig = field(default_factory=NotifyConfig)
+    codex: CodexConfig = field(default_factory=CodexConfig)
+    knowledge: KnowledgeConfig = field(default_factory=KnowledgeConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -214,13 +254,21 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     if memory.agent_writes not in AGENT_WRITES:
         raise ConfigError(f"memory.agent_writes must be one of {AGENT_WRITES}")
 
-    review_raw = dict(section("review"))
-    if "publish" in review_raw:
-        review_raw["publish"] = tuple(review_raw["publish"])
-    review = _build(ReviewConfig, review_raw, "review")
+    review = _build(ReviewConfig, _tuples(section("review"), "publish", "engines"), "review")
     unknown = set(review.publish) - set(PUBLISHERS)
     if unknown:
         raise ConfigError(f"review.publish has unknown publishers {sorted(unknown)}")
+    if "claude" not in review.engines or not set(review.engines) <= set(ENGINES):
+        raise ConfigError(f"review.engines must include claude and only name {ENGINES}")
+
+    codex = _build(CodexConfig, section("codex"), "codex")
+    if codex.effort not in EFFORTS:
+        raise ConfigError(f"codex.effort must be one of {EFFORTS}")
+    if codex.codex_bin:
+        codex = replace(codex, codex_bin=str(_resolve_path(codex.codex_bin, base_dir)))
+    knowledge = _build(KnowledgeConfig, section("knowledge"), "knowledge")
+    if knowledge.export_dir:
+        knowledge = replace(knowledge, export_dir=str(_resolve_path(knowledge.export_dir, base_dir)))
 
     sandbox = _build(SandboxConfig, _tuples(section("sandbox"), "env_passthrough"), "sandbox")
     if sandbox.backend not in SANDBOX_BACKENDS:
@@ -251,11 +299,15 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         body["repo"] = _resolve_repo(body["repo"], base_dir)
         if body.get("dockerfile"):
             body["dockerfile"] = str(_resolve_path(body["dockerfile"], base_dir))
-        if "setup" in body:
-            body["setup"] = tuple(body["setup"])
+        body = _tuples(body, "setup", "related")
         projects[name] = _build(ProjectConfig, {"name": name, **body}, f"projects.{name}")
         if sandbox.backend == "docker" and not (projects[name].image or projects[name].dockerfile):
             raise ConfigError(f"[projects.{name}] needs image or dockerfile for the docker sandbox")
+
+    for name, project in projects.items():
+        unknown_related = [r for r in project.related if r not in projects or r == name]
+        if unknown_related:
+            raise ConfigError(f"[projects.{name}] related names unknown projects {unknown_related}")
 
     integrations: dict[str, IntegrationConfig] = {}
     if section("integrations") and sandbox.backend != "docker":
@@ -270,6 +322,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         integrations[name] = _build(IntegrationConfig, {"name": name, **body}, f"integrations.{name}")
 
     state_dir = _resolve_path(raw.get("state_dir", "~/.review-agent"), base_dir)
+    codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
     return Config(
         path=path,
         state_dir=state_dir,
@@ -282,6 +335,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         projects=projects,
         integrations=integrations,
         notify=notify,
+        codex=codex,
+        knowledge=knowledge,
     )
 
 

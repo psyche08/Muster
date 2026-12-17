@@ -1,7 +1,7 @@
 # ADR 0507: An event-driven code review agent as an addon
 
 - Date: 2026-12-16
-- Status: Accepted; source and tests verified, live model runs and the Docker backend not yet run
+- Status: Accepted; requirement reviews amended by [0528](0528-review-agent-two-reviewers-sessions-knowledge-and-app.md) (one session per PR); source and tests verified, live model runs and the Docker backend not yet run
 - Related: [0105](0105-l4forwarder-addon.md) (addon precedent), [NATIVE_CLI](../NATIVE_CLI.md)
 
 ## Context

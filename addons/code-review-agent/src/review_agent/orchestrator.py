@@ -1,18 +1,21 @@
 """Event handling and review rounds.
 
-Events arrive from an external CLI (`review-agent emit <type>`), are queued
-in SQLite and handled here. A review is keyed by its subject:
+Events arrive from an external CLI (`review-agent emit <type>`) or the app,
+are queued in SQLite and handled here.
 
-* `pr:<project>#<number>` for a PR on its own;
-* `req:<requirement>` for every PR linked to one requirement, across
-  projects. Linking a PR moves its review (and open findings) into the
-  requirement's review, and any later event on one of those PRs re-reviews
-  the requirement as a whole.
+Every PR has exactly one review, keyed `pr:<project>#<number>`, and one
+review session per engine: every round on the PR, and every question the
+operator asks about it, continues that session. A requirement groups PRs
+across projects without merging their sessions: when one of its PRs is
+reviewed, the other open PRs (at their heads) and the PR project's related
+projects (at their default branch) are checked out beside it as read-only
+context, and the knowledge kept about them is put in the prompt.
 
-Each review runs in rounds. A round checks out every PR in scope, works out
-what changed since the previous round, builds the prompt from the database
-(open findings, dismissed findings, new comments, team memory) and runs the
-agent. Its structured output is reconciled into the findings table.
+A round checks out the projects, works out what changed since the previous
+round, builds the prompt from the database (open and dismissed findings,
+comments, operator messages, memories, earlier PRs), runs the review panel
+(one or two engines, see panel.py), reconciles the result into the findings
+table, publishes the report and updates the knowledge base.
 """
 
 from __future__ import annotations
@@ -27,11 +30,14 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from . import knowledge
+from .activity import Activity
 from .budget import CreditLedger
 from .config import Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
 from .memory import MemoryStore
-from .prompts import SYSTEM_PROMPT, build_round_prompt
+from .panel import ReviewPanel
+from .prompts import ANSWER_SCHEMA, build_answer_prompt, build_round_prompt, system_prompt
 from .report import Publisher, render_markdown
 from .runner import AgentRequest, AgentRunner
 from .sandbox import Sandbox
@@ -41,8 +47,9 @@ from .workspace import GitError, Workspaces, slug
 
 PR_EVENTS = ("pr.opened", "pr.synchronize", "pr.reopened")
 EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.closed", "review.run", "review.feedback",
-               "requirement.link", "requirement.review")
+               "requirement.link", "requirement.review", "session.message")
 FEEDBACK_VERDICTS = ("false_positive", "wont_fix", "acknowledged", "resolved", "open")
+MESSAGE_MODES = ("ask", "review")
 LEASE_TTL = timedelta(hours=3)
 
 
@@ -75,12 +82,25 @@ def event_subject(type_: str, payload: dict[str, Any]) -> str | None:
     return None
 
 
+def review_key(project: str, number: int) -> str:
+    return f"pr:{project}#{number}"
+
+
+def parse_review_key(key: str) -> tuple[str, int]:
+    match = re.match(r"^pr:([a-z0-9][a-z0-9_-]{0,39})#(\d+)$", key)
+    if not match:
+        raise EventError(f"not a review key: {key!r} (expected pr:<project>#<number>)")
+    return match.group(1), int(match.group(2))
+
+
 class Orchestrator:
-    def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *, workspaces: Workspaces | None = None,
-                 sandbox: Sandbox | None = None, publisher: Publisher | None = None) -> None:
+    def __init__(self, cfg: Config, store: Store, runner: AgentRunner, *, second_runner: AgentRunner | None = None,
+                 workspaces: Workspaces | None = None, sandbox: Sandbox | None = None,
+                 publisher: Publisher | None = None) -> None:
         self.cfg = cfg
         self.store = store
-        self.runner = runner
+        self.runner = runner                  # Claude, the lead
+        self.second_runner = second_runner    # Codex, when review.engines includes it
         self.memory = MemoryStore(store)
         self.ledger = CreditLedger(store, cfg.budget)
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)
@@ -143,13 +163,16 @@ class Orchestrator:
         if "reply_to" in p and (not isinstance(p["reply_to"], str) or len(p["reply_to"]) > 512):
             raise EventError("reply_to must be a string of at most 512 characters")
 
-        if type_ in (*PR_EVENTS, "pr.comment", "pr.closed") or (type_ == "review.run" and "project" in p):
+        pr_scoped = (*PR_EVENTS, "pr.comment", "pr.closed", "session.message")
+        if type_ in pr_scoped or (type_ == "review.run" and "project" in p):
             need("project", "pr")
             self._known_project(p["project"])
             if not isinstance(p["pr"], int) or p["pr"] <= 0:
                 raise EventError("pr must be a positive integer")
-        if type_ == "pr.comment":
+        if type_ in ("pr.comment", "session.message"):
             need("body")
+        if type_ == "session.message" and p.get("mode", "ask") not in MESSAGE_MODES:
+            raise EventError(f"mode must be one of {MESSAGE_MODES}")
         if type_ == "review.feedback":
             need("finding", "verdict")
             if p["verdict"] not in FEEDBACK_VERDICTS:
@@ -177,94 +200,85 @@ class Orchestrator:
             newer = self.store.newer_pending_event(subject or "", event_id, PR_EVENTS)
             if newer:
                 return Outcome(event_id, "skipped", f"superseded by event {newer}")
-            pr = self._record_pr(p)
-            key = self._review_key_for(pr["project"], pr["number"])
-            return await self.run_round(key, event_id=event_id, trigger=type_, require_new_commits=True)
-        if type_ == "pr.comment":
             self._record_pr(p)
+            return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id, trigger=type_,
+                                        require_new_commits=True)
+        if type_ == "pr.comment":
+            self._record_pr(_pr_only(p))  # body and author are the comment's, not the PR's
             self.store.add_comment(p["project"], p["pr"], str(p.get("author", "")), str(p["body"]))
             command = self.cfg.review.trigger_command
             if command and command in str(p["body"]):
-                key = self._review_key_for(p["project"], p["pr"])
                 comment = CommentView(p["project"], p["pr"], str(p.get("author", "")), str(p["body"]))
-                return await self.run_round(key, event_id=event_id, trigger="review requested in a comment",
-                                            trigger_comment=comment)
+                return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id,
+                                            trigger="review requested in a comment", trigger_comment=comment)
             return Outcome(event_id, "done", "comment stored for the next round")
-        if type_ == "review.run":
-            if "project" in p:
-                self._record_pr(p)
-                key = self._review_key_for(p["project"], p["pr"])
-            else:
-                key = f"req:{p['requirement']}"
-            return await self.run_round(key, event_id=event_id, trigger="manual run")
+        if type_ == "review.run" and "project" in p:
+            self._record_pr(p)
+            return await self.run_round(review_key(p["project"], p["pr"]), event_id=event_id, trigger="manual run")
+        if type_ in ("review.run", "requirement.review"):
+            return await self._review_requirement(event_id, str(p["requirement"]))
+        if type_ == "session.message":
+            return await self._message(event_id, p)
         if type_ == "review.feedback":
             return self._feedback(event_id, p)
         if type_ == "requirement.link":
             return self._link(event_id, p)
-        if type_ == "requirement.review":
-            return await self.run_round(f"req:{p['requirement']}", event_id=event_id, trigger="requirement review")
         if type_ == "pr.closed":
             return self._closed(event_id, p)
         raise EventError(f"no handler for {type_}")
 
     def _record_pr(self, p: dict[str, Any]) -> Any:
         fields = {k: p.get(k) for k in ("title", "body", "author", "base_ref", "head_ref", "head_sha")}
+        if p.get("requirement"):
+            self.store.upsert_requirement(str(p["requirement"]))
+            fields["requirement"] = str(p["requirement"])
         row = self.store.upsert_pr(p["project"], p["pr"], **fields)
         if not row["base_ref"]:
             row = self.store.upsert_pr(p["project"], p["pr"], base_ref=self.cfg.project(p["project"]).default_branch)
         if row["state"] != "open" and p.get("head_sha"):
             row = self.store.upsert_pr(p["project"], p["pr"], state="open")
-        if p.get("requirement"):
-            self._link_pr(str(p["requirement"]), p["project"], p["pr"])
-            row = self.store.get_pr(p["project"], p["pr"])
         return row
 
-    def _review_key_for(self, project: str, number: int) -> str:
-        pr = self.store.get_pr(project, number)
-        if pr is not None and pr["requirement"]:
-            return f"req:{pr['requirement']}"
-        return f"pr:{project}#{number}"
-
-    # ---- requirements, feedback, close ------------------------------------------
-
-    def _link_pr(self, req: str, project: str, number: int) -> None:
-        self.store.upsert_requirement(req)
-        pr = self.store.upsert_pr(project, number)
-        if pr["requirement"] == req:
-            return
-        old_key = f"req:{pr['requirement']}" if pr["requirement"] else f"pr:{project}#{number}"
-        self.store.upsert_pr(project, number, requirement=req)
-        new_key = f"req:{req}"
-        self.store.ensure_review(new_key, "requirement")
-        if self.store.get_review(old_key) is not None:
-            moved = self.store.db.execute(
-                "UPDATE findings SET review_key=? WHERE review_key=? AND project=? AND pr=?",
-                (new_key, old_key, project, number),
-            ).rowcount
-            if old_key.startswith("pr:"):
-                self.store.set_review(old_key, status="merged_into_requirement")
-            if moved:
-                self.store.db.execute(
-                    "UPDATE rounds SET summary = COALESCE(summary,'') || ? WHERE review_key=? AND number=("
-                    "SELECT MAX(number) FROM rounds WHERE review_key=?)",
-                    (f"\n\n(Findings moved to {new_key}.)", old_key, old_key),
-                )
+    # ---- requirements, messages, feedback, close --------------------------------
 
     def _link(self, event_id: int, p: dict[str, Any]) -> Outcome:
         req = str(p["requirement"])
         self.store.upsert_requirement(req, title=p.get("title"), description=p.get("description"))
         for item in p.get("prs") or []:
-            self.store.upsert_pr(item["project"], item["pr"],
-                                 base_ref=item.get("base_ref"), head_sha=item.get("head_sha"),
-                                 title=item.get("title"))
-            row = self.store.get_pr(item["project"], item["pr"])
-            if not row["base_ref"]:
-                self.store.upsert_pr(item["project"], item["pr"],
-                                     base_ref=self.cfg.project(item["project"]).default_branch)
-            self._link_pr(req, item["project"], item["pr"])
+            self._record_pr({**item, "requirement": req})
         prs = self.store.prs_for_requirement(req, open_only=False)
         listed = ", ".join(f"{r['project']}#{r['number']}" for r in prs)
-        return Outcome(event_id, "done", f"requirement {req} links {listed or 'no PRs'}", review_key=f"req:{req}")
+        return Outcome(event_id, "done", f"requirement {req} links {listed or 'no PRs'}")
+
+    async def _review_requirement(self, event_id: int, req: str) -> Outcome:
+        """Review every open PR of a requirement, each in its own session.
+
+        Each PR gets its own review.run event, handled here at once; one that
+        is deferred stays queued for the worker.
+        """
+        prs = self.store.prs_for_requirement(req, open_only=True)
+        if not prs:
+            return Outcome(event_id, "skipped", f"requirement {req} has no open PRs")
+        results = []
+        for pr in prs:
+            child, _ = self.emit("review.run", {"project": pr["project"], "pr": pr["number"]})
+            outcome = await self.process(child)
+            results.append(outcome.as_dict() if outcome else {"event_id": child, "status": "queued"})
+        listed = "; ".join(f"{r.get('review_key', r['event_id'])}: {r['status']}" for r in results)
+        return Outcome(event_id, "done", f"requirement {req}: {listed}", cost_usd=sum(r.get("cost_usd", 0.0)
+                                                                                    for r in results),
+                       details={"reviews": results})
+
+    async def _message(self, event_id: int, p: dict[str, Any]) -> Outcome:
+        """An operator message from the app, in the PR's session."""
+        key = review_key(p["project"], p["pr"])
+        self._record_pr(_pr_only(p))
+        self.store.ensure_review(key)
+        author = str(p.get("author", "")).strip()
+        self.store.add_message(key, "operator", str(p["body"]), author=author)
+        if p.get("mode", "ask") == "review":
+            return await self.run_round(key, event_id=event_id, trigger="operator message")
+        return await self._answer(key, event_id=event_id, message=str(p["body"]), author=author)
 
     def _feedback(self, event_id: int, p: dict[str, Any]) -> Outcome:
         finding = self.store.get_finding(str(p["finding"]))
@@ -289,25 +303,21 @@ class Orchestrator:
 
     def _closed(self, event_id: int, p: dict[str, Any]) -> Outcome:
         state = "merged" if p.get("merged") else "closed"
-        self.store.upsert_pr(p["project"], p["pr"], state=state)
-        key = self._review_key_for(p["project"], p["pr"])
-        remaining = []
-        if key.startswith("req:"):
-            remaining = self.store.prs_for_requirement(key[4:], open_only=True)
-        learned = []
-        if not remaining:
-            if self.store.get_review(key) is not None:
-                self.store.set_review(key, status="closed")
-            if state == "merged":
-                learned = self._learn_patterns(key)
-        return Outcome(event_id, "done",
-                       f"{p['project']}#{p['pr']} {state}"
-                       + ("" if remaining else f"; review {key} closed")
-                       + (f"; {len(learned)} pattern memories" if learned else ""),
+        pr = self.store.upsert_pr(p["project"], p["pr"], state=state)
+        key = review_key(p["project"], p["pr"])
+        if self.store.get_review(key) is not None:
+            self.store.set_review(key, status="closed")
+        learned: list[int] = []
+        if state == "merged":
+            learned = self._learn_from_merge(key, p["project"], p["pr"], pr["requirement"])
+        self._export(p["project"], p["pr"], pr["requirement"])
+        return Outcome(event_id, "done", f"{p['project']}#{p['pr']} {state}; review {key} closed"
+                       + (f"; {len(learned)} memories" if learned else ""),
                        review_key=key, details={"memories": learned})
 
-    def _learn_patterns(self, key: str) -> list[int]:
-        """Findings the author fixed become recurring-pitfall memories."""
+    def _learn_from_merge(self, key: str, project: str, number: int, requirement: str | None) -> list[int]:
+        """Fixed major findings become recurring-pitfall memories, and the
+        merged design decision a decision memory."""
         if self.cfg.memory.agent_writes == "off":
             return []
         status = "active" if self.cfg.memory.agent_writes == "auto" else "pending"
@@ -318,17 +328,27 @@ class Orchestrator:
             text = f"Recurring {f['category']} pitfall: {f['title']} (fixed during review of {key})."
             ids.append(self.memory.add(text, kind="pattern", project=f["project"], tags=[f["category"]],
                                        source="agent", status=status, confidence=0.6))
+        ctx = knowledge.get_pr(self.store, project, number)
+        decision = knowledge.decision_text(ctx) if ctx else None
+        if decision:
+            ids.append(self.memory.add(decision, kind="decision", project=project, requirement=requirement,
+                                       source="agent", status=status, confidence=0.6))
         return ids
+
+    def _export(self, project: str, number: int, requirement: str | None) -> None:
+        if self.cfg.knowledge.export_dir:
+            knowledge.export(self.store, Path(self.cfg.knowledge.export_dir), project=project, pr=number,
+                             requirement=requirement)
 
     # ---- rounds -----------------------------------------------------------------
 
     async def run_round(self, key: str, *, event_id: int, trigger: str, require_new_commits: bool = False,
                         trigger_comment: CommentView | None = None) -> Outcome:
-        kind = "requirement" if key.startswith("req:") else "pr"
-        review = self.store.ensure_review(key, kind)
-        prs = self._prs_in_scope(key)
-        if not prs:
-            return Outcome(event_id, "skipped", f"no open PRs in {key}", review_key=key)
+        project, number = parse_review_key(key)
+        review = self.store.ensure_review(key)
+        pr = self.store.get_pr(project, number)
+        if pr is None or pr["state"] != "open":
+            return Outcome(event_id, "skipped", f"{project}#{number} is not open", review_key=key)
         if review["status"] != "open":
             # A closed review with an open PR again: the PR was reopened.
             self.store.set_review(key, status="open")
@@ -350,74 +370,96 @@ class Orchestrator:
             return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
                            not_before=later, details={"reason": "busy"})
         try:
-            return await self._round(key, kind, prs, event_id=event_id, trigger=trigger, allowance=allowance,
+            return await self._round(key, pr, event_id=event_id, trigger=trigger, allowance=allowance,
                                      require_new_commits=require_new_commits, trigger_comment=trigger_comment)
         finally:
             self.store.release_lease(key, self.worker_id)
 
-    def _prs_in_scope(self, key: str) -> list[Any]:
-        if key.startswith("req:"):
-            return self.store.prs_for_requirement(key[4:], open_only=True)
-        project, number = key[3:].rsplit("#", 1)
-        pr = self.store.get_pr(project, int(number))
-        return [pr] if pr is not None and pr["state"] == "open" else []
-
-    async def _round(self, key: str, kind: str, prs: list[Any], *, event_id: int, trigger: str, allowance: float,
-                     require_new_commits: bool, trigger_comment: CommentView | None) -> Outcome:
-        last = self.store.last_completed_round(key)
-        previous_heads: dict[str, str] = json.loads(last["heads"]) if last else {}
-
+    def _workspace(self, key: str, pr: Any, previous_heads: dict[str, str]) -> tuple[dict[str, ProjectScope],
+                                                                                      dict[str, str], list[str]]:
+        """Check out the PR and its context projects; return scopes, heads and notes."""
         scopes: dict[str, ProjectScope] = {}
         heads: dict[str, str] = {}
         notes: list[str] = []
-        for pr in prs:
-            project, number = pr["project"], pr["number"]
+        linked = [r for r in self.store.prs_for_requirement(pr["requirement"], open_only=True)
+                  if (r["project"], r["number"]) != (pr["project"], pr["number"])] if pr["requirement"] else []
+        for row, role in [(pr, "primary"), *((r, "linked") for r in linked)]:
+            project, number = row["project"], row["number"]
             if project in scopes:
-                notes.append(f"{project}#{number} is skipped: only one PR per project is reviewed per "
-                             f"requirement (already reviewing #{scopes[project].pr}).")
+                notes.append(f"{project}#{number} is not in the workspace: {project}#{scopes[project].pr} of the "
+                             "same requirement is.")
                 continue
-            head = self.workspaces.ensure_head(project, pr=number, head_sha=pr["head_sha"] or None,
-                                               head_ref=pr["head_ref"] or None)
-            if pr["head_sha"] != head:
+            head = self.workspaces.ensure_head(project, pr=number, head_sha=row["head_sha"] or None,
+                                               head_ref=row["head_ref"] or None)
+            if row["head_sha"] != head:
                 self.store.upsert_pr(project, number, head_sha=head)
             label = f"{project}#{number}"
             heads[label] = head
-            worktree = self.workspaces.checkout(key, project, head)
-            changes = self.workspaces.changeset(project, pr=number, base_ref=pr["base_ref"], head_sha=head,
-                                                previous_head=previous_heads.get(label))
             pcfg = self.cfg.projects[project]
             scopes[project] = ProjectScope(
-                project=project, pr=number, title=pr["title"], body=pr["body"], author=pr["author"],
-                base_ref=pr["base_ref"], worktree=worktree, changes=changes, steps=tuple(pcfg.steps),
-                has_setup=bool(pcfg.setup), review_notes=pcfg.review_notes,
+                project=project, role=role, worktree=self.workspaces.checkout(key, project, head),
+                steps=tuple(pcfg.steps), has_setup=bool(pcfg.setup), review_notes=pcfg.review_notes,
+                pr=number, title=row["title"], body=row["body"], author=row["author"], base_ref=row["base_ref"],
+                head_sha=head,
+                changes=self.workspaces.changeset(
+                    project, pr=number, base_ref=row["base_ref"], head_sha=head,
+                    previous_head=previous_heads.get(label) if role == "primary" else None),
             )
+        for project in self.cfg.projects[pr["project"]].related:
+            if project in scopes:
+                continue
+            head = self.workspaces.default_head(project)
+            pcfg = self.cfg.projects[project]
+            scopes[project] = ProjectScope(
+                project=project, role="related", worktree=self.workspaces.checkout(key, project, head),
+                steps=tuple(pcfg.steps), has_setup=bool(pcfg.setup), review_notes=pcfg.review_notes,
+                head_sha=head,
+            )
+        return scopes, heads, notes
 
-        if require_new_commits and last and all(heads.get(k) == v for k, v in previous_heads.items()) \
-                and set(heads) == set(previous_heads):
+    async def _round(self, key: str, pr: Any, *, event_id: int, trigger: str, allowance: float,
+                     require_new_commits: bool, trigger_comment: CommentView | None) -> Outcome:
+        project, number = pr["project"], pr["number"]
+        primary_label = f"{project}#{number}"
+        last = self.store.last_completed_round(key)
+        last_output = json.loads(last["output"] or "{}") if last else {}
+        previous_heads: dict[str, str] = json.loads(last["heads"]) if last else {}
+
+        scopes, heads, notes = self._workspace(key, pr, previous_heads)
+        if require_new_commits and last and heads[primary_label] == previous_heads.get(primary_label):
             return Outcome(event_id, "skipped", f"no new commits since round {last['number']}", review_key=key)
 
-        req_id = key[4:] if kind == "requirement" else None
+        req_id = pr["requirement"]
         requirement = self.store.get_requirement(req_id) if req_id else None
-        last_comment = int(json.loads(last["output"] or "{}").get("_last_comment_id", 0)) if last else 0
-        comment_rows = self.store.comments_after([(p["project"], p["number"]) for p in prs], last_comment)
+        last_comment = int(last_output.get("_last_comment_id", 0))
+        comment_rows = self.store.comments_after([(project, number)], last_comment)
         comments = [CommentView(c["project"], c["pr"], c["author"], c["body"]) for c in comment_rows
                     if not (trigger_comment and c["body"] == trigger_comment.body)]
         max_comment = max([c["id"] for c in comment_rows], default=last_comment)
+        message_rows = self.store.messages(key, after_id=int(last_output.get("_last_message_id", 0)),
+                                           role="operator")
+        max_message = max([m["id"] for m in message_rows], default=int(last_output.get("_last_message_id", 0)))
 
+        primary = scopes[project]
+        changed = [path for _, path in primary.changes.files]
         open_rows = self.store.findings(key, ("open", "acknowledged"))
         dismissed_rows = self.store.findings(key, DISMISSED_STATUSES)
-        hints = [s.title for s in scopes.values()] + [p for s in scopes.values() for _, p in s.changes.files[:80]]
+        hints = [s.title for s in scopes.values()] + changed[:80]
         memories = self.memory.relevant(projects=list(scopes), requirement=req_id, hints=hints,
                                         limit=self.cfg.memory.inject_limit)
         integrations = [n for n, i in self.cfg.integrations.items() if set(i.projects) <= set(scopes)]
+        limit = self.cfg.knowledge.earlier_prs
 
         round_row = self.store.start_round(key, trigger_event=event_id, trigger=trigger, heads=heads)
         round_no = round_row["number"]
         log_dir = self.workspaces.review_dir(key) / ".review-logs" / f"round-{round_no}"
         log_dir.mkdir(parents=True, exist_ok=True)
+        activity = Activity(log_dir / "activity.jsonl")
+        activity("panel", "stage", f"round {round_no} started ({trigger})")
 
+        language = self.cfg.review.language
         ctx = RoundContext(
-            review_key=key, kind=kind, round_no=round_no, trigger=trigger, trigger_comment=trigger_comment,
+            review_key=key, round_no=round_no, trigger=trigger, trigger_comment=trigger_comment,
             requirement_id=req_id,
             requirement_title=requirement["title"] if requirement else "",
             requirement_description=requirement["description"] if requirement else "",
@@ -425,61 +467,75 @@ class Orchestrator:
             open_findings=[_view(r) for r in open_rows],
             dismissed_findings=[_view(r) for r in dismissed_rows],
             comments=comments, memories=memories, integrations=integrations, budget_usd=allowance,
-            previous_summary=last["summary"] if last else None, notes=notes,
+            language=language, previous_summary=last["summary"] if last else None, notes=notes,
+            operator_messages=[(f"{m['author']}: " if m["author"] else "") + m["body"] for m in message_rows],
+            earlier_prs=knowledge.earlier_prs(self.store, project=project, pr=number, files=changed, limit=limit),
+            sibling_prs=knowledge.sibling_prs(self.store, requirement=req_id, project=project,
+                                              pr=number)[:limit] if req_id else [],
         )
-        tools = ReviewTools(
-            memory=self.memory, memory_policy=self.cfg.memory.agent_writes, sandbox=self.sandbox,
-            workspaces=self.workspaces, scopes=scopes,
-            integrations={n: self.cfg.integrations[n] for n in integrations}, log_dir=log_dir,
-            requirement=req_id, compose_project=f"review-{slug(key).lower()}-{round_no}",
-            allow_exec=self.cfg.sandbox.exec_allowed,
-        )
+        tools = self._tools(key, scopes, integrations, log_dir, req_id, f"review-{slug(key).lower()}-{round_no}")
         review = self.store.get_review(key)
+        resume = self.cfg.review.resume_sessions
         request = AgentRequest(
             prompt=build_round_prompt(ctx, max_files=self.cfg.review.max_files_in_prompt),
-            system_prompt=SYSTEM_PROMPT, cwd=self.workspaces.review_dir(key), tools=tools,
-            max_budget_usd=allowance,
-            resume=review["session_id"] if (self.cfg.review.resume_sessions and review["session_id"]) else None,
-            transcript_path=log_dir / "transcript.jsonl",
+            system_prompt=system_prompt("claude", language=language, primary=project),
+            cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
+            resume=review["session_id"] if resume else None,
+            transcript_path=log_dir / "transcript.jsonl", activity=activity,
         )
         (log_dir / "prompt.md").write_text(request.prompt)
 
+        panel = ReviewPanel(self.runner, self.second_runner if "codex" in self.cfg.review.engines else None,
+                            language=language)
         try:
-            result = await self.runner.run(request)
+            outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
+                                                                                 primary=project),
+                                      codex_resume=review["codex_thread_id"] if resume else None)
         except Exception as exc:
+            activity("panel", "error", f"{type(exc).__name__}: {exc}")
             self.store.finish_round(round_row["id"], status="failed", error=f"{type(exc).__name__}: {exc}")
             raise
+        result = outcome.result
 
         self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
                            cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
                            session_id=result.session_id)
-        if result.session_id:
-            self.store.set_review(key, session_id=result.session_id)
+        self.store.set_review(key, **{k: v for k, v in (("session_id", result.session_id),
+                                                         ("codex_thread_id", outcome.codex_thread_id)) if v})
 
         if not result.ok or result.structured is None:
             error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+            activity("panel", "error", error)
             self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
                                     session_id=result.session_id)
             return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
                            round=round_no, cost_usd=result.cost_usd)
 
-        summary = self._reconcile(key, round_no, scopes, result.structured, tools)
+        activity("panel", "stage", "publishing")
+        summary = self._reconcile(key, round_no, primary, result.structured, tools)
         output = dict(result.structured)
         output["_last_comment_id"] = max_comment
+        output["_last_message_id"] = max_message
         output["_sandbox_runs"] = [r.as_dict() for r in tools.runs]
         output["_reconcile"] = summary
+        output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped,
+                            "notes": outcome.notes}
         report_md = render_markdown(
-            key=key, round_no=round_no, output=result.structured, findings=self.store.findings(key),
+            key=key, round_no=round_no, output=output, findings=self.store.findings(key),
             scopes=scopes, runs=tools.runs, reconcile=summary, cost_usd=result.cost_usd,
             budget=self.ledger.status(), requirement=requirement,
         )
         report_paths = self.publisher.publish(key=key, round_no=round_no, markdown=report_md, output=output,
-                                              scopes=scopes)
+                                              scopes={project: primary})
         self.store.finish_round(
             round_row["id"], status="completed", verdict=result.structured["verdict"],
             summary=result.structured["summary"], output=output, cost_usd=result.cost_usd,
             session_id=result.session_id, report_path=report_paths.get("file"),
         )
+        knowledge.record_pr(self.store, project=project, pr=number, output=result.structured, files=changed,
+                            round_no=round_no)
+        self._export(project, number, req_id)
+        activity("panel", "stage", f"done: {result.structured['verdict']}")
         return Outcome(
             event_id, "done",
             f"round {round_no}: {result.structured['verdict']} - {summary['new']} new, "
@@ -489,10 +545,70 @@ class Orchestrator:
             details={"summary": result.structured["summary"], "reconcile": summary, "published": report_paths},
         )
 
-    def _reconcile(self, key: str, round_no: int, scopes: dict[str, ProjectScope], out: dict[str, Any],
+    def _tools(self, key: str, scopes: dict[str, ProjectScope], integrations: list[str], log_dir: Path,
+               requirement: str | None, compose_project: str) -> ReviewTools:
+        return ReviewTools(
+            memory=self.memory, memory_policy=self.cfg.memory.agent_writes, sandbox=self.sandbox,
+            workspaces=self.workspaces, scopes=scopes,
+            integrations={n: self.cfg.integrations[n] for n in integrations}, log_dir=log_dir,
+            requirement=requirement, compose_project=compose_project, allow_exec=self.cfg.sandbox.exec_allowed,
+        )
+
+    async def _answer(self, key: str, *, event_id: int, message: str, author: str) -> Outcome:
+        """Answer an operator's question in the PR's Claude session."""
+        last = self.store.last_completed_round(key)
+        if last is None:
+            return Outcome(event_id, "done", "message stored; the first review round will take it into account",
+                           review_key=key)
+        allowance = self.ledger.round_allowance()
+        if allowance is None:
+            when = iso(self.ledger.next_cycle_start())
+            return Outcome(event_id, "deferred", f"monthly credit budget exhausted; retry after {when}",
+                           review_key=key, not_before=when, details={"reason": "budget"})
+        if not self.store.acquire_lease(key, self.worker_id, LEASE_TTL):
+            return Outcome(event_id, "deferred", f"another worker is reviewing {key}", review_key=key,
+                           not_before=iso(self.store.clock() + timedelta(minutes=2)), details={"reason": "busy"})
+        try:
+            project, number = parse_review_key(key)
+            pr = self.store.get_pr(project, number)
+            scopes, _, _ = self._workspace(key, pr, json.loads(last["heads"]))
+            log_dir = self.workspaces.review_dir(key) / ".review-logs" / f"message-{event_id}"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            activity = Activity(log_dir / "activity.jsonl")
+            activity("claude", "stage", "answering the operator")
+            tools = self._tools(key, scopes, [], log_dir, pr["requirement"], f"review-{slug(key).lower()}-msg")
+            review = self.store.get_review(key)
+            result = await self.runner.run(AgentRequest(
+                prompt=build_answer_prompt(review_key=key, message=message, author=author,
+                                           open_findings=[_view(r) for r in
+                                                          self.store.findings(key, ("open", "acknowledged"))],
+                                           language=self.cfg.review.language),
+                system_prompt=system_prompt("claude", language=self.cfg.review.language, primary=project),
+                cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
+                resume=review["session_id"] if self.cfg.review.resume_sessions else None,
+                transcript_path=log_dir / "transcript.jsonl", stage="answer", output_schema=ANSWER_SCHEMA,
+                activity=activity,
+            ))
+        finally:
+            self.store.release_lease(key, self.worker_id)
+        self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
+                           usage=result.usage, model_usage=result.model_usage, session_id=result.session_id)
+        if result.session_id:
+            self.store.set_review(key, session_id=result.session_id)
+        if not result.ok or not result.structured:
+            error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+            activity("claude", "error", error)
+            return Outcome(event_id, "failed", f"no answer: {error}", review_key=key, cost_usd=result.cost_usd)
+        reply = str(result.structured.get("reply", "")).strip()
+        self.store.add_message(key, "agent", reply)
+        activity("claude", "stage", "answered")
+        return Outcome(event_id, "done", reply, review_key=key, cost_usd=result.cost_usd,
+                       details={"reply": reply, "memories": tools.proposed_memories})
+
+    def _reconcile(self, key: str, round_no: int, primary: ProjectScope, out: dict[str, Any],
                    tools: ReviewTools) -> dict[str, Any]:
         summary: dict[str, Any] = {"new": 0, "updated": 0, "suppressed": [], "still_open": 0, "resolved": 0,
-                                   "memories": list(tools.proposed_memories)}
+                                   "memories": list(tools.proposed_memories), "other_projects": 0}
         open_ids = {r["id"] for r in self.store.findings(key, ("open", "acknowledged"))}
 
         for item in out.get("previous_findings", []):
@@ -508,23 +624,25 @@ class Orchestrator:
                 self.store.update_finding(fid, last_round=round_no)
 
         for f in out.get("findings", []):
-            project = f.get("project")
-            if project not in scopes:
+            if f.get("project") != primary.project:
+                # Each project's problems belong to its own PR's session.
+                summary["other_projects"] += 1
                 continue
             fields = {
-                "project": project, "pr": scopes[project].pr, "file": f.get("file", ""), "line": f.get("line"),
+                "project": primary.project, "pr": primary.pr, "file": f.get("file", ""), "line": f.get("line"),
                 "severity": f["severity"], "category": f["category"], "title": f["title"].strip(),
                 "detail": f.get("detail", ""), "suggestion": f.get("suggestion", ""),
+                "provenance": f.get("provenance", ""),
             }
-            fields["fingerprint"] = fingerprint(project, fields["file"], fields["category"], fields["title"])
+            fields["fingerprint"] = fingerprint(primary.project, fields["file"], fields["category"], fields["title"])
+            updates = {k: v for k, v in fields.items() if k not in ("project", "pr", "fingerprint")}
             existing = f.get("existing_id")
             if existing:
                 row = self.store.get_finding(existing)
                 if row is not None and row["review_key"] == key and row["status"] in ("open", "acknowledged",
                                                                                       "resolved"):
                     self.store.update_finding(existing, last_round=round_no, status=(
-                        "open" if row["status"] == "resolved" else row["status"]),
-                        **{k: v for k, v in fields.items() if k not in ("project", "pr", "fingerprint")})
+                        "open" if row["status"] == "resolved" else row["status"]), **updates)
                     summary["updated"] += 1
                     continue
             matches = self.store.findings_by_fingerprint(key, fields["fingerprint"])
@@ -534,9 +652,7 @@ class Orchestrator:
                 continue
             live = [m for m in matches if m["status"] in ("open", "acknowledged")]
             if live:
-                self.store.update_finding(live[0]["id"], last_round=round_no,
-                                          **{k: v for k, v in fields.items() if k not in ("project", "pr",
-                                                                                          "fingerprint")})
+                self.store.update_finding(live[0]["id"], last_round=round_no, **updates)
                 summary["updated"] += 1
                 continue
             self.store.insert_finding(key, round_no, fields)
@@ -544,14 +660,15 @@ class Orchestrator:
 
         if self.cfg.memory.agent_writes != "off":
             status = "active" if self.cfg.memory.agent_writes == "auto" else "pending"
+            requirement = self.store.get_pr(primary.project, primary.pr)["requirement"]
             for m in out.get("memory_suggestions", []):
                 project = m.get("project")
-                if project is not None and project not in scopes:
+                if project is not None and project not in self.cfg.projects:
                     continue
+                kind = m.get("kind", "note")
                 try:
-                    mid = self.memory.add(m.get("content", ""), kind=m.get("kind", "note"), project=project,
-                                          requirement=key[4:] if (m.get("kind") == "contract" and
-                                                                  key.startswith("req:")) else None,
+                    mid = self.memory.add(m.get("content", ""), kind=kind, project=project,
+                                          requirement=requirement if kind in ("contract", "decision") else None,
                                           source="agent", status=status, confidence=0.5)
                 except ValueError:
                     continue
@@ -560,6 +677,10 @@ class Orchestrator:
 
         summary["still_open"] = len(self.store.findings(key, ("open", "acknowledged")))
         return summary
+
+
+def _pr_only(p: dict[str, Any]) -> dict[str, Any]:
+    return {k: p[k] for k in ("project", "pr", "head_sha", "requirement") if k in p}
 
 
 def fingerprint(project: str, file: str, category: str, title: str) -> str:
@@ -574,4 +695,3 @@ def _view(row: Any) -> FindingView:
         category=row["category"], title=row["title"], detail=row["detail"], status=row["status"],
         resolution_note=row["resolution_note"], first_round=row["first_round"],
     )
-

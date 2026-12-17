@@ -1,0 +1,5 @@
+{
+  "name": "review-kit",
+  "version": "1.0.0",
+  "description": "Read-only code review skills shared by the review agent's Claude and Codex reviewers, built on Anthropic's and OpenAI's official review guidance."
+}

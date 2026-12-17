@@ -18,6 +18,8 @@ from .sandbox import RunResult, Sandbox, SandboxError
 from .workspace import Workspaces
 
 SERVER_NAME = "review"
+# Memory kinds the agent may propose; false positives come only from people.
+AGENT_KINDS = ("convention", "pattern", "hotspot", "contract", "decision", "note")
 
 
 def _text(text: str, *, error: bool = False) -> dict[str, Any]:
@@ -93,12 +95,12 @@ class ReviewTools:
         if project is not None and project not in self.scopes:
             return _text(f"project {project!r} is not in this review", error=True)
         kind = str(args.get("kind", "note"))
-        if kind not in ("convention", "pattern", "hotspot", "contract", "note"):
-            return _text("kind must be convention, pattern, hotspot, contract or note", error=True)
+        if kind not in AGENT_KINDS:
+            return _text(f"kind must be one of {', '.join(AGENT_KINDS)}", error=True)
         status = "active" if self.memory_policy == "auto" else "pending"
         try:
             mid = self.memory.add(str(args.get("content", "")), kind=kind, project=project,
-                                  requirement=self.requirement if kind == "contract" else None,
+                                  requirement=self.requirement if kind in ("contract", "decision") else None,
                                   source="agent", status=status, confidence=0.5)
         except ValueError as exc:
             return _text(str(exc), error=True)
@@ -113,6 +115,8 @@ class ReviewTools:
         except KeyError as exc:
             return _text(str(exc), error=True)
         ch = scope.changes
+        if ch is None:
+            return _text(f"{scope.project} is checked out at its default branch as context; it has no PR changes.")
         incremental = args.get("scope") == "incremental"
         if incremental and ch.incremental_files is None:
             return _text("No earlier round to compare with; use scope=full.")
@@ -125,6 +129,8 @@ class ReviewTools:
         except KeyError as exc:
             return _text(str(exc), error=True)
         ch = scope.changes
+        if ch is None:
+            return _text(f"{scope.project} is checked out at its default branch as context; it has no PR changes.")
         if args.get("scope") == "incremental":
             if ch.incremental_files is None or not ch.previous_head:
                 return _text("No incremental range for this round; use scope=full.", error=True)
@@ -249,7 +255,7 @@ class ReviewTools:
                  "hotspot, cross-project contract). A person may need to approve it.",
                  {"type": "object", "properties": {
                      "project": {"type": "string"}, "content": {"type": "string"},
-                     "kind": {"type": "string", "enum": ["convention", "pattern", "hotspot", "contract", "note"]}},
+                     "kind": {"type": "string", "enum": list(AGENT_KINDS)}},
                   "required": ["content", "kind"]},
                  self.memory_propose, False))
         return specs

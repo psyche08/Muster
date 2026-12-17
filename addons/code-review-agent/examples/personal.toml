@@ -31,6 +31,7 @@ reserve_usd = 5.0
 
 [review]
 publish = ["file"]             # reports stay on this machine; add "github" to post them on the PR
+# engines = ["claude", "codex"]  # a second reviewer; sign it in with `review-agent codex-login`
 
 [sandbox]
 # No Docker here: commands run in the PR's checkout as you, with your files

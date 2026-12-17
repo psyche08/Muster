@@ -33,6 +33,31 @@ max_rounds = 10
 publish = ["file"]           # add "github" to post each round as a PR comment via `gh`
 trigger_command = "/review"  # a PR comment containing this starts a new round
 max_files_in_prompt = 300
+engines = ["claude"]         # add "codex" for a second, independent reviewer (needs the [codex] extra; see [codex])
+language = "English"         # the language of review comments and of replies in the app
+
+[codex]
+# The second reviewer, when review.engines includes "codex": it reviews the
+# same change in parallel, then each reviewer challenges the other's findings
+# and Claude merges the rest. Sign it in once (it keeps its own Codex home,
+# separate from ~/.codex):
+#   review-agent codex-login                                  # ChatGPT plan
+#   printenv OPENAI_API_KEY | review-agent codex-login --with-api-key
+model = ""                   # empty: Codex's default model for the account
+effort = "high"
+timeout_s = 1800             # Codex has no cost cap per turn; this bounds a turn instead
+# home = "~/.review-agent/codex"   # default <state_dir>/codex
+# With an API key, prices per million tokens put Codex's spend in the credit
+# ledger next to Claude's (it then counts against [budget]). Keep 0 on a plan.
+input_usd_per_mtok = 0.0
+cached_input_usd_per_mtok = 0.0
+output_usd_per_mtok = 0.0
+
+[knowledge]
+earlier_prs = 5              # earlier PRs that touched the same files, shown to reviewers
+# Write the knowledge base as Markdown (projects/, requirements/, prs/) after
+# every round, e.g. into a docs repository your coding agents read:
+# export_dir = "~/review-knowledge"
 
 [notify]
 # Push results to a chat: your own send command gets the message on stdin
@@ -71,6 +96,7 @@ setup = ["npm ci --ignore-scripts --no-audit --no-fund"]
 steps = { build = "npm run build", test = "npm test -- --ci", typecheck = "npx tsc --noEmit" }
 cache_volumes = { "/cache/npm" = "review-web-npm" }
 env = { npm_config_cache = "/cache/npm" }
+related = ["api"]            # checked out at its default branch beside every web PR, as read-only context
 
 [integrations.shop]
 projects = ["api", "web"]

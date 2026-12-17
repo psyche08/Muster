@@ -616,7 +616,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0504](0504-subagent-states-and-groups.md) | Accepted | Subagent states and Waiting/Working/Done groups |
 | [0505](0505-answers-to-claude-go-through-ax.md) | Accepted | Answers to a Claude question are typed, not relayed |
 | [0506](0506-claude-environment-menu-without-group-titles.md) | Accepted; source and tests verified, device acceptance pending | Find a Claude environment without relying on the menu's group titles |
-| [0507](0507-code-review-agent-addon.md) | Accepted; live model and Docker runs pending | An event-driven, multi-round, cross-project code review agent on the Claude Agent SDK as an addon |
+| [0507](0507-code-review-agent-addon.md) | Accepted; requirement reviews amended by 0528; live model and Docker runs pending | An event-driven, multi-round, cross-project code review agent on the Claude Agent SDK as an addon |
 | [0508](0508-review-agent-on-a-personal-machine-via-chat.md) | Accepted; live IM push and model run pending | Run the review agent on a personal machine from a chat: chat output, IM push, credential-free local builds |
 | [0509](0509-peer-sends-need-no-foreground-window.md) | Accepted; source verified, device check pending | A send through the Claude peer or app-server IPC needs no foreground window |
 | [0510](0510-locked-use-cover-is-black-before-the-screen-wakes.md) | Accepted; source verified, device check pending | The Locked Use cover is black before the screen wakes |
@@ -637,3 +637,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0525](0525-file-access-policies-with-block-and-allow-lists.md) | Accepted; source verified, device check pending | File access policies with block and allow lists, a process tree, and MSanta's policy as the default |
 | [0526](0526-file-protection-logs-off-the-decision-path.md) | Accepted; source verified, device check pending | File protection logs off the decision path |
 | [0527](0527-start-orca-hidden-when-it-is-not-running.md) | Accepted; source and tests verified, device acceptance pending | Start Orca hidden when it is not running |
+| [0528](0528-review-agent-two-reviewers-sessions-knowledge-and-app.md) | Accepted; source, tests and Linux app build verified, live model runs and macOS build pending | Review agent with two reviewers (Claude and Codex), one session per PR, a knowledge base, a local app and a standalone build |

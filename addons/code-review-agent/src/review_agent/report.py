@@ -2,13 +2,18 @@
 
 Every round writes Markdown and JSON under <state>/reports/<review>/.
 With "github" in review.publish, the round's report is also posted as a
-comment on each PR in scope through the `gh` CLI (projects need a `github`
+comment on the PR through the `gh` CLI (the project needs a `github`
 owner/name). Posting is opt-in because it speaks for you on the PR.
+
+Reports are redacted before they are written or posted: a reviewer that
+reads untrusted code could be talked into quoting a secret it can read.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -21,38 +26,62 @@ from .workspace import slug
 
 SEVERITY_ORDER = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
 VERDICT_LABEL = {"approve": "Approve", "comment": "Comment", "request_changes": "Request changes"}
+# Environment variables whose values must never appear in a report.
+SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.I)
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+
+
+def redact(text: str, environ: dict[str, str] | None = None) -> str:
+    """Remove private keys and the values of this process's secret variables."""
+    env = os.environ if environ is None else environ
+    text = PRIVATE_KEY.sub("[redacted private key]", text)
+    for name, value in env.items():
+        if SECRET_ENV.search(name) and len(value) >= 12 and value in text:
+            text = text.replace(value, f"[redacted {name}]")
+    return text
 
 
 def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings: list[Any],
                     scopes: dict[str, ProjectScope], runs: list[RunResult], reconcile: dict[str, Any],
-                    cost_usd: float, budget: BudgetStatus, requirement: Any = None,
-                    only_project: str | None = None) -> str:
+                    cost_usd: float, budget: BudgetStatus, requirement: Any = None) -> str:
     out: list[str] = []
     w = out.append
     w(f"## Code review: {key}, round {round_no}")
     w(f"**Verdict: {VERDICT_LABEL.get(output['verdict'], output['verdict'])}**")
     if requirement is not None:
         w(f"Requirement **{requirement['id']}**: {requirement['title']}")
-    heads = ", ".join(f"{p}#{s.pr} @ `{s.changes.head_sha[:10]}`" for p, s in scopes.items())
-    w(f"Reviewed: {heads}\n")
+    reviewed = [f"{p}#{s.pr} @ `{s.head_sha[:10]}`" for p, s in scopes.items() if s.role == "primary"]
+    context = [f"{p}#{s.pr}" if s.pr else f"{p} (default branch)" for p, s in scopes.items() if s.role != "primary"]
+    w(f"Reviewed: {', '.join(reviewed)}" + (f"; context: {', '.join(context)}" if context else "") + "\n")
     w(output.get("summary", "").strip() + "\n")
+    for note in (output.get("_panel") or {}).get("notes", []):
+        w(f"> {note}\n")
 
-    open_rows = [f for f in findings if f["status"] in ("open", "acknowledged")
-                 and (only_project is None or f["project"] == only_project)]
+    design = output.get("design") or {}
+    if design.get("applies"):
+        w(f"### Design: {design.get('verdict')}")
+        w(design.get("approach", "").strip())
+        for alt in design.get("alternatives", []):
+            w(f"- Alternative: {alt['option']} - {alt['tradeoff']}")
+        if design.get("rationale"):
+            w(f"\n{design['rationale'].strip()}")
+        w("")
+
+    open_rows = [f for f in findings if f["status"] in ("open", "acknowledged")]
     open_rows.sort(key=lambda f: (SEVERITY_ORDER.get(f["severity"], 9), f["project"], f["file"], f["line"] or 0))
     if open_rows:
         w("### Open findings")
         for f in open_rows:
             loc = f"{f['project']}/{f['file']}" + (f":{f['line']}" if f["line"] else "")
             new = " (new)" if f["first_round"] == round_no else ""
-            w(f"- **{f['severity']}** `{f['id']}` {f['title']} - `{loc}`{new}")
+            source = f" · {f['provenance']}" if f["provenance"] else ""
+            w(f"- **{f['severity']}** `{f['id']}` {f['title']} - `{loc}`{new}{source}")
             if f["detail"]:
                 w(f"  {_indent(f['detail'])}")
             if f["suggestion"]:
                 w(f"  Suggestion: {_indent(f['suggestion'])}")
         w("")
-    resolved_now = [f for f in findings if f["status"] == "resolved" and f["last_round"] == round_no
-                    and (only_project is None or f["project"] == only_project)]
+    resolved_now = [f for f in findings if f["status"] == "resolved" and f["last_round"] == round_no]
     if resolved_now:
         w("### Resolved this round")
         for f in resolved_now:
@@ -60,6 +89,12 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
         w("")
     if reconcile.get("suppressed"):
         w(f"_{len(reconcile['suppressed'])} finding(s) were not repeated because a reviewer dismissed them._\n")
+    dropped = (output.get("_panel") or {}).get("dropped", [])
+    if dropped:
+        w("<details><summary>Dropped after cross-review</summary>\n")
+        for d in dropped:
+            w(f"- {d['title']} (`{d['project']}/{d['file']}`) - refuted by {d['refuted_by']}: {d['evidence']}")
+        w("\n</details>\n")
 
     cross = output.get("cross_project") or []
     if cross:
@@ -99,9 +134,10 @@ class Publisher:
         published: dict[str, Any] = {}
         directory = self.reports / slug(key)
         directory.mkdir(parents=True, exist_ok=True)
+        markdown = redact(markdown)
         md = directory / f"round-{round_no}.md"
         md.write_text(markdown)
-        (directory / f"round-{round_no}.json").write_text(json.dumps(output, indent=2, default=str))
+        (directory / f"round-{round_no}.json").write_text(redact(json.dumps(output, indent=2, default=str)))
         published["file"] = str(md)
         if "github" in self.cfg.review.publish:
             posted = []

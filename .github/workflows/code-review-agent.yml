@@ -1,6 +1,8 @@
-# addons/code-review-agent (ADR 0507): a standalone Python package, checked on
-# its own so a change there does not run the Muster core suite and vice versa.
-# The tests use a scripted agent: no model calls and no credentials.
+# addons/code-review-agent (ADRs 0507, 0528): a standalone Python package and
+# app, checked on its own so a change there does not run the Muster core suite
+# and vice versa. The tests use scripted agents: no model calls and no
+# credentials. The app job builds the self-contained app (bundled Python);
+# no Muster package contains it.
 name: code-review-agent
 
 on:
@@ -29,3 +31,28 @@ jobs:
       - run: python -m pip install -e '.[test]' ruff
       - run: ruff check src tests
       - run: python -m pytest -q
+
+  app:
+    name: app (${{ matrix.os }})
+    needs: check
+    strategy:
+      matrix:
+        # Linux on every change keeps the packaging working; macOS runners
+        # cost more, so the macOS app is built on a manual run.
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-14"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: addons/code-review-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python packaging/build_app.py --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-agent-${{ runner.os }}-${{ runner.arch }}
+          path: addons/code-review-agent/dist/*.tar.gz
+          retention-days: 14
+          if-no-files-found: error
