@@ -128,8 +128,16 @@ export class MusterModel {
       notificationManager.publish(request).catch((): void => {});
       core.answer(id, true);
     } else if (effect.openUrl) {
-      this.context?.openLink(effect.openUrl.url ?? '').catch((): void => {});
-      core.answer(id, true);
+      // The core opens the release page instead when the system cannot
+      // open an installer link (ADR 0535).
+      try {
+        const context = this.context;
+        if (context === null) throw new Error('no ability context to open links with'); // i18n: effect error for the core
+        await context.openLink(effect.openUrl.url ?? '');
+        core.answer(id, true);
+      } catch (e) {
+        core.answer(id, false, (e as Error).message);
+      }
     } else if (effect.activateNetwork) {
       // The core chose the endpoint and deadline; one connect after a
       // foreground return brings the OS network up. The answer is a retry hint.

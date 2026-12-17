@@ -2133,10 +2133,11 @@ public nonisolated struct Muster_App_DesktopUpdateView: Sendable {
   public init() {}
 }
 
-/// A phone's reminder that a newer build is published (ADR 0417). Shared
-/// Rust checks at launch and decides when it shows: at most once a day, never
-/// for a TestFlight installation. The shell shows a dialog with these texts
-/// and reports the choice; Rust opens the platform's fixed download page.
+/// A phone's reminder that a newer build is published (ADR 0417, ADR 0535).
+/// Shared Rust checks at launch and decides when it shows: at most once per
+/// published version and day, never for a TestFlight installation. The shell
+/// shows a dialog with these texts and reports the choice; Rust opens the
+/// platform's fixed download page, or on HarmonyOS the system's installer.
 public nonisolated struct Muster_App_AppUpdatePrompt: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
