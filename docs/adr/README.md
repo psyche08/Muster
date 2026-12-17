@@ -641,3 +641,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0529](0529-windows-viewer-udp-ports.md) | Proposed | Allocate Windows viewer UDP ports per session |
 | [0530](0530-windows-desktop-workspace.md) | Accepted, Windows form tests verified, installed acceptance pending | Align the Windows workspace with the Mac desktop |
 | [0531](0531-windows-session-refresh.md) | Accepted, Windows form tests verified, paired refresh pending | Keep the Windows conversation stable during streaming |
+| [0532](0532-windows-prompt-bubbles.md) | Accepted, Windows form tests verified, paired refresh pending | Group Windows prompt text in rounded bubbles |

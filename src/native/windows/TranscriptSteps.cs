@@ -73,6 +73,8 @@ internal sealed partial class TranscriptSteps
         {
             if (block.Id.Length > 0) blocks?.Add(new(block.Id, lines.Count, images.Count));
             string heading = block.Progress is null ? TranscriptKinds.Heading(block) : WorkingTitle(block, now);
+            if (block.Kind == "notice" && heading.Length > 0)
+                styles?.Add(new(lines.Count, 0, heading.ReplaceLineEndings("\n").Length, TextStyle.Notice));
             if (heading.Length > 0) lines.Add(heading);
             if (TranscriptKinds.Folds(block.Kind) && !expanded) continue;
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
@@ -128,20 +130,24 @@ internal sealed partial class TranscriptSteps
         {
             string Prose(string text, string prefix) => links == null ? prefix + text
                 : MarkdownLinks.Display(text, prefix, lines.Count, links, styles);
-            if (m.Role == "user" && !b.Parts.Any(p => p.Kind == "code"))
-                styles?.Add(new(lines.Count, 0, m.Text.ReplaceLineEndings("\n").Length, TextStyle.Prompt));
+            TextStyle role = m.Role == "user" ? TextStyle.Prompt : TextStyle.Normal;
+            string Styled(string text, TextStyle style = TextStyle.Normal)
+            {
+                if ((role | style) != TextStyle.Normal)
+                    styles?.Add(new(lines.Count, 0, text.ReplaceLineEndings("\n").Length, role | style));
+                return text;
+            }
             if (b.Parts.Any(p => p.Kind == "code"))
             {
                 foreach (var part in b.Parts)
                 {
                     // Any kind but Markdown (code, mermaid, a later kind) shows as code.
-                    if (part.Kind != "markdown") yield return CodeLabel(part);
-                    if (part.Kind != "markdown") styles?.Add(new(lines.Count, 0, part.Text.ReplaceLineEndings("\n").Length, TextStyle.Code));
+                    if (part.Kind != "markdown") yield return Styled(CodeLabel(part));
                     yield return part.Kind == "markdown" && m.Role != "user" ? Prose(part.Text, "")
-                        : part.Text.ReplaceLineEndings(Environment.NewLine);
+                        : Styled(part.Text.ReplaceLineEndings(Environment.NewLine), part.Kind == "markdown" ? TextStyle.Normal : TextStyle.Code);
                 }
             }
-            else yield return m.Role == "user" ? m.Text : Prose(m.Text, "");
+            else yield return m.Role == "user" ? Styled(m.Text) : Prose(m.Text, "");
         }
         if (!expanded) yield break;
         if (b.Details == "loading") yield return L.T("transcript_loading_steps");
