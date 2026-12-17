@@ -410,7 +410,15 @@ async fn proxy(
             started.elapsed().as_millis()
         );
     }
-    envelope.presence_enrollment = handler.forwarding_enrollment();
+    // The target needs this daemon's Presence binding only to check a
+    // presence proof, and it keeps the binding once installed. Attaching
+    // the binding and every accepted roster entry to each forwarded call
+    // made idle forwarding cost tens of kilobytes per call (ADR 0519).
+    envelope.presence_enrollment = if envelope.presence.is_empty() {
+        Vec::new()
+    } else {
+        handler.forwarding_enrollment()
+    };
     // forward reserves queue capacity before publishing Pending; cancelling
     // before capacity is available cannot leave an unsent request behind.
     let mut call = tokio::select! {
@@ -1363,6 +1371,72 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// A forwarder with a Presence enrollment and a target that records
+    /// which enrollment each forwarded call carried.
+    struct Enrolling {
+        seen: Arc<Mutex<Vec<Vec<u8>>>>,
+    }
+    struct Recording(Arc<Mutex<Vec<Vec<u8>>>>);
+    impl Handler for Recording {
+        fn call(&self, ctx: Context, _: v1::request::Req, _: EventSink) -> HandlerFuture<'_> {
+            self.0.lock().unwrap().push(ctx.presence_enrollment);
+            Box::pin(async { v1::response::Resp::Ack(v1::Ack {}) })
+        }
+    }
+    impl Handler for Enrolling {
+        fn forwarding_enrollment(&self) -> Vec<u8> {
+            b"enrollment".to_vec()
+        }
+        fn call(
+            &self,
+            ctx: Context,
+            req: v1::request::Req,
+            events: EventSink,
+        ) -> HandlerFuture<'_> {
+            EchoHandler.call(ctx, req, events)
+        }
+        fn open_target(&self, _target: &str) -> TargetFuture<'_> {
+            let seen = self.seen.clone();
+            Box::pin(async move {
+                let (a, b) = tokio::io::duplex(65536);
+                tokio::spawn(serve(b, Principal::Local, Arc::new(Recording(seen))));
+                Ok(Box::new(a) as Box<dyn Stream>)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_call_with_a_presence_proof_carries_the_enrollment() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (a, b) = tokio::io::duplex(65536);
+        tokio::spawn(serve(
+            b,
+            Principal::Local,
+            Arc::new(Enrolling { seen: seen.clone() }),
+        ));
+        let client = Client::new(a);
+        let target = client.with_target("peer");
+        target
+            .call(v1::request::Req::DeviceInfo(Default::default()))
+            .await
+            .unwrap();
+        let req = v1::request::Req::NetworkRemove(Default::default());
+        let id = target.next_id();
+        let proof = muster_proto::presence_message(id, &req);
+        target
+            .start_presigned(id, req, proof)
+            .await
+            .unwrap()
+            .finish()
+            .await
+            .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![Vec::new(), b"enrollment".to_vec()]
+        );
+        client.close();
     }
 
     #[tokio::test]

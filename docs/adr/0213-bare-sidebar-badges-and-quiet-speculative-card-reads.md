@@ -3,7 +3,9 @@
 - Date: 2026-11-15
 - Status: Accepted; device acceptance pending. Amended by
   [ADR 0224](0224-claude-sidebar-status-in-row-name.md): a row whose name
-  includes its status word also matches.
+  includes its status word also matches. Amended by
+  [ADR 0521](0521-speculative-card-reads-never-unlock.md): a speculative
+  read never starts Locked Use.
 - Related: [ADR 0010](0010-native-sidebar-metadata.md), [ADR 0109](0109-uuid-session-refresh-and-permission-lifetime.md), [ADR 0201](0201-background-claude-card-selection.md)
 
 ## Context

@@ -76,6 +76,11 @@ impl Daemon {
                 daemon_errors::DESKTOP_PRESENCE_CANDIDATE_CHANGED_ENROLL_CURREN
             )));
         }
+        // The binding already installed needs no roster evidence: compare
+        // before decoding it, since older daemons attach it to every call.
+        if self.roster().read().unwrap().presence_binding(&expected) == Some(&binding) {
+            return Ok(());
+        }
         let entries = proof
             .roster_entries
             .iter()

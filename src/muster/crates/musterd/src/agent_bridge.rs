@@ -133,9 +133,7 @@ pub(crate) async fn app_links(agent: Arc<AgentService>) {
             log::warn!("{}: no signing requirement; not driven", provider.as_str());
             continue;
         };
-        let host = Arc::new(SignedApp {
-            requirement: app.requirement(),
-        });
+        let host = Arc::new(SignedApp::new(app.requirement()));
         let agent = agent.clone();
         let name = provider.as_str().to_owned();
         loops.spawn(async move {
@@ -177,9 +175,41 @@ pub(crate) fn deepseek_desktop(
 /// satisfies the app's code signing requirement, as the registry states
 /// it; its launch time, read on both sides of that check, binds a pid that
 /// is not reused meanwhile.
+///
+/// A launch that passed is trusted again without a new signature check for
+/// [`SIGNATURE_RECHECK`]: the app links read every second or two and Orca
+/// checks its peer on every exchange, which made the check one of the
+/// daemon's largest idle costs (ADR 0520). The launch time is still read on
+/// every call, so a reused pid never inherits a pass.
 #[cfg(target_os = "macos")]
 struct SignedApp {
     requirement: String,
+    passed: std::sync::Mutex<Option<(u32, u64, std::time::Instant)>>,
+}
+
+/// How long one launch's passed signature check stands.
+#[cfg(target_os = "macos")]
+const SIGNATURE_RECHECK: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(target_os = "macos")]
+impl SignedApp {
+    fn new(requirement: String) -> Self {
+        Self {
+            requirement,
+            passed: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Whether `pid`, launched at `start`, passed the check recently.
+    fn recently_passed(&self, pid: u32, start: u64, now: std::time::Instant) -> bool {
+        self.passed.lock().unwrap().is_some_and(|(p, s, at)| {
+            p == pid && s == start && now.saturating_duration_since(at) < SIGNATURE_RECHECK
+        })
+    }
+
+    fn remember(&self, pid: u32, start: u64, now: std::time::Instant) {
+        *self.passed.lock().unwrap() = Some((pid, start, now));
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -187,11 +217,17 @@ impl muster_agent::app_link::Host for SignedApp {
     fn verify(&self, pid: u32) -> Option<muster_agent::controller::ProcessIdentity> {
         use muster_platform::macos::codesign;
         let start = codesign::process_start(pid)?;
+        let now = std::time::Instant::now();
+        if self.recently_passed(pid, start, now) {
+            return Some(muster_agent::controller::ProcessIdentity { pid, start });
+        }
         if !codesign::process_satisfies(pid, &self.requirement)
             || codesign::process_start(pid) != Some(start)
         {
+            *self.passed.lock().unwrap() = None;
             return None;
         }
+        self.remember(pid, start, now);
         Some(muster_agent::controller::ProcessIdentity { pid, start })
     }
     fn exited(&self, process: muster_agent::controller::ProcessIdentity) -> bool {
@@ -1107,9 +1143,7 @@ async fn installed_dots_catalog_read_only() {
 async fn installed_orca_rpc_read_only() {
     use muster_agent::orca_ide;
     // Orca's control is always on (ADR 0502); this test only reads.
-    let host = SignedApp {
-        requirement: muster_core::apps::app("orca-ide").unwrap().requirement(),
-    };
+    let host = SignedApp::new(muster_core::apps::app("orca-ide").unwrap().requirement());
     let agent = AgentService::start(muster_agent::AgentConfig {
         codex_home: None,
         claude_home: None,
@@ -1138,4 +1172,18 @@ async fn installed_orca_rpc_read_only() {
         let (messages, _) = agent.messages(&row.id, 10, None).await.unwrap();
         println!("Read {} messages", messages.len());
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_passed_signature_check_stands_only_for_that_launch_and_a_minute() {
+    let host = SignedApp::new(String::new());
+    let now = std::time::Instant::now();
+    assert!(!host.recently_passed(7, 100, now));
+    host.remember(7, 100, now);
+    assert!(host.recently_passed(7, 100, now + std::time::Duration::from_secs(59)));
+    // A reused pid is another launch; another pid is another process.
+    assert!(!host.recently_passed(7, 101, now));
+    assert!(!host.recently_passed(8, 100, now));
+    assert!(!host.recently_passed(7, 100, now + SIGNATURE_RECHECK));
 }
