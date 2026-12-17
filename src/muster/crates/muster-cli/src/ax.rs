@@ -59,6 +59,8 @@ pub(crate) enum AxCommand {
     },
     /// Open a session on musterd's loopback endpoint for the addon
     Session,
+    /// End the session whose token is on stdin: its run is over
+    EndSession,
     /// The AX agent's settings
     Status,
     /// Change the endpoint settings; the API key is read from stdin with --key-stdin
@@ -178,9 +180,10 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
         } => {
             let current = settings(client, Action::Get, Default::default()).await?;
             let api_key = if key_stdin {
-                let mut key = String::new();
-                std::io::stdin().take(8192).read_to_string(&mut key)?;
-                key.trim().to_owned()
+                let key = stdin_line(8192)?;
+                // i18n: CLI diagnostic for the local owner's scripts
+                anyhow::ensure!(!key.is_empty(), "no API key on stdin");
+                key
             } else {
                 String::new()
             };
@@ -193,18 +196,29 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
             };
             status(&settings(client, Action::Save, request).await?)
         }
+        AxCommand::EndSession => {
+            let session_token = stdin_line(1024)?;
+            let request = v1::AxAgentRequest {
+                session_token,
+                ..Default::default()
+            };
+            status(&settings(client, Action::EndSession, request).await?)
+        }
+        // A list change names only its apps, so it never undoes another
+        // change made since this command last read the settings.
         AxCommand::Allow { apps } => {
-            change_apps(client, |list| {
-                for app in apps {
-                    if !list.contains(&app) {
-                        list.push(app);
-                    }
-                }
-            })
-            .await?
+            let request = v1::AxAgentRequest {
+                apps,
+                ..Default::default()
+            };
+            status(&settings(client, Action::Allow, request).await?)
         }
         AxCommand::Remove { apps } => {
-            change_apps(client, |list| list.retain(|app| !apps.contains(app))).await?
+            let request = v1::AxAgentRequest {
+                apps,
+                ..Default::default()
+            };
+            status(&settings(client, Action::Remove, request).await?)
         }
         AxCommand::Test => status(&settings(client, Action::Test, Default::default()).await?),
         AxCommand::ClearKey => {
@@ -259,6 +273,7 @@ async fn act(
         "message": outcome.message,
         "took_foreground": outcome.took_foreground,
         "value": outcome.value,
+        "value_read": outcome.value_read,
         "repeated": outcome.repeated,
     }))
 }
@@ -276,22 +291,14 @@ async fn settings(
     }
 }
 
-async fn change_apps(
-    client: &Client,
-    change: impl FnOnce(&mut Vec<String>),
-) -> anyhow::Result<Value> {
-    let current = settings(client, Action::Get, Default::default()).await?;
-    let mut apps = current.apps.clone();
-    change(&mut apps);
-    let request = v1::AxAgentRequest {
-        base_url: current.base_url,
-        model: current.model,
-        auth: current.auth,
-        apps,
-        replace_apps: true,
-        ..Default::default()
-    };
-    Ok(status(&settings(client, Action::Save, request).await?))
+/// One secret from stdin, trimmed: never from argv, where other processes
+/// can read it.
+fn stdin_line(limit: u64) -> anyhow::Result<String> {
+    let mut text = String::new();
+    std::io::stdin().take(limit + 1).read_to_string(&mut text)?;
+    // i18n: CLI diagnostic for the local owner's scripts
+    anyhow::ensure!(text.len() as u64 <= limit, "stdin is too long");
+    Ok(text.trim().to_owned())
 }
 
 fn app(app: &v1::AxApp) -> Value {

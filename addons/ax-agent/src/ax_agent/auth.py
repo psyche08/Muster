@@ -8,12 +8,15 @@ environment merged with options.env), and an inherited key, OAuth token,
 custom header or cloud-provider switch could win over the session. So every
 such variable is removed from this process before the SDK starts, and the
 session is set explicitly in options.env.
+
+The gateway is on loopback, so it is added to NO_PROXY: an inherited
+HTTP(S)_PROXY must not carry the session token to a proxy.
 """
 
 from __future__ import annotations
 
 import os
-from typing import MutableMapping
+from typing import Mapping, MutableMapping
 
 from .muster import AxSession
 
@@ -50,6 +53,11 @@ SCRUBBED_ENV = frozenset({
 # setting, and every CLAUDE_CODE_USE_* / CLAUDE_CODE_SKIP_*_AUTH provider switch
 # (Bedrock, Vertex, Foundry, gateways and the like).
 SCRUBBED_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_")
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+# Claude Code's limit on one MCP tool result, in tokens (its default is 25,000).
+# A snapshot page is at most about 40,000 characters (prompts.PAGE_CHARS); app
+# text in CJK scripts can come close to one token per character.
+MCP_OUTPUT_TOKENS = 50_000
 
 
 def scrubbed_names(environ: MutableMapping[str, str] | None = None) -> list[str]:
@@ -67,9 +75,29 @@ def scrub_environment(environ: MutableMapping[str, str] | None = None) -> list[s
     return names
 
 
-def session_env(session: AxSession) -> dict[str, str]:
-    """options.env for the Agent SDK: the loopback gateway, its token, and no extras."""
-    return {
+def no_proxy(environ: Mapping[str, str] | None = None) -> str:
+    """The inherited NO_PROXY and no_proxy entries, then the loopback hosts, without duplicates."""
+    env = os.environ if environ is None else environ
+    entries: list[str] = []
+    seen: set[str] = set()
+    for value in (env.get("NO_PROXY", ""), env.get("no_proxy", ""), ",".join(LOOPBACK_HOSTS)):
+        for entry in value.split(","):
+            entry = entry.strip()
+            if entry and entry.lower() not in seen:
+                seen.add(entry.lower())
+                entries.append(entry)
+    return ",".join(entries)
+
+
+def session_env(session: AxSession, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """options.env for the Agent SDK: the loopback gateway, its token, and no extras.
+
+    environ is the (already scrubbed) environment the SDK merges this into,
+    os.environ by default.
+    """
+    env = os.environ if environ is None else environ
+    bypass = no_proxy(env)
+    out = {
         "ANTHROPIC_BASE_URL": session.base_url,
         # Sent as x-api-key; the gateway accepts only a live session token there.
         "ANTHROPIC_API_KEY": session.token,
@@ -80,4 +108,11 @@ def session_env(session: AxSession) -> dict[str, str]:
         # No update checks, error reporting or other calls besides the model's.
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "DISABLE_TELEMETRY": "1",
+        # Requests to the loopback gateway never go through a proxy.
+        "NO_PROXY": bypass,
+        "no_proxy": bypass,
     }
+    if not env.get("MAX_MCP_OUTPUT_TOKENS"):
+        # Room for one snapshot page; the owner's own setting wins.
+        out["MAX_MCP_OUTPUT_TOKENS"] = str(MCP_OUTPUT_TOKENS)
+    return out

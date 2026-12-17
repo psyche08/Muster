@@ -3,24 +3,88 @@
 import MusterCore
 import SwiftUI
 
-/// The LLM endpoint the AX agent addon reaches through musterd, and the apps
-/// it may drive. Rust owns the state (`AxAgentStatus`); this view keeps only
-/// what is being typed. The key field is write-only, as in the vision
-/// settings (ADR 0116): musterd keeps the key in its own keychain item, says
-/// only whether one is stored, and never lets it leave musterd.
-struct AxAgentSettings: View {
-    let core: MusterCore
-    let status: Muster_V1_AxAgentStatus
-    @State private var baseURL = ""
-    @State private var model = ""
-    @State private var auth = Self.apiKeyHeader
-    @State private var apiKey = ""
-    @State private var newApp = ""
-    @State private var loaded = false
+/// The endpoint fields as typed. A field the owner has not edited follows
+/// musterd: every answer reloads it, so a Save never writes back a value that
+/// was changed elsewhere (`muster ax config`, another window) after this page
+/// loaded it. An edited field keeps what the owner typed until an answer holds
+/// that value, which is how a Save that landed looks; a refused Save leaves
+/// the typing in place next to its error. The key is not here: it is
+/// write-only.
+struct AxAgentDraft: Equatable {
+    enum Field: Hashable, CaseIterable { case baseURL, model, auth }
 
     /// The auth styles musterd accepts.
     static let apiKeyHeader = "x-api-key" // i18n: protocol
     static let bearer = "bearer" // i18n: protocol
+
+    private(set) var baseURL = ""
+    private(set) var model = ""
+    private(set) var auth = Self.apiKeyHeader
+    /// The fields the owner changed since they were last loaded.
+    private(set) var edited: Set<Field> = []
+
+    subscript(field: Field) -> String {
+        switch field {
+        case .baseURL: baseURL
+        case .model: model
+        case .auth: auth
+        }
+    }
+
+    /// Loads musterd's value into every field the owner has not edited, and
+    /// into an edited one once musterd holds what was typed there.
+    mutating func load(_ status: Muster_V1_AxAgentStatus) {
+        guard status.supported else { return }
+        for field in Field.allCases {
+            let stored = Self.value(field, in: status)
+            if edited.contains(field) {
+                guard Self.trimmed(self[field]) == stored else { continue }
+                edited.remove(field)
+            }
+            set(field, stored)
+        }
+    }
+
+    /// The owner typed or picked `value`; a field set to what it holds
+    /// already stays as it was.
+    mutating func edit(_ field: Field, to value: String) {
+        guard self[field] != value else { return }
+        set(field, value)
+        edited.insert(field)
+    }
+
+    static func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private mutating func set(_ field: Field, _ value: String) {
+        switch field {
+        case .baseURL: baseURL = value
+        case .model: model = value
+        case .auth: auth = value
+        }
+    }
+
+    private static func value(_ field: Field, in status: Muster_V1_AxAgentStatus) -> String {
+        switch field {
+        case .baseURL: status.baseURL
+        case .model: status.model
+        case .auth: status.auth == bearer ? bearer : apiKeyHeader
+        }
+    }
+}
+
+/// The LLM endpoint the AX agent addon reaches through musterd, and the apps
+/// it may drive. Rust owns the state (`AxAgentStatus`); this view keeps only
+/// what is being typed (`AxAgentDraft`). The key field is write-only, as in
+/// the vision settings (ADR 0116): musterd keeps the key in its own keychain
+/// item, says only whether one is stored, and never lets it leave musterd.
+struct AxAgentSettings: View {
+    let core: MusterCore
+    let status: Muster_V1_AxAgentStatus
+    @State private var draft = AxAgentDraft()
+    @State private var apiKey = ""
+    @State private var newApp = ""
 
     /// A macOS desktop whose musterd runs the AX agent; never an embedded
     /// (phone) core.
@@ -34,15 +98,15 @@ struct AxAgentSettings: View {
 
     var body: some View {
         Section {
-            TextField("API URL", text: $baseURL, prompt: Text(verbatim: "https://api.anthropic.com"))
+            TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: "https://api.anthropic.com"))
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("ax-agent-base-url")
-            TextField("Model", text: $model, prompt: Text("Default"))
+            TextField("Model", text: binding(.model), prompt: Text("Default"))
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("ax-agent-model")
-            Picker("Authentication", selection: $auth) {
-                Text("API key header").tag(Self.apiKeyHeader)
-                Text("Bearer token").tag(Self.bearer)
+            Picker("Authentication", selection: binding(.auth)) {
+                Text("API key header").tag(AxAgentDraft.apiKeyHeader)
+                Text("Bearer token").tag(AxAgentDraft.bearer)
             }
             .accessibilityIdentifier("ax-agent-auth")
             SecureField("API Key", text: $apiKey,
@@ -74,9 +138,11 @@ struct AxAgentSettings: View {
         } footer: {
             Text("The ax-agent addon drives the apps listed below in the background, through musterd's Accessibility commands. Text it reads from them, such as titles, labels and field values, is sent to the endpoint above. The API Key is write-only: it is kept in musterd's own keychain item and never leaves musterd; the addon gets a short-lived local token instead. Test connection uses the saved settings.")
         }
-        .onAppear { load() }
-        .onChange(of: status) { _, _ in
-            load()
+        .onAppear { draft.load(status) }
+        .onChange(of: status) { _, status in
+            // While a request runs only `busy` changes; its answer reloads
+            // every field the owner has not edited since.
+            if !status.busy { draft.load(status) }
             // The typed app is on the list now: the add went through.
             if status.apps.contains(trimmed(newApp)) { newApp = "" }
         }
@@ -115,42 +181,27 @@ struct AxAgentSettings: View {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func load() {
-        guard !loaded && status.supported else { return }
-        loaded = true
-        baseURL = status.baseURL
-        model = status.model
-        auth = status.auth == Self.bearer ? Self.bearer : Self.apiKeyHeader
+    /// A field's text, marking the field edited when the owner changes it.
+    private func binding(_ field: AxAgentDraft.Field) -> Binding<String> {
+        Binding(get: { draft[field] }, set: { draft.edit(field, to: $0) })
     }
 
     /// The endpoint as typed, and the key once: it is copied and the field
-    /// cleared before the request leaves. The app list is not touched.
+    /// cleared before the request leaves. SAVE never touches the app list.
     private func save() {
         let key = apiKey
         apiKey = ""
-        loaded = true
         core.axAgent(.with {
             $0.action = .save
-            $0.baseURL = trimmed(baseURL)
-            $0.model = trimmed(model)
-            $0.auth = auth
+            $0.baseURL = trimmed(draft.baseURL)
+            $0.model = trimmed(draft.model)
+            $0.auth = draft.auth
             $0.apiKey = key
         })
     }
 
-    /// Saves the whole list. The endpoint goes as musterd last reported it,
-    /// so a list change never saves fields still being typed.
-    private func saveApps(_ apps: [String]) {
-        core.axAgent(.with {
-            $0.action = .save
-            $0.baseURL = status.baseURL
-            $0.model = status.model
-            $0.auth = status.auth
-            $0.apps = apps
-            $0.replaceApps = true
-        })
-    }
-
+    /// Adds one app. ALLOW and REMOVE carry only the app: the rest of the
+    /// list and the endpoint stay as musterd has them, whoever changed them.
     private func add() {
         let app = trimmed(newApp)
         guard !app.isEmpty, !status.busy else { return }
@@ -158,11 +209,17 @@ struct AxAgentSettings: View {
             newApp = ""
             return
         }
-        saveApps(status.apps + [app])
+        core.axAgent(.with {
+            $0.action = .allow
+            $0.apps = [app]
+        })
     }
 
     private func remove(_ app: String) {
-        saveApps(status.apps.filter { $0 != app })
+        core.axAgent(.with {
+            $0.action = .remove
+            $0.apps = [app]
+        })
     }
 }
 #endif

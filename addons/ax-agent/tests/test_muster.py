@@ -7,7 +7,8 @@ import pytest
 
 from conftest import APP, TOKEN
 from ax_agent import muster as muster_mod
-from ax_agent.muster import AxSession, MusterCli, MusterError, MusterTimeout, child_env, find_muster
+from ax_agent.muster import (AxOutcome, AxSession, MusterCli, MusterError, MusterKilled, MusterTimeout,
+                             MusterUncertain, child_env, find_muster)
 
 
 def test_find_muster_order(tmp_path, monkeypatch):
@@ -61,24 +62,42 @@ def test_cli_reads_json_replies(fake_muster):
     assert apps[0].allowed and not apps[1].allowed and apps[1].refused == "not on the list"
     snap = cli.snapshot(APP, max_nodes=99999)
     assert snap.capture == "c1" and snap.node("c1.1").title == "Save" and snap.node("c1.3").secure
-    out = cli.press("c1.1", "op-1")
-    assert out.status == "applied" and out.op_id == "op-1"
-    out = cli.set_value("c1.2", "hello\nworld", "op-2")
-    assert out.value == "hello\nworld"
-    cli.key("c1.2", "return", "op-3")
-    cli.focus("c1.2", "op-4")
+    out = cli.press("c1.1", "op-1", app=APP)
+    assert out.status == "applied" and out.op_id == "op-1" and not out.value_read
+    out = cli.set_value("c1.2", "hello\nworld", "op-2", app=APP)
+    assert out.value == "hello\nworld" and out.value_read
+    cli.key("c1.2", "return", "op-3", app=APP)
+    cli.focus("c1.2", "op-4", app=APP)
+    cli.end_session(TOKEN)
 
     calls = fake_muster.calls()
+    # Every write names the run's app.
     assert [c["argv"] for c in calls] == [
         ["ax", "session"], ["ax", "apps"], ["ax", "snapshot", APP, "--max-nodes", "4000"],
-        ["ax", "press", "c1.1", "--op", "op-1"], ["ax", "set-value", "c1.2", "--op", "op-2"],
-        ["ax", "key", "c1.2", "return", "--op", "op-3"], ["ax", "focus", "c1.2", "--op", "op-4"],
+        ["ax", "press", "c1.1", "--app", APP, "--op", "op-1"],
+        ["ax", "set-value", "c1.2", "--app", APP, "--op", "op-2"],
+        ["ax", "key", "c1.2", "return", "--app", APP, "--op", "op-3"],
+        ["ax", "focus", "c1.2", "--app", APP, "--op", "op-4"],
+        ["ax", "end-session"],
     ]
     assert calls[4]["stdin"] == "hello\nworld"  # the text is on stdin, not in argv
-    assert all(c["stdin"] == "" for i, c in enumerate(calls) if i != 4)
+    assert calls[7]["stdin"] == TOKEN + "\n"  # so is the token
+    assert all(c["stdin"] == "" for i, c in enumerate(calls) if i not in (4, 7))
     for c in calls:
         assert "ANTHROPIC_API_KEY" not in c["env"]
-        assert TOKEN not in " ".join(c["env"].values())
+        assert TOKEN not in " ".join(c["env"].values()) and TOKEN not in " ".join(c["argv"])
+    with pytest.raises(MusterError, match="not a bundle id"):
+        cli.press("c1.1", "op-5", app="--help")
+    with pytest.raises(MusterError, match="session token"):
+        cli.end_session("")
+    assert len(fake_muster.calls()) == len(calls)
+
+
+def test_outcome_value_means_nothing_unless_read_back():
+    out = AxOutcome.parse({"status": "applied", "op_id": "x", "value": "stale", "value_read": False})
+    assert out.value == "" and not out.value_read
+    out = AxOutcome.parse({"status": "applied", "op_id": "x", "value": "new", "value_read": True})
+    assert out.value == "new" and out.value_read
 
 
 def test_cli_errors(fake_muster):
@@ -88,19 +107,21 @@ def test_cli_errors(fake_muster):
                                    "focus": '{"status": "maybe", "op_id": "x"}'}
     fake_muster.save()
     with pytest.raises(MusterError) as info:
-        cli.press("c1.1", "op-1")
+        cli.press("c1.1", "op-1", app=APP)
     assert "exit 3" in str(info.value) and "the reference expired" in str(info.value) and info.value.code == 3
+    assert not isinstance(info.value, MusterUncertain)  # refused before acting
     with pytest.raises(MusterError, match="malformed JSON") as info:
         cli.session()
     assert "abc" not in str(info.value)  # stdout is never echoed
     with pytest.raises(MusterError, match="not an object"):
         cli.apps()
-    with pytest.raises(MusterError, match="unexpected reply"):
-        cli.focus("c1.1", "op-2")
+    # A write that exited 0 with a reply that cannot be read may have been done.
+    with pytest.raises(MusterUncertain, match="unexpected reply"):
+        cli.focus("c1.1", "op-2", app=APP)
     with pytest.raises(MusterError, match="not a reference"):
-        cli.press("--help", "op-3")
+        cli.press("--help", "op-3", app=APP)
     with pytest.raises(MusterError, match="not one of"):
-        cli.key("c1.1", "cmd+q", "op-4")
+        cli.key("c1.1", "cmd+q", "op-4", app=APP)
     with pytest.raises(MusterError, match="not a bundle id"):
         cli.snapshot("-x")
     missing = MusterCli(os.fspath(fake_muster.path.parent / "nope"), environ=fake_muster.environ())
@@ -113,4 +134,15 @@ def test_cli_timeout_is_its_own_error(fake_muster):
     fake_muster.save()
     cli = MusterCli(str(fake_muster.path), environ=fake_muster.environ(), timeout_s=0.5)
     with pytest.raises(MusterTimeout):
-        cli.press("c1.1", "op-1")
+        cli.press("c1.1", "op-1", app=APP)
+
+
+def test_cli_killed_by_a_signal_is_uncertain(fake_muster):
+    fake_muster.scenario["kill"] = {"press": "SIGINT", "apps": "SIGTERM"}
+    fake_muster.save()
+    cli = MusterCli(str(fake_muster.path), environ=fake_muster.environ())
+    with pytest.raises(MusterKilled, match="killed by signal") as info:
+        cli.press("c1.1", "op-1", app=APP)
+    assert isinstance(info.value, MusterUncertain) and info.value.code < 0
+    with pytest.raises(MusterKilled):
+        cli.apps()

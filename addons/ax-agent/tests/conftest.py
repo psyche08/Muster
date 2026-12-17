@@ -9,7 +9,7 @@ from typing import Any, Awaitable, Callable
 
 import pytest
 
-from ax_agent.muster import AxApp, AxNode, AxOutcome, AxSnapshot, MusterError
+from ax_agent.muster import AxApp, AxNode, AxOutcome, AxSnapshot
 from ax_agent.runner import AgentRequest, AgentResult
 
 APP = "com.example.notes"
@@ -18,7 +18,7 @@ TOKEN = "session-token-for-tests"
 # A stand-in for `muster`: answers `muster ax ...` from a scenario file and logs
 # every call (argv, stdin, environment names) to a JSON-lines file.
 FAKE_MUSTER = r'''
-import json, os, sys, time
+import json, os, signal, sys, time
 scenario = json.load(open(os.environ["MUSTER_FAKE_SCENARIO"]))
 log_path = os.environ["MUSTER_FAKE_LOG"]
 argv = sys.argv[1:]
@@ -30,6 +30,8 @@ if argv[:1] != ["ax"] or len(argv) < 2:
     sys.exit(2)
 verb = argv[1]
 time.sleep(scenario.get("sleep", {}).get(verb, 0))
+if verb in scenario.get("kill", {}):
+    os.kill(os.getpid(), getattr(signal, scenario["kill"][verb]))
 fail = scenario.get("fail", {}).get(verb)
 if fail:
     sys.stderr.write("warning: first line\n" + fail.get("stderr", "refused") + "\n")
@@ -41,6 +43,9 @@ if verb == "session":
     out = scenario["session"]
 elif verb == "apps":
     out = {"apps": scenario["apps"]}
+elif verb == "end-session":
+    out = {"supported": True, "base_url": "https://api.example.com", "model": "", "auth": "x-api-key",
+           "key_stored": True, "apps": [], "message": "the session was ended" if stdin.strip() else "no session"}
 elif verb == "snapshot":
     counter = log_path + ".captures"
     n = (int(open(counter).read()) if os.path.exists(counter) else 0) + 1
@@ -52,7 +57,8 @@ elif verb == "snapshot":
 else:
     op = argv[argv.index("--op") + 1] if "--op" in argv else "generated"
     out = {"status": scenario.get("outcomes", {}).get(verb, "applied"), "op_id": op, "message": "",
-           "took_foreground": False, "value": stdin if verb == "set-value" else "", "repeated": False}
+           "took_foreground": False, "value": stdin if verb == "set-value" else "",
+           "value_read": verb == "set-value", "repeated": False}
 print(json.dumps(out))
 '''
 
@@ -123,6 +129,7 @@ class FakeCli:
     outcomes: list[Any] = field(default_factory=list)  # AxOutcome, status string, or an exception
     calls: list[tuple] = field(default_factory=list)
     captures: int = 0
+    nodes: list[dict[str, Any]] | None = None  # None: NODES
 
     def apps(self) -> list[AxApp]:
         self.calls.append(("apps",))
@@ -131,28 +138,33 @@ class FakeCli:
     def snapshot(self, bundle_id: str, max_nodes: int | None = None) -> AxSnapshot:
         self.calls.append(("snapshot", bundle_id, max_nodes))
         self.captures += 1
-        return snapshot(f"c{self.captures}", bundle_id=bundle_id)
+        return snapshot(f"c{self.captures}", nodes=self.nodes, bundle_id=bundle_id)
 
-    def _outcome(self, verb: str, ref: str, op_id: str, *extra: Any) -> AxOutcome:
-        self.calls.append((verb, ref, *extra, op_id))
+    def _outcome(self, verb: str, ref: str, op_id: str, app: str, *extra: Any) -> AxOutcome:
+        # (verb, ref, *extra, app, op_id): the op id is always last.
+        self.calls.append((verb, ref, *extra, app, op_id))
         nxt = self.outcomes.pop(0) if self.outcomes else "applied"
-        if isinstance(nxt, MusterError):
+        if isinstance(nxt, BaseException):
             raise nxt
         if isinstance(nxt, AxOutcome):
             return replace(nxt, op_id=op_id)
-        return AxOutcome(status=nxt, op_id=op_id, value=extra[0] if verb == "set_value" else "")
+        read_back = verb == "set_value"
+        return AxOutcome(status=nxt, op_id=op_id, value=extra[0] if read_back else "", value_read=read_back)
 
-    def press(self, ref: str, op_id: str) -> AxOutcome:
-        return self._outcome("press", ref, op_id)
+    def press(self, ref: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._outcome("press", ref, op_id, app)
 
-    def focus(self, ref: str, op_id: str) -> AxOutcome:
-        return self._outcome("focus", ref, op_id)
+    def focus(self, ref: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._outcome("focus", ref, op_id, app)
 
-    def set_value(self, ref: str, text: str, op_id: str) -> AxOutcome:
-        return self._outcome("set_value", ref, op_id, text)
+    def set_value(self, ref: str, text: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._outcome("set_value", ref, op_id, app, text)
 
-    def key(self, ref: str, key: str, op_id: str) -> AxOutcome:
-        return self._outcome("key", ref, op_id, key)
+    def key(self, ref: str, key: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._outcome("key", ref, op_id, app, key)
+
+    def end_session(self, token: str) -> None:
+        self.calls.append(("end_session", token))
 
 
 def text_of(result: dict[str, Any]) -> str:

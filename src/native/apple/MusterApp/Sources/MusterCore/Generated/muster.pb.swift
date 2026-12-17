@@ -9929,11 +9929,14 @@ public nonisolated struct Muster_V1_AxOutcome: Sendable {
   /// The app came to the front during the action.
   public var tookForeground: Bool = false
 
-  /// SET_VALUE: the value read back.
+  /// SET_VALUE: the value read back, when value_read.
   public var value: String = String()
 
   /// The op id was seen before: this is its recorded outcome.
   public var repeated: Bool = false
+
+  /// SET_VALUE: whether the value could be read back after the write.
+  public var valueRead: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -9984,43 +9987,46 @@ public nonisolated struct Muster_V1_AxOutcome: Sendable {
   fileprivate var _messageText: Muster_V1_DisplayText? = nil
 }
 
-public nonisolated struct Muster_V1_AxReply: Sendable {
+public nonisolated struct Muster_V1_AxReply: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var apps: [Muster_V1_AxApp] = []
+  public var apps: [Muster_V1_AxApp] {
+    get {_storage._apps}
+    set {_uniqueStorage()._apps = newValue}
+  }
 
   public var snapshot: Muster_V1_AxSnapshot {
-    get {_snapshot ?? Muster_V1_AxSnapshot()}
-    set {_snapshot = newValue}
+    get {_storage._snapshot ?? Muster_V1_AxSnapshot()}
+    set {_uniqueStorage()._snapshot = newValue}
   }
   /// Returns true if `snapshot` has been explicitly set.
-  public var hasSnapshot: Bool {self._snapshot != nil}
+  public var hasSnapshot: Bool {_storage._snapshot != nil}
   /// Clears the value of `snapshot`. Subsequent reads from it will return its default value.
-  public mutating func clearSnapshot() {self._snapshot = nil}
+  public mutating func clearSnapshot() {_uniqueStorage()._snapshot = nil}
 
   public var outcome: Muster_V1_AxOutcome {
-    get {_outcome ?? Muster_V1_AxOutcome()}
-    set {_outcome = newValue}
+    get {_storage._outcome ?? Muster_V1_AxOutcome()}
+    set {_uniqueStorage()._outcome = newValue}
   }
   /// Returns true if `outcome` has been explicitly set.
-  public var hasOutcome: Bool {self._outcome != nil}
+  public var hasOutcome: Bool {_storage._outcome != nil}
   /// Clears the value of `outcome`. Subsequent reads from it will return its default value.
-  public mutating func clearOutcome() {self._outcome = nil}
+  public mutating func clearOutcome() {_uniqueStorage()._outcome = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _snapshot: Muster_V1_AxSnapshot? = nil
-  fileprivate var _outcome: Muster_V1_AxOutcome? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// The AX agent's LLM endpoint and app list (ADR 0534). Local owner only.
 /// The API key is write-only: musterd keeps it in its own login-keychain
 /// item and never returns it. SESSION hands the addon a loopback endpoint
 /// and a token instead; musterd forwards to base_url with the real key.
+/// END_SESSION ends one such session.
 public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -10040,20 +10046,32 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   /// SAVE only; empty keeps the stored key.
   public var apiKey: String = String()
 
-  /// SAVE with replace_apps: the whole list of bundle ids.
+  /// ALLOW, REMOVE: bundle ids.
   public var apps: [String] = []
 
-  public var replaceApps: Bool = false
+  /// END_SESSION: the token SESSION returned.
+  public var sessionToken: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case get // = 0
+
+    /// the endpoint, model, auth and key; never the apps
     case save // = 1
     case test // = 2
     case clearKey // = 3
     case session // = 4
+
+    /// add apps to the list; nothing else changes
+    case allow // = 5
+
+    /// take apps off the list; nothing else changes
+    case remove // = 6
+
+    /// end the session of session_token
+    case endSession // = 7
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -10067,6 +10085,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case 2: self = .test
       case 3: self = .clearKey
       case 4: self = .session
+      case 5: self = .allow
+      case 6: self = .remove
+      case 7: self = .endSession
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -10078,6 +10099,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       case .test: return 2
       case .clearKey: return 3
       case .session: return 4
+      case .allow: return 5
+      case .remove: return 6
+      case .endSession: return 7
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -10089,6 +10113,9 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
       .test,
       .clearKey,
       .session,
+      .allow,
+      .remove,
+      .endSession,
     ]
 
   }
@@ -25863,7 +25890,7 @@ nonisolated extension Muster_V1_AxSnapshot: SwiftProtobuf.Message, SwiftProtobuf
 
 nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxOutcome"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{3}op_id\0\u{1}message\0\u{3}message_text\0\u{3}took_foreground\0\u{1}value\0\u{1}repeated\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}status\0\u{3}op_id\0\u{1}message\0\u{3}message_text\0\u{3}took_foreground\0\u{1}value\0\u{1}repeated\0\u{3}value_read\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25878,6 +25905,7 @@ nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf.
       case 5: try { try decoder.decodeSingularBoolField(value: &self.tookForeground) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.value) }()
       case 7: try { try decoder.decodeSingularBoolField(value: &self.repeated) }()
+      case 8: try { try decoder.decodeSingularBoolField(value: &self.valueRead) }()
       default: break
       }
     }
@@ -25909,6 +25937,9 @@ nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf.
     if self.repeated != false {
       try visitor.visitSingularBoolField(value: self.repeated, fieldNumber: 7)
     }
+    if self.valueRead != false {
+      try visitor.visitSingularBoolField(value: self.valueRead, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -25920,6 +25951,7 @@ nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf.
     if lhs.tookForeground != rhs.tookForeground {return false}
     if lhs.value != rhs.value {return false}
     if lhs.repeated != rhs.repeated {return false}
+    if lhs.valueRead != rhs.valueRead {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -25933,41 +25965,81 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
   public static let protoMessageName: String = _protobuf_package + ".AxReply"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}apps\0\u{1}snapshot\0\u{1}outcome\0")
 
+  fileprivate class _StorageClass {
+    var _apps: [Muster_V1_AxApp] = []
+    var _snapshot: Muster_V1_AxSnapshot? = nil
+    var _outcome: Muster_V1_AxOutcome? = nil
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _apps = source._apps
+      _snapshot = source._snapshot
+      _outcome = source._outcome
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.apps) }()
-      case 2: try { try decoder.decodeSingularMessageField(value: &self._snapshot) }()
-      case 3: try { try decoder.decodeSingularMessageField(value: &self._outcome) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeRepeatedMessageField(value: &_storage._apps) }()
+        case 2: try { try decoder.decodeSingularMessageField(value: &_storage._snapshot) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._outcome) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.apps.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.apps, fieldNumber: 1)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._apps.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._apps, fieldNumber: 1)
+      }
+      try { if let v = _storage._snapshot {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+      } }()
+      try { if let v = _storage._outcome {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
     }
-    try { if let v = self._snapshot {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
-    } }()
-    try { if let v = self._outcome {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
-    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Muster_V1_AxReply, rhs: Muster_V1_AxReply) -> Bool {
-    if lhs.apps != rhs.apps {return false}
-    if lhs._snapshot != rhs._snapshot {return false}
-    if lhs._outcome != rhs._outcome {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._apps != rhs_storage._apps {return false}
+        if _storage._snapshot != rhs_storage._snapshot {return false}
+        if _storage._outcome != rhs_storage._outcome {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -25975,7 +26047,7 @@ nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{3}replace_apps\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}action\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}api_key\0\u{1}apps\0\u{4}\u{2}session_token\0\u{c}\u{7}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -25989,7 +26061,7 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       case 4: try { try decoder.decodeSingularStringField(value: &self.auth) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.apps) }()
-      case 7: try { try decoder.decodeSingularBoolField(value: &self.replaceApps) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.sessionToken) }()
       default: break
       }
     }
@@ -26014,8 +26086,8 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if !self.apps.isEmpty {
       try visitor.visitRepeatedStringField(value: self.apps, fieldNumber: 6)
     }
-    if self.replaceApps != false {
-      try visitor.visitSingularBoolField(value: self.replaceApps, fieldNumber: 7)
+    if !self.sessionToken.isEmpty {
+      try visitor.visitSingularStringField(value: self.sessionToken, fieldNumber: 8)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -26027,14 +26099,14 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
     if lhs.auth != rhs.auth {return false}
     if lhs.apiKey != rhs.apiKey {return false}
     if lhs.apps != rhs.apps {return false}
-    if lhs.replaceApps != rhs.replaceApps {return false}
+    if lhs.sessionToken != rhs.sessionToken {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
 }
 
 nonisolated extension Muster_V1_AxAgentRequest.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0GET\0\u{1}SAVE\0\u{1}TEST\0\u{1}CLEAR_KEY\0\u{1}SESSION\0\u{1}ALLOW\0\u{1}REMOVE\0\u{1}END_SESSION\0")
 }
 
 nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

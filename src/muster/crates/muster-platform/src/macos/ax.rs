@@ -634,6 +634,18 @@ impl Element {
         Pressed { status, elapsed }
     }
 
+    /// `call` on this proxy under [`DELIVERY_TIMEOUT`], with how long it
+    /// took, for a delivering write other than a press (ADR 0414). The
+    /// proxy's read timeout is restored afterwards.
+    pub fn delivering<T>(&self, call: impl FnOnce(&Element) -> T) -> (T, Duration) {
+        self.set_timeout(DELIVERY_TIMEOUT.as_secs_f32());
+        let started = Instant::now();
+        let result = call(self);
+        let elapsed = started.elapsed();
+        self.set_timeout(TIMEOUT);
+        (result, elapsed)
+    }
+
     /// Read-only renderer query. Chromium serves ordinary AX attribute reads
     /// from its browser cache, but a hit test asks the renderer to update layout
     /// and serialize dirty AX objects, even under the opaque Locked Use cover.

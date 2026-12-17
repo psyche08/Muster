@@ -11,7 +11,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited, combinators::BoxBody};
@@ -20,8 +20,9 @@ use hyper::{Request, Response, StatusCode};
 use muster_agent::ax_agent::{self as rules, Auth};
 use tokio::sync::Mutex as AsyncMutex;
 
-/// Live sessions at most; opening one more ends the oldest.
-const MAX_SESSIONS: usize = 16;
+/// Live sessions at most; opening one more ends the one used least
+/// recently.
+const MAX_SESSIONS: usize = 32;
 /// The largest request body forwarded (a long conversation with images).
 const MAX_REQUEST: usize = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -39,6 +40,8 @@ pub(crate) struct Upstream {
 struct Session {
     token: String,
     expires: SystemTime,
+    /// When a request last named it, or when it was opened.
+    used: Instant,
     upstream: Arc<Upstream>,
 }
 
@@ -73,12 +76,16 @@ impl Gateway {
             let mut sessions = self.sessions.lock().unwrap();
             let now = SystemTime::now();
             sessions.retain(|s| s.expires > now);
-            if sessions.len() >= MAX_SESSIONS {
-                sessions.remove(0);
+            if sessions.len() >= MAX_SESSIONS
+                && let Some(idle) = (0..sessions.len()).min_by_key(|&i| sessions[i].used)
+            {
+                // A run in progress keeps its session; an idle one makes room.
+                sessions.swap_remove(idle);
             }
             sessions.push(Session {
                 token: token.clone(),
                 expires,
+                used: Instant::now(),
                 upstream: Arc::new(upstream),
             });
         }
@@ -89,9 +96,24 @@ impl Gateway {
         Ok((format!("http://127.0.0.1:{port}"), token, unix))
     }
 
-    /// Ends every session: the key or the endpoint changed.
+    /// Ends every session: the key, the endpoint or how the key is sent
+    /// changed.
     pub(crate) fn end_all(&self) {
         self.sessions.lock().unwrap().clear();
+    }
+
+    /// Ends the session `token` names, if it is live: its run is over.
+    /// Whether one ended.
+    pub(crate) fn end(&self, token: &str) -> bool {
+        let mut sessions = self.sessions.lock().unwrap();
+        // Every live token is compared in constant time.
+        let mut found = None;
+        for (i, session) in sessions.iter().enumerate() {
+            if rules::token_matches(token, &session.token) {
+                found = Some(i);
+            }
+        }
+        found.map(|i| sessions.swap_remove(i)).is_some()
     }
 }
 
@@ -156,11 +178,12 @@ fn session(sessions: &Sessions, request: &Request<Incoming>) -> Option<Arc<Upstr
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
     let token = rules::gateway_token(header("x-api-key"), header("authorization"))?;
     let now = SystemTime::now();
-    let sessions = sessions.lock().unwrap();
+    let mut sessions = sessions.lock().unwrap();
     // Every live token is compared in constant time.
     let mut found = None;
-    for session in sessions.iter() {
+    for session in sessions.iter_mut() {
         if rules::token_matches(token, &session.token) && session.expires > now {
+            session.used = Instant::now();
             found = Some(session.upstream.clone());
         }
     }
@@ -199,7 +222,14 @@ async fn serve(sessions: &Sessions, request: Request<Incoming>) -> Reply {
         .path_and_query()
         .map(|p| p.as_str().to_owned())
         .unwrap_or(path.clone());
-    let url = rules::gateway_upstream(&upstream.endpoint, &path_and_query);
+    let Some(url) = rules::gateway_upstream(&upstream.endpoint, &path_and_query) else {
+        // i18n: protocol error for the Agent SDK, not shown in Muster
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "not_found_error",
+            "only the /v1 API is forwarded",
+        );
+    };
     let mut headers = reqwest::header::HeaderMap::new();
     for (name, value) in request.headers() {
         if !rules::gateway_drops_header(name.as_str()) {
@@ -240,7 +270,7 @@ async fn serve(sessions: &Sessions, request: Request<Incoming>) -> Reply {
         Err(error) => return refuse(StatusCode::BAD_GATEWAY, "api_error", &error),
     };
     let sent = client
-        .request(method.clone(), &url)
+        .request(method.clone(), url)
         .headers(headers)
         .body(body)
         .send()
@@ -336,8 +366,11 @@ pub(crate) async fn probe(endpoint: &url::Url, auth: Auth, key: &str) -> Result<
         // i18n: diagnostic detail inside a settings message
         .map_err(|_| "the saved key is not a valid header".to_owned())?;
     value.set_sensitive(true);
+    // i18n: diagnostic detail inside a settings message
+    let url = rules::gateway_upstream(endpoint, "/v1/models")
+        .ok_or_else(|| "the API root has no /v1/models".to_owned())?;
     let reply = client()?
-        .get(rules::gateway_upstream(endpoint, "/v1/models"))
+        .get(url)
         .header(name, value)
         .header("anthropic-version", "2023-06-01")
         .timeout(PROBE_TIMEOUT)
@@ -466,7 +499,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(browser.status(), 403);
-        gateway.end_all();
+        let dots = client
+            .post(format!("{base}/v1/%2e%2e/admin"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dots.status(), 404);
+        assert!(!gateway.end("muster-ax-guess"));
+        assert!(gateway.end(&token));
+        assert!(!gateway.end(&token));
         let ended = client
             .post(format!("{base}/v1/messages"))
             .bearer_auth(&token)
@@ -475,5 +517,39 @@ mod tests {
             .unwrap();
         assert_eq!(ended.status(), 401);
         assert!(seen.try_recv().is_err(), "nothing reached the API");
+    }
+
+    #[tokio::test]
+    async fn a_full_gateway_ends_the_session_used_least_recently() {
+        let (endpoint, _seen) = upstream().await;
+        let gateway = Gateway::default();
+        let open = || async {
+            gateway
+                .open(Upstream {
+                    endpoint: endpoint.clone(),
+                    auth: Auth::ApiKey,
+                    key: "owner-secret".into(),
+                })
+                .await
+                .unwrap()
+        };
+        let (base, first, _) = open().await;
+        let mut others = Vec::new();
+        for _ in 1..MAX_SESSIONS {
+            others.push(open().await.1);
+        }
+        // The first session is in use; the second has not been used since
+        // it opened.
+        let used = plain()
+            .post(format!("{base}/v1/messages"))
+            .header("x-api-key", &first)
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(used.status(), 200);
+        open().await;
+        assert!(gateway.end(&first), "the session in use survived");
+        assert!(!gateway.end(&others[0]), "the idle one made room");
     }
 }

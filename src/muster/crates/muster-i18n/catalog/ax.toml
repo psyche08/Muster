@@ -55,8 +55,8 @@ en = "someone used {app} since the snapshot; take a new snapshot"
 zh-Hans = "快照之后有人使用了 {app}；请重新获取快照"
 
 [owner_busy]
-en = "someone is using {app}; the AX agent waits until they stop"
-zh-Hans = "有人正在使用 {app}；AX agent 会等到对方停止操作"
+en = "someone is using {app}; nothing was done. Try again after they stop"
+zh-Hans = "有人正在使用 {app}；未执行任何操作，请在对方停止后重试"
 
 [secure]
 en = "{reference} is secure text; the AX agent never touches it"
@@ -101,6 +101,10 @@ zh-Hans = "已完成"
 [value_differs]
 en = "the value read back differs from the text written"
 zh-Hans = "读回的值与写入的文本不同"
+
+[value_unread]
+en = "written; the value could not be read back"
+zh-Hans = "已写入；无法读回该值"
 
 [action_failed]
 en = "the action may or may not have happened: {why}"
@@ -150,14 +154,26 @@ en = "The endpoint accepted the key (HTTP {status})"
 zh-Hans = "端点接受了该密钥（HTTP {status}）"
 
 [test_failed]
-en = "The endpoint answered HTTP {status}: {error}"
-zh-Hans = "端点返回 HTTP {status}：{error}"
-note = "{error} is the service's own message, usually in English."
+en = "The endpoint answered HTTP {status}; check the key, the auth style and the API base URL"
+zh-Hans = "端点返回 HTTP {status}；请检查密钥、认证方式和 API base URL"
 
 [test_unreachable]
 en = "The endpoint could not be reached: {error}"
 zh-Hans = "无法连接端点：{error}"
 note = "{error} is the network's own message, usually in English."
+
+[key_unreadable]
+en = "The saved API key could not be read: {error}"
+zh-Hans = "无法读取已保存的 API 密钥：{error}"
+note = "{error} is the system's own message, usually in English."
+
+[session_ended]
+en = "The AX agent session ended"
+zh-Hans = "AX agent 会话已结束"
+
+[no_session]
+en = "No live AX agent session has that token; nothing was ended"
+zh-Hans = "没有使用该 token 的有效 AX agent 会话；未结束任何会话"
 
 [gateway_failed]
 en = "Muster could not start its local endpoint for the AX agent: {error}"

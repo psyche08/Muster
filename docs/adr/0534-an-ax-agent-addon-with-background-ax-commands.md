@@ -46,18 +46,35 @@ print JSON. Verbs:
 | Verb | CLI | Effect |
 | --- | --- | --- |
 | `APPS` | `muster ax apps` | Running regular apps: pid, bundle id, name, frontmost, allowed, and why not. Reads nothing inside apps. |
-| `SNAPSHOT` | `muster ax snapshot <bundle-id> [--max-nodes N]` | Captures the app's focused window (else main, else first) and returns its nodes with references. |
+| `SNAPSHOT` | `muster ax snapshot <bundle-id> [--max-nodes N]` | Captures the app's focused window (else main, else first) and returns its nodes with references. `complete` is false when the walk hit its node or time cap or could not read a node or a child list. |
 | `PRESS` | `muster ax press <ref>` | `AXPress` on that element. |
 | `FOCUS` | `muster ax focus <ref>` | Writes `AXFocused = true`. |
-| `SET_VALUE` | `muster ax set-value <ref> [--text T]` (stdin when omitted) | Writes `AXValue`, then reads it back. |
+| `SET_VALUE` | `muster ax set-value <ref> [--text T]` (stdin when omitted) | Writes `AXValue`, then reads it back; `value_read` says whether it could. |
 | `KEY` | `muster ax key <ref> <key>` | One key from `native_key::Key`, through `app_keys::send` (ADR 0528), only when `<ref>` is the app's focused element. |
 
 Every write verb takes `--op <id>` (generated when omitted) and
 `--app <bundle-id>`, which, when given, must name the app the reference
-was captured in. The reply is an outcome: `applied`, `rejected` (nothing
-was done) or `unknown` (it may have been done). A repeated op id returns
-the recorded outcome, even after its capture was replaced or the screen
-locked, and never acts twice (I4); `unknown` is never retried.
+was captured in; the addon always gives it. The reply is an outcome:
+`applied`, `rejected` (nothing was done) or `unknown` (it may have been
+done). A repeated op id returns the recorded outcome, even after its
+capture was replaced or the screen locked, and never acts twice (I4);
+`unknown` is never retried.
+
+What an outcome means is decided in Shared Rust:
+
+- Press, focus and value writes wait up to ADR 0414's delivery timeout
+  (1.5 s), and an Accessibility error is classified by 0414 D1's
+  `failure::classify_status`: only the errors it counts as refused
+  (`API_DISABLED`, `INVALID_ELEMENT` and its `ACTION_UNSUPPORTED`) are
+  `rejected`; every other error is `unknown`.
+- A value write that succeeded but could not be read back is `applied`
+  with `value_read: false` and says so; one whose read-back differs from
+  the text says that.
+- A key sent through the target process (ADR 0528's process route) is
+  `applied`. A key that went through `AXUIElementPostKeyboardEvent` is
+  `applied` only when the app was frontmost; to an app in the background
+  it is `unknown`, because 0528 measured that route delivering nothing to
+  background AppKit windows (`ax_agent::key_sent`).
 
 Each command prints one JSON object on stdout. A refusal or a malformed
 request prints nothing on stdout, one line on stderr, and exits non-zero.
@@ -66,13 +83,20 @@ request prints nothing on stdout, one line on stderr, and exits non-zero.
 | --- | --- |
 | `apps` | `{"apps": [{"pid", "bundle_id", "name", "frontmost", "allowed", "refused"}]}` |
 | `snapshot` | `{"pid", "bundle_id", "capture": "c3", "window", "complete", "nodes": [{"ref": "c3.0", "depth", "role", "subrole", "title", "description", "value", "identifier", "placeholder", "enabled", "focused", "selected", "actions", "secure", "value_settable"}]}` |
-| `press`, `focus`, `set-value`, `key` | `{"status": "applied" \| "rejected" \| "unknown", "op_id", "message", "took_foreground", "value", "repeated"}` |
+| `press`, `focus`, `set-value`, `key` | `{"status": "applied" \| "rejected" \| "unknown", "op_id", "message", "took_foreground", "value", "value_read", "repeated"}` |
 | `session` | `{"base_url": "http://127.0.0.1:<port>", "token", "model", "expires_unix"}` |
-| `status`, `config`, `allow`, `remove`, `test`, `clear-key` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message"}` |
+| `status`, `config`, `allow`, `remove`, `test`, `clear-key`, `end-session` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message"}` |
 
 The settings commands are the CLI face of D3: `config [--base-url U]
 [--model M] [--auth x-api-key|bearer] [--key-stdin]`, `allow <bundle-id>…`,
-`remove <bundle-id>…`, `test` and `clear-key`.
+`remove <bundle-id>…`, `test`, `clear-key`, and `end-session`, which
+reads a session token from stdin. `--key-stdin` with nothing on stdin is
+refused rather than saving an empty key.
+
+A snapshot sets `AXManualAccessibility` on the app, once per process, so
+Chromium and Electron apps expose their web contents. This is a write the
+app keeps until it quits: it goes on building its accessibility tree, as
+it does for a screen reader. It moves no focus and shows nothing.
 
 No coordinate clicks, pointer events, activation, `AXRaise`, menus,
 hotkey chords, clipboard or screenshots.
@@ -97,18 +121,27 @@ hotkey chords, clipboard or screenshots.
    opens a lease.
 5. **Accessibility** must be granted to musterd.
 6. **Local input wins** (I10, ADR 0115). A write waits up to 3 s for the
-   target's input to be quiet, and is refused if the owner touched that app
-   since the capture. Keys are refused while a modifier is held.
+   target's input to be quiet, then is refused with nothing done; it is
+   also refused if the owner touched that app since the capture. A
+   snapshot keeps the app's input sampled for as long as a write may name
+   its capture (`local_input::keep_until`), so input elsewhere is still
+   told apart from input to the app after ADR 0115's 20 s watch. Keys are
+   refused while a modifier is held.
 7. **Secure text is never touched.** A node whose role or subrole is
    `AXSecureTextField`, or that sits under one, has its value withheld
    from snapshots; focus, set-value and key on it are refused.
 8. **References.** A reference is `<capture>.<index>`. musterd keeps the
-   latest capture of at most 8 apps for 10 minutes. A write re-reads the
-   element's role, subrole and identifier and refuses a reference whose
-   capture was replaced, expired, or whose element changed (ADR 0343 D4).
-9. **Serialization.** Writes take the desktop-tasks turn and the Locked
-   Use write guard, and run their AX calls through `control_guard`'s
-   blocking work so a relock waits for them to drain.
+   latest capture of at most 8 apps for 10 minutes. Capture ids start at
+   a random point below 2^24 each time musterd starts, so a reference
+   kept from before a restart names no capture of this run. A write
+   re-reads the element's role, subrole and identifier and refuses a
+   reference whose capture was replaced, expired, or whose element
+   changed (ADR 0343 D4).
+9. **Serialization.** A repeated op id is answered at once, before the
+   write waits for anything. Other writes take the desktop-tasks turn
+   and the Locked Use write guard, read the app list again after the
+   wait, and run their AX calls through `control_guard`'s blocking work
+   so a relock waits for them to drain.
 
 Snapshots cap at 2,000 nodes by default (at most 4,000) and 5 s, and
 truncate each string to 400 characters.
@@ -116,7 +149,7 @@ truncate each string to 400 characters.
 ### D3. The LLM endpoint, the key and a loopback gateway
 
 `AxAgentRequest` (LocalOnly, the ADR 0116 shape: `GET`, `SAVE`, `TEST`,
-`CLEAR_KEY`) holds:
+`CLEAR_KEY`, plus `SESSION`, `END_SESSION`, `ALLOW` and `REMOVE`) holds:
 
 - the base URL, checked by `muster_agent::vision::checked_base_url`
   (HTTPS, or HTTP to loopback; no credentials, query or fragment);
@@ -124,6 +157,14 @@ truncate each string to 400 characters.
 - the model, empty for the SDK's default;
 - the auth style: `x-api-key` (Anthropic) or `bearer`;
 - the app list (D2.1).
+
+`SAVE` changes the endpoint, model, auth style and key and never the app
+list; `ALLOW` and `REMOVE` add or take away only the apps they name. A
+change therefore never undoes another made since its sender last read
+the settings. Every action but `GET` and `TEST` runs under one settings
+lock in musterd, so two changes, or a change and a new session, never
+interleave. `TEST` reports a missing key or an invalid base URL as such,
+and a non-2xx answer by its status.
 
 The key is write-only in musterd's own login-keychain item
 `dev.linsheng.musterd.ax-agent` / `api-key`, never in the kv store, logs
@@ -136,6 +177,18 @@ token (32 bytes, 12 hours). musterd's gateway accepts only requests to
 `Authorization: Bearer`), replaces it with the real credential, forwards
 to the configured base URL without following redirects, and streams the
 reply back. It binds 127.0.0.1 only and starts on the first `SESSION`.
+
+- **Paths.** A path is forwarded only when it starts with `/v1/`, holds
+  only unreserved and sub-delimiter ASCII (no percent escapes,
+  backslashes or spaces) and has no `.` or `..` segment. The upstream
+  URL is then parsed and must keep the base URL's scheme, host and port,
+  sit under its path's `/v1/`, and carry no user info; otherwise the
+  request is refused.
+- **Sessions.** `END_SESSION` ends the session its token names; the addon
+  ends its own when a run or doctor check is over. At most 32 sessions
+  live at once; opening one more ends the session used least recently.
+  Saving a new key, base URL or auth style, or deleting the key, ends
+  every session; a new model name does not.
 
 ### D4. The addon `addons/ax-agent`
 
@@ -160,7 +213,20 @@ crate, like ADR 0507.
   `key`. Each runs `muster ax …` (D1) with an allowlisted environment
   and is restricted to the `--app` the owner named. Snapshot text reaches
   the model wrapped as untrusted content.
-- `--confirm` asks on the terminal before each write.
+- `--confirm` asks on the terminal before each write and shows what it
+  would do in full; a value longer than 4,000 characters is refused
+  under `--confirm` rather than approved from a preview.
+- A snapshot is returned in pages of about 40,000 characters, so one
+  tool result stays within Claude Code's MCP output limit; later pages
+  come from the same capture without reading the app again. Generic
+  actions (`AXShowMenu`, `AXScrollToVisible`, `AXRaise`) are left out of
+  the listing.
+- The Claude Code child runs with `CLAUDE_CONFIG_DIR` in the run's
+  temporary directory, so its transcript (snapshots, typed text) and any
+  user hooks or MCP servers stay out of the run, and the transcript is
+  deleted with the directory. `NO_PROXY` covers the loopback gateway.
+- A write interrupted while in flight (Ctrl-C, a cancelled task, a CLI
+  killed by a signal) is recorded as `unknown`.
 - `ax-agent doctor` checks the `muster` CLI, the daemon, the settings and
   the app list.
 
@@ -169,7 +235,11 @@ crate, like ADR 0507.
 An "AX agent" section on the Integrations page (macOS only): base URL,
 model, auth style, a write-only key field, Save, Test, Delete key, and
 the app list with add and remove. Rust owns the state
-(`AxAgentStatus` in the ViewModel); Swift renders it.
+(`AxAgentStatus` in the ViewModel); Swift renders it. Adding or removing
+an app sends `ALLOW` or `REMOVE` with that app alone. The endpoint fields
+follow each new status unless the owner has edited them since, so a Save
+never writes back values from when the page opened. The app core refuses
+`SESSION` and `END_SESSION` from the shell: they are the addon's.
 
 ### D6. ADR 0414 D10
 
@@ -208,6 +278,17 @@ rejected.
   damage; none removes it.
 - Any same-user process can call `muster ax` and the gateway (with a
   token from the socket), as it can every LocalOnly request today.
+- A snapshot leaves Chromium and Electron apps building their
+  accessibility tree until they quit (D1), which costs them some memory
+  and CPU.
+- `failure::classify_status` names `-25205` `ACTION_UNSUPPORTED`;
+  `AXError.h` calls `-25205` `kAXErrorAttributeUnsupported` and `-25206`
+  `kAXErrorActionUnsupported`. The agent follows 0414 as written, so a
+  press that meets `-25206` is `unknown`, not `rejected`. A write checks
+  first that the element offers the action, so this should be rare;
+  correcting the table belongs to 0414.
+- A key to an app in the background is often `unknown` (D1); the agent
+  must snapshot again to see whether it landed.
 - macOS only in this build; other platforms answer Unavailable.
 
 ## Verification

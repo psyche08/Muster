@@ -67,6 +67,9 @@ const DENIED: &[&str] = &[
     "io.alacritty",
     "com.github.wez.wezterm",
     "co.zeit.hyper",
+    "org.tabby",
+    "com.raphaelamorim.rio",
+    "dev.commandline.waveterm",
     "com.1password.",
     "com.agilebits.",
     "com.bitwarden.",
@@ -75,6 +78,7 @@ const DENIED: &[&str] = &[
     "com.lastpass.",
     "com.nordpass.",
     "com.nordsec.nordpass",
+    "me.proton.pass.",
 ];
 
 /// How the gateway sends the real key upstream.
@@ -142,7 +146,10 @@ impl Config {
             .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
     }
 
-    /// This configuration with a SAVE request's fields applied.
+    /// This configuration with a SAVE request's fields applied. SAVE sets
+    /// the endpoint, model and auth; the app list changes only through
+    /// [`Config::allowed`] and [`Config::removed`], so a client holding an
+    /// old list cannot write it back.
     pub fn saved(&self, r: &v1::AxAgentRequest) -> Result<Config, Error> {
         let base_url = r.base_url.trim();
         let base_url = if base_url == DEFAULT_BASE_URL {
@@ -150,17 +157,45 @@ impl Config {
         } else {
             base_url
         };
-        let mut next = Config {
+        let next = Config {
             base_url: base_url.to_owned(),
             model: checked_model(&r.model)?,
             auth: Auth::parse(&r.auth)?,
             apps: self.apps.clone(),
         };
         next.endpoint()?;
-        if r.replace_apps {
-            next.apps = checked_apps(&r.apps)?;
-        }
         Ok(next)
+    }
+
+    /// This configuration with `apps` added to the list, in order.
+    pub fn allowed(&self, apps: &[String]) -> Result<Config, Error> {
+        let mut list = self.apps.clone();
+        list.extend(apps.iter().cloned());
+        Ok(Config {
+            apps: checked_apps(&list)?,
+            ..self.clone()
+        })
+    }
+
+    /// This configuration with `apps` taken off the list. A bundle id that
+    /// is not on it is ignored.
+    pub fn removed(&self, apps: &[String]) -> Result<Config, Error> {
+        let gone = checked_apps(apps)?;
+        Ok(Config {
+            apps: self
+                .apps
+                .iter()
+                .filter(|app| !gone.contains(app))
+                .cloned()
+                .collect(),
+            ..self.clone()
+        })
+    }
+
+    /// Whether gateway sessions opened under `self` must end once `next`
+    /// is saved: they carry the endpoint, auth and key they began with.
+    pub fn moves_sessions(&self, next: &Config, new_key: bool) -> bool {
+        new_key || self.base_url() != next.base_url() || self.auth != next.auth
     }
 
     /// The status a client shows; `message` is the last result.
@@ -254,7 +289,11 @@ pub fn denied(bundle: &str) -> bool {
     provider
         || DENIED.iter().any(|denied| match denied.strip_suffix('.') {
             Some(prefix) => {
-                bundle.len() > denied.len() && bundle[..denied.len()].eq_ignore_ascii_case(denied)
+                // Bytes, not a str slice: a bundle id from the OS need not
+                // be ASCII, and a slice inside a character would panic.
+                let bytes = bundle.as_bytes();
+                bytes.len() > denied.len()
+                    && bytes[..denied.len()].eq_ignore_ascii_case(denied.as_bytes())
                     || bundle.eq_ignore_ascii_case(prefix)
             }
             None => bundle.eq_ignore_ascii_case(denied),
@@ -509,6 +548,22 @@ pub enum Acted {
     Unknown(String),
 }
 
+/// What a key the platform sent did. A key posted through the
+/// Accessibility call returns success with no sign of delivery, and
+/// macOS 27.3 delivered none to an AppKit window behind the frontmost app
+/// (ADR 0528): unless `frontmost`, its outcome is unknown, and the agent
+/// reads the app again instead of assuming it landed.
+pub fn key_sent(route: crate::native_key::Route, frontmost: bool) -> Acted {
+    match route {
+        crate::native_key::Route::Process => Acted::Applied { value: None },
+        crate::native_key::Route::Accessibility if frontmost => Acted::Applied { value: None },
+        crate::native_key::Route::Accessibility => Acted::Unknown(
+            // i18n: diagnostic detail inside an operation error
+            "the key went through the Accessibility call, which an app in the background may not receive".into(),
+        ),
+    }
+}
+
 /// What only the operating system can do for the AX agent: list apps,
 /// check a signature, read a window and act on one element. It decides
 /// nothing; musterd applies this module's rules around every call.
@@ -532,6 +587,10 @@ pub trait Os: Send + Sync {
     /// A generation of the local input that could reach `pid`; it changes
     /// only when such input happened.
     fn input_generation(&self, pid: u32) -> u64;
+    /// Keep attributing input to `pid` for `period`, so a generation read
+    /// now still compares exactly that long after: past the platform's
+    /// usual watch, input anywhere would count as reaching `pid`.
+    fn watch_input(&self, pid: u32, period: Duration);
     /// How long input that could reach `pid` has been quiet.
     fn input_idle(&self, pid: u32) -> Duration;
     /// The frontmost app's pid.
@@ -618,12 +677,17 @@ pub fn outcome(status: v1::ax_outcome::Status, op_id: &str, message: Text) -> v1
 }
 
 /// Whether the gateway forwards a request for `path`: the versioned API
-/// only, with no dot segments.
+/// only, in plain path characters, with no dot segments. A backslash, a
+/// percent escape or any other byte is refused: URL parsers treat some of
+/// them as separators and resolve the dots after this check.
 pub fn gateway_path_allowed(path: &str) -> bool {
     path.starts_with("/v1/")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~/:@!$&'()*+,;=".contains(&b))
         && !path
             .split('/')
-            .any(|segment| segment == ".." || segment == "." || segment.contains('%'))
+            .any(|segment| segment == ".." || segment == ".")
 }
 
 /// Request or response headers the gateway never copies: hop-by-hop
@@ -654,10 +718,21 @@ pub fn gateway_drops_header(name: &str) -> bool {
     DROPPED.iter().any(|d| d.eq_ignore_ascii_case(name))
 }
 
-/// The upstream URL for `path_and_query` under the API root `base`.
-pub fn gateway_upstream(base: &url::Url, path_and_query: &str) -> String {
+/// The upstream URL for `path_and_query` under the API root `base`, once
+/// parsed: `None` unless it stays on `base`'s scheme, host and port and
+/// under `{base path}/v1/`.
+pub fn gateway_upstream(base: &url::Url, path_and_query: &str) -> Option<url::Url> {
     let root = base.as_str().trim_end_matches('/');
-    format!("{root}{path_and_query}")
+    let url = url::Url::parse(&format!("{root}{path_and_query}")).ok()?;
+    let under = format!("{}/v1/", base.path().trim_end_matches('/'));
+    let same_origin = url.scheme() == base.scheme()
+        && url.host_str() == base.host_str()
+        && url.port_or_known_default() == base.port_or_known_default();
+    (same_origin
+        && url.path().starts_with(&under)
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
 }
 
 /// The session token a gateway request carries, from `x-api-key` or a
@@ -726,6 +801,14 @@ mod tests {
             "com.apple.systempreferences",
             "com.apple.loginwindow",
             "COM.APPLE.TERMINAL",
+            // Every password manager Orca's computer use blocks.
+            "com.1password.safari",
+            "com.bitwarden.desktop",
+            "com.dashlane.dashlanephonefinal",
+            "com.lastpass.LastPass",
+            "com.nordsec.nordpass",
+            "me.proton.pass.electron",
+            "me.proton.pass.catalyst",
         ] {
             assert!(denied(bundle), "{bundle}");
         }
@@ -733,6 +816,9 @@ mod tests {
             "com.apple.TextEdit",
             "dev.linshengx.tool",
             "com.dashlanex.app",
+            // Not ASCII, with a character across a prefix's length.
+            "com.例子.app",
+            "dev.wa例p.x",
         ] {
             assert!(!denied(bundle), "{bundle}");
         }
@@ -758,7 +844,7 @@ mod tests {
     }
 
     #[test]
-    fn save_checks_every_field_and_replaces_the_list_only_when_asked() {
+    fn save_checks_every_field_and_never_touches_the_list() {
         let config = Config {
             apps: vec!["com.apple.TextEdit".into()],
             ..Default::default()
@@ -768,21 +854,25 @@ mod tests {
                 base_url: "https://gateway.example.com/anthropic".into(),
                 model: "a-model".into(),
                 auth: "bearer".into(),
+                apps: vec!["com.apple.Notes".into()],
                 ..Default::default()
             })
             .unwrap();
         assert_eq!(saved.apps, ["com.apple.TextEdit"]);
         assert_eq!(saved.auth, Auth::Bearer);
+        assert!(config.moves_sessions(&saved, false));
         let saved = config
             .saved(&v1::AxAgentRequest {
                 base_url: DEFAULT_BASE_URL.into(),
-                apps: vec!["com.apple.Notes".into(), "com.apple.Notes".into()],
-                replace_apps: true,
+                model: "another-model".into(),
                 ..Default::default()
             })
             .unwrap();
         assert_eq!(saved.base_url, "");
-        assert_eq!(saved.apps, ["com.apple.Notes"]);
+        // Only the model changed: live sessions keep working; a new key
+        // ends them.
+        assert!(!config.moves_sessions(&saved, false));
+        assert!(config.moves_sessions(&saved, true));
         for bad in [
             v1::AxAgentRequest {
                 base_url: "http://example.com".into(),
@@ -796,14 +886,51 @@ mod tests {
                 auth: "basic".into(),
                 ..Default::default()
             },
-            v1::AxAgentRequest {
-                apps: vec!["nope".into()],
-                replace_apps: true,
-                ..Default::default()
-            },
         ] {
             assert!(config.saved(&bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_list_changes_one_way_at_a_time() {
+        let config = Config {
+            base_url: "https://gateway.example.com".into(),
+            apps: vec!["com.apple.TextEdit".into()],
+            ..Default::default()
+        };
+        let more = config
+            .allowed(&["com.apple.Notes".into(), "com.apple.TextEdit".into()])
+            .unwrap();
+        assert_eq!(more.apps, ["com.apple.TextEdit", "com.apple.Notes"]);
+        assert_eq!(more.base_url, config.base_url);
+        assert!(!config.moves_sessions(&more, false));
+        let fewer = more
+            .removed(&["com.apple.TextEdit".into(), "com.example.absent".into()])
+            .unwrap();
+        assert_eq!(fewer.apps, ["com.apple.Notes"]);
+        assert!(config.allowed(&["nope".into()]).is_err());
+        assert!(config.removed(&["a b".into()]).is_err());
+        let many: Vec<String> = (0..=MAX_APPS)
+            .map(|i| format!("com.example.a{i}"))
+            .collect();
+        assert!(config.allowed(&many).is_err());
+    }
+
+    #[test]
+    fn a_background_key_through_accessibility_is_unknown() {
+        use crate::native_key::Route;
+        assert_eq!(
+            key_sent(Route::Accessibility, true),
+            Acted::Applied { value: None }
+        );
+        assert_eq!(
+            key_sent(Route::Process, false),
+            Acted::Applied { value: None }
+        );
+        assert!(matches!(
+            key_sent(Route::Accessibility, false),
+            Acted::Unknown(_)
+        ));
     }
 
     #[test]
@@ -981,6 +1108,10 @@ mod tests {
             "/api/oauth",
             "v1/messages",
             "/v1/%2e%2e/x",
+            "/v1/..\\..\\x",
+            "/v1/.\\x",
+            "/v1/a b",
+            "/v1/\u{e9}",
         ] {
             assert!(!gateway_path_allowed(bad), "{bad}");
         }
@@ -1004,9 +1135,27 @@ mod tests {
         }
         let base = url::Url::parse("https://gateway.example.com/anthropic/").unwrap();
         assert_eq!(
-            gateway_upstream(&base, "/v1/messages?beta=true"),
-            "https://gateway.example.com/anthropic/v1/messages?beta=true"
+            gateway_upstream(&base, "/v1/messages?beta=true").map(String::from),
+            Some("https://gateway.example.com/anthropic/v1/messages?beta=true".into())
         );
+        // Whatever the path check let through, the parsed URL must stay
+        // under the API root on the same host.
+        for bad in [
+            "/v1/..\\..\\x",
+            "/v1/../../x",
+            "/v1/x@evil.example/",
+            "@evil.example/v1/x",
+        ] {
+            let upstream = gateway_upstream(&base, bad);
+            assert!(
+                upstream
+                    .as_ref()
+                    .is_none_or(|url| url.host_str() == Some("gateway.example.com")
+                        && url.path().starts_with("/anthropic/v1/")),
+                "{bad}: {upstream:?}"
+            );
+        }
+        assert!(gateway_upstream(&base, "/v1/..\\..\\x").is_none());
         assert_eq!(gateway_token(Some("t"), Some("Bearer u")), Some("t"));
         assert_eq!(gateway_token(None, Some("Bearer u")), Some("u"));
         assert_eq!(gateway_token(None, Some("Basic u")), None);

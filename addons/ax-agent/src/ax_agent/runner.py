@@ -10,7 +10,10 @@ locked down to the six AX tools:
 * setting_sources=[]: no settings, hooks, skills, plugins or CLAUDE.md from
   this machine, and --strict-mcp-config: no MCP server but "ax";
 * a PreToolUse hook (for every tool) denies anything but the AX tools;
-* max_turns caps the conversation; AxTools caps the writes.
+* max_turns caps the conversation; AxTools caps the writes;
+* CLAUDE_CONFIG_DIR points the Claude Code binary at a directory inside the
+  run's temporary directory, so the transcript it saves (snapshots, typed
+  text) is deleted with that directory instead of staying in ~/.claude.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ class AgentRequest:
     max_turns: int
     model: str | None
     cwd: Path
+    config_dir: Path  # CLAUDE_CONFIG_DIR: Claude Code's config and transcripts for this run only
 
 
 @dataclass
@@ -58,6 +62,11 @@ class AgentResult:
 
 class AgentRunner(Protocol):
     async def run(self, request: AgentRequest) -> AgentResult: ...
+
+
+def agent_env(env: dict[str, str], req: AgentRequest) -> dict[str, str]:
+    """options.env: the session's variables, and this run's own Claude Code config directory."""
+    return {**env, "CLAUDE_CONFIG_DIR": str(req.config_dir)}
 
 
 def tool_guard(allowed: Iterable[str]):
@@ -101,7 +110,7 @@ class ClaudeAgentRunner:
             mcp_servers={SERVER_NAME: req.tools.build_server()},
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[tool_guard(allowed)])]},
             max_turns=req.max_turns,
-            env=dict(self.env),
+            env=agent_env(self.env, req),
             extra_args={"strict-mcp-config": None},
             stderr=self._on_stderr,
         )

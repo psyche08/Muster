@@ -5,6 +5,10 @@ The addon talks to musterd only through the muster CLI. Each call runs one
 credential and no gateway token reaches it, and reads one JSON object from
 its stdout. A refusal is a nonzero exit with one line on stderr and nothing
 on stdout.
+
+Every write names the run's app with --app, so musterd refuses a reference
+captured in any other app, and carries a fresh --op id, so musterd never
+applies it twice and never retries an `unknown` one.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ APP_BUNDLE_CLI = "/Applications/Muster.app/Contents/Helpers/muster"
 KEYS = ("tab", "space", "left", "right", "up", "down", "return", "escape", "backspace")
 STATUSES = ("applied", "rejected", "unknown")
 MAX_NODES_LIMIT = 4000
+END_SESSION_TIMEOUT_S = 5.0
 
 _PASS_EXACT = frozenset({"PATH", "HOME", "USER", "LANG", "TMPDIR"})
 # MUSTER_* variables pass to the CLI unless their name suggests a secret.
@@ -41,8 +46,20 @@ class MusterError(RuntimeError):
         self.code = code
 
 
-class MusterTimeout(MusterError):
+class MusterBadReply(MusterError):
+    """The command exited 0 but printed something that is not one JSON object."""
+
+
+class MusterUncertain(MusterError):
+    """The command may have acted, and its outcome is not known: a write maps to `unknown`."""
+
+
+class MusterTimeout(MusterUncertain):
     """The command did not finish in time. A write may have been done."""
+
+
+class MusterKilled(MusterUncertain):
+    """The command died from a signal (Ctrl-C reaches it too). A write may have been done."""
 
 
 def find_muster(environ: Mapping[str, str] | None = None) -> str:
@@ -198,17 +215,19 @@ class AxOutcome:
     op_id: str
     message: str = ""
     took_foreground: bool = False
-    value: str = ""
+    value: str = ""  # set-value: the value read back; meaningless unless value_read
     repeated: bool = False
+    value_read: bool = False  # set-value: whether the value could be read back
 
     @classmethod
     def parse(cls, raw: Mapping[str, Any]) -> AxOutcome:
         status = _str(raw, "status").lower()
         if status not in STATUSES:
             raise MusterError("the outcome has no valid status")
+        value_read = _bool(raw, "value_read")
         return cls(status=status, op_id=_str(raw, "op_id"), message=_str(raw, "message"),
-                   took_foreground=_bool(raw, "took_foreground"), value=_str(raw, "value"),
-                   repeated=_bool(raw, "repeated"))
+                   took_foreground=_bool(raw, "took_foreground"), value=_str(raw, "value") if value_read else "",
+                   repeated=_bool(raw, "repeated"), value_read=value_read)
 
 
 @dataclass(frozen=True)
@@ -260,16 +279,19 @@ class MusterCli:
         self.env = child_env(environ)
         self.timeout_s = timeout_s
 
-    def call(self, *args: str, stdin: str | None = None) -> dict[str, Any]:
+    def call(self, *args: str, stdin: str | None = None, timeout_s: float | None = None) -> dict[str, Any]:
         label = "muster ax " + (args[0] if args else "")
+        timeout = self.timeout_s if timeout_s is None else timeout_s
         kwargs: dict[str, Any] = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
         try:
             proc = subprocess.run([self.binary, "ax", *args], capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", env=self.env, timeout=self.timeout_s, **kwargs)
+                                  errors="replace", env=self.env, timeout=timeout, **kwargs)
         except subprocess.TimeoutExpired:
-            raise MusterTimeout(f"{label} did not finish within {self.timeout_s:g} s") from None
+            raise MusterTimeout(f"{label} did not finish within {timeout:g} s") from None
         except OSError as exc:
             raise MusterError(f"{label} could not run: {exc.strerror or exc}") from None
+        if proc.returncode < 0:
+            raise MusterKilled(f"{label} was killed by signal {-proc.returncode}", code=proc.returncode)
         if proc.returncode != 0:
             # stderr only: stdout is empty on a refusal, and for `session` it would hold the token.
             raise MusterError(f"{label} failed (exit {proc.returncode}): {_last_line(proc.stderr) or 'no message'}",
@@ -277,9 +299,9 @@ class MusterCli:
         try:
             value = json.loads(proc.stdout)
         except json.JSONDecodeError:
-            raise MusterError(f"{label} printed malformed JSON") from None
+            raise MusterBadReply(f"{label} printed malformed JSON") from None
         if not isinstance(value, dict):
-            raise MusterError(f"{label} printed a JSON {type(value).__name__}, not an object")
+            raise MusterBadReply(f"{label} printed a JSON {type(value).__name__}, not an object")
         return value
 
     def _parsed(self, label: str, parse, raw: Any):
@@ -290,6 +312,12 @@ class MusterCli:
 
     def session(self) -> AxSession:
         return self._parsed("session", AxSession.parse, self.call("session"))
+
+    def end_session(self, token: str) -> None:
+        """End a gateway session now instead of at its expiry. The token goes on stdin, never in argv."""
+        if not token or "\n" in token or "\r" in token:
+            raise MusterError("muster ax end-session needs one session token")
+        self.call("end-session", stdin=token + "\n", timeout_s=min(self.timeout_s, END_SESSION_TIMEOUT_S))
 
     def apps(self) -> list[AxApp]:
         raw = self.call("apps").get("apps") or []
@@ -305,22 +333,34 @@ class MusterCli:
             args += ["--max-nodes", str(max(1, min(int(max_nodes), MAX_NODES_LIMIT)))]
         return self._parsed("snapshot", AxSnapshot.parse, self.call(*args))
 
-    def _write(self, verb: str, ref: str, *extra: str, op_id: str, stdin: str | None = None) -> AxOutcome:
+    def _write(self, verb: str, ref: str, *extra: str, app: str, op_id: str, stdin: str | None = None) -> AxOutcome:
+        """`muster ax <verb> <ref> [extra] --app <bundle> --op <id>`."""
         if not valid_ref(ref):
             raise MusterError(f"{ref[:80]!r} is not a reference")
-        return self._parsed(verb, AxOutcome.parse, self.call(verb, ref, *extra, "--op", op_id, stdin=stdin))
+        if not valid_bundle_id(app):
+            raise MusterError(f"{app[:80]!r} is not a bundle id")
+        try:
+            raw = self.call(verb, ref, *extra, "--app", app, "--op", op_id, stdin=stdin)
+        except MusterBadReply as exc:
+            # The command ran to the end, so the write may have been done.
+            raise MusterUncertain(f"{exc}; the write may have been done") from None
+        try:
+            return AxOutcome.parse(raw)
+        except MusterError as exc:
+            raise MusterUncertain(f"muster ax {verb} printed an unexpected reply: {exc}; "
+                                  "the write may have been done") from None
 
-    def press(self, ref: str, op_id: str) -> AxOutcome:
-        return self._write("press", ref, op_id=op_id)
+    def press(self, ref: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._write("press", ref, app=app, op_id=op_id)
 
-    def focus(self, ref: str, op_id: str) -> AxOutcome:
-        return self._write("focus", ref, op_id=op_id)
+    def focus(self, ref: str, op_id: str, *, app: str) -> AxOutcome:
+        return self._write("focus", ref, app=app, op_id=op_id)
 
-    def set_value(self, ref: str, text: str, op_id: str) -> AxOutcome:
+    def set_value(self, ref: str, text: str, op_id: str, *, app: str) -> AxOutcome:
         # The text goes on stdin, so it never shows in a process listing.
-        return self._write("set-value", ref, op_id=op_id, stdin=text)
+        return self._write("set-value", ref, app=app, op_id=op_id, stdin=text)
 
-    def key(self, ref: str, key: str, op_id: str) -> AxOutcome:
+    def key(self, ref: str, key: str, op_id: str, *, app: str) -> AxOutcome:
         if key not in KEYS:
             raise MusterError(f"{key[:40]!r} is not one of {', '.join(KEYS)}")
-        return self._write("key", ref, key, op_id=op_id)
+        return self._write("key", ref, key, app=app, op_id=op_id)

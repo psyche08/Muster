@@ -6,7 +6,8 @@
 `run` asks musterd for a loopback session (`muster ax session`), checks that
 the app is running and allowed, and lets the agent act on that one app
 through `muster ax`. Progress goes to stderr; a JSON summary goes to stdout
-at the end.
+at the end. The session is ended (`muster ax end-session`, token on stdin)
+when the run is over, whatever happened; `doctor` ends the one it opens too.
 
 Exit codes: 0 the agent finished; 1 the agent run failed; 2 usage or setup
 error before the agent started (muster CLI missing, no session, the app not
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .auth import scrub_environment, scrubbed_names, session_env
-from .muster import MusterCli, MusterError, find_muster, valid_bundle_id
+from .muster import AxSession, MusterCli, MusterError, find_muster, valid_bundle_id
 from .prompts import build_system_prompt, build_task_prompt, clean
 from .runner import AgentRequest, AgentResult, AgentRunner
 from .tools import AxTools, Confirm, terminal_confirm
@@ -113,6 +114,26 @@ def _run(args: argparse.Namespace, runner_factory: RunnerFactory, confirm: Confi
     try:
         cli = MusterCli(find_muster(os.environ))
         session = cli.session()
+    except MusterError as exc:
+        _err(str(exc))
+        return EXIT_SETUP
+    try:
+        return _run_session(args, cli, session, runner_factory, confirm)
+    finally:
+        _end_session(cli, session.token)
+
+
+def _end_session(cli: MusterCli, token: str) -> None:
+    """Best effort: end the gateway session now, so its token stops working before it expires."""
+    try:
+        cli.end_session(token)
+    except Exception as exc:  # noqa: BLE001 - the session still expires on its own
+        _err("could not end the gateway session (its token expires on its own): " + str(exc).replace(token, "…"))
+
+
+def _run_session(args: argparse.Namespace, cli: MusterCli, session: AxSession, runner_factory: RunnerFactory,
+                 confirm: Confirm) -> int:
+    try:
         instances = [a for a in cli.apps() if a.bundle_id == args.app]
         if not instances:
             raise SetupError(f"{args.app} is not running; start it first (the agent never launches or activates apps)")
@@ -132,11 +153,17 @@ def _run(args: argparse.Namespace, runner_factory: RunnerFactory, confirm: Confi
                     log=_err)
     started = time.monotonic()
     interrupted = False
-    with tempfile.TemporaryDirectory(prefix="ax-agent-") as cwd:
+    # The agent's working directory and Claude Code's config directory (with the
+    # transcript of the run) live in one private temporary directory, deleted at the end.
+    with tempfile.TemporaryDirectory(prefix="ax-agent-", ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        cwd, config_dir = root / "work", root / "claude-config"
+        cwd.mkdir(mode=0o700)
+        config_dir.mkdir(mode=0o700)
         request = AgentRequest(
             prompt=build_task_prompt(allowed[0], args.task, max_actions=args.max_actions, confirm=args.confirm),
             system_prompt=build_system_prompt(args.app, max_actions=args.max_actions),
-            tools=tools, max_turns=max_turns, model=model, cwd=Path(cwd),
+            tools=tools, max_turns=max_turns, model=model, cwd=cwd, config_dir=config_dir,
         )
         try:
             result = asyncio.run(runner.run(request))
@@ -145,6 +172,8 @@ def _run(args: argparse.Namespace, runner_factory: RunnerFactory, confirm: Confi
             result = AgentResult(ok=False, subtype="interrupted", text="", errors=["interrupted"])
         except Exception as exc:  # noqa: BLE001 - report what was done so far, whatever failed
             result = AgentResult(ok=False, subtype="error", text="", errors=[f"{type(exc).__name__}: {exc}"])
+    if root.exists():
+        _err(f"could not delete {root}, which holds this run's transcript; delete it yourself")
     if not result.duration_ms:
         result.duration_ms = int((time.monotonic() - started) * 1000)
 
@@ -211,13 +240,13 @@ def _doctor(args: argparse.Namespace) -> int:
     if cli is not None:
         try:
             session = cli.session()
-            expires = time.strftime("%Y-%m-%d %H:%M", time.localtime(session.expires_unix)) \
-                if session.expires_unix else "unknown"
-            check("session", True, f"gateway {session.base_url}, model {session.model or '(SDK default)'}, "
-                                   f"token expires {expires}")
         except MusterError as exc:
             check("session", False, f"{exc} (is musterd running, and are the AX agent's base URL and key saved "
                                     "in Muster's settings?)")
+        else:
+            _end_session(cli, session.token)  # the check needed a session, not its token
+            check("session", True, f"gateway {session.base_url}, model {session.model or '(SDK default)'}; "
+                                   "a session was opened and ended")
         try:
             apps = cli.apps()
             allowed = sorted({a.bundle_id for a in apps if a.allowed})

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
+import signal
 import sys
 import types
 
@@ -42,6 +44,14 @@ def done(text: str = "Done.", **kw) -> AgentResult:
     return AgentResult(ok=True, subtype="success", text=text, **kw)
 
 
+def assert_session_ended(calls: list[dict]) -> None:
+    """The run's last muster call ended the gateway session, with the token on stdin only."""
+    assert calls[-1]["argv"] == ["ax", "end-session"] and calls[-1]["stdin"] == TOKEN + "\n"
+    assert [c["argv"][1] for c in calls].count("end-session") == 1
+    for c in calls:
+        assert TOKEN not in " ".join(c["argv"])
+
+
 def test_parser_defaults_and_errors(capsys):
     args = build_parser().parse_args(["run", "--app", APP, "Tidy the list"])
     assert (args.max_actions, args.max_turns, args.confirm, args.model) == (40, None, False, None)
@@ -57,6 +67,7 @@ def test_parser_defaults_and_errors(capsys):
 
 def test_run_end_to_end(cli_env, capsys):
     async def script(req):
+        assert req.cwd.is_dir() and req.config_dir.is_dir()
         tools = req.tools
         snap = text_of(await tools.snapshot({}))
         assert '[c1.1] AXButton "Save" (AXPress)' in snap and "<untrusted" in snap
@@ -85,14 +96,23 @@ def test_run_end_to_end(cli_env, capsys):
     req = runner.requests[0]
     assert req.model is None and req.max_turns == 90
     assert "Rename the note to Plan and save it" in req.prompt and APP in req.system_prompt
-    assert req.cwd.name.startswith("ax-agent-") and not req.cwd.exists()  # a throwaway working directory
+    # A throwaway working directory, and Claude Code's config directory (with the
+    # transcript) beside it in the same temporary directory, both gone after the run.
+    root = req.cwd.parent
+    assert root.name.startswith("ax-agent-") and req.config_dir.parent == root and req.config_dir != req.cwd
+    assert not root.exists()
+    assert "CLAUDE_CONFIG_DIR" not in runner.env  # the runner adds it per request (runner.agent_env)
+    assert {"127.0.0.1", "localhost", "::1"} <= {e.lower() for e in runner.env["NO_PROXY"].split(",")}
 
     # muster saw the run's app only, the text on stdin, and never a credential.
     calls = cli_env.calls()
-    assert [c["argv"][1] for c in calls] == ["session", "apps", "snapshot", "set-value", "snapshot", "press"]
+    assert [c["argv"][1] for c in calls] == ["session", "apps", "snapshot", "set-value", "snapshot", "press",
+                                             "end-session"]
     assert calls[2]["argv"][2] == APP and calls[3]["stdin"] == "Plan"
+    assert calls[3]["argv"][-4:-2] == ["--app", APP] and calls[5]["argv"][-4:-2] == ["--app", APP]
     for c in calls:
         assert "ANTHROPIC_API_KEY" not in c["env"] and TOKEN not in json.dumps(c["env"])
+    assert_session_ended(calls)
     assert TOKEN not in json.dumps(out) and TOKEN not in err
     assert "press c2.1 -> applied" in err
 
@@ -138,7 +158,8 @@ def test_confirm_on_a_terminal(cli_env, capsys, monkeypatch):
     code, out, err = run(["run", "--app", APP, "--confirm", "Save the note"], capsys, FakeRunner(script))
     assert code == 0 and out["refused"] == {"declined": 1} and out["actions_used"] == 1
     assert err.count("[y/N]") == 2 and 'press [c1.1] AXButton "Save"' in err
-    assert [c["argv"][1] for c in cli_env.calls()] == ["session", "apps", "snapshot", "press", "snapshot"]
+    assert [c["argv"][1] for c in cli_env.calls()] == ["session", "apps", "snapshot", "press", "snapshot",
+                                                       "end-session"]
 
 
 def test_action_budget_exit_code(cli_env, capsys):
@@ -162,6 +183,8 @@ def test_failures_and_limits(cli_env, capsys):
     for result, code_wanted, stopped in cases:
         code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(lambda req, r=result: _async(r)))
         assert code == code_wanted and out["stopped_by"] == stopped and not out["ok"]
+        assert_session_ended(cli_env.calls())
+        cli_env.log_path.unlink()
 
     async def boom(req):
         await req.tools.snapshot({})
@@ -169,26 +192,62 @@ def test_failures_and_limits(cli_env, capsys):
 
     code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(boom))
     assert code == 1 and out["errors"] == ["RuntimeError: the CLI exited"] and out["snapshots"] == 1
+    assert_session_ended(cli_env.calls())  # a failed run still ends its session
+    cli_env.log_path.unlink()
 
     async def interrupted(req):
         raise KeyboardInterrupt
 
     code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(interrupted))
     assert code == 130 and out["stopped_by"] == "interrupted"
+    assert_session_ended(cli_env.calls())
+
+
+def test_ctrl_c_during_a_write_is_in_the_summary(cli_env, capsys):
+    async def script(req):
+        await req.tools.snapshot({})
+        task = asyncio.ensure_future(req.tools.press({"ref": "c1.1"}))
+        await asyncio.sleep(0.3)  # the fake muster is still running the press
+        # Ctrl-C: asyncio.run cancels the run, then raises KeyboardInterrupt.
+        signal.raise_signal(signal.SIGINT)
+        await task
+        raise AssertionError("not reached")
+
+    cli_env.scenario["sleep"] = {"press": 1}
+    cli_env.save()
+    code, out, err = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 130 and out["stopped_by"] == "interrupted"
+    assert out["outcomes"]["unknown"] == 1 and out["actions_used"] == 1
+    assert "interrupted while the write was in flight" in out["actions"][0]["message"]
+    assert "press c1.1 -> unknown" in err
+    assert_session_ended(cli_env.calls())
+
+
+def test_end_session_failure_is_ignored(cli_env, capsys):
+    cli_env.scenario["fail"] = {"end-session": {"stderr": "musterd went away", "code": 1}}
+    cli_env.save()
+    code, out, err = run(["run", "--app", APP, "t"], capsys, FakeRunner(lambda req: _async(done())))
+    assert code == 0 and out["ok"]
+    assert "could not end the gateway session" in err and "musterd went away" in err and TOKEN not in err
 
 
 def test_setup_errors_stop_before_the_agent(cli_env, capsys, monkeypatch):
     runner = FakeRunner(lambda req: _async(done()))
     code, out, err = run(["run", "--app", "com.example.absent", "t"], capsys, runner)
     assert code == 2 and out is None and "not running" in err
+    assert_session_ended(cli_env.calls())  # the session opened before the app check is ended too
+    cli_env.log_path.unlink()
     code, out, err = run(["run", "--app", "com.example.mail", "t"], capsys, runner)
     assert code == 2 and "not allowed: not on the list" in err and "muster ax allow com.example.mail" in err
+    assert_session_ended(cli_env.calls())
+    cli_env.log_path.unlink()
 
     cli_env.scenario["fail"] = {"session": {"stderr": "the AX agent has no API key saved", "code": 1}}
     cli_env.save()
     code, out, err = run(["run", "--app", APP, "t"], capsys, runner)
     assert code == 2 and "no API key saved" in err
     assert runner.requests == []
+    assert [c["argv"][1] for c in cli_env.calls()] == ["session"]  # no session, nothing to end
 
     cli_env.scenario.pop("fail")
     cli_env.save()
@@ -210,6 +269,9 @@ def test_doctor(cli_env, capsys, monkeypatch):
     assert "com.example.mail" not in checks["apps"]["detail"] and APP in checks["apps"]["detail"]
     assert "ANTHROPIC_API_KEY" in checks["environment"]["detail"]
     assert TOKEN not in json.dumps(out)
+    calls = cli_env.calls()
+    assert [c["argv"][1] for c in calls] == ["session", "end-session", "apps"]  # ended right after the check
+    assert calls[1]["stdin"] == TOKEN + "\n" and all(TOKEN not in " ".join(c["argv"]) for c in calls)
 
     assert main(["doctor", "--app", "com.example.mail"]) == 1
     out = json.loads(capsys.readouterr().out)

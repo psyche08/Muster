@@ -27,15 +27,15 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::AxAgentRequest)
 }
 
 /// The request to send to the local musterd, or None. An embedded (phone)
-/// core has no AX agent, and SESSION is the addon's, through `muster ax
-/// session`: a token never reaches the app. A refresh while a request runs
-/// is skipped; any other request says to wait.
+/// core has no AX agent, and SESSION and END_SESSION are the addon's,
+/// through `muster ax session`: a token never reaches or leaves the app. A
+/// refresh while a request runs is skipped; any other request says to wait.
 fn admit(state: &mut State, mut request: v1::AxAgentRequest) -> Option<v1::AxAgentRequest> {
     if state.embedded {
         return None;
     }
     let action = Action::try_from(request.action).ok()?;
-    if action == Action::Session {
+    if matches!(action, Action::Session | Action::EndSession) {
         return None;
     }
     if state.ax_agent.busy {
@@ -44,14 +44,14 @@ fn admit(state: &mut State, mut request: v1::AxAgentRequest) -> Option<v1::AxAge
         }
         return None;
     }
-    if action == Action::Save && request.replace_apps {
+    if matches!(action, Action::Allow | Action::Remove) {
         request.apps = listed(&request.apps);
     }
     Some(request)
 }
 
-/// The owner's app list as typed: trimmed, without blanks or repeats, in
-/// the owner's order. musterd decides which bundle ids it accepts.
+/// The bundle ids of an ALLOW or REMOVE as typed: trimmed, without blanks
+/// or repeats, in the owner's order. musterd decides which it accepts.
 fn listed(apps: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     apps.iter()
@@ -85,13 +85,19 @@ mod tests {
     use super::*;
     use crate::update::menu_bar::tests as fixtures;
 
-    fn save(apps: &[&str], replace_apps: bool) -> v1::AxAgentRequest {
+    fn save() -> v1::AxAgentRequest {
         v1::AxAgentRequest {
             action: Action::Save as i32,
             base_url: "https://api.anthropic.com".into(),
             auth: "x-api-key".into(),
+            ..Default::default()
+        }
+    }
+
+    fn change(action: Action, apps: &[&str]) -> v1::AxAgentRequest {
+        v1::AxAgentRequest {
+            action: action as i32,
             apps: apps.iter().map(|&app| app.into()).collect(),
-            replace_apps,
             ..Default::default()
         }
     }
@@ -107,44 +113,48 @@ mod tests {
         }
     }
 
-    /// Saving the list sends the whole list, as typed but trimmed, without
-    /// blanks or repeats; the endpoint fields and the key pass unchanged.
+    /// ALLOW and REMOVE send only the apps named, as typed but trimmed,
+    /// without blanks or repeats, and no endpoint fields.
     #[test]
-    fn a_list_save_sends_the_whole_cleaned_list() {
+    fn allow_and_remove_send_the_cleaned_apps() {
         let mut state = fixtures::desktop();
-        let mut typed = save(
-            &[
-                " com.example.notes ",
-                "",
-                "com.example.editor",
-                "com.example.notes",
-                "  ",
-            ],
-            true,
-        );
-        typed.api_key = "sk-test".into();
-        let sent = admit(&mut state, typed).expect("sent");
-        assert_eq!(sent.apps, ["com.example.notes", "com.example.editor"]);
-        assert!(sent.replace_apps);
-        assert_eq!(sent.base_url, "https://api.anthropic.com");
-        assert_eq!(sent.auth, "x-api-key");
-        assert_eq!(sent.api_key, "sk-test");
+        let typed = [
+            " com.example.notes ",
+            "",
+            "com.example.editor",
+            "com.example.notes",
+            "  ",
+        ];
+        for action in [Action::Allow, Action::Remove] {
+            let sent = admit(&mut state, change(action, &typed)).expect("sent");
+            assert_eq!(sent.action, action as i32);
+            assert_eq!(sent.apps, ["com.example.notes", "com.example.editor"]);
+            assert!(sent.base_url.is_empty() && sent.model.is_empty());
+            assert!(sent.auth.is_empty() && sent.api_key.is_empty());
+        }
+    }
 
-        // Without replace_apps the list is musterd's to keep: untouched.
-        let sent = admit(&mut state, save(&[" a "], false)).expect("sent");
-        assert_eq!(sent.apps, [" a "]);
-        // An empty list is a list: every app removed.
-        let sent = admit(&mut state, save(&[], true)).expect("sent");
-        assert!(sent.apps.is_empty() && sent.replace_apps);
+    /// SAVE carries the endpoint, model, auth and key unchanged; the list
+    /// is not its to change.
+    #[test]
+    fn a_save_passes_the_endpoint_and_key_unchanged() {
+        let mut state = fixtures::desktop();
+        let mut typed = save();
+        typed.model = "claude-test".into();
+        typed.api_key = "sk-test".into();
+        let sent = admit(&mut state, typed.clone()).expect("sent");
+        assert_eq!(sent, typed);
     }
 
     /// A phone's embedded core has no AX agent, and no shell may ask for a
-    /// session token, nor send an action this build does not know.
+    /// session token or end a session, nor send an action this build does
+    /// not know.
     #[test]
-    fn embedded_cores_session_and_unknown_actions_send_nothing() {
+    fn embedded_cores_sessions_and_unknown_actions_send_nothing() {
         let mut phone = State::new(true, Some("phone".into()));
         assert!(admit(&mut phone, v1::AxAgentRequest::default()).is_none());
-        assert!(admit(&mut phone, save(&["com.example.notes"], true)).is_none());
+        assert!(admit(&mut phone, save()).is_none());
+        assert!(admit(&mut phone, change(Action::Allow, &["com.example.notes"])).is_none());
 
         let mut state = fixtures::desktop();
         let session = v1::AxAgentRequest {
@@ -152,6 +162,12 @@ mod tests {
             ..Default::default()
         };
         assert!(admit(&mut state, session).is_none());
+        let end_session = v1::AxAgentRequest {
+            action: Action::EndSession as i32,
+            session_token: "token".into(),
+            ..Default::default()
+        };
+        assert!(admit(&mut state, end_session).is_none());
         let unknown = v1::AxAgentRequest {
             action: 99,
             ..Default::default()
@@ -283,7 +299,7 @@ mod tests {
             &mut state,
             &ctx,
             app::Intent {
-                it: Some(It::AxAgent(save(&["com.example.notes"], true))),
+                it: Some(It::AxAgent(save())),
             },
         );
         assert_eq!(state.toasts.len(), 1);

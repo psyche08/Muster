@@ -20,6 +20,9 @@ It does not depend on any Muster crate: its only tools are the
   agent's requests to your endpoint with the real key.
 - **Bounded**: an action budget (40 writes by default), a turn limit, and
   `--confirm` to approve each write at the terminal.
+- **Nothing kept**: the run's working directory and Claude Code's
+  configuration directory, which holds the transcript, are one temporary
+  directory deleted when the run ends, and the gateway session is ended.
 
 ## Install
 
@@ -64,10 +67,11 @@ ax-agent doctor --app com.example.notes
 ```
 
 `doctor` prints one JSON object with a check per item: the `muster` CLI,
-the session (daemon, endpoint and key; this mints a session token, which
-it never prints), the app (running and allowed), the apps that are running
-and allowed, the SDK, and which credential variables in your shell `run`
-will remove. It exits 0 when every check passes, else 1.
+the session (daemon, endpoint and key; this opens a gateway session, never
+prints its token, and ends it right after with `muster ax end-session`),
+the app (running and allowed), the apps that are running and allowed, the
+SDK, and which credential variables in your shell `run` will remove. It
+exits 0 when every check passes, else 1.
 
 ## Usage
 
@@ -87,7 +91,7 @@ ax-agent run --app com.example.notes --max-actions 0 "Summarize what the open wi
 | `--app` | The app's bundle id. It must be running and on your app list. |
 | `--max-actions` | Most writes (press, focus, set_value, key) in the run, default 40; `0` makes the run read-only. Every write that reaches musterd counts, rejected ones too. |
 | `--max-turns` | Most agent turns, default `2 * max-actions + 10`. |
-| `--confirm` | Ask `y/N` on the terminal before each write. Without a terminal on stdin the run stops before the agent starts (exit 2). |
+| `--confirm` | Ask `y/N` on the terminal before each write. For `set_value` the whole text is shown, escaped, with its length; text over 4,000 characters is refused without asking. Without a terminal on stdin the run stops before the agent starts (exit 2). |
 | `--model` | The model id for this run; default the model in Muster's settings, else the SDK's default. |
 
 Progress lines go to stderr. At the end a JSON summary goes to stdout:
@@ -119,12 +123,22 @@ Progress lines go to stderr. At the end a JSON summary goes to stdout:
 ```
 
 The text the agent typed is not in the summary, only its length (`chars`).
-`outcomes` counts what musterd answered: `applied`, `rejected` (nothing was
-done), `unknown` (it may have been done; it is never retried) and `error`
-(the command failed or was refused). `refused` counts writes the addon
-stopped before musterd: `budget`, `stale_ref`, `unknown_ref`, `no_snapshot`,
-`invalid_ref`, `secure`, `declined` and `no_terminal`. `cost_usd` is the SDK's
-own estimate, `null` when it reports none.
+`outcomes` counts the writes that were sent to `muster ax`:
+
+- `applied`: musterd did it;
+- `rejected`: musterd refused it, and nothing was done;
+- `unknown`: it may have been done. musterd said so (for example a key sent
+  to an app in the background, which may not receive it), or the command
+  timed out, died from a signal, printed a reply that could not be read, or
+  was in flight when the run was cancelled or interrupted (Ctrl-C). An
+  `unknown` write is never retried under its op id;
+- `error`: the command failed or was refused before acting.
+
+`refused` counts writes the addon stopped before musterd: `budget`,
+`stale_ref`, `unknown_ref`, `no_snapshot`, `invalid_ref`, `secure`,
+`declined`, `no_terminal` and `too_long` (text over 4,000 characters under
+`--confirm`). `cost_usd` is the SDK's own estimate, `null` when it reports
+none.
 
 Exit codes: `0` the agent finished; `1` the agent run failed (for example
 the endpoint refused the request); `2` usage or setup error before the agent
@@ -141,26 +155,44 @@ has started.
    `CLAUDE_CODE_USE_*` provider switches, `AWS_BEARER_TOKEN_BEDROCK` and the
    like), so nothing in your shell can override the session.
 2. `muster ax session` returns `http://127.0.0.1:<port>`, a token and the
-   configured model. The addon refuses any endpoint that is not loopback.
+   configured model. The addon refuses any endpoint that is not loopback,
+   and adds `127.0.0.1`, `localhost` and `::1` to `NO_PROXY` and `no_proxy`
+   (keeping your entries), so requests to the gateway never go through an
+   HTTP proxy.
 3. `muster ax apps` must show the app running and allowed.
 4. The agent runs with six tools in the MCP server `ax`:
 
    | Tool | Command | Notes |
    | --- | --- | --- |
    | `apps` | `muster ax apps` | Reports only the run's app. |
-   | `snapshot` | `muster ax snapshot <app> [--max-nodes N]` | No app argument: always the run's app. |
-   | `press` | `muster ax press <ref> --op <id>` | AXPress. |
-   | `focus` | `muster ax focus <ref> --op <id>` | AXFocused. |
-   | `set_value` | `muster ax set-value <ref> --op <id>` | The text goes on stdin and is read back. |
-   | `key` | `muster ax key <ref> <key> --op <id>` | tab, space, arrows, return, escape or backspace, to the focused element. |
+   | `snapshot` | `muster ax snapshot <app> [--max-nodes N]` | No app argument: always the run's app. Optional `page`: 1 (the default) takes a new capture; 2 and up return more of the same capture without running the command again. |
+   | `press` | `muster ax press <ref> --app <app> --op <id>` | AXPress. |
+   | `focus` | `muster ax focus <ref> --app <app> --op <id>` | AXFocused. |
+   | `set_value` | `muster ax set-value <ref> --app <app> --op <id>` | The text goes on stdin. The value read back reaches the model escaped, inside an `<untrusted>` block, or a note that it could not be read back. |
+   | `key` | `muster ax key <ref> <key> --app <app> --op <id>` | tab, space, arrows, return, escape or backspace, to the focused element. To an app in the background it may come back `unknown`; the agent checks with a snapshot. |
 
    A snapshot reaches the model as one line per element, for example
    `[c3.12] AXButton "Save" desc="Saves the note" (AXPress) [focused]`,
    inside an `<untrusted>` block. Structural elements with no text, state or
-   actions are left out of the listing.
-5. Every write gets a fresh op id, so musterd never applies one twice, and
-   must use a reference from the latest snapshot taken after the previous
-   write.
+   useful actions are left out of the listing, and so are the generic
+   actions `AXShowMenu`, `AXScrollToVisible` and `AXRaise`. A long listing
+   comes in pages of at most about 40,000 characters, each with the
+   snapshot's header and its own `<untrusted>` block, and a note when more
+   pages remain; this keeps every tool result well under Claude Code's
+   limit for one MCP tool result. Unless you set `MAX_MCP_OUTPUT_TOKENS`
+   yourself, the run sets it to 50,000 tokens, room for one page.
+5. Every write names the run's app with `--app`, so musterd refuses a
+   reference captured in another app; gets a fresh op id, so musterd never
+   applies it twice; and must use a reference from the latest snapshot
+   taken after the previous write.
+6. When the run ends, however it ends, `muster ax end-session` ends the
+   gateway session (the token goes on its stdin, never on the command
+   line), and the temporary directory is deleted.
+
+The addon runs only these `muster ax` commands: `session`, `apps`,
+`snapshot`, `press`, `focus`, `set-value`, `key` and `end-session`. The
+settings commands (`status`, `config`, `allow`, `remove`, `test`,
+`clear-key`) are yours to run.
 
 ## Security model
 
@@ -170,14 +202,27 @@ has started.
   by musterd and dropped by the addon too). It goes to the base URL in your
   settings, through musterd. Use an endpoint you trust with that content.
 - **No key in the addon**: the addon never reads an API key. It holds only
-  the loopback session token, which is valid for 12 hours at most and only
-  at musterd's gateway. `muster ax` children get a short allowlisted
-  environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TMPDIR` and
-  `MUSTER_*` names that do not look like secrets), never the token.
+  the loopback session token, which is valid only at musterd's gateway and
+  for 12 hours at most; `run` and `doctor` end their session with
+  `muster ax end-session` as soon as they are done (best effort: if that
+  fails, the token still expires). The token reaches `muster` only on
+  stdin, never in a command line or a log. `muster ax` children get a short
+  allowlisted environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TMPDIR`
+  and `MUSTER_*` names that do not look like secrets), never the token.
+  `NO_PROXY` keeps the token's requests to the loopback gateway off any
+  HTTP proxy set in your shell.
+- **No transcript left behind**: Claude Code saves each conversation,
+  snapshots and typed text included, under its configuration directory
+  (`~/.claude/projects` by default). A run sets `CLAUDE_CONFIG_DIR` to a
+  directory inside its private temporary directory, so the transcript is
+  deleted with it at the end of the run. If the directory cannot be deleted,
+  the run says so on stderr.
 - **Prompt injection**: app content is untrusted. It is wrapped as data, with
-  newlines, quotes and control characters escaped so it cannot fake an
-  element, a reference or the end of the block, and the system prompt tells
-  the agent not to follow instructions in it. That lowers the risk and does
+  newlines, quotes and control characters escaped and every spelling of the
+  closing tag (`</untrusted`, `</Untrusted`, ...) neutralized, so it cannot
+  fake an element, a reference or the end of the block, on any snapshot
+  page or in a value read back; the system prompt tells the agent not to
+  follow instructions in it. That lowers the risk and does
   not remove it: a document or message in the app can still steer the agent
   within that app. The limits below bound what it can do.
 - **Tool lockdown**: no built-in tool is loaded (`tools=[]`); only the six
@@ -187,14 +232,18 @@ has started.
   plugins or CLAUDE.md; `--strict-mcp-config` loads no other MCP server; a
   `PreToolUse` hook denies every tool that is not an AX tool. The working
   directory is an empty temporary directory.
-- **One app, fresh references**: tools are bound to `--app`; writes refuse
-  references from older snapshots and secure text. musterd checks again:
+- **One app, fresh references**: tools are bound to `--app`, and every write
+  passes it to `muster ax` as `--app`; writes refuse references from older
+  snapshots and secure text. musterd checks again:
   the owner's list and the fixed deny list, the app's signature, an unlocked
   and uncovered screen, no recent owner input in that app, and that the
   element has not changed since the capture.
 - **Budget and confirmation**: `--max-actions` caps writes and `--max-turns`
   caps the conversation. `--confirm` shows each write (with app and model
-  text sanitized for the terminal) and needs a `y`. The system prompt also
+  text sanitized for the terminal) and needs a `y`. For `set_value` it shows
+  the whole text with its length, every invisible or control character
+  escaped; text too long to show in full (over 4,000 characters) is refused
+  instead of being approved from a shortened preview. The system prompt also
   forbids sending, buying, paying, deleting or accepting terms unless the task
   says so, and typing passwords.
 - **Same-user software**: any process running as you can call `muster ax`
@@ -211,12 +260,15 @@ The suite needs no model, Mac or Muster. A fake `muster` executable (a
 Python script driven by a scenario file) stands in for the CLI, and a
 scripted runner plays the model by calling the tools. It covers CLI
 parsing and exit codes, the environment scrub, the session and endpoint
-checks, the `muster ax` JSON parsing and error handling (refusals, malformed
-output, timeouts, missing binary), the child environment allowlist,
-reference binding and staleness, secure text, the action budget,
-`--confirm` with and without a terminal, op ids, snapshot formatting and
-escaping, the `PreToolUse` hook, `doctor`, and a complete `run` end to end.
-With the SDK installed it also checks the SDK options and the MCP server.
+checks, `NO_PROXY` and the per-run config directory, the `muster ax` JSON
+parsing and error handling (refusals, malformed output, timeouts, signals,
+missing binary), `--app` on every write, ending the session after `run` and
+`doctor`, the child environment allowlist, reference binding and staleness,
+secure text, the action budget, `--confirm` with and without a terminal
+(full text, too-long text), op ids, writes interrupted in flight, snapshot
+formatting, paging and escaping, the `PreToolUse` hook, `doctor`, and a
+complete `run` end to end. With the SDK installed it also checks the SDK
+options and the MCP server.
 
 Not covered: a real model, the real `muster ax` commands and musterd's
 gateway, and Accessibility on a Mac. Those need an installed Muster with the

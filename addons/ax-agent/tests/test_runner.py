@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from conftest import APP, TOKEN, FakeCli
-from ax_agent.auth import scrub_environment, scrubbed_names, session_env
+from ax_agent.auth import MCP_OUTPUT_TOKENS, scrub_environment, scrubbed_names, session_env
 from ax_agent.muster import AxSession
-from ax_agent.runner import DENIED_TOOLS, AgentRequest, ClaudeAgentRunner, tool_guard
+from ax_agent.runner import DENIED_TOOLS, AgentRequest, ClaudeAgentRunner, agent_env, tool_guard
 from ax_agent.tools import AxTools
 
 
@@ -28,13 +28,42 @@ def test_scrub_environment_removes_credentials_and_endpoints():
     assert set(env) == {"PATH", "HOME", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "MUSTER_DIR"}
 
 
+SESSION = AxSession(base_url="http://127.0.0.1:47611", token=TOKEN, model="")
+
+
 def test_session_env():
-    env = session_env(AxSession(base_url="http://127.0.0.1:47611", token=TOKEN, model=""))
+    env = session_env(SESSION, {"PATH": "/usr/bin"})
     assert env == {
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:47611", "ANTHROPIC_API_KEY": TOKEN, "ENABLE_TOOL_SEARCH": "false",
         "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-        "DISABLE_TELEMETRY": "1",
+        "DISABLE_TELEMETRY": "1", "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
+        "MAX_MCP_OUTPUT_TOKENS": str(MCP_OUTPUT_TOKENS),
     }
+    # The owner's own MCP output limit wins.
+    assert "MAX_MCP_OUTPUT_TOKENS" not in session_env(SESSION, {"MAX_MCP_OUTPUT_TOKENS": "9000"})
+
+
+def test_session_env_keeps_the_gateway_off_proxies():
+    for inherited in ({"NO_PROXY": ".corp.example, LOCALHOST"}, {"no_proxy": ".corp.example,localhost"},
+                      {"NO_PROXY": ".corp.example", "no_proxy": "localhost,intranet"}):
+        env = session_env(SESSION, {"HTTPS_PROXY": "http://proxy.example:3128", **inherited})
+        assert env["NO_PROXY"] == env["no_proxy"]
+        entries = env["NO_PROXY"].split(",")
+        assert entries[0] == ".corp.example"  # old entries survive, first
+        assert {"127.0.0.1", "::1"} <= set(entries) and [e.lower() for e in entries].count("localhost") == 1
+        assert len(entries) == len({e.lower() for e in entries})  # nothing twice
+        assert "HTTPS_PROXY" not in env
+    assert "intranet" in session_env(SESSION, {"NO_PROXY": "a", "no_proxy": "intranet"})["no_proxy"]
+
+
+def test_agent_env_keeps_the_transcript_in_the_run_directory(tmp_path: Path):
+    tools = AxTools(FakeCli(), app=APP, max_actions=3)
+    env = session_env(SESSION, {})
+    req = AgentRequest(prompt="p", system_prompt="s", tools=tools, max_turns=16, model=None, cwd=tmp_path / "work",
+                       config_dir=tmp_path / "claude-config")
+    out = agent_env(env, req)
+    assert out == {**env, "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-config")}
+    assert "CLAUDE_CONFIG_DIR" not in env  # the runner's own env is left alone
 
 
 def _decide(hook, name: str) -> str:
@@ -55,9 +84,10 @@ def test_tool_guard_allows_only_the_ax_tools():
 def test_build_options_lock_down_the_agent(tmp_path: Path):
     pytest.importorskip("claude_agent_sdk")
     tools = AxTools(FakeCli(), app=APP, max_actions=3)
-    env = session_env(AxSession(base_url="http://127.0.0.1:47611", token=TOKEN))
+    env = session_env(SESSION, {})
     runner = ClaudeAgentRunner(env)
-    req = AgentRequest(prompt="p", system_prompt="s", tools=tools, max_turns=16, model=None, cwd=tmp_path)
+    req = AgentRequest(prompt="p", system_prompt="s", tools=tools, max_turns=16, model=None, cwd=tmp_path / "work",
+                       config_dir=tmp_path / "claude-config")
     opts = runner.build_options(req)
     assert opts.tools == []
     assert opts.allowed_tools == tools.tool_names()
@@ -72,6 +102,7 @@ def test_build_options_lock_down_the_agent(tmp_path: Path):
     assert opts.extra_args == {"strict-mcp-config": None}
     (matcher,) = opts.hooks["PreToolUse"]
     assert matcher.matcher is None and _decide(matcher.hooks[0], "Bash") == "deny"
-    assert opts.env == env and opts.env["ANTHROPIC_API_KEY"] == TOKEN
+    assert opts.env == {**env, "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-config")}
+    assert opts.env["ANTHROPIC_API_KEY"] == TOKEN and opts.cwd == str(tmp_path / "work")
     req.model = "example-model"
     assert runner.build_options(req).model == "example-model"

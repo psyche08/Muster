@@ -6,13 +6,14 @@
 
 use std::collections::HashSet;
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use muster_agent::ax_agent::{Act, Acted, Capture, Handle, Node, Os, RunningApp};
+use muster_agent::ax_agent::{self as rules, Act, Acted, Capture, Handle, Node, Os, RunningApp};
+use muster_agent::ax_engine::failure::{self, Class};
 use muster_agent::local_input::Owner;
 
-use super::ax::{self, AXError, Element};
+use super::ax::{self, AXError, DELIVERY_TIMEOUT, Element};
 
 type Id = *mut c_void;
 type Sel = *const c_void;
@@ -61,9 +62,14 @@ const VALUE_ROLES: [&str; 6] = [
     "AXIncrementor",
 ];
 
-/// Accessibility errors that mean the app did nothing: a bad argument, a
-/// gone element, an unsupported attribute or action, the API disabled.
-const NOTHING_DONE: [AXError; 6] = [-25201, -25202, -25205, -25206, -25208, -25211];
+/// `kAXErrorInvalidUIElement`: the element is gone.
+const GONE: AXError = -25202;
+/// How long a Chromium app gets to build its web contents' tree after
+/// its first `AXManualAccessibility` (ADR 0534).
+const TREE_SETTLE: Duration = Duration::from_millis(300);
+
+/// The apps whose `AXManualAccessibility` this process has set.
+static MANUAL: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
 pub struct MacAxAgent;
 
@@ -83,9 +89,19 @@ impl Os for MacAxAgent {
     fn capture(&self, pid: u32, max_nodes: usize, budget: Duration) -> Result<Capture, String> {
         let started = Instant::now();
         let app = Element::application(pid);
-        // Chromium apps expose their web contents only when asked; this
-        // sets no focus and shows nothing.
-        let _ = app.set_bool("AXManualAccessibility", true);
+        // Chromium apps expose their web contents only when asked. This
+        // sets no focus and shows nothing, but it is a write: the app keeps
+        // building its accessibility tree until it quits, as it does for a
+        // screen reader (ADR 0534 D1). Set once per app; the first time,
+        // give the tree a moment to appear.
+        let first = MANUAL
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashSet::new)
+            .insert(pid);
+        if first && app.set_bool("AXManualAccessibility", true).is_ok() {
+            std::thread::sleep(TREE_SETTLE);
+        }
         let window = app
             .element("AXFocusedWindow")
             .or_else(|| app.element("AXMainWindow"))
@@ -106,10 +122,21 @@ impl Os for MacAxAgent {
             if !seen.insert(element.clone()) {
                 continue;
             }
-            let Ok((node, children)) = read_node(&element, depth) else {
-                // A node that vanished mid-walk is left out, not the walk.
-                continue;
+            let (node, children, children_read) = match read_node(&element, depth) {
+                Ok(read) => read,
+                Err(code) => {
+                    // A node that vanished mid-walk is left out; one that
+                    // could not be read takes its subtree with it, so the
+                    // capture says it is not whole.
+                    if code != GONE {
+                        complete = false;
+                    }
+                    continue;
+                }
             };
+            if !children_read {
+                complete = false;
+            }
             if depth < MAX_DEPTH {
                 for child in children.into_iter().rev() {
                     stack.push((child, depth + 1));
@@ -119,6 +146,10 @@ impl Os for MacAxAgent {
             }
             nodes.push(node);
             handles.push(Arc::new(element));
+        }
+        if nodes.is_empty() {
+            // i18n: diagnostic detail inside an operation error
+            return Err("the window could not be read".to_owned());
         }
         Ok(Capture {
             window: title,
@@ -131,7 +162,7 @@ impl Os for MacAxAgent {
     fn read(&self, element: &Handle) -> Result<Node, String> {
         let element = element_of(element)?;
         read_node(element, 0)
-            .map(|(node, _)| node)
+            .map(|(node, ..)| node)
             // i18n: diagnostic detail inside an operation error
             .map_err(|code| format!("the element could not be read (Accessibility error {code})"))
     }
@@ -150,26 +181,35 @@ impl Os for MacAxAgent {
             Ok(element) => element,
             Err(why) => return Acted::NotDone(why),
         };
-        let done = |status: Result<(), AXError>| match status {
+        // Delivering calls wait as long as the provider controllers' do,
+        // and what an error means is Shared Rust's to say (ADR 0414 D1).
+        let done = |(status, elapsed): (Result<(), AXError>, Duration)| match status {
             Ok(()) => Acted::Applied { value: None },
-            Err(code) if NOTHING_DONE.contains(&code) => {
+            Err(code) => {
                 // i18n: diagnostic detail inside an operation error
-                Acted::NotDone(format!("Accessibility error {code}"))
+                let why = format!("Accessibility error {code}");
+                match failure::classify_status("ax_agent", code, elapsed, DELIVERY_TIMEOUT, true) {
+                    Some(failure) if failure.class == Class::UnknownOutcome => Acted::Unknown(why),
+                    _ => Acted::NotDone(why),
+                }
             }
-            // i18n: diagnostic detail inside an operation error
-            Err(code) => Acted::Unknown(format!("Accessibility error {code}")),
         };
         match act {
-            Act::Press => done(element.press()),
-            Act::Focus => done(element.set_bool("AXFocused", true)),
-            Act::SetValue(text) => match done(element.set_string("AXValue", text)) {
-                Acted::Applied { .. } => Acted::Applied {
-                    value: Some(element.string("AXValue").unwrap_or_default()),
-                },
-                other => other,
-            },
+            Act::Press => {
+                let pressed = element.press_timed();
+                done((pressed.status, pressed.elapsed))
+            }
+            Act::Focus => done(element.delivering(|e| e.set_bool("AXFocused", true))),
+            Act::SetValue(text) => {
+                match done(element.delivering(|e| e.set_string("AXValue", text))) {
+                    Acted::Applied { .. } => Acted::Applied {
+                        value: element.attribute("AXValue").as_ref().and_then(value_text),
+                    },
+                    other => other,
+                }
+            }
             Act::Key(key) => match super::app_keys::send(&Element::application(pid), *key) {
-                Ok(_) => Acted::Applied { value: None },
+                Ok(route) => rules::key_sent(route, self.frontmost() == Some(pid)),
                 Err(failure) if failure.nothing_sent() => Acted::NotDone(failure.to_string()),
                 Err(failure) => Acted::Unknown(failure.to_string()),
             },
@@ -178,6 +218,10 @@ impl Os for MacAxAgent {
 
     fn input_generation(&self, pid: u32) -> u64 {
         super::input::target_input_generation(pid)
+    }
+
+    fn watch_input(&self, pid: u32, period: Duration) {
+        super::input::keep_target_watched(pid, Instant::now() + period);
     }
 
     fn input_idle(&self, pid: u32) -> Duration {
@@ -204,12 +248,24 @@ fn first_window(app: &Element) -> Option<Element> {
     Element::elements_of(&windows).into_iter().next()
 }
 
-/// One element's node and its children, in one batched read plus its
-/// action names and, for value roles, whether its value is settable.
-fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>), AXError> {
+/// A value read back as text: a string, a URL, or a number, fractional
+/// ones included. `None` when there is none to read.
+fn value_text(value: &core_foundation::base::CFType) -> Option<String> {
+    ax::value_string(value).or_else(|| {
+        value
+            .downcast::<core_foundation::number::CFNumber>()
+            .and_then(|n| n.to_f64())
+            .map(|n| n.to_string())
+    })
+}
+
+/// One element's node, its children and whether they could be read, in
+/// one batched read plus its action names and, for value roles, whether
+/// its value is settable.
+fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>, bool), AXError> {
     let values = element.attributes_checked(&ATTRIBUTES)?;
     let value = |i: usize| values[i].as_ref().ok().and_then(|v| v.as_ref());
-    let text = |i: usize| value(i).and_then(ax::value_string).unwrap_or_default();
+    let text = |i: usize| value(i).and_then(value_text).unwrap_or_default();
     let flag = |i: usize| value(i).and_then(ax::value_bool);
     let role = text(0);
     if role.is_empty() && values[0].is_err() {
@@ -234,10 +290,11 @@ fn read_node(element: &Element, depth: u32) -> Result<(Node, Vec<Element>), AXEr
         role,
         subrole,
     };
+    let children_read = values[CHILDREN].is_ok();
     let children = value(CHILDREN)
         .map(Element::elements_of)
         .unwrap_or_default();
-    Ok((node, children))
+    Ok((node, children, children_read))
 }
 
 fn class(name: &CStr) -> Id {

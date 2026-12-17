@@ -4,25 +4,38 @@ Everything read from the app (window titles, labels, values, identifiers,
 action names) is wrapped in an <untrusted> block, one element per line, with
 newlines, quotes and control characters escaped so app text cannot fake a
 line, a reference or the end of the block.
+
+A snapshot's listing is cut into pages of at most about PAGE_CHARS
+characters, so one tool result stays well under Claude Code's limit for an
+MCP tool result (about 25,000 tokens by default).
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
+from dataclasses import dataclass
 
 from .muster import AxApp, AxNode, AxSnapshot
 
 LINE_LIMIT = 400
 FIELD_LIMIT = 160
+VALUE_LIMIT = 2000  # a set_value read-back
 MAX_INDENT = 24
+PAGE_CHARS = 40_000
+# Actions nearly every element offers; they neither make an element worth
+# listing nor are worth printing.
+GENERIC_ACTIONS = frozenset({"AXShowMenu", "AXScrollToVisible", "AXRaise"})
 
 # C0/C1 controls, zero-width characters, bidirectional overrides and the BOM.
 _INVISIBLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]")
 _SPACE = re.compile(r"\s+")
+_CLOSING_TAG = re.compile(r"</(untrusted)", re.IGNORECASE)
 
 
 def untrusted(source: str, text: str) -> str:
-    text = (text or "").replace("</untrusted", "<\\/untrusted")
+    # Any spelling of the closing tag (</untrusted, </Untrusted, ...) is neutralized.
+    text = _CLOSING_TAG.sub(r"<\\/\1", text or "")
     source = clean(source, 80).replace('"', "'")
     return f'<untrusted source="{source}">\n{text}\n</untrusted>'
 
@@ -44,13 +57,56 @@ def quoted(text: str, limit: int = FIELD_LIMIT) -> str:
     return '"' + _INVISIBLE.sub("", text) + '"'
 
 
+_SHOWN_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs"})
+
+
+def _shown(ch: str) -> str:
+    if ch in _SHOWN_ESCAPES:
+        return _SHOWN_ESCAPES[ch]
+    if ch != " " and (unicodedata.category(ch) in _HIDDEN_CATEGORIES or _INVISIBLE.match(ch)):
+        return f"\\u{{{ord(ch):04X}}}"
+    return ch
+
+
+def shown_in_full(text: str, width: int = 100) -> list[str]:
+    """All of text as double-quoted lines for the owner's terminal, nothing dropped or truncated.
+
+    Every character stays visible and none can drive the terminal: \\, " and
+    line breaks are escaped, and control, format, invisible and unusual space
+    characters become \\u{XXXX}. A line break in the text ends a line, and a
+    long line is wrapped at about width characters.
+    """
+    chunks: list[list[str]] = []
+    chunk: list[str] = []
+    size = 0
+    for ch in text or "":
+        piece = _shown(ch)
+        if chunk and size + len(piece) > width:
+            chunks.append(chunk)
+            chunk, size = [], 0
+        chunk.append(piece)
+        size += len(piece)
+        if ch == "\n":
+            chunks.append(chunk)
+            chunk, size = [], 0
+    if chunk or not chunks:
+        chunks.append(chunk)
+    return ['"' + "".join(c) + '"' for c in chunks]
+
+
 def _word(text: str, limit: int = 60) -> str:
     return clean(text, limit).replace(" ", "_")
 
 
+def _specific_actions(node: AxNode) -> list[str]:
+    return [a for a in node.actions if a not in GENERIC_ACTIONS]
+
+
 def _informative(node: AxNode) -> bool:
-    return bool(node.title or node.description or node.value or node.placeholder or node.identifier or node.actions
-                or node.focused or node.selected or node.secure or node.value_settable or not node.enabled)
+    return bool(node.title or node.description or node.value or node.placeholder or node.identifier
+                or _specific_actions(node) or node.focused or node.selected or node.secure or node.value_settable
+                or not node.enabled)
 
 
 def format_node(node: AxNode) -> str:
@@ -69,8 +125,9 @@ def format_node(node: AxNode) -> str:
         parts.append("placeholder=" + quoted(node.placeholder, 80))
     if node.identifier:
         parts.append("id=" + quoted(node.identifier, 80))
-    if node.actions:
-        parts.append("(" + ",".join(_word(a, 40) for a in node.actions[:8]) + ")")
+    actions = _specific_actions(node)
+    if actions:
+        parts.append("(" + ",".join(_word(a, 40) for a in actions[:8]) + ")")
     for flag, on in (("focused", node.focused), ("selected", node.selected), ("disabled", not node.enabled),
                      ("settable", node.value_settable and not node.secure), ("secure", node.secure)):
         if on:
@@ -79,21 +136,68 @@ def format_node(node: AxNode) -> str:
     return line if len(line) <= LINE_LIMIT else line[: LINE_LIMIT - 1] + "…"
 
 
-def format_snapshot(snap: AxSnapshot) -> str:
-    shown = [n for n in snap.nodes if _informative(n)]
-    hidden = len(snap.nodes) - len(shown)
-    head = [f"Snapshot {_word(snap.capture, 40)} of {_word(snap.bundle_id, 120)} (pid {snap.pid}): "
-            f"{len(snap.nodes)} elements, {'complete' if snap.complete else 'incomplete'}."]
-    if not snap.complete:
-        head.append("The walk stopped at the node or time limit; if what you need is missing, take a snapshot "
-                    "with a larger max_nodes (at most 4000).")
-    if hidden:
-        head.append(f"{hidden} structural elements with no text, state or actions are not listed.")
-    head.append("Act only on references from this snapshot, and take a new one after every action.")
-    body = [f"window {quoted(snap.window)}", *(format_node(n) for n in shown)]
-    if not shown:
-        body.append("(no elements)")
-    return "\n".join(head) + "\n" + untrusted(f"{snap.bundle_id} window", "\n".join(body))
+def _pages(lines: tuple[str, ...], budget: int) -> tuple[tuple[int, int], ...]:
+    """[start, end) line ranges of at most budget characters each, cut at line boundaries; at least one."""
+    pages: list[tuple[int, int]] = []
+    start = size = 0
+    for i, line in enumerate(lines):
+        cost = len(line) + 1
+        if i > start and size + cost > budget:
+            pages.append((start, i))
+            start, size = i, 0
+        size += cost
+    pages.append((start, len(lines)))
+    return tuple(pages)
+
+
+@dataclass(frozen=True)
+class SnapshotListing:
+    """A snapshot's formatted lines, cut into pages the snapshot tool returns one at a time."""
+
+    snap: AxSnapshot
+    lines: tuple[str, ...]
+    pages: tuple[tuple[int, int], ...]
+    hidden: int
+
+    @classmethod
+    def of(cls, snap: AxSnapshot, page_chars: int = PAGE_CHARS) -> SnapshotListing:
+        lines = tuple(format_node(n) for n in snap.nodes if _informative(n))
+        return cls(snap=snap, lines=lines, pages=_pages(lines, page_chars), hidden=len(snap.nodes) - len(lines))
+
+    @property
+    def page_count(self) -> int:
+        return len(self.pages)
+
+    def page(self, number: int = 1) -> str:
+        """Page number (from 1): the header, then that page's lines in an <untrusted> block."""
+        if not 1 <= number <= self.page_count:
+            raise ValueError(f"page {number} is not from 1 to {self.page_count}")
+        snap, count = self.snap, self.page_count
+        capture = _word(snap.capture, 40)
+        head = [f"Snapshot {capture} of {_word(snap.bundle_id, 120)} (pid {snap.pid}): "
+                f"{len(snap.nodes)} elements, {'complete' if snap.complete else 'incomplete'}."
+                + (f" Page {number} of {count} of the listing." if count > 1 else "")]
+        if not snap.complete:
+            head.append("The walk stopped at the node or time limit; if what you need is missing, take a snapshot "
+                        "with a larger max_nodes (at most 4000).")
+        if self.hidden:
+            head.append(f"{self.hidden} structural elements with no text, state or useful actions are not listed.")
+        head.append("Act only on references from this snapshot, and take a new one after every action.")
+        start, end = self.pages[number - 1]
+        body = [f"window {quoted(snap.window)}", *self.lines[start:end]]
+        if not self.lines:
+            body.append("(no elements)")
+        text = "\n".join(head) + "\n" + untrusted(f"{snap.bundle_id} window", "\n".join(body))
+        if number < count:
+            text += (f"\nPage {number} of {count} of capture {capture}; call snapshot with page={number + 1} "
+                     "for more.")
+        elif count > 1:
+            text += f"\nPage {number} of {count} of capture {capture}: the end of the listing."
+        return text
+
+
+def format_snapshot(snap: AxSnapshot, page: int = 1) -> str:
+    return SnapshotListing.of(snap).page(page)
 
 
 def describe_app(app: AxApp) -> str:
@@ -114,9 +218,15 @@ How to work:
   (press, focus, set_value, key), take a new snapshot before the next action
   and check that the action did what you expected; older references are
   refused.
+- A long snapshot comes in pages. When a reply says there is more, call
+  mcp__ax__snapshot with page=2, 3, ... to read the rest of the same
+  capture; page 1 (the default) always takes a new capture.
 - Prefer press on buttons, checkboxes and menu items, and set_value on text
   fields. Use focus and key only when there is no direct way; key acts on the
-  focused element.
+  focused element. A key sent while the app is in the background may come
+  back unknown, because it goes through Accessibility and a background app
+  may not receive it: take a snapshot to see whether it took effect, and do
+  not assume either way.
 - Use as few actions as the task needs. This run allows at most
   {max_actions} actions.
 
@@ -134,9 +244,10 @@ Rules:
   unless the task explicitly asks for that exact action. When in doubt, stop
   before the irreversible step and report.
 - If an action is rejected, read its message and a new snapshot; do not
-  repeat it blindly. An unknown outcome may have been done: never repeat it;
-  take a snapshot to see what happened. If the owner declines an action, do
-  not try it again.
+  repeat it blindly. An unknown outcome may have been done: musterd never
+  retries it under its op id, and calling the tool again would be a new
+  action, so never repeat it; take a snapshot to see what happened. If the
+  owner declines an action, do not try it again.
 - When you are blocked (the element is missing, the app needs the owner, a
   dialog asks for credentials, the action budget is used up), stop and
   report.

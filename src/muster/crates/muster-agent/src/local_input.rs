@@ -149,6 +149,9 @@ struct Track {
     last: Sample,
     reached: u64,
     queried: Instant,
+    /// Watched until then whatever its last query, so a generation read
+    /// long before still compares sample by sample (ADR 0534).
+    kept_until: Option<Instant>,
 }
 
 /// Every target's generation, fed the same samples in order. A target is
@@ -179,16 +182,27 @@ impl Tracks {
             last: sample,
             reached: 0,
             queried: sample.at,
+            kept_until: None,
         });
         track.queried = track.queried.max(sample.at);
         track.reached
     }
 
-    /// Whether a target was queried recently enough to need sampling.
+    /// Keep sampling for `target` until `until`, past [`WATCH`]. A target
+    /// never queried is left alone: there is no generation to keep.
+    pub fn keep_until(&mut self, target: u32, until: Instant) {
+        if let Some(track) = self.0.get_mut(&target) {
+            track.kept_until = track.kept_until.max(Some(until));
+        }
+    }
+
+    /// Whether a target was queried recently enough, or is kept, to need
+    /// sampling.
     pub fn watching(&self, now: Instant) -> bool {
-        self.0
-            .values()
-            .any(|track| now.saturating_duration_since(track.queried) < WATCH)
+        self.0.values().any(|track| {
+            now.saturating_duration_since(track.queried) < WATCH
+                || track.kept_until.is_some_and(|until| now < until)
+        })
     }
 }
 
@@ -203,6 +217,11 @@ pub fn generation(target: u32, sample: Sample) -> u64 {
 /// The process-wide [`Tracks::record`].
 pub fn record(sample: Sample) {
     TRACKS.lock().unwrap().record(sample);
+}
+
+/// The process-wide [`Tracks::keep_until`].
+pub fn keep_until(target: u32, until: Instant) {
+    TRACKS.lock().unwrap().keep_until(target, until);
 }
 
 /// The process-wide [`Tracks::watching`].
@@ -403,6 +422,37 @@ mod tests {
             later
         );
         assert!(tracks.watching(long));
+    }
+
+    #[test]
+    fn a_kept_target_stays_watched_past_the_usual_watch() {
+        let mut tracks = Tracks::default();
+        let t0 = Instant::now();
+        let editor = Owner::Process(EDITOR);
+        // Never queried: nothing to keep.
+        tracks.keep_until(CODEX, t0 + Duration::from_secs(600));
+        assert!(!tracks.watching(t0));
+        let first = tracks.generation(CODEX, sample(t0, 1, 1, editor, editor));
+        tracks.keep_until(CODEX, t0 + Duration::from_secs(600));
+        let late = t0 + WATCH + Duration::from_secs(30);
+        assert!(tracks.watching(late));
+        assert!(!tracks.watching(t0 + Duration::from_secs(601)));
+        // Sampled throughout, input in another app 50 s later does not
+        // reach the target.
+        let mut at = t0;
+        let mut keys = 1;
+        while at < late {
+            at += SAMPLE_EVERY;
+            keys += 1;
+            tracks.record(sample(at, keys, 1, editor, editor));
+        }
+        assert_eq!(
+            tracks.generation(
+                CODEX,
+                sample(at + SAMPLE_EVERY, keys + 1, 1, editor, editor)
+            ),
+            first
+        );
     }
 
     #[test]

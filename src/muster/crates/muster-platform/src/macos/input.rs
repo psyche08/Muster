@@ -303,6 +303,14 @@ pub fn target_input_generation(pid: u32) -> u64 {
     generation
 }
 
+/// Keep sampling for `pid` until `until`, so a generation of it read now
+/// still compares input by input that long after (ADR 0534): past
+/// [`local_input::WATCH`] the gap rule would count input anywhere.
+pub fn keep_target_watched(pid: u32, until: Instant) {
+    local_input::keep_until(pid, until);
+    wake_sampler();
+}
+
 /// [`target_input_generation`] for the app that owns `element`; every local
 /// input counts when its owner is unknown.
 pub fn element_input_generation(element: &Element) -> u64 {

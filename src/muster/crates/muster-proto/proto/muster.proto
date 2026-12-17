@@ -2409,10 +2409,12 @@ message AxOutcome {
   DisplayText message_text = 4;
   // The app came to the front during the action.
   bool took_foreground = 5;
-  // SET_VALUE: the value read back.
+  // SET_VALUE: the value read back, when value_read.
   string value = 6;
   // The op id was seen before: this is its recorded outcome.
   bool repeated = 7;
+  // SET_VALUE: whether the value could be read back after the write.
+  bool value_read = 8;
 }
 message AxReply {
   repeated AxApp apps = 1;
@@ -2424,8 +2426,18 @@ message AxReply {
 // The API key is write-only: musterd keeps it in its own login-keychain
 // item and never returns it. SESSION hands the addon a loopback endpoint
 // and a token instead; musterd forwards to base_url with the real key.
+// END_SESSION ends one such session.
 message AxAgentRequest {
-  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; SESSION = 4; }
+  enum Action {
+    GET = 0;
+    SAVE = 1;        // the endpoint, model, auth and key; never the apps
+    TEST = 2;
+    CLEAR_KEY = 3;
+    SESSION = 4;
+    ALLOW = 5;       // add apps to the list; nothing else changes
+    REMOVE = 6;      // take apps off the list; nothing else changes
+    END_SESSION = 7; // end the session of session_token
+  }
   Action action = 1;
   // SAVE: the API root; requests go to {base_url}/v1/...
   string base_url = 2;
@@ -2435,9 +2447,11 @@ message AxAgentRequest {
   string auth = 4;
   // SAVE only; empty keeps the stored key.
   string api_key = 5;
-  // SAVE with replace_apps: the whole list of bundle ids.
+  // ALLOW, REMOVE: bundle ids.
   repeated string apps = 6;
-  bool replace_apps = 7;
+  reserved 7;
+  // END_SESSION: the token SESSION returned.
+  string session_token = 8;
 }
 message AxAgentSession {
   // http://127.0.0.1:<port>
