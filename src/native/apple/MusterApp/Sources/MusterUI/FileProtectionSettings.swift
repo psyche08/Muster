@@ -32,16 +32,17 @@ struct FileProtectionSettings: View {
                 Text(view.detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             HStack {
-                if view.canInstall {
-                    Button(view.installLabel) { core.fileGuard(.install) }
-                        .accessibilityIdentifier("fileguard-install")
-                }
                 // The rules as a configuration profile the extension reads
-                // (ADR 0501): offered once there is a rule to force.
-                if view.state == .active {
+                // (ADR 0501), before the extension itself (ADR 0522):
+                // offered once there is a rule that stops something.
+                if view.showsRules {
                     Button(view.installProfileLabel) { core.fileGuard(.installProfile) }
                         .disabled(!view.canInstallProfile)
                         .accessibilityIdentifier("fileguard-install-profile")
+                }
+                if view.canInstall {
+                    Button(view.installLabel) { core.fileGuard(.install) }
+                        .accessibilityIdentifier("fileguard-install")
                 }
                 if !view.settingsLabel.isEmpty {
                     Button(view.settingsLabel) { core.fileGuard(.openSettings) }
@@ -51,6 +52,11 @@ struct FileProtectionSettings: View {
                         .accessibilityIdentifier("fileguard-uninstall")
                 }
                 Button("刷新") { core.fileGuard(.refresh) }.disabled(view.busy)
+            }
+            // For a Mac an MDM server manages (ADR 0522): saved, not opened.
+            if view.canExportAccessProfile {
+                Button("导出 MDM 描述文件") { core.fileGuard(.exportAccessProfile) }
+                    .accessibilityIdentifier("fileguard-export-access-profile")
             }
             if !view.message.isEmpty {
                 Text(view.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
@@ -62,7 +68,7 @@ struct FileProtectionSettings: View {
             Text("Endpoint Security 系统扩展在系统层面拦截对受保护路径的修改，包括以你的身份或 root 运行的程序。它只保护这里列出的路径；规则保存在扩展自己的 root 目录里。灵感来自 Santa。")
         }
         .onAppear { core.fileGuard(.refresh) }
-        if view.state == .active {
+        if view.showsRules {
             rules
         }
         if !view.events.isEmpty {
@@ -107,15 +113,21 @@ struct FileProtectionSettings: View {
                 if view.dirty {
                     Button("放弃修改") { core.fileGuard(.discard) }
                 }
-                Button("应用") { core.fileGuard(.apply) }
-                    .disabled(!view.canApply)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("fileguard-apply")
+                if view.state == .active {
+                    Button("应用") { core.fileGuard(.apply) }
+                        .disabled(!view.canApply)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("fileguard-apply")
+                }
             }
         } header: {
             Text("受保护的路径")
         } footer: {
-            Text(view.dirty ? "有尚未应用的修改：点“应用”后扩展才会按新规则执行。" : "修改规则后点“应用”，扩展校验并保存后立即生效。")
+            if view.state != .active {
+                Text("扩展还没有运行：这些规则经描述文件生效。先安装描述文件，再安装扩展。")
+            } else {
+                Text(view.dirty ? "有尚未应用的修改：点“应用”后扩展才会按新规则执行。" : "修改规则后点“应用”，扩展校验并保存后立即生效。")
+            }
         }
         .sheet(isPresented: Binding(
             get: { view.hasEditor },
@@ -156,6 +168,8 @@ private struct FileGuardRuleEditor: View {
     @State private var audit = false
     @State private var allowed = ""
     @State private var platform = false
+    @State private var refuseListed = true
+    @State private var refused = ""
     @State private var note = ""
     @State private var loaded = false
 
@@ -186,16 +200,28 @@ private struct FileGuardRuleEditor: View {
                     fieldError("operations")
                 }
                 Section {
-                    TextEditor(text: $allowed)
-                        .font(.body.monospaced())
-                        .frame(minHeight: 70)
-                        .accessibilityIdentifier("fileguard-allowed")
+                    Picker("拦截谁", selection: $refuseListed) {
+                        Text("只拦截列出的进程").tag(true)
+                        Text("拦截例外之外的所有进程").tag(false)
+                    }
+                    .accessibilityIdentifier("fileguard-refuse-listed")
+                    if refuseListed {
+                        TextEditor(text: $refused)
+                            .font(.body.monospaced())
+                            .frame(minHeight: 70)
+                            .accessibilityIdentifier("fileguard-refused")
+                    } else {
+                        TextEditor(text: $allowed)
+                            .font(.body.monospaced())
+                            .frame(minHeight: 70)
+                            .accessibilityIdentifier("fileguard-allowed")
+                        Toggle("允许 Apple 系统程序", isOn: $platform)
+                    }
                     fieldError("allowed")
-                    Toggle("允许 Apple 系统程序", isOn: $platform)
                 } header: {
-                    Text("例外")
+                    Text(refuseListed ? "要拦截的进程" : "例外")
                 } footer: {
-                    Text(view.allowedHint)
+                    Text(refuseListed ? view.refusedHint : view.allowedHint)
                 }
                 Section {
                     TextField("备注", text: $note)
@@ -239,6 +265,8 @@ private struct FileGuardRuleEditor: View {
         audit = rule.audit
         allowed = rule.allowed.joined(separator: "\n")
         platform = rule.allowPlatformBinaries
+        refuseListed = rule.refuseListed
+        refused = rule.refused.joined(separator: "\n")
         note = rule.note
     }
 
@@ -252,6 +280,8 @@ private struct FileGuardRuleEditor: View {
             $0.audit = audit
             $0.allowed = allowed.split(whereSeparator: \.isNewline).map(String.init)
             $0.allowPlatformBinaries = platform
+            $0.refuseListed = refuseListed
+            $0.refused = refused.split(whereSeparator: \.isNewline).map(String.init)
             $0.note = note
         }
         core.fileGuard(.saveRule, rule: rule)

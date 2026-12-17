@@ -631,6 +631,11 @@ message FileGuardAction {
     // Write the draft as a configuration profile that forces it (ADR
     // 0501) and open it with System Settings › Device Management.
     INSTALL_PROFILE = 10;
+    // Save the profile an MDM server delivers before Muster is installed:
+    // it allows the extension and grants it Full Disk Access (ADR 0522).
+    // macOS refuses it installed by hand, so it is shown in Finder, not
+    // opened.
+    EXPORT_ACCESS_PROFILE = 11;
   }
   Action action = 1;
   string rule_id = 2;
@@ -648,6 +653,11 @@ message FileGuardRuleView {
   bool allow_platform_binaries = 7;
   string summary = 8;              // projected; ignored in SAVE_RULE
   string note = 9;
+  // The rule stops only the processes in `refused` (ADR 0522); `allowed`
+  // and allow_platform_binaries are then ignored. Entries as in `allowed`,
+  // or a bare team ID.
+  bool refuse_listed = 10;
+  repeated string refused = 11;
 }
 message FileGuardOperationView {
   string key = 1;
@@ -696,6 +706,11 @@ message FileGuardView {
   string allowed_hint = 20;
   bool can_install_profile = 21; // offer INSTALL_PROFILE
   string install_profile_label = 22;
+  bool can_export_access_profile = 23; // offer EXPORT_ACCESS_PROFILE
+  string refused_hint = 24;       // the editor's hint for `refused`
+  // The rules section: the extension's rules, or before it is installed
+  // the draft a profile installs first (ADR 0522).
+  bool shows_rules = 25;
 }
 
 // --------------------------------------------------------------- effects
@@ -801,6 +816,7 @@ message FileGuardFacts {
   bytes status = 9;               // the extension's status, from Shared Rust inside it
   bool applied = 10;              // APPLY: stored and active in the extension
   int32 os_major = 11;
+  string team = 12;               // this Muster.app's signing team; empty unsigned
 }
 
 // Fire-and-forget, id=0: append this bounded content-free JSON record locally.

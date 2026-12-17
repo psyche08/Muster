@@ -10,8 +10,23 @@
 //!
 //! Its identifiers are fixed: installing a newer profile replaces the
 //! older one instead of adding a second policy.
+//!
+//! [`access_profile`] is the other half, for a Mac an MDM server manages
+//! (ADR 0522): it allows the extension and grants it Full Disk Access, so
+//! that delivered before Muster is installed, activating the extension asks
+//! the user nothing. macOS refuses it from anywhere but an MDM server.
 
 use crate::rules::RuleSet;
+
+/// The extension's bundle identifier, which the access profile names.
+pub const EXTENSION_IDENTIFIER: &str = "dev.linsheng.muster.fileguard";
+/// The access profile's identifier.
+pub const ACCESS_PROFILE_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.access";
+const ACCESS_PROFILE_UUID: &str = "0E3C7A52-2B1D-4F0B-9C5E-7D2A4E61B8C3";
+const EXTENSIONS_PAYLOAD_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.access.extensions";
+const EXTENSIONS_PAYLOAD_UUID: &str = "5A8F2C1E-93B4-4D7A-8E26-1F0C9B3D7A45";
+const PRIVACY_PAYLOAD_IDENTIFIER: &str = "dev.linsheng.muster.fileguard.access.privacy";
+const PRIVACY_PAYLOAD_UUID: &str = "B7D41E09-6C2A-4F83-A15E-3E8F0D92C6B1";
 
 /// The managed preference domain the extension reads.
 pub const POLICY_DOMAIN: &str = "dev.linsheng.muster.fileguard";
@@ -98,6 +113,128 @@ pub fn policy_profile(set: &RuleSet, name: &str, description: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// The code requirement the access profile grants: the extension's
+/// identifier, signed with a Developer ID certificate of `team`. The
+/// extension's own designated requirement admits this signature, and
+/// `check-fileguard.py` verifies every package against this text.
+pub fn extension_requirement(team: &str) -> String {
+    format!(
+        "identifier \"{EXTENSION_IDENTIFIER}\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"{team}\""
+    )
+}
+
+/// A `.mobileconfig` for an MDM server (ADR 0522): a system extension
+/// policy that allows the extension of `team`, keyed by its team ID, and a
+/// privacy policy (PPPC) that grants it Full Disk Access by
+/// [`extension_requirement`]. Delivered before Muster is installed, it
+/// spares the approval in System Settings and the access dialog. A
+/// profile installed by hand carrying these payloads is refused by
+/// macOS, so the file is for the MDM server alone. None for a team that is
+/// not ten letters and digits (an unsigned build has none).
+pub fn access_profile(team: &str, name: &str, description: &str) -> Option<Vec<u8>> {
+    if team.len() != 10
+        || !team
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>{team}</key>
+				<array>
+					<string>{extension}</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>{name}</string>
+			<key>PayloadIdentifier</key>
+			<string>{extensions_identifier}</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>{extensions_uuid}</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>PayloadDisplayName</key>
+			<string>{name}</string>
+			<key>PayloadIdentifier</key>
+			<string>{privacy_identifier}</string>
+			<key>PayloadType</key>
+			<string>com.apple.TCC.configuration-profile-policy</string>
+			<key>PayloadUUID</key>
+			<string>{privacy_uuid}</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>Services</key>
+			<dict>
+				<key>SystemPolicyAllFiles</key>
+				<array>
+					<dict>
+						<key>Authorization</key>
+						<string>Allow</string>
+						<key>CodeRequirement</key>
+						<string>{requirement}</string>
+						<key>Comment</key>
+						<string>{name}</string>
+						<key>Identifier</key>
+						<string>{extension}</string>
+						<key>IdentifierType</key>
+						<string>bundleID</string>
+						<key>StaticCode</key>
+						<false/>
+					</dict>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>{description}</string>
+	<key>PayloadDisplayName</key>
+	<string>{name}</string>
+	<key>PayloadIdentifier</key>
+	<string>{identifier}</string>
+	<key>PayloadOrganization</key>
+	<string>Muster</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>{uuid}</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
+"#,
+            extension = EXTENSION_IDENTIFIER,
+            requirement = escape(&extension_requirement(team)),
+            name = escape(name),
+            description = escape(description),
+            extensions_identifier = EXTENSIONS_PAYLOAD_IDENTIFIER,
+            extensions_uuid = EXTENSIONS_PAYLOAD_UUID,
+            privacy_identifier = PRIVACY_PAYLOAD_IDENTIFIER,
+            privacy_uuid = PRIVACY_PAYLOAD_UUID,
+            identifier = ACCESS_PROFILE_IDENTIFIER,
+            uuid = ACCESS_PROFILE_UUID,
+        )
+        .into_bytes(),
+    )
+}
+
 /// Text for a property list `<string>`: the XML specials escaped, and the
 /// control characters XML 1.0 cannot carry left out (a rule's note is the
 /// only free text, and its validation already refuses them).
@@ -132,6 +269,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: Vec::new(),
                 allow_platform_binaries: false,
+                refused: None,
                 note: "keep \"these\"".into(),
             }],
         )
@@ -183,5 +321,40 @@ mod tests {
             String::from_utf8(policy_profile(&set(), "A & B <x>", "line\u{1}two")).unwrap();
         assert!(profile.contains("<string>A &amp; B &lt;x&gt;</string>"));
         assert!(profile.contains("<string>linetwo</string>"));
+    }
+
+    #[test]
+    fn the_access_profile_allows_and_grants_the_extension_of_the_team() {
+        let profile =
+            String::from_utf8(access_profile("ABCDE12345", "Access", "For MDM").unwrap()).unwrap();
+        assert!(profile.contains("<string>com.apple.system-extension-policy</string>"));
+        assert!(profile.contains("<string>com.apple.TCC.configuration-profile-policy</string>"));
+        assert!(profile.contains("<key>SystemPolicyAllFiles</key>"));
+        assert!(profile.contains(
+            "<key>ABCDE12345</key>\n\t\t\t\t<array>\n\t\t\t\t\t<string>dev.linsheng.muster.fileguard</string>"
+        ));
+        // The requirement, escaped: quotes stay, nothing else needs it.
+        assert!(profile.contains(&format!(
+            "<string>{}</string>",
+            extension_requirement("ABCDE12345")
+        )));
+        assert!(profile.contains(ACCESS_PROFILE_IDENTIFIER));
+        // The policy travels in its own profile.
+        assert!(!profile.contains("com.apple.ManagedClient.preferences"));
+    }
+
+    #[test]
+    fn the_requirement_names_the_identifier_the_team_and_developer_id() {
+        assert_eq!(
+            extension_requirement("ABCDE12345"),
+            "identifier \"dev.linsheng.muster.fileguard\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"ABCDE12345\""
+        );
+    }
+
+    #[test]
+    fn no_access_profile_without_a_team() {
+        for team in ["", "abcde12345", "ABCDE1234", "ABCDE12345X", "ABCDE-2345"] {
+            assert!(access_profile(team, "A", "a").is_none(), "{team}");
+        }
     }
 }

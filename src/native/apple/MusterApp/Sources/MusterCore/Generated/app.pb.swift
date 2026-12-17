@@ -3781,6 +3781,12 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
     /// Write the draft as a configuration profile that forces it (ADR
     /// 0501) and open it with System Settings › Device Management.
     case installProfile // = 10
+
+    /// Save the profile an MDM server delivers before Muster is installed:
+    /// it allows the extension and grants it Full Disk Access (ADR 0522).
+    /// macOS refuses it installed by hand, so it is shown in Finder, not
+    /// opened.
+    case exportAccessProfile // = 11
     case UNRECOGNIZED(Int)
 
     public init() {
@@ -3800,6 +3806,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case 8: self = .discard
       case 9: self = .openSettings
       case 10: self = .installProfile
+      case 11: self = .exportAccessProfile
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
@@ -3817,6 +3824,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       case .discard: return 8
       case .openSettings: return 9
       case .installProfile: return 10
+      case .exportAccessProfile: return 11
       case .UNRECOGNIZED(let i): return i
       }
     }
@@ -3834,6 +3842,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
       .discard,
       .openSettings,
       .installProfile,
+      .exportAccessProfile,
     ]
 
   }
@@ -3871,6 +3880,13 @@ public nonisolated struct Muster_App_FileGuardRuleView: Sendable {
   public var summary: String = String()
 
   public var note: String = String()
+
+  /// The rule stops only the processes in `refused` (ADR 0522); `allowed`
+  /// and allow_platform_binaries are then ignored. Entries as in `allowed`,
+  /// or a bare team ID.
+  public var refuseListed: Bool = false
+
+  public var refused: [String] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -4040,6 +4056,25 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
   public var installProfileLabel: String {
     get {_storage._installProfileLabel}
     set {_uniqueStorage()._installProfileLabel = newValue}
+  }
+
+  /// offer EXPORT_ACCESS_PROFILE
+  public var canExportAccessProfile: Bool {
+    get {_storage._canExportAccessProfile}
+    set {_uniqueStorage()._canExportAccessProfile = newValue}
+  }
+
+  /// the editor's hint for `refused`
+  public var refusedHint: String {
+    get {_storage._refusedHint}
+    set {_uniqueStorage()._refusedHint = newValue}
+  }
+
+  /// The rules section: the extension's rules, or before it is installed
+  /// the draft a profile installs first (ADR 0522).
+  public var showsRules: Bool {
+    get {_storage._showsRules}
+    set {_uniqueStorage()._showsRules = newValue}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -4489,6 +4524,9 @@ public nonisolated struct Muster_App_FileGuardFacts: Sendable {
   public var applied: Bool = false
 
   public var osMajor: Int32 = 0
+
+  /// this Muster.app's signing team; empty unsigned
+  public var team: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -13910,12 +13948,12 @@ nonisolated extension Muster_App_FileGuardAction: SwiftProtobuf.Message, SwiftPr
 }
 
 nonisolated extension Muster_App_FileGuardAction.Action: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0\u{1}INSTALL_PROFILE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0REFRESH\0\u{1}INSTALL\0\u{1}UNINSTALL\0\u{1}EDIT\0\u{1}SAVE_RULE\0\u{1}CANCEL_EDIT\0\u{1}REMOVE\0\u{1}APPLY\0\u{1}DISCARD\0\u{1}OPEN_SETTINGS\0\u{1}INSTALL_PROFILE\0\u{1}EXPORT_ACCESS_PROFILE\0")
 }
 
 nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardRuleView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}path\0\u{1}subtree\0\u{1}operations\0\u{1}audit\0\u{1}allowed\0\u{3}allow_platform_binaries\0\u{1}summary\0\u{1}note\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}path\0\u{1}subtree\0\u{1}operations\0\u{1}audit\0\u{1}allowed\0\u{3}allow_platform_binaries\0\u{1}summary\0\u{1}note\0\u{3}refuse_listed\0\u{1}refused\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -13932,6 +13970,8 @@ nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, Swift
       case 7: try { try decoder.decodeSingularBoolField(value: &self.allowPlatformBinaries) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.summary) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.note) }()
+      case 10: try { try decoder.decodeSingularBoolField(value: &self.refuseListed) }()
+      case 11: try { try decoder.decodeRepeatedStringField(value: &self.refused) }()
       default: break
       }
     }
@@ -13965,6 +14005,12 @@ nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, Swift
     if !self.note.isEmpty {
       try visitor.visitSingularStringField(value: self.note, fieldNumber: 9)
     }
+    if self.refuseListed != false {
+      try visitor.visitSingularBoolField(value: self.refuseListed, fieldNumber: 10)
+    }
+    if !self.refused.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.refused, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -13978,6 +14024,8 @@ nonisolated extension Muster_App_FileGuardRuleView: SwiftProtobuf.Message, Swift
     if lhs.allowPlatformBinaries != rhs.allowPlatformBinaries {return false}
     if lhs.summary != rhs.summary {return false}
     if lhs.note != rhs.note {return false}
+    if lhs.refuseListed != rhs.refuseListed {return false}
+    if lhs.refused != rhs.refused {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -14080,7 +14128,7 @@ nonisolated extension Muster_App_FileGuardEventView: SwiftProtobuf.Message, Swif
 
 nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardView"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}visible\0\u{1}state\0\u{1}status\0\u{1}detail\0\u{1}busy\0\u{3}can_install\0\u{3}install_label\0\u{3}can_uninstall\0\u{3}settings_label\0\u{1}rules\0\u{1}dirty\0\u{3}can_apply\0\u{3}can_edit\0\u{1}message\0\u{1}events\0\u{1}operations\0\u{1}editor\0\u{3}editor_error\0\u{3}editor_field\0\u{3}allowed_hint\0\u{3}can_install_profile\0\u{3}install_profile_label\0\u{3}can_export_access_profile\0\u{3}refused_hint\0\u{3}shows_rules\0")
 
   fileprivate class _StorageClass {
     var _visible: Bool = false
@@ -14105,6 +14153,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
     var _allowedHint: String = String()
     var _canInstallProfile: Bool = false
     var _installProfileLabel: String = String()
+    var _canExportAccessProfile: Bool = false
+    var _refusedHint: String = String()
+    var _showsRules: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -14137,6 +14188,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       _allowedHint = source._allowedHint
       _canInstallProfile = source._canInstallProfile
       _installProfileLabel = source._installProfileLabel
+      _canExportAccessProfile = source._canExportAccessProfile
+      _refusedHint = source._refusedHint
+      _showsRules = source._showsRules
     }
   }
 
@@ -14177,6 +14231,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         case 20: try { try decoder.decodeSingularStringField(value: &_storage._allowedHint) }()
         case 21: try { try decoder.decodeSingularBoolField(value: &_storage._canInstallProfile) }()
         case 22: try { try decoder.decodeSingularStringField(value: &_storage._installProfileLabel) }()
+        case 23: try { try decoder.decodeSingularBoolField(value: &_storage._canExportAccessProfile) }()
+        case 24: try { try decoder.decodeSingularStringField(value: &_storage._refusedHint) }()
+        case 25: try { try decoder.decodeSingularBoolField(value: &_storage._showsRules) }()
         default: break
         }
       }
@@ -14255,6 +14312,15 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
       if !_storage._installProfileLabel.isEmpty {
         try visitor.visitSingularStringField(value: _storage._installProfileLabel, fieldNumber: 22)
       }
+      if _storage._canExportAccessProfile != false {
+        try visitor.visitSingularBoolField(value: _storage._canExportAccessProfile, fieldNumber: 23)
+      }
+      if !_storage._refusedHint.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._refusedHint, fieldNumber: 24)
+      }
+      if _storage._showsRules != false {
+        try visitor.visitSingularBoolField(value: _storage._showsRules, fieldNumber: 25)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -14286,6 +14352,9 @@ nonisolated extension Muster_App_FileGuardView: SwiftProtobuf.Message, SwiftProt
         if _storage._allowedHint != rhs_storage._allowedHint {return false}
         if _storage._canInstallProfile != rhs_storage._canInstallProfile {return false}
         if _storage._installProfileLabel != rhs_storage._installProfileLabel {return false}
+        if _storage._canExportAccessProfile != rhs_storage._canExportAccessProfile {return false}
+        if _storage._refusedHint != rhs_storage._refusedHint {return false}
+        if _storage._showsRules != rhs_storage._showsRules {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -14762,7 +14831,7 @@ nonisolated extension Muster_App_FileGuardEffect.Action: SwiftProtobuf._ProtoNam
 
 nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".FileGuardFacts"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}embedded\0\u{3}bundle_version\0\u{3}properties_known\0\u{1}installed\0\u{1}outcome\0\u{3}error_code\0\u{1}error\0\u{1}reachable\0\u{1}status\0\u{1}applied\0\u{3}os_major\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}embedded\0\u{3}bundle_version\0\u{3}properties_known\0\u{1}installed\0\u{1}outcome\0\u{3}error_code\0\u{1}error\0\u{1}reachable\0\u{1}status\0\u{1}applied\0\u{3}os_major\0\u{1}team\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -14781,6 +14850,7 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
       case 9: try { try decoder.decodeSingularBytesField(value: &self.status) }()
       case 10: try { try decoder.decodeSingularBoolField(value: &self.applied) }()
       case 11: try { try decoder.decodeSingularInt32Field(value: &self.osMajor) }()
+      case 12: try { try decoder.decodeSingularStringField(value: &self.team) }()
       default: break
       }
     }
@@ -14820,6 +14890,9 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
     if self.osMajor != 0 {
       try visitor.visitSingularInt32Field(value: self.osMajor, fieldNumber: 11)
     }
+    if !self.team.isEmpty {
+      try visitor.visitSingularStringField(value: self.team, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -14835,6 +14908,7 @@ nonisolated extension Muster_App_FileGuardFacts: SwiftProtobuf.Message, SwiftPro
     if lhs.status != rhs.status {return false}
     if lhs.applied != rhs.applied {return false}
     if lhs.osMajor != rhs.osMajor {return false}
+    if lhs.team != rhs.team {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

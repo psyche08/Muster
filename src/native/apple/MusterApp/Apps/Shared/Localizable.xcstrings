@@ -10804,6 +10804,22 @@
         }
       }
     },
+    "只拦截列出的进程" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the processes listed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只拦截列出的进程"
+          }
+        }
+      }
+    },
     "只读" : {
       "localizations" : {
         "en" : {
@@ -11316,6 +11332,22 @@
         }
       }
     },
+    "导出 MDM 描述文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export MDM profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导出 MDM 描述文件"
+          }
+        }
+      }
+    },
     "屏幕录制" : {
       "localizations" : {
         "en" : {
@@ -11780,6 +11812,22 @@
         }
       }
     },
+    "扩展还没有运行：这些规则经描述文件生效。先安装描述文件，再安装扩展。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The extension is not running: these rules take effect through the profile. Install the profile first, then the extension."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扩展还没有运行：这些规则经描述文件生效。先安装描述文件，再安装扩展。"
+          }
+        }
+      }
+    },
     "把同一份日志快照发送到所选设备，保存在该设备的 /tmp/muster-reports 目录（设备重启后清除）。结果以提示显示。" : {
       "localizations" : {
         "en" : {
@@ -11792,6 +11840,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "把同一份日志快照发送到所选设备，保存在该设备的 /tmp/muster-reports 目录（设备重启后清除）。结果以提示显示。"
+          }
+        }
+      }
+    },
+    "拦截例外之外的所有进程" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every process but the exceptions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截例外之外的所有进程"
+          }
+        }
+      }
+    },
+    "拦截谁" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拦截谁"
           }
         }
       }
@@ -13251,6 +13331,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要拦截的操作"
+          }
+        }
+      }
+    },
+    "要拦截的进程" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Processes to stop"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要拦截的进程"
           }
         }
       }

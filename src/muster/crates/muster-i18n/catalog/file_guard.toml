@@ -90,8 +90,9 @@ en = "Not installed"
 zh-Hans = "未安装"
 
 [not_installed_detail]
-en = "After installation, the system asks you to allow the extension in System Settings and to turn on Full Disk Access for it."
-zh-Hans = "安装后，系统会请你在系统设置中允许扩展，并为它打开“完全磁盘访问权限”。"
+en = "Install the profile first, then the extension: list the processes to stop in the rules below, choose “Install profile” and install it in System Settings › General › Device Management; the extension then follows these rules from its first event. Installing the extension, macOS asks you to allow it and to give it Full Disk Access: in the access dialog choose “Bypass System Protections”, which gives that access; with Cancel or Choose Folders the extension cannot run. On a Mac an MDM server manages, have the server deliver the MDM profile first and macOS asks nothing."
+zh-Hans = "先装描述文件，再装扩展：在下方规则中列出要拦截的进程，点“安装描述文件”，并在 系统设置 › 通用 › 设备管理 中安装；扩展启动后的第一个事件起就按这些规则工作。安装扩展时，macOS 会请你允许它并给它完全磁盘访问权限：在访问权限对话框中选择“Bypass System Protections”（绕过系统保护），即授予这项权限；选“取消”或“Choose Folders”（选择文件夹）扩展都无法运行。由 MDM 服务器管理的 Mac，先让服务器下发 MDM 描述文件，macOS 就不会再询问。"
+note = "“Bypass System Protections”, “Cancel” and “Choose Folders” are the buttons of macOS's access dialog; the Chinese keeps the English button names, as the dialog may show them."
 
 [not_responding]
 en = "Extension enabled but not responding"
@@ -143,8 +144,8 @@ en = "Needs Full Disk Access"
 zh-Hans = "需要“完全磁盘访问权限”"
 
 [needs_full_disk_access_detail]
-en = "Turn on Muster File Protection (dev.linsheng.muster.fileguard) in System Settings › Privacy & Security › Full Disk Access."
-zh-Hans = "在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 中打开 Muster 文件保护（dev.linsheng.muster.fileguard）。"
+en = "Turn on Muster File Protection (dev.linsheng.muster.fileguard) in System Settings › Privacy & Security › Full Disk Access. Choosing Cancel or Choose Folders in the access dialog leaves it off."
+zh-Hans = "在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 中打开 Muster 文件保护（dev.linsheng.muster.fileguard）。在访问权限对话框中选“取消”或“Choose Folders”（选择文件夹）都不会打开它。"
 
 [not_entitled]
 en = "The extension lacks the Endpoint Security entitlement"
@@ -206,6 +207,27 @@ zh-Hans = "Muster 端点安全扩展的文件保护规则。移除这个描述�
 [profile_opened]
 en = "The profile with these rules was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it; the extension applies it within a few seconds."
 zh-Hans = "包含这些规则的描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装，扩展几秒内就会应用。"
+
+[profile_opened_first]
+en = "The profile with these rules was downloaded. Open System Settings › General › Device Management, double-click “Muster File Access Policy” and install it, then install the extension: it follows these rules from its first event."
+zh-Hans = "包含这些规则的描述文件已下载。打开 系统设置 › 通用 › 设备管理，双击“Muster 文件访问策略”并安装，然后再安装扩展：扩展从第一个事件起就按这些规则工作。"
+
+[access_profile_name]
+en = "Muster File Protection Access"
+zh-Hans = "Muster 文件保护授权"
+note = "The MDM profile's name, shown by the MDM server and in System Settings › General › Device Management."
+
+[access_profile_description]
+en = "Allows Muster's Endpoint Security extension and gives it Full Disk Access. Takes effect only when an MDM server delivers it."
+zh-Hans = "允许 Muster 的端点安全扩展，并授予它完全磁盘访问权限。只有由 MDM 服务器下发时才生效。"
+
+[access_profile_saved]
+en = "Saved the MDM profile to {path}. Upload it to your MDM server and deliver it before Muster is installed: macOS then allows the extension and gives it Full Disk Access without asking. Installed by hand, macOS refuses it."
+zh-Hans = "MDM 描述文件已保存到 {path}。把它上传到你的 MDM 服务器，并在安装 Muster 之前下发：macOS 会直接允许扩展并授予完全磁盘访问权限，不再询问。手动安装会被 macOS 拒绝。"
+
+[access_profile_failed]
+en = "Could not save the MDM profile: {error}"
+zh-Hans = "无法保存 MDM 描述文件：{error}"
 
 [profile_failed]
 en = "Could not write the profile: {error}"
@@ -294,6 +316,28 @@ zh-Hans = "仅记录"
 [all_changes]
 en = "All changes"
 zh-Hans = "所有修改"
+
+[all_operations]
+en = "Reading and all changes"
+zh-Hans = "读取和所有修改"
+
+[refuses_count]
+en = "Stops only listed processes: {count}"
+zh-Hans = "只拦截列出的 {count} 个进程"
+
+[refuses_nobody]
+en = "No process listed yet: stops nothing"
+zh-Hans = "尚未列出进程，暂不拦截"
+
+[refuses_only]
+en = "none; stops only {processes}"
+zh-Hans = "无；只拦截 {processes}"
+note = "Fills {allowed} of dropped_settings for a rule that stops only the processes it lists."
+
+[refused_hint]
+en = "One per line, usually a team ID (ABCDE12345 or team:ABCDE12345); signing:TEAM_ID:SIGNING_ID, signing:platform:SIGNING_ID, path:/path/to/executable and cdhash:40 hex digits work too. Only these processes are stopped; every other process works as before. A listed program can still reach the files through a program it starts that is not listed (such as cat or sh), so this keeps out programs that do not try to get around it."
+zh-Hans = "每行一项，通常写团队 ID（ABCDE12345 或 team:ABCDE12345）；也可以写 signing:团队ID:签名标识、signing:platform:签名标识、path:/可执行文件路径、cdhash:40位十六进制。只拦截这些进程，其他进程照常访问。列出的程序仍可借它启动的、未列出的程序（如 cat、sh）访问这些文件，所以这只能挡住不刻意绕过的程序。"
+note = "The prefixes team:, signing:, platform, path: and cdhash: are typed as written."
 
 [exceptions]
 en = "Exceptions: {count}"
