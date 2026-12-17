@@ -639,3 +639,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0527](0527-start-orca-hidden-when-it-is-not-running.md) | Accepted; source and tests verified, device acceptance pending | Start Orca hidden when it is not running |
 | [0528](0528-one-key-sender-and-a-measured-process-route.md) | Accepted; source and tests verified, measured on one Mac, installed-device acceptance pending | One key sender for desktop apps, with a measured process route |
 | [0529](0529-windows-viewer-udp-ports.md) | Proposed | Allocate Windows viewer UDP ports per session |
+| [0530](0530-windows-desktop-workspace.md) | Accepted, Windows form tests verified, installed acceptance pending | Align the Windows workspace with the Mac desktop |

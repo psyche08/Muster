@@ -2,11 +2,14 @@
 
 ## 检查工作区布局
 
-在顶部切换 **Agents**、**Terminals** 和 **Remote**。Windows 暂时隐藏独立 **Chats** 入口，
-保留 Agents 的会话和侧聊。**Tools** 菜单提供 Network、Browser 和 Presence key。
-从 Agents 左栏的 **New session** 选择 CLI 或桌面会话。打开一条会话，确认左栏覆盖整个工作区高度，
-右侧的标题、消息、输入框及发送按钮对齐。运行下文的 WindowsAgentCatalog 截图命令可生成
-`workspace-agents.png`、`workspace-conversation.png` 和 `workspace-compact.png`，均使用合成内容。
+在顶部切换 **Agents**、**Terminals** 和 **Remote**。Shared Rust 指示可见时，还会显示
+**Multica**。从 **Tools** 菜单打开 Settings、Refresh、Network、Browser 和 Presence key。
+在 Agents 工具栏右侧输入关键词，按 Enter 或点放大镜搜索。左栏顶部可以切换设备，空间不足时
+点击当前设备打开选择器。从 **New session** 选择 CLI 或桌面会话。点击父会话右侧箭头
+或按左右方向键展开、收起子会话，按 Enter 打开选中会话。打开会话后，按 Alt+Left 返回。
+右侧标题栏显示设备和可用的文件操作。下文的 WindowsAgentCatalog 截图命令可生成
+`workspace-desktop.png`、`workspace-agents.png`、`workspace-conversation.png` 和
+`workspace-compact.png`，均使用合成内容。
 
 ## 普通用户联调 GUI、FFI 和 daemon
 

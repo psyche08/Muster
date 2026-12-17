@@ -8,12 +8,27 @@ internal static class WorkspaceStyle
     internal static readonly Font MetadataFont = new("Segoe UI", 9f); // i18n: font name
 
     public static Color Canvas => SystemColors.Window;
-    public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(246, 245, 242);
+    public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(249, 250, 251);
     public static Color Ink => SystemColors.WindowText;
-    public static Color Muted => SystemInformation.HighContrast ? Ink : Color.FromArgb(92, 91, 87);
-    public static Color Selected => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(62, 55, 51);
+    public static Color Muted => SystemInformation.HighContrast ? Ink : Color.FromArgb(97, 102, 107);
+    public static Color Selected => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(44, 96, 201);
+    public static Color Tint => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(228, 237, 253);
+    public static Color Track => SystemInformation.HighContrast ? Canvas : Color.FromArgb(232, 235, 240);
     public static Color SelectedText => SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White;
-    public static Color Edge => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(217, 214, 208);
+    public static Color Edge => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(222, 225, 230);
+
+    public static void FillRounded(Graphics graphics, Rectangle bounds, Color color, int radius)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        radius = Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2);
+        using var path = new System.Drawing.Drawing2D.GraphicsPath();
+        path.AddRoundedRectangle(bounds, new Size(radius * 2, radius * 2));
+        using var brush = new SolidBrush(color);
+        var smoothing = graphics.SmoothingMode;
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        graphics.FillPath(brush, path);
+        graphics.SmoothingMode = smoothing;
+    }
 
     public static Label DirectoryHeading(string text)
     {
@@ -36,13 +51,60 @@ internal static class WorkspaceStyle
     }
 }
 
+// Keep native activation, focus and accessibility for segments and device choices.
+internal sealed class WorkspaceButton : Button
+{
+    [System.ComponentModel.DefaultValue(false)]
+    internal bool Capsule { get; init; }
+    [System.ComponentModel.DefaultValue(null)]
+    internal bool? Online { get; init; }
+    bool hover;
+
+    public WorkspaceButton()
+    {
+        WorkspaceStyle.StyleButton(this);
+        FlatAppearance.BorderSize = 0;
+        Font = WorkspaceStyle.SecondaryFont;
+        AutoSize = true;
+        UseMnemonic = false;
+        Padding = new Padding(10, 3, 10, 3);
+        Margin = new Padding(1);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? WorkspaceStyle.Canvas);
+        var fill = hover && Enabled ? Color.FromArgb(BackColor.R * 94 / 100, BackColor.G * 94 / 100, BackColor.B * 94 / 100) : BackColor;
+        WorkspaceStyle.FillRounded(g, ClientRectangle, fill, Capsule ? Height / 2 : LogicalToDeviceUnits(6));
+        var text = ClientRectangle;
+        if (Online is bool online)
+        {
+            int size = LogicalToDeviceUnits(7);
+            var dot = new Rectangle(Width - LogicalToDeviceUnits(14), (Height - size) / 2, size, size);
+            WorkspaceStyle.FillRounded(g, Rectangle.Inflate(dot, 1, 1), Color.White, size);
+            WorkspaceStyle.FillRounded(g, dot, DeviceMenu.Presence(online), size);
+            text.Width -= LogicalToDeviceUnits(10);
+        }
+        TextRenderer.DrawText(g, Text, Font, text, Enabled ? ForeColor : SystemColors.GrayText,
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter |
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (Focused && ShowFocusCues)
+            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3), ForeColor, fill);
+    }
+}
+
 internal sealed class ComposerSurface : Panel
 {
     public ComposerSurface()
     {
         Dock = DockStyle.Bottom;
-        Height = 68;
-        Padding = new Padding(16, 12, 12, 12);
+        Height = 82;
+        Padding = new Padding(16, 14, 14, 14);
         DoubleBuffered = true;
         ResizeRedraw = true;
         BackColor = WorkspaceStyle.Canvas;

@@ -17,7 +17,18 @@ internal sealed class SessionTabs : FlowLayoutPanel
         foreach (var tab in Enum.GetValues<SessionTab>())
         {
             var button = new RadioButton { Name = tab + "Tab", Text = Label(tab), Tag = tab,
-                Appearance = Appearance.Button, AutoCheck = false, AutoSize = true, TabStop = true };
+                Appearance = Appearance.Button, AutoCheck = false, AutoSize = true, TabStop = true,
+                Font = WorkspaceStyle.SecondaryFont, FlatStyle = FlatStyle.Flat, BackColor = WorkspaceStyle.Canvas,
+                Margin = new Padding(0, 0, 10, 0), Padding = new Padding(1, 4, 1, 7) };
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.CheckedBackColor = WorkspaceStyle.Canvas;
+            button.Paint += (_, e) =>
+            {
+                if (!button.Checked) return;
+                int line = button.LogicalToDeviceUnits(2);
+                using var brush = new SolidBrush(WorkspaceStyle.Selected);
+                e.Graphics.FillRectangle(brush, 0, button.Height - line, button.Width, line);
+            };
             button.Click += (_, _) => Chosen?.Invoke(tab);
             Controls.Add(button);
         }
@@ -56,6 +67,7 @@ internal sealed class SessionTabs : FlowLayoutPanel
                 _ => Label(tab)
             };
             if (button.Text != label) button.Text = label;
+            button.ForeColor = tab == selected ? WorkspaceStyle.Ink : WorkspaceStyle.Muted;
             button.Enabled = tab != SessionTab.Terminal || chat.Terminal?.Available == true;
             if (button.Checked == (tab == selected)) continue;
             button.Checked = tab == selected;

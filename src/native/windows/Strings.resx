@@ -54,6 +54,33 @@
   <data name="access_provider_identifier" xml:space="preserve">
     <value>Provider identifier</value>
   </data>
+  <data name="agent_activity_active" xml:space="preserve">
+    <value>Active</value>
+  </data>
+  <data name="agent_activity_completed" xml:space="preserve">
+    <value>Completed</value>
+  </data>
+  <data name="agent_activity_interrupted" xml:space="preserve">
+    <value>Interrupted</value>
+  </data>
+  <data name="agent_activity_failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="agent_activity_unconfirmed" xml:space="preserve">
+    <value>Unconfirmed</value>
+  </data>
+  <data name="agent_activity_running" xml:space="preserve">
+    <value>Working</value>
+  </data>
+  <data name="agent_activity_waiting_approval" xml:space="preserve">
+    <value>Needs you</value>
+  </data>
+  <data name="agent_activity_idle" xml:space="preserve">
+    <value>Idle</value>
+  </data>
+  <data name="agent_activity_ended" xml:space="preserve">
+    <value>Ended</value>
+  </data>
   <data name="agent_archive" xml:space="preserve">
     <value>Archive</value>
   </data>
@@ -91,7 +118,7 @@
     <value>Pin</value>
   </data>
   <data name="agent_search_sessions" xml:space="preserve">
-    <value>Search sessions</value>
+    <value>Search titles and conversations</value>
   </data>
   <data name="agent_searching" xml:space="preserve">
     <value>Searching conversations…</value>
@@ -99,8 +126,8 @@
   <data name="agent_sessions" xml:space="preserve">
     <value>Agent sessions</value>
   </data>
-  <data name="agent_sessions_heading" xml:space="preserve">
-    <value>Sessions</value>
+  <data name="agent_no_matches" xml:space="preserve">
+    <value>No matching sessions</value>
   </data>
   <data name="agent_unpin" xml:space="preserve">
     <value>Unpin</value>
@@ -1728,7 +1755,7 @@
     <value>Voice input</value>
   </data>
   <data name="welcome_agents_description" xml:space="preserve">
-    <value>Choose a session on the left to read the conversation and reply.</value>
+    <value>Choose a Claude or Codex session on the left to follow it and send it messages.</value>
   </data>
   <data name="welcome_chat_with" xml:space="preserve">
     <value>Chat with {0}</value>

@@ -2,6 +2,87 @@ using Muster.App;
 
 namespace Muster.Windows;
 
+// Agents and Terminals use the same device order and overflow decision.
+internal sealed class DeviceTabs : Panel
+{
+    readonly WorkspaceButton pickerButton = new() { Name = "DevicePicker", Capsule = true,
+        BackColor = WorkspaceStyle.Track, ForeColor = WorkspaceStyle.Ink, AutoSize = false };
+    readonly List<WorkspaceButton> choices = [];
+    DevicePickerView? picker;
+    string selected = "";
+    public event Action<string>? Chosen;
+
+    public DeviceTabs()
+    {
+        Dock = DockStyle.Top;
+        AccessibleName = L.T("device_list");
+        Controls.Add(pickerButton);
+        pickerButton.Click += (_, _) =>
+        {
+            if (picker != null) DeviceMenu.Show(pickerButton, picker, selected, id => Chosen?.Invoke(id));
+        };
+    }
+
+    public void Display(DevicePickerView? next, string id)
+    {
+        Visible = next is { Devices.Count: > 0 };
+        if (next == null || next.Devices.Count == 0) { picker = null; return; }
+        if (Equals(picker, next) && id == selected) return;
+        SuspendLayout();
+        selected = id;
+        picker = next;
+        pickerButton.AccessibleName = DeviceMenu.Label(next, id);
+        pickerButton.Text = pickerButton.AccessibleName + "  ▾";
+        foreach (var choice in choices) choice.Dispose();
+        choices.Clear();
+        void Add(string key, string text, DeviceChoice? device)
+        {
+            bool active = key == id || key == "*" && id == "";
+            var button = new WorkspaceButton { Text = text, Tag = key, Capsule = true, Online = device?.Online,
+                AccessibleDescription = device?.Detail, AutoSize = false,
+                BackColor = active ? WorkspaceStyle.Selected : WorkspaceStyle.Track,
+                ForeColor = active ? WorkspaceStyle.SelectedText : WorkspaceStyle.Ink };
+            button.Click += (_, _) => Chosen?.Invoke(key);
+            choices.Add(button);
+            Controls.Add(button);
+        }
+        Add("*", L.T("device_all"), null);
+        foreach (var device in next.Devices)
+            if (!next.Overflow || device.DeviceId == id) Add(device.DeviceId, device.Name, device);
+        ResumeLayout(true);
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (picker == null) return;
+        int gap = LogicalToDeviceUnits(6);
+        int height = Math.Max(pickerButton.Font.Height + LogicalToDeviceUnits(10), LogicalToDeviceUnits(32));
+        Height = height + LogicalToDeviceUnits(14);
+        int x = 0;
+        foreach (var button in choices)
+        {
+            int width = TextRenderer.MeasureText(button.Text, button.Font).Width +
+                LogicalToDeviceUnits(button.Online == null ? 26 : 30);
+            button.SetBounds(x, 0, width, height);
+            x += width + gap;
+        }
+        bool fits = x - gap <= ClientSize.Width;
+        int pickerWidth = ClientSize.Width;
+        if (picker.Overflow)
+        {
+            string count = L.F("device_online_count", picker.Online, picker.Devices.Count) + "  ▾";
+            int countWidth = TextRenderer.MeasureText(count, pickerButton.Font).Width + LogicalToDeviceUnits(20);
+            fits = x + countWidth <= ClientSize.Width;
+            if (fits) pickerWidth = countWidth;
+            pickerButton.Text = fits ? count : pickerButton.AccessibleName + "  ▾";
+        }
+        foreach (var button in choices) button.Visible = fits;
+        pickerButton.Visible = !fits || picker.Overflow;
+        pickerButton.SetBounds(fits ? ClientSize.Width - pickerWidth : 0, 0, pickerWidth, height);
+    }
+}
+
 // The device switcher above Agents and Terminals (ADR 0389). Rust orders the
 // devices (this one, online, offline) and says when there are too many for a
 // menu; then a searchable list grouped by presence opens instead.
