@@ -57,6 +57,9 @@ pub(super) async fn run(
     // member's request has ended, and its withdrawal no longer ends the
     // lease (ADR 0524).
     let mut kept_standing = false;
+    // A Remote viewer asked to end the standing unlock (ADR 0533): accept no
+    // new operation, and relock once the ones in flight have finished.
+    let mut ending_standing = false;
     let mut last_maintenance = Instant::now();
     let close_terminal = || {
         if let Some((_, _, active)) = owner
@@ -203,6 +206,7 @@ pub(super) async fn run(
                         || (!manual && accepted >= 32)
                         || queue.len() >= 32
                         || release_pending
+                        || ending_standing
                         || gate.phase() == Phase::Relocking
                     {
                         let _ = queued
@@ -290,6 +294,14 @@ pub(super) async fn run(
                 Command::Cancel { .. } => {}
                 Command::Shutdown => {
                     cancel.cancel();
+                }
+                Command::EndStanding => {
+                    if !ending_standing {
+                        log::info!(
+                            "Locked Use: a Remote viewer ends the standing unlock; relocking once its operations finish"
+                        );
+                    }
+                    ending_standing = true;
                 }
                 Command::Renew {
                     peer: p,
@@ -847,6 +859,12 @@ pub(super) async fn run(
                     .unwrap()
                     .send(Err(Error::Unavailable(error.to_string().into())));
             }
+        }
+        // Ending the standing unlock is a disconnect: the gate relocks under
+        // the cover and only then releases it, as for any other end.
+        if ending_standing && idle && action.is_none() && queue.is_empty() && !cancel.is_cancelled()
+        {
+            cancel.cancel();
         }
     }
 }

@@ -72,6 +72,15 @@ namespace video {
         return true;
       }
 
+#ifdef __APPLE__
+      // Every display asleep reads as none active on macOS. Capture wakes the
+      // display only after probing, so wake one here first.
+      if (display_device::wake_display(config::video.output_name, 3s)) {
+        BOOST_LOG(info) << "Woke a display to probe the encoders.";
+        return true;
+      }
+#endif
+
       BOOST_LOG(error) << "No display devices are active at the moment! Cannot probe the encoders.";
       return false;
     }

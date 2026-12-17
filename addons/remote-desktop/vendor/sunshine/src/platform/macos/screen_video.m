@@ -178,6 +178,18 @@ bool muster_keyboard_desktop(void) {
   }
 }
 
+// The lock screen counterpart: keys reach the login surface only while the
+// console session itself is still locked. macOS authenticates what is typed;
+// nothing here reads, stores or fills it.
+bool muster_keyboard_login(void) {
+  @autoreleasepool {
+    NSDictionary *state = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return [state[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue] &&
+           [state[(__bridge NSString *)kCGSessionLoginDoneKey] boolValue] &&
+           [state[@"CGSSessionScreenIsLocked"] boolValue];
+  }
+}
+
 // Check the current pointer target again when dispatching a locked-session
 // event. A secure prompt or another display can cover the sampled login window.
 bool muster_login_pointer_target(void) {

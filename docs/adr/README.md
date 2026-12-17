@@ -460,7 +460,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded; page rows superseded by 0447 | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
 | [0344](0344-version-1-2-0.md) | Accepted for packaging | Release Muster 1.2.0 |
 | [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
-| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
+| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending; locked-start keyboard superseded by 0533 | Desktop control is one permission covering mouse and keyboard |
 | [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
 | [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
@@ -642,3 +642,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0530](0530-windows-desktop-workspace.md) | Accepted, Windows form tests verified, installed acceptance pending | Align the Windows workspace with the Mac desktop |
 | [0531](0531-windows-session-refresh.md) | Accepted, Windows form tests verified, paired refresh pending | Keep the Windows conversation stable during streaming |
 | [0532](0532-windows-prompt-bubbles.md) | Accepted, Windows form tests verified, paired refresh pending | Group Windows prompt text in rounded bubbles |
+| [0533](0533-remote-viewer-on-the-locked-mac.md) | Accepted; source and tests verified, physical Remote acceptance pending | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock |

@@ -1,7 +1,9 @@
 # ADR 0346: Desktop control is one permission covering mouse and keyboard
 
 - Date: 2026-11-30
-- Status: Accepted; physical two-Mac acceptance pending
+- Status: Accepted; physical two-Mac acceptance pending. The keyboard on a
+  session opened on the locked Mac console is superseded by
+  [ADR 0533](0533-remote-viewer-on-the-locked-mac.md); the rest stands.
 - Related: [0287](0287-desktop-service-authorization.md), [0314](0314-mobile-remote-keyboard.md),
   [0345](0345-name-a-mouse-only-remote-session.md)
 

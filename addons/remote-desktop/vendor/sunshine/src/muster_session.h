@@ -62,4 +62,19 @@ namespace muster_session {
 #endif
     return surface::desktop;
   }
+
+  // Which presented surface keys may reach (ADR 0533): the unlocked desktop
+  // while its console stays unlocked, and on a Mac the login surface while
+  // the console is still locked, so a controlling viewer types on the real
+  // lock screen. Each check runs only for its own surface.
+  template<class DesktopReady, class LockScreenReady>
+  inline bool keys_reach(surface presented, DesktopReady desktop_ready, LockScreenReady lock_screen_ready) {
+    if (presented == surface::desktop) return desktop_ready();
+#ifdef __APPLE__
+    if (presented == surface::login) return lock_screen_ready();
+#else
+    (void) lock_screen_ready;
+#endif
+    return false;
+  }
 }

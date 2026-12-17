@@ -47,6 +47,7 @@ using namespace std::literals;
 
 #ifdef __APPLE__
 extern "C" bool muster_login_pointer_target();
+extern "C" bool muster_keyboard_login();
 #endif
 #if defined(__APPLE__) || defined(_WIN32)
 extern "C" bool muster_keyboard_desktop();
@@ -1143,10 +1144,31 @@ namespace input {
   void reset_keyboard_keys();
 
   /**
-   * @brief Whether the Muster session may type on the desktop right now.
+   * @brief Whether keys may reach the given presented surface right now.
+   *
+   * The unlocked desktop takes keys while the console stays unlocked. On a
+   * Mac the login surface of a locked session takes them too, while the
+   * console is still locked, so a controlling viewer can type on the real
+   * lock screen; macOS alone authenticates what is typed there.
+   *
+   * @param surface Presented surface the keys were sent to.
+   * @return `true` when the surface may receive keys.
+   */
+  static bool muster_keyboard_surface(muster_session::surface surface) {
+#ifdef __APPLE__
+    return muster_session::keys_reach(surface, muster_keyboard_desktop, muster_keyboard_login);
+#else
+    return muster_session::keys_reach(surface, muster_keyboard_desktop, [] {
+      return false;
+    });
+#endif
+  }
+
+  /**
+   * @brief Whether the Muster session may type on the presented surface right now.
    */
   static bool muster_keyboard_allowed() {
-    return config::input.keyboard && muster_session::mouse_surface() == muster_session::surface::desktop && muster_keyboard_desktop();
+    return config::input.keyboard && muster_keyboard_surface(muster_session::mouse_surface());
   }
 
   /**
@@ -2124,14 +2146,17 @@ namespace input {
       return;
     }
 
-#ifdef __APPLE__
-    if (surface == muster_session::surface::login && !muster_login_pointer_target()) return;
-#endif
-
     const auto magic = util::endian::little(payload->magic);
     const bool key = magic == KEY_DOWN_EVENT_MAGIC || magic == KEY_UP_EVENT_MAGIC || magic == UTF8_TEXT_EVENT_MAGIC;
+
+#ifdef __APPLE__
+    // Pointer events reach the lock screen only over its own windows. Keys
+    // follow the locked session's own keyboard focus, as local keys do.
+    if (!key && surface == muster_session::surface::login && !muster_login_pointer_target()) return;
+#endif
+
     if (key) {
-      if (surface != muster_session::surface::desktop || !muster_keyboard_guard()) return;
+      if (!muster_keyboard_guard()) return;
     } else {
       input::print((void *) payload);
     }
@@ -2215,7 +2240,7 @@ namespace input {
       case KEY_DOWN_EVENT_MAGIC:
       case KEY_UP_EVENT_MAGIC:
       case UTF8_TEXT_EVENT_MAGIC:
-        if (!config::input.keyboard || surface != muster_session::surface::desktop || !muster_keyboard_desktop()) return;
+        if (!config::input.keyboard || !muster_keyboard_surface(surface)) return;
         break;
       case MOUSE_MOVE_REL_MAGIC_GEN5:
       case MOUSE_MOVE_ABS_MAGIC:
@@ -2249,9 +2274,15 @@ namespace input {
 
 #ifdef __APPLE__
   void finish_login_input() {
-    // Serialize held-button cleanup with native pointer dispatch.
+    // Serialize held-button and held-key cleanup with native dispatch: no key
+    // pressed on the lock screen stays down or repeats on the desktop.
     task_pool.push([] {
       reset_mouse_buttons();
+      if (key_press_repeat_id) {
+        task_pool.cancel(key_press_repeat_id);
+        key_press_repeat_id = nullptr;
+      }
+      reset_keyboard_keys();
       muster_session::unlocked_by_owner.store(true);
     });
   }
