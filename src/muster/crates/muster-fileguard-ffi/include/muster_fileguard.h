@@ -82,6 +82,12 @@ typedef struct MfgProcess {
     uint32_t codesigning_flags;
     int32_t pid;
     bool platform_binary;
+    /* audit_token_to_pidversion: every exec changes it. */
+    uint32_t pidversion;
+    /* The parent_audit_token's pid and pid version, for a process the
+     * process tree does not hold yet (ADR 0525). */
+    int32_t parent_pid;
+    uint32_t parent_pidversion;
 } MfgProcess;
 
 /* An existing file: path. A new name: its directory in path, and name. */
@@ -110,9 +116,11 @@ typedef struct MfgVerdict {
 
 _Static_assert(sizeof(MfgBytes) == 16, "MfgBytes layout");
 _Static_assert(sizeof(MfgBuffer) == 16, "MfgBuffer layout");
-_Static_assert(sizeof(MfgProcess) == 72, "MfgProcess layout");
+_Static_assert(sizeof(MfgProcess) == 80, "MfgProcess layout");
 _Static_assert(offsetof(MfgProcess, cdhash) == 48, "MfgProcess layout");
 _Static_assert(offsetof(MfgProcess, platform_binary) == 64, "MfgProcess layout");
+_Static_assert(offsetof(MfgProcess, pidversion) == 68, "MfgProcess layout");
+_Static_assert(offsetof(MfgProcess, parent_pidversion) == 76, "MfgProcess layout");
 _Static_assert(sizeof(MfgTarget) == 40, "MfgTarget layout");
 _Static_assert(offsetof(MfgTarget, truncated) == 36, "MfgTarget layout");
 _Static_assert(sizeof(MfgVerdict) == 16, "MfgVerdict layout");
@@ -176,6 +184,23 @@ bool muster_fileguard_check_roots(const MusterFileGuard *engine);
 
 /* Counts an answer given without asking (MFG_COUNT_*). */
 void muster_fileguard_count(const MusterFileGuard *engine, uint32_t what);
+
+/* The process tree (ADR 0525). A rule's tree: entries name an ancestor of
+ * the process that touches a file; the extension feeds the tree only
+ * while muster_fileguard_uses_ancestry is true, from a second
+ * Endpoint Security client without path muting. Subscribe to the fork,
+ * exec and exit notifications first, then call muster_fileguard_backfill
+ * to add the processes already running. None of these waits for I/O. */
+bool muster_fileguard_uses_ancestry(const MusterFileGuard *engine);
+void muster_fileguard_fork(const MusterFileGuard *engine, int32_t child, uint32_t child_version, int32_t parent,
+                           uint32_t parent_version);
+/* process is the exec's target (the new image, its new pid version and its
+ * parent); old_version is the pid version before the exec. */
+void muster_fileguard_exec(const MusterFileGuard *engine, const MfgProcess *process, uint32_t old_version);
+void muster_fileguard_exit(const MusterFileGuard *engine, int32_t pid, uint32_t version);
+/* Reads the process table and code signatures (as root); returns how many
+ * processes the tree holds. Never call it on an AUTH handler. */
+size_t muster_fileguard_backfill(const MusterFileGuard *engine);
 
 void muster_fileguard_buffer_free(MfgBuffer buffer);
 

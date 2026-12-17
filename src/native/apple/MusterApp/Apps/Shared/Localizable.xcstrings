@@ -309,22 +309,6 @@
     "/" : {
       "shouldTranslate" : false
     },
-    "/Users/Shared/Example 或 ~/Documents/Example" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "/Users/Shared/Example or ~/Documents/Example"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "/Users/Shared/Example 或 ~/Documents/Example"
-          }
-        }
-      }
-    },
     "1. Set up native host" : {
       "localizations" : {
         "en" : {
@@ -10068,34 +10052,34 @@
         }
       }
     },
-    "仅记录，不阻止" : {
+    "仅记录" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log only, don't block"
+            "value" : "Record only"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅记录，不阻止"
+            "value" : "仅记录"
           }
         }
       }
     },
-    "仅这个路径" : {
+    "仅这一项" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This path only"
+            "value" : "This item only"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "仅这个路径"
+            "value" : "仅这一项"
           }
         }
       }
@@ -10196,22 +10180,6 @@
         }
       }
     },
-    "例外" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exceptions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "例外"
-          }
-        }
-      }
-    },
     "保存" : {
       "localizations" : {
         "en" : {
@@ -10292,6 +10260,22 @@
         }
       }
     },
+    "保护级别" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protection level"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保护级别"
+          }
+        }
+      }
+    },
     "保持 Multica 容器和 daemon 运行" : {
       "localizations" : {
         "en" : {
@@ -10356,6 +10340,22 @@
         }
       }
     },
+    "值" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Value"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "值"
+          }
+        }
+      }
+    },
     "允许 Apple 系统程序" : {
       "localizations" : {
         "en" : {
@@ -10368,6 +10368,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许 Apple 系统程序"
+          }
+        }
+      }
+    },
+    "允许名单" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许名单"
           }
         }
       }
@@ -10416,6 +10432,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭"
+          }
+        }
+      }
+    },
+    "其他进程" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other processes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他进程"
           }
         }
       }
@@ -10644,22 +10676,6 @@
         }
       }
     },
-    "动作" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Action"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "动作"
-          }
-        }
-      }
-    },
     "单页" : {
       "localizations" : {
         "en" : {
@@ -10788,34 +10804,18 @@
         }
       }
     },
-    "受保护的路径" : {
+    "受保护的文件和文件夹" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protected paths"
+            "value" : "Protected files and folders"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "受保护的路径"
-          }
-        }
-      }
-    },
-    "只拦截列出的进程" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only the processes listed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只拦截列出的进程"
+            "value" : "受保护的文件和文件夹"
           }
         }
       }
@@ -10836,6 +10836,22 @@
         }
       }
     },
+    "可执行文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executable"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可执行文件"
+          }
+        }
+      }
+    },
     "可执行文件的绝对路径" : {
       "localizations" : {
         "en" : {
@@ -10848,6 +10864,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可执行文件的绝对路径"
+          }
+        }
+      }
+    },
+    "可留空" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可留空"
           }
         }
       }
@@ -10976,6 +11008,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "启动 musterd"
+          }
+        }
+      }
+    },
+    "启用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用"
+          }
+        }
+      }
+    },
+    "团队" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队"
+          }
+        }
+      }
+    },
+    "团队 ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队 ID"
+          }
+        }
+      }
+    },
+    "团队 ID 或 platform" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team ID or platform"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "团队 ID 或 platform"
           }
         }
       }
@@ -11312,6 +11408,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "容器名称"
+          }
+        }
+      }
+    },
+    "导入策略文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import Policy File…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入策略文件…"
           }
         }
       }
@@ -11844,38 +11956,6 @@
         }
       }
     },
-    "拦截例外之外的所有进程" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Every process but the exceptions"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拦截例外之外的所有进程"
-          }
-        }
-      }
-    },
-    "拦截谁" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stops"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拦截谁"
-          }
-        }
-      }
-    },
     "拼音" : {
       "localizations" : {
         "en" : {
@@ -12068,6 +12148,22 @@
         }
       }
     },
+    "放行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放行"
+          }
+        }
+      }
+    },
     "数据目录" : {
       "localizations" : {
         "en" : {
@@ -12128,6 +12224,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文件保护扩展"
+          }
+        }
+      }
+    },
+    "文件访问策略" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File access policies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件访问策略"
           }
         }
       }
@@ -12900,18 +13012,18 @@
         }
       }
     },
-    "添加规则" : {
+    "添加策略" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add rule"
+            "value" : "Add Policy"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加规则"
+            "value" : "添加策略"
           }
         }
       }
@@ -12928,6 +13040,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加评论"
+          }
+        }
+      }
+    },
+    "添加路径" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Path"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加路径"
+          }
+        }
+      }
+    },
+    "添加身份规则" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Identity Rule"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加身份规则"
           }
         }
       }
@@ -13044,6 +13188,22 @@
         }
       }
     },
+    "直接访问者" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct accessor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直接访问者"
+          }
+        }
+      }
+    },
     "确认提交" : {
       "localizations" : {
         "en" : {
@@ -13104,6 +13264,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待首条采样。进入聊天页后可直接使用，无需开启诊断模式。"
+          }
+        }
+      }
+    },
+    "策略名称" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Policy name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "策略名称"
+          }
+        }
+      }
+    },
+    "签名标识" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "签名标识"
+          }
+        }
+      }
+    },
+    "类型" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kind"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "类型"
           }
         }
       }
@@ -13331,22 +13539,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要拦截的操作"
-          }
-        }
-      }
-    },
-    "要拦截的进程" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Processes to stop"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要拦截的进程"
           }
         }
       }
@@ -13591,6 +13783,22 @@
         }
       }
     },
+    "路径前缀" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Path prefix"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "路径前缀"
+          }
+        }
+      }
+    },
     "轻度压力（fair）" : {
       "localizations" : {
         "en" : {
@@ -13735,18 +13943,18 @@
         }
       }
     },
-    "还没有规则。" : {
+    "还没有策略。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No rules yet."
+            "value" : "No policies yet."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有规则。"
+            "value" : "还没有策略。"
           }
         }
       }
@@ -13767,18 +13975,18 @@
         }
       }
     },
-    "这个目录及其中的一切" : {
+    "进程树中任意位置" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This folder and everything in it"
+            "value" : "Anywhere in process tree"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个目录及其中的一切"
+            "value" : "进程树中任意位置"
           }
         }
       }
@@ -13795,6 +14003,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选取目录…"
+          }
+        }
+      }
+    },
+    "选择应用或可执行文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose App or Executable…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择应用或可执行文件…"
+          }
+        }
+      }
+    },
+    "选择文件…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose File…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件…"
+          }
+        }
+      }
+    },
+    "选择文件夹…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Folder…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择文件夹…"
           }
         }
       }
@@ -13971,6 +14227,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "阻止"
+          }
+        }
+      }
+    },
+    "阻止名单（最高优先级）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Block list (highest priority)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻止名单（最高优先级）"
           }
         }
       }

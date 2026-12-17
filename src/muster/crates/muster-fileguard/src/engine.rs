@@ -22,7 +22,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::names::{self, Name};
-use crate::rules::{Allowed, Mode, Operation, RuleSet, Scope, SigningTeam};
+use crate::rules::{Allowed, Listed, Mode, Operation, Others, RuleSet, Scope, SigningTeam};
 
 /// Darwin's open file flags as the kernel reports them (`fflag`).
 pub const FREAD: i32 = 0x1;
@@ -195,6 +195,18 @@ pub struct Process<'a> {
     pub platform_binary: bool,
 }
 
+/// The ancestors of the process that caused an event, its parent first,
+/// from the extension's process tree (ADR 0525).
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Ancestry<'a> {
+    /// Neither the process nor its parent is in the tree: a rule with a
+    /// `tree:` entry stops it, as MSanta does.
+    #[default]
+    Unknown,
+    /// Up to launchd, or to the first ancestor the tree does not hold.
+    Known(&'a [Process<'a>]),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Event<'a> {
     pub kind: EventKind,
@@ -204,6 +216,8 @@ pub struct Event<'a> {
     /// ignored otherwise.
     pub detail: i32,
     pub process: Process<'a>,
+    /// Read only by rules with a `tree:` entry ([`Compiled::uses_ancestry`]).
+    pub ancestry: Ancestry<'a>,
     pub targets: &'a [Target<'a>],
 }
 
@@ -223,9 +237,11 @@ pub struct Verdict {
     /// The kernel may reuse this answer for the same executable and file.
     /// Only when no rule looked at the process at all, so neither a later
     /// change of its signature state nor another of its operations can be
-    /// answered from the cache; a rule that stops only the processes it
-    /// names by their code, and does not name this one, lets the
-    /// executable do anything there and does not count.
+    /// answered from the cache; a rule that lets through whom it does not
+    /// list, lists the accessor alone, by its code, and does not name this
+    /// one, lets the executable do anything there and does not count. A
+    /// rule that looks at ancestors always counts: another process of the
+    /// same executable may have other ones.
     pub cache: bool,
     /// For an open: the flags the kernel may grant (0 denies).
     pub authorized_flags: u32,
@@ -283,28 +299,27 @@ struct CompiledRule {
     subtree: bool,
     ops: u16,
     block: bool,
-    /// The processes the rule lets through, or with `refuse` the only ones
-    /// it stops.
-    processes: Box<[Allowed]>,
-    allow_platform: bool,
-    /// Stops only `processes` (`Rule::refused`, ADR 0522).
-    refuse: bool,
-    /// With `refuse`: whether every listed process is named by its code
-    /// (team, signing identifier, cdhash), not by where its executable is,
-    /// so that whether a process is listed follows its executable and the
-    /// kernel may keep an answer for an unlisted one.
-    by_code: bool,
+    stops: Stops,
+    /// Whether an entry names an ancestor of the accessor.
+    tree: bool,
+    /// Whether the kernel may keep an answer for a process the rule lets
+    /// through: it lets through whom it does not list, and its block list
+    /// names the accessor alone, by its code (team, signing identifier,
+    /// cdhash), not by where its executable is, so that whether a process
+    /// is listed follows its executable.
+    cache_unlisted: bool,
     /// Not under `/Volumes`: on the startup disk, whose snapshots show it.
     startup: bool,
 }
 
-/// Whom a compiled rule stops.
-#[derive(Clone, Debug)]
-enum Stops {
-    /// Every process but these, and Apple's programs when the flag is set.
-    AllBut(Box<[Allowed]>, bool),
-    /// Only these.
-    Only(Box<[Allowed]>),
+/// Whom a compiled rule stops (`Rule::refused`, `Rule::allowed`,
+/// `Rule::others`, ADR 0525).
+#[derive(Clone, Debug, Default)]
+struct Stops {
+    refused: Box<[Listed]>,
+    allowed: Box<[Listed]>,
+    allow_platform: bool,
+    others_allowed: bool,
 }
 
 impl CompiledRule {
@@ -316,13 +331,13 @@ impl CompiledRule {
         block: bool,
         stops: Stops,
     ) -> CompiledRule {
-        let (processes, allow_platform, refuse) = match stops {
-            Stops::AllBut(allowed, platform) => (allowed, platform, false),
-            Stops::Only(refused) => (refused, false, true),
-        };
-        let by_code = !processes
-            .iter()
-            .any(|listed| matches!(listed, Allowed::Path(_)));
+        let tree = stops.refused.iter().chain(&stops.allowed).any(|l| l.tree);
+        let cache_unlisted = stops.others_allowed
+            && !tree
+            && !stops
+                .refused
+                .iter()
+                .any(|listed| matches!(listed.who, Allowed::Path(_)));
         CompiledRule {
             id,
             path: path.as_bytes().into(),
@@ -338,10 +353,9 @@ impl CompiledRule {
             subtree,
             ops,
             block,
-            processes,
-            allow_platform,
-            refuse,
-            by_code,
+            stops,
+            tree,
+            cache_unlisted,
             startup: !names::within(path, "/Volumes"),
         }
     }
@@ -412,8 +426,8 @@ impl Compiled {
     /// say: the extension's own storage (it is itself muted, so its own
     /// writes are never seen).
     pub fn new(set: &RuleSet, reserved: &[&str]) -> Compiled {
-        // A rule that stops only the processes it lists and lists none
-        // stops nothing: it is not watched at all.
+        // A rule that stops nothing (turned off, or letting through all
+        // but an empty block list) is not watched at all.
         let mut rules: Vec<CompiledRule> = set
             .rules
             .iter()
@@ -425,12 +439,11 @@ impl Compiled {
                     rule.scope == Scope::Subtree,
                     rule.operation_bits(),
                     rule.mode == Mode::Block,
-                    match &rule.refused {
-                        Some(refused) => Stops::Only(refused.clone().into_boxed_slice()),
-                        None => Stops::AllBut(
-                            rule.allowed.clone().into_boxed_slice(),
-                            rule.allow_platform_binaries,
-                        ),
+                    Stops {
+                        refused: rule.refused.clone().into_boxed_slice(),
+                        allowed: rule.allowed.clone().into_boxed_slice(),
+                        allow_platform: rule.allow_platform_binaries,
+                        others_allowed: rule.others == Others::Allow,
                     },
                 )
             })
@@ -446,7 +459,7 @@ impl Compiled {
                 true,
                 changes,
                 true,
-                Stops::AllBut(Box::new([]), false),
+                Stops::default(),
             ));
         }
         let mut targets = Vec::new();
@@ -511,6 +524,12 @@ impl Compiled {
 
     pub fn rule_id(&self, index: usize) -> &str {
         self.rules.get(index).map(|r| r.id.as_str()).unwrap_or("")
+    }
+
+    /// Whether a rule names an ancestor of the accessor, so that an event
+    /// needs its [`Ancestry`].
+    pub fn uses_ancestry(&self) -> bool {
+        self.rules.iter().any(|rule| rule.tree)
     }
 
     /// The one decision: the strictest objection of any rule to any target
@@ -578,17 +597,17 @@ impl Compiled {
                     // a mount or a new root does to the path, whomever the
                     // rule stops. Reading through what a mount shows is like
                     // reading the files.
+                    let excepts = || rule.excepts(&event.process, event.ancestry, trusted);
                     let excepted = match event.kind {
                         EventKind::Chroot => false,
-                        EventKind::Mount => {
-                            target.role == Role::Mounted && rule.excepts(&event.process, trusted)
-                        }
-                        _ => rule.excepts(&event.process, trusted),
+                        EventKind::Mount => target.role == Role::Mounted && excepts(),
+                        _ => excepts(),
                     };
-                    // A rule that stops only the processes it names by their
-                    // code lets an unlisted executable do anything to the
-                    // path, now and later: the kernel may keep that answer.
-                    if !(rule.refuse && rule.by_code && excepted && !places) {
+                    // A rule that lets through whom it does not list, and
+                    // lists the accessor alone by its code, lets an unlisted
+                    // executable do anything to the path, now and later: the
+                    // kernel may keep that answer.
+                    if !(rule.cache_unlisted && excepted && !places) {
                         process_mattered = true;
                     }
                     if objected == 0 || excepted {
@@ -815,41 +834,79 @@ impl CompiledRule {
         }
     }
 
-    /// Whether the rule leaves the process alone: one it allows, or with
-    /// `refuse` one it does not list.
-    fn excepts(&self, process: &Process, trusted: bool) -> bool {
-        if self.refuse {
-            return !self.processes.iter().any(|listed| claims(listed, process));
+    /// Whether the rule leaves the process alone (ADR 0525). From the
+    /// accessor towards launchd, the closest process an entry names
+    /// decides, and the block list wins at the same depth: the accessor is
+    /// matched by every entry, an ancestor by `tree:` entries alone. A rule
+    /// with a `tree:` entry stops a process whose ancestry is unknown, as
+    /// MSanta does; a process no entry decides gets `others`.
+    fn excepts(&self, process: &Process, ancestry: Ancestry, trusted: bool) -> bool {
+        let stops = &self.stops;
+        if stops.refused.iter().any(|l| claims(&l.who, process)) {
+            return false;
         }
-        if self.allow_platform && trusted && process.platform_binary {
+        if (stops.allow_platform && trusted && process.platform_binary)
+            || stops
+                .allowed
+                .iter()
+                .any(|l| proves(&l.who, process, trusted))
+        {
             return true;
         }
-        self.processes.iter().any(|allowed| match allowed {
-            Allowed::Path(path) => path.as_bytes().eq_ignore_ascii_case(process.executable),
-            Allowed::Team(team) => {
-                trusted && !process.platform_binary && process.team_id == team.as_bytes()
+        if self.tree {
+            let Ancestry::Known(ancestors) = ancestry else {
+                return false;
+            };
+            for ancestor in ancestors {
+                if stops
+                    .refused
+                    .iter()
+                    .any(|l| l.tree && claims(&l.who, ancestor))
+                {
+                    return false;
+                }
+                let trusted = signature_trusted(ancestor);
+                if stops
+                    .allowed
+                    .iter()
+                    .any(|l| l.tree && proves(&l.who, ancestor, trusted))
+                {
+                    return true;
+                }
             }
-            Allowed::Signing {
-                team: SigningTeam::Platform,
-                id,
-            } => trusted && process.platform_binary && process.signing_id == id.as_bytes(),
-            Allowed::Signing {
-                team: SigningTeam::Team(team),
-                id,
-            } => {
-                trusted
-                    && !process.platform_binary
-                    && process.team_id == team.as_bytes()
-                    && process.signing_id == id.as_bytes()
-            }
-            Allowed::CdHash(hash) => trusted && process.cdhash == Some(hash),
-        })
+        }
+        stops.others_allowed
     }
 }
 
-/// Whether the process says it is `listed`, believed or not: a rule that
-/// stops only the processes it lists takes a process at its word, as a
-/// process gains nothing by claiming to be one it stops. Who signed it
+/// Whether the process is `allowed`: by an identity its signature proves
+/// (`trusted`), or by its executable's path.
+fn proves(allowed: &Allowed, process: &Process, trusted: bool) -> bool {
+    match allowed {
+        Allowed::Path(path) => path.as_bytes().eq_ignore_ascii_case(process.executable),
+        Allowed::Team(team) => {
+            trusted && !process.platform_binary && process.team_id == team.as_bytes()
+        }
+        Allowed::Signing {
+            team: SigningTeam::Platform,
+            id,
+        } => trusted && process.platform_binary && process.signing_id == id.as_bytes(),
+        Allowed::Signing {
+            team: SigningTeam::Team(team),
+            id,
+        } => {
+            trusted
+                && !process.platform_binary
+                && process.team_id == team.as_bytes()
+                && process.signing_id == id.as_bytes()
+        }
+        Allowed::CdHash(hash) => trusted && process.cdhash == Some(hash),
+    }
+}
+
+/// Whether the process says it is `listed`, believed or not: a block list
+/// takes a process at its word, as a process gains nothing by claiming to
+/// be one it stops. Who signed it
 /// counts as the kernel reports it (`team_id`, `signing_id`, `cdhash`,
 /// `platform_binary`); an executable path matches as an exception does.
 fn claims(listed: &Allowed, process: &Process) -> bool {
@@ -1093,7 +1150,7 @@ impl<'a> Joined<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::Rule;
+    use crate::rules::{Others, Rule};
 
     const TEAM: &[u8] = b"ABCDE12345";
     /// A hardened, validly signed, library-validated process, as a
@@ -1107,9 +1164,12 @@ mod tests {
             scope,
             operations: ops.to_vec(),
             mode: Mode::Block,
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
-            refused: None,
+            refused: Vec::new(),
             note: String::new(),
         }
     }
@@ -1151,6 +1211,7 @@ mod tests {
             kind,
             detail: flags,
             process,
+            ancestry: Ancestry::Unknown,
             targets,
         })
     }
@@ -1853,7 +1914,7 @@ mod tests {
     fn opening_with_o_trunc_writes_and_truncates() {
         let changes: Vec<Operation> = Operation::ALL
             .into_iter()
-            .filter(|op| op.default_on())
+            .filter(|op| *op != Operation::Read)
             .collect();
         let default = compile(vec![rule(
             "r1",
@@ -2085,7 +2146,7 @@ mod tests {
             Scope::Subtree,
             &[Operation::Delete],
         )]);
-        platform.rules[0].allow_platform = true;
+        platform.rules[0].stops.allow_platform = true;
         assert_eq!(
             eval(&platform, EventKind::Unlink, 0, rm, &target).decision,
             Decision::Allow
@@ -2681,7 +2742,8 @@ mod tests {
     /// A rule that stops only the processes it lists (ADR 0522).
     fn refusing(path: &str, refused: &[&str]) -> Rule {
         Rule {
-            refused: Some(refused.iter().map(|r| r.parse().unwrap()).collect()),
+            refused: refused.iter().map(|r| r.parse().unwrap()).collect(),
+            others: Others::Allow,
             ..rule("agents", path, Scope::Subtree, &Operation::ALL)
         }
     }
@@ -2795,6 +2857,208 @@ mod tests {
         let verdict = eval(&rules, EventKind::Open, FWRITE, tool(), &target);
         assert_eq!(verdict.decision, Decision::Allow);
         assert!(verdict.cache);
+    }
+
+    /// A terminal of the allowed team, which starts the shell and tools.
+    fn terminal() -> Process<'static> {
+        Process {
+            executable: b"/Applications/Term.app/Contents/MacOS/Term",
+            signing_id: b"com.example.term",
+            ..tool()
+        }
+    }
+
+    fn launcher() -> Process<'static> {
+        Process {
+            executable: b"/Applications/Launcher.app/Contents/MacOS/Launcher",
+            signing_id: b"com.example.launcher",
+            ..other_team()
+        }
+    }
+
+    fn launchd() -> Process<'static> {
+        Process {
+            executable: b"/sbin/launchd",
+            signing_id: b"com.apple.xpc.launchd",
+            ..shell_rm()
+        }
+    }
+
+    /// An MSanta-like policy: the allowed team anywhere in the tree, the
+    /// other team blocked anywhere in it, everyone else stopped.
+    fn tree_policy() -> Compiled {
+        compile(vec![Rule {
+            refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
+            allowed: vec!["tree:team:ABCDE12345".parse().unwrap()],
+            ..rule(
+                "agents",
+                "/Users/example/.claude",
+                Scope::Subtree,
+                &Operation::ALL,
+            )
+        }])
+    }
+
+    fn read_with(compiled: &Compiled, process: Process, ancestry: Ancestry) -> Verdict {
+        compiled.evaluate(&Event {
+            kind: EventKind::Open,
+            detail: FREAD,
+            process,
+            ancestry,
+            targets: &[file("/Users/example/.claude/settings.json")],
+        })
+    }
+
+    #[test]
+    fn a_tree_entry_lets_through_what_an_allowed_ancestor_started() {
+        let rules = tree_policy();
+        assert!(rules.uses_ancestry());
+        // `cat` run from a shell in the allowed terminal.
+        let shell = shell_rm();
+        let ancestors = [shell, terminal(), launchd()];
+        let cat = read_with(&rules, shell_rm(), Ancestry::Known(&ancestors));
+        assert_eq!(cat.decision, Decision::Allow);
+        assert!(!cat.cache, "another cat may have other ancestors");
+        // The same program from launchd alone is stopped: nobody allowed it.
+        let alone = [launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&alone)).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn the_closest_named_process_decides_and_blocking_wins_at_its_depth() {
+        let rules = tree_policy();
+        // The allowed terminal started from the blocked launcher: the
+        // terminal is closer, so its tools may read; the launcher may not.
+        let ancestors = [terminal(), launcher(), launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Allow
+        );
+        let above = [launchd()];
+        assert_eq!(
+            read_with(&rules, launcher(), Ancestry::Known(&above)).decision,
+            Decision::Deny
+        );
+        // The blocked launcher started from the allowed terminal: closer.
+        let ancestors = [launcher(), terminal(), launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Deny
+        );
+        // A process that is both (a launcher signed by the allowed team that
+        // the block list also names by path) is blocked.
+        let both = compile(vec![Rule {
+            refused: vec![
+                "tree:path:/Applications/Term.app/Contents/MacOS/Term"
+                    .parse()
+                    .unwrap(),
+            ],
+            allowed: vec!["tree:team:ABCDE12345".parse().unwrap()],
+            ..rule(
+                "agents",
+                "/Users/example/.claude",
+                Scope::Subtree,
+                &Operation::ALL,
+            )
+        }]);
+        let ancestors = [terminal(), launchd()];
+        assert_eq!(
+            read_with(&both, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn an_accessor_entry_does_not_count_for_ancestors() {
+        let rules = compile(vec![Rule {
+            allowed: vec!["team:ABCDE12345".parse().unwrap()],
+            ..rule(
+                "agents",
+                "/Users/example/.claude",
+                Scope::Subtree,
+                &Operation::ALL,
+            )
+        }]);
+        assert!(!rules.uses_ancestry());
+        let ancestors = [terminal()];
+        assert_eq!(
+            read_with(&rules, tool(), Ancestry::Unknown).decision,
+            Decision::Allow
+        );
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn an_unknown_ancestry_is_stopped_by_a_tree_rule_unless_the_accessor_is_named() {
+        // Only a block list: everyone else may, but not without a tree.
+        let rules = compile(vec![Rule {
+            refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
+            others: Others::Allow,
+            ..rule(
+                "agents",
+                "/Users/example/.claude",
+                Scope::Subtree,
+                &Operation::ALL,
+            )
+        }]);
+        let unknown = read_with(&rules, shell_rm(), Ancestry::Unknown);
+        assert_eq!(unknown.decision, Decision::Deny);
+        let ancestors = [terminal(), launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Allow
+        );
+        let ancestors = [launcher(), launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Deny
+        );
+        // The accessor an entry names is decided without its ancestry.
+        let policy = tree_policy();
+        assert_eq!(
+            read_with(&policy, tool(), Ancestry::Unknown).decision,
+            Decision::Allow
+        );
+        assert_eq!(
+            read_with(&policy, other_team(), Ancestry::Unknown).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn an_ancestor_is_trusted_by_its_own_signature() {
+        let rules = tree_policy();
+        // A terminal of the allowed team without library validation could
+        // run another team's code: it does not vouch for its children.
+        let loose = Process {
+            codesigning_flags: CS_VALID | CS_SIGNED | CS_RUNTIME,
+            ..terminal()
+        };
+        let ancestors = [loose, launchd()];
+        assert_eq!(
+            read_with(&rules, shell_rm(), Ancestry::Known(&ancestors)).decision,
+            Decision::Deny
+        );
+    }
+
+    #[test]
+    fn a_turned_off_rule_is_not_watched() {
+        let rules = compile(vec![Rule {
+            disabled: true,
+            ..rule(
+                "r1",
+                "/Users/example/Contracts",
+                Scope::Subtree,
+                &Operation::ALL,
+            )
+        }]);
+        assert!(rules.targets().is_empty());
     }
 
     #[test]
