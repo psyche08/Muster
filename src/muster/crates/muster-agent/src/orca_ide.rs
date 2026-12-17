@@ -22,6 +22,7 @@ pub mod live;
 pub mod options;
 pub mod rpc;
 pub mod source;
+pub mod start;
 pub mod store;
 
 /// Orca.app, as the provider of its sessions.

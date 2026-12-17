@@ -59,6 +59,7 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+mod orca_start;
 #[cfg(target_os = "macos")]
 mod standing_unlock;
 // This Mac's interfaces for the desk lanes (ADR 0452).
@@ -780,6 +781,7 @@ impl Daemon {
                 daemon.agent_operations.clone(),
             ));
             daemon.tasks.lock().unwrap().push(bridge);
+            orca_start::apply(&daemon);
             let plugin = tokio::spawn(agent_bridge::app_links(agent.clone()));
             daemon.tasks.lock().unwrap().push(plugin);
             let compact = tokio::spawn(idle_compact::run(Arc::downgrade(&daemon)));

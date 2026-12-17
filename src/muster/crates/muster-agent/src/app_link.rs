@@ -31,6 +31,13 @@ pub trait Host: Send + Sync {
     fn socket_peer(&self, _socket: &std::os::unix::net::UnixStream) -> Option<u32> {
         None
     }
+    /// Starts the app in the background and hidden, with `args` for the new
+    /// launch, when no process of it runs: the person's frontmost app keeps
+    /// the foreground. Whether a launch was asked for. A host that cannot
+    /// start the app answers no.
+    fn start_hidden(&self, _args: &[&str]) -> bool {
+        false
+    }
 }
 
 /// One app's live link, as its driver built it from the configuration.

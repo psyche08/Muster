@@ -15,6 +15,7 @@ pub mod events;
 pub mod flowbar;
 pub mod ghostty;
 mod handoff;
+pub mod hidden_launch;
 pub mod input;
 pub mod local_socket;
 pub mod lock;
