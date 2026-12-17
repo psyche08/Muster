@@ -200,7 +200,9 @@ pub enum Msg {
     },
     Multica(Result<v1::MulticaStatus, Error>),
     Vision(Result<v1::VisionStatus, Error>),
-    AxAgent(Result<v1::AxAgentStatus, Error>),
+    /// An AX agent request's answer, and after a failed change the
+    /// settings as musterd then holds them.
+    AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
     /// Time to ask the file protection extension again (ADR 0378).
     FileGuardPoll,
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
@@ -1036,7 +1038,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
         Msg::Vision(result) => vision::apply_result(state, result),
-        Msg::AxAgent(result) => ax_agent::apply_result(state, result),
+        Msg::AxAgent(result, now) => ax_agent::apply_result(state, result, now),
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {

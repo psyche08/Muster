@@ -2398,10 +2398,11 @@ message AxSnapshot {
   bool complete = 6;
 }
 message AxOutcome {
+  // An unset status reads as UNKNOWN, never as done.
   enum Status {
-    APPLIED = 0;
-    REJECTED = 1; // nothing was done
-    UNKNOWN = 2;  // it may have been done; never retried
+    UNKNOWN = 0;  // it may have been done; never retried
+    APPLIED = 1;
+    REJECTED = 2; // nothing was done
   }
   Status status = 1;
   string op_id = 2;
@@ -2440,8 +2441,8 @@ message AxAgentRequest {
   }
   Action action = 1;
   // SAVE sets only the fields it carries; an absent one keeps its stored
-  // value, so a client never writes back a value it read before another
-  // client changed it.
+  // value, so a client that sends only what it changed never writes back
+  // a value another client changed since.
   // SAVE: the API root; requests go to {base_url}/v1/... Empty for the
   // default.
   optional string base_url = 2;

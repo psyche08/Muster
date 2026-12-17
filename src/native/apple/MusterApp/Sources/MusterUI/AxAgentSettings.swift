@@ -3,11 +3,12 @@
 import MusterCore
 import SwiftUI
 
-/// The endpoint fields as typed. A Save carries only the fields the owner
-/// edited, and musterd keeps every field a SAVE does not carry, so a Save
-/// never writes back a value changed elsewhere (`muster ax config`) after
-/// this page loaded it. A field the owner has not edited follows every
-/// answer. An edited field keeps what the owner typed until an answer holds
+/// The endpoint fields as typed. A Save carries the fields the owner
+/// edited, and musterd keeps every field a SAVE does not carry. A Save with
+/// a typed key also carries the API URL and auth style this page shows,
+/// which replace any change made elsewhere (`muster ax config`) since the
+/// page last heard from musterd. A field the owner has not edited follows
+/// every answer. An edited field keeps what the owner typed until an answer holds
 /// that value, which is how a Save that landed looks; a refused Save leaves
 /// the typing in place next to its error. The key is not here: it is
 /// write-only.
@@ -60,8 +61,10 @@ struct AxAgentDraft: Equatable {
     /// `key` when one was typed. A key goes with the API URL and auth style
     /// this page shows, edited or not: the owner typed it for that
     /// endpoint, and musterd may hold another one, set elsewhere since the
-    /// page last heard from it.
+    /// page last heard from it. A key field holding only white space is no
+    /// key, as musterd reads it.
     func fill(_ request: inout Muster_V1_AxAgentRequest, key: String) {
+        let key = Self.trimmed(key)
         request.apiKey = key
         let withKey = !key.isEmpty
         if withKey || edited.contains(.baseURL) { request.baseURL = Self.trimmed(baseURL) }

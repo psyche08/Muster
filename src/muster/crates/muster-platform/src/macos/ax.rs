@@ -293,9 +293,14 @@ impl Element {
         if unsafe { AXUIElementCopyActionNames(self.raw(), &mut raw) } != 0 || raw.is_null() {
             return Vec::new();
         }
-        let names: CFArray<CFString> = unsafe { CFArray::wrap_under_create_rule(raw) };
-        // An app-made custom action name can hold an unpaired surrogate.
-        names.iter().map(|n| utf16_lossy(&n)).collect()
+        // The app builds this array: an item that is not a string is
+        // skipped, and a custom action name can hold an unpaired surrogate.
+        let names: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(raw) };
+        names
+            .iter()
+            .filter_map(|item| item.downcast::<CFString>())
+            .map(|name| utf16_lossy(&name))
+            .collect()
     }
     pub fn perform(&self, name: &str) -> Result<(), AXError> {
         let result = unsafe {

@@ -9911,7 +9911,7 @@ public nonisolated struct Muster_V1_AxOutcome: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var status: Muster_V1_AxOutcome.Status = .applied
+  public var status: Muster_V1_AxOutcome.Status = .unknown
 
   public var opID: String = String()
 
@@ -9940,44 +9940,45 @@ public nonisolated struct Muster_V1_AxOutcome: Sendable {
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
+  /// An unset status reads as UNKNOWN, never as done.
   public nonisolated enum Status: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
-    case applied // = 0
-
-    /// nothing was done
-    case rejected // = 1
 
     /// it may have been done; never retried
-    case unknown // = 2
+    case unknown // = 0
+    case applied // = 1
+
+    /// nothing was done
+    case rejected // = 2
     case UNRECOGNIZED(Int)
 
     public init() {
-      self = .applied
+      self = .unknown
     }
 
     public init?(rawValue: Int) {
       switch rawValue {
-      case 0: self = .applied
-      case 1: self = .rejected
-      case 2: self = .unknown
+      case 0: self = .unknown
+      case 1: self = .applied
+      case 2: self = .rejected
       default: self = .UNRECOGNIZED(rawValue)
       }
     }
 
     public var rawValue: Int {
       switch self {
-      case .applied: return 0
-      case .rejected: return 1
-      case .unknown: return 2
+      case .unknown: return 0
+      case .applied: return 1
+      case .rejected: return 2
       case .UNRECOGNIZED(let i): return i
       }
     }
 
     // The compiler won't synthesize support with the UNRECOGNIZED case.
     public static let allCases: [Muster_V1_AxOutcome.Status] = [
+      .unknown,
       .applied,
       .rejected,
-      .unknown,
     ]
 
   }
@@ -10035,8 +10036,8 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   public var action: Muster_V1_AxAgentRequest.Action = .get
 
   /// SAVE sets only the fields it carries; an absent one keeps its stored
-  /// value, so a client never writes back a value it read before another
-  /// client changed it.
+  /// value, so a client that sends only what it changed never writes back
+  /// a value another client changed since.
   /// SAVE: the API root; requests go to {base_url}/v1/... Empty for the
   /// default.
   public var baseURL: String {
@@ -25946,7 +25947,7 @@ nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf.
     // allocates stack space for every if/case branch local when no optimizations
     // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
     // https://github.com/apple/swift-protobuf/issues/1182
-    if self.status != .applied {
+    if self.status != .unknown {
       try visitor.visitSingularEnumField(value: self.status, fieldNumber: 1)
     }
     if !self.opID.isEmpty {
@@ -25988,7 +25989,7 @@ nonisolated extension Muster_V1_AxOutcome: SwiftProtobuf.Message, SwiftProtobuf.
 }
 
 nonisolated extension Muster_V1_AxOutcome.Status: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0APPLIED\0\u{1}REJECTED\0\u{1}UNKNOWN\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0UNKNOWN\0\u{1}APPLIED\0\u{1}REJECTED\0")
 }
 
 nonisolated extension Muster_V1_AxReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

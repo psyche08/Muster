@@ -284,13 +284,30 @@ async fn act(
         }
         Err(error) => return Err(error.into()),
     };
-    let outcome = reply.outcome.unwrap_or_default();
+    Ok(outcome(reply.outcome, &op_id))
+}
+
+/// A write's outcome. A reply without one, or with a status this build
+/// does not know, reads as unknown: it may have been done.
+fn outcome(outcome: Option<v1::AxOutcome>, op_id: &str) -> Value {
+    let Some(outcome) = outcome else {
+        return json!({
+            "status": "unknown",
+            "op_id": op_id,
+            // i18n: CLI diagnostic for the local owner's scripts
+            "message": "musterd sent no outcome; it may have been done, take a snapshot to see",
+            "took_foreground": false,
+            "value": "",
+            "value_read": false,
+            "repeated": false,
+        });
+    };
     let status = match Status::try_from(outcome.status) {
         Ok(Status::Applied) => "applied",
         Ok(Status::Rejected) => "rejected",
-        _ => "unknown",
+        Ok(Status::Unknown) | Err(_) => "unknown",
     };
-    Ok(json!({
+    json!({
         "status": status,
         "op_id": outcome.op_id,
         "message": outcome.message,
@@ -298,7 +315,7 @@ async fn act(
         "value": outcome.value,
         "value_read": outcome.value_read,
         "repeated": outcome.repeated,
-    }))
+    })
 }
 
 async fn settings(
@@ -372,4 +389,236 @@ fn status(status: &v1::AxAgentStatus) -> Value {
         "apps": status.apps,
         "message": status.message,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[derive(Parser, Debug)]
+    struct Cli {
+        #[command(subcommand)]
+        command: AxCommand,
+    }
+
+    fn parse(args: &[&str]) -> AxCommand {
+        Cli::try_parse_from(std::iter::once("ax").chain(args.iter().copied()))
+            .unwrap_or_else(|e| panic!("{args:?}: {e}"))
+            .command
+    }
+
+    fn keys(value: &Value) -> Vec<&str> {
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    // The argv the addon's muster.py builds.
+    #[test]
+    fn the_addon_argv_parses() {
+        let AxCommand::Press { reference, write } = parse(&[
+            "press",
+            "c3.12",
+            "--app",
+            "com.example.notes",
+            "--op",
+            "op-1",
+        ]) else {
+            panic!("not press")
+        };
+        assert_eq!(reference, "c3.12");
+        assert_eq!(write.app, "com.example.notes");
+        assert_eq!(write.op, "op-1");
+
+        let AxCommand::Key {
+            reference,
+            key,
+            write,
+        } = parse(&[
+            "key",
+            "c3.12",
+            "return",
+            "--app",
+            "com.example.notes",
+            "--op",
+            "op-2",
+        ])
+        else {
+            panic!("not key")
+        };
+        assert_eq!((reference.as_str(), key.as_str()), ("c3.12", "return"));
+        assert_eq!(write.op, "op-2");
+
+        let AxCommand::SetValue { text, write, .. } = parse(&[
+            "set-value",
+            "c3.4",
+            "--app",
+            "com.example.notes",
+            "--op",
+            "op-3",
+        ]) else {
+            panic!("not set-value")
+        };
+        assert_eq!(text, None, "the text comes from stdin");
+        assert_eq!(write.app, "com.example.notes");
+
+        assert!(matches!(
+            parse(&[
+                "focus",
+                "c3.4",
+                "--app",
+                "com.example.notes",
+                "--op",
+                "op-4"
+            ]),
+            AxCommand::Focus { .. }
+        ));
+        let AxCommand::Snapshot { app, max_nodes } =
+            parse(&["snapshot", "com.example.notes", "--max-nodes", "4000"])
+        else {
+            panic!("not snapshot")
+        };
+        assert_eq!((app.as_str(), max_nodes), ("com.example.notes", 4000));
+        assert!(matches!(
+            parse(&["snapshot", "com.example.notes"]),
+            AxCommand::Snapshot { max_nodes: 0, .. }
+        ));
+        assert!(matches!(parse(&["apps"]), AxCommand::Apps));
+        assert!(matches!(parse(&["session"]), AxCommand::Session));
+        assert!(matches!(parse(&["end-session"]), AxCommand::EndSession));
+    }
+
+    #[test]
+    fn config_carries_only_the_flags_given() {
+        let AxCommand::Config {
+            base_url,
+            model,
+            auth,
+            key_stdin,
+        } = parse(&["config", "--model", "m"])
+        else {
+            panic!("not config")
+        };
+        assert_eq!(model.as_deref(), Some("m"));
+        assert_eq!((base_url, auth, key_stdin), (None, None, false));
+        // An empty model is a value: the Agent SDK's default.
+        assert!(matches!(
+            parse(&["config", "--model", ""]),
+            AxCommand::Config { model: Some(m), .. } if m.is_empty()
+        ));
+        assert!(Cli::try_parse_from(["ax", "allow"]).is_err());
+        assert!(Cli::try_parse_from(["ax", "press"]).is_err());
+    }
+
+    #[test]
+    fn a_missing_or_unknown_status_reads_as_unknown() {
+        let missing = outcome(None, "op-1");
+        assert_eq!(missing["status"], "unknown");
+        assert_eq!(missing["op_id"], "op-1");
+        assert!(!missing["message"].as_str().unwrap().is_empty());
+
+        let unset = outcome(Some(v1::AxOutcome::default()), "op-1");
+        assert_eq!(unset["status"], "unknown", "the zero value is never done");
+
+        let future = outcome(
+            Some(v1::AxOutcome {
+                status: 99,
+                ..Default::default()
+            }),
+            "op-1",
+        );
+        assert_eq!(future["status"], "unknown");
+
+        for (status, shown) in [
+            (Status::Applied, "applied"),
+            (Status::Rejected, "rejected"),
+            (Status::Unknown, "unknown"),
+        ] {
+            let reply = outcome(
+                Some(v1::AxOutcome {
+                    status: status as i32,
+                    op_id: "op-2".into(),
+                    ..Default::default()
+                }),
+                "op-1",
+            );
+            assert_eq!(reply["status"], shown);
+            assert_eq!(reply["op_id"], "op-2", "the recorded op id");
+        }
+        assert_eq!(keys(&missing), keys(&unset));
+    }
+
+    // The keys the addon's muster.py reads.
+    #[test]
+    fn the_json_has_the_keys_the_addon_reads() {
+        assert_eq!(
+            keys(&outcome(None, "op")),
+            [
+                "message",
+                "op_id",
+                "repeated",
+                "status",
+                "took_foreground",
+                "value",
+                "value_read"
+            ]
+        );
+        assert_eq!(
+            keys(&app(&v1::AxApp::default())),
+            [
+                "allowed",
+                "bundle_id",
+                "frontmost",
+                "name",
+                "pid",
+                "refused"
+            ]
+        );
+        let shot = snapshot(&v1::AxSnapshot {
+            nodes: vec![v1::AxNode::default()],
+            ..Default::default()
+        });
+        assert_eq!(
+            keys(&shot),
+            ["bundle_id", "capture", "complete", "nodes", "pid", "window"]
+        );
+        assert_eq!(
+            keys(&shot["nodes"][0]),
+            [
+                "actions",
+                "depth",
+                "description",
+                "enabled",
+                "focused",
+                "identifier",
+                "placeholder",
+                "ref",
+                "role",
+                "secure",
+                "selected",
+                "subrole",
+                "title",
+                "value",
+                "value_settable"
+            ]
+        );
+        assert_eq!(
+            keys(&status(&v1::AxAgentStatus::default())),
+            [
+                "apps",
+                "auth",
+                "base_url",
+                "key_stored",
+                "message",
+                "model",
+                "supported"
+            ]
+        );
+    }
 }

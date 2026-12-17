@@ -109,6 +109,25 @@ final class AxAgentSettingsTests: XCTestCase {
         XCTAssertEqual(request.baseURL, "https://llm.example.com")
         XCTAssertEqual(request.auth, AxAgentDraft.apiKeyHeader)
         XCTAssertFalse(request.hasModel)
+
+        // A key is sent trimmed, as musterd stores it.
+        var padded = Muster_V1_AxAgentRequest()
+        draft.fill(&padded, key: "  sk-test\n")
+        XCTAssertEqual(padded.apiKey, "sk-test")
+        XCTAssertTrue(padded.hasBaseURL && padded.hasAuth)
+    }
+
+    /// A key field holding only white space is no key: an unedited page
+    /// then sends neither its API URL nor its auth style.
+    func testABlankKeyCarriesNoEndpoint() {
+        var draft = AxAgentDraft()
+        draft.load(status(baseURL: "https://llm.example.com", model: "model-1"))
+        draft.edit(.model, to: "model-2")
+        var request = Muster_V1_AxAgentRequest()
+        draft.fill(&request, key: " \t\n")
+        XCTAssertEqual(request.apiKey, "")
+        XCTAssertFalse(request.hasBaseURL || request.hasAuth)
+        XCTAssertEqual(request.model, "model-2")
     }
 
     /// Clearing the API URL saves the default, which musterd reports by

@@ -142,14 +142,18 @@ struct Target {
     generation: u64,
 }
 
-pub fn config(daemon: &Daemon) -> Config {
-    daemon
-        .store()
-        .kv_get(CONFIG_KEY)
-        .ok()
-        .flatten()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+/// The stored settings, or the defaults when none were ever saved. A
+/// store or decode failure is an error, never the defaults: a change built
+/// on them would overwrite the stored endpoint and app list, and a session
+/// would pair the stored key with the default endpoint.
+fn stored(daemon: &Daemon) -> Result<Config, Error> {
+    let unreadable =
+        |error: String| Error::Unavailable(display!(ax::SETTINGS_UNREADABLE, error = error));
+    match daemon.store().kv_get(CONFIG_KEY) {
+        Ok(None) => Ok(Config::default()),
+        Ok(Some(bytes)) => serde_json::from_slice(&bytes).map_err(|e| unreadable(e.to_string())),
+        Err(error) => Err(unreadable(error.to_string())),
+    }
 }
 
 fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
@@ -171,7 +175,7 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
             covered: daemon.covered(),
             busy: daemon.locked_use.writes.clone().try_read_owned().is_err(),
         };
-        return handle(&daemon.ax_agent, os, &config(daemon), &console, r, None).await;
+        return handle(&daemon.ax_agent, os, &stored(daemon)?, &console, r, None).await;
     };
     // A repeat is answered at once, before it waits for a turn or the
     // console: it never acts, so nothing may refuse it (SECURITY.md I4).
@@ -203,7 +207,7 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
                 let _held = Held(work, Some(guard));
                 // The list as it is now, after the wait: an app removed
                 // meanwhile is not driven.
-                let config = config(&daemon);
+                let config = stored(&daemon)?;
                 let console = || Console {
                     locked: daemon.platform().locked(),
                     covered: daemon.covered(),
@@ -622,7 +626,10 @@ async fn blocking<T: Send + 'static>(
 
 /// The local owner's settings request: get, save, test, clear the key,
 /// change the app list, or open or end a gateway session for the addon.
-pub async fn request(daemon: &Daemon, r: v1::AxAgentRequest) -> Result<v1::AxAgentStatus, Error> {
+pub async fn request(
+    daemon: &Arc<Daemon>,
+    r: v1::AxAgentRequest,
+) -> Result<v1::AxAgentStatus, Error> {
     use v1::ax_agent_request::Action;
     let action = Action::try_from(r.action).map_err(|_| {
         // i18n: diagnostic detail for a malformed local request
@@ -637,48 +644,78 @@ pub async fn request(daemon: &Daemon, r: v1::AxAgentRequest) -> Result<v1::AxAge
         });
     }
     let mut session = None;
-    // Reads and the endpoint test change nothing; everything else waits
-    // for the change before it. The test takes the lock only while it
-    // reads. Ending a session reads no settings, so a change waiting on a
-    // keychain dialog never keeps a run from ending its session.
-    let _settings = match action {
-        Action::Get | Action::Test | Action::EndSession => None,
-        _ => Some(daemon.ax_agent.settings.lock().await),
-    };
+    // Reads and the endpoint test change nothing; a new session and every
+    // change wait for the change before them. The test takes the lock only
+    // while it reads. Ending a session reads no settings, so a change
+    // waiting on a keychain dialog never keeps a run from ending its
+    // session.
     let message = match action {
         Action::Get => None,
-        Action::Save => Some(save(daemon, &r).await?),
         Action::Test => Some(test(daemon).await),
-        Action::ClearKey => {
-            key_call(key::delete).await?;
-            daemon.ax_agent.gateway.end_all();
-            Some(display!(ax::KEY_REMOVED))
-        }
-        Action::Session => {
-            session = Some(open_session(daemon).await?);
-            None
-        }
-        Action::Allow => {
-            save_config(daemon, &config(daemon).allowed(&r.apps)?)?;
-            Some(display!(ax::SAVED))
-        }
-        Action::Remove => {
-            save_config(daemon, &config(daemon).removed(&r.apps)?)?;
-            Some(display!(ax::SAVED))
-        }
         Action::EndSession => Some(if daemon.ax_agent.gateway.end(r.session_token.trim()) {
             display!(ax::SESSION_ENDED)
         } else {
             display!(ax::NO_SESSION)
         }),
+        Action::Session => {
+            let _settings = daemon.ax_agent.settings.lock().await;
+            session = Some(open_session(daemon).await?);
+            None
+        }
+        // A change runs to its end in a task of its own that holds the lock:
+        // when its caller gives up (a keychain dialog nobody answers) the
+        // request is dropped, but a keychain call it began still lands, and
+        // it must neither land unlocked, after a later change, nor skip the
+        // steps that follow it.
+        Action::Save | Action::ClearKey | Action::Allow | Action::Remove => {
+            let daemon = daemon.clone();
+            let change = tokio::spawn(async move {
+                let _settings = daemon.ax_agent.settings.lock().await;
+                change(&daemon, action, &r).await
+            });
+            Some(
+                change
+                    .await
+                    .map_err(|e| Error::Unavailable(e.to_string().into()))??,
+            )
+        }
     };
-    let mut status = config(daemon).status(true, key::exists(), message);
+    let mut status = stored(daemon)?.status(true, key::exists(), message);
     status.session = session;
     Ok(status)
 }
 
+/// One change to the settings, under the settings lock.
+async fn change(
+    daemon: &Daemon,
+    action: v1::ax_agent_request::Action,
+    r: &v1::AxAgentRequest,
+) -> Result<Text, Error> {
+    use v1::ax_agent_request::Action;
+    match action {
+        Action::Save => save(daemon, r).await,
+        // Sessions end before the key goes, so none keeps using it even if
+        // the deletion waits on a keychain dialog.
+        Action::ClearKey => {
+            daemon.ax_agent.gateway.end_all();
+            key_call(key::delete).await?;
+            Ok(display!(ax::KEY_REMOVED))
+        }
+        Action::Allow => {
+            save_config(daemon, &stored(daemon)?.allowed(&r.apps)?)?;
+            Ok(display!(ax::SAVED))
+        }
+        Action::Remove => {
+            save_config(daemon, &stored(daemon)?.removed(&r.apps)?)?;
+            Ok(display!(ax::SAVED))
+        }
+        // i18n: diagnostic detail for a malformed local request
+        _ => Err(Error::Invalid("not a settings change".into())),
+    }
+}
+
 async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
-    let current = config(daemon);
+    let current = stored(daemon)?;
     let next = current.saved(r)?;
     let new_key = r.api_key.trim().to_owned();
     if !new_key.is_empty()
@@ -694,9 +731,10 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
     // they end before anything changes; a new model name leaves running
     // agents alone. Then, when the endpoint moves, the old key goes before
     // the new endpoint is written, and the new key comes last. Wherever
-    // this stops (a keychain failure, musterd quitting, the request
-    // dropped while a keychain dialog is up), no stored state pairs the old
-    // key with the new endpoint, and no session outlives the change.
+    // this stops (a keychain failure, musterd quitting), no stored state
+    // pairs the old key with the new endpoint, and no session outlives the
+    // change. A dropped request does not stop it: it runs to its end under
+    // the lock (see request()).
     if current.moves_sessions(&next, !new_key.is_empty()) {
         daemon.ax_agent.gateway.end_all();
     }
@@ -728,7 +766,10 @@ async fn test(daemon: &Daemon) -> Text {
     // the endpoint and auth style are as they were, else it is read again.
     let (config, key) = {
         let _settings = daemon.ax_agent.settings.lock().await;
-        let config = config(daemon);
+        let config = match stored(daemon) {
+            Ok(config) => config,
+            Err(error) => return error_text(error),
+        };
         let key = key_call(|| key::get(false)).await;
         (config, key)
     };
@@ -740,7 +781,10 @@ async fn test(daemon: &Daemon) -> Text {
                 Err(error) => return display!(ax::KEY_UNREADABLE, error = error_text(error)),
             };
             let _settings = daemon.ax_agent.settings.lock().await;
-            let now = self::config(daemon);
+            let now = match stored(daemon) {
+                Ok(now) => now,
+                Err(error) => return error_text(error),
+            };
             if !config.moves_endpoint(&now) && config.auth == now.auth {
                 (now, asked)
             } else {
@@ -768,7 +812,7 @@ async fn test(daemon: &Daemon) -> Text {
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
-    let config = config(daemon);
+    let config = stored(daemon)?;
     let endpoint = config.endpoint()?;
     let key = key_call(|| key::get(false))
         .await?
@@ -1446,5 +1490,81 @@ mod tests {
         assert!(checked_op_id("has space").is_err());
         assert!(checked_op_id(&"x".repeat(MAX_OP_ID + 1)).is_err());
         assert!(checked_op_id("").unwrap().starts_with("ax-"));
+    }
+
+    async fn daemon(dir: &std::path::Path) -> Arc<Daemon> {
+        let mut config = crate::DaemonConfig::new(dir);
+        config.listen = false;
+        config.agent = None;
+        config.cloud = false;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        Daemon::start_with(config, Arc::new(crate::DefaultPlatform), None)
+            .await
+            .unwrap()
+    }
+
+    // Every request below stops at the settings read, before any keychain
+    // call: these tests never touch the owner's key.
+    #[tokio::test]
+    async fn settings_that_cannot_be_read_are_never_taken_for_the_defaults() {
+        use v1::ax_agent_request::Action;
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        assert_eq!(stored(&daemon).unwrap(), Config::default());
+        let saved = Config::default()
+            .saved(&v1::AxAgentRequest {
+                base_url: Some("https://gateway.example.com/anthropic".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        save_config(&daemon, &saved).unwrap();
+        assert_eq!(stored(&daemon).unwrap(), saved);
+
+        daemon.store().kv_set(CONFIG_KEY, b"{not json").unwrap();
+        assert!(matches!(stored(&daemon), Err(Error::Unavailable(_))));
+        if daemon.platform().ax_agent().is_some() {
+            for action in [
+                Action::Get,
+                Action::Session,
+                Action::Save,
+                Action::Allow,
+                Action::Remove,
+            ] {
+                let request = v1::AxAgentRequest {
+                    action: action as i32,
+                    model: Some("m".into()),
+                    apps: vec![APP.into()],
+                    ..Default::default()
+                };
+                assert!(
+                    matches!(
+                        request_for_test(&daemon, request).await,
+                        Err(Error::Unavailable(_))
+                    ),
+                    "{action:?}"
+                );
+            }
+            let test = request_for_test(
+                &daemon,
+                v1::AxAgentRequest {
+                    action: Action::Test as i32,
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert!(test.is_err(), "the status after a test reads them too");
+        }
+        // Nothing was written over what is stored.
+        assert_eq!(
+            daemon.store().kv_get(CONFIG_KEY).unwrap().as_deref(),
+            Some(&b"{not json"[..])
+        );
+    }
+
+    async fn request_for_test(
+        daemon: &Arc<Daemon>,
+        r: v1::AxAgentRequest,
+    ) -> Result<v1::AxAgentStatus, Error> {
+        Box::pin(super::request(daemon, r)).await
     }
 }

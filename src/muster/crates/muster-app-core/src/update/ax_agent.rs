@@ -15,15 +15,28 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::AxAgentRequest)
         return;
     };
     state.ax_agent.busy = true;
+    let get = request.action == Action::Get as i32;
     let client = ctx.backend.local().clone();
     spawn(ctx, async move {
-        let result = match unary(&client, Req::AxAgent(request)).await {
-            Ok(Resp::AxAgent(status)) => Ok(status),
-            Ok(_) => Err(unexpected()),
-            Err(error) => Err(error),
+        let result = call(&client, request).await;
+        // A change that failed may still have changed something: musterd
+        // deletes a key before it writes a new API root (ADR 0534 D3). The
+        // settings are read again, so the page shows what musterd holds
+        // next to the failure.
+        let now = match &result {
+            Err(_) if !get => call(&client, v1::AxAgentRequest::default()).await.ok(),
+            _ => None,
         };
-        Msg::AxAgent(result)
+        Msg::AxAgent(result, now)
     });
+}
+
+async fn call(client: &Client, request: v1::AxAgentRequest) -> Result<v1::AxAgentStatus, Error> {
+    match unary(client, Req::AxAgent(request)).await {
+        Ok(Resp::AxAgent(status)) => Ok(status),
+        Ok(_) => Err(unexpected()),
+        Err(error) => Err(error),
+    }
 }
 
 /// The request to send to the local musterd, or None. An embedded (phone)
@@ -66,17 +79,27 @@ fn listed(apps: &[String]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn apply_result(state: &mut State, result: Result<v1::AxAgentStatus, Error>) {
+/// A request's answer, and after a failed change the settings as musterd
+/// holds them then, if it answered.
+pub(super) fn apply_result(
+    state: &mut State,
+    result: Result<v1::AxAgentStatus, Error>,
+    now: Option<v1::AxAgentStatus>,
+) {
+    let take = |state: &mut State, mut status: v1::AxAgentStatus| {
+        status.busy = false;
+        // Only SESSION answers with a token, and this core never asks for
+        // one; the view carries none whatever musterd sends.
+        status.session = None;
+        state.ax_agent = status;
+    };
     state.ax_agent.busy = false;
     match result {
-        Ok(mut status) => {
-            status.busy = false;
-            // Only SESSION answers with a token, and this core never asks
-            // for one; the view carries none whatever musterd sends.
-            status.session = None;
-            state.ax_agent = status;
-        }
+        Ok(status) => take(state, status),
         Err(error) => {
+            if let Some(now) = now {
+                take(state, now);
+            }
             // The failure replaces the last answer's text, which would
             // otherwise be rendered over it (daemon_text::view).
             state.ax_agent.message = error.shown();
@@ -228,7 +251,7 @@ mod tests {
             }),
             ..supported()
         };
-        apply_result(&mut state, Ok(answer));
+        apply_result(&mut state, Ok(answer), None);
         assert!(!state.ax_agent.busy);
         assert!(state.ax_agent.session.is_none());
 
@@ -257,6 +280,7 @@ mod tests {
         apply_result(
             &mut state,
             Err(Error::Unavailable("musterd is not running".into())),
+            None,
         );
         let view = crate::render::view_model(&state)
             .ax_agent
@@ -269,6 +293,38 @@ mod tests {
             view.message
         );
         assert!(view.message_text.is_none());
+    }
+
+    /// A failed change shows the settings musterd holds after it: a key
+    /// deleted before the failure no longer reads as saved.
+    #[test]
+    fn a_failed_change_shows_what_musterd_holds_now() {
+        let mut state = fixtures::desktop();
+        state.ax_agent = v1::AxAgentStatus {
+            busy: true,
+            ..supported()
+        };
+        let now = v1::AxAgentStatus {
+            key_stored: false,
+            base_url: "https://gateway.example.com".into(),
+            message: "read".into(),
+            session: Some(v1::AxAgentSession::default()),
+            ..supported()
+        };
+        apply_result(
+            &mut state,
+            Err(Error::Unavailable("the keychain refused".into())),
+            Some(now),
+        );
+        assert!(!state.ax_agent.busy && !state.ax_agent.key_stored);
+        assert!(state.ax_agent.session.is_none());
+        assert_eq!(state.ax_agent.base_url, "https://gateway.example.com");
+        assert!(
+            state.ax_agent.message.contains("the keychain refused"),
+            "{}",
+            state.ax_agent.message
+        );
+        assert!(state.ax_agent.message_text.is_none());
     }
 
     /// Every core projects the page's status; only a macOS musterd sets

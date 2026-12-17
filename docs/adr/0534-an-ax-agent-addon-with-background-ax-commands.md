@@ -58,7 +58,10 @@ was captured in; the addon always gives it. The reply is an outcome:
 `applied`, `rejected` (nothing was done) or `unknown` (it may have been
 done). A repeated op id returns the recorded outcome, even after its
 capture was replaced or the screen locked, and never acts twice (I4);
-`unknown` is never retried.
+`unknown` is never retried. `UNKNOWN` is the zero value of
+`AxOutcome.Status`, so a status left unset, or one a reader does not
+know, reads as `unknown`, never as done; the CLI prints `unknown` for a
+reply that carries no outcome at all.
 
 What an outcome means is decided in Shared Rust:
 
@@ -175,10 +178,15 @@ truncate each string to 400 characters.
 `SAVE` sets only the fields it carries (base URL, model and auth style
 are `optional`; an empty base URL is the default) and the key when one
 is given, and never the app list; `ALLOW` and `REMOVE` add or take away
-only the apps they name. A change therefore never undoes another made
-since its sender last read the settings. Every action but `GET`, `TEST`
-and `END_SESSION` runs under one settings lock in musterd, so two
-changes, or a change and a new session, never interleave. `END_SESSION`
+only the apps they name. A change therefore never undoes a field it does
+not carry (the Mac page's one exception is in D5). Every action but
+`GET`, `TEST` and `END_SESSION` runs under one settings lock in musterd,
+so two changes, or a change and a new session, never interleave. A change
+(`SAVE`, `CLEAR_KEY`, `ALLOW`, `REMOVE`) runs in a task of its own that
+holds the lock until its last keychain call has returned: when its client
+gives up while a keychain dialog is up, the request is dropped but the
+change still runs to its end, so no later change or session runs in
+between and none of its steps is skipped. `END_SESSION`
 reads no settings, so a change waiting on a keychain dialog never keeps
 a run from ending its session. `TEST` reads the settings and key as one
 pair under the lock and probes after letting it go; a key read that needs
@@ -186,6 +194,11 @@ the owner (a locked keychain) is asked for outside the lock, and its
 answer is used only if the endpoint and auth style are still the same.
 `TEST` reports a missing key or an invalid base URL as such, and a
 non-2xx answer by its status.
+
+Settings that cannot be read (a store error, or a record this build
+cannot decode) are an error for every action, never the defaults: a
+change built on the defaults would overwrite the stored endpoint and app
+list, and a session would pair the stored key with the default endpoint.
 
 A key stays with the endpoint it was saved for. A `SAVE` that moves the
 API root while a key is stored, and carries no new key, is refused ("A
@@ -198,9 +211,10 @@ sessions it affects, then, when the root moves, deletes the stored key
 cannot answer; if it cannot be deleted, nothing is saved), then writes
 the settings, and stores the new key last; if the key cannot be stored,
 the settings are put back and a deleted key stays deleted.
-Wherever this stops (a keychain failure, musterd quitting, the request
-dropped while a keychain dialog is up), no stored state pairs the old
-key with the new endpoint, and no session outlives the change.
+Wherever this stops (a keychain failure, musterd quitting), no stored
+state pairs the old key with the new endpoint, and no session outlives
+the change. `CLEAR_KEY` likewise ends every session before it deletes
+the key.
 
 The key is write-only in musterd's own login-keychain item
 `dev.linsheng.musterd.ax-agent` / `api-key`, never in the kv store, logs
@@ -291,15 +305,20 @@ model, auth style, a write-only key field, Save, Test, Delete key, and
 the app list with add and remove. Rust owns the state
 (`AxAgentStatus` in the ViewModel); Swift renders it. Adding or removing
 an app sends `ALLOW` or `REMOVE` with that app alone; the app core strips
-every other field from them. Save sends only the fields the owner edited
-(and the key, once), so it never writes back values from when the page
-opened. A field the owner has not edited follows each new status; an
+every other field from them. Save sends the fields the owner edited and,
+once, the key; a Save with a key also sends the API URL and auth style
+the page shows (below). A field the owner has not edited follows each
+new status; an
 edited one keeps the typing until a status holds that value (an empty
 API URL matches the default one), so a refused Save leaves it next to its
 error. A typed key is sent with the API URL and auth style the page
 shows, edited or not, so it is stored for the endpoint the owner saw even
-if another client moved it since. The app core refuses `SESSION` and
-`END_SESSION` from the shell: they are the addon's.
+if another client moved it since; that Save replaces such a move. A key
+field holding only white space is no key, as musterd reads it. After a
+failed request other than `GET`, the app core reads the settings again
+and shows them next to the failure, so a key deleted before the failure
+(a moved root, D3) no longer reads as saved. The app core refuses
+`SESSION` and `END_SESSION` from the shell: they are the addon's.
 
 ### D6. ADR 0414 D10
 
