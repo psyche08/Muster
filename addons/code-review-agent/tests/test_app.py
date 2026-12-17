@@ -115,3 +115,20 @@ def test_bad_requests_are_refused(app):
     assert call(app, "POST", "/api/feedback", {"finding": "F-1", "verdict": "maybe"})[0] == 400
     assert call(app, "POST", "/api/nothing", {})[0] == 404
     assert call(app, "POST", "/api/message", [1, 2])[0] == 400
+
+
+def test_a_pr_can_be_opened_from_the_app(app):
+    app, cfg, _ = app
+    _, overview, _ = call(app, "GET", "/api/overview")
+    assert overview["projects"] == ["api", "web"]
+    status, queued, _ = call(app, "POST", "/api/open-pr", {"project": "api", "pr": 9, "title": "Retry"})
+    assert status == 200 and queued["event_id"]
+    assert call(app, "POST", "/api/open-pr", {"project": "api", "pr": "9"})[0] == 400
+    assert call(app, "POST", "/api/open-pr", {"project": "mobile", "pr": 1})[0] == 400
+    store = Store(cfg.state_dir / "review-agent.db")
+    try:
+        [event] = store.list_events("queued", 10)
+        assert event["type"] == "pr.opened" and json.loads(event["payload"]) == {
+            "project": "api", "pr": 9, "title": "Retry"}
+    finally:
+        store.close()

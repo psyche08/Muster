@@ -1,8 +1,9 @@
-# addons/code-review-agent (ADRs 0507, 0528): a standalone Python package and
+# addons/code-review-agent (ADRs 0507, 0532, 0533, 0534): a standalone Python package and
 # app, checked on its own so a change there does not run the Muster core suite
 # and vice versa. The tests use scripted agents: no model calls and no
-# credentials. The app job builds the self-contained app (bundled Python);
-# no Muster package contains it.
+# credentials. The swift job tests the macOS app's core on Linux; the app job
+# builds the self-contained app (bundled Python, and on macOS the native
+# app); no Muster package contains it.
 name: code-review-agent
 
 on:
@@ -32,13 +33,26 @@ jobs:
       - run: ruff check src tests
       - run: python -m pytest -q
 
+  swift:
+    name: macOS app core and strings (swift test on Linux)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: addons/code-review-agent/macos
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: python3 scripts/check-strings.py
+      - run: swift test
+
   app:
     name: app (${{ matrix.os }})
-    needs: check
+    needs: [check, swift]
     strategy:
       matrix:
         # Linux on every change keeps the packaging working; macOS runners
-        # cost more, so the macOS app is built on a manual run.
+        # cost more, so the macOS app (SwiftUI and engine) is built on a
+        # manual run.
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-latest", "macos-14"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:

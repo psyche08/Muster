@@ -125,6 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
     app = sub.add_parser("app", help="run the worker with the local web UI")
     app.add_argument("--port", type=int, default=8765, help="port (default 8765; 0 picks a free one)")
     app.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    app.add_argument("--shell", action="store_true",
+                     help="engine of the macOS app: print a JSON ready line, no browser, exit with the parent")
+
+    init = sub.add_parser("init", help="write a starter config (to --config, $REVIEW_AGENT_CONFIG or "
+                                       "~/.config/review-agent/review-agent.toml) unless it exists")
+    init.add_argument("--language", default="English", help="language of the reviews (default English)")
 
     login = sub.add_parser("codex-login", help="sign the Codex reviewer in (codex login, in codex.home)")
     login.add_argument("status", nargs="?", choices=["status"], help="show whether it is signed in")
@@ -143,6 +149,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None, *, runner_factory: RunnerFactory = _default_runner) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "init":
+        from .starter import write_starter
+
+        path = Path(args.config or os.environ.get("REVIEW_AGENT_CONFIG")
+                    or "~/.config/review-agent/review-agent.toml").expanduser()
+        try:
+            written = write_starter(path, language=args.language)
+        except ValueError as exc:
+            print(f"review-agent: {exc}", file=sys.stderr)
+            return 2
+        _print({"config": str(path), "written": written})
+        return 0
     try:
         cfg = load_config(args.config)
     except ConfigError as exc:
@@ -265,7 +283,8 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
             _report(outcome, cfg, worker_store, Notifier(cfg.notify, worker_store, auth=cfg.auth), im=im)
 
         app = App(cfg, lambda c, s: _orchestrator(c, s, runner_factory), on_outcome=push)
-        return run_app(app, port=args.port, open_browser=not args.no_browser)
+        return run_app(app, port=0 if args.shell else args.port, open_browser=not (args.no_browser or args.shell),
+                       shell=args.shell)
 
     if cmd == "codex-login":
         import subprocess

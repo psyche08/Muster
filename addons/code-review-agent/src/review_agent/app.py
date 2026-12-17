@@ -11,6 +11,13 @@ Only this machine can connect. Every API call needs the token in the URL
 the app prints (and opens), and requests whose Host header is not this
 server's are refused, so a web page open in the browser cannot drive the
 agent.
+
+`review-agent app --shell` is the engine of the native macOS app
+(`macos/`): no browser, one JSON line on stdout once the server listens
+(port, token, version, config and state paths), and the process ends with
+its parent: when the app quits or crashes, or on SIGTERM. (Not on stdin's
+end: the engine's own commands inherit stdin, and one waiting on it would
+hang.)
 """
 
 from __future__ import annotations
@@ -18,10 +25,14 @@ from __future__ import annotations
 import asyncio
 import getpass
 import json
+import os
 import re
 import secrets
+import signal
+import socket
 import sys
 import threading
+import time
 import webbrowser
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -30,7 +41,7 @@ from importlib import resources
 from typing import Any, Callable, Iterator
 from urllib.parse import parse_qs, urlparse
 
-from . import knowledge, knowledge_repo
+from . import __version__, knowledge, knowledge_repo
 from .activity import read_activity
 from .budget import CreditLedger
 from .config import Config
@@ -89,6 +100,9 @@ class App:
 
     def _work(self) -> None:
         store = Store(self.db_path)
+        freed = store.recover_orphans(socket.gethostname(), _alive)
+        if freed:
+            print(f"review-agent app: resumed reviews interrupted earlier: {', '.join(freed)}", file=sys.stderr)
         orch = self.make_orchestrator(self.cfg, store)
 
         def handled(outcome: Outcome) -> None:
@@ -144,6 +158,11 @@ class App:
                 event, _ = orch.emit("session.message", {
                     "project": project, "pr": pr, "body": str(body["body"]), "mode": body.get("mode", "ask"),
                     "author": getpass.getuser()})
+            elif path == "/api/open-pr":
+                # Start reviewing a PR the engine has not seen: its head is fetched from the PR ref.
+                body_pr = {"project": str(body["project"]), "pr": body["pr"]}
+                body_pr.update({k: str(body[k]) for k in ("title", "requirement") if body.get(k)})
+                event, _ = orch.emit("pr.opened", body_pr)
             elif path == "/api/review-now":
                 project, pr = parse_review_key(str(body["key"]))
                 event, _ = orch.emit("review.run", {"project": project, "pr": pr})
@@ -162,7 +181,7 @@ class App:
         reviews = []
         for r in store.list_reviews():
             if not r["key"].startswith("pr:"):
-                continue  # requirement reviews from before ADR 0528
+                continue  # requirement reviews from before ADR 0532
             project, pr = parse_review_key(r["key"])
             row = store.get_pr(project, pr)
             last = store.rounds(r["key"])[-1:] or [None]
@@ -173,7 +192,8 @@ class App:
                 "open": len(store.findings(r["key"], ("open", "acknowledged"))),
                 "running": f"{project}#{pr}" in running,
             })
-        return {"reviews": reviews, "queued": len(queued), "engines": list(self.cfg.review.engines),
+        return {"reviews": reviews, "queued": len(queued), "running": len(running), "version": __version__,
+                "engines": list(self.cfg.review.engines), "projects": sorted(self.cfg.projects),
                 "language": self.cfg.review.language,
                 "budget": CreditLedger(store, self.cfg.budget).status().as_dict()}
 
@@ -306,16 +326,47 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def run_app(app: App, *, port: int, open_browser: bool) -> int:
+def run_app(app: App, *, port: int, open_browser: bool, shell: bool = False) -> int:
+    if shell:
+        # A parent that starts us from a thread blocking signals (Swift
+        # concurrency on Linux does) passes the block on: SIGTERM would never
+        # arrive, nor reach the commands we start. Clear it before any thread exists.
+        signal.pthread_sigmask(signal.SIG_SETMASK, [])
     url = app.start(port)
-    print(f"review-agent app: {url}", flush=True)
-    if open_browser:
-        webbrowser.open(url)
+    if shell:
+        host, bound = app.server.server_address[:2]
+        print(json.dumps({"ready": True, "host": host, "port": bound, "token": app.token, "version": __version__,
+                          "config": str(app.cfg.path or ""), "state_dir": str(app.cfg.state_dir),
+                          "engines": list(app.cfg.review.engines)}), flush=True)
+    else:
+        print(f"review-agent app: {url}", flush=True)
+        if open_browser:
+            webbrowser.open(url)
     try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
+        if shell:
+            signal.signal(signal.SIGTERM, _stop)
+            parent = os.getppid()
+            while os.getppid() == parent:   # reparented: the app is gone
+                time.sleep(1)
+        else:
+            threading.Event().wait()
+    except (KeyboardInterrupt, SystemExit):
         pass
     finally:
         app.shutdown()
     return 0
+
+
+def _stop(signum: int, frame: Any) -> None:
+    raise SystemExit(0)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 

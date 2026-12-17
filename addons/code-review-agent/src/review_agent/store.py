@@ -13,7 +13,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -351,6 +351,29 @@ class Store:
             (subject, after_id, *types),
         ).fetchone()
         return int(row["id"]) if row else None
+
+    def recover_orphans(self, host: str, alive: Callable[[int], bool]) -> list[str]:
+        """Free the reviews of this host's workers that stopped mid-event (say, the app was quit).
+
+        Their leases are released, their events queued again and their
+        unfinished rounds marked failed, so the review does not wait for the
+        lease to expire.
+        """
+        now = self.now()
+        freed: list[str] = []
+        with self.tx() as db:
+            for row in db.execute("SELECT key, owner FROM leases").fetchall():
+                owner_host, _, pid = row["owner"].rpartition(":")
+                if owner_host != host or not pid.isdigit() or alive(int(pid)):
+                    continue
+                key = row["key"]
+                db.execute("DELETE FROM leases WHERE key=?", (key,))
+                db.execute("UPDATE events SET status='queued', updated_at=? WHERE status='running' AND subject=?",
+                           (now, key.removeprefix("pr:")))
+                db.execute("UPDATE rounds SET status='failed', error=?, finished_at=? "
+                           "WHERE review_key=? AND status='running'", ("interrupted: the worker stopped", now, key))
+                freed.append(key)
+        return freed
 
     def requeue_stale_running(self, older_than: timedelta) -> int:
         """Return events left 'running' by a crashed process to the queue."""

@@ -5,7 +5,7 @@ An event-driven code review agent built on the
 an optional second reviewer on the
 [Codex SDK](https://developers.openai.com/codex/sdk), kept as an addon beside
 Muster ([ADR 0507](../../docs/adr/0507-code-review-agent-addon.md),
-[ADR 0528](../../docs/adr/0528-review-agent-two-reviewers-sessions-knowledge-and-app.md)).
+[ADR 0532](../../docs/adr/0532-review-agent-two-reviewers-sessions-knowledge-and-app.md)).
 It does not depend on any Muster crate, and it is built and released as its
 own app: no Muster package contains it.
 
@@ -39,9 +39,11 @@ own app: no Muster package contains it.
   files it touches) are kept, fed into later reviews, and can be exported as
   Markdown. Curated knowledge can live in a git repository: reviews read it
   as trusted memory, and what they learn is proposed back as a pull request.
-- **App**: `review-agent app` shows each PR's session, live progress and
-  findings in the browser and takes your messages. The app is built with its
-  own Python runtime, so a machine needs nothing else installed.
+- **App**: on macOS, a native app (SwiftUI) shows each PR's session, live
+  progress and findings, takes your messages, and keeps reviewing from the
+  menu bar; elsewhere `review-agent app` serves the same in the browser. The
+  app is built with its own Python runtime, so a machine needs nothing else
+  installed.
 - **Simulated environment**: builds, tests and ad-hoc commands run in
   disposable Docker containers without network, and several projects can be
   brought up together with Docker Compose, either to run integration tests
@@ -96,8 +98,8 @@ that hit the monthly limit are deferred to the next cycle.
 
 The app (see [Building the app](#building-the-app)) is a folder with its own
 Python: unpack `review-agent-<version>-<platform>.tar.gz` and run
-`bin/review-agent`; on macOS, `Review Agent.app` opens the web UI. Or install
-the package into a Python 3.11+ of your own:
+`bin/review-agent`; on macOS, open `Review Agent.app` (next section). Or
+install the package into a Python 3.11+ of your own:
 
 ```sh
 cd addons/code-review-agent
@@ -139,10 +141,48 @@ memory); **Send + review** runs a round with your message as an instruction.
 memories waiting for approval.
 
 Only this machine can connect: every API call needs the token in the URL the
-app prints, and requests with another `Host` header are refused. On macOS
-the app reads its config from `$REVIEW_AGENT_CONFIG`, by default
-`~/.config/review-agent/review-agent.toml`, and logs to
-`~/Library/Logs/review-agent.log`.
+app prints, and requests with another `Host` header are refused.
+
+### The macOS app
+
+`Review Agent.app` ([ADR 0534](../../docs/adr/0534-review-agent-native-macos-app.md),
+source in [`macos/`](macos)) is the same app in native windows, for macOS 14
+or later. It runs the engine inside it (`Contents/Resources/engine`) as
+`review-agent app --shell` and shows what the engine's API serves; the
+reviews themselves happen in the engine.
+
+- **First start**: without a config the window offers to write a starter
+  one (`review-agent init`) to `~/.config/review-agent/review-agent.toml`,
+  or to choose an existing file. Add your projects to it and restart the
+  engine (Review menu, or Settings).
+- **Main window**: the PRs on the left; for the selected one, **Session**
+  (rounds, messages, failed events, live activity, and the composer: **Ask**
+  ⌘↩, **Send + Review** ⇧⌘↩), **Findings** (a table; the inspector shows the
+  finding, what running its check showed, and the feedback buttons) and
+  **Knowledge**. **Review Now** (⌘R) runs a round; **New Review** (⌘N)
+  starts on a PR the engine has not seen.
+- **Memory** (⇧⌘M): memories waiting for approval, active and archived, and
+  the knowledge repository with **Sync Now** and **Propose Now**.
+- **Settings**: the config file, the engine (status, version, restart, log)
+  and the Codex reviewer's sign-in (`codex-login`, with ChatGPT in the
+  browser or an API key, which goes to `codex login` and is not kept by
+  the app).
+- Closing the window keeps reviewing; the menu bar item shows what runs and
+  a notification says when a review is done. Quitting stops the engine; a
+  round it interrupts is run again at the next start.
+
+The engine gets the PATH of your login shell (plus `/opt/homebrew/bin` and
+`/usr/local/bin`), so `git`, `gh`, `docker` and `codex` installed there are
+found, and `GIT_TERMINAL_PROMPT=0`. It logs to
+`~/Library/Logs/Review Agent/engine.log`. The interface is in English or
+Simplified Chinese, following the system.
+
+To work on the app, run it against a development engine:
+
+```sh
+cd macos
+REVIEW_AGENT_ENGINE=$PWD/../.venv/bin/review-agent swift run ReviewAgent
+```
 
 ## Running on your own computer from a chat
 
@@ -520,7 +560,7 @@ The PR under review is untrusted input, so the agent is locked down:
 ## Building the app
 
 ```sh
-python3 packaging/build_app.py [--out dist] [--no-codex]
+python3 packaging/build_app.py [--out dist] [--no-codex] [--sign "Developer ID Application: …"]
 ```
 
 builds `dist/review-agent-<version>-<platform>/` and a `.tar.gz` of it on
@@ -528,14 +568,21 @@ macOS or Linux, for the machine's own platform: CPython from
 python-build-standalone (fetched with a pinned `uv`, which checks each
 download against its recorded SHA-256), with the package, the Claude Agent
 SDK and the Codex SDK installed into it, and `bin/review-agent`, which runs
-that Python isolated (`-I`). On macOS it adds `Review Agent.app`. The build
-runs a smoke test of the launcher, the SDK imports and the package data.
+that Python isolated (`-I`). On macOS it also builds the native app with
+`swift build` (Xcode or the Command Line Tools) and adds `Review Agent.app`,
+with that tree as its engine. The build runs a smoke test of the launcher,
+the SDK imports and the package data, and checks the app's signature.
 
 The `app` job of the `code-review-agent` workflow builds it for Linux on
 every change, and for macOS (arm64) as well when the workflow is run by
-hand; the archives are kept as workflow artifacts. The bundled binaries are
-not code-signed: on macOS, clear the quarantine flag of a downloaded copy
-(`xattr -dr com.apple.quarantine "Review Agent.app"`) or sign it yourself.
+hand; the archives are kept as workflow artifacts. The app is signed ad hoc:
+on macOS, clear the quarantine flag of a downloaded copy
+(`xattr -dr com.apple.quarantine "Review Agent.app"`). With `--sign`, every
+binary inside is signed with that Developer ID, the hardened runtime and
+`macos/Bundle/ReviewAgent.entitlements` (JIT and unsigned executable memory
+for the Claude Code CLI and Python, other teams' libraries for the bundled
+wheels); notarize the result with `xcrun notarytool submit --wait` and
+`xcrun stapler staple`.
 This app is not a Muster package and is not published through Muster's
 update feed.
 
@@ -558,3 +605,17 @@ sandbox's environment. It checks the SDK options, the review kit and the
 path guard, and drives the Codex runner through a stand-in for the Codex
 SDK, but makes no model calls. The Docker backend is covered by its command
 line only.
+
+The macOS app's core (`macos/Sources/ReviewAgentCore`) is Foundation only
+and is tested on macOS or Linux:
+
+```sh
+cd macos && swift test && python3 scripts/check-strings.py
+```
+
+Its tests decode API answers captured from the engine, drive the client,
+the engine process and the app model against a fake engine
+(`Tests/Fixtures/fake-engine.py`), and check that the engine ends with the
+app. With `REVIEW_AGENT_LIVE_ENGINE` and `REVIEW_AGENT_LIVE_CONFIG` set they
+also run against a real engine. `check-strings.py` checks that every text
+the app shows is translated.

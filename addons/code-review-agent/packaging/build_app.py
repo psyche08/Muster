@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the review agent as a standalone app with its own Python runtime.
 
-    python3 packaging/build_app.py [--out dist] [--no-codex]
+    python3 packaging/build_app.py [--out dist] [--no-codex] [--sign IDENTITY]
 
 The result needs nothing installed on the target machine except, for the
 docker sandbox backend, Docker:
@@ -12,12 +12,18 @@ docker sandbox backend, Docker:
                               review agent, the Claude Agent SDK (which
                               carries the Claude Code CLI) and, unless
                               --no-codex, the Codex SDK and CLI installed
-    Review Agent.app          (macOS) opens the local web UI; same tree inside
+    Review Agent.app          (macOS) the native app (macos/, ADR 0530):
+      Contents/MacOS/ReviewAgent        SwiftUI, built here with `swift build`
+      Contents/Resources/engine/        the tree above, which the app runs as
+                                        `review-agent app --shell`
 
 and a .tar.gz of it next to the folder. The runtime is fetched with uv, which
 checks each download against the SHA-256 recorded in uv's own release; the
-uv and Python versions are pinned below, so a build is repeatable. The
-bundled binaries are not code-signed (see the README).
+uv and Python versions are pinned below, so a build is repeatable.
+
+The app is signed ad hoc unless --sign names a Developer ID: then every
+binary inside is signed with it, with the hardened runtime and
+macos/Bundle/ReviewAgent.entitlements, ready to notarize (see the README).
 
 This app is built and released on its own: no Muster package contains it.
 """
@@ -46,38 +52,10 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 exec "$here/../python/bin/python3" -I -m review_agent "$@"
 """
 
-# The macOS app opens the web UI. Started from Finder it has no terminal and
-# no working directory, so the config comes from a fixed place and the output
-# goes to a log; a failure is shown in a dialog.
-MAC_LAUNCHER = """#!/bin/sh
-here=$(cd "$(dirname "$0")" && pwd -P)
-export REVIEW_AGENT_CONFIG="${REVIEW_AGENT_CONFIG:-$HOME/.config/review-agent/review-agent.toml}"
-log="$HOME/Library/Logs/review-agent.log"
-mkdir -p "$(dirname "$log")"
-"$here/../Resources/review-agent/bin/review-agent" app "$@" >>"$log" 2>&1 || {
-  tail -n 5 "$log" | /usr/bin/osascript -e 'on run' -e 'set msg to do shell script "cat"' \\
-    -e 'display alert "Review Agent stopped" message msg & return & "Log: ~/Library/Logs/review-agent.log"' \\
-    -e 'end run' >/dev/null 2>&1
-  exit 1
-}
-"""
-
-INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>{name}</string>
-  <key>CFBundleDisplayName</key><string>{name}</string>
-  <key>CFBundleIdentifier</key><string>dev.muster.review-agent</string>
-  <key>CFBundleVersion</key><string>{version}</string>
-  <key>CFBundleShortVersionString</key><string>{version}</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleExecutable</key><string>review-agent-app</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>LSUIElement</key><true/>
-</dict>
-</plist>
-"""
+MACOS = PROJECT / "macos"
+# Mach-O magic numbers: thin 32/64-bit either byte order, and universal.
+MACHO = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
+UNIVERSAL = b"\xca\xfe\xba\xbe"
 
 
 def run(*cmd: str | Path, **kw) -> None:
@@ -114,7 +92,7 @@ def platform_tag() -> str:
     return f"{system}-{ {'aarch64': 'arm64', 'amd64': 'x86_64'}.get(machine, machine) }"
 
 
-def build(out: Path, *, codex: bool) -> Path:
+def build(out: Path, *, codex: bool, sign: str | None = None) -> Path:
     version = tomllib.loads((PROJECT / "pyproject.toml").read_text())["project"]["version"]
     name = f"review-agent-{version}-{platform_tag()}"
     root = out / name
@@ -135,15 +113,7 @@ def build(out: Path, *, codex: bool) -> Path:
     smoke_test(root, codex=codex)
 
     if sys.platform == "darwin":
-        app = out / f"{APP_NAME}.app"
-        if app.exists():
-            shutil.rmtree(app)
-        (app / "Contents" / "MacOS").mkdir(parents=True)
-        (app / "Contents" / "Info.plist").write_text(INFO_PLIST.format(name=APP_NAME, version=version))
-        exe = app / "Contents" / "MacOS" / "review-agent-app"
-        exe.write_text(MAC_LAUNCHER)
-        exe.chmod(0o755)
-        shutil.copytree(root, app / "Contents" / "Resources" / "review-agent", symlinks=True)
+        mac_app(out / f"{APP_NAME}.app", engine=root, version=version, sign=sign)
 
     archive = out / f"{name}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
@@ -152,6 +122,53 @@ def build(out: Path, *, codex: bool) -> Path:
             tar.add(out / f"{APP_NAME}.app", arcname=f"{name}/{APP_NAME}.app")
     print(f"built {archive}")
     return archive
+
+
+def mac_app(app: Path, *, engine: Path, version: str, sign: str | None) -> None:
+    """Review Agent.app: the SwiftUI app with the engine in its resources."""
+    if not shutil.which("swift"):
+        raise SystemExit("the macOS app needs Swift: install Xcode or the Command Line Tools (xcode-select --install)")
+    run("swift", "build", "-c", "release", "--product", "ReviewAgent", "--package-path", MACOS)
+    bin_dir = subprocess.run(["swift", "build", "-c", "release", "--package-path", str(MACOS), "--show-bin-path"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+    if app.exists():
+        shutil.rmtree(app)
+    contents = app / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    shutil.copy2(Path(bin_dir) / "ReviewAgent", contents / "MacOS" / "ReviewAgent")
+    (contents / "Info.plist").write_text((MACOS / "Bundle" / "Info.plist").read_text().replace("__VERSION__", version))
+    resources = contents / "Resources"
+    shutil.copytree(engine, resources / "engine", symlinks=True)
+    for strings in (MACOS / "Bundle").glob("*.lproj"):
+        shutil.copytree(strings, resources / strings.name)
+    sign_app(app, sign)
+    run("plutil", "-lint", contents / "Info.plist")
+    run("codesign", "--verify", "--strict", "--verbose=1", app)
+    run(resources / "engine" / "bin" / "review-agent", "--help", stdout=subprocess.DEVNULL)
+
+
+def sign_app(app: Path, identity: str | None) -> None:
+    """Ad hoc, or with a Developer ID: then each binary inside first, deepest first."""
+    if identity is None:
+        run("codesign", "--force", "--sign", "-", app)
+        return
+    flags = ["--force", "--timestamp", "--options", "runtime", "--entitlements",
+             str(MACOS / "Bundle" / "ReviewAgent.entitlements"), "--sign", identity]
+    inner = [p for p in (app / "Contents" / "Resources" / "engine").rglob("*")
+             if p.is_file() and not p.is_symlink() and is_macho(p)]
+    for path in sorted(inner, key=lambda p: len(p.parts), reverse=True):
+        run("codesign", *flags, path, stdout=subprocess.DEVNULL)
+    run("codesign", *flags, app / "Contents" / "MacOS" / "ReviewAgent")
+    run("codesign", *flags, app)
+
+
+def is_macho(path: Path) -> bool:
+    with path.open("rb") as fh:
+        head = fh.read(8)
+    if head[:4] in MACHO:
+        return True
+    # A universal binary; Java class files share the magic but have a large second word.
+    return head[:4] == UNIVERSAL and 0 < int.from_bytes(head[4:8], "big") < 20
 
 
 def smoke_test(root: Path, *, codex: bool) -> None:
@@ -171,8 +188,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=PROJECT / "dist", help="output directory (default ./dist)")
     ap.add_argument("--no-codex", action="store_true", help="leave out the Codex SDK and CLI (Claude only)")
+    ap.add_argument("--sign", metavar="IDENTITY",
+                    help="macOS: sign the app with this Developer ID instead of ad hoc, ready to notarize")
     args = ap.parse_args()
-    build(args.out.resolve(), codex=not args.no_codex)
+    build(args.out.resolve(), codex=not args.no_codex, sign=args.sign)
 
 
 if __name__ == "__main__":
