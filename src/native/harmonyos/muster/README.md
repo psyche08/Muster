@@ -75,6 +75,40 @@ outside the repository. Only the devices that profile lists can install it;
 `hdc install` works for them. Installing a HAP downloaded from the release
 page without `hdc` is unverified.
 
+### Install manifest (ADR 0535)
+
+A phone installs a newer version through the system's designated-device
+installer. When the update reminder finds a signed manifest for that version
+on the update site, its Update button opens that installer. Write the
+manifest from the signed release HAP, sign it on the release Mac, check it,
+then mirror the three files to the site's `/muster/harmonyos/` directory:
+
+```sh
+M=../../../muster/deploy/phone/harmonyos-manifest.py
+$M write entry/build/default/outputs/default/entry-default-signed.hap out
+java -jar manifest-sign-tool-1.0.0.jar -operation sign -mode localjks \
+  -inputFile out/Muster-1.9.3-harmonyos.unsigned.json5 \
+  -outputFile out/Muster-1.9.3-harmonyos.json5 \
+  -keystore <release .p12> -keystorepasswd <...> -keyaliaspasswd <...> \
+  -privatekey <key alias>
+$M check entry/build/default/outputs/default/entry-default-signed.hap out/Muster-1.9.3-harmonyos.json5
+```
+
+- `write` reads the bundle name, version code, version name and API levels
+  from the HAP's `module.json`. It hashes the HAP and points every URL at
+  `https://www.linsheng.dev/muster/harmonyos/`. It stages the HAP under its
+  release name and the app icon beside the unsigned manifest.
+- Huawei's signing tool is `manifest-sign-tool-1.0.0.jar`, from the
+  `arkin-internal-testing/internal-testing` repository on Gitee. It needs
+  JDK 8 (1.8.0_3x or later) and the `.p12` that signed the HAP. It stays on
+  the release Mac with the rest of the signing material.
+- `check` refuses a manifest that no longer matches the HAP, is unsigned, or
+  is not plain JSON, because the reminder reads it as JSON. Publish the HAP
+  and icon before the manifest: the reminder offers the installer as soon as
+  the manifest is there.
+- The site must answer `HEAD` with each file's size and a `Range` request
+  with `206`. Raise `versionCode` in `AppScope/app.json5` for every release.
+
 ### Emulator
 
 DevEco's emulator CLI can create a Mate X7 running HarmonyOS 7.0.0 (API 26):

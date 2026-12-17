@@ -81,12 +81,14 @@ but stopped iTerm2 remains a distinct observation.
   and also written to `app.log` as one warning line, so the hourly
   unattended checks leave a record (ADR 0458).
 
-## Phone update reminder (ADR 0417, ADR 0419)
+## Phone update reminder (ADR 0417, ADR 0419, ADR 0535)
 
 Phones do not update themselves. At launch and on return to the foreground
 (at most once an hour) the app asks where its platform's packages are
 published whether a newer one exists. If one does, it shows a dialog at most
-once per local calendar day. TestFlight installations never remind.
+once per published version and local calendar day: a version published
+later the same day gets its own reminder. TestFlight installations never
+remind.
 
 - **iOS** reads `https://linsheng.dev:8443/muster/ios/version.json`:
 
@@ -105,7 +107,9 @@ once per local calendar day. TestFlight installations never remind.
     and carries `Muster-<x.y.z>-android.apk` or
     `Muster-<x.y.z>-harmonyos.hap` is compared with the installed version
     name.
-  - **Update** opens that release's page.
+  - **Update** opens that release's page. On HarmonyOS, when the update
+    site holds a signed install manifest for that version, **Update** opens
+    the system's designated-device installer instead (see below).
   - Attach the packages with
     `src/muster/deploy/phone/publish-github.py v<x.y.z> --apk … --hap …`.
     It checks and stages; `--publish` uploads.
@@ -114,6 +118,31 @@ once per local calendar day. TestFlight installations never remind.
     (`MUSTER_ANDROID_SIGNING`, see the Android README). The publisher merges
     the packages' digests into the release's `SHA256SUMS` and checks
     GitHub's digests after uploading.
+- **HarmonyOS installation (ADR 0535).** An app cannot install a package
+  itself, and a phone cannot install a HAP from the release page. Huawei's
+  designated-device release (formerly internal testing) has the system
+  download, verify and install it from a signed manifest instead.
+  - Once a newer release is found, the app asks for
+    `https://www.linsheng.dev/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
+    If that manifest is signed and names this app, version and host,
+    **Update** opens
+    `store://enterprise/manifest?url=<the manifest URL, encodeURIComponent-encoded>`.
+    The dialog then asks "Download and install it now?" instead of pointing
+    at the download page.
+  - The system asks again before it installs, and may ask for the Huawei
+    account or biometrics. If it cannot open the link, the release page
+    opens instead. Without a manifest, **Update** opens the release page as
+    before.
+  - Only devices listed in the `internaltesting` profile can install, with
+    developer mode on, and an installation is valid for 90 days. The
+    installer wants the manifest, HAP and icon on the one host the manifest
+    names, with no port and no query. That is why the manifest points at the
+    site on the standard port rather than at `:8443` or a GitHub asset, which
+    redirects to another host.
+  - Write and check the manifest with
+    `src/muster/deploy/phone/harmonyos-manifest.py`, and sign it on the
+    release Mac with Huawei's manifest signing tool and the key that signed
+    the HAP. The HarmonyOS README has the steps.
 
 ## Multica container: install, version and manual upgrade
 

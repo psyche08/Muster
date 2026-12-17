@@ -397,6 +397,9 @@ pub enum EffectKind {
     /// A recording for the OS's own speech recognizer (ADR 0503); its
     /// chat is in `State::voice_runtime`.
     Speech,
+    /// The HarmonyOS installer link for a newer release (ADR 0535); its
+    /// fallback page is in `State::app_update`.
+    InstallUpdate,
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.

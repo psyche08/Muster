@@ -1,8 +1,9 @@
 //! The phone update reminder (ADR 0417). A phone cannot replace its own app,
 //! so Shared Rust only decides whether to remind: it asks where the
 //! platform's packages are published whether a newer one exists, and shows a
-//! dialog at most once per local calendar day. The shell renders the dialog;
-//! "Update" opens the download page.
+//! dialog at most once per published version and local calendar day
+//! (ADR 0535). The shell renders the dialog; "Update" opens the download
+//! page.
 //!
 //! iOS reads the build number published next to its registered-device OTA
 //! page. Android and HarmonyOS packages are assets of the product's GitHub
@@ -10,9 +11,17 @@
 //! compares the newest one carrying this platform's package with this app's
 //! product version.
 //!
+//! HarmonyOS installs the package itself (ADR 0535): when the update site
+//! holds a signed install manifest for that version, "Update" opens the
+//! system's designated-device installer link for it, which downloads,
+//! verifies and installs the HAP, instead of the release page, where a phone
+//! cannot install it. An app cannot install a package itself.
+//!
 //! Neither answer is signed: the worst a forged one can do is show the
-//! reminder, which only ever opens the OTA page or a release page of the
-//! repository compiled in here.
+//! reminder, which only ever opens the OTA page, a release page of the
+//! repository compiled in here, or the installer link for a manifest on the
+//! update site compiled in here, which the system verifies against the
+//! release signature.
 use muster_i18n::t;
 use muster_proto::app;
 use std::path::{Path, PathBuf};
@@ -41,6 +50,15 @@ const MAX_VERSION_FILE: usize = 4096;
 /// Ten releases measured 50 KiB in December 2026.
 const MAX_RELEASE_LIST: usize = 1024 * 1024;
 const RECORD: &str = "app-update.json";
+/// Where the HarmonyOS install manifest and its HAP are mirrored (ADR 0535):
+/// the update site on the standard HTTPS port, since the installer wants the
+/// manifest, the package and the icon on one host named in the manifest, and
+/// a GitHub asset URL redirects to another host.
+const HARMONYOS_SITE_HOST: &str = "www.linsheng.dev";
+const HARMONYOS_SITE_DIR: &str = "/muster/harmonyos/";
+const HARMONYOS_BUNDLE: &str = "dev.linsheng.muster";
+/// The installer's own limit for a manifest.
+const MAX_MANIFEST: usize = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -72,6 +90,57 @@ impl Platform {
             Self::HarmonyOs => Some(format!("Muster-{version}-harmonyos.hap")),
         }
     }
+}
+
+/// Where the signed install manifest for a HarmonyOS version is published
+/// (ADR 0535), beside its HAP on the update site.
+fn harmonyos_manifest_path(version: &str) -> String {
+    format!("{HARMONYOS_SITE_DIR}Muster-{version}-harmonyos.json5")
+}
+
+/// The link that has HarmonyOS download, verify and install the package a
+/// manifest describes: `store://enterprise/manifest?url=` with the manifest's
+/// URL encoded as `encodeURIComponent` would.
+pub fn harmonyos_install_link(manifest_url: &str) -> String {
+    const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'!')
+        .remove(b'~')
+        .remove(b'*')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')');
+    format!(
+        "store://enterprise/manifest?url={}",
+        percent_encoding::utf8_percent_encode(manifest_url, COMPONENT)
+    )
+}
+
+/// Whether `bytes` is the published manifest for this app at `version`: the
+/// installer checks the signature, hashes and device list itself, so this
+/// only keeps the link from being offered for a missing, unfinished or
+/// mismatched file.
+pub fn check_manifest(bytes: &[u8], version: &str) -> Result<(), String> {
+    if bytes.len() > MAX_MANIFEST {
+        return Err("install manifest too large".into());
+    }
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let app = &value["app"];
+    if app["bundleName"] != HARMONYOS_BUNDLE {
+        return Err("install manifest names another app".into());
+    }
+    if app["versionName"] != version {
+        return Err("install manifest is for another version".into());
+    }
+    if app["deployDomain"] != HARMONYOS_SITE_HOST {
+        return Err("install manifest names another host".into());
+    }
+    if !value["sign"].as_str().is_some_and(|sign| !sign.is_empty()) {
+        return Err("install manifest is not signed".into());
+    }
+    Ok(())
 }
 
 /// Where this installation came from, as the shell observed it.
@@ -147,9 +216,22 @@ pub struct Release {
     /// The page the Update button opens, built from the addresses compiled
     /// in here.
     pub page: String,
+    /// The HarmonyOS installer link the Update button opens instead, when
+    /// the update site holds a manifest for this version (ADR 0535); the
+    /// page is the fallback if the system cannot open it.
+    pub install: Option<String>,
 }
 
 impl Release {
+    /// What a reminder is counted against: the build on the OTA page, the
+    /// product version on GitHub.
+    fn key(&self) -> String {
+        match self.build {
+            Some(build) => format!("build {build}"),
+            None => format!("v{}", self.version),
+        }
+    }
+
     fn is_newer_than(&self, own_build: Option<u64>, own_version: Option<[u64; 3]>) -> bool {
         match self.build {
             Some(build) => own_build.is_some_and(|own| build > own),
@@ -185,6 +267,7 @@ pub fn parse_release(bytes: &[u8]) -> Result<Release, String> {
         version,
         build: Some(build),
         page: IOS_PAGE.into(),
+        install: None,
     })
 }
 
@@ -233,6 +316,7 @@ fn github_page(bytes: &[u8], platform: Platform) -> Result<(Option<Release>, usi
         version: version.into(),
         build: None,
         page: format!("https://github.com/{GITHUB_REPO}/releases/tag/v{version}"),
+        install: None,
     });
     Ok((release, releases.len()))
 }
@@ -261,11 +345,15 @@ where
     Err(NO_PACKAGE.into())
 }
 
-/// What persists between launches: the local day a reminder was last shown
-/// and when the server was last asked (seconds since the Unix epoch).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What persists between launches: the local day a reminder was last shown,
+/// the release it was about (`Release::key`), and when the server was last
+/// asked (seconds since the Unix epoch).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub shown_day: Option<i64>,
+    /// None in a record written before reminders were counted per release
+    /// (ADR 0535): that day's reminder counts for every release.
+    pub shown_release: Option<String>,
     pub checked_at: Option<u64>,
 }
 
@@ -277,6 +365,7 @@ impl Record {
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
         Self {
             shown_day: value["shown_day"].as_i64(),
+            shown_release: value["shown_release"].as_str().map(str::to_owned),
             checked_at: value["checked_at"].as_u64(),
         }
     }
@@ -285,9 +374,13 @@ impl Record {
         std::fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
         temp.write_all(
-            serde_json::json!({"shown_day": self.shown_day, "checked_at": self.checked_at})
-                .to_string()
-                .as_bytes(),
+            serde_json::json!({
+                "shown_day": self.shown_day,
+                "shown_release": self.shown_release,
+                "checked_at": self.checked_at,
+            })
+            .to_string()
+            .as_bytes(),
         )?;
         temp.persist(dir.join(RECORD))?;
         Ok(())
@@ -334,6 +427,9 @@ pub(crate) struct Reminder {
     pub checking: bool,
     /// The release the open dialog is about.
     pub shown: Option<Release>,
+    /// The release page to open if the system cannot open the installer
+    /// link the Update button opened (ADR 0535).
+    pub fallback: Option<String>,
 }
 
 impl Reminder {
@@ -351,9 +447,10 @@ impl Reminder {
         }
     }
 
-    /// Whether to ask the server now. Never twice in a day once shown,
-    /// never more than once an hour otherwise.
-    pub fn should_check(&self, now: u64, today: i64) -> bool {
+    /// Whether to ask the server now: at most once an hour, also after a
+    /// reminder today, since a release published later that day gets its
+    /// own reminder (ADR 0535).
+    pub fn should_check(&self, now: u64) -> bool {
         let recent = self.record.checked_at.is_some_and(|at| {
             // A clock set back does not stop checks for good.
             at <= now && now - at < CHECK_EVERY.as_secs()
@@ -368,7 +465,6 @@ impl Reminder {
             && self.source != Source::TestFlight
             && !self.checking
             && self.shown.is_none()
-            && self.record.shown_day != Some(today)
             && !recent
     }
 
@@ -379,7 +475,7 @@ impl Reminder {
     }
 
     /// The server's answer. Shows the reminder if the published package is
-    /// newer and none was shown today; returns whether it did.
+    /// newer and none was shown about it today; returns whether it did.
     pub fn checked(&mut self, result: Result<Release, String>, today: i64) -> bool {
         self.checking = false;
         let release = match result {
@@ -390,24 +486,47 @@ impl Reminder {
             }
         };
         let newer = release.is_newer_than(self.own_build, self.own_version);
-        if !newer || self.record.shown_day == Some(today) || self.shown.is_some() {
+        let key = release.key();
+        let shown_today = self.record.shown_day == Some(today)
+            && self
+                .record
+                .shown_release
+                .as_ref()
+                .is_none_or(|shown| *shown == key);
+        if !newer || shown_today || self.shown.is_some() {
             return false;
         }
         // Counted when shown, so a dialog the app was killed under does not
         // come back the same day.
         self.record.shown_day = Some(today);
+        self.record.shown_release = Some(key);
         self.persist();
         self.shown = Some(release);
         true
     }
 
-    /// The person's choice; the page to open, if they chose to update.
+    /// The person's choice; what to open, if they chose to update: the
+    /// HarmonyOS installer link when there is one, with the release page
+    /// kept in `fallback`, or else the page.
     pub fn answer(&mut self, action: app::app_update_action::Action) -> Option<String> {
         let release = self.shown.take()?;
         match action {
-            app::app_update_action::Action::Open => Some(release.page),
+            app::app_update_action::Action::Open => match release.install {
+                Some(link) => {
+                    self.fallback = Some(release.page);
+                    Some(link)
+                }
+                None => Some(release.page),
+            },
             app::app_update_action::Action::Later => None,
         }
+    }
+
+    /// Whether the system opened the installer link; the release page to
+    /// open instead if it did not.
+    pub fn install_opened(&mut self, ok: bool) -> Option<String> {
+        let page = self.fallback.take();
+        if ok { None } else { page }
     }
 
     pub fn prompt(&self) -> Option<app::AppUpdatePrompt> {
@@ -417,9 +536,14 @@ impl Reminder {
             (Some(build), false) => format!("{} ({build})", release.version),
             (None, _) => release.version.clone(),
         };
+        // The system's installer asks again before it installs.
+        let message = match release.install {
+            Some(_) => t!(app_update::INSTALL_MESSAGE, version = version),
+            None => t!(app_update::MESSAGE, version = version),
+        };
         Some(app::AppUpdatePrompt {
             title: t!(app_update::TITLE),
-            message: t!(app_update::MESSAGE, version = version),
+            message,
             open_label: t!(app_update::OPEN),
             later_label: t!(app_update::LATER),
         })
@@ -434,20 +558,55 @@ impl Reminder {
 
 /// Asks where the platform's packages are published, over DoH and verified
 /// HTTPS like the desktop feed: no system DNS, proxy or redirect.
-pub async fn fetch(platform: Platform) -> Result<Release, String> {
+/// `own_version` is this app's, so the HarmonyOS install manifest is asked
+/// for only when the release is newer.
+pub async fn fetch(platform: Platform, own_version: Option<[u64; 3]>) -> Result<Release, String> {
     match platform {
         Platform::Ios => {
             let data = get(OTA_HOST, OTA_PORT, IOS_VERSION_PATH, MAX_VERSION_FILE).await?;
             parse_release(&data)
         }
         Platform::Android | Platform::HarmonyOs => {
-            newest_on_github(platform, |page, budget| {
+            let release = newest_on_github(platform, |page, budget| {
                 let path = format!("{RELEASES_PATH}?per_page={RELEASES_PER_PAGE}&page={page}");
                 async move { get(GITHUB_API_HOST, 443, &path, budget).await }
             })
-            .await
+            .await?;
+            // The site is asked only about a version this phone lacks.
+            if platform != Platform::HarmonyOs || !release.is_newer_than(None, own_version) {
+                return Ok(release);
+            }
+            Ok(with_installer(release, |path| async move {
+                get(HARMONYOS_SITE_HOST, 443, &path, MAX_MANIFEST).await
+            })
+            .await)
         }
     }
+}
+
+/// Adds the HarmonyOS installer link when the update site holds a usable
+/// manifest for the release (ADR 0535); without one the Update button opens
+/// the release page as before.
+async fn with_installer<F, Fut>(mut release: Release, fetch_manifest: F) -> Release
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<u8>, String>>,
+{
+    let path = harmonyos_manifest_path(&release.version);
+    let manifest = fetch_manifest(path.clone())
+        .await
+        .and_then(|bytes| check_manifest(&bytes, &release.version));
+    match manifest {
+        Ok(()) => {
+            let url = format!("https://{HARMONYOS_SITE_HOST}{path}");
+            release.install = Some(harmonyos_install_link(&url));
+        }
+        Err(e) => log::info!(
+            "update reminder: no install manifest for {}: {e}",
+            release.version
+        ),
+    }
+    release
 }
 
 async fn get(host: &str, port: u16, path: &str, limit: usize) -> Result<Vec<u8>, String> {
@@ -512,6 +671,7 @@ mod tests {
             version: "1.6.2".into(),
             build: Some(build),
             page: IOS_PAGE.into(),
+            install: None,
         })
     }
 
@@ -572,6 +732,7 @@ mod tests {
                 version: "1.6.2".into(),
                 build: Some(190),
                 page: IOS_PAGE.into(),
+                install: None,
             })
         );
         // A version that is not a plain version string is not displayed.
@@ -658,6 +819,7 @@ mod tests {
                 version: "1.6.3".into(),
                 build: None,
                 page: "https://github.com/psyche08/Muster/releases/tag/v1.6.3".into(),
+                install: None,
             })
         );
         assert_eq!(
@@ -751,7 +913,7 @@ mod tests {
             )
         };
         let mut reminder = android(dir.path());
-        assert!(reminder.should_check(now, today));
+        assert!(reminder.should_check(now));
         reminder.begin_check(now);
         // The installed version, or an older one: nothing to say.
         assert!(!reminder.checked(github_release("1.6.1"), today));
@@ -769,68 +931,118 @@ mod tests {
             own_version: None,
             ..android(dir.path())
         };
-        assert!(!unknown.should_check(now + 2 * 86_400, today + 2));
+        assert!(!unknown.should_check(now + 2 * 86_400));
     }
 
     #[test]
-    fn reminds_of_a_newer_build_at_most_once_a_day() {
+    fn reminds_of_each_newer_build_at_most_once_a_day() {
         let dir = tempfile::tempdir().unwrap();
         let now = 1_800_000_000;
         let today = local_day(now as i64);
         let mut reminder = phone(dir.path());
-        assert!(reminder.should_check(now, today));
+        assert!(reminder.should_check(now));
         reminder.begin_check(now);
-        assert!(!reminder.should_check(now, today), "one check at a time");
+        assert!(!reminder.should_check(now), "one check at a time");
         // The same build: nothing to say.
         assert!(!reminder.checked(release(189), today));
         assert!(reminder.prompt().is_none());
         // Within the hour a launch does not ask the server again.
-        assert!(!reminder.should_check(now + 600, today));
+        assert!(!reminder.should_check(now + 600));
         let later = now + CHECK_EVERY.as_secs();
-        assert!(reminder.should_check(later, today));
+        assert!(reminder.should_check(later));
         reminder.begin_check(later);
         assert!(reminder.checked(release(190), today));
         let prompt = reminder.prompt().unwrap();
         assert!(prompt.message.contains("1.6.2 (190)"));
+        assert!(
+            !reminder.should_check(later + 2 * CHECK_EVERY.as_secs()),
+            "not while it is open"
+        );
         assert_eq!(reminder.answer(Action::Later), None);
         assert!(reminder.prompt().is_none());
-        // Shown today: no more checks or reminders until tomorrow, even
-        // after the app restarts.
+        // Shown today: that build is not shown again today, even after the
+        // app restarts, but the hourly check goes on.
         let mut restarted = phone(dir.path());
         let evening = later + 6 * 3600;
-        assert!(!restarted.should_check(evening, today));
-        assert!(!restarted.checked(release(191), today));
-        assert!(restarted.should_check(evening, today + 1));
+        assert!(restarted.should_check(evening));
         restarted.begin_check(evening);
-        assert!(restarted.checked(release(191), today + 1));
+        assert!(!restarted.checked(release(190), today));
+        // A build published later the same day gets its own reminder, once.
+        assert!(restarted.checked(release(191), today));
         assert_eq!(
             restarted.answer(Action::Open).as_deref(),
             Some("https://linsheng.dev:8443/muster/ios/")
         );
         // A choice without a dialog opens nothing.
         assert_eq!(restarted.answer(Action::Open), None);
+        assert!(!restarted.checked(release(191), today));
+        assert!(!phone(dir.path()).checked(release(191), today));
+        // Tomorrow the same build is shown again.
+        let mut tomorrow = phone(dir.path());
+        assert!(tomorrow.checked(release(191), today + 1));
+    }
+
+    #[test]
+    fn product_versions_are_counted_apart_on_github() {
+        let dir = tempfile::tempdir().unwrap();
+        let today = local_day(1_800_000_000);
+        let github_release = |version: &str| {
+            Ok(Release {
+                version: version.into(),
+                build: None,
+                page: format!("https://github.com/{GITHUB_REPO}/releases/tag/v{version}"),
+                install: None,
+            })
+        };
+        let mut reminder = android(dir.path());
+        assert!(reminder.checked(github_release("1.6.2"), today));
+        reminder.answer(Action::Later);
+        assert!(!reminder.checked(github_release("1.6.2"), today));
+        assert!(reminder.checked(github_release("1.6.3"), today));
+        reminder.answer(Action::Later);
+        assert!(!android(dir.path()).checked(github_release("1.6.3"), today));
+        assert_eq!(
+            Record::load(dir.path()).shown_release.as_deref(),
+            Some("v1.6.3")
+        );
+    }
+
+    #[test]
+    fn a_record_from_before_per_release_counting_holds_that_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let today = local_day(1_800_000_000);
+        std::fs::write(
+            dir.path().join(RECORD),
+            format!(r#"{{"shown_day":{today},"checked_at":1800000000}}"#),
+        )
+        .unwrap();
+        let record = Record::load(dir.path());
+        assert_eq!(record.shown_day, Some(today));
+        assert_eq!(record.shown_release, None);
+        let mut reminder = phone(dir.path());
+        assert!(!reminder.checked(release(190), today));
+        assert!(reminder.checked(release(190), today + 1));
     }
 
     #[test]
     fn testflight_desktops_and_unknown_builds_never_remind() {
         let dir = tempfile::tempdir().unwrap();
         let now = 1_800_000_000;
-        let today = local_day(now as i64);
         let testflight = Reminder {
             source: Source::TestFlight,
             ..phone(dir.path())
         };
-        assert!(!testflight.should_check(now, today));
+        assert!(!testflight.should_check(now));
         let desktop = Reminder {
             platform: None,
             ..phone(dir.path())
         };
-        assert!(!desktop.should_check(now, today));
+        assert!(!desktop.should_check(now));
         let unknown = Reminder {
             own_build: None,
             ..phone(dir.path())
         };
-        assert!(!unknown.should_check(now, today));
+        assert!(!unknown.should_check(now));
         assert_eq!(Source::parse("testflight"), Source::TestFlight);
         assert_eq!(Source::parse("ota"), Source::Direct);
         assert_eq!(Source::parse(""), Source::Direct);
@@ -845,8 +1057,8 @@ mod tests {
         reminder.begin_check(now);
         assert!(!reminder.checked(Err("offline".into()), today));
         assert!(!reminder.checking);
-        assert!(reminder.should_check(now - 86_400, today));
-        assert!(reminder.should_check(now + CHECK_EVERY.as_secs(), today));
+        assert!(reminder.should_check(now - 86_400));
+        assert!(reminder.should_check(now + CHECK_EVERY.as_secs()));
     }
 
     #[test]
@@ -857,6 +1069,135 @@ mod tests {
         // a neighbour, and a day later is the next local day.
         assert!((day - noon_utc / 86_400).abs() <= 1);
         assert_eq!(local_day(noon_utc + 86_400), day + 1);
+    }
+
+    /// A manifest shaped like the one `harmonyos-manifest.py` writes, signed
+    /// with a stand-in signature.
+    fn manifest(version: &str, edit: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        let mut value = serde_json::json!({
+            "app": {
+                "bundleName": HARMONYOS_BUNDLE,
+                "bundleType": "app",
+                "versionCode": 58,
+                "versionName": version,
+                "label": "Muster",
+                "deployDomain": HARMONYOS_SITE_HOST,
+                "modules": [{"name": "entry", "type": "entry"}],
+            },
+            "sign": "c2lnbmF0dXJl",
+        });
+        edit(&mut value);
+        serde_json::to_vec(&value).unwrap()
+    }
+
+    #[test]
+    fn the_installer_link_encodes_the_manifest_url_like_encode_uri_component() {
+        assert_eq!(
+            harmonyos_install_link(&format!(
+                "https://{HARMONYOS_SITE_HOST}{}",
+                harmonyos_manifest_path("1.9.3")
+            )),
+            "store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
+        );
+        // What encodeURIComponent leaves alone, and what it encodes.
+        assert_eq!(
+            harmonyos_install_link("a b!~*()'\x3b/?:@&=+$,#\u{e9}"),
+            "store://enterprise/manifest?url=a%20b!~*()'%3B%2F%3F%3A%40%26%3D%2B%24%2C%23%C3%A9"
+        );
+    }
+
+    #[test]
+    fn only_a_signed_manifest_for_this_app_and_version_is_offered() {
+        assert_eq!(check_manifest(&manifest("1.9.3", |_| {}), "1.9.3"), Ok(()));
+        let refused = [
+            manifest("1.9.2", |_| {}),
+            manifest("1.9.3", |m| {
+                m["app"]["bundleName"] = "com.example.other".into()
+            }),
+            manifest("1.9.3", |m| {
+                m["app"]["deployDomain"] = "example.invalid".into()
+            }),
+            manifest("1.9.3", |m| m["sign"] = "".into()),
+            manifest("1.9.3", |m| {
+                m.as_object_mut().unwrap().remove("sign");
+            }),
+            // JSON5 that is not JSON is not read.
+            b"{app: {versionName: '1.9.3'}, sign: 'x',}".to_vec(),
+            vec![b' '; MAX_MANIFEST + 1],
+        ];
+        for bytes in refused {
+            assert!(check_manifest(&bytes, "1.9.3").is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_update_site_manifest_adds_the_installer_link() {
+        let github = |version: &str| Release {
+            version: version.into(),
+            build: None,
+            page: format!("https://github.com/{GITHUB_REPO}/releases/tag/v{version}"),
+            install: None,
+        };
+        let asked = std::sync::Mutex::new(Vec::new());
+        let release = with_installer(github("1.9.3"), |path| {
+            asked.lock().unwrap().push(path);
+            async { Ok(manifest("1.9.3", |_| {})) }
+        })
+        .await;
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["/muster/harmonyos/Muster-1.9.3-harmonyos.json5"]
+        );
+        assert_eq!(
+            release.install.as_deref(),
+            Some(
+                "store://enterprise/manifest?url=https%3A%2F%2Fwww.linsheng.dev%2Fmuster%2Fharmonyos%2FMuster-1.9.3-harmonyos.json5"
+            )
+        );
+        assert_eq!(release.page, github("1.9.3").page);
+        // Missing, or for another version: the release page alone.
+        let missing = with_installer(github("1.9.3"), |_| async {
+            Err::<Vec<u8>, _>("www.linsheng.dev returned 404 Not Found".to_string())
+        })
+        .await;
+        assert_eq!(missing, github("1.9.3"));
+        let stale =
+            with_installer(github("1.9.3"), |_| async { Ok(manifest("1.9.2", |_| {})) }).await;
+        assert_eq!(stale, github("1.9.3"));
+    }
+
+    #[test]
+    fn update_opens_the_installer_and_falls_back_to_the_release_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let today = local_day(1_800_000_000);
+        let mut reminder = Reminder {
+            platform: Some(Platform::HarmonyOs),
+            ..android(dir.path())
+        };
+        let page = "https://github.com/psyche08/Muster/releases/tag/v1.6.2";
+        let release = |version: &str| {
+            Ok(Release {
+                version: version.into(),
+                build: None,
+                page: page.into(),
+                install: Some("store://enterprise/manifest?url=x".into()),
+            })
+        };
+        assert!(reminder.checked(release("1.6.2"), today));
+        assert_eq!(
+            reminder.answer(Action::Open).as_deref(),
+            Some("store://enterprise/manifest?url=x")
+        );
+        assert_eq!(reminder.install_opened(false).as_deref(), Some(page));
+        assert_eq!(reminder.install_opened(false), None);
+        // Opened: nothing else; Later keeps no fallback.
+        assert!(reminder.checked(release("1.6.3"), today));
+        reminder.answer(Action::Open);
+        assert_eq!(reminder.install_opened(true), None);
+        assert_eq!(reminder.fallback, None);
+        assert!(reminder.checked(release("1.6.4"), today));
+        assert_eq!(reminder.answer(Action::Later), None);
+        assert_eq!(reminder.fallback, None);
     }
 
     #[test]

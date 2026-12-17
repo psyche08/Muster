@@ -1,20 +1,22 @@
-//! The phone update reminder's reducer steps (ADR 0417): ask the download
-//! page at launch and on return to the foreground, show the dialog, and open
-//! the page if the person chooses to update.
+//! The phone update reminder's reducer steps (ADR 0417, ADR 0535): ask the
+//! download page at launch and on return to the foreground, show the dialog,
+//! and open the page, or on HarmonyOS the system's installer, if the person
+//! chooses to update.
 use super::*;
 use crate::app_update::{Release, local_day, now_secs};
 
 pub(super) fn launch(state: &mut State, ctx: &Ctx) {
     let now = now_secs();
-    if !state.app_update.should_check(now, local_day(now as i64)) {
+    if !state.app_update.should_check(now) {
         return;
     }
     let Some(platform) = state.app_update.platform else {
         return;
     };
+    let own_version = state.app_update.own_version;
     state.app_update.begin_check(now);
     spawn(ctx, async move {
-        Msg::AppUpdateChecked(crate::app_update::fetch(platform).await)
+        Msg::AppUpdateChecked(crate::app_update::fetch(platform, own_version).await)
     });
 }
 
@@ -30,11 +32,33 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::AppUpdateAction)
         return;
     };
     if let Some(url) = state.app_update.answer(action) {
+        let kind = match state.app_update.fallback {
+            Some(_) => EffectKind::InstallUpdate,
+            None => EffectKind::Other,
+        };
         effect(
             state,
             ctx,
-            EffectKind::Other,
+            kind,
             app::effect::Ef::OpenUrl(app::OpenUrl { url }),
         );
     }
+}
+
+/// The shell's answer to opening the HarmonyOS installer link (ADR 0535): if
+/// the system could not open it, the release page opens instead.
+pub(super) fn install_opened(state: &mut State, ctx: &Ctx, result: &app::EffectResult) {
+    let Some(url) = state.app_update.install_opened(result.ok) else {
+        return;
+    };
+    log::info!(
+        "update reminder: installer link not opened: {}",
+        result.error
+    );
+    effect(
+        state,
+        ctx,
+        EffectKind::Other,
+        app::effect::Ef::OpenUrl(app::OpenUrl { url }),
+    );
 }
