@@ -124,8 +124,8 @@ remind.
   download, verify and install it from a signed manifest instead.
   - Once a newer release is found, the app asks for
     `https://www.linsheng.dev/muster/harmonyos/Muster-<x.y.z>-harmonyos.json5`.
-    If that manifest is signed and names this app, version and host,
-    **Update** opens
+    If that manifest carries a signature and names this app, version and
+    host, **Update** opens
     `store://enterprise/manifest?url=<the manifest URL, encodeURIComponent-encoded>`.
     The dialog then asks "Download and install it now?" instead of pointing
     at the download page.
@@ -139,10 +139,16 @@ remind.
     names, with no port and no query. That is why the manifest points at the
     site on the standard port rather than at `:8443` or a GitHub asset, which
     redirects to another host.
+  - The app checks only that the manifest carries a signature; the installer
+    verifies it. A manifest signed with the wrong key therefore opens the
+    installer, which shows its error.
   - Write and check the manifest with
     `src/muster/deploy/phone/harmonyos-manifest.py`, and sign it on the
     release Mac with Huawei's manifest signing tool and the key that signed
-    the HAP. The HarmonyOS README has the steps.
+    the HAP. Mirror the HAP and icon, then the manifest, before publishing
+    the GitHub release: a reminder shown before the manifest is there opens
+    the release page and counts for that version's day. The HarmonyOS README
+    has the steps.
 
 ## Multica container: install, version and manual upgrade
 

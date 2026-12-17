@@ -126,6 +126,9 @@ pub fn check_manifest(bytes: &[u8], version: &str) -> Result<(), String> {
     if bytes.len() > MAX_MANIFEST {
         return Err("install manifest too large".into());
     }
+    // Editors and Java tools on Windows may lead with a UTF-8 BOM; the
+    // publisher's check reads it the same way.
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let app = &value["app"];
     if app["bundleName"] != HARMONYOS_BUNDLE {
@@ -346,16 +349,19 @@ where
 }
 
 /// What persists between launches: the local day a reminder was last shown,
-/// the release it was about (`Release::key`), and when the server was last
-/// asked (seconds since the Unix epoch).
+/// the releases reminded of that day (`Release::key`), and when the server
+/// was last asked (seconds since the Unix epoch).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub shown_day: Option<i64>,
     /// None in a record written before reminders were counted per release
     /// (ADR 0535): that day's reminder counts for every release.
-    pub shown_release: Option<String>,
+    pub shown_releases: Option<Vec<String>>,
     pub checked_at: Option<u64>,
 }
+
+/// More releases than are ever published in a day; keeps the record small.
+const MAX_SHOWN_RELEASES: usize = 16;
 
 impl Record {
     fn load(dir: &Path) -> Self {
@@ -365,7 +371,11 @@ impl Record {
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
         Self {
             shown_day: value["shown_day"].as_i64(),
-            shown_release: value["shown_release"].as_str().map(str::to_owned),
+            shown_releases: value["shown_releases"].as_array().map(|keys| {
+                keys.iter()
+                    .filter_map(|key| key.as_str().map(str::to_owned))
+                    .collect()
+            }),
             checked_at: value["checked_at"].as_u64(),
         }
     }
@@ -376,7 +386,7 @@ impl Record {
         temp.write_all(
             serde_json::json!({
                 "shown_day": self.shown_day,
-                "shown_release": self.shown_release,
+                "shown_releases": self.shown_releases,
                 "checked_at": self.checked_at,
             })
             .to_string()
@@ -490,16 +500,24 @@ impl Reminder {
         let shown_today = self.record.shown_day == Some(today)
             && self
                 .record
-                .shown_release
+                .shown_releases
                 .as_ref()
-                .is_none_or(|shown| *shown == key);
+                .is_none_or(|shown| shown.contains(&key));
         if !newer || shown_today || self.shown.is_some() {
             return false;
         }
         // Counted when shown, so a dialog the app was killed under does not
-        // come back the same day.
+        // come back the same day. Every release shown that day is kept, so
+        // one that is newest again later that day stays quiet.
+        if self.record.shown_day != Some(today) {
+            self.record.shown_releases = Some(Vec::new());
+        }
         self.record.shown_day = Some(today);
-        self.record.shown_release = Some(key);
+        let shown = self.record.shown_releases.get_or_insert_default();
+        if shown.len() >= MAX_SHOWN_RELEASES {
+            shown.remove(0);
+        }
+        shown.push(key);
         self.persist();
         self.shown = Some(release);
         true
@@ -516,7 +534,10 @@ impl Reminder {
                     self.fallback = Some(release.page);
                     Some(link)
                 }
-                None => Some(release.page),
+                None => {
+                    self.fallback = None;
+                    Some(release.page)
+                }
             },
             app::app_update_action::Action::Later => None,
         }
@@ -1001,10 +1022,28 @@ mod tests {
         assert!(reminder.checked(github_release("1.6.3"), today));
         reminder.answer(Action::Later);
         assert!(!android(dir.path()).checked(github_release("1.6.3"), today));
+        // 1.6.3 withdrawn: 1.6.2 is newest again, and was shown today.
+        assert!(!reminder.checked(github_release("1.6.2"), today));
         assert_eq!(
-            Record::load(dir.path()).shown_release.as_deref(),
-            Some("v1.6.3")
+            Record::load(dir.path()).shown_releases,
+            Some(vec!["v1.6.2".to_string(), "v1.6.3".to_string()])
         );
+        // The next day starts a new list.
+        assert!(reminder.checked(github_release("1.6.3"), today + 1));
+        reminder.answer(Action::Later);
+        assert_eq!(
+            Record::load(dir.path()).shown_releases,
+            Some(vec!["v1.6.3".to_string()])
+        );
+        // The list stays bounded.
+        for patch in 4..40 {
+            assert!(reminder.checked(github_release(&format!("1.6.{patch}")), today + 1));
+            reminder.answer(Action::Later);
+        }
+        let record = Record::load(dir.path());
+        let shown = record.shown_releases.unwrap();
+        assert_eq!(shown.len(), MAX_SHOWN_RELEASES);
+        assert_eq!(shown.last().map(String::as_str), Some("v1.6.39"));
     }
 
     #[test]
@@ -1018,7 +1057,7 @@ mod tests {
         .unwrap();
         let record = Record::load(dir.path());
         assert_eq!(record.shown_day, Some(today));
-        assert_eq!(record.shown_release, None);
+        assert_eq!(record.shown_releases, None);
         let mut reminder = phone(dir.path());
         assert!(!reminder.checked(release(190), today));
         assert!(reminder.checked(release(190), today + 1));
@@ -1109,6 +1148,8 @@ mod tests {
     #[test]
     fn only_a_signed_manifest_for_this_app_and_version_is_offered() {
         assert_eq!(check_manifest(&manifest("1.9.3", |_| {}), "1.9.3"), Ok(()));
+        let with_bom = [b"\xef\xbb\xbf".as_slice(), &manifest("1.9.3", |_| {})].concat();
+        assert_eq!(check_manifest(&with_bom, "1.9.3"), Ok(()));
         let refused = [
             manifest("1.9.2", |_| {}),
             manifest("1.9.3", |m| {
@@ -1197,6 +1238,19 @@ mod tests {
         assert_eq!(reminder.fallback, None);
         assert!(reminder.checked(release("1.6.4"), today));
         assert_eq!(reminder.answer(Action::Later), None);
+        assert_eq!(reminder.fallback, None);
+        // An installer link the shell never answered leaves nothing behind
+        // for a later dialog that opens a page.
+        assert!(reminder.checked(release("1.6.5"), today));
+        reminder.answer(Action::Open);
+        let page_only = Release {
+            version: "1.6.6".into(),
+            build: None,
+            page: page.into(),
+            install: None,
+        };
+        assert!(reminder.checked(Ok(page_only), today));
+        assert_eq!(reminder.answer(Action::Open).as_deref(), Some(page));
         assert_eq!(reminder.fallback, None);
     }
 

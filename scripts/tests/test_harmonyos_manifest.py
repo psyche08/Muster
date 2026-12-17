@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import re
@@ -77,7 +79,37 @@ class HarmonyOsManifestTests(unittest.TestCase):
             unsigned = out / 'Muster-1.9.3-harmonyos.unsigned.json5'
             with self.assertRaises(SystemExit):
                 m.check(package, unsigned)
-            m.check(package, sign(out))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                m.check(package, sign(out))
+            # Mirrored in this order: the manifest last.
+            listed = [line.strip() for line in printed.getvalue().splitlines()
+                      if line.startswith('  ')]
+            self.assertEqual([Path(f).name for f in listed], [
+                'Muster-1.9.3-harmonyos.hap',
+                'Muster-harmonyos-icon.png',
+                'Muster-1.9.3-harmonyos.json5',
+            ])
+
+    def test_check_reads_the_manifest_as_the_reminder_does(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, 'out')
+            package = hap(Path(tmp, 'entry.hap'))
+            m.write(package, out)
+            signed = sign(out)
+            text = signed.read_text()
+            # serde_json reads it after the byte order mark the reminder skips.
+            signed.write_bytes(b'\xef\xbb\xbf' + text.encode())
+            with contextlib.redirect_stdout(io.StringIO()):
+                m.check(package, signed)
+            # Python reads these; serde_json does not.
+            for data in (text.encode('utf-16'), text.encode('utf-16-le'),
+                         text.replace('"c2lnbmF0dXJl"', 'NaN').encode(),
+                         text.replace('"c2lnbmF0dXJl"', '"\\ud800"').encode(),
+                         b'[]'):
+                signed.write_bytes(data)
+                with self.assertRaises(SystemExit):
+                    m.check(package, signed)
 
     def test_check_refuses_a_manifest_the_reminder_or_installer_would_refuse(self):
         def other_hash(value):

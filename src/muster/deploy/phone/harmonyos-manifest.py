@@ -17,10 +17,13 @@ together with the HAP under its release name and the app icon. Huawei's
 manifest signing tool then signs the manifest on the release Mac with the key
 that signed the HAP. This script never sees that key or its passwords. `check`
 confirms that the signed manifest still describes this HAP and that the
-reminder can read it. Then mirror the HAP, the signed manifest and the icon to
-the update site's HarmonyOS directory, where the manifest's URLs point.
+reminder can read it. Then mirror the HAP and the icon, and last the signed
+manifest, to the update site's HarmonyOS directory, where the manifest's URLs
+point. Do that before publishing the GitHub release: the reminder asks for a
+version's manifest once GitHub lists that version.
 """
 import argparse
+import codecs
 import hashlib
 import json
 from pathlib import Path
@@ -124,6 +127,22 @@ def write(hap, out):
     print(f'sign it as {out / names["manifest"]} with the key that signed the HAP, then run check')
 
 
+def reminder_json(data):
+    """Parse `data` as the reminder does (`check_manifest` in app_update.rs,
+    with serde_json): UTF-8 JSON after an optional UTF-8 byte order mark, with
+    no NaN or Infinity and no unpaired surrogate. Raises ValueError."""
+    if data.startswith(codecs.BOM_UTF8):
+        data = data[len(codecs.BOM_UTF8):]
+    text = data.decode('utf-8')
+
+    def refuse(name):
+        raise ValueError(f'{name} is not JSON')
+
+    value = json.loads(text, parse_constant=refuse)
+    json.dumps(value, ensure_ascii=False).encode('utf-8')
+    return value
+
+
 def check(hap, signed):
     """Whether `signed` is the published manifest for `hap`; exits if not."""
     app = manifest(hap)
@@ -134,23 +153,27 @@ def check(hap, signed):
     if len(data) > MAX_MANIFEST:
         raise SystemExit(f'{signed}: larger than the installer accepts')
     try:
-        # The reminder reads it as JSON (app_update.rs, check_manifest).
-        value = json.loads(data)
+        value = reminder_json(data)
     except ValueError as e:
-        raise SystemExit(f'{signed}: not JSON, so the reminder cannot read it: {e}')
+        raise SystemExit(f'{signed}: the reminder cannot read it: {e}')
+    if not isinstance(value, dict):
+        raise SystemExit(f'{signed}: not a manifest')
     if not isinstance(value.get('sign'), str) or not value['sign']:
         raise SystemExit(f'{signed}: not signed')
     if value.get('app') != app:
         raise SystemExit(f'{signed}: does not describe {hap}; write and sign it again')
     out = Path(signed).parent
-    files = [out / names['hap'], Path(signed), out / ICON]
+    # Publish order: the reminder offers the installer as soon as the
+    # manifest is there, so it goes last.
+    files = [out / names['hap'], out / ICON, Path(signed)]
     missing = [str(f) for f in files if not f.is_file()]
     if missing:
         raise SystemExit(f'missing beside the manifest: {", ".join(missing)}')
     if sha256(out / names['hap']) != sha256(hap):
         raise SystemExit(f'{out / names["hap"]} is not {hap}')
     print(f'{signed}: signed manifest for {BUNDLE} {app["versionName"]} ({app["versionCode"]})')
-    print(f'mirror to https://{SITE_HOST}{SITE_DIR}:')
+    print(f'mirror to https://{SITE_HOST}{SITE_DIR} in this order, the manifest last,')
+    print('before publishing the GitHub release:')
     for f in files:
         print(f'  {f}')
 
