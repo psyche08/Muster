@@ -24,15 +24,87 @@ pub(super) const CAPTURE_HOST: &str = "Sunshine/muster-stream-host.exe";
 #[cfg(target_os = "macos")]
 pub(super) const CAPTURE_HOST: &str = "muster-stream-host";
 
-/// ScreenCaptureKit follows the Mac console through one local unlock.
+/// The Mac console as a Remote viewer may see it (ADR 0533).
 #[cfg(target_os = "macos")]
-fn console_lock_state(daemon: &Daemon) -> Option<bool> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Console {
+    /// The privacy cover is up, Locked Use works for someone, or the
+    /// session is not on the console: no viewer may see it.
+    Covered,
+    /// This Mac's own standing unlock (ADR 0511) holds the console unlocked
+    /// under the cover. A viewer is admitted only to end it and wait for its
+    /// relock; it never sees this desktop.
+    Standing,
+    /// The ordinary console session, locked or not.
+    Session { locked: bool },
+}
+
+/// ScreenCaptureKit follows the Mac console through one local unlock. The
+/// Locked Use cover counts as a cover like the privacy cover: the desktop
+/// unlocked under it is never streamed (ADR 0533).
+#[cfg(target_os = "macos")]
+fn console(daemon: &Daemon) -> Console {
     if daemon.covered() {
-        return None;
+        return Console::Covered;
+    }
+    match daemon.locked_use.holding() {
+        Some(true) => return Console::Standing,
+        Some(false) => return Console::Covered,
+        None => {}
     }
     muster_platform::macos::lock::session_state()
         .filter(|s| s.on_console && s.login_done)
-        .map(|s| s.screen_locked)
+        .map_or(Console::Covered, |s| Console::Session {
+            locked: s.screen_locked,
+        })
+}
+
+/// How long a viewer admitted onto the standing unlock waits for its relock,
+/// inside the viewer's own wait for the host's reply.
+#[cfg(target_os = "macos")]
+const STANDING_RELOCK: Duration = Duration::from_secs(40);
+
+/// How long the host waits for a sleeping display to wake for capture.
+#[cfg(target_os = "macos")]
+const DISPLAY_WAKE: Duration = Duration::from_secs(5);
+
+/// Capture needs an awake display: while every display sleeps the engine
+/// finds no active display and refuses to start (ADR 0533). Wake one with
+/// declared remote user activity, as Locked Use does for its lock screen,
+/// and name the reason when none comes up. The engine keeps its own display
+/// assertion once it streams; nothing here keeps the Mac awake after that.
+#[cfg(target_os = "macos")]
+async fn wake_display() -> Result<(), Error> {
+    use muster_platform::macos::remote_display::{Wake, displays};
+    let before = displays();
+    if before.capturable() {
+        return Ok(());
+    }
+    if before.online == 0 {
+        return Err(unavailable("no display is connected for capture"));
+    }
+    let _wake = Wake::declare().map_err(|e| unavailable(format!("cannot wake a display: {e}")))?;
+    let started = tokio::time::Instant::now();
+    loop {
+        sleep(Duration::from_millis(100)).await;
+        let now = displays();
+        if now.capturable() {
+            log::info!(
+                "Desktop session: woke {} of {} displays for capture in {} ms",
+                now.active,
+                now.online,
+                started.elapsed().as_millis()
+            );
+            return Ok(());
+        }
+        if started.elapsed() >= DISPLAY_WAKE {
+            return Err(unavailable(format!(
+                "all {} displays stayed asleep for {} s",
+                now.online,
+                DISPLAY_WAKE.as_secs()
+            )));
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -73,24 +145,43 @@ impl HostProcess {
 struct ActiveHost<'a> {
     host: &'a Host,
     process: Option<HostProcess>,
+    /// The desktop slot, released only once this engine is parked or gone,
+    /// so the next engine never races it for the fixed ports (ADR 0533).
+    slot: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
 #[cfg(target_os = "macos")]
 impl Drop for ActiveHost<'_> {
     fn drop(&mut self) {
-        if let Some(process) = self.process.take()
-            && let Some(daemon) = self.host.daemon.upgrade()
+        let Some(process) = self.process.take() else {
+            return;
+        };
+        let slot = self.slot.take();
+        if let Some(daemon) = self.host.daemon.upgrade()
             && !self.host.surface.initially_locked
-            && console_lock_state(&daemon) == Some(false)
+            && console(&daemon) == (Console::Session { locked: false })
             && self.host.lease.current(&daemon)
         {
             daemon.desktop_idle.park(process.reset());
+        } else if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                process.engine.stop().await;
+                drop((process, slot));
+            });
         }
     }
 }
 
 struct ConsoleSurface {
     initially_locked: bool,
+    /// Admission ended this Mac's standing unlock (ADR 0533): until this
+    /// deadline only the viewer handshake proceeds, and media starts only
+    /// once the relocked console has been seen.
+    #[cfg(target_os = "macos")]
+    relock_until: Option<tokio::time::Instant>,
+    #[cfg(target_os = "macos")]
+    relocked: std::sync::atomic::AtomicBool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     unlocked: tokio_util::sync::CancellationToken,
 }
 
@@ -98,26 +189,69 @@ impl ConsoleSurface {
     fn new(initially_locked: bool) -> Self {
         Self {
             initially_locked,
+            #[cfg(target_os = "macos")]
+            relock_until: None,
+            #[cfg(target_os = "macos")]
+            relocked: Default::default(),
             unlocked: Default::default(),
         }
     }
 
-    fn accepts(&self, locked: Option<bool>) -> bool {
-        match locked {
-            Some(false) => {
-                if self.initially_locked {
-                    self.unlocked.cancel();
-                }
-                true
-            }
-            Some(true) => self.initially_locked && !self.unlocked.is_cancelled(),
-            None => false,
+    /// The surface for a viewer admitted onto `console`, if it may be.
+    #[cfg(target_os = "macos")]
+    fn admit(console: Console) -> Option<Self> {
+        match console {
+            Console::Covered => None,
+            Console::Standing => Some(Self {
+                relock_until: Some(tokio::time::Instant::now() + STANDING_RELOCK),
+                ..Self::new(true)
+            }),
+            Console::Session { locked } => Some(Self::new(locked)),
         }
+    }
+
+    /// Whether the viewer still waits for the standing unlock's relock.
+    #[cfg(target_os = "macos")]
+    fn relocking(&self) -> bool {
+        self.relock_until.is_some() && !self.relocked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn accepts(&self, console: Console) -> bool {
+        let locked = match console {
+            Console::Covered => return false,
+            // Only while waiting, and only until the deadline. A standing
+            // unlock seen again after the relock ends the session.
+            Console::Standing => {
+                return self.relocking()
+                    && self
+                        .relock_until
+                        .is_some_and(|until| tokio::time::Instant::now() < until);
+            }
+            Console::Session { locked } => locked,
+        };
+        if self.relocking() {
+            // The lease always relocks before it lets the cover go. A
+            // console seen unlocked first was not relocked for this viewer.
+            if !locked {
+                return false;
+            }
+            self.relocked
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        if !locked {
+            if self.initially_locked {
+                self.unlocked.cancel();
+            }
+            return true;
+        }
+        self.initially_locked && !self.unlocked.is_cancelled()
     }
 }
 
 struct Host {
     surface: ConsoleSurface,
+    _admitted: super::occupancy::Admitted,
     #[cfg(windows)]
     console_session: std::sync::OnceLock<u32>,
     daemon: Weak<Daemon>,
@@ -130,7 +264,7 @@ impl Handler for Host {
         !self.stop.is_cancelled()
             && self.daemon.upgrade().is_some_and(|d| {
                 #[cfg(target_os = "macos")]
-                let ready = self.surface.accepts(console_lock_state(&d));
+                let ready = self.surface.accepts(console(&d));
                 // Before binding, this grant permits only the viewer handshake.
                 // Media starts after the worker has attested the ordinary desktop.
                 #[cfg(windows)]
@@ -154,6 +288,33 @@ impl Handler for Host {
     }
 }
 impl Host {
+    /// A viewer admitted onto the standing unlock starts only on the
+    /// relocked console (ADR 0533). Its own console checks end the wait if
+    /// the relock does not come in time or a cover rises.
+    #[cfg(target_os = "macos")]
+    async fn relocked(&self) -> Result<(), Error> {
+        if !self.surface.relocking() {
+            return Ok(());
+        }
+        log::info!("Desktop session: waiting for the standing unlock to relock");
+        let started = tokio::time::Instant::now();
+        loop {
+            if !self.console_ready() {
+                return Err(unavailable(
+                    "the standing unlock did not relock for the desktop viewer",
+                ));
+            }
+            if !self.surface.relocking() {
+                log::info!(
+                    "Desktop session: the console relocked in {} ms; showing the lock screen",
+                    started.elapsed().as_millis()
+                );
+                return Ok(());
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     async fn stream(&self, session: &mut Session) -> Result<(), Error> {
         let hello = timeout(Duration::from_secs(5), session.recv_control())
             .await
@@ -205,11 +366,17 @@ impl Host {
             }
             Err(None) => return Err(unavailable("desktop viewer changed")),
         };
-        // The previous broker must drop its sockets before the next engine binds.
-        let _slot = timeout(Duration::from_secs(10), daemon.desktop_slot.acquire())
-            .await
-            .map_err(|_| unavailable("previous desktop viewer is still closing"))?
-            .map_err(|_| unavailable("desktop service stopped"))?;
+        // The previous broker must drop its sockets, and its engine must have
+        // exited or parked, before the next engine binds.
+        let slot = timeout(
+            Duration::from_secs(10),
+            daemon.desktop_slot.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| unavailable("previous desktop viewer is still closing"))?
+        .map_err(|_| unavailable("desktop service stopped"))?;
+        #[cfg(target_os = "macos")]
+        self.relocked().await?;
         #[cfg(target_os = "macos")]
         if let Some(settings) = native {
             if self.surface.initially_locked {
@@ -226,12 +393,12 @@ impl Host {
                 && hello
                     .as_deref()
                     .is_some_and(muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard));
+        // Control includes the keyboard on the lock screen too (ADR 0533):
+        // macOS authenticates what is typed there; the engine sends keys only
+        // to the locked console's login surface or the unlocked desktop.
         let launch = Launch {
             mouse,
-            keyboard: !self.surface.initially_locked
-                && self.lease.keyboard
-                && viewer_keyboard
-                && mouse,
+            keyboard: self.lease.keyboard && viewer_keyboard && mouse,
             key: rand::random(),
         };
         // Which input the session carries, and which condition withheld the
@@ -250,14 +417,21 @@ impl Host {
         #[cfg(target_os = "macos")]
         let start_locked = self.surface.initially_locked && !self.surface.unlocked.is_cancelled();
         #[cfg(target_os = "macos")]
+        let mut reached = ("display.wake", None);
+        #[cfg(target_os = "macos")]
         let started = async {
+            wake_display().await?;
             let size = video_mode(video.as_ref(), muster_platform::desktop_pixels())?;
             let mode = format!("{}x{}x{}", size.0, size.1, video.map_or(30, |p| p.fps));
-            let parked = daemon
-                .desktop_idle
-                .take()
-                .await
-                .filter(|_| !self.surface.initially_locked);
+            let parked = match daemon.desktop_idle.take().await {
+                // A parked engine serves only the unlocked desktop. Retire it
+                // fully before a fresh one binds the same ports.
+                Some(parked) if self.surface.initially_locked => {
+                    parked.engine.stop().await;
+                    None
+                }
+                parked => parked,
+            };
             let process = start(
                 &program(CAPTURE_HOST)?,
                 parked,
@@ -266,7 +440,7 @@ impl Host {
                 &mode,
                 start_locked,
                 video.is_none_or(|s| s.show_cursor),
-                |_, _| {},
+                |stage, status| reached = (stage, status),
             )
             .await?;
             Ok::<_, Error>((process, size))
@@ -277,6 +451,21 @@ impl Host {
         let (process, (width, height)) = match started {
             Ok(result) => result,
             Err(error) => {
+                // The viewer may stop its stream as soon as it reads the
+                // reply, which drops this future: name the reason first.
+                #[cfg(target_os = "macos")]
+                {
+                    let displays = muster_platform::macos::remote_display::displays();
+                    log::warn!(
+                        "Desktop session capture did not start: {error} (last stage {}{}; displays active {} of {}; locked surface={start_locked})",
+                        reached.0,
+                        reached.1.map(|code| format!(" {code}")).unwrap_or_default(),
+                        displays.active,
+                        displays.online,
+                    );
+                }
+                #[cfg(windows)]
+                log::warn!("Desktop session capture did not start: {error}");
                 #[cfg(windows)]
                 let reason = if matches!(&error, Error::Unavailable(s) if s == CONSOLE_MESSAGE) {
                     CONSOLE_UNAVAILABLE
@@ -307,7 +496,10 @@ impl Host {
         let mut active = ActiveHost {
             host: self,
             process: Some(process),
+            slot: Some(slot),
         };
+        #[cfg(windows)]
+        let _slot = slot;
         #[cfg(windows)]
         let launch = launch.for_surface(connection.view_only);
         let mut reply = launch.encode().to_vec();
@@ -354,16 +546,32 @@ pub(crate) fn admit(
 ) -> Option<muster_net::remote_desktop::Sharing> {
     let (mode, lease) = daemon.desktop_permissions.admit(daemon, peer)?;
     #[cfg(target_os = "macos")]
-    let locked = console_lock_state(daemon)?;
+    let surface = {
+        let console = console(daemon);
+        let Some(surface) = ConsoleSurface::admit(console) else {
+            log::info!("Desktop viewer not admitted: the console is covered or not on screen");
+            return None;
+        };
+        // The viewer sees the real lock screen, never the desktop unlocked
+        // under the cover: the standing unlock ends first (ADR 0533).
+        if console == Console::Standing {
+            let asked = daemon.locked_use.end_standing();
+            log::info!(
+                "Desktop viewer admitted onto the standing unlock; ending it (asked={asked})"
+            );
+        }
+        surface
+    };
     #[cfg(windows)]
-    let locked = {
+    let surface = {
         if daemon.covered() {
             return None;
         }
-        false
+        ConsoleSurface::new(false)
     };
     let host = Arc::new(Host {
-        surface: ConsoleSurface::new(locked),
+        surface,
+        _admitted: daemon.desktop_occupancy.admit(),
         #[cfg(windows)]
         console_session: Default::default(),
         daemon: Arc::downgrade(daemon),
@@ -559,6 +767,10 @@ pub(super) async fn start(
             status.ok_or_else(|| unavailable("missing host status pipe"))?,
         )
     };
+    // A failed launch stops the engine it spawned and waits for its exit,
+    // so the next attempt never races it for the fixed ports (ADR 0533).
+    let retire = engine.clone();
+    let launched: Result<HostProcess, Error> = async move {
     #[cfg(windows)]
     stage("engine.job", None);
     #[cfg(windows)]
@@ -671,6 +883,12 @@ pub(super) async fn start(
         owner,
         status,
     })
+    }
+    .await;
+    if launched.is_err() {
+        retire.stop().await;
+    }
+    launched
 }
 
 async fn bounded_xml(mut response: reqwest::Response) -> Result<String, Error> {
@@ -691,20 +909,78 @@ async fn bounded_xml(mut response: reqwest::Response) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    const LOCKED: Console = Console::Session { locked: true };
+    #[cfg(target_os = "macos")]
+    const UNLOCKED: Console = Console::Session { locked: false };
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn remote_surface_allows_one_unlock_of_the_admitted_console() {
-        let surface = ConsoleSurface::new(true);
-        assert!(surface.accepts(Some(true)));
+        let surface = ConsoleSurface::admit(LOCKED).unwrap();
+        assert!(!surface.relocking());
+        assert!(surface.accepts(LOCKED));
         assert!(!surface.unlocked.is_cancelled());
-        assert!(surface.accepts(Some(false)));
+        assert!(surface.accepts(UNLOCKED));
         assert!(surface.unlocked.is_cancelled());
-        assert!(surface.accepts(Some(false)));
-        assert!(!surface.accepts(Some(true)));
-        assert!(!surface.accepts(None));
-        let desktop = ConsoleSurface::new(false);
-        assert!(desktop.accepts(Some(false)));
-        assert!(!desktop.accepts(Some(true)));
-        assert!(!desktop.accepts(None));
+        assert!(surface.accepts(UNLOCKED));
+        assert!(!surface.accepts(LOCKED));
+        assert!(!surface.accepts(Console::Covered));
+        let desktop = ConsoleSurface::admit(UNLOCKED).unwrap();
+        assert!(desktop.accepts(UNLOCKED));
+        assert!(!desktop.accepts(LOCKED));
+        assert!(!desktop.accepts(Console::Covered));
+        assert!(ConsoleSurface::admit(Console::Covered).is_none());
+    }
+
+    /// ADR 0533: the desktop unlocked under the Locked Use cover is never
+    /// streamed. A viewer admitted onto the standing unlock waits for its
+    /// relock and then shows the lock screen; any other Locked Use, or the
+    /// standing unlock coming back, ends the session.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_viewer_admitted_onto_the_standing_unlock_starts_on_the_relocked_console() {
+        let surface = ConsoleSurface::admit(Console::Standing).unwrap();
+        assert!(surface.initially_locked);
+        assert!(surface.relocking());
+        assert!(surface.accepts(Console::Standing));
+        // The relock is seen: the lock screen, as for a locked admission.
+        assert!(surface.accepts(LOCKED));
+        assert!(!surface.relocking());
+        assert!(!surface.unlocked.is_cancelled());
+        // The standing unlock or another cover after the relock ends it.
+        assert!(!surface.accepts(Console::Standing));
+        assert!(!surface.accepts(Console::Covered));
+        // The viewer's own unlock of the real lock screen is followed once.
+        assert!(surface.accepts(UNLOCKED));
+        assert!(surface.unlocked.is_cancelled());
+        assert!(!surface.accepts(LOCKED));
+
+        // A console seen unlocked before any relock was not relocked for
+        // this viewer.
+        let unrelocked = ConsoleSurface::admit(Console::Standing).unwrap();
+        assert!(!unrelocked.accepts(UNLOCKED));
+        assert!(!unrelocked.unlocked.is_cancelled());
+
+        // The wait for the relock is bounded.
+        let late = ConsoleSurface {
+            relock_until: Some(tokio::time::Instant::now()),
+            ..ConsoleSurface::admit(Console::Standing).unwrap()
+        };
+        assert!(!late.accepts(Console::Standing));
+    }
+
+    /// An unlocked desktop session follows no cover: the Locked Use cover
+    /// rising over it, standing or not, ends the session (ADR 0533).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_desktop_session_never_follows_the_console_under_a_cover() {
+        let desktop = ConsoleSurface::admit(UNLOCKED).unwrap();
+        assert!(!desktop.relocking());
+        assert!(!desktop.accepts(Console::Standing));
+        assert!(!desktop.accepts(Console::Covered));
+        let lock_screen = ConsoleSurface::admit(LOCKED).unwrap();
+        assert!(!lock_screen.accepts(Console::Standing));
     }
 
     #[test]

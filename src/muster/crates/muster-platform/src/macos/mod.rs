@@ -31,6 +31,7 @@ pub mod orca_terminal;
 pub mod pasteboard;
 pub mod pasteboard_client;
 pub mod procs;
+pub mod remote_display;
 #[cfg(feature = "sep")]
 pub mod sep;
 pub mod session_signals;

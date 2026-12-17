@@ -38,6 +38,27 @@ int main() {
       return 1;
     }
   }
+  {
+    // ADR 0533: keys reach the unlocked desktop, and on a Mac the login
+    // surface of a locked console; never an unpresented surface.
+    using muster_session::keys_reach;
+    using muster_session::surface;
+    int asked = 0;
+    const auto yes = [&asked] {
+      ++asked;
+      return true;
+    };
+    const auto no = [] {
+      return false;
+    };
+    if (keys_reach(surface::none, yes, yes) || asked) return 1;
+    if (!keys_reach(surface::desktop, yes, no) || keys_reach(surface::desktop, no, yes)) return 1;
+#ifdef __APPLE__
+    if (!keys_reach(surface::login, no, yes) || keys_reach(surface::login, yes, no)) return 1;
+#else
+    if (keys_reach(surface::login, yes, yes)) return 1;
+#endif
+  }
 #ifdef __APPLE__
   setenv("MUSTER_DESKTOP_LOCK_SURFACE", "1", 1);
   using muster_session::surface;
