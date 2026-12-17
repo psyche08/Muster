@@ -64,6 +64,11 @@ message Intent {
     muster.v1.MulticaMutation multica_mutation = 139;
     bool multica_mutation_acknowledge = 138;
     muster.v1.VisionRequest vision = 93;
+    // Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+    // GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
+    // SESSION (its token is the addon's) and every request in an embedded
+    // core.
+    muster.v1.AxAgentRequest ax_agent = 418;
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0389); 342 is the Remote keyboard's.
@@ -1019,6 +1024,9 @@ message ViewModel {
   muster.v1.MulticaStatus multica = 35;
   muster.v1.MulticaPage multica_page = 36;
   muster.v1.VisionStatus vision = 37;
+  // The AX agent's endpoint and app list (ADR 0534 D5); `supported` only
+  // from a macOS desktop's musterd. Never carries a session token.
+  muster.v1.AxAgentStatus ax_agent = 419;
   muster.v1.VoiceInputStatus voice_input = 340; // Settings › Voice input (ADR 0377)
   repeated Screen navigation_path = 34; // visible root through current screen
   MulticaWorkspaceView multica_workspace = 39;

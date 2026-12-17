@@ -72,6 +72,11 @@ pub trait Platform: Send + Sync {
     fn locked_use(&self, _dir: &std::path::Path) -> Option<Arc<dyn locked_use::LockedUseOs>> {
         None
     }
+    /// The AX agent's reads and writes in other apps (ADR 0534); `None`
+    /// where the platform has none.
+    fn ax_agent(&self) -> Option<Arc<dyn muster_agent::ax_agent::Os>> {
+        None
+    }
     /// The console session is locked (screen lock / login window).
     fn locked(&self) -> bool {
         false

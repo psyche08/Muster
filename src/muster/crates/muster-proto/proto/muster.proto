@@ -220,6 +220,8 @@ message Request {
     // itself (ADR 0429). Answers DeviceInfo.
     DeviceRequestInputMonitoringRequest device_request_input_monitoring = 348;
     AgentHandoffRequest agent_handoff = 349;
+    AxRequest ax = 350;
+    AxAgentRequest ax_agent = 351;
   }
 }
 
@@ -361,6 +363,8 @@ message Response {
     DeskStatus desk = 346;
     MonitorsStatus monitors = 347;
     AgentHandoff agent_handoff = 349;
+    AxReply ax = 350;
+    AxAgentStatus ax_agent = 351;
   }
 }
 
@@ -2322,6 +2326,140 @@ message VisionStatus {
   string message = 8;
   bool busy = 9; // projected by the app while a request is outstanding
   DisplayText message_text = 20;
+}
+
+// The AX agent's background commands (ADR 0534): read and act on apps the
+// owner listed in AxAgentRequest.apps, without activating them. Local owner
+// only, never forwarded. Refused while the screen is locked, the Locked Use
+// cover is up or a Locked Use transaction owns the console.
+message AxRequest {
+  enum Verb {
+    APPS = 0;      // running regular apps; reads nothing inside them
+    SNAPSHOT = 1;  // the app's focused window, as nodes with references
+    PRESS = 2;     // AXPress
+    FOCUS = 3;     // AXFocused = true
+    SET_VALUE = 4; // AXValue = text, read back
+    KEY = 5;       // one key to the app's focused element (ADR 0528)
+  }
+  Verb verb = 1;
+  // SNAPSHOT: the app's bundle id.
+  string app = 2;
+  // PRESS, FOCUS, SET_VALUE, KEY: a reference from the app's latest
+  // SNAPSHOT, "<capture>.<index>".
+  string ref = 3;
+  // SET_VALUE: the text to write.
+  string text = 4;
+  // KEY: tab | space | left | right | up | down | return | escape | backspace.
+  string key = 5;
+  // SNAPSHOT: most nodes returned; 0 for the default.
+  uint32 max_nodes = 6;
+  // Writes: a repeated id returns the recorded outcome and acts no more.
+  string op_id = 7;
+}
+message AxApp {
+  uint32 pid = 1;
+  string bundle_id = 2;
+  string name = 3;
+  bool frontmost = 4;
+  // On the owner's list, not denied, and validly signed.
+  bool allowed = 5;
+  // Why not, when not allowed.
+  string refused = 6;
+  DisplayText refused_text = 7;
+}
+message AxNode {
+  string ref = 1;
+  uint32 depth = 2;
+  string role = 3;
+  string subrole = 4;
+  string title = 5;
+  string description = 6;
+  // Empty for secure text.
+  string value = 7;
+  string identifier = 8;
+  string placeholder = 9;
+  bool enabled = 10;
+  bool focused = 11;
+  bool selected = 12;
+  // The AX actions the element offers, e.g. AXPress.
+  repeated string actions = 13;
+  // Secure text, or inside it: no value, and every write is refused.
+  bool secure = 14;
+  bool value_settable = 15;
+}
+message AxSnapshot {
+  uint32 pid = 1;
+  string bundle_id = 2;
+  string capture = 3;
+  // The captured window's title.
+  string window = 4;
+  repeated AxNode nodes = 5;
+  // False when the walk stopped at the node or time limit.
+  bool complete = 6;
+}
+message AxOutcome {
+  enum Status {
+    APPLIED = 0;
+    REJECTED = 1; // nothing was done
+    UNKNOWN = 2;  // it may have been done; never retried
+  }
+  Status status = 1;
+  string op_id = 2;
+  string message = 3;
+  DisplayText message_text = 4;
+  // The app came to the front during the action.
+  bool took_foreground = 5;
+  // SET_VALUE: the value read back.
+  string value = 6;
+  // The op id was seen before: this is its recorded outcome.
+  bool repeated = 7;
+}
+message AxReply {
+  repeated AxApp apps = 1;
+  AxSnapshot snapshot = 2;
+  AxOutcome outcome = 3;
+}
+
+// The AX agent's LLM endpoint and app list (ADR 0534). Local owner only.
+// The API key is write-only: musterd keeps it in its own login-keychain
+// item and never returns it. SESSION hands the addon a loopback endpoint
+// and a token instead; musterd forwards to base_url with the real key.
+message AxAgentRequest {
+  enum Action { GET = 0; SAVE = 1; TEST = 2; CLEAR_KEY = 3; SESSION = 4; }
+  Action action = 1;
+  // SAVE: the API root; requests go to {base_url}/v1/...
+  string base_url = 2;
+  // SAVE: empty for the SDK's default model.
+  string model = 3;
+  // SAVE: x-api-key | bearer.
+  string auth = 4;
+  // SAVE only; empty keeps the stored key.
+  string api_key = 5;
+  // SAVE with replace_apps: the whole list of bundle ids.
+  repeated string apps = 6;
+  bool replace_apps = 7;
+}
+message AxAgentSession {
+  // http://127.0.0.1:<port>
+  string base_url = 1;
+  // Sent as x-api-key or Authorization: Bearer.
+  string token = 2;
+  string model = 3;
+  int64 expires_unix = 4;
+}
+message AxAgentStatus {
+  bool supported = 1;
+  string base_url = 2;
+  string model = 3;
+  string auth = 4;
+  bool key_stored = 5;
+  repeated string apps = 6;
+  // The result of the last SAVE or TEST, or why the feature is unavailable.
+  string message = 7;
+  DisplayText message_text = 8;
+  bool busy = 9; // projected by the app while a request is outstanding
+  // SESSION only.
+  AxAgentSession session = 10;
 }
 
 // Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or

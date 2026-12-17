@@ -1,0 +1,1206 @@
+//! The AX agent (ADR 0534): background `muster ax` commands for the local
+//! owner, and the settings of the LLM endpoint its addon talks to through
+//! musterd's loopback gateway. The rules are `muster_agent::ax_agent`; the
+//! platform's `Os` reads and acts. Every request is local-owner only and
+//! never forwarded.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use muster_agent::ax_agent::{
+    self as rules, Act, Acted, Begin, Config, Handle, Node, Ops, Os, Ref,
+};
+use muster_agent::display;
+use muster_agent::display_text::Text;
+use muster_proto::v1::{self, ax_outcome::Status};
+
+use crate::{Daemon, Error};
+
+const CONFIG_KEY: &str = "ax_agent.config";
+#[cfg(target_os = "macos")]
+const KEY_SERVICE: &str = "dev.linsheng.musterd.ax-agent";
+#[cfg(target_os = "macos")]
+const KEY_ACCOUNT: &str = "api-key";
+const MAX_KEY: usize = 4096;
+const MAX_OP_ID: usize = 128;
+/// How often a write looks again while the owner is using the app.
+const QUIET_POLL: Duration = Duration::from_millis(100);
+
+/// What the console allows right now.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Console {
+    pub locked: bool,
+    pub covered: bool,
+    /// A Locked Use transaction holds the console.
+    pub busy: bool,
+}
+
+impl Console {
+    fn check(self) -> Result<(), Error> {
+        if self.locked {
+            return Err(Error::Unavailable(display!(ax::LOCKED)));
+        }
+        if self.covered {
+            return Err(Error::Unavailable(display!(ax::COVERED)));
+        }
+        if self.busy {
+            return Err(Error::Conflict(display!(ax::CONSOLE_BUSY)));
+        }
+        Ok(())
+    }
+}
+
+/// One snapshot musterd keeps, so a write can name an element of it.
+struct Captured {
+    id: u64,
+    bundle: String,
+    pid: u32,
+    nodes: Vec<Node>,
+    secure: Vec<bool>,
+    handles: Vec<Handle>,
+    at: Instant,
+    /// The input generation of the app when it was read, moved on past
+    /// the agent's own writes.
+    generation: u64,
+}
+
+/// The AX agent's memory: the latest capture of up to
+/// [`rules::CAPTURES`] apps, recent operation outcomes, and the gateway.
+#[derive(Default)]
+pub(crate) struct State {
+    captures: Mutex<Vec<Captured>>,
+    ops: Mutex<Ops>,
+    next: AtomicU64,
+    pub(crate) gateway: crate::ax_gateway::Gateway,
+}
+
+impl State {
+    fn keep(&self, captured: Captured) {
+        let mut captures = self.captures.lock().unwrap();
+        captures.retain(|c| c.bundle != captured.bundle && c.at.elapsed() < rules::CAPTURE_TTL);
+        if captures.len() >= rules::CAPTURES {
+            captures.remove(0);
+        }
+        captures.push(captured);
+    }
+
+    /// The parts of capture `id` a write needs, if it is still kept.
+    fn find(&self, id: u64, index: usize) -> Option<Target> {
+        let captures = self.captures.lock().unwrap();
+        let captured = captures
+            .iter()
+            .find(|c| c.id == id && c.at.elapsed() < rules::CAPTURE_TTL)?;
+        Some(Target {
+            bundle: captured.bundle.clone(),
+            pid: captured.pid,
+            node: captured.nodes.get(index)?.clone(),
+            secure: captured.secure.get(index).copied().unwrap_or(true),
+            handle: captured.handles.get(index)?.clone(),
+            generation: captured.generation,
+        })
+    }
+
+    fn moved_on(&self, id: u64, generation: u64) {
+        if let Some(captured) = self
+            .captures
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|c| c.id == id)
+        {
+            captured.generation = generation;
+        }
+    }
+}
+
+struct Target {
+    bundle: String,
+    pid: u32,
+    node: Node,
+    secure: bool,
+    handle: Handle,
+    generation: u64,
+}
+
+pub fn config(daemon: &Daemon) -> Config {
+    daemon
+        .store()
+        .kv_get(CONFIG_KEY)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_config(daemon: &Daemon, config: &Config) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(config).map_err(|e| Error::Invalid(e.to_string().into()))?;
+    daemon.store().kv_set(CONFIG_KEY, &bytes)?;
+    Ok(())
+}
+
+/// One background AX command of the local owner.
+pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, Error> {
+    let os = daemon
+        .platform()
+        .ax_agent()
+        .ok_or_else(|| Error::Unavailable(display!(ax::MACOS_ONLY)))?;
+    let act = Act::of(&r)?;
+    let config = config(daemon);
+    let Some(act) = act else {
+        let console = || Console {
+            locked: daemon.platform().locked(),
+            covered: daemon.covered(),
+            busy: daemon.locked_use.writes.clone().try_read_owned().is_err(),
+        };
+        return handle(&daemon.ax_agent, os, &config, &console, r, None).await;
+    };
+    // A write settles even when its caller goes away, so its op id records
+    // the real outcome; it runs in a task of its own with its own OS-work
+    // lifetime, like a dispatched send.
+    let daemon = daemon.clone();
+    tokio::spawn(async move {
+        let work = muster_agent::control_guard::WorkQueue::default();
+        work.clone()
+            .scope(async move {
+                // It waits its turn among desktop tasks and holds off a
+                // Locked Use transaction until its last AX call has
+                // returned, like every other write to the console (D2.9).
+                let turn = daemon.desktop_tasks.enter().await;
+                let guard = daemon
+                    .locked_use
+                    .writes
+                    .clone()
+                    .try_read_owned()
+                    .map_err(|_| Error::Conflict(display!(ax::CONSOLE_BUSY)))?;
+                let _held = Held(work, Some(guard));
+                let console = || Console {
+                    locked: daemon.platform().locked(),
+                    covered: daemon.covered(),
+                    busy: false,
+                };
+                turn.run(handle(
+                    &daemon.ax_agent,
+                    os,
+                    &config,
+                    &console,
+                    r,
+                    Some(act),
+                ))
+                .await
+            })
+            .await
+    })
+    .await
+    .map_err(|e| Error::Unavailable(display!(daemon_errors::DISPATCH_FAILED, e = e)))?
+}
+
+/// The Locked Use write guard, released only after the write's last
+/// blocking AX call.
+struct Held(
+    muster_agent::control_guard::WorkQueue,
+    Option<tokio::sync::OwnedRwLockReadGuard<()>>,
+);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(guard) = self.1.take() {
+            self.0.retain_until_idle(guard);
+        }
+    }
+}
+
+/// [`ax`] after its guards, with the platform and console given: the whole
+/// decision, so tests can drive it with a fake `Os`.
+pub(crate) async fn handle(
+    state: &State,
+    os: Arc<dyn Os>,
+    config: &Config,
+    console: &(dyn Fn() -> Console + Sync),
+    r: v1::AxRequest,
+    act: Option<Act>,
+) -> Result<v1::AxReply, Error> {
+    use v1::ax_request::Verb;
+    if let Some(act) = act {
+        return Ok(v1::AxReply {
+            outcome: Some(write(state, os, config, console, &r, act).await?),
+            ..Default::default()
+        });
+    }
+    if r.verb == Verb::Apps as i32 {
+        return Ok(v1::AxReply {
+            apps: apps(os, config).await?,
+            ..Default::default()
+        });
+    }
+    console().check()?;
+    trusted(&os).await?;
+    let bundle = rules::checked_bundle_id(&r.app)?;
+    let pid = target(&os, config, &bundle).await?;
+    let max = match r.max_nodes as usize {
+        0 => rules::DEFAULT_NODES,
+        n => n.min(rules::MAX_NODES),
+    };
+    let reader = os.clone();
+    let (generation, capture) = blocking(move || {
+        let generation = reader.input_generation(pid);
+        let capture = reader.capture(pid, max, rules::SNAPSHOT_TIME);
+        (generation, capture)
+    })
+    .await?;
+    let capture = capture.map_err(|why| Error::Unavailable(why.into()))?;
+    let id = state.next.fetch_add(1, Ordering::Relaxed) + 1;
+    let snapshot = v1::AxSnapshot {
+        pid,
+        bundle_id: bundle.clone(),
+        capture: rules::capture_name(id),
+        window: rules::project(
+            id,
+            &[Node {
+                title: capture.window.clone(),
+                ..Default::default()
+            }],
+        )[0]
+        .title
+        .clone(),
+        nodes: rules::project(id, &capture.nodes),
+        complete: capture.complete,
+    };
+    log::info!(
+        "AX agent: snapshot app={bundle} pid={pid} capture=c{id} nodes={} complete={}",
+        capture.nodes.len(),
+        capture.complete
+    );
+    state.keep(Captured {
+        id,
+        bundle,
+        pid,
+        secure: rules::secure_flags(&capture.nodes),
+        nodes: capture.nodes,
+        handles: capture.handles,
+        at: Instant::now(),
+        generation,
+    });
+    Ok(v1::AxReply {
+        snapshot: Some(snapshot),
+        ..Default::default()
+    })
+}
+
+/// The running apps, each with whether the agent may drive it.
+async fn apps(os: Arc<dyn Os>, config: &Config) -> Result<Vec<v1::AxApp>, Error> {
+    let config = config.clone();
+    blocking(move || {
+        os.apps()
+            .into_iter()
+            .map(|app| {
+                let refused = config
+                    .admit(&app.bundle_id)
+                    .err()
+                    .map(Error::from)
+                    .or_else(|| {
+                        (!os.signed(app.pid, &rules::requirement(&app.bundle_id))).then(|| {
+                            Error::Unavailable(display!(ax::UNSIGNED, app = app.bundle_id))
+                        })
+                    });
+                let (refused, refused_text) = match refused {
+                    Some(error) => error_text(error).split(),
+                    None => Default::default(),
+                };
+                v1::AxApp {
+                    pid: app.pid,
+                    allowed: refused.is_empty(),
+                    bundle_id: app.bundle_id,
+                    name: app.name,
+                    frontmost: app.frontmost,
+                    refused,
+                    refused_text,
+                }
+            })
+            .collect()
+    })
+    .await
+}
+
+fn error_text(error: Error) -> Text {
+    match error {
+        Error::NotFound(text)
+        | Error::Invalid(text)
+        | Error::Unavailable(text)
+        | Error::Conflict(text)
+        | Error::UnknownOutcome(text) => text,
+        other => other.to_string().into(),
+    }
+}
+
+async fn trusted(os: &Arc<dyn Os>) -> Result<(), Error> {
+    let os = os.clone();
+    if blocking(move || os.trusted()).await? {
+        Ok(())
+    } else {
+        Err(Error::Unavailable(display!(ax::NO_ACCESSIBILITY)))
+    }
+}
+
+/// The pid of `bundle`, admitted and validly signed.
+async fn target(os: &Arc<dyn Os>, config: &Config, bundle: &str) -> Result<u32, Error> {
+    config.admit(bundle)?;
+    let os = os.clone();
+    let bundle = bundle.to_owned();
+    blocking(move || {
+        let apps: Vec<_> = os
+            .apps()
+            .into_iter()
+            .filter(|app| app.bundle_id == bundle)
+            .collect();
+        let app = apps
+            .iter()
+            .find(|app| app.frontmost)
+            .or_else(|| apps.first())
+            .ok_or_else(|| Error::NotFound(display!(ax::NOT_RUNNING, app = bundle)))?;
+        if !os.signed(app.pid, &rules::requirement(&bundle)) {
+            return Err(Error::Unavailable(display!(ax::UNSIGNED, app = bundle)));
+        }
+        Ok(app.pid)
+    })
+    .await?
+}
+
+fn checked_op_id(op_id: &str) -> Result<String, Error> {
+    if op_id.is_empty() {
+        return Ok(format!("ax-{}", hex::encode(rand::random::<[u8; 8]>())));
+    }
+    let valid = op_id.len() <= MAX_OP_ID
+        && op_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c));
+    if valid {
+        Ok(op_id.to_owned())
+    } else {
+        // i18n: diagnostic detail for a malformed local request
+        Err(Error::Invalid("the operation id is not valid".into()))
+    }
+}
+
+/// One write: checked, recorded under its op id, then attempted.
+async fn write(
+    state: &State,
+    os: Arc<dyn Os>,
+    config: &Config,
+    console: &(dyn Fn() -> Console + Sync),
+    r: &v1::AxRequest,
+    act: Act,
+) -> Result<v1::AxOutcome, Error> {
+    let reference = Ref::parse(&r.r#ref)?;
+    let op_id = checked_op_id(&r.op_id)?;
+    // A repeated op id gets its recorded outcome even after the capture
+    // was replaced: it never acts twice.
+    let recorded = state
+        .ops
+        .lock()
+        .unwrap()
+        .recorded(&op_id, &act.body(reference));
+    match recorded {
+        None => {}
+        Some(Begin::Repeat(outcome)) => return Ok(outcome),
+        Some(_) => return Err(Error::Conflict(display!(ax::OP_REUSED, op = op_id))),
+    }
+    console().check()?;
+    trusted(&os).await?;
+    let app = if r.app.is_empty() {
+        "?"
+    } else {
+        r.app.as_str()
+    };
+    let stale = || Error::Conflict(display!(ax::STALE_REF, reference = reference, app = app));
+    let target_node = state
+        .find(reference.capture, reference.index as usize)
+        .ok_or_else(stale)?;
+    if !r.app.is_empty() && r.app != target_node.bundle {
+        return Err(stale());
+    }
+    // The list or the app may have changed since the snapshot.
+    if target(&os, config, &target_node.bundle).await? != target_node.pid {
+        return Err(stale());
+    }
+    let begun = state
+        .ops
+        .lock()
+        .unwrap()
+        .begin(&op_id, &act.body(reference));
+    match begun {
+        Begin::Fresh => {}
+        Begin::Repeat(outcome) => return Ok(outcome),
+        Begin::Different => return Err(Error::Conflict(display!(ax::OP_REUSED, op = op_id))),
+    }
+    let outcome = attempt(state, &os, console, reference, &op_id, &act, target_node).await;
+    state.ops.lock().unwrap().finish(&op_id, &outcome);
+    log::info!(
+        "AX agent: op={op_id} {} app={} status={} took_foreground={}",
+        match &act {
+            Act::Press => format!("press {reference}"),
+            Act::Focus => format!("focus {reference}"),
+            // Never the text itself.
+            Act::SetValue(text) => format!("set-value {reference} chars={}", text.chars().count()),
+            Act::Key(key) => format!("key {reference} {}", key.name()),
+        },
+        r.app,
+        outcome.status,
+        outcome.took_foreground
+    );
+    Ok(outcome)
+}
+
+async fn attempt(
+    state: &State,
+    os: &Arc<dyn Os>,
+    console: &(dyn Fn() -> Console + Sync),
+    reference: Ref,
+    op_id: &str,
+    act: &Act,
+    target: Target,
+) -> v1::AxOutcome {
+    let rejected = |text: Text| rules::outcome(Status::Rejected, op_id, text);
+    // Local input wins (ADR 0115): wait for the owner to stop using the app.
+    let deadline = Instant::now() + rules::QUIET_WAIT;
+    loop {
+        let reader = os.clone();
+        let pid = target.pid;
+        let idle = blocking(move || reader.input_idle(pid))
+            .await
+            .unwrap_or_default();
+        if idle >= rules::QUIET_FOR {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return rejected(display!(ax::OWNER_BUSY, app = target.bundle));
+        }
+        tokio::time::sleep(QUIET_POLL).await;
+    }
+    if let Err(error) = console().check() {
+        return rejected(error_text(error));
+    }
+    let os = os.clone();
+    let to_do = act.clone();
+    let checked = blocking(move || {
+        let act = to_do;
+        if os.input_generation(target.pid) != target.generation {
+            return Err(display!(ax::OWNER_USED_APP, app = target.bundle));
+        }
+        let changed = || display!(ax::CHANGED, reference = reference);
+        let node = os.read(&target.handle).map_err(|_| changed())?;
+        if node.fingerprint() != target.node.fingerprint() {
+            return Err(changed());
+        }
+        act.check(reference, &node, target.secure || node.is_secure())
+            .map_err(|error| error_text(error.into()))?;
+        if matches!(act, Act::Key(_)) && !os.focused(target.pid, &target.handle) {
+            return Err(display!(
+                ax::NOT_FOCUSED,
+                reference = reference,
+                app = target.bundle
+            ));
+        }
+        let before = os.frontmost();
+        let acted = os.act(target.pid, &target.handle, &act);
+        let after = os.frontmost();
+        let generation = os.input_generation(target.pid);
+        let took_foreground = after == Some(target.pid) && before != Some(target.pid);
+        Ok((acted, took_foreground, generation))
+    })
+    .await;
+    let (acted, took_foreground, generation) = match checked {
+        Ok(Ok(done)) => done,
+        Ok(Err(text)) => return rejected(text),
+        Err(error) => return rejected(error_text(error)),
+    };
+    let mut outcome = match acted {
+        Acted::Applied { value } => {
+            state.moved_on(reference.capture, generation);
+            let written = match &act {
+                Act::SetValue(text) => Some(text),
+                _ => None,
+            };
+            let differs = written.is_some_and(|text| value.as_deref() != Some(text.as_str()));
+            let mut outcome = rules::outcome(
+                Status::Applied,
+                op_id,
+                if differs {
+                    display!(ax::VALUE_DIFFERS)
+                } else {
+                    display!(ax::APPLIED)
+                },
+            );
+            outcome.value = value.unwrap_or_default();
+            outcome
+        }
+        Acted::NotDone(why) => rejected(display!(ax::REFUSED_BEFORE, why = why)),
+        Acted::Unknown(why) => rules::outcome(
+            Status::Unknown,
+            op_id,
+            display!(ax::ACTION_FAILED, why = why),
+        ),
+    };
+    outcome.took_foreground = took_foreground;
+    outcome
+}
+
+/// AX IPC on a blocking worker, counted in the write's OS work so its turn
+/// and guards outlive an uninterruptible call.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Error> {
+    muster_agent::control_guard::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string().into()))
+}
+
+/// The local owner's settings request: get, save, test, clear the key, or
+/// open a gateway session for the addon.
+pub async fn request(daemon: &Daemon, r: v1::AxAgentRequest) -> Result<v1::AxAgentStatus, Error> {
+    use v1::ax_agent_request::Action;
+    let action = Action::try_from(r.action).map_err(|_| {
+        // i18n: diagnostic detail for a malformed local request
+        Error::Invalid("unknown AX agent action".into())
+    })?;
+    if daemon.platform().ax_agent().is_none() {
+        let (message, message_text) = display!(ax::MACOS_ONLY).split();
+        return Ok(v1::AxAgentStatus {
+            message,
+            message_text,
+            ..Default::default()
+        });
+    }
+    let mut session = None;
+    let message = match action {
+        Action::Get => None,
+        Action::Save => Some(save(daemon, &r).await?),
+        Action::Test => Some(test(daemon).await),
+        Action::ClearKey => {
+            key_call(key::delete).await?;
+            daemon.ax_agent.gateway.end_all();
+            Some(display!(ax::KEY_REMOVED))
+        }
+        Action::Session => {
+            session = Some(open_session(daemon).await?);
+            None
+        }
+    };
+    let mut status = config(daemon).status(true, key::exists(), message);
+    status.session = session;
+    Ok(status)
+}
+
+async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
+    let next = config(daemon).saved(r)?;
+    let new_key = r.api_key.trim().to_owned();
+    if !new_key.is_empty()
+        && (new_key.len() > MAX_KEY || new_key.chars().any(|c| c.is_control() || c.is_whitespace()))
+    {
+        return Err(Error::Invalid(display!(daemon_errors::API_KEY_NOT_VALID)));
+    }
+    if !new_key.is_empty() {
+        key_call(move || key::set(&new_key)).await?;
+    }
+    save_config(daemon, &next)?;
+    // Sessions carry the endpoint and key they began with.
+    daemon.ax_agent.gateway.end_all();
+    Ok(display!(ax::SAVED))
+}
+
+async fn test(daemon: &Daemon) -> Text {
+    let config = config(daemon);
+    let result = async {
+        let endpoint = config.endpoint().map_err(|e| e.to_string())?;
+        let key = key_call(|| key::get(true))
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| display!(ax::NO_KEY).to_string())?;
+        crate::ax_gateway::probe(&endpoint, config.auth, &key).await
+    }
+    .await;
+    match result {
+        Ok(status) if (200..300).contains(&status) => display!(ax::TEST_OK, status = status),
+        Ok(status) => display!(ax::TEST_FAILED, status = status, error = "-"),
+        Err(error) => display!(ax::TEST_UNREACHABLE, error = error),
+    }
+}
+
+async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
+    let config = config(daemon);
+    let endpoint = config.endpoint()?;
+    let key = key_call(|| key::get(false))
+        .await?
+        .ok_or_else(|| Error::Unavailable(display!(ax::NO_KEY)))?;
+    let (base_url, token, expires_unix) = daemon
+        .ax_agent
+        .gateway
+        .open(crate::ax_gateway::Upstream {
+            endpoint,
+            auth: config.auth,
+            key,
+        })
+        .await
+        .map_err(|error| Error::Unavailable(display!(ax::GATEWAY_FAILED, error = error)))?;
+    log::info!("AX agent: gateway session opened at {base_url}");
+    Ok(v1::AxAgentSession {
+        base_url,
+        token,
+        model: config.model,
+        expires_unix,
+    })
+}
+
+async fn key_call<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::Unavailable(e.to_string().into()))?
+        .map_err(|e| Error::Unavailable(e.into()))
+}
+
+#[cfg(target_os = "macos")]
+mod key {
+    use muster_platform::macos::vision::Secret;
+
+    fn secret() -> Secret {
+        Secret::new(
+            super::KEY_SERVICE,
+            super::KEY_ACCOUNT,
+            "Muster AX agent API key",
+        )
+    }
+    pub fn exists() -> bool {
+        secret().exists()
+    }
+    pub fn get(interactive: bool) -> Result<Option<String>, String> {
+        secret().get(interactive)
+    }
+    pub fn set(key: &str) -> Result<(), String> {
+        secret().set(key)
+    }
+    pub fn delete() -> Result<(), String> {
+        secret().delete()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod key {
+    pub fn exists() -> bool {
+        false
+    }
+    pub fn get(_interactive: bool) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    pub fn set(_key: &str) -> Result<(), String> {
+        Err("not supported on this platform".into())
+    }
+    pub fn delete() -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muster_agent::ax_agent::{Capture, RunningApp};
+    use muster_agent::native_key::Key;
+    use std::sync::atomic::AtomicBool;
+
+    const APP: &str = "com.example.notes";
+
+    /// A pretend Mac: one listed app with a window of three elements.
+    struct FakeOs {
+        signed: AtomicBool,
+        generation: AtomicU64,
+        idle: Mutex<Duration>,
+        nodes: Mutex<Vec<Node>>,
+        focused: AtomicBool,
+        acted: Mutex<Vec<Act>>,
+        result: Mutex<Acted>,
+        take_foreground: AtomicBool,
+        front: Mutex<Option<u32>>,
+    }
+
+    impl Default for FakeOs {
+        fn default() -> Self {
+            let button = Node {
+                depth: 1,
+                role: "AXButton".into(),
+                title: "Save".into(),
+                enabled: true,
+                actions: vec!["AXPress".into()],
+                ..Default::default()
+            };
+            let field = Node {
+                depth: 1,
+                role: "AXTextField".into(),
+                identifier: "name".into(),
+                enabled: true,
+                value_settable: true,
+                ..Default::default()
+            };
+            let secret = Node {
+                depth: 1,
+                role: "AXTextField".into(),
+                subrole: "AXSecureTextField".into(),
+                enabled: true,
+                value_settable: true,
+                ..Default::default()
+            };
+            FakeOs {
+                signed: AtomicBool::new(true),
+                generation: AtomicU64::new(7),
+                idle: Mutex::new(Duration::from_secs(10)),
+                nodes: Mutex::new(vec![
+                    Node {
+                        role: "AXWindow".into(),
+                        enabled: true,
+                        ..Default::default()
+                    },
+                    button,
+                    field,
+                    secret,
+                ]),
+                focused: AtomicBool::new(true),
+                acted: Mutex::new(Vec::new()),
+                result: Mutex::new(Acted::Applied { value: None }),
+                take_foreground: AtomicBool::new(false),
+                front: Mutex::new(Some(1)),
+            }
+        }
+    }
+
+    impl Os for FakeOs {
+        fn apps(&self) -> Vec<RunningApp> {
+            vec![
+                RunningApp {
+                    pid: 42,
+                    bundle_id: APP.into(),
+                    name: "Notes".into(),
+                    frontmost: false,
+                },
+                RunningApp {
+                    pid: 43,
+                    bundle_id: "com.apple.Terminal".into(),
+                    name: "Terminal".into(),
+                    frontmost: true,
+                },
+            ]
+        }
+        fn signed(&self, _pid: u32, requirement: &str) -> bool {
+            assert!(requirement.contains("anchor apple generic"));
+            self.signed.load(Ordering::SeqCst)
+        }
+        fn trusted(&self) -> bool {
+            true
+        }
+        fn capture(&self, pid: u32, max: usize, _budget: Duration) -> Result<Capture, String> {
+            assert_eq!(pid, 42);
+            let nodes: Vec<Node> = self
+                .nodes
+                .lock()
+                .unwrap()
+                .iter()
+                .take(max)
+                .cloned()
+                .collect();
+            let handles = (0..nodes.len()).map(|i| Arc::new(i) as Handle).collect();
+            Ok(Capture {
+                window: "Untitled".into(),
+                complete: nodes.len() == self.nodes.lock().unwrap().len(),
+                nodes,
+                handles,
+            })
+        }
+        fn read(&self, element: &Handle) -> Result<Node, String> {
+            let index = *element.downcast_ref::<usize>().unwrap();
+            self.nodes
+                .lock()
+                .unwrap()
+                .get(index)
+                .cloned()
+                .ok_or_else(|| "gone".into())
+        }
+        fn focused(&self, _pid: u32, _element: &Handle) -> bool {
+            self.focused.load(Ordering::SeqCst)
+        }
+        fn act(&self, pid: u32, _element: &Handle, act: &Act) -> Acted {
+            self.acted.lock().unwrap().push(act.clone());
+            if self.take_foreground.load(Ordering::SeqCst) {
+                *self.front.lock().unwrap() = Some(pid);
+            }
+            self.result.lock().unwrap().clone()
+        }
+        fn input_generation(&self, _pid: u32) -> u64 {
+            self.generation.load(Ordering::SeqCst)
+        }
+        fn input_idle(&self, _pid: u32) -> Duration {
+            *self.idle.lock().unwrap()
+        }
+        fn frontmost(&self) -> Option<u32> {
+            *self.front.lock().unwrap()
+        }
+    }
+
+    fn listed() -> Config {
+        Config {
+            apps: vec![APP.into(), "com.apple.Terminal".into()],
+            ..Default::default()
+        }
+    }
+
+    fn open() -> Console {
+        Console::default()
+    }
+
+    fn request(verb: v1::ax_request::Verb) -> v1::AxRequest {
+        v1::AxRequest {
+            verb: verb as i32,
+            app: APP.into(),
+            ..Default::default()
+        }
+    }
+
+    async fn run(
+        state: &State,
+        os: &Arc<FakeOs>,
+        r: v1::AxRequest,
+        console: Console,
+    ) -> Result<v1::AxReply, Error> {
+        let act = Act::of(&r)?;
+        handle(state, os.clone(), &listed(), &move || console, r, act).await
+    }
+
+    async fn snapshot(state: &State, os: &Arc<FakeOs>) -> v1::AxSnapshot {
+        run(state, os, request(v1::ax_request::Verb::Snapshot), open())
+            .await
+            .unwrap()
+            .snapshot
+            .unwrap()
+    }
+
+    fn write(verb: v1::ax_request::Verb, reference: &str, op: &str) -> v1::AxRequest {
+        v1::AxRequest {
+            r#ref: reference.into(),
+            op_id: op.into(),
+            ..request(verb)
+        }
+    }
+
+    fn status(reply: &v1::AxReply) -> Status {
+        Status::try_from(reply.outcome.as_ref().unwrap().status).unwrap()
+    }
+
+    #[tokio::test]
+    async fn apps_say_which_the_agent_may_drive() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        let apps = run(&state, &os, request(v1::ax_request::Verb::Apps), open())
+            .await
+            .unwrap()
+            .apps;
+        assert!(apps[0].allowed && apps[0].refused.is_empty());
+        // Listed by the owner, still denied.
+        assert!(!apps[1].allowed && !apps[1].refused.is_empty());
+        os.signed.store(false, Ordering::SeqCst);
+        let apps = run(&state, &os, request(v1::ax_request::Verb::Apps), open())
+            .await
+            .unwrap()
+            .apps;
+        assert!(!apps[0].allowed);
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_withholds_secure_values_and_names_its_capture() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        os.nodes.lock().unwrap()[3].value = "hunter2".into();
+        let snap = snapshot(&state, &os).await;
+        assert_eq!(snap.capture, "c1");
+        assert_eq!(snap.window, "Untitled");
+        assert_eq!(snap.nodes[1].r#ref, "c1.1");
+        assert!(snap.nodes[3].secure && snap.nodes[3].value.is_empty());
+        assert!(snap.complete);
+        let again = snapshot(&state, &os).await;
+        assert_eq!(again.capture, "c2");
+    }
+
+    #[tokio::test]
+    async fn nothing_runs_while_locked_covered_or_under_locked_use() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        for console in [
+            Console {
+                locked: true,
+                ..open()
+            },
+            Console {
+                covered: true,
+                ..open()
+            },
+            Console {
+                busy: true,
+                ..open()
+            },
+        ] {
+            assert!(
+                run(
+                    &state,
+                    &os,
+                    request(v1::ax_request::Verb::Snapshot),
+                    console
+                )
+                .await
+                .is_err()
+            );
+        }
+        snapshot(&state, &os).await;
+        let locked = Console {
+            locked: true,
+            ..open()
+        };
+        assert!(
+            run(
+                &state,
+                &os,
+                write(v1::ax_request::Verb::Press, "c1.1", "p"),
+                locked
+            )
+            .await
+            .is_err()
+        );
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unlisted_denied_or_unsigned_apps_are_never_read() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        let terminal = v1::AxRequest {
+            app: "com.apple.Terminal".into(),
+            ..request(v1::ax_request::Verb::Snapshot)
+        };
+        assert!(matches!(
+            run(&state, &os, terminal, open()).await,
+            Err(Error::Unavailable(_))
+        ));
+        let other = v1::AxRequest {
+            app: "com.example.other".into(),
+            ..request(v1::ax_request::Verb::Snapshot)
+        };
+        assert!(run(&state, &os, other, open()).await.is_err());
+        os.signed.store(false, Ordering::SeqCst);
+        assert!(
+            run(&state, &os, request(v1::ax_request::Verb::Snapshot), open())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn locked_use_waits_for_a_writes_last_ax_call() {
+        let writes = Arc::new(tokio::sync::RwLock::new(()));
+        let work = muster_agent::control_guard::WorkQueue::default();
+        let (finish, wait) = std::sync::mpsc::channel::<()>();
+        let worker = tokio::spawn(work.clone().scope(blocking(move || wait.recv().unwrap())));
+        while work.is_idle() {
+            tokio::task::yield_now().await;
+        }
+        // The write's task is over; its AX call is not.
+        drop(Held(work, Some(writes.clone().try_read_owned().unwrap())));
+        assert!(writes.clone().try_write_owned().is_err());
+        finish.send(()).unwrap();
+        worker.await.unwrap().unwrap();
+        assert!(writes.try_write_owned().is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_press_acts_once_per_op_id() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        let press = || write(v1::ax_request::Verb::Press, "c1.1", "op-1");
+        let first = run(&state, &os, press(), open()).await.unwrap();
+        assert_eq!(status(&first), Status::Applied);
+        let again = run(&state, &os, press(), open()).await.unwrap();
+        assert_eq!(status(&again), Status::Applied);
+        assert!(again.outcome.unwrap().repeated);
+        // A newer capture replaced c1 and the screen locked: the retry
+        // still gets the recorded outcome instead of a refusal.
+        snapshot(&state, &os).await;
+        let locked = Console {
+            locked: true,
+            ..Console::default()
+        };
+        let late = run(&state, &os, press(), locked).await.unwrap();
+        assert_eq!(status(&late), Status::Applied);
+        assert!(late.outcome.unwrap().repeated);
+        assert_eq!(os.acted.lock().unwrap().len(), 1);
+        let other = write(v1::ax_request::Verb::Focus, "c1.1", "op-1");
+        assert!(matches!(
+            run(&state, &os, other, open()).await,
+            Err(Error::Conflict(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_owners_input_since_the_snapshot_stops_a_write() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        os.generation.store(8, Ordering::SeqCst);
+        let reply = run(
+            &state,
+            &os,
+            write(v1::ax_request::Verb::Press, "c1.1", "a"),
+            open(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status(&reply), Status::Rejected);
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_waits_for_the_owner_and_gives_up() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        *os.idle.lock().unwrap() = Duration::ZERO;
+        let reply = run(
+            &state,
+            &os,
+            write(v1::ax_request::Verb::Press, "c1.1", "a"),
+            open(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status(&reply), Status::Rejected);
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_changed_element_or_a_stale_capture_is_refused() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        os.nodes.lock().unwrap()[1].title = "Delete".into();
+        let reply = run(
+            &state,
+            &os,
+            write(v1::ax_request::Verb::Press, "c1.1", "a"),
+            open(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status(&reply), Status::Rejected);
+        snapshot(&state, &os).await;
+        // c1 was replaced by c2.
+        assert!(
+            run(
+                &state,
+                &os,
+                write(v1::ax_request::Verb::Press, "c1.1", "b"),
+                open()
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run(
+                &state,
+                &os,
+                write(v1::ax_request::Verb::Press, "c2.99", "c"),
+                open()
+            )
+            .await
+            .is_err()
+        );
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn secure_text_is_never_written_or_keyed() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        let set = v1::AxRequest {
+            text: "x".into(),
+            ..write(v1::ax_request::Verb::SetValue, "c1.3", "a")
+        };
+        assert_eq!(
+            status(&run(&state, &os, set, open()).await.unwrap()),
+            Status::Rejected
+        );
+        let key = v1::AxRequest {
+            key: "return".into(),
+            ..write(v1::ax_request::Verb::Key, "c1.3", "b")
+        };
+        assert_eq!(
+            status(&run(&state, &os, key, open()).await.unwrap()),
+            Status::Rejected
+        );
+        assert!(os.acted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn set_value_reports_what_reads_back_and_keys_need_focus() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        *os.result.lock().unwrap() = Acted::Applied {
+            value: Some("Ada".into()),
+        };
+        let set = v1::AxRequest {
+            text: "Ada".into(),
+            ..write(v1::ax_request::Verb::SetValue, "c1.2", "a")
+        };
+        let reply = run(&state, &os, set, open()).await.unwrap();
+        let outcome = reply.outcome.unwrap();
+        assert_eq!(outcome.value, "Ada");
+        assert_eq!(outcome.message, "done");
+        os.focused.store(false, Ordering::SeqCst);
+        let key = v1::AxRequest {
+            key: "tab".into(),
+            ..write(v1::ax_request::Verb::Key, "c1.2", "b")
+        };
+        assert_eq!(
+            status(&run(&state, &os, key, open()).await.unwrap()),
+            Status::Rejected
+        );
+        os.focused.store(true, Ordering::SeqCst);
+        let key = v1::AxRequest {
+            key: "tab".into(),
+            ..write(v1::ax_request::Verb::Key, "c1.2", "c")
+        };
+        run(&state, &os, key, open()).await.unwrap();
+        assert_eq!(os.acted.lock().unwrap().last(), Some(&Act::Key(Key::Tab)));
+    }
+
+    #[tokio::test]
+    async fn an_ambiguous_result_is_unknown_and_never_repeated() {
+        let state = State::default();
+        let os = Arc::new(FakeOs::default());
+        snapshot(&state, &os).await;
+        *os.result.lock().unwrap() = Acted::Unknown("Accessibility error -25204".into());
+        os.take_foreground.store(true, Ordering::SeqCst);
+        let press = || write(v1::ax_request::Verb::Press, "c1.1", "u");
+        let reply = run(&state, &os, press(), open()).await.unwrap();
+        let outcome = reply.outcome.unwrap();
+        assert_eq!(outcome.status, Status::Unknown as i32);
+        assert!(outcome.took_foreground);
+        let again = run(&state, &os, press(), open()).await.unwrap();
+        assert_eq!(status(&again), Status::Unknown);
+        assert_eq!(os.acted.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn op_ids_are_plain_and_bounded() {
+        assert!(checked_op_id("4f1c-aa_b.c:d").is_ok());
+        assert!(checked_op_id("has space").is_err());
+        assert!(checked_op_id(&"x".repeat(MAX_OP_ID + 1)).is_err());
+        assert!(checked_op_id("").unwrap().starts_with("ax-"));
+    }
+}

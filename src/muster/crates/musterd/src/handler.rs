@@ -65,6 +65,8 @@ fn access_for(req: &Req) -> Access {
         Req::Multica(_)
         | Req::MulticaMutation(_)
         | Req::Vision(_)
+        | Req::Ax(_)
+        | Req::AxAgent(_)
         | Req::VoiceInput(_)
         | Req::Transcribe(_)
         | Req::AgentScheduler(_)
@@ -1702,6 +1704,8 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
+        Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
+        Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
         Req::ReportPrepare(r) => {
             Resp::ReportPrepared(Box::pin(report_prepare(daemon, ctx, r)).await?)

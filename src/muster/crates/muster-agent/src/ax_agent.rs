@@ -1,0 +1,1022 @@
+//! The AX agent's rules (ADR 0534): which apps it may drive, what a
+//! snapshot shows, which writes a node takes, how references and operation
+//! ids work, and what the loopback gateway forwards. musterd applies them;
+//! the platform adapter only reads and acts on elements it is told to.
+
+use std::collections::{HashMap, VecDeque};
+use std::time::Duration;
+
+use muster_proto::v1;
+use serde::{Deserialize, Serialize};
+
+use crate::display_text::Text;
+use crate::native_key::Key;
+use crate::{Error, display};
+
+/// The API root when none is saved.
+pub const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
+/// Nodes a snapshot returns when the caller names no number, and at most.
+pub const DEFAULT_NODES: usize = 2_000;
+pub const MAX_NODES: usize = 4_000;
+/// The longest a snapshot walks.
+pub const SNAPSHOT_TIME: Duration = Duration::from_secs(5);
+/// Characters kept of each string in a snapshot.
+pub const MAX_TEXT: usize = 400;
+/// The longest text one SET_VALUE writes.
+pub const MAX_SET_TEXT: usize = 32_768;
+/// Captures musterd keeps, one per app, and for how long.
+pub const CAPTURES: usize = 8;
+pub const CAPTURE_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long a write waits for the owner to stop using the target app, and
+/// how long that app's input must have been quiet.
+pub const QUIET_WAIT: Duration = Duration::from_secs(3);
+pub const QUIET_FOR: Duration = Duration::from_millis(500);
+/// How long a gateway session token lives.
+pub const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+/// Operation outcomes musterd remembers.
+pub const OPS_KEPT: usize = 512;
+/// Bundle ids on the owner's list.
+pub const MAX_APPS: usize = 64;
+const MAX_MODEL: usize = 200;
+const MAX_BUNDLE_ID: usize = 255;
+
+/// The role and subrole of secure text fields.
+const SECURE: &str = "AXSecureTextField";
+
+/// Apps the owner's list cannot admit: Muster itself, the system's
+/// security and settings apps, terminals (arbitrary code), password
+/// managers, and the provider apps Muster drives through their own
+/// receipted controllers (SECURITY.md I7, I9). Prefixes end in a dot.
+const DENIED: &[&str] = &[
+    "dev.linsheng.",
+    "com.apple.loginwindow",
+    "com.apple.SecurityAgent",
+    "com.apple.systempreferences",
+    "com.apple.Settings",
+    "com.apple.keychainaccess",
+    "com.apple.Passwords",
+    "com.apple.Terminal",
+    "com.apple.ScriptEditor2",
+    "com.apple.Automator",
+    "com.apple.shortcuts",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "dev.warp.",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "io.alacritty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+    "com.1password.",
+    "com.agilebits.",
+    "com.bitwarden.",
+    "com.8bit.bitwarden",
+    "com.dashlane.",
+    "com.lastpass.",
+    "com.nordpass.",
+    "com.nordsec.nordpass",
+];
+
+/// How the gateway sends the real key upstream.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Auth {
+    /// Anthropic's `x-api-key` header.
+    #[default]
+    #[serde(rename = "x-api-key")]
+    ApiKey,
+    /// `Authorization: Bearer`.
+    #[serde(rename = "bearer")]
+    Bearer,
+}
+
+impl Auth {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ApiKey => "x-api-key",
+            Self::Bearer => "bearer",
+        }
+    }
+
+    pub fn parse(name: &str) -> Result<Auth, Error> {
+        match name.trim() {
+            "" | "x-api-key" => Ok(Self::ApiKey),
+            "bearer" => Ok(Self::Bearer),
+            other => Err(Error::Invalid(display!(ax::BAD_AUTH, auth = other))),
+        }
+    }
+
+    /// The header that carries `key` upstream.
+    pub fn header(self, key: &str) -> (&'static str, String) {
+        match self {
+            Self::ApiKey => ("x-api-key", key.to_owned()),
+            Self::Bearer => ("authorization", format!("Bearer {key}")),
+        }
+    }
+}
+
+/// The non-secret configuration, as stored.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Empty means [`DEFAULT_BASE_URL`].
+    pub base_url: String,
+    /// Empty means the Agent SDK's default model.
+    pub model: String,
+    pub auth: Auth,
+    /// The bundle ids the owner chose.
+    pub apps: Vec<String>,
+}
+
+impl Config {
+    pub fn base_url(&self) -> &str {
+        if self.base_url.is_empty() {
+            DEFAULT_BASE_URL
+        } else {
+            &self.base_url
+        }
+    }
+
+    /// The checked API root.
+    pub fn endpoint(&self) -> Result<url::Url, Error> {
+        crate::vision::checked_base_url(self.base_url())
+            .map_err(|why| Error::Invalid(display!(ax::BAD_BASE_URL, why = why)))
+    }
+
+    /// This configuration with a SAVE request's fields applied.
+    pub fn saved(&self, r: &v1::AxAgentRequest) -> Result<Config, Error> {
+        let base_url = r.base_url.trim();
+        let base_url = if base_url == DEFAULT_BASE_URL {
+            ""
+        } else {
+            base_url
+        };
+        let mut next = Config {
+            base_url: base_url.to_owned(),
+            model: checked_model(&r.model)?,
+            auth: Auth::parse(&r.auth)?,
+            apps: self.apps.clone(),
+        };
+        next.endpoint()?;
+        if r.replace_apps {
+            next.apps = checked_apps(&r.apps)?;
+        }
+        Ok(next)
+    }
+
+    /// The status a client shows; `message` is the last result.
+    pub fn status(
+        &self,
+        supported: bool,
+        key_stored: bool,
+        message: Option<Text>,
+    ) -> v1::AxAgentStatus {
+        let (message, message_text) = message.map(Text::split).unwrap_or_default();
+        v1::AxAgentStatus {
+            supported,
+            base_url: self.base_url().to_owned(),
+            model: self.model.clone(),
+            auth: self.auth.name().to_owned(),
+            key_stored,
+            apps: self.apps.clone(),
+            message,
+            message_text,
+            ..Default::default()
+        }
+    }
+
+    /// Whether `bundle` may be driven; why not otherwise.
+    pub fn admit(&self, bundle: &str) -> Result<(), Error> {
+        if denied(bundle) {
+            return Err(Error::Unavailable(display!(ax::DENIED, app = bundle)));
+        }
+        if !self.apps.iter().any(|app| app == bundle) {
+            return Err(Error::Unavailable(display!(ax::NOT_LISTED, app = bundle)));
+        }
+        Ok(())
+    }
+}
+
+/// A model name, or empty for the SDK's default.
+pub fn checked_model(model: &str) -> Result<String, Error> {
+    let model = model.trim();
+    let valid = model.len() <= MAX_MODEL
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-:/@[]".contains(c));
+    if valid {
+        Ok(model.to_owned())
+    } else {
+        Err(Error::Invalid(display!(ax::BAD_MODEL)))
+    }
+}
+
+/// A reverse-DNS bundle id: letters, digits, `.`, `-` and `_`, with a dot
+/// inside. It goes into a code requirement, so nothing else is allowed.
+pub fn checked_bundle_id(bundle: &str) -> Result<String, Error> {
+    let bundle = bundle.trim();
+    let valid = !bundle.is_empty()
+        && bundle.len() <= MAX_BUNDLE_ID
+        && bundle.contains('.')
+        && !bundle.starts_with('.')
+        && !bundle.ends_with('.')
+        && bundle
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if valid {
+        Ok(bundle.to_owned())
+    } else {
+        Err(Error::Invalid(display!(ax::BAD_BUNDLE_ID, app = bundle)))
+    }
+}
+
+fn checked_apps(apps: &[String]) -> Result<Vec<String>, Error> {
+    let mut list: Vec<String> = Vec::new();
+    for app in apps {
+        let app = checked_bundle_id(app)?;
+        if !list.contains(&app) {
+            list.push(app);
+        }
+    }
+    if list.len() > MAX_APPS {
+        return Err(Error::Invalid(display!(
+            ax::TOO_MANY_APPS,
+            limit = MAX_APPS
+        )));
+    }
+    Ok(list)
+}
+
+/// Whether the owner's list can never admit `bundle`.
+pub fn denied(bundle: &str) -> bool {
+    let provider = muster_core::apps::APPS
+        .iter()
+        .any(|app| app.bundle_id.eq_ignore_ascii_case(bundle));
+    provider
+        || DENIED.iter().any(|denied| match denied.strip_suffix('.') {
+            Some(prefix) => {
+                bundle.len() > denied.len() && bundle[..denied.len()].eq_ignore_ascii_case(denied)
+                    || bundle.eq_ignore_ascii_case(prefix)
+            }
+            None => bundle.eq_ignore_ascii_case(denied),
+        })
+}
+
+/// The code requirement a process of `bundle` must satisfy: its own
+/// identifier, signed by Apple or by a developer Apple issued an identity
+/// to. Ad-hoc and unsigned code fails it. `bundle` must have passed
+/// [`checked_bundle_id`].
+pub fn requirement(bundle: &str) -> String {
+    format!("identifier \"{bundle}\" and (anchor apple or anchor apple generic)")
+}
+
+/// An element in one capture: `c<capture>.<index>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Ref {
+    pub capture: u64,
+    pub index: u32,
+}
+
+impl Ref {
+    pub fn parse(text: &str) -> Result<Ref, Error> {
+        let bad = || Error::Invalid(display!(ax::BAD_REF, reference = text));
+        let (capture, index) = text
+            .trim()
+            .strip_prefix('c')
+            .and_then(|rest| rest.split_once('.'))
+            .ok_or_else(bad)?;
+        let digits =
+            |s: &str| !s.is_empty() && s.len() <= 19 && s.bytes().all(|b| b.is_ascii_digit());
+        if !digits(capture) || !digits(index) {
+            return Err(bad());
+        }
+        Ok(Ref {
+            capture: capture.parse().map_err(|_| bad())?,
+            index: index.parse().map_err(|_| bad())?,
+        })
+    }
+}
+
+impl std::fmt::Display for Ref {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "c{}.{}", self.capture, self.index)
+    }
+}
+
+pub fn capture_name(capture: u64) -> String {
+    format!("c{capture}")
+}
+
+/// One element as the platform read it, in walk order (parents first).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Node {
+    pub depth: u32,
+    pub role: String,
+    pub subrole: String,
+    pub title: String,
+    pub description: String,
+    pub value: String,
+    pub identifier: String,
+    pub placeholder: String,
+    pub enabled: bool,
+    pub focused: bool,
+    pub selected: bool,
+    pub actions: Vec<String>,
+    pub value_settable: bool,
+}
+
+impl Node {
+    /// Secure text itself; see [`secure_flags`] for its descendants.
+    pub fn is_secure(&self) -> bool {
+        self.role == SECURE || self.subrole == SECURE
+    }
+
+    /// What must still match when a write re-reads the element: its role,
+    /// subrole and identifier, or its title when it has no identifier.
+    pub fn fingerprint(&self) -> String {
+        let name = if self.identifier.is_empty() {
+            &self.title
+        } else {
+            &self.identifier
+        };
+        format!("{}\u{1f}{}\u{1f}{}", self.role, self.subrole, name)
+    }
+}
+
+/// Which nodes are secure text or inside it, from walk order and depth.
+pub fn secure_flags(nodes: &[Node]) -> Vec<bool> {
+    let mut flags = Vec::with_capacity(nodes.len());
+    // The depth of the secure node the walk is inside, if any.
+    let mut inside: Option<u32> = None;
+    for node in nodes {
+        if inside.is_some_and(|depth| node.depth <= depth) {
+            inside = None;
+        }
+        let secure = inside.is_some() || node.is_secure();
+        if secure && inside.is_none() {
+            inside = Some(node.depth);
+        }
+        flags.push(secure);
+    }
+    flags
+}
+
+fn clip(text: &str) -> String {
+    match text.char_indices().nth(MAX_TEXT) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+/// The nodes of capture `capture` as a client sees them: strings clipped,
+/// secure values withheld.
+pub fn project(capture: u64, nodes: &[Node]) -> Vec<v1::AxNode> {
+    let secure = secure_flags(nodes);
+    nodes
+        .iter()
+        .zip(secure)
+        .enumerate()
+        .map(|(index, (node, secure))| v1::AxNode {
+            r#ref: Ref {
+                capture,
+                index: index as u32,
+            }
+            .to_string(),
+            depth: node.depth,
+            role: clip(&node.role),
+            subrole: clip(&node.subrole),
+            title: clip(&node.title),
+            description: clip(&node.description),
+            value: if secure {
+                String::new()
+            } else {
+                clip(&node.value)
+            },
+            identifier: clip(&node.identifier),
+            placeholder: clip(&node.placeholder),
+            enabled: node.enabled,
+            focused: node.focused,
+            selected: node.selected,
+            actions: node.actions.iter().take(16).map(|a| clip(a)).collect(),
+            secure,
+            value_settable: node.value_settable && !secure,
+        })
+        .collect()
+}
+
+/// A write the agent asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    Press,
+    Focus,
+    SetValue(String),
+    Key(Key),
+}
+
+impl Act {
+    /// The write an AX request asks for; `None` for APPS and SNAPSHOT.
+    pub fn of(r: &v1::AxRequest) -> Result<Option<Act>, Error> {
+        use v1::ax_request::Verb;
+        let verb = Verb::try_from(r.verb).map_err(|_| {
+            // i18n: diagnostic detail for a malformed local request
+            Error::Invalid("unknown AX verb".into())
+        })?;
+        Ok(Some(match verb {
+            Verb::Apps | Verb::Snapshot => return Ok(None),
+            Verb::Press => Act::Press,
+            Verb::Focus => Act::Focus,
+            Verb::SetValue => {
+                let length = r.text.chars().count();
+                if length > MAX_SET_TEXT {
+                    return Err(Error::Invalid(display!(
+                        ax::TEXT_TOO_LONG,
+                        length = length,
+                        limit = MAX_SET_TEXT
+                    )));
+                }
+                Act::SetValue(r.text.clone())
+            }
+            Verb::Key => Act::Key(
+                Key::parse(&r.key)
+                    .ok_or_else(|| Error::Invalid(display!(ax::UNKNOWN_KEY, key = r.key)))?,
+            ),
+        }))
+    }
+
+    /// What a repeated op id must match: the verb, reference and payload.
+    pub fn body(&self, reference: Ref) -> String {
+        match self {
+            Act::Press => format!("press {reference}"),
+            Act::Focus => format!("focus {reference}"),
+            Act::SetValue(text) => format!("set {reference} {text}"),
+            Act::Key(key) => format!("key {reference} {}", key.name()),
+        }
+    }
+
+    /// Whether `node`, as re-read just before acting, takes this write.
+    /// `secure` is the node's flag from [`secure_flags`]; whether a key's
+    /// target is still focused is re-read by the platform.
+    pub fn check(&self, reference: Ref, node: &Node, secure: bool) -> Result<(), Error> {
+        let refuse = |text: Text| Err(Error::Conflict(text));
+        let reference = reference.to_string();
+        if secure && !matches!(self, Act::Press) {
+            return refuse(display!(ax::SECURE, reference = reference));
+        }
+        if !node.enabled {
+            return refuse(display!(ax::DISABLED, reference = reference));
+        }
+        match self {
+            Act::Press if !node.actions.iter().any(|a| a == "AXPress") => {
+                refuse(display!(ax::NOT_PRESSABLE, reference = reference))
+            }
+            Act::SetValue(_) if !node.value_settable => {
+                refuse(display!(ax::NOT_SETTABLE, reference = reference))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A running app with a user interface, as the OS lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunningApp {
+    pub pid: u32,
+    pub bundle_id: String,
+    pub name: String,
+    pub frontmost: bool,
+}
+
+/// An element the platform can act on again; only the adapter that made
+/// it looks inside.
+pub type Handle = std::sync::Arc<dyn std::any::Any + Send + Sync>;
+
+/// One read of an app's window: its nodes in walk order, the handles of
+/// the same elements, and whether the walk finished.
+pub struct Capture {
+    pub window: String,
+    pub nodes: Vec<Node>,
+    pub handles: Vec<Handle>,
+    pub complete: bool,
+}
+
+/// What a write did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Acted {
+    /// Done; for SET_VALUE, the value read back.
+    Applied { value: Option<String> },
+    /// Refused before anything reached the app.
+    NotDone(String),
+    /// It may or may not have reached the app.
+    Unknown(String),
+}
+
+/// What only the operating system can do for the AX agent: list apps,
+/// check a signature, read a window and act on one element. It decides
+/// nothing; musterd applies this module's rules around every call.
+/// Blocking: call it off the async runtime.
+pub trait Os: Send + Sync {
+    /// Apps with a user interface.
+    fn apps(&self) -> Vec<RunningApp>;
+    /// Whether `pid` satisfies the code `requirement`.
+    fn signed(&self, pid: u32, requirement: &str) -> bool;
+    /// Whether this process may read and act on other apps.
+    fn trusted(&self) -> bool;
+    /// The focused window of `pid` (else its main, else its first), at
+    /// most `max_nodes` nodes within `budget`. Never raises or activates.
+    fn capture(&self, pid: u32, max_nodes: usize, budget: Duration) -> Result<Capture, String>;
+    /// The element read again, for the checks just before a write.
+    fn read(&self, element: &Handle) -> Result<Node, String>;
+    /// Whether `element` is the focused element of `pid` now.
+    fn focused(&self, pid: u32, element: &Handle) -> bool;
+    /// One write on `element` of `pid`, in the background.
+    fn act(&self, pid: u32, element: &Handle, act: &Act) -> Acted;
+    /// A generation of the local input that could reach `pid`; it changes
+    /// only when such input happened.
+    fn input_generation(&self, pid: u32) -> u64;
+    /// How long input that could reach `pid` has been quiet.
+    fn input_idle(&self, pid: u32) -> Duration;
+    /// The frontmost app's pid.
+    fn frontmost(&self) -> Option<u32>;
+}
+
+/// What a repeated op id gets.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Begin {
+    /// First use: act, then [`Ops::finish`].
+    Fresh,
+    /// Seen with the same body: its recorded outcome, marked repeated.
+    Repeat(v1::AxOutcome),
+    /// Seen with another body: refused.
+    Different,
+}
+
+/// Recent operation outcomes, so an op id acts at most once (SECURITY.md
+/// I4). An op starts as UNKNOWN and keeps that outcome if it never
+/// finishes, so a concurrent or later repeat never acts again.
+#[derive(Default)]
+pub struct Ops {
+    entries: HashMap<String, (String, v1::AxOutcome)>,
+    order: VecDeque<String>,
+}
+
+impl Ops {
+    /// What `op_id` already recorded, without recording anything: a repeat
+    /// is answered before any check that could refuse it (I4).
+    pub fn recorded(&self, op_id: &str, body: &str) -> Option<Begin> {
+        let (seen, outcome) = self.entries.get(op_id)?;
+        if seen != body {
+            return Some(Begin::Different);
+        }
+        let mut outcome = outcome.clone();
+        outcome.repeated = true;
+        Some(Begin::Repeat(outcome))
+    }
+
+    pub fn begin(&mut self, op_id: &str, body: &str) -> Begin {
+        if let Some(recorded) = self.recorded(op_id, body) {
+            return recorded;
+        }
+        if self.order.len() >= OPS_KEPT
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(op_id.to_owned());
+        let (message, message_text) = display!(ax::OP_PENDING, op = op_id).split();
+        self.entries.insert(
+            op_id.to_owned(),
+            (
+                body.to_owned(),
+                v1::AxOutcome {
+                    status: v1::ax_outcome::Status::Unknown as i32,
+                    op_id: op_id.to_owned(),
+                    message,
+                    message_text,
+                    ..Default::default()
+                },
+            ),
+        );
+        Begin::Fresh
+    }
+
+    pub fn finish(&mut self, op_id: &str, outcome: &v1::AxOutcome) {
+        if let Some((_, recorded)) = self.entries.get_mut(op_id) {
+            *recorded = outcome.clone();
+        }
+    }
+}
+
+/// An outcome with its message.
+pub fn outcome(status: v1::ax_outcome::Status, op_id: &str, message: Text) -> v1::AxOutcome {
+    let (message, message_text) = message.split();
+    v1::AxOutcome {
+        status: status as i32,
+        op_id: op_id.to_owned(),
+        message,
+        message_text,
+        ..Default::default()
+    }
+}
+
+/// Whether the gateway forwards a request for `path`: the versioned API
+/// only, with no dot segments.
+pub fn gateway_path_allowed(path: &str) -> bool {
+    path.starts_with("/v1/")
+        && !path
+            .split('/')
+            .any(|segment| segment == ".." || segment == "." || segment.contains('%'))
+}
+
+/// Request or response headers the gateway never copies: hop-by-hop
+/// headers, the caller's own credentials and cookies, and lengths the HTTP
+/// stack recomputes.
+pub fn gateway_drops_header(name: &str) -> bool {
+    const DROPPED: &[&str] = &[
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "host",
+        "content-length",
+        "authorization",
+        "x-api-key",
+        "cookie",
+        "set-cookie",
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+    ];
+    DROPPED.iter().any(|d| d.eq_ignore_ascii_case(name))
+}
+
+/// The upstream URL for `path_and_query` under the API root `base`.
+pub fn gateway_upstream(base: &url::Url, path_and_query: &str) -> String {
+    let root = base.as_str().trim_end_matches('/');
+    format!("{root}{path_and_query}")
+}
+
+/// The session token a gateway request carries, from `x-api-key` or a
+/// bearer `authorization` header.
+pub fn gateway_token<'a>(
+    x_api_key: Option<&'a str>,
+    authorization: Option<&'a str>,
+) -> Option<&'a str> {
+    x_api_key.or_else(|| {
+        authorization.and_then(|value| {
+            value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+        })
+    })
+}
+
+/// Compares a presented token with a live one in constant time.
+pub fn token_matches(given: &str, live: &str) -> bool {
+    let (given, live) = (given.as_bytes(), live.as_bytes());
+    if given.len() != live.len() {
+        return false;
+    }
+    given
+        .iter()
+        .zip(live)
+        .fold(0u8, |diff, (a, b)| diff | (a ^ b))
+        == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(depth: u32, role: &str) -> Node {
+        Node {
+            depth,
+            role: role.into(),
+            enabled: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_owners_list_admits_only_what_the_deny_list_allows() {
+        let config = Config {
+            apps: vec!["com.apple.TextEdit".into(), "com.apple.Terminal".into()],
+            ..Default::default()
+        };
+        assert!(config.admit("com.apple.TextEdit").is_ok());
+        assert!(matches!(
+            config.admit("com.apple.Terminal"),
+            Err(Error::Unavailable(_))
+        ));
+        assert!(matches!(
+            config.admit("com.apple.Notes"),
+            Err(Error::Unavailable(_))
+        ));
+        for bundle in [
+            "dev.linsheng.muster",
+            "dev.linsheng.musterd",
+            "com.1password.1password",
+            "com.anthropic.claudefordesktop",
+            "com.openai.codex",
+            "com.stablyai.orca",
+            "com.apple.systempreferences",
+            "com.apple.loginwindow",
+            "COM.APPLE.TERMINAL",
+        ] {
+            assert!(denied(bundle), "{bundle}");
+        }
+        for bundle in [
+            "com.apple.TextEdit",
+            "dev.linshengx.tool",
+            "com.dashlanex.app",
+        ] {
+            assert!(!denied(bundle), "{bundle}");
+        }
+    }
+
+    #[test]
+    fn bundle_ids_cannot_escape_the_code_requirement() {
+        assert!(checked_bundle_id("com.apple.TextEdit").is_ok());
+        for bad in [
+            "",
+            "TextEdit",
+            "com.apple.TextEdit\" or anchor trusted",
+            "com apple",
+            ".com.x",
+            "com.x.",
+        ] {
+            assert!(checked_bundle_id(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            requirement("com.apple.TextEdit"),
+            "identifier \"com.apple.TextEdit\" and (anchor apple or anchor apple generic)"
+        );
+    }
+
+    #[test]
+    fn save_checks_every_field_and_replaces_the_list_only_when_asked() {
+        let config = Config {
+            apps: vec!["com.apple.TextEdit".into()],
+            ..Default::default()
+        };
+        let saved = config
+            .saved(&v1::AxAgentRequest {
+                base_url: "https://gateway.example.com/anthropic".into(),
+                model: "a-model".into(),
+                auth: "bearer".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.apps, ["com.apple.TextEdit"]);
+        assert_eq!(saved.auth, Auth::Bearer);
+        let saved = config
+            .saved(&v1::AxAgentRequest {
+                base_url: DEFAULT_BASE_URL.into(),
+                apps: vec!["com.apple.Notes".into(), "com.apple.Notes".into()],
+                replace_apps: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.base_url, "");
+        assert_eq!(saved.apps, ["com.apple.Notes"]);
+        for bad in [
+            v1::AxAgentRequest {
+                base_url: "http://example.com".into(),
+                ..Default::default()
+            },
+            v1::AxAgentRequest {
+                model: "a model".into(),
+                ..Default::default()
+            },
+            v1::AxAgentRequest {
+                auth: "basic".into(),
+                ..Default::default()
+            },
+            v1::AxAgentRequest {
+                apps: vec!["nope".into()],
+                replace_apps: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(config.saved(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn references_round_trip_and_reject_anything_else() {
+        let r = Ref::parse("c12.345").unwrap();
+        assert_eq!(
+            r,
+            Ref {
+                capture: 12,
+                index: 345
+            }
+        );
+        assert_eq!(r.to_string(), "c12.345");
+        for bad in [
+            "",
+            "12.3",
+            "c12",
+            "c.3",
+            "c12.",
+            "c1.2.3",
+            "c-1.2",
+            "c1.x",
+            "c99999999999999999999.1",
+        ] {
+            assert!(Ref::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn secure_text_and_everything_inside_it_has_no_value_and_takes_no_writes() {
+        let mut nodes = vec![
+            node(0, "AXWindow"),
+            Node {
+                subrole: SECURE.into(),
+                value: "hunter2".into(),
+                value_settable: true,
+                ..node(1, "AXTextField")
+            },
+            Node {
+                value: "inner".into(),
+                ..node(2, "AXStaticText")
+            },
+            Node {
+                value: "after".into(),
+                ..node(1, "AXTextField")
+            },
+        ];
+        nodes[3].value_settable = true;
+        assert_eq!(secure_flags(&nodes), [false, true, true, false]);
+        let projected = project(4, &nodes);
+        assert_eq!(projected[1].value, "");
+        assert!(projected[1].secure && !projected[1].value_settable);
+        assert_eq!(projected[2].value, "");
+        assert_eq!(projected[3].value, "after");
+        assert_eq!(projected[3].r#ref, "c4.3");
+        let reference = Ref {
+            capture: 4,
+            index: 1,
+        };
+        for act in [Act::Focus, Act::SetValue("x".into()), Act::Key(Key::Return)] {
+            assert!(act.check(reference, &nodes[1], true).is_err(), "{act:?}");
+        }
+        assert!(
+            Act::SetValue("x".into())
+                .check(reference, &nodes[3], false)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn projection_clips_long_strings() {
+        let long = "x".repeat(MAX_TEXT + 50);
+        let nodes = [Node {
+            title: long,
+            ..node(0, "AXButton")
+        }];
+        let title = &project(1, &nodes)[0].title;
+        assert_eq!(title.chars().count(), MAX_TEXT + 1);
+        assert!(title.ends_with('…'));
+    }
+
+    #[test]
+    fn writes_need_an_enabled_element_that_offers_them() {
+        let reference = Ref {
+            capture: 1,
+            index: 0,
+        };
+        let button = Node {
+            actions: vec!["AXPress".into()],
+            ..node(1, "AXButton")
+        };
+        assert!(Act::Press.check(reference, &button, false).is_ok());
+        assert!(
+            Act::Press
+                .check(reference, &node(1, "AXGroup"), false)
+                .is_err()
+        );
+        let disabled = Node {
+            enabled: false,
+            ..button.clone()
+        };
+        assert!(Act::Press.check(reference, &disabled, false).is_err());
+        assert!(
+            Act::SetValue("x".into())
+                .check(reference, &button, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn requests_name_their_write_and_reject_unknown_keys_and_long_text() {
+        use v1::ax_request::Verb;
+        let request = |verb: Verb, key: &str, text: String| v1::AxRequest {
+            verb: verb as i32,
+            key: key.into(),
+            text,
+            ..Default::default()
+        };
+        assert_eq!(
+            Act::of(&request(Verb::Apps, "", String::new())).unwrap(),
+            None
+        );
+        assert_eq!(
+            Act::of(&request(Verb::Key, "Return", String::new())).unwrap(),
+            Some(Act::Key(Key::Return))
+        );
+        assert_eq!(
+            Act::of(&request(Verb::Key, "escape", String::new())).unwrap(),
+            Some(Act::Key(Key::Escape))
+        );
+        assert!(Act::of(&request(Verb::Key, "cmd+q", String::new())).is_err());
+        assert!(Act::of(&request(Verb::SetValue, "", "x".repeat(MAX_SET_TEXT + 1))).is_err());
+        assert!(
+            Act::of(&v1::AxRequest {
+                verb: 99,
+                ..Default::default()
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn an_op_id_acts_once_and_never_for_another_body() {
+        let mut ops = Ops::default();
+        assert_eq!(ops.begin("op", "press c1.2"), Begin::Fresh);
+        // Before it finishes, a repeat gets UNKNOWN and does not act.
+        let Begin::Repeat(pending) = ops.begin("op", "press c1.2") else {
+            panic!("not a repeat");
+        };
+        assert_eq!(pending.status, v1::ax_outcome::Status::Unknown as i32);
+        assert!(pending.repeated);
+        ops.finish(
+            "op",
+            &outcome(v1::ax_outcome::Status::Applied, "op", display!(ax::APPLIED)),
+        );
+        let Begin::Repeat(done) = ops.begin("op", "press c1.2") else {
+            panic!("not a repeat");
+        };
+        assert_eq!(done.status, v1::ax_outcome::Status::Applied as i32);
+        assert_eq!(ops.begin("op", "press c1.3"), Begin::Different);
+        for i in 0..OPS_KEPT {
+            ops.begin(&format!("other-{i}"), "x");
+        }
+        assert_eq!(ops.begin("op", "press c1.3"), Begin::Fresh);
+    }
+
+    #[test]
+    fn the_gateway_forwards_only_the_versioned_api_without_caller_credentials() {
+        assert!(gateway_path_allowed("/v1/messages"));
+        assert!(gateway_path_allowed("/v1/messages/count_tokens"));
+        for bad in [
+            "/",
+            "/v2/messages",
+            "/v1/../admin",
+            "/api/oauth",
+            "v1/messages",
+            "/v1/%2e%2e/x",
+        ] {
+            assert!(!gateway_path_allowed(bad), "{bad}");
+        }
+        for name in [
+            "Authorization",
+            "x-api-key",
+            "Host",
+            "Connection",
+            "Cookie",
+            "Transfer-Encoding",
+        ] {
+            assert!(gateway_drops_header(name), "{name}");
+        }
+        for name in [
+            "anthropic-version",
+            "anthropic-beta",
+            "content-type",
+            "accept",
+        ] {
+            assert!(!gateway_drops_header(name), "{name}");
+        }
+        let base = url::Url::parse("https://gateway.example.com/anthropic/").unwrap();
+        assert_eq!(
+            gateway_upstream(&base, "/v1/messages?beta=true"),
+            "https://gateway.example.com/anthropic/v1/messages?beta=true"
+        );
+        assert_eq!(gateway_token(Some("t"), Some("Bearer u")), Some("t"));
+        assert_eq!(gateway_token(None, Some("Bearer u")), Some("u"));
+        assert_eq!(gateway_token(None, Some("Basic u")), None);
+        assert!(token_matches("abc", "abc"));
+        assert!(!token_matches("abd", "abc"));
+        assert!(!token_matches("ab", "abc"));
+        assert_eq!(
+            Auth::Bearer.header("k"),
+            ("authorization", "Bearer k".into())
+        );
+        assert_eq!(Auth::ApiKey.header("k"), ("x-api-key", "k".into()));
+    }
+}

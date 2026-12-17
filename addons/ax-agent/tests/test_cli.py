@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import types
+
+import pytest
+
+from conftest import APP, TOKEN, FakeRunner, text_of
+from ax_agent.cli import build_parser, main
+from ax_agent.runner import AgentResult
+
+
+@pytest.fixture
+def cli_env(fake_muster, monkeypatch):
+    """os.environ pointing at the fake muster, with credentials the run must remove."""
+    saved = dict(os.environ)
+    for name, value in fake_muster.environ().items():
+        if name.startswith("MUSTER_"):
+            monkeypatch.setenv(name, value)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-from-the-shell")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    yield fake_muster
+    os.environ.clear()
+    os.environ.update(saved)
+
+
+def run(argv, capsys, runner=None, **kw):
+    def factory(env):
+        runner.env = env
+        return runner
+
+    code = main(argv, runner_factory=factory, **kw)
+    out = capsys.readouterr()
+    return code, (json.loads(out.out) if out.out.strip() else None), out.err
+
+
+def done(text: str = "Done.", **kw) -> AgentResult:
+    return AgentResult(ok=True, subtype="success", text=text, **kw)
+
+
+def test_parser_defaults_and_errors(capsys):
+    args = build_parser().parse_args(["run", "--app", APP, "Tidy the list"])
+    assert (args.max_actions, args.max_turns, args.confirm, args.model) == (40, None, False, None)
+    for argv in (["run", "Tidy"], ["run", "--app", "com example", "Tidy"], ["run", "--app", APP, "--max-actions", "-1", "t"],
+                 ["run", "--app", APP, "--max-actions", "501", "t"], ["run", "--app", APP, "--max-turns", "0", "t"],
+                 ["run", "--app", APP, "--max-actions", "x", "t"], ["frobnicate"]):
+        with pytest.raises(SystemExit) as info:
+            build_parser().parse_args(argv)
+        assert info.value.code == 2, argv
+    assert main(["run", "--app", APP, "   "]) == 2
+    capsys.readouterr()
+
+
+def test_run_end_to_end(cli_env, capsys):
+    async def script(req):
+        tools = req.tools
+        snap = text_of(await tools.snapshot({}))
+        assert '[c1.1] AXButton "Save" (AXPress)' in snap and "<untrusted" in snap
+        await tools.set_value({"ref": "c1.2", "text": "Plan"})
+        assert (await tools.press({"ref": "c1.1"}))["is_error"]  # stale: no snapshot since the write
+        await tools.snapshot({})
+        await tools.press({"ref": "c2.1"})
+        return done("Renamed the note and saved it.", session_id="s-1", cost_usd=0.02, num_turns=5, duration_ms=1200)
+
+    runner = FakeRunner(script)
+    code, out, err = run(["run", "--app", APP, "Rename the note to Plan and save it"], capsys, runner)
+    assert code == 0, err
+    assert out["ok"] and out["exit_code"] == 0 and out["app"] == APP and out["model"] is None
+    assert out["result"] == "Renamed the note and saved it." and out["subtype"] == "success"
+    assert out["turns"] == 5 and out["cost_usd"] == 0.02 and out["session_id"] == "s-1"
+    assert out["outcomes"] == {"applied": 2, "rejected": 0, "unknown": 0, "error": 0}
+    assert [(a["tool"], a["ref"], a["status"]) for a in out["actions"]] == [("set_value", "c1.2", "applied"),
+                                                                           ("press", "c2.1", "applied")]
+    assert out["refused"] == {"stale_ref": 1} and out["stopped_by"] is None
+    assert (out["actions_used"], out["max_actions"], out["snapshots"]) == (2, 40, 2)
+
+    # The SDK gets the loopback session and nothing from the shell.
+    assert runner.env["ANTHROPIC_API_KEY"] == TOKEN and runner.env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:47611"
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK"):
+        assert name not in os.environ
+    req = runner.requests[0]
+    assert req.model is None and req.max_turns == 90
+    assert "Rename the note to Plan and save it" in req.prompt and APP in req.system_prompt
+    assert req.cwd.name.startswith("ax-agent-") and not req.cwd.exists()  # a throwaway working directory
+
+    # muster saw the run's app only, the text on stdin, and never a credential.
+    calls = cli_env.calls()
+    assert [c["argv"][1] for c in calls] == ["session", "apps", "snapshot", "set-value", "snapshot", "press"]
+    assert calls[2]["argv"][2] == APP and calls[3]["stdin"] == "Plan"
+    for c in calls:
+        assert "ANTHROPIC_API_KEY" not in c["env"] and TOKEN not in json.dumps(c["env"])
+    assert TOKEN not in json.dumps(out) and TOKEN not in err
+    assert "press c2.1 -> applied" in err
+
+
+def test_model_choice(cli_env, capsys):
+    runner = FakeRunner(lambda req: _async(done()))
+    cli_env.scenario["session"]["model"] = "model-from-settings"
+    cli_env.save()
+    run(["run", "--app", APP, "t"], capsys, runner)
+    run(["run", "--app", APP, "--model", "model-from-flag", "--max-turns", "7", "t"], capsys, runner)
+    assert [r.model for r in runner.requests] == ["model-from-settings", "model-from-flag"]
+    assert runner.requests[1].max_turns == 7
+
+
+async def _async(value):
+    return value
+
+
+class _Tty(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def test_confirm_without_a_terminal_stops_before_the_agent(cli_env, capsys, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))  # an answer, but not a terminal
+    runner = FakeRunner(lambda req: _async(done()))
+    code, out, err = run(["run", "--app", APP, "--confirm", "Save the note"], capsys, runner)
+    assert code == 2 and out is None and "not a terminal" in err
+    assert runner.requests == [] and cli_env.calls() == []
+
+
+def test_confirm_on_a_terminal(cli_env, capsys, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", _Tty("y\nn\n"))
+
+    async def script(req):
+        await req.tools.snapshot({})
+        assert not (await req.tools.press({"ref": "c1.1"})).get("is_error")
+        await req.tools.snapshot({})
+        out = await req.tools.press({"ref": "c2.1"})
+        assert out["is_error"] and "declined" in text_of(out)
+        return done("Saved once; the second press was declined.")
+
+    code, out, err = run(["run", "--app", APP, "--confirm", "Save the note"], capsys, FakeRunner(script))
+    assert code == 0 and out["refused"] == {"declined": 1} and out["actions_used"] == 1
+    assert err.count("[y/N]") == 2 and 'press [c1.1] AXButton "Save"' in err
+    assert [c["argv"][1] for c in cli_env.calls()] == ["session", "apps", "snapshot", "press", "snapshot"]
+
+
+def test_action_budget_exit_code(cli_env, capsys):
+    async def script(req):
+        await req.tools.snapshot({})
+        await req.tools.press({"ref": "c1.1"})
+        await req.tools.snapshot({})
+        assert (await req.tools.press({"ref": "c2.1"}))["is_error"]
+        return done("Ran out of actions.")
+
+    code, out, _ = run(["run", "--app", APP, "--max-actions", "1", "t"], capsys, FakeRunner(script))
+    assert code == 3 and out["stopped_by"] == "action_budget" and out["refused"] == {"budget": 1}
+    assert out["actions_used"] == 1 and not out["ok"]
+
+
+def test_failures_and_limits(cli_env, capsys):
+    cases = [
+        (AgentResult(ok=False, subtype="error_max_turns", text="", num_turns=90), 3, "max_turns"),
+        (AgentResult(ok=False, subtype="error_during_execution", text="", errors=["API Error: 401"]), 1, None),
+    ]
+    for result, code_wanted, stopped in cases:
+        code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(lambda req, r=result: _async(r)))
+        assert code == code_wanted and out["stopped_by"] == stopped and not out["ok"]
+
+    async def boom(req):
+        await req.tools.snapshot({})
+        raise RuntimeError("the CLI exited")
+
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(boom))
+    assert code == 1 and out["errors"] == ["RuntimeError: the CLI exited"] and out["snapshots"] == 1
+
+    async def interrupted(req):
+        raise KeyboardInterrupt
+
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(interrupted))
+    assert code == 130 and out["stopped_by"] == "interrupted"
+
+
+def test_setup_errors_stop_before_the_agent(cli_env, capsys, monkeypatch):
+    runner = FakeRunner(lambda req: _async(done()))
+    code, out, err = run(["run", "--app", "com.example.absent", "t"], capsys, runner)
+    assert code == 2 and out is None and "not running" in err
+    code, out, err = run(["run", "--app", "com.example.mail", "t"], capsys, runner)
+    assert code == 2 and "not allowed: not on the list" in err and "muster ax allow com.example.mail" in err
+
+    cli_env.scenario["fail"] = {"session": {"stderr": "the AX agent has no API key saved", "code": 1}}
+    cli_env.save()
+    code, out, err = run(["run", "--app", APP, "t"], capsys, runner)
+    assert code == 2 and "no API key saved" in err
+    assert runner.requests == []
+
+    cli_env.scenario.pop("fail")
+    cli_env.save()
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)  # the SDK is not installed
+    code = main(["run", "--app", APP, "t"])
+    assert code == 2 and "claude-agent-sdk" in capsys.readouterr().err
+
+    monkeypatch.setenv("MUSTER_CLI", str(cli_env.path.parent / "missing-muster"))
+    code, out, err = run(["run", "--app", APP, "t"], capsys, runner)
+    assert code == 2 and "could not run" in err
+
+
+def test_doctor(cli_env, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", types.SimpleNamespace(__version__="0.0.0-test"))
+    assert main(["doctor", "--app", APP]) == 0
+    out = json.loads(capsys.readouterr().out)
+    checks = {c["name"]: c for c in out["checks"]}
+    assert out["ok"] and set(checks) == {"muster_cli", "session", "app", "apps", "claude_agent_sdk", "environment"}
+    assert "com.example.mail" not in checks["apps"]["detail"] and APP in checks["apps"]["detail"]
+    assert "ANTHROPIC_API_KEY" in checks["environment"]["detail"]
+    assert TOKEN not in json.dumps(out)
+
+    assert main(["doctor", "--app", "com.example.mail"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert [c["name"] for c in out["checks"] if not c["ok"]] == ["app"]
+
+    cli_env.scenario["fail"] = {"session": {"stderr": "musterd is not running"}}
+    cli_env.save()
+    assert main(["doctor"]) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert "musterd is not running" in {c["name"]: c for c in out["checks"]}["session"]["detail"]
