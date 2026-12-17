@@ -1,7 +1,7 @@
 # ADR 0521: A speculative permission-card read never starts Locked Use
 
 - Date: 2026-12-16
-- Status: Accepted; source tests verified, locked-device acceptance pending
+- Status: Accepted; verified on a locked Mac
 - Related: [ADR 0109](0109-uuid-session-refresh-and-permission-lifetime.md),
   [ADR 0165](0165-a-locked-permission-card-read-reserves-no-provider-queue.md),
   [ADR 0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md)
@@ -50,5 +50,12 @@ approval. ADR 0213 already made a failed guess quiet.
   (`a_running_workers_speculative_read_never_takes_the_locked_use_path`).
 - `LockedUseRequired` fails the read without unlocking
   (`a_locked_mac_fails_a_speculative_read_instead_of_unlocking`).
-- Still to do: count Locked Use cycles on a locked Mac with running Claude
-  sessions.
+- On a locked Mac, another Mac running this build opened a running Claude
+  session there. The client logged the read as failed because the Mac is
+  locked. The locked Mac's daemon logged nothing, so no Locked Use started
+  and the screen stayed locked.
+- Before this build, those cycles came from a phone on an older build.
+  They continue until it updates.
+- The cycles were one per request because the standing unlock
+  (ADR 0511) was off on that Mac. With it on, the first request's lease
+  would have been kept and later reads admitted without another unlock.

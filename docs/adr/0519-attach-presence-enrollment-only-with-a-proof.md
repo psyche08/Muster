@@ -1,7 +1,7 @@
 # ADR 0519: Attach the Presence enrollment only to calls with a presence proof
 
 - Date: 2026-12-16
-- Status: Accepted; source tests verified, device measurement pending
+- Status: Accepted; measured on a paired Mac
 - Related: [ADR 0006](0006-desktop-presence-and-console-routing.md) (the
   enrollment this amends), ADR 0514
 
@@ -58,5 +58,9 @@ uses it until the epoch changes.
 - `muster-rpc`: a forwarded call without a proof carries no enrollment; a
   presigned call carries it (`only_a_call_with_a_presence_proof_carries_the_enrollment`).
 - `musterd` library tests pass.
-- Still to do: compare the daemon's UDP send rate and CPU on an idle Mac
-  before and after the update.
+- On a locked, idle paired Mac, together with ADR 0520 in one build
+  (two 20 s and two 30 s samples each side):
+  - the daemon's UDP send rate fell from about 200 KB/s to about 34 KB/s;
+    receive stayed near 65 KB/s;
+  - its CPU fell from about 18% to about 9%. The later sample came from a
+    freshly restarted daemon.
