@@ -129,11 +129,17 @@ pub(crate) async fn native_apps(agent: Arc<AgentService>, queues: ProviderQueues
 pub(crate) async fn app_links(agent: Arc<AgentService>) {
     let mut loops = tokio::task::JoinSet::new();
     for (provider, link) in agent.app_links() {
-        let Some(app) = muster_core::apps::app(provider.as_str()) else {
-            log::warn!("{}: no signing requirement; not driven", provider.as_str());
-            continue;
+        let host = match (
+            muster_agent::profile::app(provider.as_str()),
+            muster_core::apps::app(provider.as_str()),
+        ) {
+            (Some(profile), _) => Arc::new(SignedApp::of(profile)),
+            (None, Some(app)) => Arc::new(SignedApp::new(app.requirement())),
+            (None, None) => {
+                log::warn!("{}: no signing requirement; not driven", provider.as_str());
+                continue;
+            }
         };
-        let host = Arc::new(SignedApp::new(app.requirement()));
         let agent = agent.clone();
         let name = provider.as_str().to_owned();
         loops.spawn(async move {
@@ -185,6 +191,9 @@ pub(crate) fn deepseek_desktop(
 struct SignedApp {
     requirement: String,
     passed: std::sync::Mutex<Option<(u32, u64, std::time::Instant)>>,
+    /// The app's bundle id and main executable, for a link that starts the
+    /// app when it is not running (Orca, ADR 0527).
+    launch: Option<(&'static str, &'static str)>,
 }
 
 /// How long one launch's passed signature check stands.
@@ -197,6 +206,15 @@ impl SignedApp {
         Self {
             requirement,
             passed: std::sync::Mutex::new(None),
+            launch: None,
+        }
+    }
+
+    /// The host of `app`'s link, which can start the app hidden.
+    fn of(app: &'static muster_agent::profile::App) -> Self {
+        Self {
+            launch: Some((app.app.bundle_id, app.executable)),
+            ..Self::new(app.app.requirement())
         }
     }
 
@@ -240,6 +258,11 @@ impl muster_agent::app_link::Host for SignedApp {
     }
     fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
         muster_platform::macos::local_socket::peer_pid(socket)
+    }
+    fn start_hidden(&self, args: &[&str]) -> bool {
+        self.launch.is_some_and(|(bundle, executable)| {
+            muster_platform::macos::hidden_launch::start_hidden(bundle, executable, args)
+        })
     }
 }
 

@@ -1867,6 +1867,7 @@ async fn dispatch(
                 }
                 "ax-question" => agent_of(daemon)?.question_diagnostic(&r.arg)?,
                 "idle-compact" => crate::idle_compact::debug(daemon, &r.arg)?,
+                "orca-start" => crate::orca_start::debug(daemon, &r.arg)?,
                 // The DDC requests this musterd sent lately (ADR 0432).
                 "monitors-ddc-log" => {
                     let monitors = daemon.monitors().ok_or_else(|| {

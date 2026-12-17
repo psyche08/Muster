@@ -373,7 +373,9 @@ async fn through_orca(
             ))
         })?
         .to_owned();
-    let process = bridge.serving()?;
+    // An Orca that is not running is started hidden, and waited for
+    // (ADR 0527).
+    let process = bridge.serving_or_start().await?;
     let provider_lock =
         crate::agent_bridge::hold(daemon, app, LockKind::Agent, "create native session").await?;
     let body = r.encode_to_vec();

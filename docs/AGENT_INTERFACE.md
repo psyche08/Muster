@@ -543,6 +543,22 @@ service creates sessions and sends to them on a locked Mac through
 - **No adoption.** A session created through the plain RPC, or the owner's
   own, cannot be driven through the grant.
 
+## Starting Orca (2026-12-17)
+
+[ADR 0527](adr/0527-start-orca-hidden-when-it-is-not-running.md). When no Orca
+runs, the daemon starts the Orca desktop app with
+`open -g -j -b com.stablyai.orca --args --orca-background-open`: in the
+background, hidden, with its Dock icon. Opening Orca later shows that same
+instance.
+
+- **On its own account**, once per daemon run, after Orca has been absent
+  for 30 s. An Orca that ended while the daemon watched it was quit by the
+  person or is updating, and is not started again on the daemon's own account.
+- **On request.** Creating a session through Orca starts an absent Orca and
+  waits up to 60 s for its runtime.
+- **Off.** `muster debug orca-start off` stops both; `on` and `status` turn it
+  back on and report it. The setting is local to the Mac and absent means on.
+
 ## Desktop Chat mode
 
 The Claude and ChatGPT apps' ordinary conversations, read and driven through

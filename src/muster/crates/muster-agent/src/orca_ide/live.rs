@@ -26,6 +26,7 @@ use super::journal::{self, Prompt, Turn};
 use super::options::{self, Choices};
 use super::rpc::{self, CallError, Request};
 use super::source;
+use super::start;
 use super::store::{self, Lease};
 use crate::app_link::Host;
 use crate::controller::{Controller, ControllerEvent, ProcessIdentity, ProcessState};
@@ -44,6 +45,8 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long Orca may stay silent while it starts a chat.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
+/// How often an operation waiting for a started Orca looks again.
+const START_POLL: Duration = Duration::from_millis(500);
 
 /// The prefix of an interaction id: `orca-prompt:<item id>@<revision>`.
 const PROMPT: &str = "orca-prompt:";
@@ -325,6 +328,8 @@ pub struct Bridge {
     /// The CLIs in Orca's terminals that Orca's identity record does not
     /// name, found by their own processes (ADR 0516).
     adopted: Mutex<HashMap<String, terminal::Adopted>>,
+    /// When Muster starts an Orca that is not running (ADR 0527).
+    starter: start::Starter,
 }
 
 fn now_ms() -> u64 {
@@ -386,7 +391,48 @@ impl Bridge {
             marks: Mutex::new(HashMap::new()),
             unreachable: Mutex::new(HashMap::new()),
             adopted: Mutex::new(HashMap::new()),
+            starter: start::Starter::default(),
         })
+    }
+
+    /// When Muster starts an Orca that is not running (ADR 0527).
+    pub fn starter(&self) -> &start::Starter {
+        &self.starter
+    }
+
+    /// The instance of Orca the link is read on. When no Orca runs and
+    /// Muster may start one, it is started in the background, hidden, at
+    /// the next read, and its runtime is waited for up to [`start::WAIT`]
+    /// (ADR 0527). An Orca that runs but does not answer is not waited for:
+    /// the error is the one [`Self::serving`] gives.
+    pub async fn serving_or_start(&self) -> Result<Serving, Error> {
+        let refused = match self.serving() {
+            Ok(at) => return Ok(at),
+            Err(error) => error,
+        };
+        let absent = matches!(
+            &*self.status.lock().unwrap(),
+            Status::Unreachable(None) | Status::Gone(_)
+        );
+        let asked = std::time::Instant::now();
+        if self.offline || !absent || !self.starter.want(asked) {
+            return Err(refused);
+        }
+        let deadline = tokio::time::Instant::now() + start::WAIT;
+        while tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(START_POLL).await;
+            crate::control_guard::check()?;
+            if let Ok(at) = self.serving() {
+                return Ok(at);
+            }
+            if self.starter.declined_since(asked) {
+                return Err(refused);
+            }
+        }
+        Err(Error::Unavailable(crate::display!(
+            agent_errors::ORCA_STARTED_DID_NOT_ANSWER,
+            seconds = start::WAIT.as_secs()
+        )))
     }
 
     fn live(&self, at: &Serving) -> Option<(Arc<rpc::Link>, Snapshot)> {
@@ -1354,6 +1400,25 @@ impl crate::app_link::AppLink for Bridge {
     }
 }
 
+/// Starts Orca, hidden, when the read found none and Muster may start it
+/// now (ADR 0527).
+fn start_if_absent(bridge: &Bridge, status: &Status, host: &dyn Host) {
+    let seen = match status {
+        Status::Live(..) => start::Seen::Live,
+        Status::Unreachable(Some(_)) => start::Seen::Process,
+        Status::Unreachable(None) | Status::Gone(_) => start::Seen::Absent,
+    };
+    if !bridge.starter.after_read(seen, std::time::Instant::now()) {
+        return;
+    }
+    if host.start_hidden(start::ARGS) {
+        log::info!(target: "agent", "Orca was not running: started it in the background, hidden");
+    } else {
+        bridge.starter.not_started(std::time::Instant::now());
+        log::info!(target: "agent", "Orca was not running: it could not be started");
+    }
+}
+
 /// Reads Orca once and brings the service up to date: controllers for the
 /// listed chats bound to the instance that serves the runtime, their state
 /// and waiting prompts, and their detachment when that launch exits or
@@ -1377,6 +1442,7 @@ pub fn refresh(agent: &AgentService, bridge: &Arc<Bridge>, host: &dyn Host) {
     *bridge.status.lock().unwrap() = status.clone();
     if !bridge.offline {
         bridge.publish(agent, rows, &status);
+        start_if_absent(bridge, &status, host);
     }
     let events = agent.controller_events();
     let send = |session: &str, event: ControllerEvent| {
@@ -1705,6 +1771,160 @@ mod tests {
         json!({"kind": "approval", "title": "Run the tests", "toolName": "Bash",
             "options": [{"id": "allow-once", "label": "Allow"}, {"id": "deny", "label": "Deny"}],
             "resolution": {"state": "pending"}})
+    }
+
+    /// A host on which Orca is not running until Muster starts it: the
+    /// runtime file is put back where Orca writes it.
+    struct Closed {
+        runtime: PathBuf,
+        put_away: PathBuf,
+        starts: Mutex<Vec<Vec<String>>>,
+        /// Whether a launch brings Orca up; otherwise Launch Services
+        /// refuses it, as for an Orca that is not installed.
+        launches: bool,
+    }
+
+    impl Closed {
+        fn new(orca: &Orca) -> Self {
+            let runtime = orca.dir.path().join(rpc::RUNTIME_FILE);
+            let put_away = orca.dir.path().join("closed");
+            std::fs::rename(&runtime, &put_away).unwrap();
+            Self {
+                runtime,
+                put_away,
+                starts: Mutex::new(Vec::new()),
+                launches: true,
+            }
+        }
+
+        fn starts(&self) -> Vec<Vec<String>> {
+            self.starts.lock().unwrap().clone()
+        }
+    }
+
+    impl Host for Closed {
+        fn verify(&self, pid: u32) -> Option<ProcessIdentity> {
+            Some(ProcessIdentity { pid, start: 7 })
+        }
+        fn exited(&self, _: ProcessIdentity) -> bool {
+            true
+        }
+        fn private_file(&self, _: &Path) -> bool {
+            true
+        }
+        fn socket_peer(&self, socket: &std::os::unix::net::UnixStream) -> Option<u32> {
+            crate::deepseek_app::peer_pid(socket)
+        }
+        fn start_hidden(&self, args: &[&str]) -> bool {
+            self.starts
+                .lock()
+                .unwrap()
+                .push(args.iter().map(|arg| (*arg).to_owned()).collect());
+            self.launches && std::fs::rename(&self.put_away, &self.runtime).is_ok()
+        }
+    }
+
+    fn orca_service(orca: &Orca) -> Arc<AgentService> {
+        AgentService::start(crate::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            orca: crate::orca_ide::Settings {
+                home: Some(orca.dir.path().to_owned()),
+            },
+            ..Default::default()
+        })
+    }
+
+    /// An Orca with no chats.
+    fn empty_orca() -> Orca {
+        Orca::start(
+            &[STRUCTURED],
+            Box::new(|r| (r["method"] == "agent.list").then(|| json!({"agents": []}))),
+        )
+    }
+
+    /// Asks the bridge of `orca` for its runtime, starting Orca on `host`,
+    /// while the link reads Orca as the daemon does.
+    async fn serving_or_start(
+        orca: &Orca,
+        host: Arc<Closed>,
+    ) -> (Arc<Bridge>, Result<Serving, Error>) {
+        let service = orca_service(orca);
+        let link = service
+            .app_links()
+            .into_iter()
+            .find(|(p, _)| *p == super::super::PROVIDER)
+            .unwrap()
+            .1;
+        let bridge = link.clone().as_any().downcast::<Bridge>().unwrap();
+        link.clone().refresh(&service, &*host);
+        assert!(matches!(bridge.serving(), Err(Error::Unavailable(_))));
+        // Within the grace a login item or an update has, Muster starts
+        // nothing on its own account.
+        assert!(host.starts().is_empty());
+        let stop = Arc::new(AtomicBool::new(false));
+        let reads = {
+            let stop = stop.clone();
+            tokio::task::spawn_blocking(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    link.clone().refresh(&service, &*host);
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            })
+        };
+        let at = bridge.serving_or_start().await;
+        stop.store(true, Ordering::SeqCst);
+        reads.await.unwrap();
+        (bridge, at)
+    }
+
+    #[tokio::test]
+    async fn an_operation_starts_an_absent_orca_hidden_and_waits_for_it() {
+        let orca = empty_orca();
+        let host = Arc::new(Closed::new(&orca));
+        let (bridge, at) = serving_or_start(&orca, host.clone()).await;
+        assert_eq!(bridge.serving().unwrap(), at.unwrap());
+        assert_eq!(host.starts(), [vec!["--orca-background-open".to_owned()]]);
+    }
+
+    #[tokio::test]
+    async fn an_orca_that_cannot_be_started_is_refused_without_the_wait() {
+        let orca = empty_orca();
+        let host = Arc::new(Closed {
+            launches: false,
+            ..Closed::new(&orca)
+        });
+        let started = std::time::Instant::now();
+        let (_, at) = serving_or_start(&orca, host.clone()).await;
+        assert!(matches!(at, Err(Error::Unavailable(_))));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(host.starts().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_switched_off_start_refuses_at_once() {
+        let orca = empty_orca();
+        let host = Closed::new(&orca);
+        let service = orca_service(&orca);
+        let link = service
+            .app_links()
+            .into_iter()
+            .find(|(p, _)| *p == super::super::PROVIDER)
+            .unwrap()
+            .1;
+        let bridge = link.clone().as_any().downcast::<Bridge>().unwrap();
+        bridge.starter().set_enabled(false);
+        link.clone().refresh(&service, &host);
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            bridge.serving_or_start().await,
+            Err(Error::Unavailable(_))
+        ));
+        assert!(started.elapsed() < start::WAIT);
+        link.refresh(&service, &host);
+        assert!(host.starts().is_empty());
     }
 
     #[tokio::test]

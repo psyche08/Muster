@@ -1285,6 +1285,11 @@ en = "Could not verify the terminal owner. Check Orca’s identity database and 
 zh-Hans = "无法确认 terminal 归属。请检查 Orca 身份记录后重试。"
 note = "Sent as unavailable."
 
+[orca_started_did_not_answer]
+en = "Muster started Orca in the background, but its runtime did not answer within {seconds} seconds; try again shortly"
+zh-Hans = "Muster 已在后台启动 Orca，但它的运行时在 {seconds} 秒内没有响应；请稍后再试"
+note = "Sent as unavailable."
+
 [orca_terminal_unbound]
 en = "This session belongs to Orca. Open its original terminal in Orca and check that the agent is running."
 zh-Hans = "此会话属于 Orca。请在 Orca 中打开原 terminal 并确认 agent 正在运行。"
