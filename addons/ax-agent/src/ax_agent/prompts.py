@@ -53,9 +53,9 @@ _INVISIBLE_EXTRA = frozenset({
 _ASCII_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _ASCII_CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # keeps \t and \n
 _SPACE = re.compile(r"\s+")
-# A loosely spelled closing tag: "<", any characters that are not letters,
+# A loosely spelled closing tag: "<", any characters that are not ASCII letters,
 # digits or "/", the first "/", then u-n-t-r-u-s-t-e-d in any case with anything
-# but letters and digits around the letters (</untrusted, </Untrusted,
+# but ASCII letters, digits and "<" around the letters (</untrusted, </Untrusted,
 # < /un-trusted, <//untrusted, ...). _D_FORM, which only the fold holds (see
 # below), is a gap like any other and can also be the last letter, so the gap
 # before that letter stops at it. Group 1 runs up to that "/", where the
@@ -74,13 +74,13 @@ _CLOSING_TAG = re.compile(r"(<(?:" + _CODE + "|[^0-9A-Za-z</])*+)(?=/" + _GAP + 
 # form (full-width ＜／ｕ, small ﹤, 𝐮 and the other math letters, ⓤ, the
 # ligatures in untruﬆed and untruﬅed, ...), with the angle brackets U+2039,
 # U+27E8, U+3008 and U+2329 read as "<" and the slashes U+2215, U+2044 and
-# U+29F8 as "/". A character whose form holds a digit or a letter that is not
-# one of "untrusted" (①, ², ⓐ, ½) keeps its own form, so it stays a gap there as
-# it is in the text, unless its form starts with the tag's last letter (ǳ for
-# dz, ㏈ for dB): nothing after that letter is looked at, so such a form can end
-# the tag too. It becomes _D_FORM, a private-use character, which the tag takes
-# for a gap or for its last letter, whichever matches; private-use characters
-# are removed before the tag is looked for, so the text holds none. A letter
+# U+29F8 as "/". A character whose form holds an ASCII digit or letter that is
+# not one of "untrusted" (①, ², ⓐ, ½) keeps its own form, so it stays a gap there
+# as it is in the text. One whose form is a d followed by more (ǳ for dz, ǆ for
+# dž, ㏈ for dB) can end the tag, since nothing after the d is looked at, or be a
+# gap: it becomes _D_FORM, a private-use character, which the tag takes for a
+# gap or for its last letter, whichever matches. Private-use characters are
+# removed before the tag is looked for, so the text holds none. A letter
 # whose form is not a Latin letter (Cyrillic е and ѕ and Armenian ս, which only
 # look Latin, or an accented ú) is not folded to one, so a tag spelled with such
 # letters is not caught.
@@ -107,10 +107,14 @@ class _PerCharacter(dict[int, str]):
 
 
 def _fold_of(ch: str, *, d_form: str | None = None) -> str:
-    """ch's fold; one that keeps its own form but starts with d is d_form when given."""
+    """ch's fold; one that is a d followed by more is d_form when given."""
     fold = unicodedata.normalize("NFKC", ch).translate(_TAG_LOOK_ALIKES)
-    if not ch.isascii() and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold):
-        return d_form if d_form is not None and fold[:1].lower() == "d" else ch
+    if ch.isascii():
+        return fold
+    if d_form is not None and len(fold) > 1 and fold[0] in "dD":
+        return d_form
+    if any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold):
+        return ch
     return fold
 
 

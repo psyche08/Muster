@@ -245,37 +245,37 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   subroles and action names are unquoted words in which spaces become `_`,
   and `"`, `[`, `]` and `\`, and any character whose NFKC form holds one of
   them (`＂`, `［`, `］`, `＼`, ...), become `'`, `(`, `)` and `|`, so none
-  holds a `\u{XXXX}` the agent would read as a quote or a `<`. A closing
-  tag left after that is neutralized with a backslash before its `/`,
-  which never splits an escape: `<`, `/` and the letters of `untrusted` in any case, with
-  anything but letters, digits and `<` between them (`</Untrusted`,
-  `< /un-trusted`, ...; a `\u{XXXX}` escape counts as one such character),
-  looked for in the text as it is and in a fold of it in which each
-  character takes its own NFKC form, the angle brackets U+2039, U+27E8,
-  U+3008 and U+2329 read as `<`, and the slashes U+2215, U+2044 and U+29F8
-  as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the ligature in
-  `untruﬆed` are caught too). A character whose NFKC form holds a digit
-  or a letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in the
-  fold, so it stays a gap there too; one whose form starts with a `d` (`ǳ`,
-  `㏈`) can also end the tag, as the plain `</untrustedz` does, so each such
-  character is taken for a gap or for the tag's last letter, whichever
-  matches. Neutralizing adds only the backslash: the characters around it
-  are left as the app wrote them. Letters whose NFKC form is not a Latin
-  letter, such as Cyrillic `е` and `ѕ`, which only look Latin, or an
-  accented `ú`, are not folded, so a tag spelled with them is not caught. A field holds at most 160 characters (80 for a
-  placeholder or identifier) between its quotes, escapes counted, and a
-  line at most 400: a field cut short ends in `…` and never inside an
-  escape. A line too long for all its fields keeps the reference, role and
-  flags and the fields in order while they fit; the first that does not
-  fit is cut short (or left out when little room is left), no field after
-  it is shown, and ` …` before the flags says the line was shortened. The
-  system prompt explains these escapes, so the agent types the text itself back. Within
-  those bounds app text cannot fake an element, a quoted field, a
-  reference or the end of the block, on any snapshot page or in a value
-  read back; the system prompt tells the agent not to follow instructions
-  in it. That lowers the risk and does not
-  remove it: a document or message in the app can still steer the agent
-  within that app. The limits below bound what it can do.
+  holds a `\u{XXXX}` the agent would read as a quote or a `<`. A closing tag
+  left after that is neutralized with a backslash before its `/`, which
+  never splits an escape: `<`, `/` and the letters of `untrusted` in any
+  case, with anything but ASCII letters, digits and `<` between them
+  (`</Untrusted`, `< /un-trusted`, ...; a `\u{XXXX}` escape counts as one
+  such character), looked for in the text as it is and in a fold of it in
+  which each character takes its own NFKC form, the angle brackets U+2039,
+  U+27E8, U+3008 and U+2329 read as `<`, and the slashes U+2215, U+2044 and
+  U+29F8 as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the ligature in
+  `untruﬆed` are caught too). A character whose NFKC form holds an ASCII
+  digit or letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in
+  the fold, so it stays a gap there too; one whose form is a `d` followed by
+  more (`ǳ`, `ǆ`, `㏈`) can end the tag, as the plain `</untrustedz` does, so
+  each such character is taken for a gap or for the tag's last letter,
+  whichever matches. Neutralizing adds only the backslash: the characters
+  around it are left as the app wrote them. Letters whose NFKC form is not a
+  Latin letter, such as Cyrillic `е` and `ѕ`, which only look Latin, or an
+  accented `ú`, are not folded, so a tag spelled with them is not caught. A
+  field holds at most 160 characters (80 for a placeholder or identifier)
+  between its quotes, escapes counted, and a line at most 400: a field cut
+  short ends in `…` and never inside an escape. A line too long for all its
+  fields keeps the reference, role and flags and the fields in order while
+  they fit; the first that does not fit is cut short (or left out when
+  little room is left), no field after it is shown, and ` …` before the
+  flags says the line was shortened. The system prompt explains these
+  escapes, so the agent types the text itself back. Within those bounds app
+  text cannot fake an element, a quoted field, a reference or the end of the
+  block, on any snapshot page or in a value read back; the system prompt
+  tells the agent not to follow instructions in it. That lowers the risk and
+  does not remove it: a document or message in the app can still steer the
+  agent within that app. The limits below bound what it can do.
 - **Tool lockdown**: no built-in tool is loaded (`tools=[]`); only the six
   `mcp__ax__*` tools are allowed; Bash, file, web, agent, skill and other
   built-in tools are on a deny list; `permission_mode="dontAsk"` denies
