@@ -1,4 +1,4 @@
-# ADR 0524: Locked control and the standing unlock start on, and a kept standing unlock outlives its requester
+# ADR 0524: Locked control and the standing unlock start on, a kept standing unlock outlives its requester, and a busy Claude session queues through AX
 
 - Date: 2026-12-17
 - Status: Accepted; source verified, device check pending
@@ -23,9 +23,10 @@ withdrawal then cancelled the lease, and that relocked the Mac.
 
 The same phone sends to a Claude Desktop Code session were refused with
 "Cannot verify the idle Claude Desktop Code session". The session was working
-on a turn. The peer route refuses a busy worker by design
-([0480](0480-claude-peer-ax-fallback.md)), but the message read as a failed
-identity check.
+on a turn. The peer route refused a busy worker as a hard stop
+([0480](0480-claude-peer-ax-fallback.md)), and the message read as a failed
+identity check. The owner wants a busy session to take the message, queued
+behind its turn as Claude Desktop does for a typed one.
 
 ## Decision
 
@@ -43,10 +44,14 @@ identity check.
   member's later withdrawal of its challenge is logged and ignored. Local
   input, a failed check, and shutdown still end the lease, relocking before
   the cover comes off.
-- **A busy Claude session says so.** A peer worker that reports busy is refused
-  with its own message: the session is still working on a turn, nothing was
-  sent, and the user can send again once it finishes. Other refusals keep the
-  existing message.
+- **A busy Claude session queues through AX.** A registered peer worker that
+  reports busy is not used, as when no peer is registered. The send takes the
+  existing Accessibility (AX) route. That route already accepts a working
+  composer: Send must replace Stop once the exact draft is typed, and after
+  the press Stop must return over an empty composer
+  (`WorkingQueuePress`). Claude Desktop then holds the message in its queue
+  row. A busy worker whose socket path is wrong, or a second worker for the
+  same session, is still refused. A worker waiting on a card is still refused.
 
 ## Alternatives
 
@@ -55,11 +60,16 @@ identity check.
   useful bound.
 - **Ignore withdrawals only.** Without the early answer, the requester still
   waits for a lease that does not end.
-- **Deliver to a busy Claude session through AX.** Claude Desktop accepts a
-  typed message while a turn runs and queues it. Native delivery evidence for
-  a queued message is not verified, so a busy worker stays a hard stop here.
+- **Refuse a busy session with a clearer message.** The user would still
+  have to wait for the turn and send again.
+- **Write to the busy worker's socket.** The peer channel has no documented
+  queue; a message during a turn could interleave with it.
 
 ## Consequences
+
+A send to a busy Claude session now needs AX permission and navigates
+Claude to that conversation, under the Locked Use cover when the Mac is
+locked. Its receipt is the queued-composer evidence, not the transcript.
 
 A new Mac offers control while locked to members who hold that right, and
 unlocks itself under the cover after a minute locked with no input. It stays
@@ -76,5 +86,6 @@ standing switch turns it on after this update, if locked control is on.
 - A `musterd` test keeps a member's lease as the standing unlock and answers
   the member before any relock. The member's expired withdrawal leaves the
   console unlocked under the cover; local input then relocks and uncovers.
-- A `muster-agent` test names a busy worker as busy.
+- A `muster-agent` test treats a busy worker as no peer, and still refuses a
+  busy worker on the wrong socket.
 - Device check pending.

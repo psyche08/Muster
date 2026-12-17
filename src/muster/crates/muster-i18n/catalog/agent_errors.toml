@@ -1852,11 +1852,6 @@ en = "Cannot verify the idle Claude Desktop Code session. Check the open session
 zh-Hans = "无法确认 Claude 桌面 Code 会话处于空闲状态或验证其身份。请在 Mac 上检查原会话。未发送任何内容"
 note = "Rejected before sending to a Claude peer."
 
-[claude_peer_busy]
-en = "The Claude Desktop Code session is still working on a turn. Nothing was sent; send again once it finishes"
-zh-Hans = "Claude 桌面 Code 会话仍在处理上一轮。未发送任何内容；请在它完成后再发送"
-note = "Rejected before sending to a Claude peer whose worker reports busy (ADR 0524)."
-
 [claude_peer_unconfirmed]
 en = "Claude has not confirmed this message. Check the original session before sending again"
 zh-Hans = "Claude 尚未确认收到消息。请先核对原会话，避免重复发送"

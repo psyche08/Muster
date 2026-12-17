@@ -231,6 +231,8 @@ fn send() -> Req {
 #[tokio::test]
 async fn a_locked_mac_demands_locked_use_as_for_a_native_app() {
     let (_dir, daemon, client) = daemon(Arc::new(Locked)).await;
+    // On by default on a Mac (ADR 0524); start from off.
+    daemon.policy().write().unwrap().allow_locked_control = false;
     match client.call(send()).await {
         Err(muster_rpc::Error::Remote { code, message, .. }) => {
             assert_eq!(code, Code::Unauthorized, "{message}");

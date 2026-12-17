@@ -1,7 +1,8 @@
 # ADR 0480: Fall back to Accessibility before Claude peer submission
 
 - Date: 2026-12-13
-- Status: Accepted
+- Status: Accepted. Amended by [ADR 0524](0524-locked-control-and-standing-unlock-start-on.md):
+  a busy worker is not a hard stop; the send queues through AX
 - Related: [0477](0477-claude-desktop-peer.md), [0479](0479-claude-without-hook-configuration.md), [0099](0099-local-claude-identity-and-permission-cards.md), [0414](0414-align-accessibility-failures-with-orca-computer-use.md)
 
 ## Context

@@ -23,10 +23,6 @@ use std::{
 fn changed() -> Error {
     Error::Conflict(crate::display!(agent_errors::CLAUDE_PEER_CHANGED))
 }
-// A session still working on a turn: refused like any other, but said so.
-fn busy() -> Error {
-    Error::Conflict(crate::display!(agent_errors::CLAUDE_PEER_BUSY))
-}
 fn unknown() -> Error {
     Error::UnknownOutcome(crate::display!(agent_errors::CLAUDE_PEER_UNCONFIRMED))
 }
@@ -139,14 +135,19 @@ fn endpoint(pid: u32) -> String {
     format!("/tmp/cc-socks/{pid}.sock")
 }
 
+/// A registered worker for the session.
+#[derive(Debug, PartialEq, Eq)]
+enum Worker {
+    /// Idle and verified: its kernel launch time and `procStart`.
+    Ready(u64, String),
+    /// On a turn. It takes no peer message; Claude Desktop queues a typed
+    /// one, so the send goes through Accessibility (ADR 0524).
+    Busy,
+}
+
 // A PID is never a durable identity. Match the provider's UTC second,
 // retaining the kernel's full-resolution launch time across preparation.
-fn worker(
-    bytes: &[u8],
-    pid: u32,
-    id: &str,
-    verify: Verify,
-) -> Result<Option<(u64, String)>, Error> {
+fn worker(bytes: &[u8], pid: u32, id: &str, verify: Verify) -> Result<Option<Worker>, Error> {
     let Some(reg) = crate::claude_runtime::parse(bytes, pid) else {
         return Ok(None);
     };
@@ -161,7 +162,7 @@ fn worker(
         return Err(changed());
     }
     if reg.activity == SessionState::Running {
-        return Err(busy());
+        return Ok(Some(Worker::Busy));
     }
     if reg.activity != SessionState::Idle {
         return Err(changed());
@@ -170,7 +171,7 @@ fn worker(
     if start / 1_000_000 != reg.process.start / 1_000_000 {
         return Err(changed());
     }
-    Ok(Some((
+    Ok(Some(Worker::Ready(
         start,
         raw["procStart"].as_str().ok_or_else(changed)?.to_owned(),
     )))
@@ -245,6 +246,7 @@ impl AgentService {
             return Err(changed());
         }
         let mut found = None;
+        let mut busy = false;
         for (i, entry) in fs::read_dir(dir).map_err(|_| changed())?.enumerate() {
             if i >= 4096 {
                 return Err(changed());
@@ -262,11 +264,26 @@ impl AgentService {
             let Some(bytes) = read_owned(&path, false) else {
                 continue;
             };
-            if let Some((start, launch)) = worker(&bytes, pid, id, verify)?
-                && found.replace((pid, start, launch)).is_some()
-            {
-                return Err(changed());
+            match worker(&bytes, pid, id, verify)? {
+                Some(Worker::Ready(start, launch)) => {
+                    if busy || found.replace((pid, start, launch)).is_some() {
+                        return Err(changed());
+                    }
+                }
+                Some(Worker::Busy) => {
+                    if busy || found.is_some() {
+                        return Err(changed());
+                    }
+                    busy = true;
+                }
+                None => {}
             }
+        }
+        if busy {
+            log::info!(
+                "Claude peer not used: the session is working on a turn; Accessibility queues the message"
+            );
+            return Ok(None);
         }
         let Some((pid, start, launch)) = found else {
             return Ok(None);
@@ -487,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_wrong_busy_and_unsigned_workers_do_not_receive_input() {
+    fn stale_wrong_and_unsigned_workers_do_not_receive_input_and_busy_ones_yield_to_ax() {
         let id = "11111111-1111-4111-8111-111111111111";
         let r = json!({"entrypoint":"claude-desktop","sessionId":id,"pid":42,"pidDomain":"darwin",
             "procStart":"Tue Sep 29 01:28:03 2026","kind":"interactive","status":"idle",
@@ -500,7 +517,6 @@ mod tests {
         assert!(check(&r, id, |_| None).is_err());
         assert!(check(&r, id, |_| Some(0)).is_err());
         for (field, v) in [
-            ("status", "busy"),
             ("status", "waiting"),
             ("messagingSocketPath", "/tmp/other.sock"),
         ] {
@@ -508,11 +524,14 @@ mod tests {
             bad[field] = v.into();
             assert!(check(&bad, id, live).is_err());
         }
-        // A busy session is named as busy, not as unverifiable.
+        // A busy worker takes no peer message: the send goes through AX,
+        // where Claude Desktop queues it (ADR 0524).
         let mut busy = r.clone();
         busy["status"] = "busy".into();
-        let error = check(&busy, id, live).unwrap_err().to_string();
-        assert!(error.contains("still working"), "{error}");
+        assert_eq!(check(&busy, id, live).unwrap(), Some(Worker::Busy));
+        let mut moved = busy.clone();
+        moved["messagingSocketPath"] = "/tmp/other.sock".into();
+        assert!(check(&moved, id, live).is_err());
     }
 
     #[test]
