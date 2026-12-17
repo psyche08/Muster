@@ -14,6 +14,17 @@ bool keyboard_input()
     if (!decode(record, access) || access.keyboard || access.rtsp != 51478) return false;
     record[4] = 2;
     if (decode(record, access)) return false;
+    record[3] = '4';
+    if (!decode(record, access) || !access.keyboard || access.rtsp != 51457) return false;
+    STREAM_CONFIGURATION config{};
+    unsigned char ports[] = {0xab, 0x01, 0xfe, 0xdc, 0x80, 0x03};
+    if (!decodePorts(ports, config) || config.localVideoPort != 0xab01 ||
+        config.localControlPort != 0xfedc || config.localAudioPort != 0x8003) return false;
+    ports[4] = ports[5] = 0;
+    if (decodePorts(ports, config)) return false;
+    ports[4] = ports[0];
+    ports[5] = ports[1];
+    if (decodePorts(ports, config)) return false;
     record[3] = '2';
     Keyboard keyboard;
     struct Stroke {

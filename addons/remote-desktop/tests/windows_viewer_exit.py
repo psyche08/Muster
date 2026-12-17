@@ -54,8 +54,11 @@ def test_exit(executable, version):
                     child.stdin.write(f"MVW{version}".encode("ascii"))
                     child.stdin.flush()
                     child.stdin.write(bytes([0, 0]) + struct.pack(">HQ", port_field, parent) + os.urandom(20))
-                    if version == 3:
+                    if version >= 3:
                         child.stdin.write(struct.pack(">HHHI", 1200, 1920, 60, 5000))
+                    if version == 4:
+                        child.stdin.flush()
+                        child.stdin.write(struct.pack(">HHH", 53011, 56110, 50213))
                     child.stdin.flush()
                     deadline = time.monotonic() + 15
                     msg = wintypes.MSG()
@@ -76,5 +79,5 @@ def test_exit(executable, version):
 
 
 if __name__ == "__main__":
-    for version in (1, 2, 3):
+    for version in (1, 2, 3, 4):
         test_exit(sys.argv[1], version)
