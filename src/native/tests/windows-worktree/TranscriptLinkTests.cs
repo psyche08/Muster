@@ -69,7 +69,7 @@ internal static class TranscriptLinkTests
             Message(reader.Handle, 0x0100, 13, 0);
             if (opened.Count != 3 || opened[2] != "docs/b.txt") throw new Exception("Keyboard activation");
             reader.Display(("device", "other"), ["ordinary text"], [], projectedLinks: []);
-            if (reader.TextLength != 0) throw new Exception("Stale rich transcript on session change");
+            if (reader.Text != "ordinary text") throw new Exception("Stale rich transcript on session change");
         }
         Console.WriteLine("Passed native mouse and keyboard links, same labels, Markdown escapes, Unicode and image offsets.");
     }

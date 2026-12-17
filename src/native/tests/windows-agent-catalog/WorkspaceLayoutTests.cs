@@ -144,7 +144,72 @@ internal static class WorkspaceLayoutTests
                 composer.Width != form.LogicalToDeviceUnits(728)))
                 throw new Exception($"Mac column mismatch: {surface.Bounds}, {composer.Bounds}");
             Capture(width switch { 1841 => "session-desktop.png", 1160 => "workspace-conversation.png", _ => "workspace-compact.png" });
+            CheckBubble(transcript, 0);
             if (width == 1160) Streaming(form, vm, transcript, composer, submit);
+            if (width == 760)
+            {
+                var turns = vm.Clone();
+                const string notice = "已加载之前的消息";
+                var status = new ChatBlock { Id = "notice", Kind = "notice", Title = notice,
+                    Message = new AgentMessage { Id = "notice", Role = "system", Text = notice } };
+                var onlyNotice = vm.Clone();
+                onlyNotice.Chat.Timeline.Clear();
+                onlyNotice.Chat.Timeline.Add(status);
+                onlyNotice.Chat.MessageCount = 1;
+                var handle = transcript.Handle;
+                form.Render(onlyNotice);
+                Application.DoEvents();
+                transcript.SelectAll();
+                if (!transcript.Visible || !transcript.ReadOnly || transcript.SelectedText != notice ||
+                    transcript.SelectionColor != WorkspaceStyle.Muted || transcript.SelectionFont?.SizeInPoints >= transcript.Font.SizeInPoints)
+                    throw new Exception("System notice did not use the read-only reader's secondary style");
+                transcript.Select(0, 0);
+                const string prompt = "请看一下这个页面。\n\n窗口缩小后，这段比较长的提问需要自动换行，文字应该仍然在同一个气泡中。\n谢谢！";
+                turns.Chat.Timeline[0].Message.Text = prompt;
+                turns.Chat.Timeline[1].Message.Text = "我会检查窗口缩小后的换行和间距。";
+                turns.Chat.Timeline.Insert(0, status);
+                turns.Chat.Timeline.Add(new ChatBlock { Id = "followup", Kind = "message",
+                    Message = new AgentMessage { Id = "followup", Role = "user", Kind = "text", Text = "继续" } });
+                turns.Chat.MessageCount = (uint)turns.Chat.Timeline.Count;
+                form.Render(turns);
+                Application.DoEvents();
+                Capture("prompt-bubbles.png");
+                int promptIndex = transcript.Text.IndexOf(prompt, StringComparison.Ordinal);
+                CheckBubble(transcript, promptIndex);
+                CheckBubble(transcript, transcript.Text.IndexOf("继续", StringComparison.Ordinal));
+                if (!transcript.Text.EndsWith("继续") || transcript.GetPositionFromCharIndex(transcript.TextLength - 2).X < transcript.Width / 2)
+                    throw new Exception("Last user turn lost its trailing alignment or gained extra characters");
+                transcript.SelectAll();
+                if (transcript.Handle != handle || transcript.SelectedText != $"{notice}\n{prompt}\n{turns.Chat.Timeline[2].Message.Text}\n继续")
+                    throw new Exception("The mixed conversation did not remain one selectable document");
+                transcript.Select(promptIndex, prompt.Length);
+                form.ClientSize = form.LogicalToDeviceUnits(new Size(1160, 650));
+                Application.DoEvents();
+                if (transcript.SelectedText != prompt || transcript.GetPositionFromCharIndex(promptIndex).X < transcript.Width / 4)
+                    throw new Exception("Resize changed the prompt selection or exceeded the wide bubble limit");
+                transcript.Select(0, 0);
+                CheckBubble(transcript, promptIndex);
+                var reply = new ChatBlock { Id = "reply", Kind = "message",
+                    Message = new AgentMessage { Id = "reply", Role = "assistant", Text = "好的" } };
+                turns.Chat.Timeline.Add(reply);
+                turns.Chat.MessageCount++;
+                form.Render(turns);
+                Application.DoEvents();
+                transcript.Select(promptIndex, prompt.Length);
+                for (int i = 0; i < 3; i++)
+                {
+                    turns = turns.Clone();
+                    turns.Chat.Timeline[^1].Message.Text += "。";
+                    turns.Chat.ContentRevision++;
+                    form.Render(turns);
+                    Application.DoEvents();
+                    if (transcript.SelectedText != prompt || transcript.Handle != handle)
+                        throw new Exception("Reply append replaced the reader or changed the prompt selection");
+                    CheckBubble(transcript, promptIndex);
+                }
+                form.ClientSize = form.LogicalToDeviceUnits(new Size(760, 650));
+                Application.DoEvents();
+            }
         }
         vm.MulticaWorkspace = new() { Visible = true };
         vm.Screen = Page.Files;
@@ -194,6 +259,19 @@ internal static class WorkspaceLayoutTests
             terminals.Controls.Find("TerminalCreate", true).Single().Visible) throw new Exception("Aggregate terminal directory");
         Capture("workspace-terminals-empty.png");
         Console.WriteLine($"Passed desktop layout at three widths, session header, composer and Locked Use settings, {form.DeviceDpi} DPI.");
+    }
+
+    static void CheckBubble(HistoryTranscript reader, int index)
+    {
+        if (SystemInformation.HighContrast) return;
+        int Px(int value) => reader.LogicalToDeviceUnits(value);
+        var point = reader.GetPositionFromCharIndex(index);
+        using var bitmap = new Bitmap(reader.Width, reader.Height);
+        reader.DrawToBitmap(bitmap, reader.ClientRectangle);
+        bool Tinted(int x, int y) => bitmap.GetPixel(x, y).R is >= 240 and <= 248;
+        if (point.X < Px(16) || !Tinted(point.X - Px(8), point.Y + Px(28)) ||
+            !Tinted(point.X + Px(6), point.Y + Px(12)) || Tinted(point.X - Px(15), point.Y + Px(9)))
+            throw new Exception($"Missing prompt padding or rounded corner at {point}");
     }
 
     static void Streaming(Desktop form, ViewModel initial, HistoryTranscript transcript, ChatInput editor, Button send)
