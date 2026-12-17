@@ -20,4 +20,6 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 add_library(muster SHARED muster_napi.cpp remote_video.cpp)
 target_include_directories(muster PRIVATE "${MUSTER_ROOT}/crates/muster-ffi/include" ${NATIVERENDER_ROOT_PATH})
-target_link_libraries(muster PUBLIC libace_napi.z.so libhilog_ndk.z.so libhuks_ndk.z.so libnative_media_vdec.so libnative_media_core.so libnative_media_codecbase.so libnative_image.so libnative_window.so "${MUSTER_FFI}")
+# libtime_service_ndk.so: the Rust core's time zone lookup (iana-time-zone)
+# calls OH_TimeService_GetTimeZone (ADR 0523).
+target_link_libraries(muster PUBLIC libace_napi.z.so libhilog_ndk.z.so libhuks_ndk.z.so libnative_media_vdec.so libnative_media_core.so libnative_media_codecbase.so libnative_image.so libnative_window.so libtime_service_ndk.so "${MUSTER_FFI}")
