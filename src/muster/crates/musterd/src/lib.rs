@@ -6,6 +6,8 @@
 
 pub mod agent_bridge;
 mod authorized_keys;
+mod ax_agent;
+mod ax_gateway;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -30,8 +32,6 @@ mod report;
 mod send_report;
 mod service_access;
 pub mod vision;
-mod ax_agent;
-mod ax_gateway;
 pub mod voice;
 pub mod web;
 

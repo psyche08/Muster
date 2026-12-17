@@ -1,7 +1,7 @@
 # ADR 0534: An AX agent addon, driving owner-chosen apps through background `muster ax` commands
 
 - Date: 2026-12-18
-- Status: Proposed
+- Status: Accepted; source and tests verified, device acceptance pending
 - Related: [0507](0507-code-review-agent-addon.md) (addon precedent), [0116](0116-failure-screenshot-analysis.md) (write-only key, owner LLM endpoint), [0414](0414-align-accessibility-failures-with-orca-computer-use.md) (D10 amended here), [0528](0528-one-key-sender-and-a-measured-process-route.md) (key sender), [0343](0343-snapshot-first-accessibility-engine.md) (snapshot-first references), [0115](0115-target-scoped-local-input.md) (local input wins), [0131](0131-a-locked-screen-explains-the-missing-windows.md) (locked-screen reads), [0511](0511-standing-unlock-under-the-locked-use-cover.md) (cover)
 
 ## Context
@@ -282,42 +282,42 @@ crate, like ADR 0507.
     `os.environ` first;
   - `max_turns` and an action budget (default 40 writes).
 - The tools are `apps`, `snapshot`, `press`, `focus`, `set_value` and
-  `key`. Each runs `muster ax …` (D1) with an allowlisted environment
-  and is restricted to the `--app` the owner named. A bundle id follows
+  `key`. Each runs `muster ax …` (D1) with an allowlisted environment and
+  is restricted to the `--app` the owner named. A bundle id follows
   musterd's rule, except that one starting with `-` is refused so it is
   never read as an option. Snapshot text reaches the model wrapped as
   untrusted content. Invisible characters are removed by Unicode category
   (control, format, surrogate, private-use and unassigned code points,
   line and paragraph separators, variation selectors, fillers and the
   other default-ignorable characters). Free text is double-quoted with
-  `\`, `"` and newlines escaped, and a character whose own NFKC form
-  holds `"` or `\` (`＂`, `＼`) is written `\u{XXXX}`; roles, subroles and
-  action names are unquoted words in which `"`, `[`, `]` and `\`, and
-  what folds to them, become `'`, `(`, `)` and `|`, so no escape stands
-  outside the quotes. A field holds at most 160
-  characters (80 for a placeholder or identifier) between its quotes,
-  escapes counted, and is never cut inside an escape. A line over 400
-  characters keeps the reference, role and flags and its fields in order
-  while they fit; the first that does not fit is cut short, or left out
-  when little room is left, no field after it is shown, so a placeholder
-  never stands where a value was left out, and ` …` before the flags
-  marks the line as shortened. A closing tag left
-  in the text (`<`, `/` and the letters of `untrusted` in any case, with
-  anything but letters, digits and `<` between them, a `\u{XXXX}` escape
-  counting as one such character) is neutralized with a backslash before
-  its `/`, which never splits an escape and matches in linear time. It is
-  looked for in the text as it is and in a fold in which each character
-  takes its own NFKC form, U+2039, U+27E8, U+3008 and U+2329 count as `<`,
-  and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
-  and circled forms and ligatures are caught), and a character whose form
-  holds a digit or a letter not in `untrusted` (`①`, `ⓐ`) keeps its own
-  form, so it stays a gap; one whose form starts with a `d` (`ǳ`) is taken
-  for a gap or for the tag's last letter, whichever matches; the backslash
-  goes into the text, whose characters are otherwise left as the app wrote
-  them. Letters whose NFKC form is not a Latin letter (Cyrillic, Greek or
-  Armenian look-alikes, precomposed accented letters) and other look-alike
-  angle brackets and slashes are not folded, so a tag spelled with them is
-  not caught. The system prompt explains the escapes.
+  `\`, `"` and newlines escaped, and a character whose own NFKC form holds
+  `"` or `\` (`＂`, `＼`) is written `\u{XXXX}`; roles, subroles and action
+  names are unquoted words in which `"`, `[`, `]` and `\`, and what folds
+  to them, become `'`, `(`, `)` and `|`, so no escape stands outside the
+  quotes. A field holds at most 160 characters (80 for a placeholder or
+  identifier) between its quotes, escapes counted, and is never cut inside
+  an escape. A line over 400 characters keeps the reference, role and
+  flags and its fields in order while they fit; the first that does not
+  fit is cut short, or left out when little room is left, no field after
+  it is shown, so a placeholder never stands where a value was left out,
+  and ` …` before the flags marks the line as shortened. A closing tag
+  left in the text (`<`, `/` and the letters of `untrusted` in any case,
+  with anything but ASCII letters, digits and `<` between them, a
+  `\u{XXXX}` escape counting as one such character) is neutralized with a
+  backslash before its `/`, which never splits an escape and matches in
+  linear time. It is looked for in the text as it is and in a fold in
+  which each character takes its own NFKC form, U+2039, U+27E8, U+3008 and
+  U+2329 count as `<`, and U+2215, U+2044 and U+29F8 as `/` (full-width,
+  small, mathematical and circled forms and ligatures are caught), and a
+  character whose form holds an ASCII digit or letter not in `untrusted`
+  (`①`, `ⓐ`) keeps its own form, so it stays a gap; one whose form is a
+  `d` followed by more (`ǳ`, `ǆ`) is taken for a gap or for the tag's last
+  letter, whichever matches; the backslash goes into the text, whose
+  characters are otherwise left as the app wrote them. Letters whose NFKC
+  form is not a Latin letter (Cyrillic, Greek or Armenian look-alikes,
+  precomposed accented letters) and other look-alike angle brackets and
+  slashes are not folded, so a tag spelled with them is not caught. The
+  system prompt explains the escapes.
 - `set_value` refuses text that is not valid Unicode (a lone surrogate)
   before asking the owner or spending the budget, and the text goes to
   the CLI as strict UTF-8.
@@ -425,4 +425,97 @@ rejected.
 
 ## Verification
 
-To be filled in.
+Source and unit tests, on a development Mac:
+
+- `cargo test --offline --workspace --no-fail-fast`, after rebasing on
+  `main`: 3262 passed, 43 ignored, 1 failed. The failure is
+  `monitors_helper::reports_name_and_point_size_for_every_online_display`,
+  which needs a display this run's session could not read; it fails the
+  same way without this change. In a run before the rebase, two
+  `muster-net` relay tests failed once each under the parallel load; they
+  passed alone (one of them five times out of five) and the whole
+  `muster-net` library passed with `--test-threads=1`. This change does
+  not touch `muster-net` or anything it depends on. The AX agent's own
+  tests:
+  - `muster_agent::ax_agent` (14): admission against the owner's list and
+    the deny list, bundle ids that cannot escape the code requirement,
+    reference round trips, secure text that has no value and takes no
+    write, the one-change-at-a-time list, op ids that act once, and the
+    gateway forwarding only the versioned API without the caller's
+    credentials.
+  - `musterd::ax_agent` (17): nothing runs while locked, covered or under
+    Locked Use; unlisted, denied or unsigned apps are never read; the
+    owner's input since the snapshot stops a write; a changed element or a
+    stale capture is refused; an ambiguous result is `unknown` and never
+    repeated; settings that cannot be read are never taken for the
+    defaults, and deleting the key keeps settings that can be read. The
+    tests keep the key in memory and never touch the Keychain item.
+  - `musterd::ax_gateway` (3): a session token is swapped for the owner's
+    key; no token, a wrong path or a browser gets nothing; a full gateway
+    ends the session used least recently.
+  - `muster_cli::ax` (4), including the JSON keys the addon reads and a
+    missing or unknown status that reads as `unknown`.
+  - `muster_app_core::update::ax_agent` (9), the settings page's update
+    and projection.
+  - `muster_platform::macos::ax_agent` (2 run, 1 ignored; see below).
+- `cargo clippy --tests` with `-D warnings`, and `cargo fmt --check`, on
+  muster-agent, muster-platform, musterd, muster-cli and muster-app-core:
+  clean.
+- `addons/ax-agent`, `pytest` under Python 3.12: 84 passed,
+  2 skipped. The two skipped tests import `claude_agent_sdk`, which was
+  not installed here; the rest use a fake `muster` executable and a
+  scripted agent, with no model call and no credentials. Mutation checks:
+  with `prompts.py` from earlier review rounds, the tests for long lines,
+  look-alike closing tags, a tag that holds one d-form (`ǳ`, `ǆ`, `㏈`) as
+  a gap and another as its last letter, and escapes in roles fail. A
+  comparison with five earlier versions over 481,440 generated
+  closing-tag spellings found no position an earlier version neutralized
+  that this one does not, no backslash anywhere but before a character
+  that is or folds to `/`, and running time linear in the input; all
+  11,900 spellings with a d-form as a gap and any ending were caught.
+- `MusterCoreTests` (`xcodebuild test`, macOS): 393 tests passed,
+  including the 10 in `AxAgentSettingsTests` (drafts that keep the
+  owner's edits, unreadable settings that change nothing) and the
+  settings navigation tests. This and the builds below ran before the
+  rebase on `main`, which changed no Swift or proto file.
+- `scripts/check-i18n.py` reports the same 22 problems as `main`;
+  `scripts/check-layers.py`, `scripts/check-public-content.py` and
+  `git diff --check` pass.
+
+Builds:
+
+- `muster-ffi` (debug) and the `MusterUI` scheme for macOS and iOS
+  (`xcodebuild build`, generic destinations): succeeded.
+- The Swift protos were regenerated with `scripts/gen-protos.sh`. The
+  HarmonyOS protos were not: HarmonyOS sends no AX request, and its
+  generated code already leaves out other messages it does not use, such
+  as `agent_handoff`.
+
+Signing, installation and runtime: not done. No build of this change was
+signed, installed or run as an app.
+
+Device acceptance: none.
+
+- No `muster ax` command ran against a real app, and the addon never ran
+  a live agent: the Claude Agent SDK was not installed and no endpoint or
+  key was configured.
+- The ignored test
+  `muster_platform::macos::ax_agent::captures_the_frontmost_window` was
+  not run: it sets `AXManualAccessibility` on whatever app is
+  frontmost, and that app was the owner's own.
+- The paired Agent harness (`tests/harness`) was not run: its AX rows
+  drive the Claude and Codex apps through the installed viewer, and no
+  build of this change was installed.
+
+Not verified:
+
+- `ruff`, which the `ax-agent` CI workflow runs, was not run here.
+- Windows and Linux: nothing was built or run there. On those platforms
+  `muster ax` and the settings are meant to answer that the feature is
+  macOS only; the unit tests ran on macOS.
+- The Mac settings page on a device: only its draft logic is unit tested.
+
+The change went through nine rounds of adversarial review by separate
+agents, each finding checked by a second agent before it was fixed; the
+fix for the ninth round's one finding (`ǆ` and its capitals) was checked
+by the scripts above, not by a tenth round.
