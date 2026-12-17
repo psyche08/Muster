@@ -26,7 +26,8 @@ internal static class TranscriptViewportTests
                 lines.Add($"Row {id}");
                 lines.Add("Repeated 🙂 text");
             }
-            text.Text = string.Join(Environment.NewLine, lines);
+            using (new ReaderUpdate(text))
+                text.Text = string.Join(Environment.NewLine, lines);
             offsets = TranscriptViewport.PlainOffsets(blocks, lines);
             previous.Restore(text, offsets, latestPage: true);
         }

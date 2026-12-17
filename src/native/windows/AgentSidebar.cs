@@ -243,7 +243,7 @@ internal sealed class AgentSidebar : UserControl
     Rectangle Disclosure(Rectangle row) => new(row.Right - LogicalToDeviceUnits(30), row.Top,
         LogicalToDeviceUnits(24), LogicalToDeviceUnits(32));
 
-    static string ActivityLabel(string? activity) => activity switch
+    internal static string ActivityLabel(string? activity) => activity switch
     {
         "active" => L.T("agent_activity_active"),
         "completed" => L.T("agent_activity_completed"),
