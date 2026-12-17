@@ -2942,9 +2942,8 @@ impl Controller for NativeAppController {
                 "Local input changed or a modifier key is held; no Tab sent".into(),
             ));
         }
-        self.app
-            .tab()
-            .map_err(|e| Error::Unavailable(format!("Native Tab failed ({e})").into()))?;
+        super::app_keys::send(&self.app, muster_agent::native_key::Key::Tab)
+            .map_err(|e| e.error(format!("Native Tab failed ({e})")))?;
         let started = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;

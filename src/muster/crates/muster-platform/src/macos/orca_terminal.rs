@@ -86,14 +86,24 @@ impl Window for OrcaWindow {
             .map_err(|code| failed("the text", code))
     }
 
+    /// `Conflict` when Return was not posted, as the trait asks.
     fn submit(&mut self, node: usize) -> Result<(), Error> {
-        self.element(node)?;
-        self.app
-            .terminal_return()
-            .map_err(|code| failed("Return", code))
+        if self.element(node).is_err() {
+            // i18n: diagnostic detail inside an operation error
+            return Err(Error::Conflict(
+                "Orca's terminal is not in Muster's last capture".into(),
+            ));
+        }
+        super::app_keys::send(&self.app, muster_agent::native_key::Key::Return)
+            .map(drop)
+            .map_err(|failure| failure.error(failure.to_string()))
     }
 
     fn settle(&mut self) {
         std::thread::sleep(SETTLE);
+    }
+
+    fn modifier_held(&self) -> bool {
+        super::input::modifiers_held()
     }
 }

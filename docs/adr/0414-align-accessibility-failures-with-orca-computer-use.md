@@ -1,7 +1,7 @@
 # ADR 0414: Align Accessibility failure handling with Orca's computer use
 
 - Date: 2026-12-09
-- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) and slice 2 (Windows UIA bounds, foreground, disclosure, elevated targets) and slice 3 (recovery-key transport) implemented with source tests, installed-device acceptance pending
+- Status: Accepted; slice 1 (macOS failure classes, settle, trust, frames) and slice 2 (Windows UIA bounds, foreground, disclosure, elevated targets) and slice 3 (recovery-key transport) implemented with source tests, installed-device acceptance pending. D8's key measurement and D9's fallback key route are amended by [ADR 0528](0528-one-key-sender-and-a-measured-process-route.md)
 - Related: [ADR 0343](0343-snapshot-first-accessibility-engine.md) (D5, D7), [ADR 0017](0017-claude-question-submit-activation.md), [ADR 0098](0098-focused-question-field-deletion.md), [ADR 0115](0115-target-scoped-local-input.md), [ADR 0131](0131-a-locked-screen-explains-the-missing-windows.md), [ADR 0351](0351-covered-lease-skips-foreground-admission.md), [ADR 0412](0412-display-strings-in-english-and-chinese.md) (slice 3)
 - Renumbered from 0401, which `main` had already used
 

@@ -48,6 +48,7 @@ mod muster_archive;
 pub mod native_approval;
 pub mod native_code_send;
 pub mod native_identity;
+pub mod native_key;
 pub mod native_navigation;
 pub mod native_options;
 pub mod native_organization;
