@@ -16,8 +16,7 @@ internal static class WorkspaceLayoutTests
         form.Location = new Point(-20000, -20000);
         form.Show();
         var timeout = Stopwatch.StartNew();
-        while (!form.Controls.Find("WorkspaceDetail", true).Single().Controls.OfType<Label>()
-                   .Any(label => label.Text == "Muster could not connect"))
+        while (form.Controls.Find("WorkspaceTitle", true).Single().Text != "Muster could not connect")
         {
             Application.DoEvents();
             if (timeout.Elapsed.TotalSeconds > 12) throw new Exception("Isolated form did not finish startup");
@@ -25,15 +24,19 @@ internal static class WorkspaceLayoutTests
         }
         // Project the connected workspace after the isolated startup failure.
         form.Controls.OfType<TableLayoutPanel>().Single().Enabled = true;
-        var tabs = form.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<FlowLayoutPanel>()
-            .SelectMany(row => row.Controls.OfType<Button>()).Where(b => b.Visible).Select(b => b.Text).ToList();
-        if (tabs.Contains("Chats") || !tabs.Contains("Agents") || !tabs.Contains("Terminals") || !tabs.Contains("Remote"))
-            throw new Exception("Windows workspace navigation");
+        var switcher = form.Controls.Find("WorkspaceSwitcher", true).Single();
+        var nav = switcher.Parent!;
+        var back = nav.Controls.OfType<Button>().Single();
+        string[] Tabs() => switcher.Controls.OfType<Button>().Where(b => b.Visible).Select(b => b.Text).ToArray();
         var directory = new AgentsView { DeviceId = "*" };
         var group = new AgentCatalogSection { Key = "recent", Title = "Recent sessions", Count = 4, Expanded = true };
         foreach (string title in new[] { "Review the onboarding flow", "Release checklist", "Investigate a slow query", "Plan the next iteration" })
             group.Rows.Add(new AgentCatalogRow { Key = title, SourceLabel = "Codex", LaunchLabel = "CLI",
-                Session = new() { Id = title, Title = title, DeviceId = "sample", DeviceName = "Workstation" } });
+                Session = new() { Id = title, Title = title, Provider = "Codex", DeviceId = "sample", DeviceName = "Workstation" } });
+        group.Rows[1].Depth = 1;
+        group.Rows[0].Expandable = group.Rows[0].Expanded = true;
+        group.Rows[2].Activity = "active";
+        group.Rows[2].ActivityHint = "The current turn is working.";
         directory.Sections.Add(group);
         directory.NewSession = new() { DeviceId = "sample", Provider = "codex-cli", Devices = { new NewSessionDevice {
             DeviceId = "sample", Name = "Workstation", IsSelf = true,
@@ -44,6 +47,7 @@ internal static class WorkspaceLayoutTests
         var workspace = form.Controls.Find("Workspace", true).Single();
         var detail = form.Controls.Find("WorkspaceDetail", true).Single();
         var sidebar = workspace.Controls.OfType<AgentSidebar>().Single();
+        var search = form.Controls.Find("AgentSearchBar", true).Single();
         var composer = detail.Controls.OfType<ComposerSurface>().Single().Controls.OfType<ChatInput>().Single();
         void Capture(string name)
         {
@@ -57,22 +61,42 @@ internal static class WorkspaceLayoutTests
                 g.DrawImage(whole, new Rectangle(Point.Empty, bitmap.Size), new Rectangle(origin, bitmap.Size), GraphicsUnit.Pixel);
             bitmap.Save(Path.Combine(captures, name), ImageFormat.Png);
         }
+        var reference = vm.Clone();
+        reference.MulticaWorkspace = new() { Visible = true };
+        reference.DevicePicker.Overflow = true;
+        for (int i = 1; i <= 5; i++)
+            reference.DevicePicker.Devices.Add(new DeviceChoice { DeviceId = $"device-{i}", Name = $"Sample {i}" });
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(1841, 1050));
+        form.Render(reference);
+        Application.DoEvents();
+        if (Tabs().Length != 4 || sidebar.Width != workspace.Width / 4 || !search.Visible ||
+            search.Width != form.LogicalToDeviceUnits(327) || search.Left < nav.Right ||
+            switcher.Controls.Cast<Control>().Select(c => c.Width).Distinct().Count() != 1)
+            throw new Exception($"Desktop reference layout {sidebar.Width}/{workspace.Width}, {search.Bounds}, {nav.Bounds}");
+        Capture("workspace-desktop.png");
         foreach (int width in new[] { 1160, 760 })
         {
             form.ClientSize = form.LogicalToDeviceUnits(new Size(width, 650));
             vm.Screen = Page.Agents;
+            vm.CanGoBack = false;
             form.Render(vm);
             Application.DoEvents();
+            if (!Tabs().SequenceEqual(["Agents", "Terminals", "Remote"]) || back.Visible ||
+                switcher.Controls[0].AccessibleDescription == null || switcher.Right > nav.ClientSize.Width)
+                throw new Exception("Windows workspace navigation");
             if (!sidebar.Visible || detail.Left != sidebar.Right || detail.Height != sidebar.Height ||
                 !detail.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WorkspaceWelcome>()).Single().Visible)
                 throw new Exception("Directory and welcome did not split the workspace");
             if (width == 1160) Capture("workspace-agents.png");
             var sidebarButtons = sidebar.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().ToList();
             if (!sidebarButtons.Any(b => b.Visible && b.Enabled && b.Text == "New session") ||
-                !sidebarButtons.Any(b => b.Visible && b.Text == "Device: All devices"))
+                !sidebar.Controls.OfType<DeviceTabs>().Single().Controls.OfType<Button>()
+                    .Any(b => b.Visible && b.Text == "All devices"))
                 throw new Exception("Agents directory lacks the device picker or the new-session entry");
             vm.Screen = Page.Chat;
+            vm.CanGoBack = true;
             vm.Chat = new ChatView { DeviceId = "sample", Session = group.Rows[0].Session,
+                CanBrowseFiles = true,
                 MessageCount = 2, Draft = new() { Text = "Review the first-run screen next." }, ComposerPlaceholder = "Reply to this session",
                 Timeline = {
                     new ChatBlock { Id = "q", Kind = "message", Message = new AgentMessage
@@ -82,6 +106,12 @@ internal static class WorkspaceLayoutTests
                 } };
             form.Render(vm);
             Application.DoEvents();
+            var header = detail.Controls.Find("WorkspaceTitle", true).Single().Parent!;
+            var context = header.Controls.Find("SessionContext", true).Single();
+            if (!switcher.Visible || back.Visible || !search.Visible || !context.Visible || !context.Text.Contains("Workstation") ||
+                context.Dock != (width == 760 ? DockStyle.Bottom : DockStyle.Right) ||
+                !header.Controls.OfType<FlowLayoutPanel>().Single().Visible || header.Controls[0].Width <= 0)
+                throw new Exception("Split conversation header or navigation missing");
             var transcript = detail.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<HistoryTranscript>()).Single();
             if (!transcript.Visible || !transcript.Text.Contains("Start with the first-run window."))
                 throw new Exception("Conversation body missing from the reader");
@@ -103,6 +133,13 @@ internal static class WorkspaceLayoutTests
                 throw new Exception("Send action unavailable or clipped");
             Capture(width == 1160 ? "workspace-conversation.png" : "workspace-compact.png");
         }
+        vm.MulticaWorkspace = new() { Visible = true };
+        vm.Screen = Page.Files;
+        form.Render(vm);
+        if (!sidebar.Visible || !back.Visible || !Tabs().Contains("Multica"))
+            throw new Exception("File detail lost the shared directory, Back or Multica");
+        vm.Screen = Page.Chat;
+        vm.Chat.CanBrowseFiles = false;
         vm.Chat.Voice = new() { Setup = true };
         form.Render(vm);
         if (!detail.Controls.OfType<FlowLayoutPanel>().SelectMany(bar => bar.Controls.OfType<Button>())
@@ -113,6 +150,8 @@ internal static class WorkspaceLayoutTests
         if (confirmation.Visible) throw new Exception("Device preference visible in a conversation");
         vm.Screen = Page.Settings;
         form.Render(vm);
+        if (switcher.Visible || !back.Visible || sidebar.Visible || search.Visible)
+            throw new Exception("Settings must have Back without the workspace switcher or directory");
         var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
         categories.SelectedItem = L.T("settings_group_device");
         if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
@@ -120,6 +159,7 @@ internal static class WorkspaceLayoutTests
         form.Render(vm);
         if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
         vm.Screen = vm.Workspace = Page.Terminals;
+        vm.CanGoBack = false;
         vm.Terminals = new TerminalsView { DeviceId = "sample", CanCreate = true,
             Sources = { new TerminalSource { Source = "windows-terminal", Label = "Windows Terminal" },
                         new TerminalSource { Source = "wsl/test", Label = "WSL · Test Linux" } },
@@ -141,6 +181,6 @@ internal static class WorkspaceLayoutTests
         if (!terminals.Controls.Find("TerminalEmpty", true).Single().Visible ||
             terminals.Controls.Find("TerminalCreate", true).Single().Visible) throw new Exception("Aggregate terminal directory");
         Capture("workspace-terminals-empty.png");
-        Console.WriteLine($"Passed full workspace split, welcome and composer at two widths, and Locked Use settings, {form.DeviceDpi} DPI.");
+        Console.WriteLine($"Passed desktop layout at three widths, session header, composer and Locked Use settings, {form.DeviceDpi} DPI.");
     }
 }

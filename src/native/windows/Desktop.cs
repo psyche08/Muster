@@ -24,11 +24,21 @@ internal sealed class Desktop : Form
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
-    readonly Button back, settings, agentsTab, terminalsTab, remoteTab;
-    readonly TableLayoutPanel toolbar = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 1,
+    readonly Button back, agentsTab, terminalsTab, remoteTab, multicaTab;
+    readonly FlowLayoutPanel switcher = new() { Name = "WorkspaceSwitcher", AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty,
+        BackColor = WorkspaceStyle.Track, Padding = new Padding(2) };
+    readonly TableLayoutPanel toolbar = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, RowCount = 1,
         Padding = new Padding(8, 2, 8, 2) };
-    readonly Label title = new() { Dock = DockStyle.Top, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
-                                   Font = new Font("Segoe UI", 17) }; // i18n: font name
+    readonly Panel header = new() { Dock = DockStyle.Top };
+    readonly Label title = new() { Name = "WorkspaceTitle", Dock = DockStyle.Fill, AutoEllipsis = true,
+        UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
+        Font = new Font("Segoe UI", 13, FontStyle.Bold) }; // i18n: font name
+    readonly Label sessionContext = new() { Name = "SessionContext", Dock = DockStyle.Right, Visible = false,
+        AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleRight,
+        Font = WorkspaceStyle.SecondaryFont, ForeColor = WorkspaceStyle.Muted };
+    readonly FlowLayoutPanel fileActions = new() { Dock = DockStyle.Right, WrapContents = false,
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false };
     readonly Label status = new() { Dock = DockStyle.Bottom, Height = 30, AutoEllipsis = true };
     readonly ListBox list = new() { Dock = DockStyle.Left, Width = 310, IntegralHeight = false, HorizontalScrollbar = true };
     readonly TextBox output = new() { Dock = DockStyle.Fill, Multiline = true, ScrollBars = ScrollBars.Both,
@@ -59,7 +69,8 @@ internal sealed class Desktop : Form
     readonly QueuedMessages queue = new();
     readonly LockedUseStatus lockedUse = new();
     readonly ComposerSurface composerSurface = new();
-    readonly Button sendDraft = new() { Text = L.T("chat_send"), AccessibleName = L.T("chat_send_message"), Dock = DockStyle.Right, Width = 78 };
+    readonly Button sendDraft = new WorkspaceButton { Text = L.T("chat_send"), AccessibleName = L.T("chat_send_message"),
+        Dock = DockStyle.Right, AutoSize = false, BackColor = WorkspaceStyle.Selected, ForeColor = WorkspaceStyle.SelectedText };
     readonly ChatInput input =
         new() { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 120 };
@@ -111,10 +122,22 @@ internal sealed class Desktop : Form
         output.BackColor = WorkspaceStyle.Canvas;
         var workspace = new Panel { Name = "Workspace", Dock = DockStyle.Fill };
         var detail = new Panel { Name = "WorkspaceDetail", Dock = DockStyle.Fill, Padding = new Padding(14, 8, 14, 10) };
-        void SizeTitle() => title.Height = title.Font.Height + LogicalToDeviceUnits(8);
-        title.FontChanged += (_, _) => SizeTitle();
-        title.DpiChangedAfterParent += (_, _) => SizeTitle();
-        SizeTitle();
+        Button(fileActions, L.T("files_title"), () => Send(new() { OpenFiles = new() }));
+        Button(fileActions, L.T("git_history"), () => Send(new() { OpenGit = new() }));
+        header.Controls.AddRange([title, sessionContext, fileActions]);
+        void SizeHeader()
+        {
+            bool stacked = sessionContext.Text.Length != 0 && header.Width < LogicalToDeviceUnits(600);
+            sessionContext.Dock = stacked ? DockStyle.Bottom : DockStyle.Right;
+            sessionContext.TextAlign = stacked ? ContentAlignment.MiddleLeft : ContentAlignment.MiddleRight;
+            if (stacked) sessionContext.Height = sessionContext.Font.Height + LogicalToDeviceUnits(2);
+            else sessionContext.Width = Math.Min(header.Width / 3, sessionContext.PreferredSize.Width + LogicalToDeviceUnits(12));
+            header.Height = title.Font.Height + LogicalToDeviceUnits(12) + (stacked ? sessionContext.Height : 0);
+        }
+        header.Resize += (_, _) => SizeHeader();
+        sessionContext.TextChanged += (_, _) => SizeHeader();
+        title.DpiChangedAfterParent += (_, _) => SizeHeader();
+        SizeHeader();
         var body = new Panel { Dock = DockStyle.Fill };
         invitePanel = new InvitePanel(Clipboard.SetText, () => Send(new() { ShowInvite = new() }));
         body.Controls.Add(remote);
@@ -171,7 +194,6 @@ internal sealed class Desktop : Form
         detail.Controls.Add(body);
         detail.Controls.Add(lockedUse);
         detail.Controls.Add(queue);
-        WorkspaceStyle.StyleButton(sendDraft);
         void SizeSendButton() => sendDraft.Width = sendDraft.GetPreferredSize(Size.Empty).Width + sendDraft.LogicalToDeviceUnits(10);
         sendDraft.HandleCreated += (_, _) => SizeSendButton();
         sendDraft.DpiChangedAfterParent += (_, _) => SizeSendButton();
@@ -184,15 +206,25 @@ internal sealed class Desktop : Form
         detail.Controls.Add(sessionTabs);
         detail.Controls.Add(requireLockedUseAuth);
         detail.Controls.Add(automaticUpdates);
-        detail.Controls.Add(title);
+        detail.Controls.Add(header);
         Controls.Add(workspace);
+        toolbar.MinimumSize = new Size(0, LogicalToDeviceUnits(52));
+        nav.Anchor = AnchorStyles.Left;
+        nav.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         utilities.WrapContents = false;
         utilities.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         utilities.Anchor = AnchorStyles.Right;
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         toolbar.Controls.Add(nav, 0, 0);
         toolbar.Controls.Add(utilities, 1, 0);
+        toolbar.Controls.Add(agentSidebar.SearchBar, 2, 0);
+        void SizeSearch() => agentSidebar.SearchBar.Size = new Size(
+            Math.Clamp(ClientSize.Width - LogicalToDeviceUnits(540), LogicalToDeviceUnits(150), LogicalToDeviceUnits(327)),
+            LogicalToDeviceUnits(38));
+        ClientSizeChanged += (_, _) => SizeSearch();
+        SizeSearch();
         toolbar.BackColor = nav.BackColor = utilities.BackColor = WorkspaceStyle.Sidebar;
         Controls.Add(toolbar);
         core = new(v => Interlocked.Exchange(ref pending, v), (id, e) => effects.Enqueue((id, e)), attachOnly, fixtureSocket);
@@ -215,11 +247,8 @@ internal sealed class Desktop : Form
         sessionTabs.Chosen += SelectTab;
         related.Open += Send;
         conversationTerminal.ReturnToChat += () => SelectTab(SessionTab.Conversation);
-        back = Button(nav, L.T("common_back"), () =>
-        {
-            if (current is { CanGoBack: true } view)
-                Send(new() { Navigate = new() { Back = true, BackCount = 1, ExpectedPath = { view.NavigationPath } } });
-        });
+        nav.Controls.Add(switcher);
+        back = Button(nav, L.T("common_back"), GoBack);
         back.Visible = false;
         void Network()
         {
@@ -232,24 +261,31 @@ internal sealed class Desktop : Form
                 Go(Page.Settings);
             }
         }
-        agentsTab = Button(nav, L.T("common_agents"), () => Send(new() { OpenAgents = new() { DeviceId = "*" } }));
-        terminalsTab = Button(nav, L.T("common_terminals"), () =>
+        Button Segment(string text, Action action)
         {
-            string device = current?.Screen switch
-            {
-                Page.Agents => current.Agents?.DeviceId ?? "",
-                Page.Device when current.SelectedDeviceHasServices => current.SelectedDevice,
-                _ => ""
-            };
-            Send(new() { OpenTerminals = new() { DeviceId = device } });
-        });
-        remoteTab = Button(nav, L.T("common_remote"), () => Send(new() { OpenRemote = new() }));
+            var button = new WorkspaceButton { Text = text, BackColor = WorkspaceStyle.Track,
+                AutoSize = false, Size = LogicalToDeviceUnits(new Size(78, 34)) };
+            button.Click += (_, _) => action();
+            switcher.Controls.Add(button);
+            return button;
+        }
+        agentsTab = Segment(L.T("common_agents"), () => Send(new() { OpenAgents = new() {
+            DeviceId = current?.Terminals?.DeviceId is { Length: > 0 } id ? id : "*" } }));
+        terminalsTab = Segment(L.T("common_terminals"), () => Send(new() { OpenTerminals = new() {
+            DeviceId = current?.Agents?.DeviceId is { Length: > 0 } id ? id : "*" } }));
+        remoteTab = Segment(L.T("common_remote"), () => Send(new() { OpenRemote = new() }));
+        multicaTab = Segment(PageTitle(Page.Multica), () => Go(Page.Multica));
+        multicaTab.Visible = false;
         var tools = new Button { Text = L.T("desktop_tools") + " ▾", AccessibleName = L.T("desktop_tools"), AutoSize = true };
         WorkspaceStyle.StyleButton(tools);
         utilities.Controls.Add(tools);
         tools.Click += (_, _) =>
         {
             var menu = new ContextMenuStrip();
+            menu.Items.Add(new ToolStripMenuItem(L.T("common_settings"), null, (_, _) => Go(Page.Settings))
+                { ShortcutKeyDisplayString = "Ctrl+," }); // i18n: key names
+            menu.Items.Add(L.T("common_refresh"), null, (_, _) => Send(new() { Refresh = new() }));
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("common_network"), null, (_, _) => Network());
             menu.Items.Add(L.T("common_browser"), null, (_, _) => Send(new() { OpenBrowser = new() {
                 Device = current?.SelectedDeviceHasServices == true ? current.SelectedDevice : "" } }));
@@ -258,12 +294,16 @@ internal sealed class Desktop : Form
             menu.Items.Add(LanguageMenu());
             menu.ShowBelow(tools);
         };
-        settings = Button(utilities, L.T("common_settings"), () => Go(Page.Settings));
         var tips = new ToolTip();
         tips.SetToolTip(back, L.F("desktop_shortcut_tooltip", L.T("common_back"), "Alt+Left")); // i18n: key names
-        tips.SetToolTip(settings, L.F("desktop_shortcut_tooltip", L.T("common_settings"), "Ctrl+,")); // i18n: key names
         Disposed += (_, _) => tips.Dispose();
-        Button(utilities, L.T("common_refresh"), () => Send(new() { Refresh = new() }));
+        foreach (Button button in utilities.Controls.OfType<Button>().Concat(fileActions.Controls.OfType<Button>()).Append(back))
+        {
+            button.FlatAppearance.BorderSize = 0;
+            button.BackColor = button.Parent!.BackColor;
+            button.Font = WorkspaceStyle.SecondaryFont;
+            button.Anchor = AnchorStyles.Left;
+        }
         input.ReturnPressed += () => Submit();
         input.AllowDrop = true;
         input.DragEnter += (_, e) =>
@@ -391,18 +431,24 @@ internal sealed class Desktop : Form
             : string.Format(culture, L.T("language_not_saved", culture), failure), L.T("language_menu", culture));
     }
 
+    void GoBack()
+    {
+        if (current is { CanGoBack: true } view)
+            Send(new() { Navigate = new() { Back = true, BackCount = 1, ExpectedPath = { view.NavigationPath } } });
+    }
+
     protected override bool ProcessCmdKey(ref Message message, Keys keyData)
     {
         if (ready && current != null && Control.FromChildHandle(message.HWnd) is not TerminalGrid)
         {
             if (keyData == (Keys.Control | Keys.Oemcomma))
             {
-                settings.PerformClick();
+                Go(Page.Settings);
                 return true;
             }
-            if (keyData == (Keys.Alt | Keys.Left) && back.Visible)
+            if (keyData == (Keys.Alt | Keys.Left) && current.CanGoBack)
             {
-                back.PerformClick();
+                GoBack();
                 return true;
             }
         }
@@ -691,8 +737,12 @@ internal sealed class Desktop : Form
         var previousViewport = previousScope != null && previousReader.Visible
             ? new TranscriptViewport(previousReader, history.Visible ? history.BlockOffsets : plainOffsets) : null;
         current = v;
-        back.Visible = v.CanGoBack;
         var page = v.Screen;
+        bool split = v.Workspace is Page.Agents or Page.DesktopChats &&
+            (page == v.Workspace || page is Page.Chat or Page.Files or Page.File or Page.Git);
+        switcher.Visible = split || page is Page.Agents or Page.DesktopChats or Page.Terminals or Page.Remote or Page.Multica;
+        multicaTab.Visible = v.MulticaWorkspace?.Visible == true;
+        back.Visible = v.CanGoBack && !(split && page == Page.Chat);
         settingsGroups.Visible = page == Page.Settings;
         var group = (SettingsGroup)settingsGroups.SelectedIndex;
         requireLockedUseAuth.Visible = page == Page.Settings && group == SettingsGroup.Device;
@@ -703,14 +753,19 @@ internal sealed class Desktop : Form
         bool ShowGroup(SettingsGroup category) => page != Page.Settings || group == category;
         remote.Visible = page == Page.Remote;
         if (page == Page.Remote) remote.Display(v.RemoteWorkspace);
-        foreach (var (button, route) in new[] { (agentsTab, Page.Agents), (terminalsTab, Page.Terminals), (remoteTab, Page.Remote) })
+        var workspace = v.Workspace is Page.DesktopChats or Page.Home ? Page.Agents : v.Workspace;
+        foreach (var (button, route) in new[] { (agentsTab, Page.Agents), (terminalsTab, Page.Terminals),
+            (remoteTab, Page.Remote), (multicaTab, Page.Multica) })
         {
-            bool selected = v.Workspace == route;
-            button.BackColor = selected ? WorkspaceStyle.Selected : WorkspaceStyle.Canvas;
-            button.ForeColor = selected ? WorkspaceStyle.SelectedText : WorkspaceStyle.Ink;
+            bool selected = workspace == route;
+            button.BackColor = selected ? (SystemInformation.HighContrast ? WorkspaceStyle.Selected : WorkspaceStyle.Canvas) : WorkspaceStyle.Track;
+            button.ForeColor = selected && SystemInformation.HighContrast ? WorkspaceStyle.SelectedText : WorkspaceStyle.Ink;
             button.AccessibleDescription = selected ? L.T("desktop_current_workspace") : null;
         }
-        title.Visible = page is not (Page.Agents or Page.DesktopChats);
+        header.Visible = page is not (Page.Agents or Page.DesktopChats);
+        sessionContext.Text = page == Page.Chat && v.Chat?.Session is {} sessionInfo
+            ? string.Join("  ·  ", new[] { sessionInfo.Provider, sessionInfo.DeviceName }.Where(s => s.Length > 0)) : "";
+        sessionContext.Visible = sessionContext.Text.Length > 0;
         output.WordWrap = page == Page.Chat;
         runHistory?.Display(page == Page.Chat ? v.Chat : null);
         chatOptions?.Display(page == Page.Chat ? v.Chat : null);
@@ -771,6 +826,7 @@ internal sealed class Desktop : Form
         bool inRelated = selectedTab is SessionTab.Subagents or SessionTab.Sessions;
         bool inTrace = selectedTab == SessionTab.Trace;
         bool inWorkspaceTerminal = selectedTab == SessionTab.Terminal;
+        fileActions.Visible = conversation?.CanBrowseFiles == true;
         sessionTabs.Visible = chatKey != null;
         if (chatKey != null) sessionTabs.Display(v.Chat!, selectedTab);
         sendDraft.Visible = false;
@@ -1089,7 +1145,7 @@ internal sealed class Desktop : Form
         case Page.Chat:
             if (v.Chat is {} chatView)
             {
-                title.Text = chatView.Session?.Title ?? L.T("chat_title_fallback");
+                title.Text = chatView.Session?.Title is { Length: > 0 } name ? name : L.T("chat_title_fallback");
                 if (inWorkspaceTerminal || inRelated) break;
                 if (inTrace)
                 {
@@ -1244,11 +1300,6 @@ internal sealed class Desktop : Form
                     Act(L.T("chat_interrupt"), () => new() { AgentInterrupt = new() });
                 if (chatView.HasEarlier)
                     Act(L.T("chat_earlier_messages"), () => new() { AgentLoadEarlier = new() });
-                if (chatView.CanBrowseFiles)
-                {
-                    Act(L.T("files_title"), () => new() { OpenFiles = new() });
-                    Act(L.T("git_history"), () => new() { OpenGit = new() });
-                }
             }
             break;
         case Page.Terminal:
@@ -1365,9 +1416,8 @@ internal sealed class Desktop : Form
                 list.SelectedItem = memberRow ?? old;
             list.EndUpdate();
         }
-        bool showChatSidebar = page == Page.DesktopChats || (page == Page.Chat && v.Workspace == Page.DesktopChats);
-        bool showAgents = page == Page.Agents || (v.Workspace == Page.Agents &&
-            page is Page.Chat or Page.Files or Page.File or Page.Git);
+        bool showChatSidebar = page == Page.DesktopChats || (split && v.Workspace == Page.DesktopChats);
+        bool showAgents = page == Page.Agents || (split && v.Workspace == Page.Agents);
         agentSidebar.Visible = showAgents;
         agentSidebar.Display(showAgents ? v.Agents : null, v.DevicePicker, chatKey);
         chatWelcome.Visible = page is Page.Agents or Page.DesktopChats;

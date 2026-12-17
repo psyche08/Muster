@@ -49,6 +49,25 @@ internal static class DevicePickerTests
                      ("fixture-e", "Epsilon server", false), ("fixture-z", "Zeta laptop", false) })
             many.Devices.Add(Device(id, name, online, online ? "Online · 1.5.0" : "Offline"));
         Check(DeviceMenu.Label(many, "fixture-b") == "Device: Beta laptop · 4/6 online", "overflow button counts online devices");
+        using (var strip = new DeviceTabs { Width = 1600 })
+        {
+            strip.Chosen += id => selected = id;
+            strip.Display(picker, "fixture-m");
+            var chips = strip.Controls.OfType<Button>().Where(b => b.Visible).ToArray();
+            Check(chips.Select(b => b.Tag).SequenceEqual(["*", "fixture-w", "fixture-m", "fixture-s"]),
+                "device strip follows the projected order");
+            chips[2].PerformClick();
+            Check(selected == "fixture-m" && chips[1].BackColor != chips[2].BackColor,
+                "same-name chips preserve device identity and selection");
+            strip.Width = 160;
+            var choose = strip.Controls.Find("DevicePicker", true).Single();
+            Check(choose.Visible && choose.Width == strip.ClientSize.Width && chips.All(b => !b.Visible),
+                "compact strip offers the complete menu");
+            strip.Width = 1600;
+            strip.Display(many, "fixture-b");
+            Check(choose.Visible && choose.Text.Contains("4/6 online") &&
+                strip.Controls.OfType<Button>().Count(b => b.Visible) == 3, "all, current and searchable overflow");
+        }
         using (var dialog = new DevicePickerDialog(many, "fixture-e") { Opacity = 0 })
         {
             var query = (TextBox)dialog.Controls.Find("DeviceSearch", true).Single();
