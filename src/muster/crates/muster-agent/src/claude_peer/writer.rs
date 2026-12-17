@@ -23,6 +23,10 @@ use std::{
 fn changed() -> Error {
     Error::Conflict(crate::display!(agent_errors::CLAUDE_PEER_CHANGED))
 }
+// A session still working on a turn: refused like any other, but said so.
+fn busy() -> Error {
+    Error::Conflict(crate::display!(agent_errors::CLAUDE_PEER_BUSY))
+}
 fn unknown() -> Error {
     Error::UnknownOutcome(crate::display!(agent_errors::CLAUDE_PEER_UNCONFIRMED))
 }
@@ -153,7 +157,13 @@ fn worker(
     if raw["messagingSocketPath"].is_null() || raw["kind"] != "interactive" {
         return Ok(None);
     }
-    if raw["messagingSocketPath"] != endpoint(pid) || reg.activity != SessionState::Idle {
+    if raw["messagingSocketPath"] != endpoint(pid) {
+        return Err(changed());
+    }
+    if reg.activity == SessionState::Running {
+        return Err(busy());
+    }
+    if reg.activity != SessionState::Idle {
         return Err(changed());
     }
     let start = verify(pid).ok_or_else(changed)?;
@@ -498,6 +508,11 @@ mod tests {
             bad[field] = v.into();
             assert!(check(&bad, id, live).is_err());
         }
+        // A busy session is named as busy, not as unverifiable.
+        let mut busy = r.clone();
+        busy["status"] = "busy".into();
+        let error = check(&busy, id, live).unwrap_err().to_string();
+        assert!(error.contains("still working"), "{error}");
     }
 
     #[test]

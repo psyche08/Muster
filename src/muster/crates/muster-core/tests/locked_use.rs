@@ -133,8 +133,14 @@ impl Fixture {
             phone,
             peer,
             roster,
+            // The switch is on by default (ADR 0524); these tests turn it
+            // on where they mean it.
             policy: LocalPolicy {
                 allow_locked_control: true,
+                standing: muster_core::StandingUnlock {
+                    enabled: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             now,
@@ -2370,7 +2376,7 @@ fn the_standing_delay_is_clamped() {
         delay_secs,
     };
     assert_eq!(StandingUnlock::default().delay(), Duration::from_secs(60));
-    assert!(!StandingUnlock::default().enabled);
+    assert!(StandingUnlock::default().enabled);
     assert_eq!(at(0).delay(), Duration::from_secs(10));
     assert_eq!(at(300).delay(), Duration::from_secs(300));
     assert_eq!(at(u32::MAX).delay(), Duration::from_secs(24 * 60 * 60));

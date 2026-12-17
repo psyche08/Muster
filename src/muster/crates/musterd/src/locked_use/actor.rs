@@ -53,6 +53,10 @@ pub(super) async fn run(
 ) {
     // A member's lease kept as the standing unlock becomes one (ADR 0511).
     let mut manual = gate.is_device();
+    // Set once a member's lease is kept as the standing unlock: that
+    // member's request has ended, and its withdrawal no longer ends the
+    // lease (ADR 0524).
+    let mut kept_standing = false;
     let mut last_maintenance = Instant::now();
     let close_terminal = || {
         if let Some((_, _, active)) = owner
@@ -270,12 +274,18 @@ pub(super) async fn run(
                     nonce,
                     reason,
                 } if p == peer && &nonce == challenge.nonce() => {
-                    log::info!(
-                        "Locked Use: requester withdrew the challenge in {:?} ({})",
-                        gate.phase(),
-                        reason.map_or("reason not given", |r| r.as_str())
-                    );
-                    cancel.cancel();
+                    let reason = reason.map_or("reason not given", |r| r.as_str());
+                    if kept_standing {
+                        log::info!(
+                            "Locked Use: requester withdrew the challenge ({reason}); the standing unlock holds"
+                        );
+                    } else {
+                        log::info!(
+                            "Locked Use: requester withdrew the challenge in {:?} ({reason})",
+                            gate.phase(),
+                        );
+                        cancel.cancel();
+                    }
                 }
                 Command::Cancel { .. } => {}
                 Command::Shutdown => {
@@ -787,9 +797,19 @@ pub(super) async fn run(
                         "Locked Use: operations done; the console stays unlocked under cover as the standing unlock"
                     );
                     manual = true;
+                    kept_standing = true;
                     // The member's request has ended; its connection no
-                    // longer holds the lease up.
+                    // longer holds the lease up, nor does its withdrawal end it.
                     cancel = CancellationToken::new();
+                    // Its answer goes now: the Mac stays unlocked by design,
+                    // so there is no relock to wait for. Held back, the
+                    // requester gave up and its withdrawal relocked the Mac
+                    // (ADR 0524).
+                    if outcome.is_some() {
+                        if let Some(reply) = pending.take() {
+                            let _ = reply.send(outcome.take().unwrap());
+                        }
+                    }
                     if let Some(current) = current.as_ref() {
                         current
                             .standing

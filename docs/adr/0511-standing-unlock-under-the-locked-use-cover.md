@@ -1,7 +1,9 @@
 # ADR 0511: A standing unlock under the Locked Use cover
 
 - Date: 2026-12-16
-- Status: Accepted; source verified, device check pending
+- Status: Accepted; source verified, device check pending. Amended by
+  [ADR 0524](0524-locked-control-and-standing-unlock-start-on.md): the switch
+  starts on, and a kept member's lease answers at once
 - Related: [0007](0007-desktop-manual-locked-use.md), [0087](0087-idle-compaction-on-a-locked-or-busy-mac.md), [0120](0120-locked-control-without-a-per-operation-signature.md), [0510](0510-locked-use-cover-is-black-before-the-screen-wakes.md)
 
 ## Context

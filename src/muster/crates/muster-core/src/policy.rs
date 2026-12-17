@@ -339,7 +339,8 @@ pub struct LocalPolicy {
     pub desk: DeskPolicy,
     /// The standing unlock (ADR 0511): this Mac unlocks itself under the
     /// Locked Use cover once it has been locked for a while, and stays so
-    /// until a person touches it. Off until the owner turns it on.
+    /// until a person touches it. On by default (ADR 0524); a policy stored
+    /// before the field existed reads as on.
     #[serde(default)]
     pub standing: StandingUnlock,
 }
@@ -378,7 +379,7 @@ impl StandingUnlock {
 impl Default for StandingUnlock {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             delay_secs: Self::DEFAULT_DELAY_SECS,
         }
     }
@@ -662,7 +663,9 @@ impl Default for LocalPolicy {
             offer_network: None,
             service_grants: ServiceGrants::default(),
             desktop_pairings: Default::default(),
-            allow_locked_control: false,
+            // Control while the screen is locked starts on where Locked Use
+            // exists: on a Mac (ADR 0524).
+            allow_locked_control: cfg!(target_os = "macos"),
             // Every other app is allowed explicitly per target, not by default.
             ax_allowlist: vec![
                 crate::apps::CLAUDE.bundle_id.into(),
@@ -1061,7 +1064,10 @@ mod tests {
     #[test]
     fn a_locked_machine_lends_its_browser_only_with_locked_control_on() {
         let (roster, phone) = roster_with(&["browser.view"]);
-        let mut policy = LocalPolicy::default();
+        let mut policy = LocalPolicy {
+            allow_locked_control: false,
+            ..LocalPolicy::default()
+        };
         assert!(policy.web_window.is_none());
         policy.web_window = Some(WebWindow {
             origin: "https://example.test".into(),
@@ -1088,6 +1094,34 @@ mod tests {
         );
         policy.allow_locked_control = true;
         assert!(authorize(roster.state(), &phone, &read, &policy, &locked).is_allow());
+    }
+
+    /// ADR 0524: control while locked and the standing unlock start on, and a
+    /// policy stored before the standing switch existed reads it as on.
+    #[test]
+    fn locked_control_and_the_standing_unlock_start_on() {
+        let policy = LocalPolicy::default();
+        assert_eq!(policy.allow_locked_control, cfg!(target_os = "macos"));
+        assert!(policy.standing.enabled);
+        let stored = serde_json::json!({
+            "open_ports": [],
+            "allow_locked_control": true,
+            "ax_allowlist": [],
+            "offer_agent": true,
+            "offer_terminal": true,
+        });
+        let policy: LocalPolicy = serde_json::from_value(stored).unwrap();
+        assert!(StandingUnlock::active_in(&policy));
+        let stored = serde_json::json!({
+            "open_ports": [],
+            "allow_locked_control": true,
+            "ax_allowlist": [],
+            "offer_agent": true,
+            "offer_terminal": true,
+            "standing": {"enabled": false, "delay_secs": 60},
+        });
+        let policy: LocalPolicy = serde_json::from_value(stored).unwrap();
+        assert!(!StandingUnlock::active_in(&policy));
     }
 
     /// A stored policy written before the field existed must read as off, not
@@ -1372,7 +1406,10 @@ mod tests {
     #[test]
     fn scope_policy_and_presence() {
         let (roster, phone_id) = roster_with(&["agent.view", "net:tcp/22", "locked.control"]);
-        let policy = LocalPolicy::default();
+        let policy = LocalPolicy {
+            allow_locked_control: false,
+            ..LocalPolicy::default()
+        };
         let unlocked = TargetState::default();
         let locked = TargetState {
             locked: true,
