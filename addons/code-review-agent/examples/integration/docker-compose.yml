@@ -1,22 +1,47 @@
-# Integration profile "shop": builds both PR heads and runs end-to-end tests.
+# Integration profile "shop": builds both PR heads, runs end-to-end tests, and
+# can stay up for reviewers to reproduce problems in.
 # review-agent sets REVIEW_WS_API and REVIEW_WS_WEB to the review's worktrees.
+#
+# integration_run starts everything and reports the exit code of `e2e`.
+# integration_exec starts everything but `e2e`, waits until the services are
+# healthy, and runs reviewers' commands in `probe`.
+#
+# The services run PR code: keep them on an internal network (no route out),
+# and give them test data and test credentials only.
+networks:
+  shop:
+    internal: true
+
 services:
   api:
     build: ${REVIEW_WS_API}
     environment:
       DATABASE_URL: postgres://shop:shop@db:5432/shop
-    depends_on: [db]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 2s
+      retries: 30
+    networks: [shop]
   web:
     build: ${REVIEW_WS_WEB}
     environment:
       API_URL: http://api:8080
-    depends_on: [api]
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [shop]
   db:
     image: postgres:17
     environment:
       POSTGRES_USER: shop
       POSTGRES_PASSWORD: shop
       POSTGRES_DB: shop
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "shop"]
+      interval: 2s
+      retries: 30
+    networks: [shop]
   e2e:
     build:
       context: ${REVIEW_WS_WEB}
@@ -24,3 +49,17 @@ services:
     environment:
       BASE_URL: http://web:3000
     depends_on: [web]
+    networks: [shop]
+  # Where reviewers' commands run: curl to call the services, psql to look at
+  # the database. It only idles; integration_exec runs commands in it.
+  probe:
+    image: alpine:3.21
+    command: ["sh", "-c", "apk add --no-cache curl postgresql17-client >/dev/null 2>&1; sleep infinity"]
+    environment:
+      API_URL: http://api:8080
+      WEB_URL: http://web:3000
+      PGHOST: db
+      PGUSER: shop
+      PGPASSWORD: shop
+      PGDATABASE: shop
+    networks: [shop]

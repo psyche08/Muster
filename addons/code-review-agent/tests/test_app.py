@@ -57,6 +57,9 @@ async def test_session_api(app, repos):
     assert status == 200 and b"<html" in page.lower()
     assert "default-src 'none'" in res.getheader("Content-Security-Policy")
 
+    status, repo, _ = call(app, "GET", "/api/knowledge")
+    assert status == 200 and repo is None              # no knowledge repository configured
+
     status, overview, _ = call(app, "GET", "/api/overview")
     assert status == 200 and overview["engines"] == ["claude"]
     assert [(r["key"], r["title"], r["open"], r["verdict"]) for r in overview["reviews"]] == [

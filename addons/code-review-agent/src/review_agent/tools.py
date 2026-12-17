@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,21 @@ class ReviewTools:
         self._setup_locks: dict[str, asyncio.Lock] = {p: asyncio.Lock() for p in scopes}
         self._setup_done: dict[str, list[RunResult]] = {}
         self._exec_count = 0
+        # Started integration environments: profile name -> result of `compose up`.
+        self._envs: dict[str, RunResult] = {}
+        self._env_locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in self.env_profiles}
+
+    @property
+    def env_profiles(self) -> list[str]:
+        """Profiles reviewers can start and run their own commands in."""
+        if not self.allow_exec:
+            return []
+        return sorted(n for n, p in self.integrations.items() if p.probe_service)
+
+    @property
+    def env_project(self) -> str:
+        # Separate from integration_run's compose project, which it tears down after each run.
+        return f"{self.compose_project}-env"
 
     # ---- helpers ----------------------------------------------------------------
 
@@ -205,6 +221,86 @@ class ReviewTools:
         self.runs.append(result)
         return _text(result.render())
 
+    async def _ensure_env(self, name: str) -> RunResult:
+        async with self._env_locks[name]:
+            if name not in self._envs:
+                worktrees = {p: s.worktree for p, s in self.scopes.items()}
+                try:
+                    result = await asyncio.to_thread(self.sandbox.integration_up, self.integrations[name],
+                                                     worktrees, project_name=self.env_project,
+                                                     log_dir=self.log_dir)
+                except SandboxError as exc:
+                    result = RunResult(label=f"env:{name}:up", command="compose up --detach --wait", exit_code=-1,
+                                       duration_s=0.0, timed_out=False, output_tail=str(exc), log_path="",
+                                       backend=self.sandbox.cfg.backend)
+                self.runs.append(result)
+                self._envs[name] = result
+            return self._envs[name]
+
+    def _env_profile(self, args: dict[str, Any]) -> str:
+        name = str(args.get("profile", ""))
+        if name not in self.env_profiles:
+            raise KeyError(f"no integration environment {name!r}; available: {self.env_profiles}")
+        return name
+
+    async def integration_exec(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            name = self._env_profile(args)
+        except KeyError as exc:
+            return _text(str(exc), error=True)
+        command = str(args.get("command", "")).strip()
+        if not command:
+            return _text("command is empty", error=True)
+        up = await self._ensure_env(name)
+        if not up.passed:
+            return _text("The environment did not start, so the command was not run.\n" + up.render(), error=True)
+        timeout = max(10, min(int(args.get("timeout_s") or 300), self.sandbox.cfg.timeout_s))
+        self._exec_count += 1
+        worktrees = {p: s.worktree for p, s in self.scopes.items()}
+        try:
+            result = await asyncio.to_thread(
+                self.sandbox.integration_exec, self.integrations[name], worktrees, command,
+                project_name=self.env_project, log_path=self.log_dir / f"env-{name}-exec-{self._exec_count}.log",
+                label=f"env:{name}:exec[{self._exec_count}]", timeout_s=timeout,
+            )
+        except SandboxError as exc:
+            return _text(f"sandbox error: {exc}", error=True)
+        self.runs.append(result)
+        return _text(result.render())
+
+    async def integration_logs(self, args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            name = self._env_profile(args)
+        except KeyError as exc:
+            return _text(str(exc), error=True)
+        up = await self._ensure_env(name)
+        if not up.passed:
+            return _text("The environment did not start.\n" + up.render(), error=True)
+        service = str(args.get("service", ""))
+        tail = max(10, min(int(args.get("tail") or 200), 2000))
+        self._exec_count += 1
+        worktrees = {p: s.worktree for p, s in self.scopes.items()}
+        try:
+            result = await asyncio.to_thread(
+                self.sandbox.integration_logs, self.integrations[name], worktrees, service,
+                project_name=self.env_project, log_path=self.log_dir / f"env-{name}-logs-{self._exec_count}.log",
+                tail=tail,
+            )
+        except SandboxError as exc:
+            return _text(f"sandbox error: {exc}", error=True)
+        return _text(result.render())
+
+    async def close(self) -> None:
+        """Stop the integration environments this round started."""
+        worktrees = {p: s.worktree for p, s in self.scopes.items()}
+        for name in list(self._envs):
+            try:
+                await asyncio.to_thread(self.sandbox.integration_down, self.integrations[name], worktrees,
+                                        project_name=self.env_project)
+            except (SandboxError, OSError, subprocess.SubprocessError):
+                pass
+            del self._envs[name]
+
     # ---- MCP server -------------------------------------------------------------
 
     def tool_specs(self) -> list[tuple[str, str, dict[str, Any], Any, bool]]:
@@ -249,6 +345,23 @@ class ReviewTools:
                  {"type": "object", "properties": {"profile": {"type": "string", "enum": sorted(self.integrations)}},
                   "required": ["profile"]},
                  self.integration_run, False))
+        if self.env_profiles:
+            env = {"type": "string", "enum": self.env_profiles}
+            specs.append(
+                ("integration_exec", "Run a shell command in the probe service of a running integration "
+                 "environment (all projects of the profile started together at the PR heads), to reproduce a "
+                 "problem by actually running it: send a request, call an API, query the database. The "
+                 "environment starts on first use and stays up for this round.",
+                 {"type": "object", "properties": {"profile": env, "command": {"type": "string"},
+                                                   "timeout_s": {"type": "integer"}},
+                  "required": ["profile", "command"]},
+                 self.integration_exec, False))
+            specs.append(
+                ("integration_logs", "Recent log lines of one service of a running integration environment.",
+                 {"type": "object", "properties": {"profile": env, "service": {"type": "string"},
+                                                   "tail": {"type": "integer"}},
+                  "required": ["profile", "service"]},
+                 self.integration_logs, False))
         if self.memory_policy != "off":
             specs.append(
                 ("memory_propose", "Propose a durable memory about a project (convention, recurring pitfall, "

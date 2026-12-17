@@ -178,12 +178,20 @@ CREATE TABLE IF NOT EXISTS pr_contexts (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (project, pr)
 );
+
+-- Small runtime state, such as when the knowledge repository was last synced.
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 # Columns added after the first release, for databases created before them.
 MIGRATIONS = (
     ("findings", "provenance", "TEXT NOT NULL DEFAULT ''"),
     ("reviews", "codex_thread_id", "TEXT"),
+    ("findings", "verification", "TEXT NOT NULL DEFAULT ''"),
+    ("memories", "proposal", "TEXT NOT NULL DEFAULT ''"),
 )
 
 FTS_SCHEMA = """
@@ -242,6 +250,17 @@ class Store:
 
     def now(self) -> str:
         return iso(self.clock())
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str | None) -> None:
+        if value is None:
+            self.db.execute("DELETE FROM meta WHERE key=?", (key,))
+        else:
+            self.db.execute("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            (key, value))
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -446,19 +465,19 @@ class Store:
         fid = self.new_finding_id()
         self.db.execute(
             "INSERT INTO findings(id, review_key, fingerprint, project, pr, file, line, severity, category, title, "
-            "detail, suggestion, provenance, status, first_round, last_round, updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "detail, suggestion, provenance, verification, status, first_round, last_round, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 fid, review_key, f["fingerprint"], f["project"], f.get("pr"), f.get("file", ""), f.get("line"),
                 f["severity"], f["category"], f["title"], f.get("detail", ""), f.get("suggestion", ""),
-                f.get("provenance", ""), OPEN, round_no, round_no, self.now(),
+                f.get("provenance", ""), f.get("verification", ""), OPEN, round_no, round_no, self.now(),
             ),
         )
         return fid
 
     def update_finding(self, finding_id: str, **fields: Any) -> None:
         allowed = {"file", "line", "severity", "category", "title", "detail", "suggestion", "status",
-                   "last_round", "resolution_note", "fingerprint", "provenance"}
+                   "last_round", "resolution_note", "fingerprint", "provenance", "verification"}
         fields = {k: v for k, v in fields.items() if k in allowed}
         if not fields:
             return

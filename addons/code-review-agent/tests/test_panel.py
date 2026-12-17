@@ -171,7 +171,7 @@ async def test_orchestrator_round_with_both_engines(tmp_path, repos, clock):
     review = store.get_review("pr:api#5")
     assert review["session_id"] == "claude-3" and review["codex_thread_id"] == "codex-2"
     md = (cfg.state_dir / "reports" / "pr-api-5" / "round-1.md").read_text()
-    assert "claude+codex" in md and "Dropped after cross-review" in md and "Speculative cache" in md
+    assert "claude+codex" in md and "Dropped after checking" in md and "Speculative cache" in md
     events = (cfg.state_dir / "workspaces").rglob("activity.jsonl")
     log = "".join(p.read_text() for p in events)
     assert "reviewing: claude and codex in parallel" in log and "synthesizing" in log

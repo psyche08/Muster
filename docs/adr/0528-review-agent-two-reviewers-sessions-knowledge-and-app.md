@@ -2,7 +2,7 @@
 
 - Date: 2026-12-17
 - Status: Accepted; source, tests and a Linux app build verified, live model runs and the macOS build pending
-- Related: [0507](0507-code-review-agent-addon.md) (amended: requirement reviews), [0508](0508-review-agent-on-a-personal-machine-via-chat.md)
+- Related: [0507](0507-code-review-agent-addon.md) (amended: requirement reviews), [0508](0508-review-agent-on-a-personal-machine-via-chat.md), [0529](0529-review-agent-finding-checks-integration-environment-and-knowledge-repo.md) (extends this)
 
 ## Context
 

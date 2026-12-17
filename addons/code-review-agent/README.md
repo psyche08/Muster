@@ -20,6 +20,10 @@ own app: no Muster package contains it.
   review the same change in parallel, each challenges the other's findings
   against the code, refuted findings are dropped, and Claude merges the rest.
   Each finding says who found it and whether the other confirmed it.
+- **Generate, then verify**: each new blocker or major finding is then
+  checked on its own, in a fresh session that tries to reproduce it by
+  running code. Findings the check refutes are dropped; the others are
+  published with the evidence and the reproduction.
 - **Review kit**: both reviewers load the same skills, built on Anthropic's
   official code-review, code-simplifier and architecture guidance and
   OpenAI's Codex review rubric and security guide. Beyond bugs, they look at
@@ -33,14 +37,17 @@ own app: no Muster package contains it.
 - **Knowledge base**: project memories, requirement knowledge (its PRs and
   decisions) and each PR's context (what it does, its design decision, the
   files it touches) are kept, fed into later reviews, and can be exported as
-  Markdown.
+  Markdown. Curated knowledge can live in a git repository: reviews read it
+  as trusted memory, and what they learn is proposed back as a pull request.
 - **App**: `review-agent app` shows each PR's session, live progress and
   findings in the browser and takes your messages. The app is built with its
   own Python runtime, so a machine needs nothing else installed.
 - **Simulated environment**: builds, tests and ad-hoc commands run in
   disposable Docker containers without network, and several projects can be
-  brought up together with Docker Compose for integration tests. Without
-  Docker, the `local` backend builds in the PR checkouts on your machine.
+  brought up together with Docker Compose, either to run integration tests
+  or as an environment that stays up for the round, where reviewers send
+  requests and read service logs to reproduce a problem. Without Docker, the
+  `local` backend builds in the PR checkouts on your machine.
 - **Chat-driven**: `--format im` prints short chat-ready text, and a
   `[notify]` command pushes results that nobody is waiting for (queued,
   deferred) back to the chat that asked.
@@ -263,7 +270,10 @@ sandbox steps without the model.
    useful: `project-reviewer` (deep pass over one project), `build-verifier`
    (sandbox builds and tests) and `cross-project-analyst` (contracts between
    projects). Every turn answers with a JSON schema-checked result.
-5. The result is reconciled: previous findings become resolved or stay open,
+5. New blocker and major findings are checked one at a time (see
+   [Checking findings](#checking-findings)); refuted ones are dropped.
+   Integration environments started in the round are stopped.
+6. The result is reconciled: previous findings become resolved or stay open,
    new findings are matched to existing ones by id or fingerprint, repeats of
    dismissed findings are dropped, findings about another project are left
    to that project's PR, and memory suggestions are saved. The cost goes into
@@ -271,8 +281,9 @@ sandbox steps without the model.
    Markdown/JSON report is written to `<state>/reports/<review>/round-<n>.md`;
    with `publish = ["file", "github"]` it is also posted to the PR with `gh`.
 
-Every round keeps its prompt, tool-call transcript, activity log, CLI stderr
-and sandbox logs in `<state>/workspaces/<review>/.review-logs/round-<n>/`.
+Every round keeps its prompt, tool-call transcripts (`verify-<n>.jsonl` for
+each check), activity log, CLI stderr and sandbox logs in
+`<state>/workspaces/<review>/.review-logs/round-<n>/`.
 
 ## Two reviewers
 
@@ -285,7 +296,7 @@ With `review.engines = ["claude", "codex"]` a round has three steps:
    kit's skills with every review turn.
 2. **Challenge**: each checks the other's findings against the code and
    marks them confirmed, refuted (with evidence) or uncertain. Refuted
-   findings are dropped and listed under "Dropped after cross-review".
+   findings are dropped and listed under "Dropped after checking".
 3. **Synthesis**: Claude merges the remaining candidates, naming which ones
    it merged; from those ids each finding gets its provenance:
    `claude+codex` (both found it), `codex; confirmed by claude`,
@@ -300,6 +311,32 @@ Sign Codex in once, into its own home (`codex.home`, default
 `<state>/codex`, so your `~/.codex` settings, MCP servers and skills do not
 reach reviews): `review-agent codex-login` for a ChatGPT plan, or
 `printenv OPENAI_API_KEY | review-agent codex-login --with-api-key`.
+
+## Checking findings
+
+A reviewer reports its findings from one pass over the whole change, and a
+confident finding can still be wrong. So after the panel, each new finding of
+the PR under review with a severity in `verify.severities` (blocker and major
+by default, at most `verify.max_findings`, most severe first) gets its own
+turn: a fresh Claude session that sees only that finding, not the reviewer's
+reasoning, so it does not simply agree with it. It reads the code at the
+location and, for a claim about behavior, tries to reproduce it: a focused
+test or script with `sandbox_exec`, a project step with `sandbox_run`, or a
+request against the started services with `integration_exec`. Findings
+about design, duplication or comments are judged by reading.
+
+| Verdict | What happens |
+|---|---|
+| confirmed | Published with the evidence and the reproduction ("Reproduced: ...") |
+| refuted | Dropped, and listed under "Dropped after checking" with the evidence |
+| unverified | Published, marked "Not reproduced", with the reason |
+
+The checkouts are reset before each check, so files one check writes do not
+reach the next. `verify.share` (0.35) of the round's budget is kept back for
+the checks; whatever the panel left is shared by them, and a check that
+would get less than $0.15 is skipped and marked unverified. A finding that
+repeats an open or dismissed one is not checked again. Codex does not run
+checks: its sandbox is read-only, and the point is to run code.
 
 ## The review kit
 
@@ -340,6 +377,43 @@ earlier decision. `review-agent knowledge export --dir <dir>` (or
 `projects/`, `requirements/` and `prs/`, for people and for the coding
 agents that write the next change.
 
+### A git repository for curated knowledge
+
+What every later review is told should not be changed by a reviewer that
+reads untrusted PR content, nor by one person's CLI command that nobody else
+saw. With `knowledge.repo` set, a git repository holds the curated part:
+
+```
+memory/_global.md              rules for every project
+memory/<project>.md            one project's knowledge
+memory/requirements/<id>.md    a requirement's contracts and decisions ("- [web] ..." scopes an item)
+```
+
+Each file has a section per kind (`## Conventions`, `## Recurring
+problems`, `## Known false positives`, `## Decisions`, `## Contracts`,
+`## Hotspots`, `## Notes`) with one list item per memory; other text, and
+files of projects this agent does not review, are ignored.
+
+- **Sync** (before handling an event, at most every
+  `knowledge.sync_interval_min` minutes, or `review-agent knowledge sync`):
+  the base branch's items become active `repo` memories, trusted like a
+  person's. A line removed from the repository archives its memory.
+- **Propose** (after each handled event with `auto_propose`, or
+  `review-agent knowledge propose`): memories learned here (feedback,
+  people's CLI memories, merged-PR decisions, agent suggestions) that the
+  repository does not have are committed to a `review-agent/knowledge-<time>`
+  branch, and with `knowledge.github = "owner/name"` a pull request is opened
+  with `gh`. One proposal is open at a time; later memories are added to it.
+- **Review**: people merge what is right and edit or delete the rest. On the
+  next sync the merged lines become `repo` memories; once the PR is closed
+  (or, without `github`, the branch is deleted) the memories that were not
+  merged are archived. Agent suggestions stay `pending`, unused in reviews,
+  until their line is merged.
+
+`review-agent knowledge status` and the app's Memory page show the last
+sync, the open proposal and any error. Errors of the repository (unreachable,
+rejected push) are recorded and never fail a review.
+
 ## Sandbox
 
 `sandbox.backend = "docker"` runs each command in a fresh container with the
@@ -350,8 +424,24 @@ removable. A project uses `image`, or a `dockerfile` that is built once per
 content hash. `cache_volumes` keep package caches between rounds.
 
 An `[integrations.<name>]` profile runs a Docker Compose file with
-`REVIEW_WS_<PROJECT>` pointing at each worktree, and reports the exit code of
-its test service. See `examples/integration/docker-compose.yml`.
+`REVIEW_WS_<PROJECT>` pointing at each worktree. It is offered to a round
+when all its projects are in the workspace, and can be used two ways:
+
+- `integration_run` brings everything up and reports the exit code of its
+  `test_service` (for example an end-to-end suite), then tears it down.
+- With a `probe_service` and `sandbox_exec` allowed, `integration_exec`
+  starts every service but the test service under a separate compose
+  project, waits until they are healthy (`up --wait`, Compose 2.1 or later),
+  and runs the reviewer's command in the probe service: a `curl` against
+  the API, a `psql` query, a script that replays the failing sequence.
+  `integration_logs` shows a service's recent log. The environment starts on
+  first use, is shared by the round's reviewers and checks, and is stopped
+  (`down -v`) when the round or the answer ends. A command that times out
+  is abandoned, but what it started in the container runs until then.
+
+See `examples/integration/docker-compose.yml`. The services run PR code:
+keep them on an `internal` network and give them test data and test
+credentials only.
 
 `backend = "local"` runs commands on the host, in the PR's checkout, for a
 machine without Docker. It is only for trusted repositories: PR code (build
@@ -391,7 +481,8 @@ and use. People's memories for the projects in scope are always injected;
 the agent can search the rest with `memory_search`. Because the agent reads
 untrusted PR content, its own suggestions stay `pending` until approved with
 `review-agent memory approve <id>` (`memory.agent_writes = "auto"` skips
-this; `"off"` disables agent memories).
+this; `"off"` disables agent memories). With a knowledge repository, merging
+the proposal PR is the approval, and its content is the `repo` source.
 
 ## Security model
 
@@ -408,8 +499,13 @@ The PR under review is untrusted input, so the agent is locked down:
 - Code runs only through the sandbox tools; subagents cannot start
   subagents; each round has a cost cap. With the `local` backend that code is
   not isolated from your machine (see Sandbox).
-- Agent-written memories need approval by default, and GitHub posting is
-  opt-in.
+- Agent-written memories need approval by default (with a knowledge
+  repository, a merged pull request), and GitHub posting is opt-in.
+- An integration environment runs PR code with the network the compose file
+  gives it; the probe service is where the model's commands run. Use an
+  internal network and test credentials (see Sandbox).
+- A finding check starts a fresh session with only the finding, wrapped as
+  untrusted data; it can refute a finding, never add one.
 - Codex runs in its read-only sandbox with approvals denied, web search off,
   a core set of environment variables for its commands, no project
   instruction files and its own Codex home. Its sandbox can still read files
@@ -452,8 +548,11 @@ pip install -e '.[test]' && pytest
 The suite drives complete flows with scripted agents against real git
 repositories, SQLite and the local sandbox: multi-round reviews, feedback and
 suppression, linked PRs and related projects as context, operator messages,
-the two-reviewer panel (challenge, refutation, provenance, fallbacks), the
-knowledge base and its export, the app's HTTP API, budget deferral,
+the two-reviewer panel (challenge, refutation, provenance, fallbacks),
+per-finding checks (verdicts, budget, worktree reset), the knowledge base,
+its export and its git repository (sync, proposals, closed proposals) with
+`gh` stubbed, the integration environment against a stand-in `docker`
+binary, the app's HTTP API, budget deferral,
 superseded events, the CLI, chat output and IM pushes, and the local
 sandbox's environment. It checks the SDK options, the review kit and the
 path guard, and drives the Codex runner through a stand-in for the Codex

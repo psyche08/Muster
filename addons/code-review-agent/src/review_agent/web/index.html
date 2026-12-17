@@ -42,6 +42,9 @@
   .msg.operator { margin-left:auto; background:var(--accent); color:#fff; }
   .msg.operator .muted { color:rgba(255,255,255,.8); }
   .card.problem { border-color:#e5a3a3; background:#fdf3f3; }
+  .check { margin-top:4px; padding:2px 8px; border-left:3px solid var(--line); }
+  .check.confirmed { border-left-color:#2f8f4e; }
+  .check.unverified { border-left-color:#b08a2e; }
   .msg.agent { background:var(--panel); border:1px solid var(--line); }
   .log { font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; max-height:260px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
   .log .stage { color:var(--accent); font-weight:600; } .log .error { color:var(--bad); }
@@ -173,7 +176,8 @@ function renderSession(body, d) {
     if (r.design && r.design.applies) card.append(el("div", { class: "muted pre",
       text: `Design (${r.design.verdict}): ${r.design.approach}\n${r.design.rationale || ""}` }));
     if (r.dropped && r.dropped.length) card.append(el("div", { class: "muted",
-      text: `${r.dropped.length} finding(s) dropped after cross-review: ` + r.dropped.map(x => x.title).join("; ") }));
+      text: `${r.dropped.length} finding(s) dropped after checking: ` +
+        r.dropped.map(x => `${x.title} (refuted by ${x.refuted_by})`).join("; ") }));
     if (r.error) card.append(el("div", { class: "sev-blocker", text: r.error }));
     const logBtn = el("button", { onclick: async () => {
       const a = await api(`/api/activity?key=${encodeURIComponent(state.key)}&log=round-${r.number}`);
@@ -221,11 +225,21 @@ function renderFindings(body, d) {
       el("td", { class: "sev-" + f.severity, text: `${f.severity} / ${f.category}` }),
       el("td", {}, el("b", { text: f.title }), el("div", { class: "pre", text: f.detail }),
          f.suggestion ? el("div", { class: "muted pre", text: "Fix: " + f.suggestion }) : null,
-         f.provenance ? el("div", { class: "muted", text: f.provenance }) : null),
+         f.provenance ? el("div", { class: "muted", text: f.provenance }) : null,
+         checkView(f.verification)),
       el("td", { text: `${f.file}${f.line ? ":" + f.line : ""}` }),
       el("td", { text: `${f.status} (round ${f.first_round})` }), actions));
   }
   body.append(rows.length ? table : el("div", { class: "muted", text: "No findings." }));
+}
+
+function checkView(text) {
+  let c = null;
+  try { c = text ? JSON.parse(text) : null; } catch (e) { return null; }
+  if (!c) return null;
+  const label = { confirmed: "Reproduced", unverified: "Not reproduced" }[c.verdict] || c.verdict;
+  return el("div", { class: "check " + c.verdict }, el("b", { text: label + ": " }), c.evidence,
+    c.reproduction ? el("details", {}, el("summary", { text: "Reproduction" }), el("div", { class: "pre log", text: c.reproduction })) : null);
 }
 
 function renderKnowledge(body, d) {
@@ -243,15 +257,29 @@ function renderKnowledge(body, d) {
 }
 
 async function renderMemory() {
-  const pending = await api("/api/memories?status=pending");
-  const active = await api("/api/memories?status=active");
+  const [pending, active, repo] = await Promise.all([api("/api/memories?status=pending"),
+    api("/api/memories?status=active"), api("/api/knowledge")]);
   const row = (m, buttons) => el("div", { class: "card" }, el("span", { class: "badge", text: m.kind }),
-    ` ${m.content}`, el("div", { class: "muted", text: `M${m.id} · ${m.project || "global"}${m.requirement ? "/" + m.requirement : ""} · ${m.source} · used ${m.hits}×` }),
+    ` ${m.content}`, el("div", { class: "muted", text: `M${m.id} · ${m.project || "global"}${m.requirement ? "/" + m.requirement : ""} · ${m.source} · used ${m.hits}×` +
+      (m.proposal ? ` · proposed in ${m.proposal}` : "") }),
     ...buttons.map(([label, status]) => el("button", { onclick: async () => { await api("/api/memory", { id: m.id, status }); renderMemory(); } }, label)));
-  const body = el("div", { id: "body" },
+  const body = el("div", { id: "body" }, repo ? repoCard(repo) : null,
     el("h3", { text: `Waiting for approval (${pending.length})` }), ...pending.map(m => row(m, [["Approve", "active"], ["Archive", "archived"]])),
     el("h3", { text: `Active (${active.length})` }), ...active.map(m => row(m, [["Archive", "archived"]])));
   document.getElementById("detail").replaceChildren(body);
+}
+
+function repoCard(r) {
+  const p = r.proposal;
+  const act = action => async () => {
+    try { await api("/api/knowledge", { action }); showError(null); } catch (e) { showError(e); }
+    renderMemory().catch(showError);
+  };
+  return el("div", { class: "card" }, el("h3", { text: "Knowledge repository" }),
+    el("div", { class: "muted", text: `${r.repo} @ ${r.branch} · synced ${r.synced_at || "never"} · ${r.not_proposed} not proposed yet` }),
+    p ? el("div", {}, "Open proposal: ", p.url ? el("a", { href: p.url, target: "_blank", rel: "noopener", text: p.url }) : p.branch) : null,
+    r.error ? el("div", { class: "sev-blocker", text: r.error }) : null,
+    el("button", { onclick: act("sync") }, "Sync now"), " ", el("button", { onclick: act("propose") }, "Propose now"));
 }
 
 async function post(path, body) {

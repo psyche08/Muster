@@ -18,6 +18,8 @@ PUBLISHERS = ("file", "github")
 # Claude is the lead: it runs the sandbox tools, answers operator messages
 # and merges the reports. Codex is an optional second, independent reviewer.
 ENGINES = ("claude", "codex")
+SEVERITIES = ("blocker", "major", "minor", "nit")
+SERVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")   # a Docker Compose service
 NOTIFY_FORMATS = ("im", "json")
 # What a notification can be about: a completed round, any other handled
 # event (feedback, linking, a stored comment), or a skipped, deferred or
@@ -112,12 +114,34 @@ class CodexConfig:
 
 
 @dataclass(frozen=True)
+class VerifyConfig:
+    # After the panel, each new finding of these severities is checked on its
+    # own, in a fresh session that tries to reproduce it (see verify.py).
+    enabled: bool = True
+    severities: tuple[str, ...] = ("blocker", "major")
+    max_findings: int = 6
+    # Share of the round's budget kept back for these checks.
+    share: float = 0.35
+
+
+@dataclass(frozen=True)
 class KnowledgeConfig:
     # Earlier PRs (same files) and requirement siblings shown to reviewers.
     earlier_prs: int = 5
     # Optional directory that receives the Markdown knowledge base (projects,
     # requirements, PRs) after every round, for people and coding agents.
     export_dir: str = ""
+    # Optional git repository that holds the team's curated knowledge
+    # (conventions, decisions, contracts, known false positives) as Markdown.
+    # Its content is imported as trusted memory; what reviews and people
+    # learn is proposed back to it as a pull request (see knowledge_repo.py).
+    repo: str = ""
+    branch: str = "main"
+    # owner/name on GitHub, to open the proposal PRs with gh; empty: push the
+    # proposal branch only.
+    github: str = ""
+    sync_interval_min: int = 10
+    auto_propose: bool = True
 
 
 @dataclass(frozen=True)
@@ -187,6 +211,10 @@ class IntegrationConfig:
     compose_file: str
     test_service: str
     timeout_s: int = 3600
+    # A long-running service of the compose file in which reviewers run their
+    # own commands against the started environment (integration_exec), for
+    # example to reproduce a bug with a request. Empty: no such commands.
+    probe_service: str = ""
 
 
 @dataclass(frozen=True)
@@ -204,6 +232,7 @@ class Config:
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     codex: CodexConfig = field(default_factory=CodexConfig)
     knowledge: KnowledgeConfig = field(default_factory=KnowledgeConfig)
+    verify: VerifyConfig = field(default_factory=VerifyConfig)
 
     def project(self, name: str) -> ProjectConfig:
         try:
@@ -269,6 +298,18 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     knowledge = _build(KnowledgeConfig, section("knowledge"), "knowledge")
     if knowledge.export_dir:
         knowledge = replace(knowledge, export_dir=str(_resolve_path(knowledge.export_dir, base_dir)))
+    if knowledge.repo:
+        knowledge = replace(knowledge, repo=_resolve_repo(knowledge.repo, base_dir))
+    if knowledge.github and not re.match(r"^[\w.-]+/[\w.-]+$", knowledge.github):
+        raise ConfigError("knowledge.github must be owner/name")
+    if knowledge.sync_interval_min < 1:
+        raise ConfigError("knowledge.sync_interval_min must be at least 1")
+
+    verify = _build(VerifyConfig, _tuples(section("verify"), "severities"), "verify")
+    if not set(verify.severities) <= set(SEVERITIES):
+        raise ConfigError(f"verify.severities must name only {SEVERITIES}")
+    if not 0 <= verify.share <= 0.8 or verify.max_findings < 0:
+        raise ConfigError("verify.share must be between 0 and 0.8 and verify.max_findings at least 0")
 
     sandbox = _build(SandboxConfig, _tuples(section("sandbox"), "env_passthrough"), "sandbox")
     if sandbox.backend not in SANDBOX_BACKENDS:
@@ -319,7 +360,11 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         if missing:
             raise ConfigError(f"[integrations.{name}] names unknown projects {missing}")
         body["compose_file"] = str(_resolve_path(body.get("compose_file", ""), base_dir))
-        integrations[name] = _build(IntegrationConfig, {"name": name, **body}, f"integrations.{name}")
+        profile = _build(IntegrationConfig, {"name": name, **body}, f"integrations.{name}")
+        if profile.probe_service and (profile.probe_service == profile.test_service
+                                      or not SERVICE_NAME.match(profile.probe_service)):
+            raise ConfigError(f"[integrations.{name}] probe_service must be another service of the compose file")
+        integrations[name] = profile
 
     state_dir = _resolve_path(raw.get("state_dir", "~/.review-agent"), base_dir)
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
@@ -337,6 +382,7 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
         notify=notify,
         codex=codex,
         knowledge=knowledge,
+        verify=verify,
     )
 
 

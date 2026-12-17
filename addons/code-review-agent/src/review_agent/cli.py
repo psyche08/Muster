@@ -135,6 +135,9 @@ def build_parser() -> argparse.ArgumentParser:
     ksub = know.add_subparsers(dest="action", required=True)
     k_export = ksub.add_parser("export", help="write projects, requirements and PRs as Markdown")
     k_export.add_argument("--dir", help="target directory (default: knowledge.export_dir)")
+    ksub.add_parser("sync", help="import the knowledge repository (knowledge.repo) into memory")
+    ksub.add_parser("propose", help="propose memories that are not in the knowledge repository yet, as a PR")
+    ksub.add_parser("status", help="the knowledge repository's sync and proposal state")
     return ap
 
 
@@ -274,6 +277,17 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
                 *(["--with-api-key"] if args.with_api_key else []), *(["--device-auth"] if args.device_auth else [])]
         return subprocess.run(argv, env=env).returncode
 
+    if cmd == "knowledge" and args.action != "export":
+        from .knowledge_repo import from_config
+
+        repo = from_config(cfg, store, MemoryStore(store))
+        if repo is None:
+            raise ValueError("set knowledge.repo to use a knowledge repository")
+        if args.action == "status":
+            _print(repo.status())
+        else:
+            _print(asyncio.run(getattr(repo, args.action)()))
+        return 0
     if cmd == "knowledge":
         from .knowledge import export
 

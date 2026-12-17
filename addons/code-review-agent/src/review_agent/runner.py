@@ -142,7 +142,8 @@ def subagents(cfg: Config, tools: ReviewTools) -> dict[str, Any]:
                         "projects and which steps matter.",
             prompt=BUILD_VERIFIER_PROMPT,
             tools=["Read", "Grep", "Glob",
-                   *mcp("sandbox_run", "sandbox_exec", "integration_run", "list_changed_files")],
+                   *mcp("sandbox_run", "sandbox_exec", "integration_run", "integration_exec", "integration_logs",
+                        "list_changed_files")],
             model=model,
         ),
         "cross-project-analyst": AgentDefinition(

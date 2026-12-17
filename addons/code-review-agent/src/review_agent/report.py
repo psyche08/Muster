@@ -22,10 +22,12 @@ from .budget import BudgetStatus
 from .config import Config
 from .context import ProjectScope
 from .sandbox import RunResult
+from .verify import parse_note
 from .workspace import slug
 
 SEVERITY_ORDER = {"blocker": 0, "major": 1, "minor": 2, "nit": 3}
 VERDICT_LABEL = {"approve": "Approve", "comment": "Comment", "request_changes": "Request changes"}
+CHECK_LABEL = {"confirmed": "Reproduced", "unverified": "Not reproduced"}
 # Environment variables whose values must never appear in a report.
 SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.I)
 PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
@@ -80,6 +82,13 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
                 w(f"  {_indent(f['detail'])}")
             if f["suggestion"]:
                 w(f"  Suggestion: {_indent(f['suggestion'])}")
+            check = parse_note(f["verification"])
+            if check:
+                w(f"  {CHECK_LABEL.get(check.get('verdict', ''), 'Checked')}: {_indent(check.get('evidence', ''))}")
+                if check.get("reproduction"):
+                    w("  <details><summary>Reproduction</summary>\n")
+                    w("  " + _indent(_fence(check["reproduction"])))
+                    w("  </details>")
         w("")
     resolved_now = [f for f in findings if f["status"] == "resolved" and f["last_round"] == round_no]
     if resolved_now:
@@ -91,9 +100,10 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
         w(f"_{len(reconcile['suppressed'])} finding(s) were not repeated because a reviewer dismissed them._\n")
     dropped = (output.get("_panel") or {}).get("dropped", [])
     if dropped:
-        w("<details><summary>Dropped after cross-review</summary>\n")
+        w("<details><summary>Dropped after checking</summary>\n")
         for d in dropped:
-            w(f"- {d['title']} (`{d['project']}/{d['file']}`) - refuted by {d['refuted_by']}: {d['evidence']}")
+            by = "a reproduction check" if d["refuted_by"] == "verification" else d["refuted_by"]
+            w(f"- {d['title']} (`{d['project']}/{d['file']}`) - refuted by {by}: {_indent(d['evidence'])}")
         w("\n</details>\n")
 
     cross = output.get("cross_project") or []
@@ -122,6 +132,11 @@ def render_markdown(*, key: str, round_no: int, output: dict[str, Any], findings
 
 def _indent(text: str) -> str:
     return text.strip().replace("\n", "\n  ")
+
+
+def _fence(text: str) -> str:
+    ticks = "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    return f"{ticks}text\n{text.strip()}\n{ticks}"
 
 
 class Publisher:

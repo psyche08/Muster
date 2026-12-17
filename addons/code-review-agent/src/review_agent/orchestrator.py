@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import socket
@@ -30,7 +31,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import knowledge
+from . import knowledge, knowledge_repo, verify
 from .activity import Activity
 from .budget import CreditLedger
 from .config import Config
@@ -44,6 +45,8 @@ from .sandbox import Sandbox
 from .store import DISMISSED_STATUSES, Store, iso
 from .tools import ReviewTools
 from .workspace import GitError, Workspaces, slug
+
+log = logging.getLogger(__name__)
 
 PR_EVENTS = ("pr.opened", "pr.synchronize", "pr.reopened")
 EVENT_TYPES = (*PR_EVENTS, "pr.comment", "pr.closed", "review.run", "review.feedback",
@@ -106,6 +109,7 @@ class Orchestrator:
         self.workspaces = workspaces or Workspaces(cfg.state_dir, cfg.projects)
         self.sandbox = sandbox or Sandbox(cfg.sandbox, cfg.projects)
         self.publisher = publisher or Publisher(cfg)
+        self.knowledge_repo = knowledge_repo.from_config(cfg, store, self.memory)
         self.worker_id = f"{socket.gethostname()}:{os.getpid()}"
 
     # ---- queue ------------------------------------------------------------------
@@ -122,6 +126,8 @@ class Orchestrator:
         if row is None:
             return None
         payload = json.loads(row["payload"])
+        if self.knowledge_repo and self.knowledge_repo.due():
+            await self._knowledge("sync")
         try:
             outcome = await self._dispatch(row["id"], row["type"], payload, row["subject"])
         except EventError as exc:
@@ -134,7 +140,18 @@ class Orchestrator:
             row["id"], outcome.status, result=outcome.as_dict(),
             error=outcome.message if outcome.status == "failed" else None, not_before=outcome.not_before,
         )
+        if self.knowledge_repo and self.cfg.knowledge.auto_propose and outcome.status == "done":
+            await self._knowledge("propose")
         return outcome
+
+    async def _knowledge(self, action: str) -> dict[str, Any] | None:
+        """Sync with or propose to the knowledge repository; its failures never fail an event."""
+        try:
+            return await getattr(self.knowledge_repo, action)()
+        except Exception as exc:  # noqa: BLE001 - e.g. the repository is unreachable
+            log.warning("knowledge %s failed: %s", action, exc)
+            self.store.set_meta(knowledge_repo.ERROR_KEY, f"{action}: {type(exc).__name__}: {exc}"[:2000])
+            return None
 
     async def drain(self, *, max_events: int | None = None,
                     on_outcome: Callable[[Outcome], None] | None = None) -> list[Outcome]:
@@ -458,6 +475,10 @@ class Orchestrator:
         activity("panel", "stage", f"round {round_no} started ({trigger})")
 
         language = self.cfg.review.language
+        tools = self._tools(key, scopes, integrations, log_dir, req_id, f"review-{slug(key).lower()}-{round_no}")
+        # Keep part of the budget back for checking severe findings one by one.
+        verify_cfg = self.cfg.verify
+        panel_budget = allowance * (1 - verify_cfg.share) if verify_cfg.enabled and verify_cfg.max_findings else allowance
         ctx = RoundContext(
             review_key=key, round_no=round_no, trigger=trigger, trigger_comment=trigger_comment,
             requirement_id=req_id,
@@ -466,20 +487,20 @@ class Orchestrator:
             scopes=scopes,
             open_findings=[_view(r) for r in open_rows],
             dismissed_findings=[_view(r) for r in dismissed_rows],
-            comments=comments, memories=memories, integrations=integrations, budget_usd=allowance,
+            comments=comments, memories=memories, integrations=integrations, budget_usd=panel_budget,
+            environments=tools.env_profiles,
             language=language, previous_summary=last["summary"] if last else None, notes=notes,
             operator_messages=[(f"{m['author']}: " if m["author"] else "") + m["body"] for m in message_rows],
             earlier_prs=knowledge.earlier_prs(self.store, project=project, pr=number, files=changed, limit=limit),
             sibling_prs=knowledge.sibling_prs(self.store, requirement=req_id, project=project,
                                               pr=number)[:limit] if req_id else [],
         )
-        tools = self._tools(key, scopes, integrations, log_dir, req_id, f"review-{slug(key).lower()}-{round_no}")
         review = self.store.get_review(key)
         resume = self.cfg.review.resume_sessions
         request = AgentRequest(
             prompt=build_round_prompt(ctx, max_files=self.cfg.review.max_files_in_prompt),
             system_prompt=system_prompt("claude", language=language, primary=project),
-            cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
+            cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=panel_budget,
             resume=review["session_id"] if resume else None,
             transcript_path=log_dir / "transcript.jsonl", activity=activity,
         )
@@ -488,62 +509,96 @@ class Orchestrator:
         panel = ReviewPanel(self.runner, self.second_runner if "codex" in self.cfg.review.engines else None,
                             language=language)
         try:
-            outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
-                                                                                 primary=project),
-                                      codex_resume=review["codex_thread_id"] if resume else None)
-        except Exception as exc:
-            activity("panel", "error", f"{type(exc).__name__}: {exc}")
-            self.store.finish_round(round_row["id"], status="failed", error=f"{type(exc).__name__}: {exc}")
-            raise
-        result = outcome.result
+            try:
+                outcome = await panel.run(request, codex_system_prompt=system_prompt("codex", language=language,
+                                                                                     primary=project),
+                                          codex_resume=review["codex_thread_id"] if resume else None)
+            except Exception as exc:
+                activity("panel", "error", f"{type(exc).__name__}: {exc}")
+                self.store.finish_round(round_row["id"], status="failed", error=f"{type(exc).__name__}: {exc}")
+                raise
+            result = outcome.result
 
-        self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
-                           cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
-                           session_id=result.session_id)
-        self.store.set_review(key, **{k: v for k, v in (("session_id", result.session_id),
-                                                         ("codex_thread_id", outcome.codex_thread_id)) if v})
+            self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
+                               cost_usd=result.cost_usd, usage=result.usage, model_usage=result.model_usage,
+                               session_id=result.session_id)
+            self.store.set_review(key, **{k: v for k, v in (("session_id", result.session_id),
+                                                             ("codex_thread_id", outcome.codex_thread_id)) if v})
 
-        if not result.ok or result.structured is None:
-            error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
-            activity("panel", "error", error)
-            self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
-                                    session_id=result.session_id)
-            return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
-                           round=round_no, cost_usd=result.cost_usd)
+            if not result.ok or result.structured is None:
+                error = f"{result.subtype}: {'; '.join(result.errors) or result.text[:500]}"
+                activity("panel", "error", error)
+                self.store.finish_round(round_row["id"], status="failed", error=error, cost_usd=result.cost_usd,
+                                        session_id=result.session_id)
+                return Outcome(event_id, "failed", f"round {round_no} did not finish: {error}", review_key=key,
+                               round=round_no, cost_usd=result.cost_usd)
+
+            checked = await self._verify(key, scopes, result.structured, request,
+                                         budget=max(0.0, allowance - result.cost_usd))
+        finally:
+            await tools.close()
+        for r in checked.results:
+            self.ledger.record(review_key=key, round_no=round_no, auth_mode=self.cfg.auth.mode,
+                               cost_usd=r.cost_usd, usage=r.usage, model_usage=r.model_usage, session_id=r.session_id)
+        cost = result.cost_usd + checked.cost_usd
+        structured = {**result.structured, "findings": checked.findings}
 
         activity("panel", "stage", "publishing")
-        summary = self._reconcile(key, round_no, primary, result.structured, tools)
-        output = dict(result.structured)
+        summary = self._reconcile(key, round_no, primary, structured, tools)
+        output = dict(structured)
         output["_last_comment_id"] = max_comment
         output["_last_message_id"] = max_message
         output["_sandbox_runs"] = [r.as_dict() for r in tools.runs]
         output["_reconcile"] = summary
-        output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped,
-                            "notes": outcome.notes}
+        output["_panel"] = {"engines": list(self.cfg.review.engines), "dropped": outcome.dropped + checked.dropped,
+                            "notes": outcome.notes, "verified": checked.checked}
         report_md = render_markdown(
             key=key, round_no=round_no, output=output, findings=self.store.findings(key),
-            scopes=scopes, runs=tools.runs, reconcile=summary, cost_usd=result.cost_usd,
+            scopes=scopes, runs=tools.runs, reconcile=summary, cost_usd=cost,
             budget=self.ledger.status(), requirement=requirement,
         )
         report_paths = self.publisher.publish(key=key, round_no=round_no, markdown=report_md, output=output,
                                               scopes={project: primary})
         self.store.finish_round(
-            round_row["id"], status="completed", verdict=result.structured["verdict"],
-            summary=result.structured["summary"], output=output, cost_usd=result.cost_usd,
+            round_row["id"], status="completed", verdict=structured["verdict"],
+            summary=structured["summary"], output=output, cost_usd=cost,
             session_id=result.session_id, report_path=report_paths.get("file"),
         )
-        knowledge.record_pr(self.store, project=project, pr=number, output=result.structured, files=changed,
+        knowledge.record_pr(self.store, project=project, pr=number, output=structured, files=changed,
                             round_no=round_no)
         self._export(project, number, req_id)
-        activity("panel", "stage", f"done: {result.structured['verdict']}")
+        activity("panel", "stage", f"done: {structured['verdict']}")
         return Outcome(
             event_id, "done",
-            f"round {round_no}: {result.structured['verdict']} - {summary['new']} new, "
+            f"round {round_no}: {structured['verdict']} - {summary['new']} new, "
             f"{summary['still_open']} still open, {summary['resolved']} resolved",
-            review_key=key, round=round_no, verdict=result.structured["verdict"], cost_usd=result.cost_usd,
+            review_key=key, round=round_no, verdict=structured["verdict"], cost_usd=cost,
             report=report_paths.get("file"),
-            details={"summary": result.structured["summary"], "reconcile": summary, "published": report_paths},
+            details={"summary": structured["summary"], "reconcile": summary, "published": report_paths},
         )
+
+    async def _verify(self, key: str, scopes: dict[str, ProjectScope], structured: dict[str, Any],
+                      base: AgentRequest, *, budget: float) -> verify.VerifyOutcome:
+        primary = next(s for s in scopes.values() if s.role == "primary")
+        # Findings already in this review (open, or dismissed by a person) were checked or settled before.
+        known = {r["fingerprint"] for r in self.store.findings(key)
+                 if r["status"] in ("open", "acknowledged", *DISMISSED_STATUSES)}
+        findings = structured.get("findings", [])
+        picked = verify.select(
+            findings, self.cfg.verify, project=primary.project,
+            skip=lambda f: fingerprint(primary.project, f.get("file", ""), f["category"], f["title"].strip()) in known)
+        if not picked:
+            return verify.VerifyOutcome(findings=findings)
+
+        def reset() -> None:
+            for s in scopes.values():
+                try:
+                    self.workspaces.checkout(key, s.project, s.head_sha)
+                except Exception as exc:  # noqa: BLE001 - a dirty checkout must not stop the round
+                    base.log("verify", "error", f"could not reset {s.project}: {exc}")
+
+        return await verify.verify(self.runner, findings, picked, base=base, budget_usd=budget, review_key=key,
+                                   language=self.cfg.review.language, reset=reset)
 
     def _tools(self, key: str, scopes: dict[str, ProjectScope], integrations: list[str], log_dir: Path,
                requirement: str | None, compose_project: str) -> ReviewTools:
@@ -576,19 +631,24 @@ class Orchestrator:
             log_dir.mkdir(parents=True, exist_ok=True)
             activity = Activity(log_dir / "activity.jsonl")
             activity("claude", "stage", "answering the operator")
-            tools = self._tools(key, scopes, [], log_dir, pr["requirement"], f"review-{slug(key).lower()}-msg")
+            integrations = [n for n, i in self.cfg.integrations.items() if set(i.projects) <= set(scopes)]
+            tools = self._tools(key, scopes, integrations, log_dir, pr["requirement"],
+                                f"review-{slug(key).lower()}-msg")
             review = self.store.get_review(key)
-            result = await self.runner.run(AgentRequest(
-                prompt=build_answer_prompt(review_key=key, message=message, author=author,
-                                           open_findings=[_view(r) for r in
-                                                          self.store.findings(key, ("open", "acknowledged"))],
-                                           language=self.cfg.review.language),
-                system_prompt=system_prompt("claude", language=self.cfg.review.language, primary=project),
-                cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
-                resume=review["session_id"] if self.cfg.review.resume_sessions else None,
-                transcript_path=log_dir / "transcript.jsonl", stage="answer", output_schema=ANSWER_SCHEMA,
-                activity=activity,
-            ))
+            try:
+                result = await self.runner.run(AgentRequest(
+                    prompt=build_answer_prompt(review_key=key, message=message, author=author,
+                                               open_findings=[_view(r) for r in
+                                                              self.store.findings(key, ("open", "acknowledged"))],
+                                               language=self.cfg.review.language),
+                    system_prompt=system_prompt("claude", language=self.cfg.review.language, primary=project),
+                    cwd=self.workspaces.review_dir(key), tools=tools, max_budget_usd=allowance,
+                    resume=review["session_id"] if self.cfg.review.resume_sessions else None,
+                    transcript_path=log_dir / "transcript.jsonl", stage="answer", output_schema=ANSWER_SCHEMA,
+                    activity=activity,
+                ))
+            finally:
+                await tools.close()
         finally:
             self.store.release_lease(key, self.worker_id)
         self.ledger.record(review_key=key, round_no=None, auth_mode=self.cfg.auth.mode, cost_usd=result.cost_usd,
@@ -632,10 +692,12 @@ class Orchestrator:
                 "project": primary.project, "pr": primary.pr, "file": f.get("file", ""), "line": f.get("line"),
                 "severity": f["severity"], "category": f["category"], "title": f["title"].strip(),
                 "detail": f.get("detail", ""), "suggestion": f.get("suggestion", ""),
-                "provenance": f.get("provenance", ""),
+                "provenance": f.get("provenance", ""), "verification": f.get("verification", ""),
             }
             fields["fingerprint"] = fingerprint(primary.project, fields["file"], fields["category"], fields["title"])
-            updates = {k: v for k, v in fields.items() if k not in ("project", "pr", "fingerprint")}
+            # A later round does not check a known finding again: keep its earlier verification.
+            updates = {k: v for k, v in fields.items()
+                       if k not in ("project", "pr", "fingerprint") and (k != "verification" or v)}
             existing = f.get("existing_id")
             if existing:
                 row = self.store.get_finding(existing)

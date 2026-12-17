@@ -30,7 +30,7 @@ from importlib import resources
 from typing import Any, Callable, Iterator
 from urllib.parse import parse_qs, urlparse
 
-from . import knowledge
+from . import knowledge, knowledge_repo
 from .activity import read_activity
 from .budget import CreditLedger
 from .config import Config
@@ -120,6 +120,9 @@ class App:
                 status = query.get("status", "pending")
                 return [m.__dict__ for m in MemoryStore(store).list(status=None if status == "all" else status,
                                                                      limit=500)]
+            if path == "/api/knowledge":
+                repo = knowledge_repo.from_config(self.cfg, store, MemoryStore(store))
+                return repo.status() if repo else None
         raise KeyError(path)
 
     def post(self, path: str, body: dict[str, Any]) -> Any:
@@ -128,6 +131,13 @@ class App:
                 if not MemoryStore(store).set_status(int(body["id"]), str(body["status"])):
                     raise KeyError(f"memory {body['id']}")
                 return {"ok": True}
+            if path == "/api/knowledge":
+                repo = knowledge_repo.from_config(self.cfg, store, MemoryStore(store))
+                action = str(body.get("action"))
+                if repo is None or action not in ("sync", "propose"):
+                    raise KeyError(f"knowledge {action}")
+                # This request's thread has no event loop; git and gh run in worker threads of this one.
+                return asyncio.run(getattr(repo, action)())
             orch = Orchestrator(self.cfg, store, runner=None)  # only queues events
             if path == "/api/message":
                 project, pr = parse_review_key(str(body["key"]))

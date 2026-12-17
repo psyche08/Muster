@@ -103,6 +103,8 @@ class RoundContext:
     memories: list[Memory]
     integrations: list[str]
     budget_usd: float
+    # Integration profiles that can be started for reviewers' own commands.
+    environments: list[str] = field(default_factory=list)
     language: str = "English"
     previous_summary: str | None = None
     notes: list[str] = field(default_factory=list)
