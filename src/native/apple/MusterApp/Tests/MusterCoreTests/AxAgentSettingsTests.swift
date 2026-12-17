@@ -175,9 +175,11 @@ final class AxAgentSettingsTests: XCTestCase {
         XCTAssertEqual(request.baseURL, "https://gateway.example.com")
         XCTAssertEqual(request.auth, AxAgentDraft.bearer)
 
+        XCTAssertTrue(draft.loaded)
         var fresh = AxAgentDraft()
         for status in blank { fresh.load(status) }
         XCTAssertEqual(fresh, AxAgentDraft())
+        XCTAssertFalse(fresh.loaded)
         // Readable again: the stored settings load.
         fresh.load(status(baseURL: "https://gateway.example.com", auth: "bearer"))
         XCTAssertEqual(fresh.baseURL, "https://gateway.example.com")

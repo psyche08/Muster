@@ -5,9 +5,9 @@ roles, action names) is wrapped in an <untrusted> block, one element per
 line, with invisible characters removed. Free text is double-quoted, with
 newlines, quotes and backslashes escaped and a character that folds (NFKC)
 to a quote or a backslash written \\u{XXXX}; roles, subroles and action
-names are unquoted words in which spaces become "_" and quotes and square
-brackets, and what folds to them, become ' ( and ). So app text cannot fake
-a line, a quoted field or a reference. A closing tag left in the block is
+names are unquoted words in which spaces become "_" and quotes, square
+brackets and backslashes, and what folds to them, become ' ( ) and |. So
+app text cannot fake a line, a quoted field, a reference or an escape. A closing tag left in the block is
 neutralized in the spellings described at _CLOSING_TAG, look-alikes that
 fold to one included; letters that only look Latin are not folded.
 
@@ -72,11 +72,12 @@ _CLOSING_TAG = re.compile(r"(<(?:" + _CODE + "|[^0-9A-Za-z</])*+)(?=/" + _GAP + 
 # U+27E8, U+3008 and U+2329 read as "<" and the slashes U+2215, U+2044 and
 # U+29F8 as "/". A character whose form holds a digit or a letter that is not
 # one of "untrusted" (①, ², ⓐ, ½) keeps its own form, so it stays a gap there as
-# it is in the text, unless its form starts with the tag's last letter (ǳ for
-# dz, ㏈ for dB): nothing after that letter is looked at, so such a form can end
-# the tag whatever follows the d. A letter whose form is not a Latin letter (Cyrillic е and
-# ѕ and Armenian ս, which only look Latin, or an accented ú) is not folded to
-# one, so a tag spelled with such letters is not caught.
+# it is in the text. One whose form starts with the tag's last letter (ǳ for dz,
+# ㏈ for dB) can also end the tag, since nothing after that letter is looked at,
+# so the tag is looked for in a second fold in which such forms are folded. A
+# letter whose form is not a Latin letter (Cyrillic е and ѕ and Armenian ս, which
+# only look Latin, or an accented ú) is not folded to one, so a tag spelled with
+# such letters is not caught.
 _TAG_LOOK_ALIKES = str.maketrans({"\u2039": "<", "\u27e8": "<", "\u3008": "<", "\u2329": "<",
                                   "\u2215": "/", "\u2044": "/", "\u29f8": "/"})
 
@@ -99,15 +100,17 @@ class _PerCharacter(dict[int, str]):
         return value
 
 
-def _fold_of(ch: str) -> str:
+def _fold_of(ch: str, *, d_ends: bool) -> str:
     fold = unicodedata.normalize("NFKC", ch).translate(_TAG_LOOK_ALIKES)
-    if (not ch.isascii() and fold[:1].lower() != "d"
+    if (not ch.isascii() and not (d_ends and fold[:1].lower() == "d")
             and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold)):
         return ch
     return fold
 
 
-_FOLD = _PerCharacter(_fold_of)
+_FOLD = _PerCharacter(lambda ch: _fold_of(ch, d_ends=False))
+# The second fold: a form that starts with d is folded too, so it can end a tag.
+_FOLD_D_ENDS = _PerCharacter(lambda ch: _fold_of(ch, d_ends=True))
 
 
 def _folds_to(ch: str, chars: str) -> bool:
@@ -155,12 +158,16 @@ def _neutralized(text: str) -> str:
     # Looked for in text as it is too, so a gap that folds to a letter or digit
     # (①, ⓐ) hides nothing that was caught without the fold.
     at = {m.end(1) for m in _CLOSING_TAG.finditer(text)}
-    fold = text.translate(_FOLD)
-    if fold != text:
+    seen = {text}
+    for table in (_FOLD, _FOLD_D_ENDS):
+        fold = text.translate(table)
+        if fold in seen:
+            continue
+        seen.add(fold)
         slashes = [m.end(1) for m in _CLOSING_TAG.finditer(fold)]
         if slashes:
             # ends[i] is where text[i]'s fold ends in fold, so fold[p] came from text[bisect_right(ends, p)].
-            ends = list(accumulate(map(len, map(_FOLD.__getitem__, map(ord, text)))))
+            ends = list(accumulate(map(len, map(table.__getitem__, map(ord, text)))))
             at.update(bisect_right(ends, p) for p in slashes)
     pieces: list[str] = []
     start = 0

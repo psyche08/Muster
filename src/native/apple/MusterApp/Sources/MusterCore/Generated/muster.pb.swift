@@ -10222,7 +10222,9 @@ public nonisolated struct Muster_V1_AxAgentStatus: Sendable {
 
   /// Whether musterd could read the settings. When it could not, base_url,
   /// model, auth and apps are empty, not the defaults, and message says
-  /// why; a client shows no settings then and sends none back.
+  /// why; a client shows no settings then and sends none back. Meaningful
+  /// only when supported is set: an unsupported status reads READABLE and
+  /// carries no settings.
   public nonisolated enum Settings: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case readable // = 0

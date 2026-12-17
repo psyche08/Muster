@@ -26,6 +26,9 @@ struct AxAgentDraft: Equatable {
     private(set) var auth = Self.apiKeyHeader
     /// The fields the owner changed since they were last loaded.
     private(set) var edited: Set<Field> = []
+    /// Whether any settings have been loaded; before that the fields hold
+    /// nothing musterd said, so the page does not show them.
+    private(set) var loaded = false
 
     subscript(field: Field) -> String {
         switch field {
@@ -42,6 +45,7 @@ struct AxAgentDraft: Equatable {
     /// an endpoint the owner never chose.
     mutating func load(_ status: Muster_V1_AxAgentStatus) {
         guard status.supported, status.settings == .readable else { return }
+        loaded = true
         for field in Field.allCases {
             let stored = Self.value(field, in: status)
             if edited.contains(field) {
@@ -131,23 +135,27 @@ struct AxAgentSettings: View {
 
     var body: some View {
         Section {
-            Group {
-                TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: AxAgentDraft.defaultBaseURL))
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("ax-agent-base-url")
-                TextField("Model", text: binding(.model), prompt: Text("Default"))
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("ax-agent-model")
-                Picker("Authentication", selection: binding(.auth)) {
-                    Text("API key header").tag(AxAgentDraft.apiKeyHeader)
-                    Text("Bearer token").tag(AxAgentDraft.bearer)
+            // Settings never read show no fields: their initial values
+            // would read as the defaults.
+            if readable || draft.loaded {
+                Group {
+                    TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: AxAgentDraft.defaultBaseURL))
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("ax-agent-base-url")
+                    TextField("Model", text: binding(.model), prompt: Text("Default"))
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("ax-agent-model")
+                    Picker("Authentication", selection: binding(.auth)) {
+                        Text("API key header").tag(AxAgentDraft.apiKeyHeader)
+                        Text("Bearer token").tag(AxAgentDraft.bearer)
+                    }
+                    .accessibilityIdentifier("ax-agent-auth")
+                    SecureField("API Key", text: $apiKey,
+                                prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
+                        .accessibilityIdentifier("ax-agent-api-key")
                 }
-                .accessibilityIdentifier("ax-agent-auth")
-                SecureField("API Key", text: $apiKey,
-                            prompt: status.keyStored ? Text("Saved; leave empty to keep") : Text("Required"))
-                    .accessibilityIdentifier("ax-agent-api-key")
+                .disabled(!readable)
             }
-            .disabled(!readable)
             HStack {
                 Button("Save") { save() }.disabled(status.busy || !readable)
                     .accessibilityIdentifier("ax-agent-save")

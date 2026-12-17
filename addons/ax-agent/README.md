@@ -256,8 +256,9 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the ligature in
   `untruﬆed` are caught too). A character whose NFKC form holds a digit
   or a letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in the
-  fold, so it stays a gap there too, unless that form starts with a `d`
-  (`ǳ`, `㏈`), which can end the tag as the plain `</untrustedz` does.
+  fold, so it stays a gap there too; one whose form starts with a `d` (`ǳ`,
+  `㏈`), which can also end the tag as the plain `</untrustedz` does, is
+  looked for both as a gap and folded.
   Neutralizing adds only the backslash:
   the characters around it are left as the app wrote them. Letters whose
   NFKC form is not a Latin letter, such as Cyrillic `е` and `ѕ`, which

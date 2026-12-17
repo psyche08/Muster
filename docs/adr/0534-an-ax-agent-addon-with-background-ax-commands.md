@@ -95,7 +95,11 @@ may have happened, and the caller must snapshot rather than retry.
 | `snapshot` | `{"pid", "bundle_id", "capture": "c3", "window", "complete", "nodes": [{"ref": "c3.0", "depth", "role", "subrole", "title", "description", "value", "identifier", "placeholder", "enabled", "focused", "selected", "actions", "secure", "value_settable"}]}` |
 | `press`, `focus`, `set-value`, `key` | `{"status": "applied" \| "rejected" \| "unknown", "op_id", "message", "took_foreground", "value", "value_read", "repeated"}` |
 | `session` | `{"base_url": "http://127.0.0.1:<port>", "token", "model", "expires_unix"}` |
-| `status`, `config`, `allow`, `remove`, `test`, `clear-key`, `end-session` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message", "settings": "readable" \| "store_failed" \| "unknown_form"}` |
+| `status`, `config`, `allow`, `remove`, `test`, `clear-key`, `end-session` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message", "settings": "readable" \| "store_failed" \| "unknown_form" \| "unknown"}` |
+
+Any `settings` but `"readable"` (`"unknown"` is a value this build does
+not know) comes with empty fields, which are not the defaults; `settings`
+means something only when `supported` is true.
 
 The settings commands are the CLI face of D3: `config [--base-url U]
 [--model M] [--auth x-api-key|bearer] [--key-stdin]`, `allow <bundle-id>…`,
@@ -307,8 +311,8 @@ crate, like ADR 0507.
   and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
   and circled forms and ligatures are caught), and a character whose form
   holds a digit or a letter not in `untrusted` (`①`, `ⓐ`) keeps its own
-  form, so it stays a gap, unless the form starts with a `d` (`ǳ`), which
-  can end the tag; the backslash goes into the text, whose
+  form, so it stays a gap; one whose form starts with a `d` (`ǳ`), which
+  can also end the tag, is looked for both as a gap and folded; the backslash goes into the text, whose
   characters are otherwise left as the app wrote them. Letters
   whose NFKC form is not a Latin letter (Cyrillic, Greek or Armenian
   look-alikes, precomposed accented letters) and other look-alike angle
@@ -363,8 +367,8 @@ failed request other than `GET`, the app core reads the settings again
 and shows them next to the failure, so a key deleted before the failure
 (a moved root, D3) no longer reads as saved. A status whose settings
 could not be read (D3) changes no field: the page keeps what it last
-loaded, disables the fields, Save, Test and Add, hides the empty-list
-hint, and shows the message; when the record is in a form this build
+loaded (and shows no fields if it loaded none), disables the fields,
+Save, Test and Add, hides the empty-list hint, and shows the message; when the record is in a form this build
 cannot decode it offers Reset AX Agent Settings (`CLEAR_KEY`) in place of
 Delete key. The app core refuses
 `SESSION` and `END_SESSION` from the shell: they are the addon's.

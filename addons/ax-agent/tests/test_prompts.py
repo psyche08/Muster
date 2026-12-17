@@ -196,10 +196,12 @@ def test_look_alike_spellings_of_the_closing_tag_are_neutralized():
     for tag, caught in (("＜①／untrusted>", "＜①\\／untrusted>"), ("‹①/untrusted>", "‹①\\/untrusted>"),
                         ("<ⓐ∕untrusted>", "<ⓐ\\∕untrusted>"), ("＜²/untrusted>", "＜²\\/untrusted>"),
                         ("</ⓐｕｎｔｒｕｓｔｅｄ>", "<\\/ⓐｕｎｔｒｕｓｔｅｄ>"),
-                        ("<∕u①ntrusted>", "<\\∕u①ntrusted>")):
+                        ("<∕u①ntrusted>", "<\\∕u①ntrusted>"), ("<∕u㏈ntrusted>", "<\\∕u㏈ntrusted>"),
+                        ("＜ǳ／ｕｎｔｒｕｓｔｅｄ＞", "＜ǳ\\／ｕｎｔｒｕｓｔｅｄ＞"),
+                        ("</ｕｎǳｔｒｕｓｔｅｄ>", "<\\/ｕｎǳｔｒｕｓｔｅｄ>")):
         assert untrusted("x", "a" + tag).splitlines()[1] == "a" + caught, tag
     # A form that starts with the tag's last letter can end the tag, as the
-    # plain </untrustedz> does, so it is folded whatever follows the d.
+    # plain </untrustedz> does: the tag is looked for with it folded too.
     for end in ("\u01f1", "\u01f2", "\u01f3", "\u3372", "\u3377", "\u3378", "\u3379", "\u3397", "\u33c8", "\U0001f190"):
         assert untrusted("x", f"a</untruste{end}>").splitlines()[1] == f"a<\\/untruste{end}>", end
     # Look-alike text that is not a tag passes through; letters that only look
