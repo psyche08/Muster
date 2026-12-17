@@ -95,6 +95,13 @@ fn refuse(why: &str) -> Error {
     Error::Unavailable(display!(agent_errors::NOT_SENT_BECAUSE, why = why))
 }
 
+/// The message was typed but Return was not pressed: a known outcome, never
+/// reported as a pressed Return (ADR 0528). `why` goes in as its English, so
+/// the whole text can still nest in the caller's error text.
+fn not_submitted(why: &dyn std::fmt::Display) -> Error {
+    Error::Conflict(display!(agent_errors::ORCA_AX_NOT_SUBMITTED, why = why))
+}
+
 /// Whether `mark` still describes the terminal a fallback may type into,
 /// at `now`.
 pub fn eligible(mark: Option<&Mark>, now: Instant) -> Result<Mark, Error> {
@@ -396,7 +403,12 @@ pub trait Window {
     /// typing does. Nothing else is written; the clipboard is not used.
     fn insert(&mut self, node: usize, text: &str) -> Result<(), Error>;
     /// Presses Return in the app, whose focus is `node` of the last capture.
+    /// `Error::Conflict` says Return was not posted, so the text waits in
+    /// the terminal; any other error says it may have been (ADR 0528).
     fn submit(&mut self, node: usize) -> Result<(), Error>;
+    /// Whether a modifier key is held now. The key Return would take would
+    /// be refused (ADR 0115), so nothing is typed while one is.
+    fn modifier_held(&self) -> bool;
     /// Waits for the window to follow a press or a focus change.
     fn settle(&mut self);
 }
@@ -435,12 +447,23 @@ pub fn deliver(window: &mut dyn Window, mark: &Mark, text: &str) -> Result<(), E
         return Err(refuse("Orca's terminal did not take the keyboard focus"));
     }
     crate::control_guard::check()?;
+    if window.modifier_held() {
+        return Err(refuse("a modifier key is held"));
+    }
     // From here something may reach the terminal.
     crate::control_guard::delivery_attempt();
-    let unknown = |_| Error::UnknownOutcome(display!(agent_errors::ORCA_AX_UNCONFIRMED));
-    window.insert(input, text).map_err(unknown)?;
-    crate::control_guard::check().map_err(unknown)?;
-    window.submit(input).map_err(unknown)
+    window
+        .insert(input, text)
+        .map_err(|_| Error::UnknownOutcome(display!(agent_errors::ORCA_AX_TYPING_FAILED)))?;
+    // Return is not pressed after this refusal, so the text waits.
+    crate::control_guard::check().map_err(|error| match error {
+        Error::Unavailable(why) => not_submitted(&why),
+        other => not_submitted(&other),
+    })?;
+    window.submit(input).map_err(|error| match error {
+        Error::Conflict(why) => not_submitted(&why),
+        _ => Error::UnknownOutcome(display!(agent_errors::ORCA_AX_RETURN_UNKNOWN)),
+    })
 }
 
 /// What the provider's transcript shows after the message was submitted.
@@ -830,6 +853,9 @@ mod tests {
         next: usize,
         log: Vec<String>,
         fail_insert: bool,
+        modifier: bool,
+        /// What Return fails with, when it does.
+        return_error: Option<fn() -> Error>,
     }
 
     impl Window for Played {
@@ -854,10 +880,16 @@ mod tests {
             Ok(())
         }
         fn submit(&mut self, _node: usize) -> Result<(), Error> {
+            if let Some(error) = self.return_error {
+                return Err(error());
+            }
             self.log.push("return".into());
             Ok(())
         }
         fn settle(&mut self) {}
+        fn modifier_held(&self) -> bool {
+            self.modifier
+        }
     }
 
     #[test]
@@ -883,6 +915,8 @@ mod tests {
             next: 0,
             log: Vec::new(),
             fail_insert: false,
+            modifier: false,
+            return_error: None,
         };
         deliver(&mut window, &mark(), "Run the tests").unwrap();
         assert_eq!(window.log.len(), 4, "{:?}", window.log);
@@ -903,10 +937,76 @@ mod tests {
             next: 0,
             log: Vec::new(),
             fail_insert: false,
+            modifier: false,
+            return_error: None,
         };
         let error = deliver(&mut window, &mark(), "Run the tests").unwrap_err();
         assert!(reason(error).contains("focus"));
         assert!(window.log.iter().all(|step| !step.starts_with("insert")));
+        assert!(!window.log.contains(&"return".to_string()));
+    }
+
+    #[test]
+    fn a_held_modifier_types_nothing_and_says_nothing_was_sent() {
+        let shown = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(false)
+            .done();
+        let focused = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(true)
+            .done();
+        let mut window = Played {
+            captures: vec![shown, focused],
+            next: 0,
+            log: Vec::new(),
+            fail_insert: false,
+            modifier: true,
+            return_error: None,
+        };
+        let error = deliver(&mut window, &mark(), "Run the tests").unwrap_err();
+        assert!(matches!(error, Error::Unavailable(_)), "{error}");
+        assert!(reason(error).contains("modifier"));
+        assert!(window.log.iter().all(|step| !step.starts_with("insert")));
+        assert!(!window.log.contains(&"return".to_string()));
+    }
+
+    #[test]
+    fn a_return_refused_after_typing_says_the_text_waits_unsubmitted() {
+        let shown = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(false)
+            .done();
+        let focused = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(true)
+            .done();
+        let mut window = Played {
+            captures: vec![shown, focused],
+            next: 0,
+            log: Vec::new(),
+            fail_insert: false,
+            modifier: false,
+            return_error: Some(|| {
+                // Not posted, as when a modifier is pressed after the text.
+                Error::Conflict("a modifier key is held; no key was sent".into())
+            }),
+        };
+        let error = deliver(&mut window, &mark(), "Run the tests").unwrap_err();
+        let Error::Conflict(text) = error else {
+            panic!("not a conflict: {error}");
+        };
+        assert!(text.english.contains("did not press Return"), "{text}");
+        assert!(text.english.contains("modifier"), "{text}");
+        let named = text.named.expect("catalog text");
+        assert_eq!(named.key, "agent_errors.orca_ax_not_submitted");
+        // It nests whole in the handler's error text, which nests one level.
+        assert!(named.nested.is_empty(), "{named:?}");
+        assert!(window.log.contains(&"insert Run the tests".to_string()));
         assert!(!window.log.contains(&"return".to_string()));
     }
 
@@ -927,10 +1027,50 @@ mod tests {
             next: 0,
             log: Vec::new(),
             fail_insert: true,
+            modifier: false,
+            return_error: None,
         };
         let error = deliver(&mut window, &mark(), "Run the tests").unwrap_err();
-        assert!(matches!(error, Error::UnknownOutcome(_)));
+        let Error::UnknownOutcome(text) = error else {
+            panic!("not an unknown outcome: {error}");
+        };
+        assert_eq!(
+            text.named.unwrap().key,
+            "agent_errors.orca_ax_typing_failed"
+        );
         assert!(!window.log.contains(&"return".to_string()));
+    }
+
+    #[test]
+    fn a_return_that_may_have_been_pressed_is_an_unknown_outcome_that_says_so() {
+        let shown = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(false)
+            .done();
+        let focused = Build::new()
+            .row(WORKTREE, true)
+            .tab("codex", false)
+            .pane(true)
+            .done();
+        let mut window = Played {
+            captures: vec![shown, focused],
+            next: 0,
+            log: Vec::new(),
+            fail_insert: false,
+            modifier: false,
+            return_error: Some(|| {
+                Error::Unavailable("the Accessibility key call returned error -25204".into())
+            }),
+        };
+        let error = deliver(&mut window, &mark(), "Run the tests").unwrap_err();
+        let Error::UnknownOutcome(text) = error else {
+            panic!("not an unknown outcome: {error}");
+        };
+        assert_eq!(
+            text.named.unwrap().key,
+            "agent_errors.orca_ax_return_unknown"
+        );
     }
 
     #[test]

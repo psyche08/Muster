@@ -956,11 +956,13 @@ impl NativeAppController {
         live()?;
         // This edits a proven selection only. No Return or final Submit, and
         // no automatic second key even if dispatch reports an error.
-        self.app.backspace().map_err(|code| {
-            Error::Unavailable(
-                format!("Question draft deletion failed ({code}); no automatic retry").into(),
-            )
-        })?;
+        crate::macos::app_keys::send(&self.app, muster_agent::native_key::Key::Backspace)
+            .map(drop)
+            .map_err(|e| {
+                e.error(format!(
+                    "Question draft deletion failed ({e}); no automatic retry"
+                ))
+            })?;
         log::info!("AX question delete dispatched once; awaiting empty field");
         Ok(())
     }
@@ -1106,14 +1108,13 @@ impl NativeAppController {
             sample + 1,
             focus_started.elapsed().as_millis()
         );
-        self.app.space().map_err(|code| {
-            Error::Unavailable(
-                format!(
-                    "Question {name} Space dispatch failed ({code}); do not retry automatically"
-                )
-                .into(),
-            )
-        })
+        crate::macos::app_keys::send(&self.app, muster_agent::native_key::Key::Space)
+            .map(drop)
+            .map_err(|e| {
+                e.error(format!(
+                    "Question {name} Space dispatch failed ({e}); do not retry automatically"
+                ))
+            })
     }
 
     pub(super) async fn answer_form(

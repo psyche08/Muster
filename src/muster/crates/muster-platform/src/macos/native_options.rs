@@ -1,8 +1,9 @@
 //! AX adapter for the coding composer's model and effort menus: a session's
 //! web area, or a new session's form before its first message (ADR 0181).
 use super::*;
+use crate::macos::app_keys;
 use muster_agent::{
-    desktop_chat as chat,
+    desktop_chat as chat, native_key,
     native_options::{self as options, Kind},
 };
 use muster_proto::v1;
@@ -280,10 +281,10 @@ enum Key {
 }
 
 /// Focuses `item`, proves that the app's focused element and window are
-/// exactly it and the scope's window, and posts one key to the app with
-/// `AXUIElementPostKeyboardEvent`: application-directed Accessibility input,
-/// never global input or the pointer (the route `native_organization`
-/// opens its submenus by).
+/// exactly it and the scope's window, and sends one key to the app through
+/// `app_keys::send`: application-directed input by the route ADR 0528
+/// picks, never global input or the pointer (the way `native_organization`
+/// opens its submenus).
 async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(), Error> {
     scope.check()?;
     let web = scope.web();
@@ -319,13 +320,14 @@ async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(),
         ));
     }
     scope.check()?;
-    match key {
-        Key::OpenSubmenu => app.submenu_right(),
-        Key::Power(options::PowerStep::Lower) => app.slider_lower(),
-        Key::Power(options::PowerStep::Higher) => app.slider_higher(),
-        Key::PowerDone => app.slider_done(),
-    }
-    .map_err(|e| Error::Unavailable(format!("Model/effort key: {e}").into()))
+    let key = match key {
+        Key::OpenSubmenu | Key::Power(options::PowerStep::Higher) => native_key::Key::Right,
+        Key::Power(options::PowerStep::Lower) => native_key::Key::Left,
+        Key::PowerDone => native_key::Key::Return,
+    };
+    app_keys::send(app, key)
+        .map(drop)
+        .map_err(|e| e.error(format!("Model/effort key: {e}")))
 }
 
 /// Claude: the model panel's "Effort <level>" entry opens its levels on

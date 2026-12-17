@@ -4,6 +4,7 @@
 //! Secure Enclave signer, the NetHelper XPC client, and the network
 //! interfaces and kernel events the desk lanes bind to.
 
+pub mod app_keys;
 pub mod ax;
 mod ax_capture;
 mod ax_port;

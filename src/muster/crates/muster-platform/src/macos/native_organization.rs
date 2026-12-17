@@ -129,9 +129,12 @@ impl NativeAppController {
                     && item.bool("AXFocused") == Some(true)
                     && window.contains(&item)
                 {
-                    return self.app.submenu_right().map_err(|e| {
-                        Error::Unavailable(format!("Native submenu keyboard: {e}").into())
-                    });
+                    return crate::macos::app_keys::send(
+                        &self.app,
+                        muster_agent::native_key::Key::Right,
+                    )
+                    .map(drop)
+                    .map_err(|e| e.error(format!("Native submenu keyboard: {e}")));
                 }
                 tokio::time::sleep(ECHO_POLL).await;
             }

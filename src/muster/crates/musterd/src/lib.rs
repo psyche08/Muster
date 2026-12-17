@@ -59,6 +59,7 @@ mod diagnostics;
 mod directories;
 mod idle_compact;
 mod inspection;
+mod key_route;
 mod orca_start;
 #[cfg(target_os = "macos")]
 mod standing_unlock;
@@ -695,6 +696,9 @@ impl Daemon {
             handoffs: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
         });
+        // The owner's key route, before any request can reach a desktop app
+        // (ADR 0528).
+        key_route::apply(&daemon);
         if let Some(first) = &desktop_first {
             first.attach(Arc::new(composer_suggestion::DaemonRead(Arc::downgrade(
                 &daemon,
