@@ -272,6 +272,11 @@ async fn a_watched_claude_session_gets_a_suggestion_after_its_reply() {
         assert_eq!(requests[0].provider, "claude");
         assert_eq!(requests[0].rollout, None);
         assert_eq!(requests[0].cwd, std::path::Path::new("/repo"));
+        // The fork's size check reads the transcript's size.
+        assert_eq!(
+            requests[0].transcript_bytes,
+            std::fs::metadata(&path).unwrap().len()
+        );
     }
     // The next prompt starts a turn: the suggestion goes, and the reply
     // that ends it brings the next one.

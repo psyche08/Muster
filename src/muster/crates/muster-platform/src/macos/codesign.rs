@@ -199,7 +199,8 @@ pub fn claude_desktop_worker(pid: u32) -> Option<u64> {
     Some(start)
 }
 
-fn process_info(pid: u32) -> std::io::Result<Option<(u64, u32)>> {
+/// The live process's start (as [`process_start`]) and its parent's pid.
+pub(super) fn process_info(pid: u32) -> std::io::Result<Option<(u64, u32)>> {
     #[repr(C)]
     struct ProcBsdInfo {
         pbi_flags: u32,

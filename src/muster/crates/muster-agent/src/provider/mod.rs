@@ -69,8 +69,9 @@ impl ScanState {
 /// given, keeping what it learned between reads.
 pub(crate) type QuestionReader = Box<dyn FnMut(&Path) -> Option<questions::Snapshot> + Send>;
 
-/// The answer to a side question, on its way.
-pub(crate) type SideAnswer<'a> = Pin<Box<dyn Future<Output = Result<String, Error>> + Send + 'a>>;
+/// The answer to a side question, on its way; without one, why.
+pub(crate) type SideAnswer<'a> =
+    Pin<Box<dyn Future<Output = Result<String, crate::side_chat::Unanswered>> + Send + 'a>>;
 
 /// Asks an app's own CLI, at the path given, a question about a session
 /// without adding to that session.

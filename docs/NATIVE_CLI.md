@@ -160,9 +160,11 @@ metadata is not rendered as an error.
 
 ## Side chat in a desktop Code conversation
 
-On macOS or iOS, open a local Codex or Claude Code conversation and choose
-**Side chat** beside the composer. A bare `/btw` also creates a child; sending
-`/btw Why did this step fail?` asks its first question. The child opens in
+On macOS, iOS, Windows or HarmonyOS, open a local Codex or Claude Code
+conversation and choose **Side chat** (beside the composer on Apple devices,
+at the end of the provider and device line on HarmonyOS). A bare `/btw` also
+creates a child; sending `/btw Why did this step fail?` asks its first
+question. The child opens in
 the normal conversation view. Find it again in the parent's sub-sessions; side
 chats do not appear in the session list or its search. While one answers, its
 parent's row shows it working. Going back leaves the side chat open. **End
@@ -179,6 +181,17 @@ recent signed-in native CLI for that provider; a paired client also needs
 Agent control for both the desktop provider and its corresponding native CLI.
 Side prompts and answers are stored on the host by Muster. They never go to
 the parent composer and do not appear in the provider application's sidebar.
+
+A Claude fork starts in the parent's working folder, because Claude finds
+the session from it. If that folder was deleted, the host refuses to create
+a side chat or ask in one and says so. A Claude answer may take 60 seconds,
+or longer for a long session: 2 seconds more per MiB of transcript over
+10 MiB, at most 3 minutes. A refusal for a deleted folder logs
+`side chat for session … refused: cwd missing`. When an admitted question
+gets no answer, the host's `musterd.log` has a `side chat … no answer
+from …` line with the reason, such as a timeout, the CLI's exit code and
+the first line of its error output, or a folder removed after the question
+was admitted. Neither line holds the question or the answer (ADR 0536).
 
 ## Continue on another device
 

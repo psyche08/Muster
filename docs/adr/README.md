@@ -330,7 +330,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0212](0212-forced-mask-tiles-and-session-launch.md) | Accepted | Put the forced mask beside Locked Use, label session launch origin and archive CLI sessions in Muster |
 | [0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md) | Accepted | Recognize bare single-PR and fork sidebar badges, and keep failed speculative permission-card reads quiet |
 | [0214](0214-member-display-name.md) | Accepted | Rename an enrolled device using a signed roster update |
-| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383 | Show Codex and Claude side chats as independently addressable sub-sessions |
+| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383; amended by 0536 | Show Codex and Claude side chats as independently addressable sub-sessions |
 | [0216](0216-background-approval-window.md) | Accepted | Resolve a background Claude window for approval inspection |
 | [0217](0217-transcript-view-initializers-internal.md) | Accepted; source verified, iOS simulator build passes | Keep the transcript views' memberwise initializers internal under Xcode 26.4 |
 | [0218](0218-removed-device-readd.md) | Accepted; source and tests verified, paired-device acceptance pending | Let a removed device rejoin through a fresh admin-approved Add |
@@ -527,7 +527,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0410](0410-cli-resume-on-continue.md) | Accepted; source tests and live CLI checks recorded, installed-host acceptance pending | Resume the provider conversation in every later CLI child |
 | [0411](0411-working-turn-elapsed-time-and-tokens.md) | Accepted; source tests recorded, integration build and installed-device acceptance pending | Show a running turn's elapsed time and tokens on its Working block |
 | [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slices 1, 2 and 3a implemented, app builds and device acceptance pending, slice 3b in progress | Display strings in English and Simplified Chinese |
-| [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
+| [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending; Claude fork amended by 0536 | Show the predicted next prompt for every agent source |
 | [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending; D8 and D9 amended by 0528; D10 amended by 0534 | Align Accessibility failure handling with Orca computer use |
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
 | [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |
@@ -645,3 +645,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0533](0533-remote-viewer-on-the-locked-mac.md) | Accepted; source and tests verified, physical Remote acceptance pending | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock |
 | [0534](0534-an-ax-agent-addon-with-background-ax-commands.md) | Accepted; source and tests verified, device acceptance pending | An AX agent addon driving owner-chosen apps through background `muster ax` commands |
 | [0535](0535-per-version-reminders-and-the-harmonyos-system-installer.md) | Accepted; source, unit tests and the update site's download checks verified; HAP build (the ArkTS change is uncompiled), first signed manifest, publication and device acceptance pending | Remind once per version a day, and update HarmonyOS through the system's designated-device installer |
+| [0536](0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Accepted; source and tests verified, HarmonyOS uncompiled, signing, publication, installation and device acceptance pending | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer |
