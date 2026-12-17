@@ -247,20 +247,25 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   (`＂`, `［`, `］`, ...), become `'`, `(` and `)`. A closing tag left after
   that is neutralized with a backslash before its `/`, which never splits
   an escape: `<`, `/` and the letters of `untrusted` in any case, with
-  anything but letters and digits between them (`</Untrusted`,
-  `< /un-trusted`, ...), looked for in the text as it is and in a fold of it
-  in which each character takes its own NFKC form, the angle brackets
-  U+2039, U+27E8, U+3008 and U+2329 read as `<`, and the slashes U+2215,
-  U+2044 and U+29F8 as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the
-  ligature in `untruﬆed` are caught too). Neutralizing adds only the
-  backslash: the characters around it are left as the app wrote them.
-  Letters whose NFKC form is not a Latin letter, such as Cyrillic `е` and
-  `ѕ`, which only look Latin, or an accented `ú`, are not folded, so a tag
-  spelled with them is not caught. A field holds at most 160 characters
-  (80 for a placeholder or identifier) between its quotes, escapes
-  counted, and a line at most 400: a field cut short ends in `…` and never
-  inside an escape, and a long line leaves out whole fields (and says so
-  with `…`) but keeps the reference, role and flags. The system prompt
+  anything but letters, digits and `<` between them (`</Untrusted`,
+  `< /un-trusted`, ...; a `\u{XXXX}` escape counts as one such character),
+  looked for in the text as it is and in a fold of it in which each
+  character takes its own NFKC form, the angle brackets U+2039, U+27E8,
+  U+3008 and U+2329 read as `<`, and the slashes U+2215, U+2044 and U+29F8
+  as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the ligature in
+  `untruﬆed` are caught too). A character whose NFKC form holds a digit
+  or a letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in the
+  fold, so it stays a gap there too. Neutralizing adds only the backslash:
+  the characters around it are left as the app wrote them. Letters whose
+  NFKC form is not a Latin letter, such as Cyrillic `е` and `ѕ`, which
+  only look Latin, or an accented `ú`, are not folded, so a tag spelled
+  with them is not caught. A field holds at most 160 characters (80 for a
+  placeholder or identifier) between its quotes, escapes counted, and a
+  line at most 400: a field cut short ends in `…` and never inside an
+  escape. A line too long for all its fields keeps the reference, role and
+  flags and the fields in order while they fit; the first that does not
+  fit is cut short (or left out when little room is left), no field after
+  it is shown, and ` …` before the flags says so. The system prompt
   explains these escapes, so the agent types the text itself back. Within
   those bounds app text cannot fake an element, a quoted field, a
   reference or the end of the block, on any snapshot page or in a value

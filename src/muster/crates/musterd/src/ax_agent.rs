@@ -12,15 +12,15 @@ use muster_agent::ax_agent::{
     self as rules, Act, Acted, Begin, Config, Handle, Node, Ops, Os, Ref,
 };
 use muster_agent::display;
-use muster_agent::display_text::Text;
+use muster_agent::display_text::{Text, k, keyed_with};
 use muster_proto::v1::{self, ax_outcome::Status};
 
 use crate::{Daemon, Error};
 
 const CONFIG_KEY: &str = "ax_agent.config";
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 const KEY_SERVICE: &str = "dev.linsheng.musterd.ax-agent";
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 const KEY_ACCOUNT: &str = "api-key";
 const MAX_KEY: usize = 4096;
 const MAX_OP_ID: usize = 128;
@@ -142,17 +142,76 @@ struct Target {
     generation: u64,
 }
 
+/// Why the stored settings cannot be read.
+enum Unreadable {
+    /// The store failed; the record itself may be fine.
+    Store(String),
+    /// The record is not in a form this build reads: a later build wrote
+    /// it, or it is damaged.
+    Form(String),
+}
+
+impl Unreadable {
+    fn reason(&self) -> Text {
+        match self {
+            Unreadable::Store(error) => display!(ax::SETTINGS_STORE_FAILED, error = error),
+            Unreadable::Form(error) => display!(ax::SETTINGS_UNKNOWN, error = error),
+        }
+    }
+}
+
 /// The stored settings, or the defaults when none were ever saved. A
-/// store or decode failure is an error, never the defaults: a change built
+/// store or decode failure is never taken for the defaults: a change built
 /// on them would overwrite the stored endpoint and app list, and a session
 /// would pair the stored key with the default endpoint.
-fn stored(daemon: &Daemon) -> Result<Config, Error> {
-    let unreadable =
-        |error: String| Error::Unavailable(display!(ax::SETTINGS_UNREADABLE, error = error));
+fn read(daemon: &Daemon) -> Result<Config, Unreadable> {
     match daemon.store().kv_get(CONFIG_KEY) {
         Ok(None) => Ok(Config::default()),
-        Ok(Some(bytes)) => serde_json::from_slice(&bytes).map_err(|e| unreadable(e.to_string())),
-        Err(error) => Err(unreadable(error.to_string())),
+        Ok(Some(bytes)) => {
+            serde_json::from_slice(&bytes).map_err(|e| Unreadable::Form(e.to_string()))
+        }
+        Err(error) => Err(Unreadable::Store(error.to_string())),
+    }
+}
+
+/// The stored settings, for an action that needs them: settings that
+/// cannot be read refuse it before it does anything.
+fn stored(daemon: &Daemon) -> Result<Config, Error> {
+    read(daemon).map_err(|unreadable| {
+        Error::Unavailable(keyed_with(
+            k::ax::SETTINGS_UNREADABLE,
+            &[],
+            &[("reason", unreadable.reason())],
+        ))
+    })
+}
+
+/// What a request answers: the settings as stored now and what the request
+/// did. Settings that cannot be read are reported in the message, never
+/// shown as the defaults; what the request did is done, so the message
+/// says that first.
+fn answer(daemon: &Daemon, message: Option<Text>) -> v1::AxAgentStatus {
+    match read(daemon) {
+        Ok(config) => config.status(true, key::exists(), message),
+        Err(unreadable) => {
+            let reason = unreadable.reason();
+            let message = match message {
+                Some(done) => keyed_with(
+                    k::ax::DONE_SETTINGS_UNREADABLE,
+                    &[],
+                    &[("done", done), ("reason", reason)],
+                ),
+                None => reason,
+            };
+            let (message, message_text) = message.split();
+            v1::AxAgentStatus {
+                supported: true,
+                key_stored: key::exists(),
+                message,
+                message_text,
+                ..Default::default()
+            }
+        }
     }
 }
 
@@ -643,24 +702,32 @@ pub async fn request(
             ..Default::default()
         });
     }
-    let mut session = None;
     // Reads and the endpoint test change nothing; a new session and every
-    // change wait for the change before them. The test takes the lock only
-    // while it reads. Ending a session reads no settings, so a change
-    // waiting on a keychain dialog never keeps a run from ending its
-    // session.
-    let message = match action {
-        Action::Get => None,
-        Action::Test => Some(test(daemon).await),
-        Action::EndSession => Some(if daemon.ax_agent.gateway.end(r.session_token.trim()) {
-            display!(ax::SESSION_ENDED)
-        } else {
-            display!(ax::NO_SESSION)
-        }),
+    // change wait for the change before them, and answer with the settings
+    // they leave before the next change runs. The test takes the lock only
+    // while it reads. Ending a session takes no lock, so a change waiting
+    // on a keychain dialog never keeps a run from ending its session.
+    Ok(match action {
+        Action::Get => answer(daemon, None),
+        Action::Test => {
+            let message = test(daemon).await?;
+            answer(daemon, Some(message))
+        }
+        Action::EndSession => {
+            let message = if daemon.ax_agent.gateway.end(r.session_token.trim()) {
+                display!(ax::SESSION_ENDED)
+            } else {
+                display!(ax::NO_SESSION)
+            };
+            answer(daemon, Some(message))
+        }
         Action::Session => {
             let _settings = daemon.ax_agent.settings.lock().await;
-            session = Some(open_session(daemon).await?);
-            None
+            let session = open_session(daemon).await?;
+            v1::AxAgentStatus {
+                session: Some(session),
+                ..answer(daemon, None)
+            }
         }
         // A change runs to its end in a task of its own that holds the lock:
         // when its caller gives up (a keychain dialog nobody answers) the
@@ -671,18 +738,14 @@ pub async fn request(
             let daemon = daemon.clone();
             let change = tokio::spawn(async move {
                 let _settings = daemon.ax_agent.settings.lock().await;
-                change(&daemon, action, &r).await
+                let message = change(&daemon, action, &r).await?;
+                Ok::<_, Error>(answer(&daemon, Some(message)))
             });
-            Some(
-                change
-                    .await
-                    .map_err(|e| Error::Unavailable(e.to_string().into()))??,
-            )
+            change
+                .await
+                .map_err(|e| Error::Unavailable(e.to_string().into()))??
         }
-    };
-    let mut status = stored(daemon)?.status(true, key::exists(), message);
-    status.session = session;
-    Ok(status)
+    })
 }
 
 /// One change to the settings, under the settings lock.
@@ -699,6 +762,14 @@ async fn change(
         Action::ClearKey => {
             daemon.ax_agent.gateway.end_all();
             key_call(key::delete).await?;
+            // Settings this build cannot read in any form go too, so the
+            // owner can save again: with no key left, the defaults pair no
+            // key with an endpoint, and they allow no app. A failing store
+            // leaves them as they are.
+            if let Err(Unreadable::Form(_)) = read(daemon) {
+                save_config(daemon, &Config::default())?;
+                return Ok(display!(ax::KEY_REMOVED_SETTINGS_RESET));
+            }
             Ok(display!(ax::KEY_REMOVED))
         }
         Action::Allow => {
@@ -758,7 +829,8 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
     Ok(display!(ax::SAVED))
 }
 
-async fn test(daemon: &Daemon) -> Text {
+/// The endpoint test's result; settings that cannot be read refuse it.
+async fn test(daemon: &Daemon) -> Result<Text, Error> {
     // The endpoint and the key are read as one pair, between changes; the
     // probe itself waits for no one. A key that needs the owner (a locked
     // keychain, an access dialog) is asked for without the lock, so the
@@ -766,10 +838,7 @@ async fn test(daemon: &Daemon) -> Text {
     // the endpoint and auth style are as they were, else it is read again.
     let (config, key) = {
         let _settings = daemon.ax_agent.settings.lock().await;
-        let config = match stored(daemon) {
-            Ok(config) => config,
-            Err(error) => return error_text(error),
-        };
+        let config = stored(daemon)?;
         let key = key_call(|| key::get(false)).await;
         (config, key)
     };
@@ -778,20 +847,17 @@ async fn test(daemon: &Daemon) -> Text {
         Err(_) => {
             let asked = match key_call(|| key::get(true)).await {
                 Ok(key) => key,
-                Err(error) => return display!(ax::KEY_UNREADABLE, error = error_text(error)),
+                Err(error) => return Ok(display!(ax::KEY_UNREADABLE, error = error_text(error))),
             };
             let _settings = daemon.ax_agent.settings.lock().await;
-            let now = match stored(daemon) {
-                Ok(now) => now,
-                Err(error) => return error_text(error),
-            };
+            let now = stored(daemon)?;
             if !config.moves_endpoint(&now) && config.auth == now.auth {
                 (now, asked)
             } else {
                 match key_call(|| key::get(false)).await {
                     Ok(key) => (now, key),
                     Err(error) => {
-                        return display!(ax::KEY_UNREADABLE, error = error_text(error));
+                        return Ok(display!(ax::KEY_UNREADABLE, error = error_text(error)));
                     }
                 }
             }
@@ -799,16 +865,18 @@ async fn test(daemon: &Daemon) -> Text {
     };
     let endpoint = match config.endpoint() {
         Ok(endpoint) => endpoint,
-        Err(error) => return error_text(error.into()),
+        Err(error) => return Ok(error_text(error.into())),
     };
     let Some(key) = key else {
-        return display!(ax::NO_KEY);
+        return Ok(display!(ax::NO_KEY));
     };
-    match crate::ax_gateway::probe(&endpoint, config.auth, &key).await {
-        Ok(status) if (200..300).contains(&status) => display!(ax::TEST_OK, status = status),
-        Ok(status) => display!(ax::TEST_FAILED, status = status),
-        Err(error) => display!(ax::TEST_UNREACHABLE, error = error),
-    }
+    Ok(
+        match crate::ax_gateway::probe(&endpoint, config.auth, &key).await {
+            Ok(status) if (200..300).contains(&status) => display!(ax::TEST_OK, status = status),
+            Ok(status) => display!(ax::TEST_FAILED, status = status),
+            Err(error) => display!(ax::TEST_UNREACHABLE, error = error),
+        },
+    )
 }
 
 async fn open_session(daemon: &Daemon) -> Result<v1::AxAgentSession, Error> {
@@ -845,7 +913,7 @@ async fn key_call<T: Send + 'static>(
         .map_err(|e| Error::Unavailable(e.into()))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 mod key {
     use muster_platform::macos::vision::Secret;
 
@@ -870,7 +938,7 @@ mod key {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(test)))]
 mod key {
     pub fn exists() -> bool {
         false
@@ -882,6 +950,29 @@ mod key {
         Err("not supported on this platform".into())
     }
     pub fn delete() -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// The tests' key, held in memory: no test reaches the owner's keychain.
+#[cfg(test)]
+mod key {
+    use std::sync::Mutex;
+
+    pub static STORED: Mutex<Option<String>> = Mutex::new(None);
+
+    pub fn exists() -> bool {
+        STORED.lock().unwrap().is_some()
+    }
+    pub fn get(_interactive: bool) -> Result<Option<String>, String> {
+        Ok(STORED.lock().unwrap().clone())
+    }
+    pub fn set(key: &str) -> Result<(), String> {
+        *STORED.lock().unwrap() = Some(key.to_owned());
+        Ok(())
+    }
+    pub fn delete() -> Result<(), String> {
+        *STORED.lock().unwrap() = None;
         Ok(())
     }
 }
@@ -1492,73 +1583,194 @@ mod tests {
         assert!(checked_op_id("").unwrap().starts_with("ax-"));
     }
 
+    /// A platform whose AX agent is the pretend Mac.
+    struct AxPlatform(Arc<FakeOs>);
+
+    impl crate::Platform for AxPlatform {
+        fn ax_agent(&self) -> Option<Arc<dyn Os>> {
+            Some(self.0.clone())
+        }
+    }
+
+    /// The tests that use the key take turns: there is one in-memory key.
+    static KEY_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     async fn daemon(dir: &std::path::Path) -> Arc<Daemon> {
         let mut config = crate::DaemonConfig::new(dir);
         config.listen = false;
         config.agent = None;
         config.cloud = false;
         config.bind = "127.0.0.1:0".parse().unwrap();
-        Daemon::start_with(config, Arc::new(crate::DefaultPlatform), None)
+        let platform = AxPlatform(Arc::new(FakeOs::default()));
+        Daemon::start_with(config, Arc::new(platform), None)
             .await
             .unwrap()
     }
 
-    // Every request below stops at the settings read, before any keychain
-    // call: these tests never touch the owner's key.
+    fn settings(action: v1::ax_agent_request::Action) -> v1::AxAgentRequest {
+        v1::AxAgentRequest {
+            action: action as i32,
+            ..Default::default()
+        }
+    }
+
     #[tokio::test]
     async fn settings_that_cannot_be_read_are_never_taken_for_the_defaults() {
         use v1::ax_agent_request::Action;
+        let _turn = KEY_TESTS.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let daemon = daemon(dir.path()).await;
-        assert_eq!(stored(&daemon).unwrap(), Config::default());
-        let saved = Config::default()
-            .saved(&v1::AxAgentRequest {
-                base_url: Some("https://gateway.example.com/anthropic".into()),
-                ..Default::default()
-            })
-            .unwrap();
-        save_config(&daemon, &saved).unwrap();
-        assert_eq!(stored(&daemon).unwrap(), saved);
+        let url = "https://gateway.example.com/anthropic";
+        let saved = request_for_test(
+            &daemon,
+            v1::AxAgentRequest {
+                base_url: Some(url.into()),
+                api_key: "key-1".into(),
+                apps: vec![APP.into()],
+                ..settings(Action::Save)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((saved.base_url.as_str(), saved.key_stored), (url, true));
+        let allowed = request_for_test(
+            &daemon,
+            v1::AxAgentRequest {
+                apps: vec![APP.into()],
+                ..settings(Action::Allow)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(allowed.apps, [APP]);
 
         daemon.store().kv_set(CONFIG_KEY, b"{not json").unwrap();
-        assert!(matches!(stored(&daemon), Err(Error::Unavailable(_))));
-        if daemon.platform().ax_agent().is_some() {
-            for action in [
-                Action::Get,
-                Action::Session,
-                Action::Save,
-                Action::Allow,
-                Action::Remove,
-            ] {
-                let request = v1::AxAgentRequest {
-                    action: action as i32,
-                    model: Some("m".into()),
-                    apps: vec![APP.into()],
-                    ..Default::default()
-                };
-                assert!(
-                    matches!(
-                        request_for_test(&daemon, request).await,
-                        Err(Error::Unavailable(_))
-                    ),
-                    "{action:?}"
-                );
+        // Reading them says so, and shows no settings in their place.
+        let get = request_for_test(&daemon, settings(Action::Get))
+            .await
+            .unwrap();
+        assert!(get.supported && get.key_stored, "{get:?}");
+        assert!(get.base_url.is_empty() && get.apps.is_empty(), "{get:?}");
+        assert!(get.message.contains("cannot read"), "{}", get.message);
+        // Every action that needs them is refused before it does anything.
+        for action in [
+            Action::Session,
+            Action::Save,
+            Action::Allow,
+            Action::Remove,
+            Action::Test,
+        ] {
+            let request = v1::AxAgentRequest {
+                model: Some("m".into()),
+                api_key: "key-2".into(),
+                apps: vec!["com.example.other".into()],
+                ..settings(action)
+            };
+            match request_for_test(&daemon, request).await {
+                Err(Error::Unavailable(text)) => {
+                    assert!(text.contains("nothing was changed"), "{action:?}: {text}")
+                }
+                other => panic!("{action:?}: {other:?}"),
             }
-            let test = request_for_test(
-                &daemon,
-                v1::AxAgentRequest {
-                    action: Action::Test as i32,
-                    ..Default::default()
-                },
-            )
-            .await;
-            assert!(test.is_err(), "the status after a test reads them too");
         }
-        // Nothing was written over what is stored.
         assert_eq!(
             daemon.store().kv_get(CONFIG_KEY).unwrap().as_deref(),
             Some(&b"{not json"[..])
         );
+        assert_eq!(key::get(false).unwrap().as_deref(), Some("key-1"));
+        // An action that needs no settings is done, and says so.
+        let ended = request_for_test(
+            &daemon,
+            v1::AxAgentRequest {
+                session_token: "no-such-session".into(),
+                ..settings(Action::EndSession)
+            },
+        )
+        .await
+        .unwrap();
+        let no_session = display!(ax::NO_SESSION);
+        assert!(
+            ended.message.starts_with(no_session.as_str()),
+            "{}",
+            ended.message
+        );
+        assert!(ended.message.contains("cannot read"), "{}", ended.message);
+        // Deleting the key resets them, and they can be saved again.
+        let cleared = request_for_test(&daemon, settings(Action::ClearKey))
+            .await
+            .unwrap();
+        assert_eq!(
+            cleared.message,
+            display!(ax::KEY_REMOVED_SETTINGS_RESET).as_str()
+        );
+        assert!(
+            !cleared.key_stored && cleared.apps.is_empty(),
+            "{cleared:?}"
+        );
+        assert_eq!(key::get(false).unwrap(), None);
+        assert_eq!(stored(&daemon).unwrap(), Config::default());
+        let again = request_for_test(
+            &daemon,
+            v1::AxAgentRequest {
+                model: Some("m2".into()),
+                ..settings(Action::Save)
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (again.model.as_str(), again.message.as_str()),
+            ("m2", "Saved")
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_the_key_keeps_settings_that_can_be_read() {
+        use v1::ax_agent_request::Action;
+        let _turn = KEY_TESTS.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        key::set("key-1").unwrap();
+        let model = v1::AxAgentRequest {
+            model: Some("m1".into()),
+            ..settings(Action::Save)
+        };
+        request_for_test(&daemon, model).await.unwrap();
+        let cleared = request_for_test(&daemon, settings(Action::ClearKey))
+            .await
+            .unwrap();
+        assert_eq!(cleared.message, display!(ax::KEY_REMOVED).as_str());
+        assert_eq!((cleared.model.as_str(), cleared.key_stored), ("m1", false));
+    }
+
+    // Each change answers with the settings it left, not with those of a
+    // change that ran after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_change_answers_with_what_it_saved() {
+        use v1::ax_agent_request::Action;
+        let _turn = KEY_TESTS.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        for round in 0..40 {
+            let saves = (0..4).map(|i| {
+                let daemon = daemon.clone();
+                let model = format!("m{round}-{i}");
+                tokio::spawn(async move {
+                    let request = v1::AxAgentRequest {
+                        model: Some(model.clone()),
+                        ..settings(Action::Save)
+                    };
+                    (
+                        model,
+                        request_for_test(&daemon, request).await.unwrap().model,
+                    )
+                })
+            });
+            for save in futures_util::future::join_all(saves).await {
+                let (sent, answered) = save.unwrap();
+                assert_eq!(sent, answered);
+            }
+        }
     }
 
     async fn request_for_test(

@@ -186,9 +186,11 @@ so two changes, or a change and a new session, never interleave. A change
 holds the lock until its last keychain call has returned: when its client
 gives up while a keychain dialog is up, the request is dropped but the
 change still runs to its end, so no later change or session runs in
-between and none of its steps is skipped. `END_SESSION`
-reads no settings, so a change waiting on a keychain dialog never keeps
-a run from ending its session. `TEST` reads the settings and key as one
+between and none of its steps is skipped. A change or a new session
+answers with the settings it leaves, read before the lock passes on, so
+its reply never pairs its own message with a later change's settings.
+`END_SESSION` takes no lock, so a change waiting on a keychain dialog
+never keeps a run from ending its session. `TEST` reads the settings and key as one
 pair under the lock and probes after letting it go; a key read that needs
 the owner (a locked keychain) is asked for outside the lock, and its
 answer is used only if the endpoint and auth style are still the same.
@@ -196,9 +198,18 @@ answer is used only if the endpoint and auth style are still the same.
 non-2xx answer by its status.
 
 Settings that cannot be read (a store error, or a record this build
-cannot decode) are an error for every action, never the defaults: a
-change built on the defaults would overwrite the stored endpoint and app
-list, and a session would pair the stored key with the default endpoint.
+cannot decode) are never taken for the defaults: a change built on the
+defaults would overwrite the stored endpoint and app list, and a session
+would pair the stored key with the default endpoint. Every action that
+needs them (`SAVE`, `ALLOW`, `REMOVE`, `SESSION`, `TEST` and every
+`muster ax` command) is refused before it does anything, and says so.
+`GET` answers with no settings and a message saying why, so the Mac page
+still shows and explains it; `END_SESSION` and `CLEAR_KEY`, which need no
+settings, run and say what they did and that the settings could not be
+read. A record this build cannot decode (one a later build wrote, or a
+damaged one) is reset to the defaults by `CLEAR_KEY` once the key is
+gone: with no key, the defaults pair no key with an endpoint and allow no
+app, and the owner can save again. A failing store is never reset.
 
 A key stays with the endpoint it was saved for. A `SAVE` that moves the
 API root while a key is stored, and carries no new key, is refused ("A
@@ -275,17 +286,22 @@ crate, like ADR 0507.
   action names are unquoted words in which `"`, `[` and `]`, and what
   folds to them, become `'`, `(` and `)`. A field holds at most 160
   characters (80 for a placeholder or identifier) between its quotes,
-  escapes counted, and is never cut inside
-  an escape; a line over 400 characters leaves out whole fields and keeps
-  the reference, role and flags. A closing tag left in the text (`<`,
-  `/` and the letters of `untrusted` in any case, with anything but
-  letters and digits between them) is neutralized with a backslash before
+  escapes counted, and is never cut inside an escape. A line over 400
+  characters keeps the reference, role and flags and its fields in order
+  while they fit; the first that does not fit is cut short, or left out
+  when little room is left, and no field after it is shown, so a
+  placeholder never stands where a value was left out. A closing tag left
+  in the text (`<`, `/` and the letters of `untrusted` in any case, with
+  anything but letters, digits and `<` between them, a `\u{XXXX}` escape
+  counting as one such character) is neutralized with a backslash before
   its `/`, which never splits an escape and matches in linear time. It is
   looked for in the text as it is and in a fold in which each character
   takes its own NFKC form, U+2039, U+27E8, U+3008 and U+2329 count as `<`,
   and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
-  and circled forms and ligatures are caught); the backslash goes into the
-  text, whose characters are otherwise left as the app wrote them. Letters
+  and circled forms and ligatures are caught), and a character whose form
+  holds a digit or a letter not in `untrusted` (`①`, `ⓐ`) keeps its own
+  form, so it stays a gap; the backslash goes into the text, whose
+  characters are otherwise left as the app wrote them. Letters
   whose NFKC form is not a Latin letter (Cyrillic, Greek or Armenian
   look-alikes, precomposed accented letters) and other look-alike angle
   brackets and slashes are not folded, so a tag spelled with them is not

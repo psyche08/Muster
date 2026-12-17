@@ -263,7 +263,8 @@ class AxTools:
             count = f"{len(text)} character{'' if len(text) == 1 else 's'}"
             return "\n".join([
                 f"ax-agent: the text for [{ref}], {count}, in full. Each line is in quotes; \\n is a line break, "
-                "\\t a tab, \\\" a quote, \\\\ a backslash and \\u{…} an invisible or control character:",
+                "\\t a tab, \\\" a quote, \\\\ a backslash and \\u{…} the character with that code (an invisible "
+                "or control character, an unusual space, or a look-alike quote or backslash):",
                 *("  " + line for line in shown_in_full(text)),
                 f"ax-agent: set {target} in {self.app} to the {count} above? "
                 "(text in quotes comes from the app or the model)",
