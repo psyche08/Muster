@@ -367,7 +367,11 @@ impl Engine {
     /// status. True when something is reported.
     pub fn check_roots(&self) -> bool {
         let set = self.read().set.clone();
-        let notice = if !set.rules.iter().any(|rule| rule.mode == Mode::Block) {
+        let notice = if !set
+            .rules
+            .iter()
+            .any(|rule| rule.mode == Mode::Block && !rule.inert())
+        {
             String::new()
         } else {
             match self.scan_roots() {
@@ -583,6 +587,7 @@ fn unread(pid: i32, mounts: &[Mount]) -> String {
 /// an exact rule at its path.
 fn covers(old: &Rule, new: &Rule) -> bool {
     old.mode == Mode::Block
+        && !old.inert()
         && match old.scope {
             Scope::Subtree => within(&new.path, &old.path),
             Scope::Exact => {
@@ -600,7 +605,7 @@ fn covers(old: &Rule, new: &Rule) -> bool {
 fn blocks_more(current: &RuleSet, next: &RuleSet) -> bool {
     next.rules
         .iter()
-        .filter(|rule| rule.mode == Mode::Block)
+        .filter(|rule| rule.mode == Mode::Block && !rule.inert())
         .any(|rule| !current.rules.iter().any(|old| covers(old, rule)))
 }
 
@@ -610,7 +615,7 @@ fn blocks_more(current: &RuleSet, next: &RuleSet) -> bool {
 fn newly_blocked(current: &RuleSet, next: &RuleSet) -> Vec<Rule> {
     next.rules
         .iter()
-        .filter(|rule| rule.mode == Mode::Block)
+        .filter(|rule| rule.mode == Mode::Block && !rule.inert())
         .filter_map(|rule| {
             let operations: Vec<Operation> = rule
                 .operations
@@ -1374,6 +1379,7 @@ mod tests {
                     "signing:platform:com.apple.backupd".parse().unwrap(),
                 ],
                 allow_platform_binaries: false,
+                refused: None,
                 note: String::new(),
             }],
         )
@@ -1472,6 +1478,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: vec!["team:ABCDE12345".parse().unwrap()],
                 allow_platform_binaries: false,
+                refused: None,
                 note: String::new(),
             }],
         )
@@ -1696,6 +1703,7 @@ mod tests {
                 mode: Mode::Block,
                 allowed: Vec::new(),
                 allow_platform_binaries: false,
+                refused: None,
                 note: String::new(),
             }],
         )
@@ -2340,6 +2348,7 @@ mod tests {
             mode,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            refused: None,
             note: String::new(),
         };
         let set = |rules: Vec<Rule>| RuleSet {
@@ -2409,6 +2418,7 @@ mod tests {
                     mode: *mode,
                     allowed: Vec::new(),
                     allow_platform_binaries: false,
+                    refused: None,
                     note: String::new(),
                 })
                 .collect(),
@@ -2443,6 +2453,15 @@ mod tests {
         assert!(blocks_more(&exact, &set(&[(notes, Subtree, Block)])));
         assert!(blocks_more(&exact, &set(&[(inside, Exact, Block)])));
         assert!(blocks_more(&set(&[(notes, Subtree, Audit)]), &current));
+        // A rule of the default policy that lists nobody yet blocks nothing,
+        // and covers nothing for a rule that comes after it (ADR 0522).
+        let mut listing_nobody = set(&[("/Users/example", Subtree, Block)]);
+        listing_nobody.rules[0].refused = Some(Vec::new());
+        assert!(!blocks_more(&current, &listing_nobody));
+        assert!(blocks_more(&listing_nobody, &current));
+        let mut listing_one = listing_nobody.clone();
+        listing_one.rules[0].refused = Some(vec!["team:ABCDE12345".parse().unwrap()]);
+        assert!(blocks_more(&current, &listing_one));
     }
 
     /// A profile's policy replaces the rules whoever manages them, nobody

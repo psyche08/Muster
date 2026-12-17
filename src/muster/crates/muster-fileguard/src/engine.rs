@@ -223,7 +223,9 @@ pub struct Verdict {
     /// The kernel may reuse this answer for the same executable and file.
     /// Only when no rule looked at the process at all, so neither a later
     /// change of its signature state nor another of its operations can be
-    /// answered from the cache.
+    /// answered from the cache; a rule that stops only the processes it
+    /// names by their code, and does not name this one, lets the
+    /// executable do anything there and does not count.
     pub cache: bool,
     /// For an open: the flags the kernel may grant (0 denies).
     pub authorized_flags: u32,
@@ -281,10 +283,28 @@ struct CompiledRule {
     subtree: bool,
     ops: u16,
     block: bool,
-    allowed: Box<[Allowed]>,
+    /// The processes the rule lets through, or with `refuse` the only ones
+    /// it stops.
+    processes: Box<[Allowed]>,
     allow_platform: bool,
+    /// Stops only `processes` (`Rule::refused`, ADR 0522).
+    refuse: bool,
+    /// With `refuse`: whether every listed process is named by its code
+    /// (team, signing identifier, cdhash), not by where its executable is,
+    /// so that whether a process is listed follows its executable and the
+    /// kernel may keep an answer for an unlisted one.
+    by_code: bool,
     /// Not under `/Volumes`: on the startup disk, whose snapshots show it.
     startup: bool,
+}
+
+/// Whom a compiled rule stops.
+#[derive(Clone, Debug)]
+enum Stops {
+    /// Every process but these, and Apple's programs when the flag is set.
+    AllBut(Box<[Allowed]>, bool),
+    /// Only these.
+    Only(Box<[Allowed]>),
 }
 
 impl CompiledRule {
@@ -294,9 +314,15 @@ impl CompiledRule {
         subtree: bool,
         ops: u16,
         block: bool,
-        allowed: Box<[Allowed]>,
-        allow_platform: bool,
+        stops: Stops,
     ) -> CompiledRule {
+        let (processes, allow_platform, refuse) = match stops {
+            Stops::AllBut(allowed, platform) => (allowed, platform, false),
+            Stops::Only(refused) => (refused, false, true),
+        };
+        let by_code = !processes
+            .iter()
+            .any(|listed| matches!(listed, Allowed::Path(_)));
         CompiledRule {
             id,
             path: path.as_bytes().into(),
@@ -312,8 +338,10 @@ impl CompiledRule {
             subtree,
             ops,
             block,
-            allowed,
+            processes,
             allow_platform,
+            refuse,
+            by_code,
             startup: !names::within(path, "/Volumes"),
         }
     }
@@ -384,9 +412,12 @@ impl Compiled {
     /// say: the extension's own storage (it is itself muted, so its own
     /// writes are never seen).
     pub fn new(set: &RuleSet, reserved: &[&str]) -> Compiled {
+        // A rule that stops only the processes it lists and lists none
+        // stops nothing: it is not watched at all.
         let mut rules: Vec<CompiledRule> = set
             .rules
             .iter()
+            .filter(|rule| !rule.inert())
             .map(|rule| {
                 CompiledRule::new(
                     rule.id.clone(),
@@ -394,8 +425,13 @@ impl Compiled {
                     rule.scope == Scope::Subtree,
                     rule.operation_bits(),
                     rule.mode == Mode::Block,
-                    rule.allowed.clone().into_boxed_slice(),
-                    rule.allow_platform_binaries,
+                    match &rule.refused {
+                        Some(refused) => Stops::Only(refused.clone().into_boxed_slice()),
+                        None => Stops::AllBut(
+                            rule.allowed.clone().into_boxed_slice(),
+                            rule.allow_platform_binaries,
+                        ),
+                    },
                 )
             })
             .collect();
@@ -410,8 +446,7 @@ impl Compiled {
                 true,
                 changes,
                 true,
-                Box::new([]),
-                false,
+                Stops::AllBut(Box::new([]), false),
             ));
         }
         let mut targets = Vec::new();
@@ -537,19 +572,25 @@ impl Compiled {
                     if watched == 0 {
                         continue;
                     }
-                    process_mattered = true;
                     let objected = watched & performed;
                     // The process that mounts is usually a system helper
                     // acting for whoever asked, so no exception covers what
-                    // a mount or a new root does to the path. Reading
-                    // through what a mount shows is like reading the files.
+                    // a mount or a new root does to the path, whomever the
+                    // rule stops. Reading through what a mount shows is like
+                    // reading the files.
                     let excepted = match event.kind {
                         EventKind::Chroot => false,
                         EventKind::Mount => {
-                            target.role == Role::Mounted && rule.allows(&event.process, trusted)
+                            target.role == Role::Mounted && rule.excepts(&event.process, trusted)
                         }
-                        _ => rule.allows(&event.process, trusted),
+                        _ => rule.excepts(&event.process, trusted),
                     };
+                    // A rule that stops only the processes it names by their
+                    // code lets an unlisted executable do anything to the
+                    // path, now and later: the kernel may keep that answer.
+                    if !(rule.refuse && rule.by_code && excepted && !places) {
+                        process_mattered = true;
+                    }
                     if objected == 0 || excepted {
                         continue;
                     }
@@ -774,11 +815,16 @@ impl CompiledRule {
         }
     }
 
-    fn allows(&self, process: &Process, trusted: bool) -> bool {
+    /// Whether the rule leaves the process alone: one it allows, or with
+    /// `refuse` one it does not list.
+    fn excepts(&self, process: &Process, trusted: bool) -> bool {
+        if self.refuse {
+            return !self.processes.iter().any(|listed| claims(listed, process));
+        }
         if self.allow_platform && trusted && process.platform_binary {
             return true;
         }
-        self.allowed.iter().any(|allowed| match allowed {
+        self.processes.iter().any(|allowed| match allowed {
             Allowed::Path(path) => path.as_bytes().eq_ignore_ascii_case(process.executable),
             Allowed::Team(team) => {
                 trusted && !process.platform_binary && process.team_id == team.as_bytes()
@@ -798,6 +844,31 @@ impl CompiledRule {
             }
             Allowed::CdHash(hash) => trusted && process.cdhash == Some(hash),
         })
+    }
+}
+
+/// Whether the process says it is `listed`, believed or not: a rule that
+/// stops only the processes it lists takes a process at its word, as a
+/// process gains nothing by claiming to be one it stops. Who signed it
+/// counts as the kernel reports it (`team_id`, `signing_id`, `cdhash`,
+/// `platform_binary`); an executable path matches as an exception does.
+fn claims(listed: &Allowed, process: &Process) -> bool {
+    match listed {
+        Allowed::Path(path) => path.as_bytes().eq_ignore_ascii_case(process.executable),
+        Allowed::Team(team) => !process.platform_binary && process.team_id == team.as_bytes(),
+        Allowed::Signing {
+            team: SigningTeam::Platform,
+            id,
+        } => process.platform_binary && process.signing_id == id.as_bytes(),
+        Allowed::Signing {
+            team: SigningTeam::Team(team),
+            id,
+        } => {
+            !process.platform_binary
+                && process.team_id == team.as_bytes()
+                && process.signing_id == id.as_bytes()
+        }
+        Allowed::CdHash(hash) => process.cdhash == Some(hash),
     }
 }
 
@@ -1038,6 +1109,7 @@ mod tests {
             mode: Mode::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            refused: None,
             note: String::new(),
         }
     }
@@ -2604,5 +2676,143 @@ mod tests {
         };
         assert_eq!(translocate(lsd), Decision::Allow);
         assert_eq!(translocate(tool()), Decision::Deny);
+    }
+
+    /// A rule that stops only the processes it lists (ADR 0522).
+    fn refusing(path: &str, refused: &[&str]) -> Rule {
+        Rule {
+            refused: Some(refused.iter().map(|r| r.parse().unwrap()).collect()),
+            ..rule("agents", path, Scope::Subtree, &Operation::ALL)
+        }
+    }
+
+    fn other_team() -> Process<'static> {
+        Process {
+            executable: b"/Applications/Editor.app/Contents/MacOS/Editor",
+            signing_id: b"com.example.editor",
+            team_id: b"ZZZZZ99999",
+            ..tool()
+        }
+    }
+
+    #[test]
+    fn a_refusing_rule_stops_only_the_teams_it_lists() {
+        let rules = compile(vec![refusing(
+            "/Users/example/.claude",
+            &["team:ABCDE12345"],
+        )]);
+        let settings = [file("/Users/example/.claude/settings.json")];
+        let read = |process| eval(&rules, EventKind::Open, FREAD, process, &settings);
+        let denied = read(tool());
+        assert_eq!(denied.decision, Decision::Deny);
+        assert_eq!(denied.operation, Some(Operation::Read));
+        assert!(!denied.cache);
+        // Everyone else does as they like, and the kernel may keep that.
+        for process in [other_team(), shell_rm()] {
+            let allowed = read(process);
+            assert_eq!(allowed.decision, Decision::Allow);
+            assert!(allowed.cache);
+            assert_eq!(
+                eval(&rules, EventKind::Unlink, 0, process, &settings).decision,
+                Decision::Allow
+            );
+        }
+        // Moving the folder above it is the listed team's to be refused only.
+        let home = [file("/Users/example")];
+        assert_eq!(
+            eval(&rules, EventKind::Unlink, 0, tool(), &home).decision,
+            Decision::Deny
+        );
+        assert_eq!(
+            eval(&rules, EventKind::Unlink, 0, other_team(), &home).decision,
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn a_refusing_rule_believes_a_listed_team_without_a_sealed_signature() {
+        let rules = compile(vec![refusing(
+            "/Users/example/.codex",
+            &["team:ABCDE12345"],
+        )]);
+        let unsealed = Process {
+            codesigning_flags: CS_VALID | CS_SIGNED,
+            ..tool()
+        };
+        let target = [file("/Users/example/.codex/auth.json")];
+        assert_eq!(
+            eval(&rules, EventKind::Open, FREAD, unsealed, &target).decision,
+            Decision::Deny
+        );
+        // An unsealed process of another team is not taken for a listed one.
+        let other = Process {
+            codesigning_flags: CS_VALID | CS_SIGNED,
+            ..other_team()
+        };
+        assert_eq!(
+            eval(&rules, EventKind::Open, FREAD, other, &target).decision,
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn mounts_and_new_roots_there_stay_refused_for_everyone() {
+        let rules = compile(vec![refusing(
+            "/Users/example/.claude",
+            &["team:ABCDE12345"],
+        )]);
+        let point = [file("/Users/example/.claude")];
+        assert_eq!(
+            eval(&rules, EventKind::Mount, 0, other_team(), &point).decision,
+            Decision::Deny
+        );
+        let chroot = eval(&rules, EventKind::Chroot, 0, other_team(), &point);
+        assert_eq!(chroot.decision, Decision::Deny);
+        assert!(!chroot.cache);
+    }
+
+    #[test]
+    fn a_refusing_rule_that_names_a_path_keeps_its_answers_out_of_the_cache() {
+        let rules = compile(vec![refusing(
+            "/Users/example/.claude",
+            &["path:/usr/local/bin/tool"],
+        )]);
+        let target = [file("/Users/example/.claude/history.jsonl")];
+        assert_eq!(
+            eval(&rules, EventKind::Open, FWRITE, tool(), &target).decision,
+            Decision::Deny
+        );
+        let other = eval(&rules, EventKind::Open, FWRITE, other_team(), &target);
+        assert_eq!(other.decision, Decision::Allow);
+        assert!(!other.cache);
+    }
+
+    #[test]
+    fn a_rule_that_lists_nobody_is_not_watched() {
+        let rules = compile(vec![refusing("/Users/example/.claude", &[])]);
+        assert!(rules.targets().is_empty());
+        let target = [file("/Users/example/.claude/settings.json")];
+        let verdict = eval(&rules, EventKind::Open, FWRITE, tool(), &target);
+        assert_eq!(verdict.decision, Decision::Allow);
+        assert!(verdict.cache);
+    }
+
+    #[test]
+    fn another_rule_on_the_path_still_keeps_the_answer_out_of_the_cache() {
+        let mut everyone = rule(
+            "all",
+            "/Users/example/.claude/keys",
+            Scope::Subtree,
+            &[Operation::Write],
+        );
+        everyone.allowed = vec!["team:ZZZZZ99999".parse().unwrap()];
+        let rules = compile(vec![
+            refusing("/Users/example/.claude", &["team:ABCDE12345"]),
+            everyone,
+        ]);
+        let key = [file("/Users/example/.claude/keys/a")];
+        let allowed = eval(&rules, EventKind::Open, FWRITE, other_team(), &key);
+        assert_eq!(allowed.decision, Decision::Allow);
+        assert!(!allowed.cache);
     }
 }

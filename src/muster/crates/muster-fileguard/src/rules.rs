@@ -258,9 +258,23 @@ pub struct Rule {
     /// Any valid Apple platform binary (Finder, `cp`, `rm`, Spotlight, …).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_platform_binaries: bool,
+    /// Present: the rule stops only these processes, named by what they
+    /// claim (team ID first, ADR 0522), and every other process does as it
+    /// likes; `allowed` and `allow_platform_binaries` stay empty. Absent:
+    /// the rule stops every process but those in `allowed`. An empty list
+    /// stops nobody yet: a rule of the default policy whose processes are
+    /// still to be named, which the extension does not watch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<Vec<Allowed>>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
+
+/// The default policy's paths (ADR 0522): the coding agents' own folders,
+/// which hold their sign-ins, settings and transcripts. Written from the
+/// home folder; the settings page resolves them as it resolves a typed
+/// path.
+pub const DEFAULT_PATHS: [&str; 2] = ["~/.claude", "~/.codex"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -483,6 +497,25 @@ impl Rule {
         }
         self.allowed.sort();
         self.allowed.dedup();
+        if let Some(refused) = &mut self.refused {
+            if !self.allowed.is_empty() || self.allow_platform_binaries {
+                return Err(RuleError::new(
+                    Field::Allowed,
+                    "只拒绝列出进程的规则不能再设允许的进程",
+                ));
+            }
+            if refused.len() > MAX_ALLOWED {
+                return Err(RuleError::new(
+                    Field::Allowed,
+                    format!("每条规则最多 {MAX_ALLOWED} 个拒绝的进程"),
+                ));
+            }
+            for listed in refused.iter() {
+                listed.validate()?;
+            }
+            refused.sort();
+            refused.dedup();
+        }
         if self.note.chars().count() > MAX_NOTE || self.note.chars().any(char::is_control) {
             return Err(RuleError::new(
                 Field::Note,
@@ -494,6 +527,28 @@ impl Rule {
 
     pub fn operation_bits(&self) -> u16 {
         self.operations.iter().fold(0, |bits, op| bits | op.bit())
+    }
+
+    /// A rule that stops only the processes it lists and lists none: it
+    /// stops nothing, and the extension does not watch its path.
+    pub fn inert(&self) -> bool {
+        self.refused.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    /// A rule of the default policy for `path`, already resolved: every
+    /// operation, reading included, of the processes still to be listed.
+    pub fn default_for(id: String, path: String) -> Rule {
+        Rule {
+            id,
+            path,
+            scope: Scope::Subtree,
+            operations: Operation::ALL.to_vec(),
+            mode: Mode::Block,
+            allowed: Vec::new(),
+            allow_platform_binaries: false,
+            refused: Some(Vec::new()),
+            note: String::new(),
+        }
     }
 }
 
@@ -779,6 +834,7 @@ mod tests {
             mode: Mode::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            refused: None,
             note: String::new(),
         }
     }
@@ -1239,5 +1295,50 @@ mod tests {
             Operation::from_bits(bits).collect::<Vec<_>>(),
             [Operation::Write, Operation::Owner]
         );
+    }
+
+    #[test]
+    fn a_refusing_rule_lists_processes_and_allows_none() {
+        let mut agents = Rule {
+            refused: Some(vec![
+                "team:zzzzz99999".parse().unwrap(),
+                "team:ABCDE12345".parse().unwrap(),
+                "team:ZZZZZ99999".parse().unwrap(),
+            ]),
+            ..rule("r1", "/Users/example/.claude")
+        };
+        let normalized = agents.clone().normalize().unwrap();
+        assert_eq!(
+            normalized.refused.as_deref().unwrap(),
+            &[
+                Allowed::Team("ABCDE12345".into()),
+                Allowed::Team("ZZZZZ99999".into())
+            ]
+        );
+        agents.allowed = vec!["team:ABCDE12345".parse().unwrap()];
+        assert_eq!(
+            agents.clone().normalize().unwrap_err().field,
+            Field::Allowed
+        );
+        agents.allowed.clear();
+        agents.allow_platform_binaries = true;
+        assert_eq!(agents.normalize().unwrap_err().field, Field::Allowed);
+    }
+
+    #[test]
+    fn the_default_rules_list_nobody_yet_and_survive_a_round_trip() {
+        let rule = Rule::default_for("r1".into(), "/Users/example/.claude".into());
+        assert!(rule.inert());
+        let set = RuleSet::new(1, vec![rule]).normalize().unwrap();
+        let json = String::from_utf8(set.to_json()).unwrap();
+        assert!(json.contains("\"refused\": []"));
+        assert_eq!(RuleSet::parse(json.as_bytes()).unwrap(), set);
+        // A rule of an earlier build carries no list and stops everyone.
+        let plain = RuleSet::new(1, vec![rule_without_list()]).to_json();
+        assert!(!String::from_utf8(plain).unwrap().contains("refused"));
+    }
+
+    fn rule_without_list() -> Rule {
+        rule("r1", "/Users/example/Contracts")
     }
 }

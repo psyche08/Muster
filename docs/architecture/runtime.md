@@ -98,9 +98,15 @@ errors. A configuration profile can force the rules instead: the extension
 reads the managed preference `dev.linsheng.muster.fileguard` /
 `FileAccessPolicy` as root, applies it whoever manages the rules, refuses
 changes from the app while it is forced, and drops its rules when the
-profile is removed; Rust renders the profile from the settings draft. See
-[ADR 0378](../adr/0378-endpoint-security-file-protection.md) and
-[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md).
+profile is removed; Rust renders the profile from the settings draft. The
+page installs that profile before the extension, starting from a default
+policy for the coding agents' folders whose rules stop only the processes
+they list (by team ID first). For a Mac an MDM server manages, it also
+saves a profile that allows the extension and grants it Full Disk Access
+by its code requirement; macOS honours that one only from the MDM server.
+See [ADR 0378](../adr/0378-endpoint-security-file-protection.md),
+[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md) and
+[ADR 0522](../adr/0522-policy-before-extension-and-team-refusal-rules.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 

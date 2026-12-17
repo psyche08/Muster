@@ -207,6 +207,8 @@ final class FileGuardAdapter {
     static func bundleFacts() -> Muster_App_FileGuardFacts {
         var facts = Muster_App_FileGuardFacts()
         facts.osMajor = Int32(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+        // The extension is signed by the same team: the MDM profile names it.
+        facts.team = signingTeam ?? ""
         if let info = extensionInfo() {
             facts.embedded = true
             facts.bundleVersion = info["CFBundleVersion"] as? String ?? ""
@@ -230,6 +232,9 @@ final class FileGuardAdapter {
         return "identifier \"\(identifier)\" and anchor apple generic "
             + "and certificate leaf[subject.OU] = \"\(team)\""
     }
+
+    /// Read once: the facts are gathered on every status poll.
+    private static let signingTeam = ownTeam()
 
     private static func ownTeam() -> String? {
         var code: SecCode?

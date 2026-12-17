@@ -136,6 +136,7 @@ mod tests {
             mode: Mode::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
+            refused: None,
             note: String::new(),
         }
     }
