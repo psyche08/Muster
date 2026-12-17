@@ -4,7 +4,9 @@
 - Status: Accepted; source and tests verified. On a Mac (2026-11-11), a
   Claude creation with a model and an effort and a Codex creation with a
   Power level were verified. Codex's model choice on ChatGPT 26.1103, Locked
-  Use, release and installation are not verified.
+  Use, release and installation are not verified. The key of step 4 of
+  "Effort keys" goes through the sender of
+  [ADR 0528](0528-one-key-sender-and-a-measured-process-route.md).
 - Related: [ADR 0097](0097-task-scoped-scheduler-grant-for-locked-use.md),
   [ADR 0111](0111-native-organization-ax-and-file-confirmation.md),
   [ADR 0115](0115-target-scoped-local-input.md),

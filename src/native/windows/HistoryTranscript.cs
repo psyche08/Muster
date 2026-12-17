@@ -77,8 +77,13 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         if (pictures.Count == 0 && images.Count == 0 && links.Count == 0 && projectedLinks.Count == 0
             && speakers.Count == 0 && speakerLines.Count == 0 && styles.Count == 0 && projectedStyles.Count == 0) return;
         bool same = origin == scope;
-        if (same && images.SequenceEqual(pictures) && lines.SequenceEqual(text) && blocks.SequenceEqual(projected)
-            && links.SequenceEqual(projectedLinks) && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles)) return;
+        bool samePictures = same && images.SequenceEqual(pictures);
+        if (samePictures && blocks.SequenceEqual(projected) && links.SequenceEqual(projectedLinks)
+            && speakers.SetEquals(speakerLines) && styles.SequenceEqual(projectedStyles))
+        {
+            if (lines.SequenceEqual(text)) return;
+            if (TryAppendReply(text)) { lines = text; return; }
+        }
         scope = origin;
         blocks = projected;
         images = pictures;
@@ -92,10 +97,37 @@ internal sealed class HistoryTranscript : NamedRichTextBox
             var present = pictures.Select(p => p.Bytes).ToHashSet();
             foreach (var key in sizes.Keys.Where(k => !present.Contains(k)).ToArray()) sizes.Remove(key);
         }
-        firstPicture = endPicture = 0;
-        wanted.Clear();
+        // Keep visible decoded pictures in the first paint when only text changed.
+        if (!samePictures)
+        {
+            firstPicture = endPicture = 0;
+            wanted.Clear();
+        }
         RenderDocument(same);
         UpdateViewport();
+    }
+
+    // Append only to an unstyled final run. Changes to Markdown, links, block
+    // boundaries or earlier lines take the full formatting path above.
+    bool TryAppendReply(List<string> next)
+    {
+        if (!IsHandleCreated || images.Count != 0 || next.Count != lines.Count) return false;
+        int last = lines.FindLastIndex(s => s.Length > 0);
+        if (last <= 0 || speakers.Contains(last) || !speakers.Contains(last - 1) || lines[last - 1].Length != 0 ||
+            blocks.Any(b => b.Line > last) || next[last].Length <= lines[last].Length ||
+            !next[last].StartsWith(lines[last], StringComparison.Ordinal)) return false;
+        for (int i = 0; i < lines.Count; i++)
+            if (i != last && next[i] != lines[i]) return false;
+        string suffix = next[last][lines[last].Length..];
+        if (suffix.AsSpan().ContainsAny('\r', '\n', '\0') || lines[last][^1] is '\r' or '\n' ||
+            styles.Any(s => s.Line == last && s.Start + s.Length >= lines[last].Length) ||
+            links.Any(l => l.Line == last && l.Start + l.Length >= lines[last].Length)) return false;
+
+        var viewport = new TranscriptViewport(this, BlockOffsets);
+        int length = TextLength;
+        using (new ReaderUpdate(this)) AppendText(suffix);
+        viewport.Restore(this, BlockOffsets, latestPage);
+        return TextLength == length + suffix.Length;
     }
 
     protected override void WndProc(ref Message m)
@@ -209,7 +241,8 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         layoutWidth = AvailableWidth;
         var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Segoe UI;}{\f1\fmodern Consolas;}}")
             .Append(@"{\colortbl ;");
-        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted })
+        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted,
+            SystemInformation.HighContrast ? WorkspaceStyle.Canvas : Color.FromArgb(237, 243, 254) })
             rtf.Append($@"\red{color.R}\green{color.G}\blue{color.B};");
         int fontSize = (int)Math.Round(Font.SizeInPoints * 2);
         rtf.Append(@"}\f0\fs").Append(fontSize).Append(' ');
@@ -257,10 +290,12 @@ internal sealed class HistoryTranscript : NamedRichTextBox
             {
                 Paragraph();
                 rtf.Append(speakers.Contains(line) ? @"\pard\li120\ri140\sb200\sa60\b " : @"\pard\li120\ri140\sa40\b0 ");
+                if (lineOffset == 0 && speakers.Contains(line - 1) && lines[line - 1].Length == 0)
+                    rtf.Append(@"\sb240\sa120 ");
                 if (speakers.Contains(line) && runs[line + 1].Any(run => run.Style.HasFlag(TextStyle.Prompt)))
                     rtf.Append(@"\qr\ri180 ");
                 if (spans.Length > 0 && spans[0].Style.HasFlag(TextStyle.Prompt))
-                    rtf.Append(@"\qr\li300\ri180\sb60\sa120 ");
+                    rtf.Append(@"\qr\li1140\ri240\sb150\sa150 ");
                 int cursor = 0;
                 while (nextSpan < spans.Length && spans[nextSpan].Start < lineOffset + part.Length)
                 {
@@ -275,7 +310,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
                     if (span.Style.HasFlag(TextStyle.Heading)) rtf.Append(@"\fs").Append(fontSize + 6).Append(' ');
                     if (span.Style.HasFlag(TextStyle.Code)) rtf.Append(@"\f1\fs").Append((int)(WorkspaceStyle.CodePoints * 2)).Append(@"\highlight1 ");
                     if (span.Style.HasFlag(TextStyle.Quote)) rtf.Append(@"\cf2 ");
-                    if (span.Style.HasFlag(TextStyle.Prompt)) rtf.Append(@"\highlight1 ");
+                    if (span.Style.HasFlag(TextStyle.Prompt)) rtf.Append(@"\highlight3 ");
                     cursor = Math.Min(end - lineOffset, part.Length);
                     RichText.AppendLiteral(rtf, part[start..cursor]);
                     rtf.Append('}');
@@ -296,17 +331,22 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         updating = true;
         try
         {
-            Rtf = rtf.Append('}').ToString();
-            var format = new CharFormat { Size = 92, Mask = 0x20, Effects = 0x20 }; // CFM_LINK, CFE_LINK
-            foreach (var link in links)
+            using (new ReaderUpdate(this))
             {
-                int start = textOffsets[link.Line] + link.Start;
-                Select(start, link.Length);
-                if (!SelectedText.AsSpan().SequenceEqual(lines[link.Line].AsSpan(link.Start, link.Length))) continue;
-                FormatSelection(Handle, 0x0444, 1, ref format); // EM_SETCHARFORMAT, SCF_SELECTION
-                nativeLinks.Add(link with { Start = start });
+                Rtf = rtf.Append('}').ToString();
+                var format = new CharFormat { Size = 92, Mask = 0x20, Effects = 0x20 }; // CFM_LINK, CFE_LINK
+                foreach (var link in links)
+                {
+                    int start = textOffsets[link.Line] + link.Start;
+                    Select(start, link.Length);
+                    if (!SelectedText.AsSpan().SequenceEqual(lines[link.Line].AsSpan(link.Start, link.Length))) continue;
+                    FormatSelection(Handle, 0x0444, 1, ref format); // EM_SETCHARFORMAT, SCF_SELECTION
+                    nativeLinks.Add(link with { Start = start });
+                }
+                if (links.Count > 0) Select(0, 0);
             }
-            if (links.Count > 0) Select(0, 0);
+            // RichEdit computes the new scroll range when redraw resumes.
+            // Restore before the queued paint is processed.
             viewport?.Restore(this, BlockOffsets, latestPage);
         }
         finally { updating = false; }

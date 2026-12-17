@@ -38,6 +38,13 @@ extern uint16_t ControlPortNumber;
 extern uint16_t AudioPortNumber;
 extern uint16_t VideoPortNumber;
 
+// Keep the negotiated values intact for SDP. Only the final UDP hop is local.
+#ifdef MUSTER_WINDOWS_VIEWER
+#define UDP_DESTINATION(channel) (StreamConfig.local##channel##Port ? StreamConfig.local##channel##Port : channel##PortNumber)
+#else
+#define UDP_DESTINATION(channel) channel##PortNumber
+#endif
+
 extern SS_PING AudioPingPayload;
 extern SS_PING VideoPingPayload;
 extern uint32_t ControlConnectData;

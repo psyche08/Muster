@@ -16,8 +16,7 @@ internal static class WorkspaceLayoutTests
         form.Location = new Point(-20000, -20000);
         form.Show();
         var timeout = Stopwatch.StartNew();
-        while (!form.Controls.Find("WorkspaceDetail", true).Single().Controls.OfType<Label>()
-                   .Any(label => label.Text == "Muster could not connect"))
+        while (form.Controls.Find("WorkspaceTitle", true).Single().Text != "Muster could not connect")
         {
             Application.DoEvents();
             if (timeout.Elapsed.TotalSeconds > 12) throw new Exception("Isolated form did not finish startup");
@@ -25,15 +24,19 @@ internal static class WorkspaceLayoutTests
         }
         // Project the connected workspace after the isolated startup failure.
         form.Controls.OfType<TableLayoutPanel>().Single().Enabled = true;
-        var tabs = form.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<FlowLayoutPanel>()
-            .SelectMany(row => row.Controls.OfType<Button>()).Where(b => b.Visible).Select(b => b.Text).ToList();
-        if (tabs.Contains("Chats") || !tabs.Contains("Agents") || !tabs.Contains("Terminals") || !tabs.Contains("Remote"))
-            throw new Exception("Windows workspace navigation");
+        var switcher = form.Controls.Find("WorkspaceSwitcher", true).Single();
+        var nav = switcher.Parent!;
+        var back = nav.Controls.OfType<Button>().Single();
+        string[] Tabs() => switcher.Controls.OfType<Button>().Where(b => b.Visible).Select(b => b.Text).ToArray();
         var directory = new AgentsView { DeviceId = "*" };
         var group = new AgentCatalogSection { Key = "recent", Title = "Recent sessions", Count = 4, Expanded = true };
         foreach (string title in new[] { "Review the onboarding flow", "Release checklist", "Investigate a slow query", "Plan the next iteration" })
             group.Rows.Add(new AgentCatalogRow { Key = title, SourceLabel = "Codex", LaunchLabel = "CLI",
-                Session = new() { Id = title, Title = title, DeviceId = "sample", DeviceName = "Workstation" } });
+                Session = new() { Id = title, Title = title, Provider = "Codex", DeviceId = "sample", DeviceName = "Workstation" } });
+        group.Rows[1].Depth = 1;
+        group.Rows[0].Expandable = group.Rows[0].Expanded = true;
+        group.Rows[2].Activity = "active";
+        group.Rows[2].ActivityHint = "The current turn is working.";
         directory.Sections.Add(group);
         directory.NewSession = new() { DeviceId = "sample", Provider = "codex-cli", Devices = { new NewSessionDevice {
             DeviceId = "sample", Name = "Workstation", IsSelf = true,
@@ -44,7 +47,11 @@ internal static class WorkspaceLayoutTests
         var workspace = form.Controls.Find("Workspace", true).Single();
         var detail = form.Controls.Find("WorkspaceDetail", true).Single();
         var sidebar = workspace.Controls.OfType<AgentSidebar>().Single();
-        var composer = detail.Controls.OfType<ComposerSurface>().Single().Controls.OfType<ChatInput>().Single();
+        var search = form.Controls.Find("AgentSearchBar", true).Single();
+        var column = detail.Controls.Find("ReadingColumn", true).Single();
+        var surface = column.Controls.OfType<ComposerSurface>().Single();
+        var composer = surface.Controls.OfType<ChatInput>().Single();
+        var submit = (Button)surface.Controls.Find("SendDraft", true).Single();
         void Capture(string name)
         {
             if (captures == null) return;
@@ -57,22 +64,43 @@ internal static class WorkspaceLayoutTests
                 g.DrawImage(whole, new Rectangle(Point.Empty, bitmap.Size), new Rectangle(origin, bitmap.Size), GraphicsUnit.Pixel);
             bitmap.Save(Path.Combine(captures, name), ImageFormat.Png);
         }
-        foreach (int width in new[] { 1160, 760 })
+        var reference = vm.Clone();
+        reference.MulticaWorkspace = new() { Visible = true };
+        reference.DevicePicker.Overflow = true;
+        for (int i = 1; i <= 5; i++)
+            reference.DevicePicker.Devices.Add(new DeviceChoice { DeviceId = $"device-{i}", Name = $"Sample {i}" });
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(1841, 1050));
+        form.Render(reference);
+        Application.DoEvents();
+        if (Tabs().Length != 4 || sidebar.Width != workspace.Width / 4 || !search.Visible ||
+            search.Width != form.LogicalToDeviceUnits(327) || search.Left < nav.Right ||
+            switcher.Controls.Cast<Control>().Select(c => c.Width).Distinct().Count() != 1)
+            throw new Exception($"Desktop reference layout {sidebar.Width}/{workspace.Width}, {search.Bounds}, {nav.Bounds}");
+        Capture("workspace-desktop.png");
+        foreach (int width in new[] { 1841, 1160, 760 })
         {
-            form.ClientSize = form.LogicalToDeviceUnits(new Size(width, 650));
+            form.ClientSize = form.LogicalToDeviceUnits(new Size(width, width == 1841 ? 1050 : 650));
             vm.Screen = Page.Agents;
+            vm.CanGoBack = false;
             form.Render(vm);
             Application.DoEvents();
+            if (!Tabs().SequenceEqual(["Agents", "Terminals", "Remote"]) || back.Visible ||
+                switcher.Controls[0].AccessibleDescription == null || switcher.Right > nav.ClientSize.Width)
+                throw new Exception("Windows workspace navigation");
             if (!sidebar.Visible || detail.Left != sidebar.Right || detail.Height != sidebar.Height ||
-                !detail.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WorkspaceWelcome>()).Single().Visible)
+                !column.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WorkspaceWelcome>()).Single().Visible)
                 throw new Exception("Directory and welcome did not split the workspace");
             if (width == 1160) Capture("workspace-agents.png");
             var sidebarButtons = sidebar.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Button>().ToList();
             if (!sidebarButtons.Any(b => b.Visible && b.Enabled && b.Text == "New session") ||
-                !sidebarButtons.Any(b => b.Visible && b.Text == "Device: All devices"))
+                !sidebar.Controls.OfType<DeviceTabs>().Single().Controls.OfType<Button>()
+                    .Any(b => b.Visible && b.Text == "All devices"))
                 throw new Exception("Agents directory lacks the device picker or the new-session entry");
             vm.Screen = Page.Chat;
+            vm.CanGoBack = true;
             vm.Chat = new ChatView { DeviceId = "sample", Session = group.Rows[0].Session,
+                CanBrowseFiles = true, ProviderLabel = "Codex CLI", AttachmentCountLimit = 4,
+                CurrentModel = "Sample model", CurrentEffort = "Medium",
                 MessageCount = 2, Draft = new() { Text = "Review the first-run screen next." }, ComposerPlaceholder = "Reply to this session",
                 Timeline = {
                     new ChatBlock { Id = "q", Kind = "message", Message = new AgentMessage
@@ -82,7 +110,13 @@ internal static class WorkspaceLayoutTests
                 } };
             form.Render(vm);
             Application.DoEvents();
-            var transcript = detail.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<HistoryTranscript>()).Single();
+            var header = detail.Controls.Find("WorkspaceTitle", true).Single().Parent!;
+            var context = header.Controls.Find("SessionContext", true).Single();
+            if (!switcher.Visible || back.Visible || !search.Visible || !context.Visible || !context.Text.Contains("Workstation") ||
+                context.Dock != (width == 760 ? DockStyle.Bottom : DockStyle.Right) ||
+                !header.Controls.OfType<FlowLayoutPanel>().Single().Visible || header.Controls[0].Width <= 0)
+                throw new Exception("Split conversation header or navigation missing");
+            var transcript = column.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<HistoryTranscript>()).Single();
             if (!transcript.Visible || !transcript.Text.Contains("Start with the first-run window."))
                 throw new Exception("Conversation body missing from the reader");
             int emphasis = transcript.Text.IndexOf("first-run window", StringComparison.Ordinal);
@@ -98,21 +132,38 @@ internal static class WorkspaceLayoutTests
             if (!composer.Visible || sidebar.RectangleToScreen(sidebar.ClientRectangle).IntersectsWith(
                     composer.RectangleToScreen(composer.ClientRectangle)) || detail.Height != sidebar.Height)
                 throw new Exception("Composer displaced or overlapped the directory");
-            var submit = composer.Parent!.Controls.OfType<Button>().Single();
-            if (!submit.Visible || !submit.Enabled || submit.Width < submit.PreferredSize.Width)
+            if (!submit.Visible || !submit.Enabled || submit.Width < form.LogicalToDeviceUnits(30) ||
+                submit.PointToScreen(Point.Empty).Y < composer.PointToScreen(new Point(0, composer.Height)).Y)
                 throw new Exception("Send action unavailable or clipped");
-            Capture(width == 1160 ? "workspace-conversation.png" : "workspace-compact.png");
+            if (surface.Width > form.LogicalToDeviceUnits(760) || transcript.Width != surface.Width ||
+                Math.Abs(surface.Left - (column.Width - surface.Right)) > 1 ||
+                !surface.Controls.Find("ModelLabel", true).Single().Text.Contains("Sample model") ||
+                !surface.Controls.Find("AddAttachment", true).Single().Visible)
+                throw new Exception($"Conversation column or footer mismatch at {width}: {surface.Bounds}, {transcript.Bounds}");
+            if (width == 1841 && (surface.Width != form.LogicalToDeviceUnits(760) ||
+                composer.Width != form.LogicalToDeviceUnits(728)))
+                throw new Exception($"Mac column mismatch: {surface.Bounds}, {composer.Bounds}");
+            Capture(width switch { 1841 => "session-desktop.png", 1160 => "workspace-conversation.png", _ => "workspace-compact.png" });
+            if (width == 1160) Streaming(form, vm, transcript, composer, submit);
         }
+        vm.MulticaWorkspace = new() { Visible = true };
+        vm.Screen = Page.Files;
+        form.Render(vm);
+        if (!sidebar.Visible || !back.Visible || !Tabs().Contains("Multica"))
+            throw new Exception("File detail lost the shared directory, Back or Multica");
+        vm.Screen = Page.Chat;
+        vm.Chat.CanBrowseFiles = false;
         vm.Chat.Voice = new() { Setup = true };
         form.Render(vm);
-        if (!detail.Controls.OfType<FlowLayoutPanel>().SelectMany(bar => bar.Controls.OfType<Button>())
-                .Any(b => b.Visible && b.Text == "Set up voice input"))
+        if (!surface.Controls.Find("VoiceSetup", true).Single().Visible)
             throw new Exception("Composer lacks the voice setup entry");
         vm.Chat.Voice = null;
         var confirmation = (CheckBox)detail.Controls.Find("RequireLockedUseAuth", true).Single();
         if (confirmation.Visible) throw new Exception("Device preference visible in a conversation");
         vm.Screen = Page.Settings;
         form.Render(vm);
+        if (switcher.Visible || !back.Visible || sidebar.Visible || search.Visible)
+            throw new Exception("Settings must have Back without the workspace switcher or directory");
         var categories = (ListBox)workspace.Controls.Find("SettingsGroups", true).Single();
         categories.SelectedItem = L.T("settings_group_device");
         if (!confirmation.Visible || confirmation.Checked) throw new Exception("Expected confirmation disabled by default");
@@ -120,6 +171,7 @@ internal static class WorkspaceLayoutTests
         form.Render(vm);
         if (!confirmation.Checked) throw new Exception("Saved Locked Use preference missing from Settings");
         vm.Screen = vm.Workspace = Page.Terminals;
+        vm.CanGoBack = false;
         vm.Terminals = new TerminalsView { DeviceId = "sample", CanCreate = true,
             Sources = { new TerminalSource { Source = "windows-terminal", Label = "Windows Terminal" },
                         new TerminalSource { Source = "wsl/test", Label = "WSL · Test Linux" } },
@@ -141,6 +193,92 @@ internal static class WorkspaceLayoutTests
         if (!terminals.Controls.Find("TerminalEmpty", true).Single().Visible ||
             terminals.Controls.Find("TerminalCreate", true).Single().Visible) throw new Exception("Aggregate terminal directory");
         Capture("workspace-terminals-empty.png");
-        Console.WriteLine($"Passed full workspace split, welcome and composer at two widths, and Locked Use settings, {form.DeviceDpi} DPI.");
+        Console.WriteLine($"Passed desktop layout at three widths, session header, composer and Locked Use settings, {form.DeviceDpi} DPI.");
+    }
+
+    static void Streaming(Desktop form, ViewModel initial, HistoryTranscript transcript, ChatInput editor, Button send)
+    {
+        var title = form.Controls.Find("WorkspaceTitle", true).Single();
+        var vm = initial.Clone();
+        int resets = 0, rewrites = 0;
+        void Reset(object? sender, EventArgs e) => resets++;
+        void Rewrite(object? sender, EventArgs e) => rewrites++;
+        title.TextChanged += Reset;
+        editor.SizeChanged += Reset;
+        send.VisibleChanged += Reset;
+        transcript.VisibleChanged += Reset;
+        transcript.TextChanged += Rewrite;
+        editor.Select(1, 4);
+        var draft = editor.Text;
+        form.Render(vm);
+        if (rewrites != 0) throw new Exception("Unchanged conversation was rewritten");
+        if (JumpToLatest.CanScrollDown(transcript)) throw new Exception("Short reply appears scrollable");
+        vm.Chat.Timeline[1].Message.Text += string.Concat(Enumerable.Repeat("\n\nAnother paragraph.", 80));
+        form.Render(vm);
+        Application.DoEvents();
+        if (JumpToLatest.CanScrollDown(transcript) || transcript.GetPositionFromCharIndex(transcript.TextLength - 1).Y >= transcript.ClientSize.Height)
+            throw new Exception($"Streaming lost the tail, last y={transcript.GetPositionFromCharIndex(transcript.TextLength - 1).Y}, height={transcript.ClientSize.Height}");
+        vm.Chat.Timeline[1].Message.Text += string.Concat(Enumerable.Repeat(" More words", 50));
+        form.Render(vm);
+        Application.DoEvents();
+        if (JumpToLatest.CanScrollDown(transcript)) throw new Exception("Wrapped reply lost the tail");
+        int start = transcript.Text.IndexOf("first-run window", StringComparison.Ordinal);
+        transcript.Select(start, 16);
+        transcript.ScrollToCaret();
+        Application.DoEvents();
+        int y = transcript.GetPositionFromCharIndex(start).Y;
+        if (!JumpToLatest.CanScrollDown(transcript) || y < 0 || y > transcript.ClientSize.Height)
+            throw new Exception("Earlier selection is not in view");
+        var updates = new DocumentUpdates();
+        updates.AssignHandle(transcript.Handle);
+        for (int i = 0; i < 12; i++)
+        {
+            var next = vm.Clone();
+            next.Chat.Timeline[1].Message.Text += $" More {i}";
+            next.Chat.ContentRevision++;
+            form.Render(next);
+            Application.DoEvents();
+            if (transcript.SelectedText != "first-run window" || transcript.GetPositionFromCharIndex(start).Y != y ||
+                !transcript.Text.EndsWith($"More {i}") || resets != 0 || !transcript.Visible ||
+                editor.Text != draft || editor.SelectionStart != 1 || editor.SelectionLength != 4)
+                throw new Exception($"Streaming disturbed the reader or draft at {i}, resets={resets}, y={y}/{transcript.GetPositionFromCharIndex(start).Y}");
+            vm = next;
+        }
+        if (updates.Replacements != 0 || updates.Holds < 12 || updates.Holds != updates.Resumes)
+            throw new Exception($"Unstable streaming updates: replacements={updates.Replacements}, redraw={updates.Holds}/{updates.Resumes}");
+        vm.Chat.Timeline[1].Message.Text += "\n\n**Updated** [details](guide.md)";
+        form.Render(vm);
+        Application.DoEvents();
+        updates.ReleaseHandle();
+        if (updates.Replacements == 0 || updates.Holds != updates.Resumes ||
+            !transcript.Text.EndsWith("Updated details") || transcript.SelectedText != "first-run window" ||
+            transcript.GetPositionFromCharIndex(start).Y != y || resets != 0)
+            throw new Exception("Formatted update lost the selection, viewport or redraw state");
+        vm.Chat.Sending = true;
+        form.Render(vm);
+        if (send.Enabled || !send.Visible || editor.Text != draft || resets != 0)
+            throw new Exception("Sending changed the editor or left Send enabled");
+        title.TextChanged -= Reset;
+        editor.SizeChanged -= Reset;
+        send.VisibleChanged -= Reset;
+        transcript.VisibleChanged -= Reset;
+        transcript.TextChanged -= Rewrite;
+        Console.WriteLine("Passed unchanged frame, live tail and twelve growing replies with a selection and draft.");
+    }
+
+    sealed class DocumentUpdates : NativeWindow
+    {
+        public int Replacements, Holds, Resumes;
+        protected override void WndProc(ref Message message)
+        {
+            // EM_STREAMIN without SFF_SELECTION replaces the complete document.
+            if (message.Msg == 0x449 && (message.WParam & 0x8000) == 0) Replacements++;
+            if (message.Msg == 0x0B)
+            {
+                if (message.WParam == 0) Holds++;
+                else Resumes++;
+            }
+            base.WndProc(ref message);
+        }
     }
 }

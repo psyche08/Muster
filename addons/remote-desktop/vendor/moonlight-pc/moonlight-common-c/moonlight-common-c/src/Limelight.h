@@ -100,6 +100,10 @@ typedef struct _STREAM_CONFIGURATION {
     // in /launch and /resume requests.
     char remoteInputAesKey[16];
     char remoteInputAesIv[16];
+#ifdef MUSTER_WINDOWS_VIEWER
+    // Local broker destinations. Zero retains the negotiated port for older viewers.
+    uint16_t localVideoPort, localControlPort, localAudioPort;
+#endif
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Use this function to zero the stream configuration when allocated on the stack or heap

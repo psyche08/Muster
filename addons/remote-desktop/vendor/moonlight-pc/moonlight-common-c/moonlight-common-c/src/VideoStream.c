@@ -59,7 +59,7 @@ static void VideoPingThreadProc(void* context) {
     LC_ASSERT(VideoPortNumber != 0);
 
     memcpy(&saddr, &RemoteAddr, sizeof(saddr));
-    SET_PORT(&saddr, VideoPortNumber);
+    SET_PORT(&saddr, UDP_DESTINATION(Video));
 
     // We do not check for errors here. Socket errors will be handled
     // on the read-side in ReceiveThreadProc(). This avoids potential

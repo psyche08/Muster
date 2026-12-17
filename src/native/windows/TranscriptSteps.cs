@@ -57,7 +57,8 @@ internal sealed partial class TranscriptSteps
     bool IsOpen(ChatBlock b) => groups.GetValueOrDefault(b.Id, b.DefaultExpanded);
 
     public void AppendTo(List<string> lines, List<TranscriptImage> images, List<TranscriptBlock>? blocks = null,
-        List<TranscriptLink>? links = null, HashSet<int>? speakers = null, List<TranscriptStyle>? styles = null)
+        List<TranscriptLink>? links = null, HashSet<int>? speakers = null, List<TranscriptStyle>? styles = null,
+        bool compactMessages = false)
     {
         if (chat == null) return;
         if (chat.MessageCount == 0)
@@ -77,7 +78,10 @@ internal sealed partial class TranscriptSteps
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
             {
                 speakers?.Add(lines.Count);
-                lines.Add(author.Role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => author.Role }); // i18n: role ids from the protocol
+                // Keep the line anchor for spacing and image order. In the conversation
+                // the prompt treatment distinguishes ordinary turns without an extra heading.
+                lines.Add(compactMessages && block.Kind == "message" && author.Role is "user" or "assistant" ? "" : // i18n: protocol block and role identifiers
+                    author.Role switch { "user" => L.T("transcript_you"), "assistant" => L.T("transcript_assistant"), _ => author.Role });
             }
             if (block.Message is {} message)
                 foreach (var bytes in message.PreviewJpegs)

@@ -296,7 +296,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0178](0178-consistent-session-list-rows.md) | Accepted | Use one session row across providers |
 | [0179](0179-publish-unified-apple-catalog.md) | Accepted | Publish the unified Apple catalog as 1.1.34 (124) |
 | [0180](0180-compact-ios-catalog-status.md) | Accepted | Keep iPhone catalog status on the title line |
-| [0181](0181-native-create-model-and-effort.md) | Accepted; Claude creation and Codex Power verified on a Mac | Choose a new desktop session's model and effort before its first message |
+| [0181](0181-native-create-model-and-effort.md) | Accepted; Claude creation and Codex Power verified on a Mac; effort-key step 4 amended by 0528 | Choose a new desktop session's model and effort before its first message |
 | [0182](0182-publish-native-create-options.md) | Accepted | Publish native create options as Apple 1.1.36 (126) |
 | [0183](0183-locked-codex-creation-stages.md) | Accepted; verified on paired Macs | Route a covered Codex creation before its first composer |
 | [0184](0184-multica-task-authorized-codex-creation.md) | Accepted, verified on a locked Mac | Bind locked Multica Codex creation to one reviewed run |
@@ -528,7 +528,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0411](0411-working-turn-elapsed-time-and-tokens.md) | Accepted; source tests recorded, integration build and installed-device acceptance pending | Show a running turn's elapsed time and tokens on its Working block |
 | [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slices 1, 2 and 3a implemented, app builds and device acceptance pending, slice 3b in progress | Display strings in English and Simplified Chinese |
 | [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
-| [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending | Align Accessibility failure handling with Orca computer use |
+| [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending; D8 and D9 amended by 0528 | Align Accessibility failure handling with Orca computer use |
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
 | [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |
 | [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md) | Accepted; source and unit tests verified, installed-device acceptance pending; Android and HarmonyOS download source superseded by [ADR 0419](0419-android-and-harmonyos-packages-on-github-releases.md) | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder |
@@ -637,6 +637,10 @@ superseding decisions get new numbers and bidirectional links.
 | [0525](0525-file-access-policies-with-block-and-allow-lists.md) | Accepted; source verified, device check pending | File access policies with block and allow lists, a process tree, and MSanta's policy as the default |
 | [0526](0526-file-protection-logs-off-the-decision-path.md) | Accepted; source verified, device check pending | File protection logs off the decision path |
 | [0527](0527-start-orca-hidden-when-it-is-not-running.md) | Accepted; source and tests verified, device acceptance pending | Start Orca hidden when it is not running |
+| [0528](0528-one-key-sender-and-a-measured-process-route.md) | Accepted; source and tests verified, measured on one Mac, installed-device acceptance pending | One key sender for desktop apps, with a measured process route |
+| [0529](0529-windows-viewer-udp-ports.md) | Proposed | Allocate Windows viewer UDP ports per session |
+| [0530](0530-windows-desktop-workspace.md) | Accepted, Windows form tests verified, installed acceptance pending | Align the Windows workspace with the Mac desktop |
+| [0531](0531-windows-session-refresh.md) | Accepted, Windows form tests verified, paired refresh pending | Keep the Windows conversation stable during streaming |
 | [0532](0532-review-agent-two-reviewers-sessions-knowledge-and-app.md) | Accepted; source, tests and Linux app build verified, live model runs pending; extended by 0533, macOS app replaced by 0534 | Review agent with two reviewers (Claude and Codex), one session per PR, a knowledge base, a local app and a standalone build |
 | [0533](0533-review-agent-finding-checks-integration-environment-and-knowledge-repo.md) | Accepted; source and tests verified, live model and Docker runs pending | Review agent checks severe findings one at a time by reproducing them, in an integration environment, with a knowledge repository changed through PRs |
 | [0534](0534-review-agent-native-macos-app.md) | Accepted; engine and Swift core verified on Linux, macOS build pending | Review agent as a native SwiftUI macOS app around the bundled engine |

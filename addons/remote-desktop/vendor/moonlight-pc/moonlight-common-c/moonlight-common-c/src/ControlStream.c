@@ -1765,7 +1765,7 @@ int startControlStream(void) {
 #endif
 
         enet_address_set_address(&remoteAddress, (struct sockaddr *)&RemoteAddr, AddrLen);
-        enet_address_set_port(&remoteAddress, ControlPortNumber);
+        enet_address_set_port(&remoteAddress, UDP_DESTINATION(Control));
 
         // Create a client
         client = enet_host_create(RemoteAddr.ss_family,

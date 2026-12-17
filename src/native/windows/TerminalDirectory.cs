@@ -12,7 +12,8 @@ internal sealed class TerminalDirectory : UserControl
         public override string ToString() => $"{Title}, {Detail}";
     }
 
-    readonly Button device, details, create;
+    readonly Button details, create;
+    readonly DeviceTabs devices = new();
     readonly ListBox list = new() { Name = "TerminalSessions", AccessibleName = L.T("common_terminals"),
         Dock = DockStyle.Fill, IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed,
         BorderStyle = BorderStyle.None, BackColor = WorkspaceStyle.Canvas };
@@ -23,7 +24,6 @@ internal sealed class TerminalDirectory : UserControl
         ForeColor = WorkspaceStyle.Ink, Font = WorkspaceStyle.SecondaryFont, AccessibleName = L.T("terminal_errors") };
     readonly Font strong = new(WorkspaceStyle.BodyFont, FontStyle.Bold);
     TerminalsView? view;
-    DevicePickerView? devices;
     Entry? pressed;
     public event Action<Intent>? Intent;
     public event Action? Sharing;
@@ -35,13 +35,13 @@ internal sealed class TerminalDirectory : UserControl
         var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 6, 0, 12) };
         Button Add(string name, string text, Action click)
         {
-            var button = new Button { Name = name, Text = text, AutoSize = true, UseMnemonic = false };
-            WorkspaceStyle.StyleButton(button);
+            var button = new WorkspaceButton { Name = name, Text = text,
+                BackColor = WorkspaceStyle.Track, ForeColor = WorkspaceStyle.Ink };
             button.Click += (_, _) => click();
             bar.Controls.Add(button);
             return button;
         }
-        device = Add("TerminalDevice", L.T("common_device"), ChooseDevice);
+        devices.Chosen += id => Intent?.Invoke(new() { OpenTerminals = new() { DeviceId = id } });
         create = Add("TerminalCreate", L.T("terminal_new_window") + "  ▾", ShowSources);
         create.BackColor = WorkspaceStyle.Selected;
         create.ForeColor = WorkspaceStyle.SelectedText;
@@ -50,7 +50,7 @@ internal sealed class TerminalDirectory : UserControl
             if (view != null) Intent?.Invoke(new() { SelectDevice = new() { DeviceId = view.DeviceId } });
         });
         Add("TerminalSharing", L.T("settings_group_sharing"), () => Sharing?.Invoke());
-        Controls.AddRange([list, empty, errors, bar]);
+        Controls.AddRange([list, empty, errors, bar, devices]);
         list.DrawItem += DrawSession;
         list.MouseDown += (_, e) =>
         {
@@ -84,12 +84,6 @@ internal sealed class TerminalDirectory : UserControl
         "pty" => "PTY", "ssh" => "SSH", _ => source
     };
 
-    void ChooseDevice()
-    {
-        if (view == null || devices == null) return;
-        DeviceMenu.Show(device, devices, view.DeviceId, id => Intent?.Invoke(new() { OpenTerminals = new() { DeviceId = id } }));
-    }
-
     void ShowSources() => SourceMenu().ShowBelow(create);
 
     internal ContextMenuStrip SourceMenu()
@@ -110,7 +104,7 @@ internal sealed class TerminalDirectory : UserControl
 
     public void Display(TerminalsView? next, DevicePickerView? picker, bool busy)
     {
-        devices = picker;
+        devices.Display(next == null ? null : picker, next?.DeviceId ?? "");
         view = next;
         Visible = next != null;
         if (next == null)
@@ -120,8 +114,6 @@ internal sealed class TerminalDirectory : UserControl
             errors.Clear();
             return;
         }
-        device.Visible = picker is { Devices.Count: > 0 };
-        device.Text = DeviceMenu.Label(picker, next.DeviceId) + "  ▾";
         details.Visible = next.DeviceId is not ("" or "*");
         create.Visible = next.CanCreate;
         create.Enabled = next.CanCreate && !busy;

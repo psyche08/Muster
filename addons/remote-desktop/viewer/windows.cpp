@@ -199,7 +199,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     if (!readExact(init) || !viewer_input::decode(init.data(), access))
         return 1;
     unsigned fps = 30, bitrate = 3500;
-    if (std::memcmp(init.data(), "MVW3", 4) == 0)
+    const bool dynamicPorts = std::memcmp(init.data(), "MVW4", 4) == 0;
+    if (dynamicPorts || std::memcmp(init.data(), "MVW3", 4) == 0)
     {
         std::array<unsigned char, 10> profile{};
         if (!readExact(profile))
@@ -211,6 +212,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         bitrate = u16(6) << 16 | u16(8);
         if (width < 2 || height < 2 || width > 2560 || height > 2560 || width % 2 || height % 2 ||
             fps == 0 || fps > 60 || bitrate == 0 || bitrate > 50000)
+            return 1;
+    }
+    STREAM_CONFIGURATION config{};
+    LiInitializeStreamConfiguration(&config);
+    if (dynamicPorts)
+    {
+        std::array<unsigned char, 6> ports{};
+        if (!readExact(ports) || !viewer_input::decodePorts(ports.data(), config))
             return 1;
     }
     uintptr_t handle = 0;
@@ -246,8 +255,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }).detach();
     int result = -1;
     std::thread stream([&] {
-        STREAM_CONFIGURATION config{};
-        LiInitializeStreamConfiguration(&config);
         config.width = width;
         config.height = height;
         config.fps = fps;

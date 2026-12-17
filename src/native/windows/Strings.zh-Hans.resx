@@ -54,6 +54,33 @@
   <data name="access_provider_identifier" xml:space="preserve">
     <value>提供方标识</value>
   </data>
+  <data name="agent_activity_active" xml:space="preserve">
+    <value>活跃</value>
+  </data>
+  <data name="agent_activity_completed" xml:space="preserve">
+    <value>已完成</value>
+  </data>
+  <data name="agent_activity_interrupted" xml:space="preserve">
+    <value>已中断</value>
+  </data>
+  <data name="agent_activity_failed" xml:space="preserve">
+    <value>失败</value>
+  </data>
+  <data name="agent_activity_unconfirmed" xml:space="preserve">
+    <value>未确认</value>
+  </data>
+  <data name="agent_activity_running" xml:space="preserve">
+    <value>处理中</value>
+  </data>
+  <data name="agent_activity_waiting_approval" xml:space="preserve">
+    <value>待响应</value>
+  </data>
+  <data name="agent_activity_idle" xml:space="preserve">
+    <value>空闲</value>
+  </data>
+  <data name="agent_activity_ended" xml:space="preserve">
+    <value>已结束</value>
+  </data>
   <data name="agent_archive" xml:space="preserve">
     <value>归档</value>
   </data>
@@ -91,7 +118,7 @@
     <value>置顶</value>
   </data>
   <data name="agent_search_sessions" xml:space="preserve">
-    <value>搜索会话</value>
+    <value>搜索标题和对话</value>
   </data>
   <data name="agent_searching" xml:space="preserve">
     <value>正在搜索对话…</value>
@@ -99,8 +126,8 @@
   <data name="agent_sessions" xml:space="preserve">
     <value>Agent 会话</value>
   </data>
-  <data name="agent_sessions_heading" xml:space="preserve">
-    <value>会话</value>
+  <data name="agent_no_matches" xml:space="preserve">
+    <value>没有匹配的会话</value>
   </data>
   <data name="agent_unpin" xml:space="preserve">
     <value>取消置顶</value>
@@ -1728,7 +1755,7 @@
     <value>语音输入</value>
   </data>
   <data name="welcome_agents_description" xml:space="preserve">
-    <value>在左侧选择一个会话，阅读对话并回复。</value>
+    <value>在左侧选择一个 Claude 或 Codex 会话，查看进展并发送消息。</value>
   </data>
   <data name="welcome_chat_with" xml:space="preserve">
     <value>与 {0} 对话</value>

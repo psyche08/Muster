@@ -1109,6 +1109,21 @@ en = "Muster typed the message into the session's Orca terminal and pressed Retu
 zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息并按下 Return，但会话记录中尚未出现该消息。不会再次发送；请检查该 terminal"
 note = "Sent as an unknown outcome."
 
+[orca_ax_not_submitted]
+en = "Muster typed the message into the session's Orca terminal but did not press Return: {why}. The message waits in the terminal and is not sent again; check the terminal"
+zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息，但没有按下 Return：{why}。消息留在该 terminal 中，不会再次发送；请检查该 terminal"
+note = "Sent as conflict."
+
+[orca_ax_typing_failed]
+en = "Muster began typing the message into the session's Orca terminal, but Accessibility returned an error, so part of it may be there. Return was not pressed. It is not sent again; check the terminal"
+zh-Hans = "Muster 已开始在该会话的 Orca terminal 中输入消息，但 Accessibility 返回了错误，部分内容可能已在其中。没有按下 Return。不会再次发送；请检查该 terminal"
+note = "Sent as an unknown outcome."
+
+[orca_ax_return_unknown]
+en = "Muster typed the message into the session's Orca terminal, but the Return key returned an error, so it may or may not have been pressed. It is not sent again; check the terminal"
+zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息，但 Return 键返回了错误，可能已按下，也可能没有。不会再次发送；请检查该 terminal"
+note = "Sent as an unknown outcome."
+
 [orca_ax_different]
 en = "Muster typed the message into the session's Orca terminal and pressed Return, but the session recorded a different message, perhaps with a draft that was already there. It is not sent again; check the terminal"
 zh-Hans = "Muster 已在该会话的 Orca terminal 中输入消息并按下 Return，但会话记录的是另一条消息，可能连同原有草稿一起提交。不会再次发送；请检查该 terminal"
