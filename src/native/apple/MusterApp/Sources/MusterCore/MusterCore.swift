@@ -357,6 +357,9 @@ public final class MusterCore: MusterShell {
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
     public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
+    /// Settings › Integrations › AX agent (ADR 0534 D5): GET, SAVE, TEST
+    /// and CLEAR_KEY to this Mac's musterd. Rust drops SESSION.
+    public func axAgent(_ request: Muster_V1_AxAgentRequest) { send(.axAgent(request)) }
     /// macOS file protection (ADR 0378): Shared Rust validates `rule`.
     /// `data`: a policy file's bytes for IMPORT (ADR 0525).
     public func fileGuard(_ action: Muster_App_FileGuardAction.Action, ruleID: String = "",

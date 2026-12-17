@@ -1,0 +1,6 @@
+# The AX agent's settings in the app (update/ax_agent.rs, ADR 0534 D5,
+# ADR 0412). musterd's own messages for it are in ax.toml.
+
+[busy]
+en = "Still working on the last AX agent request; please wait"
+zh-Hans = "AX agent 的上一个请求仍在处理，请稍候"

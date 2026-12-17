@@ -6,6 +6,7 @@
 
 pub mod app_keys;
 pub mod ax;
+pub mod ax_agent;
 mod ax_capture;
 mod ax_port;
 pub mod blackout;

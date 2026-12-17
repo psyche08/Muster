@@ -1403,6 +1403,18 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .vision(newValue)}
   }
 
+  /// Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+  /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
+  /// SESSION (its token is the addon's) and every request in an embedded
+  /// core.
+  public var axAgent: Muster_V1_AxAgentRequest {
+    get {
+      if case .axAgent(let v)? = _storage._it {return v}
+      return Muster_V1_AxAgentRequest()
+    }
+    set {_uniqueStorage()._it = .axAgent(newValue)}
+  }
+
   /// Settings › Voice input (ADR 0377)
   public var voiceInput: Muster_V1_VoiceInputRequest {
     get {
@@ -1899,6 +1911,11 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case multicaMutation(Muster_V1_MulticaMutation)
     case multicaMutationAcknowledge(Bool)
     case vision(Muster_V1_VisionRequest)
+    /// Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+    /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
+    /// SESSION (its token is the addon's) and every request in an embedded
+    /// core.
+    case axAgent(Muster_V1_AxAgentRequest)
     /// Settings › Voice input (ADR 0377)
     case voiceInput(Muster_V1_VoiceInputRequest)
     /// the open chat's composer
@@ -5359,6 +5376,17 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   public var hasVision: Bool {_storage._vision != nil}
   /// Clears the value of `vision`. Subsequent reads from it will return its default value.
   public mutating func clearVision() {_uniqueStorage()._vision = nil}
+
+  /// The AX agent's endpoint and app list (ADR 0534 D5); `supported` only
+  /// from a macOS desktop's musterd. Never carries a session token.
+  public var axAgent: Muster_V1_AxAgentStatus {
+    get {_storage._axAgent ?? Muster_V1_AxAgentStatus()}
+    set {_uniqueStorage()._axAgent = newValue}
+  }
+  /// Returns true if `axAgent` has been explicitly set.
+  public var hasAxAgent: Bool {_storage._axAgent != nil}
+  /// Clears the value of `axAgent`. Subsequent reads from it will return its default value.
+  public mutating func clearAxAgent() {_uniqueStorage()._axAgent = nil}
 
   /// Settings › Voice input (ADR 0377)
   public var voiceInput: Muster_V1_VoiceInputStatus {
@@ -9005,7 +9033,7 @@ nonisolated extension Muster_App_SettingsSection: SwiftProtobuf._ProtoNameProvid
 
 nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Intent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{1}vision\0\u{3}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\u{2}refresh\0\u{1}navigate\0\u{1}dismiss\0\u{4}\u{6}create_network\0\u{3}show_invite\0\u{3}join_network\0\u{3}decide_join\0\u{3}remove_device\0\u{3}set_scopes\0\u{3}set_policy\0\u{3}select_device\0\u{4}\u{2}set_relay\0\u{3}request_accessibility\0\u{3}set_cover\0\u{3}cancel_locked_use\0\u{3}desktop_setup_action\0\u{3}desktop_update_action\0\u{4}\u{5}chat_set_options\0\u{3}open_agents\0\u{3}open_agent\0\u{3}agent_send\0\u{3}agent_respond\0\u{3}agent_interrupt\0\u{4}\u{2}agent_load_earlier\0\u{3}open_desktop_chats\0\u{3}desktop_chat_open\0\u{3}chat_options_load\0\u{3}open_terminals\0\u{3}open_terminal\0\u{3}terminal_key\0\u{3}terminal_text\0\u{3}terminal_create\0\u{3}terminal_resize\0\u{3}open_ssh\0\u{3}close_terminal\0\u{3}terminal_paste\0\u{3}session_terminal_action\0\u{3}open_files\0\u{3}open_file\0\u{3}open_git\0\u{3}open_change\0\u{3}open_file_link\0\u{4}\u{6}set_push_token\0\u{4}\u{14}open_browser\0\u{3}browser_setup\0\u{3}browser_run\0\u{4}\u{2}composer_action\0\u{3}upload_diagnostics\0\u{3}set_device_locked_use\0\u{3}orca_create\0\u{3}composer_complete\0\u{1}multica\0\u{3}multica_browse\0\u{3}resolve_agent_send\0\u{3}agent_catalog_action\0\u{1}vision\0\u{3}agent_organize\0\u{4}\u{2}multica_select\0\u{3}multica_service\0\u{4}#code_action\0\u{3}request_screen_recording\0\u{3}request_terminal_authorization\0\u{3}session_view_applied\0\u{3}native_create\0\u{3}agent_load_work\0\u{3}multica_mutation_acknowledge\0\u{3}multica_mutation\0\u{3}set_blackout\0\u{3}set_require_locked_use_auth\0\u{3}rename_device\0\u{4}\u{9}side_chat_action\0\u{4}\u{2}desktop_session\0\u{3}end_desktop_session\0\u{3}set_network_access_mode\0\u{3}open_remote\0\u{3}edit_application_access\0\u{4}\u{17}set_desktop_stream_settings\0\u{3}set_member_presence\0\u{3}set_orca_separate_history\0\u{4}J\u{2}file_guard\0\u{4}\u{14}voice_input\0\u{3}voice_transcribe\0\u{3}remote_type\0\u{3}new_session_select\0\u{3}new_session_browse\0\u{3}new_session_create\0\u{1}report\0\u{4}\u{3}agent_handoff\0\u{4}\u{b}set_locale\0\u{2}\u{a}desk\0\u{1}monitors\0\u{3}menu_panel\0\u{3}menu_action\0\u{3}open_settings\0\u{4}+app_update_action\0\u{3}ax_agent\0\u{b}agent_create\0\u{b}init\0\u{b}presence_granted\0\u{b}chat_draft\0\u{c}#\u{1}\u{c}\u{1}\u{1}\u{c}\u{12}\u{1}\u{c}S\u{1}\u{1}")
 
   fileprivate class _StorageClass {
     var _it: Muster_App_Intent.OneOf_It?
@@ -10248,6 +10276,19 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
             _storage._it = .appUpdateAction(v)
           }
         }()
+        case 418: try {
+          var v: Muster_V1_AxAgentRequest?
+          var hadOneofValue = false
+          if let current = _storage._it {
+            hadOneofValue = true
+            if case .axAgent(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._it = .axAgent(v)
+          }
+        }()
         default: break
         }
       }
@@ -10640,6 +10681,10 @@ nonisolated extension Muster_App_Intent: SwiftProtobuf.Message, SwiftProtobuf._M
       case .appUpdateAction?: try {
         guard case .appUpdateAction(let v)? = _storage._it else { preconditionFailure() }
         try visitor.visitSingularMessageField(value: v, fieldNumber: 417)
+      }()
+      case .axAgent?: try {
+        guard case .axAgent(let v)? = _storage._it else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 418)
       }()
       case nil: break
       }
@@ -15958,7 +16003,7 @@ nonisolated extension Muster_App_MulticaWorkspaceView: SwiftProtobuf.Message, Sw
 
 nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ViewModel"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{3}can_rename_devices\0\u{b}presence\0\u{c}\u{e}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}screen\0\u{1}toasts\0\u{1}busy\0\u{1}self\0\u{1}network\0\u{1}pending\0\u{3}selected_device\0\u{1}invite\0\u{1}join\0\u{1}agents\0\u{1}chat\0\u{1}terminals\0\u{1}terminal\0\u{2}\u{2}policy\0\u{1}embedded\0\u{1}files\0\u{1}file\0\u{1}git\0\u{3}service_devices\0\u{3}selected_device_has_services\0\u{3}local_device_has_services\0\u{1}browser\0\u{3}can_go_back\0\u{3}desktop_setup\0\u{3}desktop_update\0\u{3}desktop_chats\0\u{1}workspace\0\u{3}can_invite\0\u{3}device_access\0\u{3}join_access\0\u{3}device_actions\0\u{3}device_locked_use\0\u{3}navigation_path\0\u{1}multica\0\u{3}multica_page\0\u{1}vision\0\u{3}session_load\0\u{3}multica_workspace\0\u{3}require_locked_use_auth\0\u{3}device_blackout\0\u{3}remote_workspace\0\u{3}application_access\0\u{4}U\u{4}file_guard\0\u{4}\u{14}voice_input\0\u{3}device_picker\0\u{2}\u{5}report\0\u{2}\u{18}desk\0\u{1}monitors\0\u{3}menu_bar\0\u{3}settings_section\0\u{4},app_update\0\u{3}can_rename_devices\0\u{3}ax_agent\0\u{b}presence\0\u{c}\u{e}\u{1}")
 
   fileprivate class _StorageClass {
     var _screen: Muster_App_Screen = .onboarding
@@ -16000,6 +16045,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
     var _multica: Muster_V1_MulticaStatus? = nil
     var _multicaPage: Muster_V1_MulticaPage? = nil
     var _vision: Muster_V1_VisionStatus? = nil
+    var _axAgent: Muster_V1_AxAgentStatus? = nil
     var _voiceInput: Muster_V1_VoiceInputStatus? = nil
     var _navigationPath: [Muster_App_Screen] = []
     var _multicaWorkspace: Muster_App_MulticaWorkspaceView? = nil
@@ -16062,6 +16108,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       _multica = source._multica
       _multicaPage = source._multicaPage
       _vision = source._vision
+      _axAgent = source._axAgent
       _voiceInput = source._voiceInput
       _navigationPath = source._navigationPath
       _multicaWorkspace = source._multicaWorkspace
@@ -16145,6 +16192,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         case 373: try { try decoder.decodeSingularMessageField(value: &_storage._settingsSection) }()
         case 417: try { try decoder.decodeSingularMessageField(value: &_storage._appUpdate) }()
         case 418: try { try decoder.decodeSingularBoolField(value: &_storage._canRenameDevices) }()
+        case 419: try { try decoder.decodeSingularMessageField(value: &_storage._axAgent) }()
         default: break
         }
       }
@@ -16313,6 +16361,9 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
       if _storage._canRenameDevices != false {
         try visitor.visitSingularBoolField(value: _storage._canRenameDevices, fieldNumber: 418)
       }
+      try { if let v = _storage._axAgent {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 419)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -16361,6 +16412,7 @@ nonisolated extension Muster_App_ViewModel: SwiftProtobuf.Message, SwiftProtobuf
         if _storage._multica != rhs_storage._multica {return false}
         if _storage._multicaPage != rhs_storage._multicaPage {return false}
         if _storage._vision != rhs_storage._vision {return false}
+        if _storage._axAgent != rhs_storage._axAgent {return false}
         if _storage._voiceInput != rhs_storage._voiceInput {return false}
         if _storage._navigationPath != rhs_storage._navigationPath {return false}
         if _storage._multicaWorkspace != rhs_storage._multicaWorkspace {return false}

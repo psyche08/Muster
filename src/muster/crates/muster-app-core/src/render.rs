@@ -231,6 +231,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
         multica_workspace: Some(crate::update::multica::view(state)),
         multica_page: Some(state.multica_page.clone()),
         vision: Some(state.vision.clone()),
+        ax_agent: Some(state.ax_agent.clone()),
         file_guard: crate::update::file_guard::view(state),
         menu_bar: crate::update::menu_bar::view(state),
         desk: crate::update::desk::view(state).map(Box::new),

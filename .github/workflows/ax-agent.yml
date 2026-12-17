@@ -1,0 +1,32 @@
+# addons/ax-agent (ADR 0534): a standalone Python package, checked on its own
+# so a change there does not run the Muster core suite and vice versa.
+# The tests use a fake `muster` executable and a scripted agent: no model
+# calls, no credentials, and no Mac.
+name: ax-agent
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["addons/ax-agent/**", ".github/workflows/ax-agent.yml"]
+  pull_request:
+    paths: ["addons/ax-agent/**", ".github/workflows/ax-agent.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: ruff, pytest (Python ${{ matrix.python }})
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: addons/ax-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e '.[test]' ruff
+      - run: ruff check src tests
+      - run: python -m pytest -q

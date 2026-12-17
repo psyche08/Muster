@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand};
 use muster_proto::v1::{self, request::Req, response::Resp};
 use muster_rpc::Client;
 
+mod ax;
 mod desk;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod tui;
@@ -53,6 +54,12 @@ enum Command {
     },
     /// This device
     Info,
+    /// The AX agent: background commands in apps the owner listed, and the
+    /// settings of its LLM endpoint (this Mac's owner only, ADR 0534)
+    Ax {
+        #[command(subcommand)]
+        command: ax::AxCommand,
+    },
     /// Keyboard and mouse sharing between Macs (the local owner's requests)
     Desk {
         #[command(subcommand)]
@@ -779,6 +786,11 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Rpc { request, timeout } => json_rpc(&client, &request, timeout).await?,
         Command::Desk { command } => desk::run(&client, command).await?,
+        Command::Ax { command } => {
+            // i18n: CLI diagnostic for the local owner's scripts
+            anyhow::ensure!(args.target.is_none(), "muster ax acts only on this Mac");
+            ax::run(&local, command).await?
+        }
         Command::Inspect { session } => {
             let target = args
                 .target

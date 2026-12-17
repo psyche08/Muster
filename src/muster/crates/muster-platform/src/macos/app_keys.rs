@@ -142,7 +142,10 @@ fn virtual_key(key: Key) -> u16 {
         Key::Space => 49,
         Key::Left => 123,
         Key::Right => 124,
+        Key::Up => 126,
+        Key::Down => 125,
         Key::Return => 36,
+        Key::Escape => 53,
         Key::Backspace => 51,
     }
 }
@@ -191,7 +194,10 @@ mod tests {
             (Key::Space, 49),
             (Key::Left, 123),
             (Key::Right, 124),
+            (Key::Up, 126),
+            (Key::Down, 125),
             (Key::Return, 36),
+            (Key::Escape, 53),
             (Key::Backspace, 51),
         ];
         for (key, code) in codes {

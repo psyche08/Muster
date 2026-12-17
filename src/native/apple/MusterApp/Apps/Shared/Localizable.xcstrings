@@ -437,6 +437,22 @@
         }
       }
     },
+    "API key header" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API key header"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Key 请求头"
+          }
+        }
+      }
+    },
     "API 地址" : {
       "localizations" : {
         "en" : {
@@ -481,6 +497,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按 API 价格折算的费用，并非订阅账单。价格快照：%@"
+          }
+        }
+      }
+    },
+    "AX agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX agent（辅助功能）"
           }
         }
       }
@@ -625,6 +657,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加 Mac"
+          }
+        }
+      }
+    },
+    "Add an app by its bundle ID, such as com.apple.TextEdit; changes to the list are saved at once. musterd still refuses Muster itself, system security apps, terminals, password managers, the agent apps Muster drives itself and any app that is not validly signed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an app by its bundle ID, such as com.apple.TextEdit; changes to the list are saved at once. musterd still refuses Muster itself, system security apps, terminals, password managers, the agent apps Muster drives itself and any app that is not validly signed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 bundle ID 添加应用，例如 com.apple.TextEdit；列表的改动会立即保存。musterd 仍会拒绝 Muster 自身、系统安全应用、Terminal 类应用、密码管理器、Muster 自己驱动的 agent 应用，以及任何没有有效签名的应用。"
           }
         }
       }
@@ -1016,6 +1064,22 @@
         }
       }
     },
+    "Apps the AX agent may drive" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps the AX agent may drive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AX agent 可以操作的应用"
+          }
+        }
+      }
+    },
     "Archive" : {
       "localizations" : {
         "en" : {
@@ -1096,6 +1160,22 @@
         }
       }
     },
+    "Authentication" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authentication"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "认证方式"
+          }
+        }
+      }
+    },
     "Available to enroll" : {
       "localizations" : {
         "en" : {
@@ -1140,6 +1220,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "基本"
+          }
+        }
+      }
+    },
+    "Bearer token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearer token"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearer token 请求头"
           }
         }
       }
@@ -1252,6 +1348,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "浏览器请求"
+          }
+        }
+      }
+    },
+    "Bundle ID" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bundle ID"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bundle ID（应用标识）"
           }
         }
       }
@@ -2260,6 +2372,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "当前文件内容"
+          }
+        }
+      }
+    },
+    "Default" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
           }
         }
       }
@@ -4906,6 +5034,22 @@
         }
       }
     },
+    "No apps yet. The AX agent drives no app until you add one." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No apps yet. The AX agent drives no app until you add one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有应用。添加应用之前，AX agent 不会操作任何应用。"
+          }
+        }
+      }
+    },
     "No assigned devices" : {
       "localizations" : {
         "en" : {
@@ -6573,6 +6717,22 @@
         }
       }
     },
+    "Reset AX Agent Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset AX Agent Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置 AX agent 设置"
+          }
+        }
+      }
+    },
     "Restart terminal" : {
       "localizations" : {
         "en" : {
@@ -8130,6 +8290,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "测试连接"
+          }
+        }
+      }
+    },
+    "The ax-agent addon drives the apps listed below in the background, through musterd's Accessibility commands. Text it reads from them, such as titles, labels and field values, is sent to the endpoint above. The API Key is write-only: it is kept in musterd's own keychain item and never leaves musterd; the addon gets a short-lived local token instead. Test connection uses the saved settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ax-agent addon drives the apps listed below in the background, through musterd's Accessibility commands. Text it reads from them, such as titles, labels and field values, is sent to the endpoint above. The API Key is write-only: it is kept in musterd's own keychain item and never leaves musterd; the addon gets a short-lived local token instead. Test connection uses the saved settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ax-agent 插件通过 musterd 的辅助功能命令在后台操作下面列出的应用。它从这些应用读取的文字（例如标题、标签和输入框内容）会发送到上面配置的服务。API Key 只能写入：它保存在 musterd 自己的钥匙串条目里，不会离开 musterd；插件只会拿到一个短期有效的本地 token。测试连接使用已保存的设置。"
           }
         }
       }
