@@ -25,9 +25,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Caller, ClientState, Compiled, Decision, DroppedRule, Event, EventKind, EventRecord,
-    ExtensionStatus, MAX_EVENTS, Mode, Operation, Owner, Process, Role, Rule, RuleSet, Scope,
-    Stats, Target, TargetList, Verdict, within,
+    Ancestry, Caller, ClientState, Compiled, Decision, DroppedRule, Event, EventKind, EventRecord,
+    ExtensionStatus, Identity, Lineage, MAX_DEPTH, MAX_EVENTS, Mode, Operation, Owner, Pid,
+    Process, Role, Rule, RuleSet, Scope, Stats, Target, TargetList, Verdict, within,
 };
 
 /// The stored rule set inside the extension's directory.
@@ -51,6 +51,8 @@ pub type ReadRoots = dyn Fn(&AtomicI32) -> Vec<ProcessRoot> + Send + Sync;
 /// The file systems mounted now, as the system last recorded them: never
 /// waits for one (`getfsstat` with `MNT_NOWAIT`).
 pub type ReadMounts = dyn Fn() -> Vec<Mount> + Send + Sync;
+/// Every running process the process table shows, for the process tree.
+pub type ReadProcesses = dyn Fn() -> Vec<Running> + Send + Sync;
 
 /// What the engine asks the system, replaced in tests.
 pub struct System {
@@ -58,6 +60,7 @@ pub struct System {
     pub startup: Vec<Vec<u8>>,
     pub roots: Arc<ReadRoots>,
     pub mounts: Box<ReadMounts>,
+    pub processes: Box<ReadProcesses>,
 }
 
 impl System {
@@ -67,8 +70,19 @@ impl System {
             startup: startup_volumes(),
             roots: Arc::new(process_roots),
             mounts: Box::new(system_mounts),
+            processes: Box::new(running_processes),
         }
     }
+}
+
+/// A process running when the process tree started (ADR 0525).
+#[derive(Clone, Debug)]
+pub struct Running {
+    pub pid: i32,
+    pub parent: i32,
+    /// When it started, in microseconds: a parent starts before its child.
+    pub started: u64,
+    pub identity: Identity,
 }
 
 /// One mounted file system.
@@ -108,6 +122,9 @@ pub struct Engine {
     roots_notice: Mutex<String>,
     /// Why the policy a profile forces is not in force (`ExtensionStatus`).
     policy_error: Mutex<String>,
+    /// Who started whom, for rules with `tree:` entries (ADR 0525). Never
+    /// held while another lock is taken.
+    tree: Mutex<Lineage>,
     denied: AtomicU64,
     audited: AtomicU64,
     deadline_allows: AtomicU64,
@@ -188,6 +205,7 @@ impl Engine {
             reading: Arc::new(AtomicI32::new(0)),
             roots_notice: Mutex::new(String::new()),
             policy_error: Mutex::new(String::new()),
+            tree: Mutex::new(Lineage::default()),
             denied: AtomicU64::new(0),
             audited: AtomicU64::new(0),
             deadline_allows: AtomicU64::new(0),
@@ -430,13 +448,73 @@ impl Engine {
     /// Decides one event and records a denial or an audit. Takes no lock an
     /// apply holds while it waits or writes.
     pub fn evaluate(&self, event: &Event, pid: i32) -> Verdict {
-        let (compiled, era) = {
-            let active = self.read();
-            (active.compiled.clone(), active.era)
-        };
+        let (compiled, era) = self.compiled();
         let verdict = compiled.evaluate(event);
         self.note(&compiled, era, event, pid, verdict);
         verdict
+    }
+
+    /// Decides one event of the process `actor`, whose parent the event
+    /// names as `parent`. When a rule in force has `tree:` entries, the
+    /// event carries the process's ancestors from the process tree, or none
+    /// when the tree holds neither (ADR 0525).
+    pub fn judge(&self, event: &Event, actor: Pid, parent: Pid) -> Verdict {
+        let (compiled, era) = self.compiled();
+        let verdict = if compiled.uses_ancestry() {
+            let tree = self.tree.lock().unwrap_or_else(|e| e.into_inner());
+            let mut ancestors = [Process::default(); MAX_DEPTH];
+            let ancestry = match tree.ancestors(actor, parent, &mut ancestors) {
+                Some(count) => Ancestry::Known(&ancestors[..count]),
+                None => Ancestry::Unknown,
+            };
+            compiled.evaluate(&Event { ancestry, ..*event })
+        } else {
+            compiled.evaluate(event)
+        };
+        self.note(&compiled, era, event, actor.pid, verdict);
+        verdict
+    }
+
+    fn compiled(&self) -> (Arc<Compiled>, u64) {
+        let active = self.read();
+        (active.compiled.clone(), active.era)
+    }
+
+    /// Whether a rule in force has `tree:` entries, and so needs the
+    /// process tree.
+    pub fn uses_ancestry(&self) -> bool {
+        self.read().compiled.uses_ancestry()
+    }
+
+    fn lineage(&self) -> std::sync::MutexGuard<'_, Lineage> {
+        self.tree.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `child` forked from `parent`.
+    pub fn fork(&self, child: Pid, parent: Pid) {
+        self.lineage().fork(child, parent);
+    }
+
+    /// The process `old` ran a new executable and is now `new`.
+    pub fn exec(&self, old: Pid, new: Pid, parent: Pid, identity: Identity) {
+        self.lineage().exec(old, new, parent, identity);
+    }
+
+    pub fn exit(&self, pid: Pid) {
+        self.lineage().exit(pid);
+    }
+
+    /// Fills the process tree with the processes running now, parents
+    /// first, and returns how many processes it holds. Run it once the
+    /// fork, exec and exit notifications arrive, so that none is missed.
+    pub fn backfill(&self) -> usize {
+        let mut running = (self.system.processes)();
+        running.sort_by_key(|p| (p.started, p.pid));
+        let mut tree = self.lineage();
+        for process in running {
+            tree.backfill(process.pid, process.parent, process.identity);
+        }
+        tree.len()
     }
 
     /// Counts and records a denial or an audit.
@@ -655,6 +733,7 @@ fn mount_showing(rules: &[Rule], mounts: &[Mount]) -> Option<String> {
                 kind: EventKind::Mount,
                 detail: mount.detail,
                 process: Process::default(),
+                ancestry: Ancestry::Unknown,
                 targets: &targets,
             });
             (verdict.decision == Decision::Deny).then(|| {
@@ -687,6 +766,7 @@ fn root_under_rule(set: &RuleSet, roots: &[ProcessRoot]) -> Option<String> {
             kind: EventKind::Chroot,
             detail: 0,
             process: Process::default(),
+            ancestry: Ancestry::Unknown,
             targets: &targets,
         });
         (verdict.decision == Decision::Deny).then(|| {
@@ -793,6 +873,122 @@ fn process_roots(reading: &AtomicI32) -> Vec<ProcessRoot> {
 
 #[cfg(not(target_os = "macos"))]
 fn process_roots(_reading: &AtomicI32) -> Vec<ProcessRoot> {
+    Vec::new()
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<libc::pid_t> {
+    // SAFETY: with a null buffer proc_listallpids only counts.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let Ok(count) = usize::try_from(count) else {
+        return Vec::new();
+    };
+    let room = count + 64;
+    let mut pids = vec![0 as libc::pid_t; room];
+    let Ok(bytes) = i32::try_from(room * std::mem::size_of::<libc::pid_t>()) else {
+        return Vec::new();
+    };
+    // SAFETY: the buffer has room for `bytes` bytes.
+    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    pids.truncate(usize::try_from(filled).unwrap_or_default().min(room));
+    pids.retain(|pid| *pid > 0);
+    pids
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    /// `<sys/codesign.h>`; not in the libc crate.
+    fn csops(
+        pid: libc::pid_t,
+        ops: libc::c_uint,
+        useraddr: *mut libc::c_void,
+        usersize: libc::size_t,
+    ) -> libc::c_int;
+}
+
+#[cfg(target_os = "macos")]
+mod cs {
+    pub const OPS_STATUS: libc::c_uint = 0;
+    pub const OPS_CDHASH: libc::c_uint = 5;
+    pub const OPS_IDENTITY: libc::c_uint = 11;
+    pub const OPS_TEAMID: libc::c_uint = 14;
+    pub const PLATFORM_BINARY: u32 = 0x0400_0000;
+}
+
+/// A signing identifier or team as `csops` returns it: a blob header of
+/// eight bytes (magic and length), then a NUL-terminated string. Empty when
+/// the process has none.
+#[cfg(target_os = "macos")]
+fn signing_string(pid: libc::pid_t, op: libc::c_uint) -> Box<[u8]> {
+    let mut blob = [0u8; 8 + 256];
+    // SAFETY: a buffer of blob.len() bytes.
+    let got = unsafe { csops(pid, op, blob.as_mut_ptr().cast(), blob.len()) };
+    if got != 0 {
+        return Box::default();
+    }
+    blob[8..].iter().copied().take_while(|b| *b != 0).collect()
+}
+
+/// Who `pid` is, as far as the process table and its code signature say.
+#[cfg(target_os = "macos")]
+fn running(pid: libc::pid_t) -> Option<Running> {
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    // SAFETY: a buffer of `size` bytes for one proc_bsdinfo.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if got != size {
+        return None;
+    }
+    // SAFETY: proc_pidinfo filled it in (zeroed before).
+    let info = unsafe { info.assume_init() };
+    let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: a buffer of path.len() bytes.
+    let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+    let executable: Box<[u8]> = match usize::try_from(len) {
+        Ok(len) if len > 0 => path[..len.min(path.len())].into(),
+        _ => return None,
+    };
+    let mut flags = 0u32;
+    // SAFETY: four bytes for the status flags.
+    let status = unsafe { csops(pid, cs::OPS_STATUS, (&raw mut flags).cast(), 4) };
+    if status != 0 {
+        flags = 0;
+    }
+    let mut cdhash = [0u8; 20];
+    // SAFETY: twenty bytes for the code directory hash.
+    let hashed = unsafe { csops(pid, cs::OPS_CDHASH, cdhash.as_mut_ptr().cast(), 20) } == 0;
+    Some(Running {
+        pid,
+        parent: i32::try_from(info.pbi_ppid).unwrap_or(0),
+        started: info.pbi_start_tvsec.saturating_mul(1_000_000) + info.pbi_start_tvusec,
+        identity: Identity {
+            executable,
+            signing_id: signing_string(pid, cs::OPS_IDENTITY),
+            team_id: signing_string(pid, cs::OPS_TEAMID),
+            cdhash: (hashed && cdhash != [0; 20]).then_some(cdhash),
+            codesigning_flags: flags,
+            platform_binary: flags & cs::PLATFORM_BINARY != 0,
+        },
+    })
+}
+
+/// Every process the process table shows, as root sees them; one that
+/// exits while it is read is left out.
+#[cfg(target_os = "macos")]
+fn running_processes() -> Vec<Running> {
+    all_pids().into_iter().filter_map(running).collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn running_processes() -> Vec<Running> {
     Vec::new()
 }
 
@@ -952,6 +1148,54 @@ pub struct MfgProcess {
     pub codesigning_flags: u32,
     pub pid: i32,
     pub platform_binary: bool,
+    /// The audit token's pid version, which every exec changes.
+    pub pidversion: u32,
+    /// The parent's pid and pid version (`parent_audit_token`), for a
+    /// process the process tree does not hold yet.
+    pub parent_pid: i32,
+    pub parent_pidversion: u32,
+}
+
+impl MfgProcess {
+    fn actor(&self) -> Pid {
+        Pid::new(self.pid, self.pidversion)
+    }
+
+    fn parent(&self) -> Pid {
+        Pid::new(self.parent_pid, self.parent_pidversion)
+    }
+
+    /// Who it is, for the process tree.
+    ///
+    /// # Safety
+    /// The byte slices and `cdhash` must be valid for the call.
+    unsafe fn identity(&self) -> Identity {
+        // SAFETY: the caller's contract above.
+        let process = unsafe { self.process() };
+        Identity::of(&process)
+    }
+
+    /// # Safety
+    /// The byte slices and `cdhash` must be valid for the borrow.
+    unsafe fn process(&self) -> Process<'_> {
+        let cdhash = if self.cdhash.is_null() {
+            None
+        } else {
+            // SAFETY: a non-null cdhash points to 20 bytes.
+            Some(unsafe { &*self.cdhash.cast::<[u8; 20]>() })
+        };
+        // SAFETY: the byte slices live for the borrow.
+        unsafe {
+            Process {
+                executable: self.executable.slice(),
+                signing_id: self.signing_id.slice(),
+                team_id: self.team_id.slice(),
+                cdhash,
+                codesigning_flags: self.codesigning_flags,
+                platform_binary: self.platform_binary,
+            }
+        }
+    }
 }
 
 /// One file of an event: `path` alone for an existing file, `path` (its
@@ -1058,7 +1302,7 @@ unsafe fn with_event<R>(
     process: *const MfgProcess,
     targets: *const MfgTarget,
     count: usize,
-    then: impl FnOnce(&Event, i32) -> R,
+    then: impl FnOnce(&Event, &MfgProcess) -> R,
 ) -> Option<R> {
     let kind = EventKind::from_raw(event)?;
     if process.is_null() || targets.is_null() || count == 0 || count > MAX_TARGETS {
@@ -1066,23 +1310,8 @@ unsafe fn with_event<R>(
     }
     // SAFETY: checked non-null; valid for the call per the contract.
     let raw = unsafe { &*process };
-    let cdhash = if raw.cdhash.is_null() {
-        None
-    } else {
-        // SAFETY: a non-null cdhash points to 20 bytes.
-        Some(unsafe { &*raw.cdhash.cast::<[u8; 20]>() })
-    };
     // SAFETY: the byte slices live for the call.
-    let process = unsafe {
-        Process {
-            executable: raw.executable.slice(),
-            signing_id: raw.signing_id.slice(),
-            team_id: raw.team_id.slice(),
-            cdhash,
-            codesigning_flags: raw.codesigning_flags,
-            platform_binary: raw.platform_binary,
-        }
-    };
+    let process = unsafe { raw.process() };
     let mut files = [Target::file(b"", Role::Source); MAX_TARGETS];
     // SAFETY: `count` targets, checked above.
     let raw_targets = unsafe { std::slice::from_raw_parts(targets, count) };
@@ -1105,9 +1334,10 @@ unsafe fn with_event<R>(
         kind,
         detail,
         process,
+        ancestry: Ancestry::Unknown,
         targets: &files[..count],
     };
-    Some(then(&event, raw.pid))
+    Some(then(&event, raw))
 }
 
 /// Decides one event. `event` is an `MFG_EVENT_*` value; `detail` the
@@ -1134,8 +1364,8 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
     let decided = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the caller's contract above.
         unsafe {
-            with_event(event, detail, process, targets, count, |event, pid| {
-                engine.evaluate(event, pid)
+            with_event(event, detail, process, targets, count, |event, raw| {
+                engine.judge(event, raw.actor(), raw.parent())
             })
         }
     }));
@@ -1146,6 +1376,109 @@ pub unsafe extern "C" fn muster_fileguard_evaluate(
             Verdict::FAIL_OPEN.into()
         }
     }
+}
+
+/// Runs `f` on a live engine, catching a panic, which counts as an error.
+///
+/// # Safety
+/// `engine` must be null or live.
+unsafe fn on_engine<R: Default>(engine: *const Engine, f: impl FnOnce(&Engine) -> R) -> R {
+    // SAFETY: the caller's contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return R::default();
+    };
+    catch_unwind(AssertUnwindSafe(|| f(engine))).unwrap_or_else(|_| {
+        engine.count_error();
+        R::default()
+    })
+}
+
+/// Whether a rule in force has `tree:` entries: the extension then feeds
+/// the process tree (ADR 0525).
+///
+/// # Safety
+/// `engine` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_uses_ancestry(engine: *const Engine) -> bool {
+    // SAFETY: the caller's contract above.
+    unsafe { on_engine(engine, Engine::uses_ancestry) }
+}
+
+/// `ES_EVENT_TYPE_NOTIFY_FORK`: the process `child` (pid and pid version)
+/// forked from `parent`.
+///
+/// # Safety
+/// `engine` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_fork(
+    engine: *const Engine,
+    child: i32,
+    child_version: u32,
+    parent: i32,
+    parent_version: u32,
+) {
+    // SAFETY: the caller's contract above.
+    unsafe {
+        on_engine(engine, |engine| {
+            engine.fork(
+                Pid::new(child, child_version),
+                Pid::new(parent, parent_version),
+            );
+        });
+    }
+}
+
+/// `ES_EVENT_TYPE_NOTIFY_EXEC`: the process of pid version `old_version`
+/// is now `process` (the event's target, with its new pid version and its
+/// parent).
+///
+/// # Safety
+/// `engine` must be null or live; `process` must be null or point to a
+/// valid `MfgProcess`, borrowed for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_exec(
+    engine: *const Engine,
+    process: *const MfgProcess,
+    old_version: u32,
+) {
+    // SAFETY: the caller's contract above.
+    let Some(raw) = (unsafe { process.as_ref() }) else {
+        return;
+    };
+    // SAFETY: the caller's contract above.
+    unsafe {
+        on_engine(engine, |engine| {
+            let identity = raw.identity();
+            engine.exec(
+                Pid::new(raw.pid, old_version),
+                raw.actor(),
+                raw.parent(),
+                identity,
+            );
+        });
+    }
+}
+
+/// `ES_EVENT_TYPE_NOTIFY_EXIT`.
+///
+/// # Safety
+/// `engine` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_exit(engine: *const Engine, pid: i32, version: u32) {
+    // SAFETY: the caller's contract above.
+    unsafe { on_engine(engine, |engine| engine.exit(Pid::new(pid, version))) }
+}
+
+/// Fills the process tree with the processes running now; call it after
+/// subscribing to the fork, exec and exit notifications. Returns how many
+/// processes the tree holds.
+///
+/// # Safety
+/// `engine` must be null or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn muster_fileguard_backfill(engine: *const Engine) -> usize {
+    // SAFETY: the caller's contract above.
+    unsafe { on_engine(engine, Engine::backfill) }
 }
 
 /// Looks for a process whose root directory is a block rule's path, inside
@@ -1327,7 +1660,7 @@ pub unsafe extern "C" fn muster_fileguard_buffer_free(buffer: MfgBuffer) {
 mod tests {
     use super::*;
     use muster_fileguard::{
-        FREAD, FWRITE, MOUNT_APFS, MOUNT_NULLFS, MOUNT_READ_ONLY, MuteKind, O_TRUNC,
+        FREAD, FWRITE, MOUNT_APFS, MOUNT_NULLFS, MOUNT_READ_ONLY, MuteKind, O_TRUNC, Others,
     };
     use std::ffi::CString;
     use std::mem::{offset_of, size_of};
@@ -1342,6 +1675,7 @@ mod tests {
         /// While set, reading the process roots hangs on process 66 until
         /// the test sends.
         stuck: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+        processes: Arc<Mutex<Vec<Running>>>,
     }
 
     impl Fake {
@@ -1349,9 +1683,11 @@ mod tests {
             let roots = self.roots.clone();
             let stuck = self.stuck.clone();
             let mounts = self.mounts.clone();
+            let processes = self.processes.clone();
             System {
                 startup: vec![b"/dev/disk3s5".to_vec()],
                 mounts: Box::new(move || mounts.lock().unwrap().clone()),
+                processes: Box::new(move || processes.lock().unwrap().clone()),
                 roots: Arc::new(move |reading: &AtomicI32| {
                     if let Some(wait) = stuck.lock().unwrap().take() {
                         reading.store(66, Ordering::SeqCst);
@@ -1379,7 +1715,10 @@ mod tests {
                     "signing:platform:com.apple.backupd".parse().unwrap(),
                 ],
                 allow_platform_binaries: false,
-                refused: None,
+                refused: Vec::new(),
+                policy: String::new(),
+                disabled: false,
+                others: Others::Block,
                 note: String::new(),
             }],
         )
@@ -1395,6 +1734,9 @@ mod tests {
             codesigning_flags: muster_fileguard::CS_VALID | muster_fileguard::CS_SIGNED,
             pid,
             platform_binary: true,
+            pidversion: 0,
+            parent_pid: 0,
+            parent_pidversion: 0,
         }
     }
 
@@ -1478,7 +1820,10 @@ mod tests {
                 mode: Mode::Block,
                 allowed: vec!["team:ABCDE12345".parse().unwrap()],
                 allow_platform_binaries: false,
-                refused: None,
+                refused: Vec::new(),
+                policy: String::new(),
+                disabled: false,
+                others: Others::Block,
                 note: String::new(),
             }],
         )
@@ -1493,16 +1838,172 @@ mod tests {
             .any(|t| t.kind == MuteKind::Prefix && path.starts_with(&t.path))
     }
 
+    const SEALED: u32 = muster_fileguard::CS_VALID
+        | muster_fileguard::CS_SIGNED
+        | muster_fileguard::CS_RUNTIME
+        | muster_fileguard::CS_FORCED_LV;
+
+    fn running(pid: i32, parent: i32, started: u64, executable: &str, team: &str) -> Running {
+        Running {
+            pid,
+            parent,
+            started,
+            identity: Identity {
+                executable: executable.as_bytes().into(),
+                signing_id: b"com.example.app".as_slice().into(),
+                team_id: team.as_bytes().into(),
+                cdhash: None,
+                codesigning_flags: SEALED,
+                platform_binary: false,
+            },
+        }
+    }
+
+    /// `/bin/cat`, as process `pid` version `version` with its parent.
+    fn cat(pid: i32, version: u32, parent: (i32, u32)) -> MfgProcess {
+        MfgProcess {
+            executable: bytes(b"/bin/cat"),
+            signing_id: bytes(b"com.apple.cat"),
+            team_id: bytes(b""),
+            cdhash: std::ptr::null(),
+            codesigning_flags: muster_fileguard::CS_VALID | muster_fileguard::CS_SIGNED,
+            pid,
+            platform_binary: true,
+            pidversion: version,
+            parent_pid: parent.0,
+            parent_pidversion: parent.1,
+        }
+    }
+
+    /// This test process, as the process table and its signature show it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_process_table_shows_this_process_and_its_parent() {
+        let me = std::process::id() as i32;
+        let found = super::running(me).expect("this process");
+        // SAFETY: getppid cannot fail.
+        assert_eq!(found.parent, unsafe { libc::getppid() });
+        let exe = std::env::current_exe().unwrap();
+        let shown = String::from_utf8(found.identity.executable.to_vec()).unwrap();
+        assert!(
+            shown.ends_with(exe.file_name().unwrap().to_str().unwrap()),
+            "{shown}"
+        );
+        assert!(found.started > 0);
+        // A test binary is signed ad hoc by the linker: no team.
+        assert!(found.identity.team_id.is_empty());
+        let all = super::running_processes();
+        assert!(all.iter().any(|p| p.pid == me));
+        assert!(all.iter().any(|p| p.pid == 1) || all.len() > 1);
+    }
+
+    const MFG_ALLOW: u32 = 0;
+    const MFG_DENY: u32 = 1;
+
+    /// A rule like an MSanta policy: the terminal's team may read anywhere
+    /// in the process tree, the launcher's team may not, nobody else may.
+    #[test]
+    fn a_tree_rule_judges_a_process_by_who_started_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Fake::default();
+        // Started out of order: the tree is filled parents first.
+        *fake.processes.lock().unwrap() = vec![
+            running(
+                200,
+                100,
+                30,
+                "/Applications/Term.app/Contents/MacOS/Term",
+                "ABCDE12345",
+            ),
+            running(1, 0, 10, "/sbin/launchd", ""),
+            running(
+                100,
+                1,
+                20,
+                "/Applications/Launcher.app/Contents/MacOS/Launcher",
+                "ZZZZZ99999",
+            ),
+            running(
+                300,
+                1,
+                40,
+                "/Applications/Other.app/Contents/MacOS/Other",
+                "QQQQQ11111",
+            ),
+        ];
+        let engine = Engine::open_with(dir.path(), fake.system());
+        assert!(!engine.uses_ancestry());
+        let set = RuleSet::new(
+            1,
+            vec![Rule {
+                id: "agents".into(),
+                path: "/Users/example/.claude".into(),
+                scope: Scope::Subtree,
+                operations: Operation::ALL.to_vec(),
+                mode: Mode::Block,
+                allowed: vec!["tree:team:ABCDE12345".parse().unwrap()],
+                allow_platform_binaries: false,
+                refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
+                policy: "Agents".into(),
+                disabled: false,
+                others: Others::Block,
+                note: String::new(),
+            }],
+        );
+        engine.apply(&set.to_json(), OWNER.into()).unwrap();
+        // SAFETY: a live engine.
+        assert!(unsafe { muster_fileguard_uses_ancestry(&engine) });
+        assert_eq!(unsafe { muster_fileguard_backfill(&engine) }, 4);
+        let target = [file(b"/Users/example/.claude/settings.json", 0)];
+        let read = |process: &MfgProcess| {
+            evaluate(&engine, process, EventKind::Open, FREAD, &target).decision
+        };
+        // A shell of the terminal forks and runs cat: allowed, by the
+        // terminal, which is closer than the launcher.
+        unsafe { muster_fileguard_fork(&engine, 400, 7, 200, 3) };
+        let image = cat(400, 8, (200, 3));
+        unsafe { muster_fileguard_exec(&engine, &image, 7) };
+        assert_eq!(read(&image), MFG_ALLOW);
+        // A cat the tree has not heard of yet is judged by its parent.
+        assert_eq!(read(&cat(401, 2, (200, 3))), MFG_ALLOW);
+        assert_eq!(read(&cat(402, 2, (300, 1))), MFG_DENY);
+        // Neither it nor its parent is known: its ancestry is unknown.
+        assert_eq!(read(&cat(403, 2, (999, 1))), MFG_DENY);
+        // The launcher itself is blocked.
+        let launcher = MfgProcess {
+            executable: bytes(b"/Applications/Launcher.app/Contents/MacOS/Launcher"),
+            team_id: bytes(b"ZZZZZ99999"),
+            platform_binary: false,
+            codesigning_flags: SEALED,
+            ..cat(100, 5, (1, 1))
+        };
+        assert_eq!(read(&launcher), MFG_DENY);
+        // The terminal exits; what it started keeps its ancestry.
+        unsafe { muster_fileguard_exit(&engine, 200, 3) };
+        assert_eq!(read(&image), MFG_ALLOW);
+        unsafe { muster_fileguard_exit(&engine, 400, 8) };
+        // Pid 400 used again, by a process the other app starts.
+        unsafe { muster_fileguard_fork(&engine, 400, 9, 300, 1) };
+        assert_eq!(read(&cat(400, 9, (300, 1))), MFG_DENY);
+        // Unreadable calls change nothing.
+        unsafe { muster_fileguard_exec(&engine, std::ptr::null(), 0) };
+        unsafe { muster_fileguard_exit(std::ptr::null(), 1, 1) };
+        assert!(!unsafe { muster_fileguard_uses_ancestry(std::ptr::null()) });
+    }
+
     /// The header's `_Static_assert`s pin the same numbers.
     #[test]
     fn the_c_layout_matches_the_header() {
         assert_eq!(size_of::<MfgBytes>(), 16);
         assert_eq!(size_of::<MfgBuffer>(), 16);
-        assert_eq!(size_of::<MfgProcess>(), 72);
+        assert_eq!(size_of::<MfgProcess>(), 80);
         assert_eq!(offset_of!(MfgProcess, cdhash), 48);
         assert_eq!(offset_of!(MfgProcess, codesigning_flags), 56);
         assert_eq!(offset_of!(MfgProcess, pid), 60);
         assert_eq!(offset_of!(MfgProcess, platform_binary), 64);
+        assert_eq!(offset_of!(MfgProcess, pidversion), 68);
+        assert_eq!(offset_of!(MfgProcess, parent_pid), 72);
+        assert_eq!(offset_of!(MfgProcess, parent_pidversion), 76);
         assert_eq!(size_of::<MfgTarget>(), 40);
         assert_eq!(offset_of!(MfgTarget, role), 32);
         assert_eq!(offset_of!(MfgTarget, truncated), 36);
@@ -1550,6 +2051,9 @@ mod tests {
             codesigning_flags: muster_fileguard::CS_VALID | muster_fileguard::CS_SIGNED,
             pid: 4242,
             platform_binary: true,
+            pidversion: 0,
+            parent_pid: 0,
+            parent_pidversion: 0,
         };
         let target = MfgTarget {
             path: bytes(b"/Users/example/Contracts/a.pdf"),
@@ -1703,7 +2207,10 @@ mod tests {
                 mode: Mode::Block,
                 allowed: Vec::new(),
                 allow_platform_binaries: false,
-                refused: None,
+                refused: Vec::new(),
+                policy: String::new(),
+                disabled: false,
+                others: Others::Block,
                 note: String::new(),
             }],
         )
@@ -1727,6 +2234,7 @@ mod tests {
                     executable: b"/sbin/mount_apfs",
                     ..Process::default()
                 },
+                ancestry: Ancestry::Unknown,
                 targets: &targets,
             };
             engine.evaluate(&event, 9)
@@ -1767,6 +2275,7 @@ mod tests {
                 kind: EventKind::Unlink,
                 detail: 0,
                 process,
+                ancestry: Ancestry::Unknown,
                 targets: &targets,
             },
             9,
@@ -1942,6 +2451,9 @@ mod tests {
             codesigning_flags: 0,
             pid: 1,
             platform_binary: false,
+            pidversion: 0,
+            parent_pid: 0,
+            parent_pidversion: 0,
         };
         let target = MfgTarget {
             path: bytes(b"/x"),
@@ -1999,6 +2511,7 @@ mod tests {
                     kind: EventKind::Unlink,
                     detail: 0,
                     process,
+                    ancestry: Ancestry::Unknown,
                     targets: &targets,
                 },
                 7,
@@ -2115,6 +2628,7 @@ mod tests {
                 executable: b"/bin/rm",
                 ..Process::default()
             },
+            ancestry: Ancestry::Unknown,
             targets: &targets,
         };
         assert_eq!(engine.evaluate(&unlink, 9).decision, Decision::Deny);
@@ -2348,7 +2862,10 @@ mod tests {
             mode,
             allowed: Vec::new(),
             allow_platform_binaries: false,
-            refused: None,
+            refused: Vec::new(),
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             note: String::new(),
         };
         let set = |rules: Vec<Rule>| RuleSet {
@@ -2418,7 +2935,10 @@ mod tests {
                     mode: *mode,
                     allowed: Vec::new(),
                     allow_platform_binaries: false,
-                    refused: None,
+                    refused: Vec::new(),
+                    policy: String::new(),
+                    disabled: false,
+                    others: Others::Block,
                     note: String::new(),
                 })
                 .collect(),
@@ -2456,12 +2976,17 @@ mod tests {
         // A rule of the default policy that lists nobody yet blocks nothing,
         // and covers nothing for a rule that comes after it (ADR 0522).
         let mut listing_nobody = set(&[("/Users/example", Subtree, Block)]);
-        listing_nobody.rules[0].refused = Some(Vec::new());
+        listing_nobody.rules[0].others = Others::Allow;
         assert!(!blocks_more(&current, &listing_nobody));
         assert!(blocks_more(&listing_nobody, &current));
         let mut listing_one = listing_nobody.clone();
-        listing_one.rules[0].refused = Some(vec!["team:ABCDE12345".parse().unwrap()]);
+        listing_one.rules[0].refused = vec!["team:ABCDE12345".parse().unwrap()];
         assert!(blocks_more(&current, &listing_one));
+        // A turned-off rule blocks nothing either (ADR 0525).
+        let mut off = set(&[("/Users/example", Subtree, Block)]);
+        off.rules[0].disabled = true;
+        assert!(!blocks_more(&current, &off));
+        assert!(blocks_more(&off, &current));
     }
 
     /// A profile's policy replaces the rules whoever manages them, nobody

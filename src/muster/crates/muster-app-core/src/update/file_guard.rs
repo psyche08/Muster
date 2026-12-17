@@ -21,8 +21,9 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
-    Allowed, ClientState, DEFAULT_PATHS, DroppedRule, ExtensionStatus, Field, Mode, Operation,
-    READ_GUARDS, Rule, RuleError, RuleSet, Scope, SigningTeam, access_profile, policy_profile,
+    Allowed, ClientState, DEFAULT_PATHS, DroppedRule, ExtensionStatus, Field, Imported, Listed,
+    MAX_POLICY_NAME, Mode, Operation, Others, READ_GUARDS, Rule, RuleError, RuleSet, Scope,
+    SigningTeam, access_profile, import_policy, policy_profile,
 };
 use muster_i18n::{k, t};
 use muster_proto::app::file_guard_action::Action;
@@ -43,6 +44,15 @@ const DEVICE_MANAGEMENT_URL: &str =
     "x-apple.systempreferences:com.apple.Profiles-Settings.extension";
 const PROFILE_FILE: &str = "Muster File Access Policy.mobileconfig"; // i18n: a file name, not shown as text
 const ACCESS_PROFILE_FILE: &str = "Muster File Protection Access.mobileconfig"; // i18n: a file name, not shown as text
+/// MSanta's policy on this Mac, which the default policy and an import
+/// with no file read (ADR 0525).
+const MSANTA_POLICY: &str = "~/Library/Application Support/MSanta/consumer-policy.json"; // i18n: a path, not shown as text
+/// The kinds of an editor's identity row (FileGuardIdentityView.kind).
+const KIND_TEAM: &str = "team"; // i18n: a protocol literal
+const KIND_SIGNING: &str = "signing"; // i18n: a protocol literal
+const KIND_PATH: &str = "path"; // i18n: a protocol literal
+const KIND_CDHASH: &str = "cdhash"; // i18n: a protocol literal
+const PLATFORM: &str = "platform"; // i18n: a protocol literal
 
 /// The effect in flight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +87,7 @@ pub enum Request {
 
 #[derive(Debug)]
 struct Editor {
-    /// The rule being changed; None for a new one.
+    /// The policy being changed (its first rule's id); None for a new one.
     original: Option<String>,
     rule: app::FileGuardRuleView,
     error: Option<RuleError>,
@@ -103,8 +113,13 @@ pub struct FileGuard {
     /// extension reports them forced.
     profile: Option<Vec<Rule>>,
     /// The default policy, resolved on this Mac: the draft while the
-    /// extension has no rules (ADR 0522).
+    /// extension has no rules (ADR 0522); MSanta's policy here when there
+    /// is one (ADR 0525).
     defaults: Option<Vec<Rule>>,
+    /// Where the defaults came from, said while the draft is them.
+    defaults_note: String,
+    /// MSanta's policy file on this Mac, when there is one to import.
+    local_policy: Option<String>,
 }
 
 impl FileGuard {
@@ -118,7 +133,11 @@ impl FileGuard {
     ) -> Option<Request> {
         let kind = Action::try_from(action.action).ok()?;
         if self.defaults.is_none() {
-            self.defaults = Some(default_rules(resolve));
+            let local = resolve(MSANTA_POLICY).path;
+            self.local_policy = Path::new(&local).is_file().then_some(local);
+            let (rules, note) = default_rules(self.local_policy.as_deref(), resolve);
+            self.defaults = Some(rules);
+            self.defaults_note = note;
             if !self.loaded && !self.dirty {
                 self.draft = self.base_rules();
             }
@@ -140,10 +159,13 @@ impl FileGuard {
             }
             Action::Install | Action::Uninstall => None,
             Action::Edit if self.can_edit() => {
-                let original = self.draft.iter().find(|r| r.id == action.rule_id);
+                let groups = policies(&self.draft);
+                let original = groups.iter().find(|g| g[0].id == action.rule_id);
                 self.editor = Some(Editor {
-                    original: original.map(|r| r.id.clone()),
-                    rule: original.map(rule_view).unwrap_or_else(new_rule_view),
+                    original: original.map(|g| g[0].id.clone()),
+                    rule: original
+                        .map(|g| policy_view(g))
+                        .unwrap_or_else(new_rule_view),
                     error: None,
                 });
                 None
@@ -157,12 +179,38 @@ impl FileGuard {
                 None
             }
             Action::Remove if self.can_edit() => {
-                let before = self.draft.len();
-                self.draft.retain(|r| r.id != action.rule_id);
-                self.dirty |= self.draft.len() != before;
+                let ids = policy_ids(&self.draft, &action.rule_id);
+                self.draft.retain(|r| !ids.contains(&r.id));
+                self.dirty |= !ids.is_empty();
                 None
             }
-            Action::Edit | Action::Remove => None,
+            Action::Import if self.can_edit() => {
+                let bytes = if action.data.is_empty() {
+                    match self.local_policy.as_deref().map(std::fs::read) {
+                        Some(Ok(bytes)) => bytes,
+                        Some(Err(error)) => {
+                            self.message = t!(file_guard::IMPORT_FAILED, error = error.to_string());
+                            return None;
+                        }
+                        None => return None,
+                    }
+                } else {
+                    action.data.clone()
+                };
+                match import_into(&self.draft, &bytes, resolve) {
+                    Ok(imported) => {
+                        self.message = imported.notice();
+                        if imported.added > 0 {
+                            self.draft = imported.rules;
+                            self.dirty = true;
+                            self.editor = None;
+                        }
+                    }
+                    Err(error) => self.message = t!(file_guard::IMPORT_FAILED, error = error),
+                }
+                None
+            }
+            Action::Edit | Action::Remove | Action::Import => None,
             Action::Apply if self.can_apply() => {
                 let set = RuleSet::new(self.base_revision + 1, self.draft.clone());
                 match set.normalize() {
@@ -233,6 +281,11 @@ impl FileGuard {
     /// What the page shows as the rules when nothing has been changed: the
     /// extension's, or the default policy while it has none (none
     /// installed, or none set yet) and no profile forces them.
+    /// Whether the draft shown is the default policy, unchanged.
+    fn showing_defaults(&self) -> bool {
+        !matches!(&self.status, Some(status) if status.managed || !status.rules.rules.is_empty())
+    }
+
     fn base_rules(&self) -> Vec<Rule> {
         match &self.status {
             Some(status) if status.managed || !status.rules.rules.is_empty() => {
@@ -271,33 +324,13 @@ impl FileGuard {
             return;
         };
         editor.rule = typed.clone();
-        let id = editor
-            .original
-            .clone()
-            .unwrap_or_else(|| RuleSet::next_id(&self.draft));
-        let result = to_rule(&typed, id.clone(), resolve).and_then(|rule| {
-            let mut next = self.draft.clone();
-            match next
-                .iter_mut()
-                .find(|r| Some(&r.id) == editor.original.as_ref())
-            {
-                Some(slot) => *slot = rule,
-                None => next.push(rule),
-            }
-            RuleSet::new(self.base_revision, next)
-                .normalize()
-                .map(|set| set.rules)
-        });
-        match result {
-            Ok(rules) => {
-                // The editor's hints are gone once the rule is saved: what
-                // saving added, and what the saved rule costs, are said on
-                // the page.
-                self.message = rules
-                    .iter()
-                    .find(|r| r.id == id)
-                    .map(|rule| saved_message(&typed, rule))
-                    .unwrap_or_default();
+        match place_policy(&self.draft, editor.original.as_deref(), &typed, resolve) {
+            Ok((rules, ids)) => {
+                // The editor's hints are gone once the policy is saved:
+                // what saving added, and what the saved policy costs, are
+                // said on the page.
+                let placed: Vec<&Rule> = rules.iter().filter(|r| ids.contains(&r.id)).collect();
+                self.message = saved_message(&typed, &placed);
                 self.draft = rules;
                 self.dirty = true;
                 self.editor = None;
@@ -696,11 +729,18 @@ impl FileGuard {
             },
             can_uninstall: self.can_uninstall(),
             settings_label: settings_label.into(),
-            rules: self.draft.iter().map(rule_view).collect(),
+            rules: policies(&self.draft)
+                .iter()
+                .map(|group| policy_view(group))
+                .collect(),
             dirty: self.dirty,
             can_apply: self.can_apply(),
             can_edit: self.can_edit(),
-            message: self.message.clone(),
+            message: if self.message.is_empty() && !self.dirty && self.showing_defaults() {
+                self.defaults_note.clone()
+            } else {
+                self.message.clone()
+            },
             events: self
                 .status
                 .iter()
@@ -740,6 +780,12 @@ impl FileGuard {
             can_export_access_profile: self.can_export_access_profile(),
             refused_hint: muster_i18n::text(k::file_guard::REFUSED_HINT).into(),
             shows_rules: phase == Phase::Active || self.local(),
+            import_local_label: if self.local_policy.is_some() && self.can_edit() {
+                t!(file_guard::IMPORT_LOCAL)
+            } else {
+                String::new()
+            },
+            others_hint: muster_i18n::text(k::file_guard::OTHERS_HINT).into(),
         }
     }
 }
@@ -761,10 +807,15 @@ fn list_separator() -> &'static str {
     }
 }
 
-/// What the page says once `rule` is saved from what the owner typed:
-/// what saving turned on, and what the rule stops or exposes.
-fn saved_message(typed: &app::FileGuardRuleView, rule: &Rule) -> String {
-    let blocks_reading = rule.mode == Mode::Block && rule.operations.contains(&Operation::Read);
+/// What the page says once a policy is saved from what the owner typed
+/// (`placed`: its rules): what saving turned on, and what it stops or
+/// exposes.
+fn saved_message(typed: &app::FileGuardRuleView, placed: &[&Rule]) -> String {
+    let Some(rule) = placed.first() else {
+        return String::new();
+    };
+    let blocks_reading =
+        rule.mode == Mode::Block && !rule.disabled && rule.operations.contains(&Operation::Read);
     let mut parts = Vec::new();
     // Saving turned on what blocking reading needs
     // (`muster_fileguard::READ_GUARDS`).
@@ -775,12 +826,12 @@ fn saved_message(typed: &app::FileGuardRuleView, rule: &Rule) -> String {
     {
         parts.push(muster_i18n::text(k::file_guard::SAVED_GUARDS_NOTE));
     }
-    // The saved rule stops Time Machine.
-    if stops_time_machine(rule) {
+    // The saved policy stops Time Machine.
+    if placed.iter().any(|rule| stops_time_machine(rule)) {
         parts.push(muster_i18n::text(k::file_guard::SAVED_SNAPSHOT_WARNING));
     }
-    // A saved block rule that protects reading allows Apple's programs.
-    if blocks_reading && rule.allow_platform_binaries {
+    // A saved block policy that protects reading allows Apple's programs.
+    if blocks_reading && rule.others == Others::Block && rule.allow_platform_binaries {
         parts.push(muster_i18n::text(
             k::file_guard::SAVED_PLATFORM_READ_WARNING,
         ));
@@ -790,6 +841,18 @@ fn saved_message(typed: &app::FileGuardRuleView, rule: &Rule) -> String {
     } else {
         parts.insert(0, muster_i18n::text(k::file_guard::SAVED));
         sentences(&parts)
+    }
+}
+
+/// A block or allow list as the page writes it.
+fn listed_text(list: &[Listed]) -> String {
+    if list.is_empty() {
+        t!(file_guard::NONE)
+    } else {
+        list.iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(list_separator())
     }
 }
 
@@ -815,26 +878,14 @@ fn dropped_notice(dropped: &[DroppedRule]) -> String {
                     .map(|op| label(*op))
                     .collect::<Vec<_>>()
                     .join(list_separator());
-                let mut allowed: Vec<String> =
-                    stored.allowed.iter().map(ToString::to_string).collect();
+                let mut allowed = listed_text(&stored.allowed);
                 if stored.allow_platform_binaries {
-                    allowed.push(t!(file_guard::ALLOW_PLATFORM));
+                    allowed = if stored.allowed.is_empty() {
+                        t!(file_guard::ALLOW_PLATFORM)
+                    } else {
+                        [allowed, t!(file_guard::ALLOW_PLATFORM)].join(list_separator())
+                    };
                 }
-                let allowed = if let Some(refused) = &stored.refused {
-                    let listed: Vec<String> = refused.iter().map(ToString::to_string).collect();
-                    t!(
-                        file_guard::REFUSES_ONLY,
-                        processes = if listed.is_empty() {
-                            t!(file_guard::NONE)
-                        } else {
-                            listed.join(list_separator())
-                        }
-                    )
-                } else if allowed.is_empty() {
-                    t!(file_guard::NONE)
-                } else {
-                    allowed.join(list_separator())
-                };
                 let note = if stored.note.is_empty() {
                     muster_i18n::text(k::file_guard::NONE)
                 } else {
@@ -845,7 +896,12 @@ fn dropped_notice(dropped: &[DroppedRule]) -> String {
                     scope = scope,
                     mode = mode,
                     operations = operations,
-                    allowed = allowed,
+                    block = listed_text(&stored.refused),
+                    allow = allowed,
+                    others = match stored.others {
+                        Others::Block => t!(file_guard::OTHERS_BLOCKED),
+                        Others::Allow => t!(file_guard::OTHERS_ALLOWED),
+                    },
                     note = note
                 )
             }
@@ -864,39 +920,37 @@ fn dropped_notice(dropped: &[DroppedRule]) -> String {
 }
 
 /// Whether `rule` refuses Time Machine the snapshots of the startup disk: a
-/// block rule there that protects reading, with neither both of Time
-/// Machine's programs exempt nor Apple's programs allowed.
+/// block rule there that protects reading, which names Time Machine's
+/// programs in its block list, or stops the processes it does not name
+/// without both of them allowed or Apple's programs let through.
 fn stops_time_machine(rule: &Rule) -> bool {
-    let names = |list: &[Allowed], program: &str| {
+    let names = |list: &[Listed], program: &str| {
         list.iter().any(|listed| {
-            matches!(listed, Allowed::Signing { team: SigningTeam::Platform, id } if id == program)
+            matches!(&listed.who, Allowed::Signing { team: SigningTeam::Platform, id } if id == program)
         })
     };
     let programs = ["com.apple.backupd", "com.apple.backupd-helper"];
-    let stops = match &rule.refused {
-        // Only the processes it lists: Time Machine when it lists it.
-        Some(refused) => programs.iter().any(|program| names(refused, program)),
-        None => {
-            !rule.allow_platform_binaries
-                && !programs.iter().all(|program| names(&rule.allowed, program))
-        }
-    };
+    let blocked = programs.iter().any(|program| names(&rule.refused, program));
+    let unlisted = rule.others == Others::Block
+        && !rule.allow_platform_binaries
+        && !programs.iter().all(|program| names(&rule.allowed, program));
     rule.mode == Mode::Block
+        && !rule.inert()
         && rule.operations.contains(&Operation::Read)
         && !muster_fileguard::within(&rule.path, "/Volumes")
-        && stops
+        && (blocked || unlisted)
 }
 
-/// The exceptions hint for the rule in the editor, if any.
+/// The allow list's hint for the policy in the editor, if any.
 fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
-    // A rule that stops only the processes it lists blocks nobody else's
-    // reading: the exceptions and their warnings are not part of it.
+    // A policy that lets through the processes it does not name blocks
+    // nobody else's reading: the warnings about reading are not part of it.
     let blocks_reading = rule.filter(|rule| {
         !rule.audit
-            && !rule.refuse_listed
+            && rule.others_blocked
             && rule.operations.iter().any(|op| op == Operation::Read.key())
     });
-    // How to write exceptions, and what they trust.
+    // What the allow list matches, and what it trusts.
     let allowed = muster_i18n::text(k::file_guard::ALLOWED_HINT);
     // What a block rule that protects reading also blocks, and why
     // (`muster_fileguard::READ_GUARDS`). A nullfs mount is read-only, so
@@ -906,12 +960,17 @@ fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
     let read_guards = muster_i18n::text(k::file_guard::READ_GUARDS_HINT);
     match blocks_reading {
         None => allowed.into(),
-        Some(rule) if muster_fileguard::within(&rule.path, "/Volumes") => {
+        Some(rule)
+            if rule
+                .paths
+                .iter()
+                .all(|p| muster_fileguard::within(p.path.trim(), "/Volumes")) =>
+        {
             sentences(&[allowed, read_guards])
         }
         // Why a block rule that protects reading files on the startup disk
-        // needs the backup programs exempt (it refuses mounting the disk's
-        // snapshots), what not to do instead, and what exempting a mounter
+        // needs the backup programs allowed (it refuses mounting the disk's
+        // snapshots), what not to do instead, and what allowing a mounter
         // exposes: what it mounts is not followed.
         Some(_) => sentences(&[
             allowed,
@@ -924,9 +983,11 @@ fn allowed_hint(rule: Option<&app::FileGuardRuleView>) -> String {
 fn field_key(field: Field) -> &'static str {
     match field {
         Field::Set | Field::Id => "",
-        Field::Path => "path",
+        Field::Name => "name",
+        Field::Path => "paths",
         Field::Operations => "operations",
-        Field::Allowed => "allowed",
+        Field::Refused => "block",
+        Field::Allowed => "allow",
         Field::Note => "note",
     }
 }
@@ -952,11 +1013,58 @@ fn label(op: Operation) -> &'static str {
     }
 }
 
-fn rule_view(rule: &Rule) -> app::FileGuardRuleView {
-    let scope = match rule.scope {
-        Scope::Subtree => muster_i18n::text(k::file_guard::SCOPE_SUBTREE),
-        Scope::Exact => muster_i18n::text(k::file_guard::SCOPE_EXACT),
+/// The draft's rules as policies (ADR 0525): a rule joins the first
+/// earlier policy it is the same policy as ([`Rule::same_policy`]); a rule
+/// without a policy name is a policy of its own.
+fn policies(rules: &[Rule]) -> Vec<Vec<&Rule>> {
+    let mut groups: Vec<Vec<&Rule>> = Vec::new();
+    for rule in rules {
+        match groups.iter_mut().find(|group| group[0].same_policy(rule)) {
+            Some(group) => group.push(rule),
+            None => groups.push(vec![rule]),
+        }
+    }
+    groups
+}
+
+/// The ids of the rules of the policy whose first rule is `id`.
+fn policy_ids(rules: &[Rule], id: &str) -> Vec<String> {
+    policies(rules)
+        .into_iter()
+        .find(|group| group[0].id == id)
+        .map(|group| group.iter().map(|r| r.id.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// How the editor shows an entry of a block or allow list.
+fn identity_view(listed: &Listed) -> app::FileGuardIdentityView {
+    let (kind, team, value) = match &listed.who {
+        Allowed::Team(team) => (KIND_TEAM, String::new(), team.clone()),
+        Allowed::Signing { team, id } => (
+            KIND_SIGNING,
+            match team {
+                SigningTeam::Platform => PLATFORM.to_string(),
+                SigningTeam::Team(team) => team.clone(),
+            },
+            id.clone(),
+        ),
+        Allowed::Path(path) => (KIND_PATH, String::new(), path.clone()),
+        Allowed::CdHash(_) => {
+            let text = listed.who.to_string();
+            let hex = text.split_once(':').map(|(_, hex)| hex).unwrap_or_default();
+            (KIND_CDHASH, String::new(), hex.to_string())
+        }
     };
+    app::FileGuardIdentityView {
+        kind: kind.into(),
+        team,
+        value,
+        tree: listed.tree,
+    }
+}
+
+fn policy_view(group: &[&Rule]) -> app::FileGuardRuleView {
+    let rule = group[0];
     let mode = match rule.mode {
         Mode::Block => muster_i18n::text(k::file_guard::MODE_BLOCK),
         Mode::Audit => muster_i18n::text(k::file_guard::MODE_AUDIT),
@@ -974,60 +1082,85 @@ fn rule_view(rule: &Rule) -> app::FileGuardRuleView {
             .collect::<Vec<_>>()
             .join(list_separator())
     };
-    let exceptions = rule.allowed.len() + usize::from(rule.allow_platform_binaries);
-    let mut summary = format!("{scope} · {mode} · {operations}");
-    match &rule.refused {
-        Some(refused) if refused.is_empty() => {
-            summary.push_str(&format!(" · {}", t!(file_guard::REFUSES_NOBODY)));
+    let mut summary = vec![t!(file_guard::PATH_COUNT, count = group.len())];
+    if rule.disabled {
+        summary.push(t!(file_guard::POLICY_OFF));
+    }
+    summary.push(mode.to_string());
+    summary.push(operations);
+    if rule.others == Others::Allow && rule.refused.is_empty() {
+        summary.push(t!(file_guard::REFUSES_NOBODY));
+    } else {
+        if !rule.refused.is_empty() {
+            summary.push(t!(file_guard::BLOCK_COUNT, count = rule.refused.len()));
         }
-        Some(refused) => {
-            let listed = t!(file_guard::REFUSES_COUNT, count = refused.len());
-            summary.push_str(&format!(" · {listed}"));
+        let allowed = rule.allowed.len() + usize::from(rule.allow_platform_binaries);
+        if allowed > 0 {
+            summary.push(t!(file_guard::ALLOW_COUNT, count = allowed));
         }
-        None if exceptions > 0 => {
-            let exceptions = t!(file_guard::EXCEPTIONS, count = exceptions);
-            summary.push_str(&format!(" · {exceptions}"));
-        }
-        None => {}
+        summary.push(match rule.others {
+            Others::Block => t!(file_guard::OTHERS_BLOCKED),
+            Others::Allow => t!(file_guard::OTHERS_ALLOWED),
+        });
     }
     app::FileGuardRuleView {
         id: rule.id.clone(),
-        path: rule.path.clone(),
-        subtree: rule.scope == Scope::Subtree,
         operations: rule.operations.iter().map(|op| op.key().into()).collect(),
         audit: rule.mode == Mode::Audit,
-        allowed: rule.allowed.iter().map(ToString::to_string).collect(),
         allow_platform_binaries: rule.allow_platform_binaries,
-        summary,
+        summary: summary.join(" · "),
         note: rule.note.clone(),
-        refuse_listed: rule.refused.is_some(),
-        refused: rule
-            .refused
+        name: rule.policy.clone(),
+        enabled: !rule.disabled,
+        paths: group
             .iter()
-            .flatten()
-            .map(ToString::to_string)
+            .map(|r| app::FileGuardPathView {
+                path: r.path.clone(),
+                subtree: r.scope == Scope::Subtree,
+            })
             .collect(),
+        block: rule.refused.iter().map(identity_view).collect(),
+        allow: rule.allowed.iter().map(identity_view).collect(),
+        others_blocked: rule.others == Others::Block,
+        title: if rule.policy.is_empty() {
+            rule.path.clone()
+        } else {
+            rule.policy.clone()
+        },
     }
 }
 
-/// A new rule stops only the processes it will list, team IDs first, in
-/// everything they do there, reading included (ADR 0522).
+/// A new policy: on, every operation, reading included, stopping only the
+/// processes it will list (ADR 0522, ADR 0525).
 fn new_rule_view() -> app::FileGuardRuleView {
     app::FileGuardRuleView {
-        subtree: true,
+        enabled: true,
         operations: Operation::ALL
             .into_iter()
             .map(|op| op.key().into())
             .collect(),
-        refuse_listed: true,
         ..Default::default()
     }
 }
 
-/// The default policy on this Mac: a rule for each of
-/// [`DEFAULT_PATHS`], resolved as a typed path is, listing nobody yet. A
-/// path this Mac cannot hold a rule for is left out.
-fn default_rules(resolve: &dyn Fn(&str) -> Resolved) -> Vec<Rule> {
+/// The default policy on this Mac (ADR 0525): the policy MSanta enforces
+/// here when there is one Muster can read, as an import adds it; otherwise
+/// a rule for each of [`DEFAULT_PATHS`], resolved as a typed path is,
+/// listing nobody yet (ADR 0522). A path this Mac cannot hold a rule for is
+/// left out. With the rules, what the page says about where they came from.
+fn default_rules(local: Option<&str>, resolve: &dyn Fn(&str) -> Resolved) -> (Vec<Rule>, String) {
+    if let Some(bytes) = local.and_then(|path| std::fs::read(path).ok())
+        && let Ok(imported) = import_into(&[], &bytes, resolve)
+        && !imported.rules.is_empty()
+    {
+        let mut note = vec![t!(
+            file_guard::DEFAULTS_FROM_MSANTA,
+            policies = imported.policies,
+            paths = imported.rules.len()
+        )];
+        note.extend(imported.skipped_notice());
+        return (imported.rules, sentences(&note));
+    }
     let rules = DEFAULT_PATHS
         .iter()
         .map(|path| {
@@ -1040,31 +1173,215 @@ fn default_rules(resolve: &dyn Fn(&str) -> Resolved) -> Vec<Rule> {
         })
         .filter_map(|rule| rule.normalize().ok())
         .collect();
-    RuleSet::new(0, rules)
+    let rules = RuleSet::new(0, rules)
         .normalize()
         .map(|set| set.rules)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    (rules, String::new())
 }
 
-/// One process the editor lists: as `Allowed` writes it, `path:` resolved
-/// as the rule's path is, or a bare team ID.
-fn listed_process(line: &str, resolve: &dyn Fn(&str) -> Resolved) -> Result<Allowed, RuleError> {
-    match line.split_once(':') {
-        Some((kind, path)) if kind.eq_ignore_ascii_case("path") => {
-            format!("path:{}", resolve(path).path).parse()
+/// What an import made of a policy file, merged into the draft.
+struct ImportResult {
+    rules: Vec<Rule>,
+    /// How many policies, and which of their rules, it added.
+    policies: usize,
+    added: usize,
+    /// Draft rules it replaced: the same path and scope.
+    replaced: Vec<String>,
+    skipped: Vec<String>,
+}
+
+impl ImportResult {
+    fn skipped_notice(&self) -> Option<String> {
+        (!self.skipped.is_empty()).then(|| {
+            t!(
+                file_guard::IMPORT_SKIPPED,
+                items = self.skipped.join(list_separator())
+            )
+        })
+    }
+
+    /// What the page says once it is in the draft.
+    fn notice(&self) -> String {
+        let mut parts = vec![if self.added == 0 {
+            t!(file_guard::IMPORTED_NOTHING)
+        } else {
+            t!(
+                file_guard::IMPORTED,
+                policies = self.policies,
+                paths = self.added
+            )
+        }];
+        if !self.replaced.is_empty() {
+            parts.push(t!(
+                file_guard::IMPORT_REPLACED,
+                paths = self.replaced.join(list_separator())
+            ));
         }
-        None if line.len() == 10 && line.bytes().all(|b| b.is_ascii_alphanumeric()) => {
-            format!("team:{line}").parse()
-        }
-        _ => line.parse(),
+        parts.extend(self.skipped_notice());
+        sentences(&parts)
     }
 }
 
-/// The editor's fields as a rule; validity is decided by muster-fileguard,
-/// and what only this Mac's disk can tell here.
-fn to_rule(
+/// A path under the home of another account (the Mac a policy came from),
+/// moved under this account's home when no such account exists here.
+fn rehome(path: &str, home: &str) -> String {
+    let Some(rest) = path.strip_prefix("/Users/") else {
+        return path.into();
+    };
+    let (user, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    if user.is_empty()
+        || user == "Shared"
+        || !home.starts_with("/Users/")
+        || Path::new("/Users").join(user).exists()
+    {
+        return path.into();
+    }
+    if tail.is_empty() {
+        home.into()
+    } else {
+        format!("{}/{tail}", home.trim_end_matches('/'))
+    }
+}
+
+/// Adds the policies in `bytes` (an MSanta policy document or a Muster
+/// rule set, [`import_policy`]) to `draft` (ADR 0525). A policy replaces a
+/// draft policy of the same name, and a path replaces a draft rule at the
+/// same path and scope; each path is resolved and checked as a typed one,
+/// with another account's home moved to this one's. What cannot be used
+/// here is left out and reported. Fails only on a file it cannot read, or a
+/// result that is not a valid set.
+fn import_into(
+    draft: &[Rule],
+    bytes: &[u8],
+    resolve: &dyn Fn(&str) -> Resolved,
+) -> Result<ImportResult, String> {
+    let Imported { rules, mut skipped } = import_policy(bytes)?;
+    let home = resolve("~").path;
+    let mut placed: Vec<Rule> = Vec::new();
+    for mut rule in rules {
+        for listed in rule.refused.iter_mut().chain(rule.allowed.iter_mut()) {
+            if let Allowed::Path(path) = &listed.who {
+                listed.who = Allowed::Path(resolve(&rehome(path, &home)).path);
+            }
+        }
+        // A placeholder id to validate it; numbered once placed.
+        let typed = Rule {
+            id: "r0".into(),
+            path: rehome(&rule.path, &home),
+            ..rule
+        };
+        let rule = match located(typed, resolve) {
+            Ok(rule) => rule,
+            Err(error) => {
+                skipped.push(error.message);
+                continue;
+            }
+        };
+        if let Some(earlier) = placed.iter().find(|r| same_place(r, &rule)) {
+            skipped.push(t!(
+                file_guard::IMPORT_SAME_PATH,
+                path = rule.path,
+                policy = earlier.policy
+            ));
+            continue;
+        }
+        placed.push(rule);
+    }
+    let names: Vec<&str> = placed
+        .iter()
+        .map(|r| r.policy.as_str())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut replaced = Vec::new();
+    let mut next: Vec<Rule> = Vec::new();
+    for rule in draft {
+        if names.contains(&rule.policy.as_str()) {
+            continue;
+        }
+        if placed.iter().any(|r| same_place(r, rule)) {
+            if !rule.inert() {
+                replaced.push(rule.path.clone());
+            }
+            continue;
+        }
+        next.push(rule.clone());
+    }
+    let added = placed.len();
+    for mut rule in placed {
+        rule.id = RuleSet::next_id(&next);
+        next.push(rule);
+    }
+    let rules = RuleSet::new(0, next)
+        .normalize()
+        .map_err(|e| e.message)?
+        .rules;
+    let mut seen: Vec<&str> = Vec::new();
+    let policies = rules
+        .iter()
+        .rev()
+        .take(added)
+        .filter(|r| {
+            let key = r.policy.as_str();
+            let new = key.is_empty() || !seen.contains(&key);
+            seen.push(key);
+            new
+        })
+        .count();
+    Ok(ImportResult {
+        rules,
+        policies,
+        added,
+        replaced,
+        skipped,
+    })
+}
+
+/// Two rules at the same path and scope, which a rule set holds once.
+fn same_place(a: &Rule, b: &Rule) -> bool {
+    a.scope == b.scope
+        && muster_fileguard::within(&a.path, &b.path)
+        && muster_fileguard::within(&b.path, &a.path)
+}
+
+/// One process the editor lists, as its row says it; None for an empty
+/// row. A `path` entry is resolved as a protected path is.
+fn listed_entry(
+    entry: &app::FileGuardIdentityView,
+    field: Field,
+    resolve: &dyn Fn(&str) -> Resolved,
+) -> Option<Result<Listed, RuleError>> {
+    let value = entry.value.trim();
+    let team = entry.team.trim();
+    if value.is_empty() && team.is_empty() {
+        return None;
+    }
+    let text = match entry.kind.as_str() {
+        KIND_TEAM => format!("team:{}", value.strip_prefix("team:").unwrap_or(value)),
+        KIND_SIGNING => format!("signing:{team}:{value}"),
+        KIND_PATH => format!("path:{}", resolve(value).path),
+        KIND_CDHASH => format!("cdhash:{}", value.strip_prefix("cdhash:").unwrap_or(value)),
+        // As Allowed writes it, or a bare team ID.
+        _ if value.len() == 10 && value.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+            format!("team:{value}")
+        }
+        _ => value.to_string(),
+    };
+    Some(
+        text.parse::<Allowed>()
+            .map(|who| Listed {
+                who,
+                tree: entry.tree,
+            })
+            .map_err(|e| RuleError { field, ..e }),
+    )
+}
+
+/// The editor's settings as a rule without its path; validity is decided
+/// by muster-fileguard.
+fn template_rule(
     typed: &app::FileGuardRuleView,
-    id: String,
+    name: String,
     resolve: &dyn Fn(&str) -> Resolved,
 ) -> Result<Rule, RuleError> {
     let mut operations = Vec::new();
@@ -1074,40 +1391,43 @@ fn to_rule(
             message: t!(file_guard::UNKNOWN_OPERATION, key = key),
         })?);
     }
-    let listed = |lines: &[String]| -> Result<Vec<Allowed>, RuleError> {
-        lines
+    let list = |entries: &[app::FileGuardIdentityView], field| -> Result<Vec<Listed>, RuleError> {
+        entries
             .iter()
-            .flat_map(|l| l.lines())
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(|line| listed_process(line, resolve))
+            .filter_map(|entry| listed_entry(entry, field, resolve))
             .collect()
     };
-    // The list the editor's choice shows; the other is not part of the rule.
-    let (allowed, allow_platform_binaries, refused) = if typed.refuse_listed {
-        (Vec::new(), false, Some(listed(&typed.refused)?))
-    } else {
-        (listed(&typed.allowed)?, typed.allow_platform_binaries, None)
-    };
-    let resolved = resolve(&typed.path);
-    let rule = Rule {
-        id,
-        path: resolved.path,
-        scope: if typed.subtree {
-            Scope::Subtree
-        } else {
-            Scope::Exact
-        },
+    Ok(Rule {
+        id: String::new(),
+        policy: name,
+        path: String::new(),
+        scope: Scope::Subtree,
         operations,
         mode: if typed.audit {
             Mode::Audit
         } else {
             Mode::Block
         },
-        allowed,
-        allow_platform_binaries,
-        refused,
+        disabled: !typed.enabled,
+        others: if typed.others_blocked {
+            Others::Block
+        } else {
+            Others::Allow
+        },
+        refused: list(&typed.block, Field::Refused)?,
+        allowed: list(&typed.allow, Field::Allowed)?,
+        allow_platform_binaries: typed.allow_platform_binaries,
         note: typed.note.trim().to_string(),
+    })
+}
+
+/// `rule` at its path as typed: the path resolved, the rule validated, and
+/// what only this Mac's disk can tell checked.
+fn located(rule: Rule, resolve: &dyn Fn(&str) -> Resolved) -> Result<Rule, RuleError> {
+    let resolved = resolve(&rule.path);
+    let rule = Rule {
+        path: resolved.path,
+        ..rule
     }
     .normalize()?;
     let refuse = |message: String| {
@@ -1136,6 +1456,112 @@ fn to_rule(
         ));
     }
     Ok(rule)
+}
+
+/// A name for a policy of several paths saved without one: the first
+/// path's last component, numbered when another policy has it.
+fn unnamed(first: &str, taken: &[&str]) -> String {
+    let base: String = first
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_POLICY_NAME - 4)
+        .collect();
+    let base = if base.is_empty() {
+        "/".to_string()
+    } else {
+        base
+    };
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                format!("{base} {n}")
+            }
+        })
+        .find(|name| !taken.contains(&name.as_str()))
+        .unwrap_or(base)
+}
+
+/// The draft with the editor's policy in place of `original` (or added),
+/// one rule per path, validated as a whole set; with the ids of its rules.
+fn place_policy(
+    draft: &[Rule],
+    original: Option<&str>,
+    typed: &app::FileGuardRuleView,
+    resolve: &dyn Fn(&str) -> Resolved,
+) -> Result<(Vec<Rule>, Vec<String>), RuleError> {
+    let old = original.map(|id| policy_ids(draft, id)).unwrap_or_default();
+    let at = draft.iter().position(|r| old.contains(&r.id)).map(|first| {
+        draft[..first]
+            .iter()
+            .filter(|r| !old.contains(&r.id))
+            .count()
+    });
+    let mut rest: Vec<Rule> = draft
+        .iter()
+        .filter(|r| !old.contains(&r.id))
+        .cloned()
+        .collect();
+    let at = at.unwrap_or(rest.len());
+    let paths: Vec<&app::FileGuardPathView> = typed
+        .paths
+        .iter()
+        .filter(|p| !p.path.trim().is_empty())
+        .collect();
+    let Some(first) = paths.first() else {
+        return Err(RuleError {
+            field: Field::Path,
+            message: t!(file_guard::NO_PATHS),
+        });
+    };
+    let groups = policies(&rest);
+    let taken: Vec<&str> = groups
+        .iter()
+        .map(|group| group[0].policy.as_str())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut name = typed.name.trim().to_string();
+    if !name.is_empty() && taken.contains(&name.as_str()) {
+        return Err(RuleError {
+            field: Field::Name,
+            message: t!(file_guard::DUPLICATE_NAME, name = name),
+        });
+    }
+    // Several paths are one policy by its name.
+    if name.is_empty() && paths.len() > 1 {
+        name = unnamed(&resolve(&first.path).path, &taken);
+    }
+    let template = template_rule(typed, name, resolve)?;
+    let mut ids = old.into_iter();
+    let mut placed: Vec<Rule> = Vec::new();
+    for typed_path in paths {
+        let id = ids.next().unwrap_or_else(|| {
+            let used: Vec<Rule> = rest.iter().chain(&placed).cloned().collect();
+            RuleSet::next_id(&used)
+        });
+        placed.push(located(
+            Rule {
+                id,
+                path: typed_path.path.trim().to_string(),
+                scope: if typed_path.subtree {
+                    Scope::Subtree
+                } else {
+                    Scope::Exact
+                },
+                ..template.clone()
+            },
+            resolve,
+        )?);
+    }
+    let placed_ids = placed.iter().map(|r| r.id.clone()).collect();
+    rest.splice(at..at, placed);
+    let set = RuleSet::new(0, rest).normalize()?;
+    Ok((set.rules, placed_ids))
 }
 
 /// A typed path as the kernel will report it, and what the disk says
@@ -1525,11 +1951,52 @@ mod tests {
             scope: Scope::Subtree,
             operations: vec![Operation::Write, Operation::Delete],
             mode: Mode::Block,
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: false,
-            refused: None,
+            refused: Vec::new(),
             note: String::new(),
         }
+    }
+
+    /// One path to protect, and everything below it.
+    fn at(path: &str) -> Vec<app::FileGuardPathView> {
+        vec![app::FileGuardPathView {
+            path: path.into(),
+            subtree: true,
+        }]
+    }
+
+    /// Every path the page shows, policy by policy.
+    fn all_paths(view: &app::FileGuardView) -> Vec<String> {
+        view.rules
+            .iter()
+            .flat_map(|policy| policy.paths.iter().map(|p| p.path.clone()))
+            .collect()
+    }
+
+    /// An identity row as an editor fills it.
+    fn row(kind: &str, team: &str, value: &str, tree: bool) -> app::FileGuardIdentityView {
+        app::FileGuardIdentityView {
+            kind: kind.into(),
+            team: team.into(),
+            value: value.into(),
+            tree,
+        }
+    }
+
+    /// A list as the rules write it.
+    fn written(list: &[app::FileGuardIdentityView]) -> Vec<String> {
+        list.iter()
+            .map(|entry| {
+                listed_entry(entry, Field::Allowed, &same)
+                    .unwrap()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
     }
 
     /// `~` is the example account's home; anything else as typed.
@@ -1585,18 +2052,25 @@ mod tests {
         let view = guard.view(0);
         assert_eq!(view.state, Phase::NotInstalled as i32);
         assert!(view.shows_rules && view.can_edit && !view.can_apply && !view.dirty);
-        let paths: Vec<&str> = view.rules.iter().map(|r| r.path.as_str()).collect();
-        assert_eq!(paths, ["/Users/example/.claude", "/Users/example/.codex"]);
-        assert!(
-            view.rules
-                .iter()
-                .all(|r| r.refuse_listed && r.refused.is_empty())
+        assert_eq!(
+            all_paths(&view),
+            ["/Users/example/.claude", "/Users/example/.codex"]
         );
+        // With no MSanta policy here to start from, every operation of the
+        // processes still to be listed (ADR 0525).
+        assert!(view.rules.iter().all(|r| {
+            r.enabled
+                && !r.others_blocked
+                && r.block.is_empty()
+                && r.operations.len() == Operation::ALL.len()
+        }));
         assert!(
             view.rules[0]
                 .summary
                 .contains(&t!(file_guard::REFUSES_NOBODY))
         );
+        assert_eq!(view.message, "");
+        assert_eq!(view.import_local_label, "");
         // Nothing to force until a process is listed.
         assert!(!view.can_install_profile);
         assert_eq!(guard.intent(&act(Action::InstallProfile), &home), None);
@@ -1604,11 +2078,11 @@ mod tests {
         // A bare team ID is a team.
         edit(&mut guard, "claude", &home);
         let mut typed = guard.view(0).editor.expect("the editor");
-        typed.refused = vec!["abcde12345".into()];
+        typed.block = vec![row("team", "", "abcde12345", true)];
         save_rule(&mut guard, typed, &home);
         let view = guard.view(0);
         assert!(view.editor.is_none(), "{}", view.editor_error);
-        assert_eq!(view.rules[0].refused, ["team:ABCDE12345"]);
+        assert_eq!(written(&view.rules[0].block), ["tree:team:ABCDE12345"]);
         assert!(view.dirty && view.can_install_profile && !view.can_apply);
 
         let Some(Request::Profile(profile)) = guard.intent(&act(Action::InstallProfile), &home)
@@ -1618,7 +2092,7 @@ mod tests {
         assert!(
             String::from_utf8(profile)
                 .unwrap()
-                .contains("team:ABCDE12345")
+                .contains("tree:team:ABCDE12345")
         );
         assert_eq!(guard.view(0).message, t!(file_guard::PROFILE_OPENED_FIRST));
 
@@ -1670,25 +2144,34 @@ mod tests {
         let mut guard = refreshed(running(ClientState::Running, Vec::new()));
         edit(&mut guard, "", &same);
         let mut typed = guard.view(0).editor.expect("a new rule's editor");
-        typed.path = "/Users/example/Secret".into();
-        typed.refused = vec!["ZZZZZ99999\nsigning:ABCDE12345:com.example.agent".into()];
-        // The other list is not part of a rule that stops only these.
-        typed.allowed = vec!["team:ABCDE12345".into()];
-        typed.allow_platform_binaries = true;
+        assert!(typed.enabled && !typed.others_blocked);
+        typed.paths = at("/Users/example/Secret");
+        typed.block = vec![
+            row("", "", "ZZZZZ99999", true),
+            row("", "", "", false),
+            row("signing", "ABCDE12345", "com.example.agent", false),
+        ];
+        typed.allow = vec![row("team", "", "QQQQQ11111", true)];
         save_rule(&mut guard, typed, &same);
         let view = guard.view(0);
         assert!(view.editor.is_none(), "{}", view.editor_error);
         let rule = view.rules.last().unwrap();
+        // A bare team ID is a team; an empty row is no entry.
         assert_eq!(
-            rule.refused,
-            ["team:ZZZZZ99999", "signing:ABCDE12345:com.example.agent"]
+            written(&rule.block),
+            [
+                "tree:team:ZZZZZ99999",
+                "signing:ABCDE12345:com.example.agent"
+            ]
         );
-        assert!(rule.allowed.is_empty() && !rule.allow_platform_binaries);
+        assert_eq!(written(&rule.allow), ["tree:team:QQQQQ11111"]);
         assert!(
             rule.summary
-                .contains(&t!(file_guard::REFUSES_COUNT, count = 2))
+                .contains(&t!(file_guard::BLOCK_COUNT, count = 2))
         );
+        assert!(rule.summary.contains(&t!(file_guard::OTHERS_ALLOWED)));
         assert!(rule.summary.contains(&t!(file_guard::ALL_OPERATIONS)));
+        assert_eq!(rule.title, "/Users/example/Secret");
         // It stops nobody else's reading: no Time Machine warning.
         assert_eq!(view.message, "");
         // Its hint is about the processes it lists.
@@ -1896,17 +2379,18 @@ mod tests {
         assert!(view.can_edit && !view.can_install && view.can_uninstall);
         assert!(!guard.wants_poll());
         assert_eq!(view.rules.len(), 1);
-        assert_eq!(view.rules[0].allowed, ["team:ABCDE12345"]);
+        assert_eq!(written(&view.rules[0].allow), ["team:ABCDE12345"]);
         assert_eq!(
             view.rules[0].summary,
             format!(
-                "{} · {} · {}{}{} · {}",
-                t!(file_guard::SCOPE_SUBTREE),
+                "{} · {} · {}{}{} · {} · {}",
+                t!(file_guard::PATH_COUNT, count = 1),
                 t!(file_guard::MODE_BLOCK),
                 t!(file_guard::OP_WRITE),
                 list_separator(),
                 t!(file_guard::OP_DELETE),
-                t!(file_guard::EXCEPTIONS, count = 1)
+                t!(file_guard::ALLOW_COUNT, count = 1),
+                t!(file_guard::OTHERS_BLOCKED)
             )
         );
     }
@@ -2026,11 +2510,18 @@ mod tests {
         );
         // Only a block rule that protects reading on the startup disk.
         let rule = |path: &str, audit: bool, operation: &str| app::FileGuardRuleView {
-            path: path.into(),
+            paths: at(path),
             audit,
             operations: vec![operation.into()],
+            others_blocked: true,
             ..Default::default()
         };
+        // A policy that lets through the processes it does not name stops
+        // nobody else's reading.
+        assert!(!warns(&allowed_hint(Some(&app::FileGuardRuleView {
+            others_blocked: false,
+            ..rule("/Users/example/Secret", false, "read")
+        }))));
         assert!(warns(&allowed_hint(Some(&rule(
             "/Users/example/Secret",
             false,
@@ -2066,18 +2557,18 @@ mod tests {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
         assert_eq!(guard.intent(&act(Action::Edit), &same), None);
         let editor = guard.view(0).editor.expect("a new rule's editor");
-        assert!(editor.subtree);
-        // A new rule stops only the processes it lists, in everything they
-        // do there (ADR 0522).
-        assert!(editor.refuse_listed);
+        assert!(editor.paths.is_empty());
+        // A new policy stops only the processes it lists, in everything
+        // they do there (ADR 0522, ADR 0525).
+        assert!(!editor.others_blocked);
         assert_eq!(editor.operations.len(), Operation::ALL.len());
 
-        // Invalid: the root, and an allowed process Rust cannot parse.
+        // Invalid: no path, then the root and an allowed process Rust
+        // cannot parse.
         let mut typed = app::FileGuardRuleView {
-            path: "/".into(),
             operations: vec!["write".into()],
-            allowed: vec!["com.example.tool".into()],
-            refuse_listed: false,
+            allow: vec![row("", "", "com.example.tool", false)],
+            others_blocked: true,
             ..editor
         };
         let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
@@ -2086,28 +2577,40 @@ mod tests {
             ..Default::default()
         };
         guard.intent(&save(&typed), &same);
+        assert_eq!(guard.view(0).editor_field, "paths");
+        assert_eq!(guard.view(0).editor_error, t!(file_guard::NO_PATHS));
+        typed.paths = at("/");
+        guard.intent(&save(&typed), &same);
         let view = guard.view(0);
-        assert_eq!(view.editor_field, "allowed");
+        assert_eq!(view.editor_field, "allow");
         assert!(view.editor.is_some());
         assert!(!view.can_apply);
-        typed.allowed = vec!["team:abcde12345\n\nsigning:platform:com.apple.mds".into()];
+        typed.allow = vec![
+            row("team", "", "abcde12345", false),
+            row("", "", "", false),
+            row("signing", "platform", "com.apple.mds", false),
+        ];
         guard.intent(&save(&typed), &same);
-        assert_eq!(guard.view(0).editor_field, "path");
+        assert_eq!(guard.view(0).editor_field, "paths");
         // A duplicate of the stored rule's path and scope.
-        typed.path = "/Users/example/Contracts".into();
-        typed.subtree = true;
+        typed.paths = at("/Users/example/Contracts");
         guard.intent(&save(&typed), &same);
-        assert_eq!(guard.view(0).editor_field, "path");
-        typed.path = "  ~/Notes  ".into();
+        assert_eq!(guard.view(0).editor_field, "paths");
+        // A process on both lists.
+        typed.paths = at("  ~/Notes  ");
+        typed.block = vec![row("team", "", "ABCDE12345", false)];
         let home = |p: &str| same(&p.replace('~', "/Users/example"));
         guard.intent(&save(&typed), &home);
+        assert_eq!(guard.view(0).editor_field, "allow");
+        typed.block.clear();
+        guard.intent(&save(&typed), &home);
         let view = guard.view(0);
-        assert!(view.editor.is_none());
+        assert!(view.editor.is_none(), "{}", view.editor_error);
         assert!(view.dirty && view.can_apply);
         assert_eq!(view.rules[1].id, "r2");
-        assert_eq!(view.rules[1].path, "/Users/example/Notes");
+        assert_eq!(all_paths(&view)[1], "/Users/example/Notes");
         assert_eq!(
-            view.rules[1].allowed,
+            written(&view.rules[1].allow),
             ["team:ABCDE12345", "signing:platform:com.apple.mds"]
         );
 
@@ -2292,7 +2795,7 @@ mod tests {
         let mut guard = refreshed(running(ClientState::Running, Vec::new()));
         guard.intent(&act(Action::Edit), &same);
         let mut typed = app::FileGuardRuleView {
-            path: "/Users/example/Vault".into(),
+            paths: at("/Users/example/Vault"),
             ..guard.view(0).editor.unwrap()
         };
         let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
@@ -2306,7 +2809,7 @@ mod tests {
         };
         guard.intent(&save(&typed), &dangling);
         let view = guard.view(0);
-        assert_eq!(view.editor_field, "path");
+        assert_eq!(view.editor_field, "paths");
         assert_eq!(
             view.editor_error,
             t!(file_guard::DANGLING_LINK, path = "/Users/example/Vault")
@@ -2318,19 +2821,19 @@ mod tests {
         };
         guard.intent(&save(&typed), &mounted);
         let view = guard.view(0);
-        assert_eq!(view.editor_field, "path");
+        assert_eq!(view.editor_field, "paths");
         assert!(
             view.editor_error.contains("/Users/example/Vault/Disk"),
             "{}",
             view.editor_error
         );
         // Only this path, or recording only, does not depend on that volume.
-        typed.subtree = false;
+        typed.paths[0].subtree = false;
         guard.intent(&save(&typed), &mounted);
         assert!(guard.view(0).editor.is_none());
         guard.intent(&act(Action::Edit), &same);
         let typed = app::FileGuardRuleView {
-            path: "/Users/example/Other".into(),
+            paths: at("/Users/example/Other"),
             audit: true,
             ..guard.view(0).editor.unwrap()
         };
@@ -2357,7 +2860,7 @@ mod tests {
         let mut guard = refreshed(running(ClientState::Running, Vec::new()));
         guard.intent(&act(Action::Edit), &same);
         let mut typed = app::FileGuardRuleView {
-            path: "/Users/example/Vault/Keys".into(),
+            paths: at("/Users/example/Vault/Keys"),
             ..guard.view(0).editor.unwrap()
         };
         let save = |rule: &app::FileGuardRuleView| app::FileGuardAction {
@@ -2371,7 +2874,7 @@ mod tests {
         };
         guard.intent(&save(&typed), &missing);
         let view = guard.view(0);
-        assert_eq!(view.editor_field, "path");
+        assert_eq!(view.editor_field, "paths");
         assert_eq!(
             view.editor_error,
             t!(
@@ -2474,9 +2977,12 @@ mod tests {
             scope: Scope::Subtree,
             operations: vec![Operation::Write, Operation::Delete],
             mode: Mode::Block,
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             allowed: vec!["team:ABCDE12345".parse().unwrap()],
             allow_platform_binaries: true,
-            refused: None,
+            refused: vec!["tree:team:ZZZZZ99999".parse().unwrap()],
             note: "shared drafts".into(),
         };
         let dropped = vec![
@@ -2501,8 +3007,10 @@ mod tests {
             mode = t!(file_guard::MODE_BLOCK),
             operations =
                 [t!(file_guard::OP_WRITE), t!(file_guard::OP_DELETE)].join(list_separator()),
-            allowed =
+            block = "tree:team:ZZZZZ99999",
+            allow =
                 ["team:ABCDE12345".into(), t!(file_guard::ALLOW_PLATFORM)].join(list_separator()),
+            others = t!(file_guard::OTHERS_BLOCKED),
             note = "shared drafts"
         );
         for part in [
@@ -2544,9 +3052,9 @@ mod tests {
         let save = |guard: &mut FileGuard, change: &dyn Fn(&mut app::FileGuardRuleView)| {
             guard.intent(&act(Action::Edit), &same);
             let mut typed = guard.view(0).editor.expect("a new rule's editor");
-            typed.path = "/Users/example/Secret".into();
+            typed.paths = at("/Users/example/Secret");
             typed.operations = vec!["read".into()];
-            typed.refuse_listed = false;
+            typed.others_blocked = true;
             change(&mut typed);
             guard.intent(
                 &app::FileGuardAction {
@@ -2588,20 +3096,34 @@ mod tests {
             "{warning}"
         );
         assert!(
-            warning.contains("don't exempt a general-purpose mounter such as /sbin/mount_apfs"),
+            warning.contains("don't allow a general-purpose mounter such as /sbin/mount_apfs"),
             "{warning}"
         );
-        // And what the exception would expose.
+        // And what allowing them would expose.
         assert!(warning.contains("Full Disk Access"), "{warning}");
         // Only one of Time Machine's programs is not enough.
         let one = save(&mut guard, &|typed| {
-            typed.allowed = vec!["signing:platform:com.apple.backupd".into()];
+            typed.allow = vec![row("signing", "platform", "com.apple.backupd", false)];
         });
         assert_eq!(one, warning);
-        let backupd =
-            "signing:platform:com.apple.backupd\nsigning:platform:com.apple.backupd-helper";
-        let exempt = save(&mut guard, &|typed| typed.allowed = vec![backupd.into()]);
+        let backupd = vec![
+            row("signing", "platform", "com.apple.backupd", false),
+            row("signing", "platform", "com.apple.backupd-helper", true),
+        ];
+        let exempt = save(&mut guard, &|typed| typed.allow = backupd.clone());
         assert_eq!(exempt, saved(&[k::file_guard::SAVED_GUARDS_NOTE]));
+        // Blocking one of them stops Time Machine whatever else is set.
+        let blocked = save(&mut guard, &|typed| {
+            typed.others_blocked = false;
+            typed.block = vec![row("signing", "platform", "com.apple.backupd", false)];
+        });
+        assert_eq!(blocked, warning);
+        // Neither list naming it, and the others let through: no warning.
+        let listing = save(&mut guard, &|typed| {
+            typed.others_blocked = false;
+            typed.block = vec![row("team", "", "ZZZZZ99999", true)];
+        });
+        assert_eq!(listing, saved(&[k::file_guard::SAVED_GUARDS_NOTE]));
         // Allowing Apple's programs keeps Time Machine going and lets every
         // process read.
         let platform = save(&mut guard, &|typed| typed.allow_platform_binaries = true);
@@ -2627,7 +3149,11 @@ mod tests {
         for quiet in [
             save(&mut guard, &|typed| {
                 guarded(typed);
-                typed.allowed = vec![backupd.into()];
+                typed.allow = backupd.clone();
+            }),
+            save(&mut guard, &|typed| {
+                guarded(typed);
+                typed.enabled = false;
             }),
             save(&mut guard, &|typed| typed.audit = true),
             save(&mut guard, &|typed| {
@@ -2638,6 +3164,269 @@ mod tests {
         ] {
             assert!(quiet.is_empty(), "{quiet}");
         }
+    }
+
+    fn import(guard: &mut FileGuard, data: &[u8], resolve: &dyn Fn(&str) -> Resolved) {
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Import as i32,
+                data: data.to_vec(),
+                ..Default::default()
+            },
+            resolve,
+        );
+    }
+
+    /// A policy as MSanta's Policy Center writes it; the account, teams
+    /// and paths are made up.
+    const MSANTA: &str = r#"{
+      "schemaVersion": 4,
+      "policies": [{
+        "name": "Agents",
+        "isEnabled": true,
+        "enforcement": "enforce",
+        "protectedPaths": [
+          {"path": "/Users/alice/.claude/", "match": "prefix"},
+          {"path": "/Users/example/Contracts", "match": "prefix"},
+          {"path": "/Users/example/Missing/notes.txt", "match": "exact"}
+        ],
+        "denyProcesses": [{"teamID": "ZZZZZ99999", "scope": "processTree"}],
+        "allowProcesses": [
+          {"teamID": "ABCDE12345", "scope": "processTree"},
+          {"binaryPath": "/Users/alice/bin/tool", "scope": "actor"}
+        ]
+      }]
+    }"#;
+
+    /// `~` is the example account's home, and the Missing folder does not
+    /// exist.
+    fn example_home(path: &str) -> Resolved {
+        let resolved = home(path);
+        Resolved {
+            parent_exists: !resolved.path.contains("/Missing/"),
+            ..resolved
+        }
+    }
+
+    /// One policy keeps several paths; the page edits and removes it as
+    /// one, and the extension stores a rule per path (ADR 0525).
+    #[test]
+    fn a_policy_protects_several_paths_and_is_changed_as_one() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        edit(&mut guard, "", &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        typed.paths = vec![
+            app::FileGuardPathView {
+                path: "~/Agents".into(),
+                subtree: true,
+            },
+            app::FileGuardPathView {
+                path: " ".into(),
+                subtree: true,
+            },
+            app::FileGuardPathView {
+                path: "~/notes.txt".into(),
+                subtree: false,
+            },
+        ];
+        typed.others_blocked = true;
+        typed.block = vec![row("team", "", "ZZZZZ99999", true)];
+        typed.allow = vec![row("team", "", "ABCDE12345", true)];
+        save_rule(&mut guard, typed.clone(), &home);
+        let view = guard.view(0);
+        assert!(view.editor.is_none(), "{}", view.editor_error);
+        assert_eq!(view.rules.len(), 2);
+        let policy = &view.rules[1];
+        // Several paths are named after the first.
+        assert_eq!((policy.id.as_str(), policy.name.as_str()), ("r2", "Agents"));
+        assert_eq!(policy.title, "Agents");
+        assert_eq!(
+            policy
+                .paths
+                .iter()
+                .map(|p| (p.path.as_str(), p.subtree))
+                .collect::<Vec<_>>(),
+            [
+                ("/Users/example/Agents", true),
+                ("/Users/example/notes.txt", false)
+            ]
+        );
+        assert!(
+            policy
+                .summary
+                .starts_with(&t!(file_guard::PATH_COUNT, count = 2))
+        );
+
+        // Another policy cannot take its name.
+        edit(&mut guard, "", &home);
+        let other = app::FileGuardRuleView {
+            name: "Agents".into(),
+            paths: at("~/Other"),
+            ..guard.view(0).editor.unwrap()
+        };
+        save_rule(&mut guard, other, &home);
+        let view = guard.view(0);
+        assert_eq!(view.editor_field, "name");
+        assert_eq!(
+            view.editor_error,
+            t!(file_guard::DUPLICATE_NAME, name = "Agents")
+        );
+        guard.intent(&act(Action::CancelEdit), &home);
+
+        // Edited, it keeps its first rule's id and gives up the others.
+        edit(&mut guard, "r2", &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        assert_eq!(typed.paths.len(), 2);
+        typed.paths.truncate(1);
+        typed.enabled = false;
+        save_rule(&mut guard, typed, &home);
+        let view = guard.view(0);
+        assert!(view.editor.is_none(), "{}", view.editor_error);
+        assert_eq!(view.rules.len(), 2);
+        assert_eq!(view.rules[1].id, "r2");
+        assert!(!view.rules[1].enabled);
+        assert!(view.rules[1].summary.contains(&t!(file_guard::POLICY_OFF)));
+        assert_eq!(guard.draft.len(), 2);
+        assert!(guard.draft[1].disabled && guard.draft[1].policy == "Agents");
+
+        // Removed, all of its rules go.
+        edit(&mut guard, "r2", &home);
+        let mut typed = guard.view(0).editor.unwrap();
+        typed.paths.push(app::FileGuardPathView {
+            path: "~/More".into(),
+            subtree: true,
+        });
+        save_rule(&mut guard, typed, &home);
+        assert_eq!(guard.draft.len(), 3);
+        guard.intent(
+            &app::FileGuardAction {
+                action: Action::Remove as i32,
+                rule_id: "r2".into(),
+                ..Default::default()
+            },
+            &home,
+        );
+        assert_eq!(guard.draft.len(), 1);
+        assert_eq!(guard.view(0).rules.len(), 1);
+    }
+
+    /// An MSanta policy joins the draft as a policy, at this account's
+    /// home; what Muster cannot keep here is named (ADR 0525).
+    #[test]
+    fn an_msanta_policy_is_imported_into_the_draft() {
+        let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
+        import(&mut guard, MSANTA.as_bytes(), &example_home);
+        let view = guard.view(0);
+        assert!(view.dirty && view.can_apply, "{}", view.message);
+        assert_eq!(view.rules.len(), 1, "{:?}", view.rules);
+        let policy = &view.rules[0];
+        assert_eq!(policy.name, "Agents");
+        assert!(policy.enabled && !policy.audit && policy.others_blocked);
+        assert_eq!(
+            all_paths(&view),
+            ["/Users/example/.claude", "/Users/example/Contracts"]
+        );
+        assert_eq!(written(&policy.block), ["tree:team:ZZZZZ99999"]);
+        assert_eq!(
+            written(&policy.allow),
+            ["tree:team:ABCDE12345", "path:/Users/example/bin/tool"]
+        );
+        let message = &view.message;
+        assert!(
+            message.contains(&t!(file_guard::IMPORTED, policies = 1, paths = 2)),
+            "{message}"
+        );
+        // The stored rule at the same place is replaced, and said so.
+        assert!(
+            message.contains(&t!(
+                file_guard::IMPORT_REPLACED,
+                paths = "/Users/example/Contracts"
+            )),
+            "{message}"
+        );
+        assert!(
+            message.contains(&t!(
+                file_guard::MISSING_FOLDER,
+                path = "/Users/example/Missing/notes.txt"
+            )),
+            "{message}"
+        );
+
+        // Imported again, it replaces the policy of its name.
+        import(&mut guard, MSANTA.as_bytes(), &example_home);
+        assert_eq!(guard.draft.len(), 2);
+        assert_eq!(guard.view(0).rules.len(), 1);
+
+        // What is no policy is refused, and the draft kept.
+        import(&mut guard, b"{\"policies\": 3}", &example_home);
+        let view = guard.view(0);
+        assert!(
+            view.message
+                .starts_with(&t!(file_guard::IMPORT_FAILED, error = "")),
+            "{}",
+            view.message
+        );
+        assert_eq!(guard.draft.len(), 2);
+
+        // Sent to the extension, its rules are one policy.
+        let Some(Request::Effect(Step::Apply, bytes)) = guard.intent(&act(Action::Apply), &same)
+        else {
+            panic!("apply")
+        };
+        let sent = RuleSet::parse(&bytes).unwrap();
+        assert!(sent.rules[0].same_policy(&sent.rules[1]));
+        assert!(sent.rules[0].uses_tree());
+    }
+
+    /// With MSanta's policy on this Mac, the default policy is it, not yet
+    /// applied, and it can be imported again (ADR 0525).
+    #[test]
+    fn the_default_policy_is_msanta_s_when_this_mac_has_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("consumer-policy.json");
+        std::fs::write(&local, MSANTA).unwrap();
+        let local = local.to_string_lossy().into_owned();
+        let resolve = |path: &str| {
+            if path == MSANTA_POLICY {
+                same(&local)
+            } else {
+                example_home(path)
+            }
+        };
+        let mut guard = FileGuard::default();
+        guard.intent(&act(Action::Refresh), &resolve);
+        guard.effect_result(Step::Status, &answer(true, not_installed()));
+        let view = guard.view(0);
+        assert!(!view.dirty);
+        assert_eq!(view.rules.len(), 1, "{:?} {}", view.rules, view.message);
+        assert_eq!(view.rules[0].name, "Agents");
+        assert_eq!(view.import_local_label, t!(file_guard::IMPORT_LOCAL));
+        assert_eq!(
+            view.message,
+            sentences(&[
+                t!(file_guard::DEFAULTS_FROM_MSANTA, policies = 1, paths = 2),
+                t!(
+                    file_guard::IMPORT_SKIPPED,
+                    items = t!(
+                        file_guard::MISSING_FOLDER,
+                        path = "/Users/example/Missing/notes.txt"
+                    )
+                )
+            ])
+        );
+        // Forced first as a profile, because it stops processes.
+        assert!(view.can_install_profile);
+
+        // Imported again from this Mac: the same policy, replaced.
+        import(&mut guard, b"", &resolve);
+        let view = guard.view(0);
+        assert_eq!(view.rules.len(), 1);
+        assert!(
+            view.message
+                .starts_with(&t!(file_guard::IMPORTED, policies = 1, paths = 2)),
+            "{}",
+            view.message
+        );
     }
 
     #[test]

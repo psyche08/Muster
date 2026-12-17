@@ -256,7 +256,7 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{Mode, Operation, Rule, Scope};
+    use crate::rules::{Mode, Operation, Others, Rule, Scope};
 
     fn set() -> RuleSet {
         RuleSet::new(
@@ -267,9 +267,12 @@ mod tests {
                 scope: Scope::Subtree,
                 operations: vec![Operation::Write, Operation::Delete],
                 mode: Mode::Block,
+                policy: String::new(),
+                disabled: false,
+                others: Others::Block,
                 allowed: Vec::new(),
                 allow_platform_binaries: false,
-                refused: None,
+                refused: Vec::new(),
                 note: "keep \"these\"".into(),
             }],
         )

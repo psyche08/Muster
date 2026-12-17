@@ -99,14 +99,21 @@ reads the managed preference `dev.linsheng.muster.fileguard` /
 `FileAccessPolicy` as root, applies it whoever manages the rules, refuses
 changes from the app while it is forced, and drops its rules when the
 profile is removed; Rust renders the profile from the settings draft. The
-page installs that profile before the extension, starting from a default
-policy for the coding agents' folders whose rules stop only the processes
-they list (by team ID first). For a Mac an MDM server manages, it also
+page installs that profile before the extension. It edits policies as
+MSanta's Policy Center does: several protected paths, a block list that
+wins over an allow list, entries that count for the process touching the
+file or anywhere in its process tree, and a choice for every other
+process. The extension keeps the process tree from Endpoint Security's
+fork, exec and exit notifications while a rule needs it. The default
+policy is the MSanta policy on this Mac, imported as a draft; without one
+it is a policy for the coding agents' folders that lists nobody yet. For
+a Mac an MDM server manages, it also
 saves a profile that allows the extension and grants it Full Disk Access
 by its code requirement; macOS honours that one only from the MDM server.
 See [ADR 0378](../adr/0378-endpoint-security-file-protection.md),
-[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md) and
-[ADR 0522](../adr/0522-policy-before-extension-and-team-refusal-rules.md).
+[ADR 0501](../adr/0501-desk-fixes-and-file-access-policy-profile.md),
+[ADR 0522](../adr/0522-policy-before-extension-and-team-refusal-rules.md) and
+[ADR 0525](../adr/0525-file-access-policies-with-block-and-allow-lists.md).
 
 **SEP signing**: CryptoKit SEP blobs are accessible only from Swift, so use an approximately 200-line Swift static library (`@_cdecl` exports `create` / `sign` / `public_key`) linked into `musterd` for in-process signing. Same-UID attackers are explicitly outside the threat model, so broker isolation is unnecessary.
 

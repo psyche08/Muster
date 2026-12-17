@@ -13,12 +13,16 @@ use serde::{Deserialize, Serialize};
 use crate::engine::watch_prefixes;
 use crate::names::within;
 
-/// The stored format's name and the one version this code reads.
+/// The stored format's name and the version this code writes. It also
+/// reads [`FORMAT_V1`], ADR 0522's rules, and converts them on reading.
 pub const FORMAT: &str = "muster.fileguard.rules";
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_V1: u32 = 1;
 pub const MAX_RULES: usize = 128;
-/// Allowed processes per rule.
+/// Processes per list (block list or allow list) of a rule.
 pub const MAX_ALLOWED: usize = 32;
+/// Characters in a policy name.
+pub const MAX_POLICY_NAME: usize = 64;
 /// Darwin's PATH_MAX. A longer path is reported truncated by the kernel.
 pub const MAX_PATH: usize = 1024;
 pub const MAX_NOTE: usize = 200;
@@ -159,9 +163,9 @@ impl Operation {
         Operation::ALL.into_iter().find(|op| op.key() == key)
     }
 
-    /// A new rule protects against every change and leaves reading alone.
+    /// A new rule protects every operation, reading included (ADR 0525).
     pub fn default_on(self) -> bool {
-        self != Operation::Read
+        Operation::ALL.contains(&self)
     }
 
     /// The operations in `bits`, in catalog order.
@@ -216,6 +220,29 @@ pub enum Allowed {
     CdHash([u8; 20]),
 }
 
+/// One entry of a rule's block list or allow list (ADR 0525): a process
+/// identity, and whether it counts only for the process that touches the
+/// file (the accessor) or for the accessor and any of its ancestors.
+/// Written as [`Allowed`] writes it for the accessor, and with `tree:`
+/// before it for the whole process tree: `tree:team:ABCDE12345`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Listed {
+    pub who: Allowed,
+    pub tree: bool,
+}
+
+/// What a rule does to a process that neither of its lists decides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Others {
+    /// Stopped: the allow list names who may (an allow list).
+    #[default]
+    Block,
+    /// Let through: the block list names who may not (a block list).
+    Allow,
+}
+
 /// The part of a rule a problem is about, so the editor can say where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -224,6 +251,8 @@ pub enum Field {
     Path,
     Operations,
     Allowed,
+    Refused,
+    Name,
     Note,
 }
 
@@ -243,31 +272,111 @@ impl RuleError {
     }
 }
 
+/// One protected path of a policy (ADR 0525). Rules with the same
+/// `policy` name and the same settings are one policy, which the settings
+/// page edits as a whole, the way MSanta's Policy Center edits a policy
+/// with several protected paths.
+///
+/// Who may touch the path is decided as MSanta decides it: from the
+/// process that touches the file towards launchd, the closest process
+/// that an entry of either list names decides, and the block list wins
+/// over the allow list at the same depth. The accessor is matched by every
+/// entry, an ancestor only by `tree:` entries. A process that no entry
+/// decides gets `others`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     pub id: String,
+    /// The policy's name; empty: a policy of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub policy: String,
     pub path: String,
     #[serde(default)]
     pub scope: Scope,
     pub operations: Vec<Operation>,
     #[serde(default)]
     pub mode: Mode,
+    /// Kept but not enforced; the extension does not watch it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+    #[serde(default)]
+    pub others: Others,
+    /// The block list: named by what a process claims (team ID first, ADR
+    /// 0522), as a process gains nothing by claiming to be one it stops.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub allowed: Vec<Allowed>,
-    /// Any valid Apple platform binary (Finder, `cp`, `rm`, Spotlight, …).
+    pub refused: Vec<Listed>,
+    /// The allow list: named by an identity the process's signature
+    /// proves, or by its executable's path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<Listed>,
+    /// Any valid Apple platform binary (Finder, `cp`, `rm`, Spotlight, …)
+    /// that touches the file itself: an allow-list entry for the accessor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_platform_binaries: bool,
-    /// Present: the rule stops only these processes, named by what they
-    /// claim (team ID first, ADR 0522), and every other process does as it
-    /// likes; `allowed` and `allow_platform_binaries` stay empty. Absent:
-    /// the rule stops every process but those in `allowed`. An empty list
-    /// stops nobody yet: a rule of the default policy whose processes are
-    /// still to be named, which the extension does not watch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused: Option<Vec<Allowed>>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+}
+
+/// A rule as ADR 0522 stored it (format version 1): either an allow list
+/// that stops everyone else, or with `refused` a block list that stops
+/// only the processes it names.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuleV1 {
+    id: String,
+    path: String,
+    #[serde(default)]
+    scope: Scope,
+    operations: Vec<Operation>,
+    #[serde(default)]
+    mode: Mode,
+    #[serde(default)]
+    allowed: Vec<Allowed>,
+    #[serde(default)]
+    allow_platform_binaries: bool,
+    #[serde(default)]
+    refused: Option<Vec<Allowed>>,
+    #[serde(default)]
+    note: String,
+}
+
+impl From<RuleV1> for Rule {
+    fn from(old: RuleV1) -> Rule {
+        let actor = |list: Vec<Allowed>| list.into_iter().map(Listed::from).collect();
+        let (others, refused, allowed, allow_platform_binaries) = match old.refused {
+            Some(refused) => (Others::Allow, actor(refused), Vec::new(), false),
+            None => (
+                Others::Block,
+                Vec::new(),
+                actor(old.allowed),
+                old.allow_platform_binaries,
+            ),
+        };
+        Rule {
+            id: old.id,
+            policy: String::new(),
+            path: old.path,
+            scope: old.scope,
+            operations: old.operations,
+            mode: old.mode,
+            disabled: false,
+            others,
+            refused,
+            allowed,
+            allow_platform_binaries,
+            note: old.note,
+        }
+    }
+}
+
+/// One stored rule, read as the set's version wrote it.
+fn rule_from(value: serde_json::Value, version: u32) -> Result<Rule, RuleError> {
+    let rule = if version == FORMAT_V1 {
+        serde_json::from_value::<RuleV1>(value).map(Rule::from)
+    } else {
+        serde_json::from_value::<Rule>(value)
+    };
+    rule.map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))
 }
 
 /// The default policy's paths (ADR 0522): the coding agents' own folders,
@@ -277,7 +386,7 @@ pub struct Rule {
 pub const DEFAULT_PATHS: [&str; 2] = ["~/.claude", "~/.codex"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "StoredSet")]
 pub struct RuleSet {
     pub format: String,
     pub version: u32,
@@ -286,6 +395,53 @@ pub struct RuleSet {
     pub revision: u64,
     #[serde(default)]
     pub rules: Vec<Rule>,
+}
+
+/// A set as stored, its rules not read yet: they are read as its version
+/// wrote them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredSet {
+    format: String,
+    version: u32,
+    #[serde(default)]
+    revision: u64,
+    #[serde(default)]
+    rules: Vec<serde_json::Value>,
+}
+
+impl StoredSet {
+    /// The set without its rules, in this version, and the version its
+    /// rules are written in.
+    fn head(&self) -> (RuleSet, u32) {
+        let version = if self.version == FORMAT_V1 {
+            FORMAT_VERSION
+        } else {
+            self.version
+        };
+        let head = RuleSet {
+            format: self.format.clone(),
+            version,
+            revision: self.revision,
+            rules: Vec::new(),
+        };
+        (head, self.version)
+    }
+}
+
+impl TryFrom<StoredSet> for RuleSet {
+    type Error = RuleError;
+
+    fn try_from(stored: StoredSet) -> Result<RuleSet, RuleError> {
+        let (head, version) = stored.head();
+        let head = head.check_head()?;
+        let rules = stored
+            .rules
+            .into_iter()
+            .map(|value| rule_from(value, version))
+            .collect::<Result<_, _>>()?;
+        Ok(RuleSet { rules, ..head })
+    }
 }
 
 impl Default for RuleSet {
@@ -317,30 +473,14 @@ impl RuleSet {
     /// stay in force. Only a set that cannot be read at all, or is of
     /// another format or version, is an error.
     pub fn parse_stored(bytes: &[u8]) -> Result<(RuleSet, Vec<DroppedRule>), RuleError> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Stored {
-            format: String,
-            version: u32,
-            #[serde(default)]
-            revision: u64,
-            #[serde(default)]
-            rules: Vec<serde_json::Value>,
-        }
-        let stored: Stored = serde_json::from_slice(bytes)
+        let stored: StoredSet = serde_json::from_slice(bytes)
             .map_err(|e| RuleError::new(Field::Set, format!("无法读取规则：{e}")))?;
-        let empty = RuleSet {
-            format: stored.format,
-            version: stored.version,
-            revision: stored.revision,
-            rules: Vec::new(),
-        }
-        .normalize()?;
+        let (head, version) = stored.head();
+        let empty = head.normalize()?;
         let mut rules: Vec<Rule> = Vec::new();
         let mut dropped = Vec::new();
         for value in stored.rules {
-            let checked = serde_json::from_value::<Rule>(value.clone())
-                .map_err(|e| RuleError::new(Field::Set, e.to_string()))
+            let checked = rule_from(value.clone(), version)
                 .and_then(Rule::normalize)
                 .and_then(|rule| admit(&rules, rule));
             match checked {
@@ -363,6 +503,26 @@ impl RuleSet {
 
     /// Checks the whole set and returns it in canonical form.
     pub fn normalize(self) -> Result<RuleSet, RuleError> {
+        let set = self.check_head()?;
+        if set.rules.len() > MAX_RULES {
+            return Err(RuleError::new(
+                Field::Set,
+                format!("最多 {MAX_RULES} 条规则"),
+            ));
+        }
+        let mut rules: Vec<Rule> = Vec::with_capacity(set.rules.len());
+        for rule in set.rules {
+            let rule = admit(&rules, rule.normalize()?)?;
+            rules.push(rule);
+        }
+        Ok(RuleSet {
+            rules,
+            ..RuleSet::new(set.revision, Vec::new())
+        })
+    }
+
+    /// The format and version, which must be this code's.
+    fn check_head(self) -> Result<RuleSet, RuleError> {
         if self.format != FORMAT {
             return Err(RuleError::new(
                 Field::Set,
@@ -373,26 +533,12 @@ impl RuleSet {
             return Err(RuleError::new(
                 Field::Set,
                 format!(
-                    "规则版本 {} 不受支持（这个 Muster 读取版本 {FORMAT_VERSION}）",
+                    "规则版本 {} 不受支持（这个 Muster 读取版本 {FORMAT_V1} 和 {FORMAT_VERSION}）",
                     self.version
                 ),
             ));
         }
-        if self.rules.len() > MAX_RULES {
-            return Err(RuleError::new(
-                Field::Set,
-                format!("最多 {MAX_RULES} 条规则"),
-            ));
-        }
-        let mut rules: Vec<Rule> = Vec::with_capacity(self.rules.len());
-        for rule in self.rules {
-            let rule = admit(&rules, rule.normalize()?)?;
-            rules.push(rule);
-        }
-        Ok(RuleSet {
-            rules,
-            ..RuleSet::new(self.revision, Vec::new())
-        })
+        Ok(self)
     }
 
     /// The first `rN` identifier no rule uses.
@@ -486,35 +632,39 @@ impl Rule {
                 "至少选择一种要保护的操作",
             ));
         }
-        if self.allowed.len() > MAX_ALLOWED {
+        for (list, field, what) in [
+            (&mut self.allowed, Field::Allowed, "允许名单"),
+            (&mut self.refused, Field::Refused, "阻止名单"),
+        ] {
+            if list.len() > MAX_ALLOWED {
+                return Err(RuleError::new(
+                    field,
+                    format!("{what}最多 {MAX_ALLOWED} 项"),
+                ));
+            }
+            for listed in list.iter() {
+                listed
+                    .who
+                    .validate()
+                    .map_err(|e| RuleError { field, ..e })?;
+            }
+            list.sort();
+            list.dedup();
+        }
+        if let Some(both) = self.refused.iter().find(|l| self.allowed.contains(l)) {
             return Err(RuleError::new(
                 Field::Allowed,
-                format!("每条规则最多 {MAX_ALLOWED} 个允许的进程"),
+                format!("{both} 同时在阻止名单和允许名单里；阻止名单优先，请从其中一个名单删去它"),
             ));
         }
-        for allowed in &self.allowed {
-            allowed.validate()?;
-        }
-        self.allowed.sort();
-        self.allowed.dedup();
-        if let Some(refused) = &mut self.refused {
-            if !self.allowed.is_empty() || self.allow_platform_binaries {
-                return Err(RuleError::new(
-                    Field::Allowed,
-                    "只拒绝列出进程的规则不能再设允许的进程",
-                ));
-            }
-            if refused.len() > MAX_ALLOWED {
-                return Err(RuleError::new(
-                    Field::Allowed,
-                    format!("每条规则最多 {MAX_ALLOWED} 个拒绝的进程"),
-                ));
-            }
-            for listed in refused.iter() {
-                listed.validate()?;
-            }
-            refused.sort();
-            refused.dedup();
+        self.policy = self.policy.trim().to_string();
+        if self.policy.chars().count() > MAX_POLICY_NAME
+            || self.policy.chars().any(char::is_control)
+        {
+            return Err(RuleError::new(
+                Field::Name,
+                format!("策略名称最多 {MAX_POLICY_NAME} 个字符，且不能包含控制字符"),
+            ));
         }
         if self.note.chars().count() > MAX_NOTE || self.note.chars().any(char::is_control) {
             return Err(RuleError::new(
@@ -529,10 +679,32 @@ impl Rule {
         self.operations.iter().fold(0, |bits, op| bits | op.bit())
     }
 
-    /// A rule that stops only the processes it lists and lists none: it
-    /// stops nothing, and the extension does not watch its path.
+    /// A rule that stops nothing: turned off, or letting through every
+    /// process its empty block list does not name. The extension does not
+    /// watch its path.
     pub fn inert(&self) -> bool {
-        self.refused.as_ref().is_some_and(Vec::is_empty)
+        self.disabled || (self.others == Others::Allow && self.refused.is_empty())
+    }
+
+    /// Whether an entry names an ancestor of the accessor, so that the
+    /// decision needs the process tree.
+    pub fn uses_tree(&self) -> bool {
+        self.refused.iter().chain(&self.allowed).any(|l| l.tree)
+    }
+
+    /// The same policy as `other`: the same name (not empty) and the same
+    /// settings, whatever the path.
+    pub fn same_policy(&self, other: &Rule) -> bool {
+        !self.policy.is_empty()
+            && self.policy == other.policy
+            && self.operations == other.operations
+            && self.mode == other.mode
+            && self.disabled == other.disabled
+            && self.others == other.others
+            && self.refused == other.refused
+            && self.allowed == other.allowed
+            && self.allow_platform_binaries == other.allow_platform_binaries
+            && self.note == other.note
     }
 
     /// A rule of the default policy for `path`, already resolved: every
@@ -540,15 +712,63 @@ impl Rule {
     pub fn default_for(id: String, path: String) -> Rule {
         Rule {
             id,
+            policy: String::new(),
             path,
             scope: Scope::Subtree,
             operations: Operation::ALL.to_vec(),
             mode: Mode::Block,
+            disabled: false,
+            others: Others::Allow,
+            refused: Vec::new(),
             allowed: Vec::new(),
             allow_platform_binaries: false,
-            refused: Some(Vec::new()),
             note: String::new(),
         }
+    }
+}
+
+impl From<Allowed> for Listed {
+    /// The accessor alone.
+    fn from(who: Allowed) -> Listed {
+        Listed { who, tree: false }
+    }
+}
+
+impl fmt::Display for Listed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.tree {
+            f.write_str("tree:")?;
+        }
+        self.who.fmt(f)
+    }
+}
+
+impl FromStr for Listed {
+    type Err = RuleError;
+
+    fn from_str(text: &str) -> Result<Listed, RuleError> {
+        let text = text.trim();
+        match text.get(..5) {
+            Some(prefix) if prefix.eq_ignore_ascii_case("tree:") => Ok(Listed {
+                who: text[5..].parse()?,
+                tree: true,
+            }),
+            _ => text.parse::<Allowed>().map(Listed::from),
+        }
+    }
+}
+
+impl TryFrom<String> for Listed {
+    type Error = RuleError;
+
+    fn try_from(text: String) -> Result<Listed, RuleError> {
+        text.parse()
+    }
+}
+
+impl From<Listed> for String {
+    fn from(listed: Listed) -> String {
+        listed.to_string()
     }
 }
 
@@ -832,9 +1052,12 @@ mod tests {
             scope: Scope::Subtree,
             operations: vec![Operation::Write, Operation::Delete],
             mode: Mode::Block,
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
-            refused: None,
+            refused: Vec::new(),
             note: String::new(),
         }
     }
@@ -870,13 +1093,13 @@ mod tests {
     #[test]
     fn unknown_versions_formats_and_fields_are_refused() {
         let mut set = RuleSet::new(1, vec![rule("r1", "/Users/example/Notes")]);
-        set.version = 2;
+        set.version = 3;
         assert!(
             set.clone()
                 .normalize()
                 .unwrap_err()
                 .message
-                .contains("版本 2")
+                .contains("版本 3")
         );
         set.version = FORMAT_VERSION;
         set.format = "other".into();
@@ -937,7 +1160,7 @@ mod tests {
         assert!(!dropped[0].reason.is_empty());
         // A set of another format or version is not read at all.
         let mut other = RuleSet::new(1, vec![rule("r1", "/Users/example/Notes")]);
-        other.version = 2;
+        other.version = 3;
         assert!(RuleSet::parse_stored(&other.to_json()).is_err());
         other.version = FORMAT_VERSION;
         other.format = "other".into();
@@ -1228,7 +1451,7 @@ mod tests {
 
         let mut crowded = a.clone();
         crowded.allowed = (0..=MAX_ALLOWED)
-            .map(|i| Allowed::Path(format!("/usr/local/bin/t{i}")))
+            .map(|i| Listed::from(Allowed::Path(format!("/usr/local/bin/t{i}"))))
             .collect();
         assert_eq!(crowded.normalize().unwrap_err().field, Field::Allowed);
 
@@ -1298,47 +1521,101 @@ mod tests {
     }
 
     #[test]
-    fn a_refusing_rule_lists_processes_and_allows_none() {
+    fn a_rule_keeps_a_block_list_and_an_allow_list() {
         let mut agents = Rule {
-            refused: Some(vec![
-                "team:zzzzz99999".parse().unwrap(),
+            refused: vec![
+                "tree:team:zzzzz99999".parse().unwrap(),
                 "team:ABCDE12345".parse().unwrap(),
-                "team:ZZZZZ99999".parse().unwrap(),
-            ]),
+                "TREE:team:ZZZZZ99999".parse().unwrap(),
+            ],
+            allowed: vec!["tree:path:/usr/libexec/sshd-session".parse().unwrap()],
+            allow_platform_binaries: true,
+            policy: "  Agents ".into(),
             ..rule("r1", "/Users/example/.claude")
         };
         let normalized = agents.clone().normalize().unwrap();
         assert_eq!(
-            normalized.refused.as_deref().unwrap(),
-            &[
-                Allowed::Team("ABCDE12345".into()),
-                Allowed::Team("ZZZZZ99999".into())
+            normalized.refused,
+            [
+                Listed::from(Allowed::Team("ABCDE12345".into())),
+                Listed {
+                    who: Allowed::Team("ZZZZZ99999".into()),
+                    tree: true
+                },
             ]
         );
+        assert_eq!(normalized.policy, "Agents");
+        assert!(normalized.uses_tree());
+        // One identity in both lists is a mistake, said where it is.
         agents.allowed = vec!["team:ABCDE12345".parse().unwrap()];
         assert_eq!(
             agents.clone().normalize().unwrap_err().field,
             Field::Allowed
         );
-        agents.allowed.clear();
-        agents.allow_platform_binaries = true;
-        assert_eq!(agents.normalize().unwrap_err().field, Field::Allowed);
+        // A tree entry and an accessor entry of one identity are two entries.
+        agents.allowed = vec!["tree:team:ABCDE12345".parse().unwrap()];
+        assert!(agents.clone().normalize().is_ok());
+        agents.refused = (0..=MAX_ALLOWED)
+            .map(|i| Listed::from(Allowed::Path(format!("/usr/local/bin/t{i}"))))
+            .collect();
+        assert_eq!(agents.normalize().unwrap_err().field, Field::Refused);
+        assert!("tree:".parse::<Listed>().is_err());
+        assert!("tree:tree:team:ABCDE12345".parse::<Listed>().is_err());
+    }
+
+    #[test]
+    fn a_set_of_version_one_reads_as_the_same_rules() {
+        let v1 = br#"{"format":"muster.fileguard.rules","version":1,"revision":5,"rules":[
+            {"id":"a","path":"/Users/example/.claude","operations":["read","write"],
+             "refused":["team:ZZZZZ99999"]},
+            {"id":"b","path":"/Users/example/Ledger","operations":["delete"],
+             "allowed":["team:ABCDE12345"],"allow_platform_binaries":true},
+            {"id":"c","path":"/Users/example/.codex","operations":["write"],"refused":[]}
+        ]}"#;
+        let set = RuleSet::parse(v1).unwrap();
+        assert_eq!(set.version, FORMAT_VERSION);
+        assert_eq!(set.revision, 5);
+        let [a, b, c] = &set.rules[..] else {
+            panic!("three rules")
+        };
+        assert_eq!(a.others, Others::Allow);
+        assert_eq!(a.refused[0].to_string(), "team:ZZZZZ99999");
+        assert_eq!(b.others, Others::Block);
+        assert_eq!(b.allowed[0].to_string(), "team:ABCDE12345");
+        assert!(b.allow_platform_binaries);
+        assert!(c.inert());
+        // Written again, it is version 2 and reads the same.
+        assert_eq!(RuleSet::parse(&set.to_json()).unwrap(), set);
+        let (stored, dropped) = RuleSet::parse_stored(v1).unwrap();
+        assert!(dropped.is_empty());
+        assert_eq!(stored, set);
+        // A version 2 field in a version 1 set is not read.
+        let mixed = br#"{"format":"muster.fileguard.rules","version":1,"rules":[
+            {"id":"a","path":"/Users/example/.claude","operations":["write"],"others":"allow"}]}"#;
+        assert!(RuleSet::parse(mixed).is_err());
     }
 
     #[test]
     fn the_default_rules_list_nobody_yet_and_survive_a_round_trip() {
-        let rule = Rule::default_for("r1".into(), "/Users/example/.claude".into());
-        assert!(rule.inert());
-        let set = RuleSet::new(1, vec![rule]).normalize().unwrap();
+        let default = Rule::default_for("r1".into(), "/Users/example/.claude".into());
+        assert!(default.inert());
+        let set = RuleSet::new(1, vec![default]).normalize().unwrap();
         let json = String::from_utf8(set.to_json()).unwrap();
-        assert!(json.contains("\"refused\": []"));
+        assert!(json.contains("\"others\": \"allow\""));
+        assert!(!json.contains("refused"));
         assert_eq!(RuleSet::parse(json.as_bytes()).unwrap(), set);
-        // A rule of an earlier build carries no list and stops everyone.
-        let plain = RuleSet::new(1, vec![rule_without_list()]).to_json();
-        assert!(!String::from_utf8(plain).unwrap().contains("refused"));
-    }
-
-    fn rule_without_list() -> Rule {
-        rule("r1", "/Users/example/Contracts")
+        // A rule that stops everyone but its allow list says so.
+        let plain = RuleSet::new(1, vec![rule("r1", "/Users/example/Contracts")]).to_json();
+        assert!(
+            String::from_utf8(plain)
+                .unwrap()
+                .contains("\"others\": \"block\"")
+        );
+        // Turned off, a rule stops nothing.
+        let off = Rule {
+            disabled: true,
+            ..rule("r1", "/Users/example/Contracts")
+        };
+        assert!(off.inert());
     }
 }

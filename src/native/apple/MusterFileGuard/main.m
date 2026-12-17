@@ -15,6 +15,10 @@
 // handler never waits on gConfig or on anything else that can block: it
 // takes only the engine's own locks, which nothing holds across file I/O or
 // the scan of process roots.
+//
+// While a rule has tree: entries (ADR 0525), a second client without path
+// muting feeds the engine's process tree from fork, exec and exit
+// notifications; the engine fills in the processes already running.
 
 #import <EndpointSecurity/EndpointSecurity.h>
 #import <Foundation/Foundation.h>
@@ -62,6 +66,10 @@ static const unichar kPrefix = 'p';
 static const unichar kAncestorLiteral = 'a';
 static bool gClearScheduled;
 static int64_t gClearDelayMs;
+// The process tree's client (ADR 0525): started the first time a rule
+// needs it, and kept until the extension exits.
+static es_client_t *gTreeClient;
+static bool gTreeRetryScheduled;
 
 // MARK: - Events
 
@@ -145,6 +153,23 @@ static void Respond(es_client_t *client, const es_message_t *message, MfgVerdict
                                cache);
     }
     atomic_fetch_sub(&gResponding, 1);
+}
+
+// A process for the engine: who it is, and its own and its parent's audit
+// token, which name it in the process tree.
+static inline MfgProcess Describe(const es_process_t *p) {
+    return (MfgProcess){
+        .executable = Token(p->executable->path),
+        .signing_id = Token(p->signing_id),
+        .team_id = Token(p->team_id),
+        .cdhash = p->cdhash,
+        .codesigning_flags = p->codesigning_flags,
+        .pid = audit_token_to_pid(p->audit_token),
+        .platform_binary = p->is_platform_binary,
+        .pidversion = (uint32_t)audit_token_to_pidversion(p->audit_token),
+        .parent_pid = audit_token_to_pid(p->parent_audit_token),
+        .parent_pidversion = (uint32_t)audit_token_to_pidversion(p->parent_audit_token),
+    };
 }
 
 // The hot path: no allocation here, and none in Rust unless it denies or
@@ -283,21 +308,79 @@ static void Judge(es_client_t *client, const es_message_t *message) {
         Respond(client, message, kAllow, generation);
         return;
     }
-    const es_process_t *p = message->process;
-    MfgProcess process = {
-        .executable = Token(p->executable->path),
-        .signing_id = Token(p->signing_id),
-        .team_id = Token(p->team_id),
-        .cdhash = p->cdhash,
-        .codesigning_flags = p->codesigning_flags,
-        .pid = audit_token_to_pid(p->audit_token),
-        .platform_binary = p->is_platform_binary,
-    };
+    MfgProcess process = Describe(message->process);
     MfgVerdict verdict = muster_fileguard_evaluate(gEngine, event, flags, &process, targets, count);
     if (verdict.decision == MFG_DENY) {
         os_log_info(gLog, "denied operation %{public}u by pid %d", verdict.operation, process.pid);
     }
     Respond(client, message, verdict, generation);
+}
+
+// MARK: - Process tree (ADR 0525)
+
+// The tree client's handler: NOTIFY events only, nothing to answer.
+static void Track(const es_message_t *message) {
+    const es_process_t *p = message->process;
+    switch (message->event_type) {
+    case ES_EVENT_TYPE_NOTIFY_FORK: {
+        audit_token_t child = message->event.fork.child->audit_token;
+        muster_fileguard_fork(gEngine, audit_token_to_pid(child), (uint32_t)audit_token_to_pidversion(child),
+                              audit_token_to_pid(p->audit_token), (uint32_t)audit_token_to_pidversion(p->audit_token));
+        break;
+    }
+    case ES_EVENT_TYPE_NOTIFY_EXEC: {
+        MfgProcess target = Describe(message->event.exec.target);
+        muster_fileguard_exec(gEngine, &target, (uint32_t)audit_token_to_pidversion(p->audit_token));
+        break;
+    }
+    case ES_EVENT_TYPE_NOTIFY_EXIT:
+        muster_fileguard_exit(gEngine, audit_token_to_pid(p->audit_token),
+                              (uint32_t)audit_token_to_pidversion(p->audit_token));
+        break;
+    default:
+        break;
+    }
+}
+
+static const es_event_type_t kTreeEvents[] = {
+    ES_EVENT_TYPE_NOTIFY_FORK,
+    ES_EVENT_TYPE_NOTIFY_EXEC,
+    ES_EVENT_TYPE_NOTIFY_EXIT,
+};
+
+// Starts the tree client once a rule in force needs it (gConfig). It
+// subscribes before the engine reads the process table, so no process
+// started in between is missed. A client that cannot start is retried;
+// until then a tree: entry cannot see who started a process, and a rule
+// with one stops a process its own entries do not name.
+static void StartTree(void) {
+    if (gTreeClient || !muster_fileguard_uses_ancestry(gEngine)) {
+        return;
+    }
+    es_client_t *client = NULL;
+    es_new_client_result_t result = es_new_client(&client, ^(es_client_t *c, const es_message_t *m) {
+      Track(m);
+    });
+    if (result == ES_NEW_CLIENT_RESULT_SUCCESS &&
+        es_subscribe(client, kTreeEvents, sizeof(kTreeEvents) / sizeof(kTreeEvents[0])) != ES_RETURN_SUCCESS) {
+        es_delete_client(client);
+        result = ES_NEW_CLIENT_RESULT_ERR_INTERNAL;
+    }
+    if (result != ES_NEW_CLIENT_RESULT_SUCCESS) {
+        muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
+        os_log_error(gLog, "process tree client failed: %d; retrying", (int)result);
+        if (!gTreeRetryScheduled) {
+            gTreeRetryScheduled = true;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), gConfig, ^{
+              gTreeRetryScheduled = false;
+              StartTree();
+            });
+        }
+        return;
+    }
+    gTreeClient = client;
+    size_t count = muster_fileguard_backfill(gEngine);
+    os_log(gLog, "process tree started with %zu processes", count);
 }
 
 // MARK: - Watch list (gConfig)
@@ -363,6 +446,7 @@ static NSSet<NSString *> *EngineTargets(void) {
 // ones. A path that could not be selected is tried again next time; one
 // that could not be unselected stays, which only delivers more.
 static void SyncWatchList(void) {
+    StartTree();
     if (!gClient) {
         return;
     }

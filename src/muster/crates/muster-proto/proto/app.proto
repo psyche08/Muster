@@ -636,28 +636,52 @@ message FileGuardAction {
     // macOS refuses it installed by hand, so it is shown in Finder, not
     // opened.
     EXPORT_ACCESS_PROFILE = 11;
+    // Add the policies of an MSanta policy document or a Muster rule set
+    // in `data` to the draft, replacing policies of the same name (ADR
+    // 0525). Empty `data`: the MSanta policy on this Mac.
+    IMPORT = 12;
   }
   Action action = 1;
-  string rule_id = 2;
+  string rule_id = 2;       // a policy's id for EDIT and REMOVE
   FileGuardRuleView rule = 3;
+  bytes data = 4;
 }
+// One policy (ADR 0525): the paths it protects, what it stops there, and
+// which processes it stops or lets through. The extension stores one rule
+// per path; the core groups them back.
 message FileGuardRuleView {
-  string id = 1;
-  string path = 2;
-  bool subtree = 3;                // the path and everything below it
+  reserved 2, 3, 6, 10, 11;
+  string id = 1;                   // empty for a new policy
   repeated string operations = 4;  // FileGuardOperationView.key
   bool audit = 5;                  // record only, never deny
-  // team:<ID>, signing:<ID|platform>:<signing id>, path:<executable>,
-  // cdhash:<40 hex>; Shared Rust parses them.
-  repeated string allowed = 6;
+  // Apple's programs (platform binaries) are let through.
   bool allow_platform_binaries = 7;
   string summary = 8;              // projected; ignored in SAVE_RULE
   string note = 9;
-  // The rule stops only the processes in `refused` (ADR 0522); `allowed`
-  // and allow_platform_binaries are then ignored. Entries as in `allowed`,
-  // or a bare team ID.
-  bool refuse_listed = 10;
-  repeated string refused = 11;
+  string name = 12;
+  bool enabled = 13;
+  repeated FileGuardPathView paths = 14;
+  // Stopped, before anything else (the block list).
+  repeated FileGuardIdentityView block = 15;
+  repeated FileGuardIdentityView allow = 16;
+  // A process neither list names is stopped (true) or let through.
+  bool others_blocked = 17;
+  string title = 18;               // projected: the name, or the first path
+}
+message FileGuardPathView {
+  string path = 1;
+  bool subtree = 2;                // the path and everything below it
+}
+// A process a policy names: kind team (value: the team ID), signing (team:
+// a team ID or "platform"; value: the signing ID), path (value: the
+// executable) or cdhash (value: 40 hex digits).
+message FileGuardIdentityView {
+  string kind = 1;
+  string team = 2;
+  string value = 3;
+  // It counts anywhere in the process tree (an ancestor of the process
+  // that touches the file), not only as that process.
+  bool tree = 4;
 }
 message FileGuardOperationView {
   string key = 1;
@@ -702,15 +726,19 @@ message FileGuardView {
   repeated FileGuardOperationView operations = 16;
   FileGuardRuleView editor = 17;  // present while a rule is being edited
   string editor_error = 18;
-  string editor_field = 19;       // path | operations | allowed | note
+  // name | paths | operations | block | allow | note
+  string editor_field = 19;
   string allowed_hint = 20;
   bool can_install_profile = 21; // offer INSTALL_PROFILE
   string install_profile_label = 22;
   bool can_export_access_profile = 23; // offer EXPORT_ACCESS_PROFILE
-  string refused_hint = 24;       // the editor's hint for `refused`
+  string refused_hint = 24;       // the editor's hint for `block`
   // The rules section: the extension's rules, or before it is installed
   // the draft a profile installs first (ADR 0522).
   bool shows_rules = 25;
+  // Non-empty: offer IMPORT with empty data, the MSanta policy on this Mac.
+  string import_local_label = 26;
+  string others_hint = 27;        // what `others_blocked` means
 }
 
 // --------------------------------------------------------------- effects

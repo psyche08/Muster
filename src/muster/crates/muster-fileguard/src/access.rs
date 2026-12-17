@@ -125,7 +125,7 @@ fn parse_guid(text: &str) -> Option<[u8; 16]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::{Mode, Operation, Rule, Scope};
+    use crate::rules::{Mode, Operation, Others, Rule, Scope};
 
     fn rule(id: &str, path: &str) -> Rule {
         Rule {
@@ -134,9 +134,12 @@ mod tests {
             scope: Scope::Subtree,
             operations: vec![Operation::Write],
             mode: Mode::Block,
+            policy: String::new(),
+            disabled: false,
+            others: Others::Block,
             allowed: Vec::new(),
             allow_platform_binaries: false,
-            refused: None,
+            refused: Vec::new(),
             note: String::new(),
         }
     }
