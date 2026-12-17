@@ -57,7 +57,8 @@ class StopSignals:
     before the agent starts it raises KeyboardInterrupt; while the agent runs,
     asyncio.run cancels it (a write in flight is recorded as unknown) and then
     raises KeyboardInterrupt. A later SIGTERM or SIGHUP, or one after Ctrl-C
-    has started cancelling the agent, is ignored. A second Ctrl-C still stops
+    has started cancelling the agent or after its task is done (asyncio.run
+    may still be closing), is ignored. A second Ctrl-C still stops
     the agent at once (asyncio's escape hatch when its shutdown hangs). Once
     the agent has stopped (finishing) every one of these signals is ignored,
     so none cuts short the temporary directory's deletion, the summary or
@@ -105,8 +106,9 @@ class StopSignals:
         self._previous[sig] = previous
 
     def _handle(self, signum: int, frame: object) -> None:
-        if self._finishing or self.signum is not None or (self.task is not None and self.task.cancelling()):
-            return  # the run is already ending; let its cleanup finish
+        task = self.task
+        if self._finishing or self.signum is not None or (task is not None and (task.done() or task.cancelling())):
+            return  # the run is already ending (asyncio.run may still be closing); let its cleanup finish
         self.signum = signum
         if signal.getsignal(signal.SIGINT) in (signal.SIG_IGN, signal.SIG_DFL, None):
             raise KeyboardInterrupt  # SIGINT is ignored (a background job): raise what it would

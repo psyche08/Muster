@@ -275,7 +275,7 @@ fn first_window(app: &Element) -> Option<Element> {
 /// the middle of a pair, and CFString's own UTF-8 conversion panics on it.
 fn value_text(value: &core_foundation::base::CFType) -> Option<String> {
     if let Some(string) = value.downcast::<core_foundation::string::CFString>() {
-        return Some(utf16_lossy(&string));
+        return Some(ax::utf16_lossy(&string));
     }
     ax::value_string(value).or_else(|| {
         value
@@ -283,27 +283,6 @@ fn value_text(value: &core_foundation::base::CFType) -> Option<String> {
             .and_then(|n| n.to_f64())
             .map(|n| n.to_string())
     })
-}
-
-fn utf16_lossy(string: &core_foundation::string::CFString) -> String {
-    use core_foundation::base::TCFType;
-    use core_foundation_sys::base::CFRange;
-    use core_foundation_sys::string::{CFStringGetCharacters, CFStringGetLength};
-    let raw = string.as_concrete_TypeRef();
-    // SAFETY: a valid CFString; the buffer holds `length` UTF-16 units.
-    let length = unsafe { CFStringGetLength(raw) };
-    let mut units = vec![0u16; usize::try_from(length).unwrap_or_default()];
-    unsafe {
-        CFStringGetCharacters(
-            raw,
-            CFRange {
-                location: 0,
-                length: units.len() as _,
-            },
-            units.as_mut_ptr(),
-        );
-    }
-    String::from_utf16_lossy(&units)
 }
 
 /// One element's node, its children and whether they could be read, in
@@ -508,5 +487,7 @@ mod tests {
             value_text(&plain.as_CFType()).as_deref(),
             Some("caf\u{e9} \u{1F600}")
         );
+        let empty = core_foundation::string::CFString::new("");
+        assert_eq!(ax::utf16_lossy(&empty), "");
     }
 }

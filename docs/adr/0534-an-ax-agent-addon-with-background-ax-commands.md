@@ -108,9 +108,9 @@ attribute is not asked again. This is a write the app keeps until it
 quits: it goes on building its accessibility tree, as it does for a
 screen reader. It moves no focus and shows nothing.
 
-Text is read from Core Foundation as UTF-16, and an unpaired surrogate
-(an app that cut text in the middle of a pair) becomes U+FFFD rather than
-failing the read.
+Text and action names are read from Core Foundation as UTF-16, and an
+unpaired surrogate (an app that cut text in the middle of a pair)
+becomes U+FFFD rather than failing the read.
 
 No coordinate clicks, pointer events, activation, `AXRaise`, menus,
 hotkey chords, clipboard or screenshots.
@@ -176,20 +176,31 @@ truncate each string to 400 characters.
 are `optional`; an empty base URL is the default) and the key when one
 is given, and never the app list; `ALLOW` and `REMOVE` add or take away
 only the apps they name. A change therefore never undoes another made
-since its sender last read the settings. Every action but `GET` runs
-under one settings lock in musterd, so two changes, or a change and a new
-session, never interleave; `TEST` reads the settings and key under it and
-probes the endpoint after letting it go. `TEST` reports a missing key or
-an invalid base URL as such, and a non-2xx answer by its status.
+since its sender last read the settings. Every action but `GET`, `TEST`
+and `END_SESSION` runs under one settings lock in musterd, so two
+changes, or a change and a new session, never interleave. `END_SESSION`
+reads no settings, so a change waiting on a keychain dialog never keeps
+a run from ending its session. `TEST` reads the settings and key as one
+pair under the lock and probes after letting it go; a key read that needs
+the owner (a locked keychain) is asked for outside the lock, and its
+answer is used only if the endpoint and auth style are still the same.
+`TEST` reports a missing key or an invalid base URL as such, and a
+non-2xx answer by its status.
 
 A key stays with the endpoint it was saved for. A `SAVE` that moves the
-base URL while a key is stored, and carries no new key, is refused ("A new
-API base URL needs its API key"), so an endpoint the owner typed by
-mistake, or one another process set, never receives the old key. A `SAVE`
-writes the settings first and then the key; if the key cannot be stored
-the settings are put back, and if even that fails after a move, the
-stored key is deleted, so no state pairs the old key with the new
-endpoint.
+API root while a key is stored, and carries no new key, is refused ("A
+new API base URL needs its API key"), so an endpoint the owner typed by
+mistake, or one another process set, never receives the old key. Roots
+are compared as the gateway uses them (parsed, without a trailing slash),
+so another spelling of the same root is no move. A `SAVE` first ends the
+sessions it affects, then, when the root moves, deletes the stored key
+(without first asking whether there is one, which a locked keychain
+cannot answer; if it cannot be deleted, nothing is saved), then writes
+the settings, and stores the new key last; if the key cannot be stored,
+the settings are put back and a deleted key stays deleted.
+Wherever this stops (a keychain failure, musterd quitting, the request
+dropped while a keychain dialog is up), no stored state pairs the old
+key with the new endpoint, and no session outlives the change.
 
 The key is write-only in musterd's own login-keychain item
 `dev.linsheng.musterd.ax-agent` / `api-key`, never in the kv store, logs
@@ -243,8 +254,10 @@ crate, like ADR 0507.
   never read as an option. Snapshot text reaches the model wrapped as
   untrusted content: invisible characters are removed by Unicode category
   (control, format, surrogate, private-use and unassigned code points,
-  line and paragraph separators, variation selectors and fillers) before
-  any spelling of the closing tag left in it is neutralized.
+  line and paragraph separators, variation selectors, fillers and the
+  other default-ignorable characters) before any spelling of the closing
+  tag left in it is neutralized with a backslash before its `/`, which
+  never splits an escape and matches in linear time.
 - `set_value` refuses text that is not valid Unicode (a lone surrogate)
   before asking the owner or spending the budget, and the text goes to
   the CLI as strict UTF-8.
@@ -283,8 +296,10 @@ every other field from them. Save sends only the fields the owner edited
 opened. A field the owner has not edited follows each new status; an
 edited one keeps the typing until a status holds that value (an empty
 API URL matches the default one), so a refused Save leaves it next to its
-error. The app core refuses `SESSION` and `END_SESSION` from the shell:
-they are the addon's.
+error. A typed key is sent with the API URL and auth style the page
+shows, edited or not, so it is stored for the endpoint the owner saw even
+if another client moved it since. The app core refuses `SESSION` and
+`END_SESSION` from the shell: they are the addon's.
 
 ### D6. ADR 0414 D10
 

@@ -85,15 +85,30 @@ final class AxAgentSettingsTests: XCTestCase {
         var draft = AxAgentDraft()
         draft.load(status(model: "model-1"))
         var untouched = Muster_V1_AxAgentRequest()
-        draft.fill(&untouched)
+        draft.fill(&untouched, key: "")
         XCTAssertFalse(untouched.hasBaseURL || untouched.hasModel || untouched.hasAuth)
 
         draft.edit(.model, to: " model-2 ")
         var request = Muster_V1_AxAgentRequest()
-        draft.fill(&request)
+        draft.fill(&request, key: "")
         XCTAssertEqual(request.model, "model-2")
         XCTAssertTrue(request.hasModel)
         XCTAssertFalse(request.hasBaseURL || request.hasAuth)
+    }
+
+    /// A typed key goes with the API URL and auth style the page shows,
+    /// edited or not, so musterd never stores it for an endpoint set
+    /// elsewhere since the page loaded.
+    func testAKeyGoesWithTheShownEndpoint() {
+        var draft = AxAgentDraft()
+        draft.load(status(baseURL: "https://llm.example.com", model: "model-1"))
+        var request = Muster_V1_AxAgentRequest()
+        draft.fill(&request, key: "sk-test")
+        XCTAssertEqual(request.apiKey, "sk-test")
+        XCTAssertTrue(request.hasBaseURL && request.hasAuth)
+        XCTAssertEqual(request.baseURL, "https://llm.example.com")
+        XCTAssertEqual(request.auth, AxAgentDraft.apiKeyHeader)
+        XCTAssertFalse(request.hasModel)
     }
 
     /// Clearing the API URL saves the default, which musterd reports by
@@ -103,7 +118,7 @@ final class AxAgentSettingsTests: XCTestCase {
         draft.load(status(baseURL: "https://llm.example.com"))
         draft.edit(.baseURL, to: "")
         var request = Muster_V1_AxAgentRequest()
-        draft.fill(&request)
+        draft.fill(&request, key: "")
         XCTAssertTrue(request.hasBaseURL)
         XCTAssertEqual(request.baseURL, "")
 

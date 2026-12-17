@@ -56,11 +56,17 @@ struct AxAgentDraft: Equatable {
         edited.insert(field)
     }
 
-    /// The edited fields, as musterd will store them, on a SAVE.
-    func fill(_ request: inout Muster_V1_AxAgentRequest) {
-        if edited.contains(.baseURL) { request.baseURL = Self.trimmed(baseURL) }
+    /// A SAVE of the edited fields, as musterd will store them, and of
+    /// `key` when one was typed. A key goes with the API URL and auth style
+    /// this page shows, edited or not: the owner typed it for that
+    /// endpoint, and musterd may hold another one, set elsewhere since the
+    /// page last heard from it.
+    func fill(_ request: inout Muster_V1_AxAgentRequest, key: String) {
+        request.apiKey = key
+        let withKey = !key.isEmpty
+        if withKey || edited.contains(.baseURL) { request.baseURL = Self.trimmed(baseURL) }
         if edited.contains(.model) { request.model = Self.trimmed(model) }
-        if edited.contains(.auth) { request.auth = auth }
+        if withKey || edited.contains(.auth) { request.auth = auth }
     }
 
     static func trimmed(_ text: String) -> String {
@@ -203,18 +209,15 @@ struct AxAgentSettings: View {
         Binding(get: { draft[field] }, set: { draft.edit(field, to: $0) })
     }
 
-    /// The fields the owner edited, and the key once: it is copied and the
-    /// field cleared before the request leaves. SAVE never touches the app
-    /// list. A new API URL needs the key typed again when one is stored;
-    /// musterd says so.
+    /// The fields the owner edited, and the key once, with the endpoint it
+    /// is for: it is copied and the field cleared before the request
+    /// leaves. SAVE never touches the app list. A new API URL needs the key
+    /// typed again when one is stored; musterd says so.
     private func save() {
         let key = apiKey
         apiKey = ""
-        var request = Muster_V1_AxAgentRequest.with {
-            $0.action = .save
-            $0.apiKey = key
-        }
-        draft.fill(&request)
+        var request = Muster_V1_AxAgentRequest.with { $0.action = .save }
+        draft.fill(&request, key: key)
         core.axAgent(request)
     }
 

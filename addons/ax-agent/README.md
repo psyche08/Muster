@@ -154,8 +154,8 @@ act); 128 plus the signal number when a signal stopped the run: `130` Ctrl-C
 (SIGINT), `143` SIGTERM, `129` SIGHUP. SIGTERM and SIGHUP stop a run the way
 Ctrl-C does: a write in flight is recorded as `unknown`, the temporary
 directory is deleted and the session is ended; `stopped_by` is
-`interrupted` and `errors` names the signal. Once a stop has begun, a
-further SIGTERM or SIGHUP is ignored, and a second Ctrl-C only cuts short
+`interrupted` and `errors` names the signal. Once a stop has begun, or
+the agent has finished, a further SIGTERM or SIGHUP is ignored, and a second Ctrl-C only cuts short
 the agent's own shutdown: the temporary directory is still deleted, the
 summary printed and the session ended, and no signal interrupts those
 steps. A SIGHUP or SIGTERM that was ignored when the run started (`nohup`)
@@ -236,10 +236,11 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
 - **Prompt injection**: app content is untrusted. It is wrapped as data, with
   newlines, quotes and control characters escaped, invisible characters
   removed (format and control characters, surrogates, private-use and
-  unassigned code points, Hangul fillers, variation selectors, and tag
-  characters, which can carry hidden text), and every spelling of the
-  closing tag left after that (`</untrusted`, `</Untrusted`, `< /un-trusted`,
-  ...) neutralized, so it cannot fake an element, a reference or the end of
+  unassigned code points, Hangul fillers, the Khmer inherent vowels,
+  variation selectors, and tag characters, which can carry hidden text),
+  and every spelling of the closing tag left after that (`</untrusted`,
+  `</Untrusted`, `< /un-trusted`, ...) neutralized with a backslash before
+  its `/`, which never splits an escaped quote, so it cannot fake an element, a reference or the end of
   the block, on any snapshot page or in a value read back; the system
   prompt tells the agent not to
   follow instructions in it. That lowers the risk and does

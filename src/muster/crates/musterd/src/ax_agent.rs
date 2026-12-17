@@ -638,9 +638,11 @@ pub async fn request(daemon: &Daemon, r: v1::AxAgentRequest) -> Result<v1::AxAge
     }
     let mut session = None;
     // Reads and the endpoint test change nothing; everything else waits
-    // for the change before it. The test takes the lock only while it reads.
+    // for the change before it. The test takes the lock only while it
+    // reads. Ending a session reads no settings, so a change waiting on a
+    // keychain dialog never keeps a run from ending its session.
     let _settings = match action {
-        Action::Get | Action::Test => None,
+        Action::Get | Action::Test | Action::EndSession => None,
         _ => Some(daemon.ax_agent.settings.lock().await),
     };
     let message = match action {
@@ -688,44 +690,76 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
     if new_key.is_empty() && current.moves_endpoint(&next) && key::exists() {
         return Err(Error::Invalid(display!(ax::KEY_FOR_ENDPOINT)));
     }
-    let moves = current.moves_sessions(&next, !new_key.is_empty());
-    // The settings first, then the key: when the key cannot be stored the
-    // old settings come back, so the stored key and endpoint always belong
-    // together. Should that fail too, the old key goes, rather than reach
-    // the new endpoint.
+    // Sessions carry the endpoint, auth style and key they began with, so
+    // they end before anything changes; a new model name leaves running
+    // agents alone. Then, when the endpoint moves, the old key goes before
+    // the new endpoint is written, and the new key comes last. Wherever
+    // this stops (a keychain failure, musterd quitting, the request
+    // dropped while a keychain dialog is up), no stored state pairs the old
+    // key with the new endpoint, and no session outlives the change.
+    if current.moves_sessions(&next, !new_key.is_empty()) {
+        daemon.ax_agent.gateway.end_all();
+    }
+    // Deleting a key that is not there succeeds, and one that cannot be
+    // checked (a locked keychain) must still go, so this asks no question
+    // first.
+    if current.moves_endpoint(&next) {
+        key_call(key::delete).await?;
+    }
     save_config(daemon, &next)?;
     if !new_key.is_empty() {
         if let Err(error) = key_call(move || key::set(&new_key)).await {
-            if save_config(daemon, &current).is_err() && current.moves_endpoint(&next) {
-                let _ = key_call(key::delete).await;
-                daemon.ax_agent.gateway.end_all();
+            // The endpoint and auth style come back. A key deleted above
+            // stays deleted: the owner enters it again.
+            if let Err(rollback) = save_config(daemon, &current) {
+                log::warn!("AX agent: the settings could not be put back: {rollback:?}");
             }
             return Err(error);
         }
-    }
-    // Sessions carry the endpoint, auth style and key they began with; a
-    // new model name leaves running agents alone.
-    if moves {
-        daemon.ax_agent.gateway.end_all();
     }
     Ok(display!(ax::SAVED))
 }
 
 async fn test(daemon: &Daemon) -> Text {
     // The endpoint and the key are read as one pair, between changes; the
-    // probe itself waits for no one.
-    let settings = daemon.ax_agent.settings.lock().await;
-    let config = config(daemon);
+    // probe itself waits for no one. A key that needs the owner (a locked
+    // keychain, an access dialog) is asked for without the lock, so the
+    // dialog holds up no other action; the pair then still holds only if
+    // the endpoint and auth style are as they were, else it is read again.
+    let (config, key) = {
+        let _settings = daemon.ax_agent.settings.lock().await;
+        let config = config(daemon);
+        let key = key_call(|| key::get(false)).await;
+        (config, key)
+    };
+    let (config, key) = match key {
+        Ok(key) => (config, key),
+        Err(_) => {
+            let asked = match key_call(|| key::get(true)).await {
+                Ok(key) => key,
+                Err(error) => return display!(ax::KEY_UNREADABLE, error = error_text(error)),
+            };
+            let _settings = daemon.ax_agent.settings.lock().await;
+            let now = self::config(daemon);
+            if !config.moves_endpoint(&now) && config.auth == now.auth {
+                (now, asked)
+            } else {
+                match key_call(|| key::get(false)).await {
+                    Ok(key) => (now, key),
+                    Err(error) => {
+                        return display!(ax::KEY_UNREADABLE, error = error_text(error));
+                    }
+                }
+            }
+        }
+    };
     let endpoint = match config.endpoint() {
         Ok(endpoint) => endpoint,
         Err(error) => return error_text(error.into()),
     };
-    let key = match key_call(|| key::get(true)).await {
-        Ok(Some(key)) => key,
-        Ok(None) => return display!(ax::NO_KEY),
-        Err(error) => return display!(ax::KEY_UNREADABLE, error = error_text(error)),
+    let Some(key) = key else {
+        return display!(ax::NO_KEY);
     };
-    drop(settings);
     match crate::ax_gateway::probe(&endpoint, config.auth, &key).await {
         Ok(status) if (200..300).contains(&status) => display!(ax::TEST_OK, status = status),
         Ok(status) => display!(ax::TEST_FAILED, status = status),

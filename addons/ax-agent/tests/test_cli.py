@@ -6,6 +6,8 @@ import json
 import os
 import signal
 import sys
+import threading
+import time
 import types
 
 import pytest
@@ -357,6 +359,42 @@ def test_a_signal_after_the_agent_finished_does_not_change_the_run(cli_env, caps
         mp.setattr(MusterCli, "end_session", end_session)
         code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
     assert code == 0 and out["ok"] and out["errors"] == []
+    assert_session_ended(cli_env.calls())
+
+
+def _kill_main_later(delay: float, sig: int) -> None:
+    """Send sig to the main thread after delay, from another thread, as another process would."""
+    main_thread = threading.main_thread().ident
+    threading.Timer(delay, lambda: signal.pthread_kill(main_thread, sig)).start()
+
+
+def test_a_sigterm_while_asyncio_closes_after_ctrl_c_is_ignored(cli_env, capsys, handlers):
+    async def script(req):
+        await req.tools.snapshot({})
+        task = asyncio.ensure_future(req.tools.press({"ref": "c1.1"}))
+        await asyncio.sleep(0.3)
+        signal.raise_signal(signal.SIGINT)
+        # It arrives while asyncio.run's shutdown still waits for the press's thread.
+        _kill_main_later(0.4, signal.SIGTERM)
+        await task
+        raise AssertionError("not reached")
+
+    cli_env.scenario["sleep"] = {"press": 1.5}
+    cli_env.save()
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 130 and out["errors"] == ["interrupted by SIGINT"] and out["outcomes"]["unknown"] == 1
+    assert_session_ended(cli_env.calls())
+
+
+def test_a_sigterm_while_asyncio_closes_after_a_finished_run_is_ignored(cli_env, capsys, handlers):
+    async def script(req):
+        await req.tools.snapshot({})
+        asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.8)  # work asyncio.run waits for
+        _kill_main_later(0.3, signal.SIGTERM)
+        return done("All done.")
+
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 0 and out["ok"] and out["result"] == "All done."
     assert_session_ended(cli_env.calls())
 
 

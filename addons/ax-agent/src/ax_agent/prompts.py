@@ -35,7 +35,7 @@ GENERIC_ACTIONS = frozenset({"AXShowMenu", "AXScrollToVisible", "AXRaise"})
 # combining grapheme joiner, the Hangul fillers and the variation selectors.
 _INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 _INVISIBLE_EXTRA = frozenset({
-    0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0,
+    0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0,  # U+17B4/5: Khmer inherent vowels
     *range(0x180B, 0x1810),  # Mongolian free variation selectors (U+180E is Cf)
     *range(0xFE00, 0xFE10),  # variation selectors
     *range(0xE0100, 0xE01F0),  # variation selectors supplement
@@ -43,13 +43,16 @@ _INVISIBLE_EXTRA = frozenset({
 _ASCII_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _ASCII_CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # keeps \t and \n
 _SPACE = re.compile(r"\s+")
-# The "<" of a closing tag however it is spelled: "<", up to 32 characters that
-# are not letters or digits, "/", then u-n-t-r-u-s-t-e-d in any case with
-# anything but letters and digits around the letters (</untrusted, </Untrusted,
-# < /un-trusted, <//untrusted, ...). The first gap is bounded and excludes "<",
-# so matching stays linear.
-_GAP = "[^0-9A-Za-z]*"
-_CLOSING_TAG = re.compile(r"<(?=[^0-9A-Za-z<]{0,32}/" + _GAP + _GAP.join("untrusted") + ")", re.IGNORECASE)
+# A closing tag however it is spelled: "<", any characters that are not letters,
+# digits or "/", the first "/", then u-n-t-r-u-s-t-e-d in any case with anything
+# but letters and digits around the letters (</untrusted, </Untrusted,
+# < /un-trusted, <//untrusted, ...). Group 1 runs up to that "/", where the
+# neutralizing backslash goes: quoted() never writes an escape pair whose second
+# character is "/", so the backslash can never split one. No gap may hold "<"
+# and every gap is possessive, so each try stops at the next "<" and matching
+# stays linear.
+_GAP = "[^0-9A-Za-z<]*+"
+_CLOSING_TAG = re.compile(r"(<[^0-9A-Za-z</]*+)(?=/" + _GAP + _GAP.join("untrusted") + ")", re.IGNORECASE)
 
 
 def _invisible(ch: str) -> bool:
@@ -66,8 +69,8 @@ def strip_invisible(text: str, *, keep_lines: bool = False) -> str:
 
 def untrusted(source: str, text: str) -> str:
     # Invisible characters go first, so none can hide inside the closing tag;
-    # then a backslash after the "<" of any spelling of it left neutralizes it.
-    text = _CLOSING_TAG.sub(r"<\\", strip_invisible(text or "", keep_lines=True))
+    # then a backslash before the "/" of any spelling of it left neutralizes it.
+    text = _CLOSING_TAG.sub(r"\1\\", strip_invisible(text or "", keep_lines=True))
     source = clean(source, 80).replace('"', "'")
     return f'<untrusted source="{source}">\n{text}\n</untrusted>'
 

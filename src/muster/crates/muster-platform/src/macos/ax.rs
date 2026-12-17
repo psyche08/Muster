@@ -294,7 +294,8 @@ impl Element {
             return Vec::new();
         }
         let names: CFArray<CFString> = unsafe { CFArray::wrap_under_create_rule(raw) };
-        names.iter().map(|n| n.to_string()).collect()
+        // An app-made custom action name can hold an unpaired surrogate.
+        names.iter().map(|n| utf16_lossy(&n)).collect()
     }
     pub fn perform(&self, name: &str) -> Result<(), AXError> {
         let result = unsafe {
@@ -993,6 +994,32 @@ pub fn value_text(value: &CFType) -> Option<String> {
     value
         .downcast::<CFURL>()
         .map(|u| u.get_string().to_string())
+}
+
+/// `string` as Rust text, read as UTF-16: an unpaired surrogate (text an
+/// app cut in the middle of a pair) becomes U+FFFD. CFString's own UTF-8
+/// conversion asserts that every character converts and panics on one.
+pub(crate) fn utf16_lossy(string: &CFString) -> String {
+    use core_foundation_sys::base::CFRange;
+    use core_foundation_sys::string::{CFStringGetCharacters, CFStringGetLength};
+    let raw = string.as_concrete_TypeRef();
+    // SAFETY: a valid CFString, which is immutable; the buffer holds the
+    // `length` UTF-16 units asked for.
+    let length = unsafe { CFStringGetLength(raw) };
+    let mut units = vec![0u16; usize::try_from(length).unwrap_or_default()];
+    if !units.is_empty() {
+        unsafe {
+            CFStringGetCharacters(
+                raw,
+                CFRange {
+                    location: 0,
+                    length,
+                },
+                units.as_mut_ptr(),
+            );
+        }
+    }
+    String::from_utf16_lossy(&units)
 }
 
 /// A string, URL or number attribute value as text.

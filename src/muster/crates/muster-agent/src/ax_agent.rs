@@ -202,9 +202,18 @@ impl Config {
     /// Whether `next` sends requests to another API root. A stored key
     /// stays with the endpoint it was saved for: a SAVE that moves the
     /// endpoint must carry a new key when one is stored, so a key never
-    /// reaches a host the owner did not save it for.
+    /// reaches a host the owner did not save it for. The roots are
+    /// compared as the gateway uses them (parsed, without a trailing
+    /// slash), so another spelling of the same root is no move.
     pub fn moves_endpoint(&self, next: &Config) -> bool {
-        self.base_url() != next.base_url()
+        self.root() != next.root()
+    }
+
+    fn root(&self) -> String {
+        self.endpoint().map_or_else(
+            |_| self.base_url().to_owned(),
+            |url| url.as_str().trim_end_matches('/').to_owned(),
+        )
     }
 
     /// Whether gateway sessions opened under `self` must end once `next`
@@ -945,6 +954,47 @@ mod tests {
             (DEFAULT_BASE_URL, "")
         );
         assert!(config.moves_endpoint(&saved));
+    }
+
+    /// Another spelling of the same API root is no move: the key and the
+    /// sessions stay.
+    #[test]
+    fn the_same_root_spelled_another_way_is_no_move() {
+        let default = Config::default();
+        for same in [
+            "https://api.anthropic.com/",
+            "https://API.anthropic.com",
+            "HTTPS://api.anthropic.com:443",
+        ] {
+            let saved = default
+                .saved(&v1::AxAgentRequest {
+                    base_url: Some(same.into()),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(!default.moves_endpoint(&saved), "{same}");
+            assert!(!default.moves_sessions(&saved, false), "{same}");
+        }
+        let gateway = Config {
+            base_url: "https://gateway.example.com/anthropic".into(),
+            ..Default::default()
+        };
+        let slash = Config {
+            base_url: "https://gateway.example.com/anthropic/".into(),
+            ..Default::default()
+        };
+        assert!(!gateway.moves_endpoint(&slash));
+        for other in [
+            "https://gateway.example.com",
+            "https://gateway.example.com/other",
+            "https://gateway.example.com:8443/anthropic",
+        ] {
+            let moved = Config {
+                base_url: other.into(),
+                ..Default::default()
+            };
+            assert!(gateway.moves_endpoint(&moved), "{other}");
+        }
     }
 
     #[test]
