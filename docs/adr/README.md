@@ -635,3 +635,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0523](0523-release-1-9-2.md) | Accepted; published for macOS, iOS and HarmonyOS | Muster 1.9.2 |
 | [0524](0524-locked-control-and-standing-unlock-start-on.md) | Accepted; source verified, device check pending | Locked control and the standing unlock start on, a kept standing unlock outlives its requester, and a busy Claude session queues through AX |
 | [0525](0525-file-access-policies-with-block-and-allow-lists.md) | Accepted; source verified, device check pending | File access policies with block and allow lists, a process tree, and MSanta's policy as the default |
+| [0526](0526-file-protection-logs-off-the-decision-path.md) | Accepted; source verified, device check pending | File protection logs off the decision path |

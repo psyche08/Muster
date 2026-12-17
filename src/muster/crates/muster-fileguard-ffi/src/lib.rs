@@ -21,7 +21,7 @@ use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster_fileguard::{
@@ -112,7 +112,12 @@ pub struct Engine {
     /// Applies run one at a time; evaluation never waits for their I/O.
     applying: Mutex<()>,
     /// Taken after `active` whenever both are held.
-    events: Mutex<Records>,
+    events: Arc<Mutex<Records>>,
+    /// The recorder thread's queue (ADR 0526): a denial or an audit is
+    /// handed to it, so that deciding never formats a record or waits for
+    /// `events`. `None` when the thread could not start, and records are
+    /// then made where the decision is.
+    recorder: Option<mpsc::SyncSender<Job>>,
     /// Set while a scan of process roots runs. A scan that never returns
     /// keeps it set, and no other scan starts.
     scanning: Arc<AtomicBool>,
@@ -150,6 +155,136 @@ struct Records {
     ring: VecDeque<EventRecord>,
 }
 
+impl Records {
+    /// Keeps `record` unless the rules it was decided under belonged to a
+    /// previous manager.
+    fn keep(&mut self, era: u64, record: EventRecord) {
+        if self.era != era {
+            return;
+        }
+        if self.ring.len() == MAX_EVENTS {
+            self.ring.pop_front();
+        }
+        self.ring.push_back(record);
+    }
+}
+
+/// Notes waiting for the recorder thread. A flood beyond this many leaves
+/// the newest out of the records; the counters still count them.
+const RECORDER_QUEUE: usize = 1024;
+
+/// What the recorder thread is handed.
+enum Job {
+    Note(Note),
+    /// Answered once every note sent before it is in the records.
+    Flush(mpsc::SyncSender<()>),
+}
+
+/// A denial or an audit as it was decided, with the bytes the event lent
+/// copied into one buffer: the target's path and name, and the process's
+/// executable, signing identifier and team, one after another.
+struct Note {
+    era: u64,
+    unix_ms: u64,
+    decision: Decision,
+    operation: Operation,
+    pid: i32,
+    rule: Option<(Arc<Compiled>, usize)>,
+    bytes: Vec<u8>,
+    ends: [usize; 5],
+}
+
+impl Note {
+    fn new(compiled: &Arc<Compiled>, era: u64, event: &Event, pid: i32, verdict: Verdict) -> Note {
+        let target = event.targets.get(verdict.target);
+        let parts = [
+            target.map(|t| t.path).unwrap_or_default(),
+            target.map(|t| t.name).unwrap_or_default(),
+            event.process.executable,
+            event.process.signing_id,
+            event.process.team_id,
+        ];
+        let mut bytes = Vec::with_capacity(parts.iter().map(|p| p.len()).sum());
+        let mut ends = [0; 5];
+        for (end, part) in ends.iter_mut().zip(parts) {
+            bytes.extend_from_slice(part);
+            *end = bytes.len();
+        }
+        Note {
+            era,
+            unix_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_default(),
+            decision: verdict.decision,
+            operation: verdict.operation.unwrap_or(Operation::Write),
+            pid,
+            rule: verdict.rule.map(|r| (compiled.clone(), r)),
+            bytes,
+            ends,
+        }
+    }
+
+    fn part(&self, index: usize) -> &[u8] {
+        let start = index.checked_sub(1).map_or(0, |i| self.ends[i]);
+        &self.bytes[start..self.ends[index]]
+    }
+
+    fn record(&self) -> EventRecord {
+        let mut path = lossy(self.part(0));
+        let name = self.part(1);
+        if !name.is_empty() {
+            if !path.ends_with('/') {
+                path.push('/');
+            }
+            path.push_str(&lossy(name));
+        }
+        EventRecord {
+            unix_ms: self.unix_ms,
+            decision: self.decision,
+            operation: self.operation,
+            path,
+            process: lossy(self.part(2)),
+            signing_id: lossy(self.part(3)),
+            team_id: lossy(self.part(4)),
+            pid: self.pid,
+            rule: self
+                .rule
+                .as_ref()
+                .map(|(compiled, r)| compiled.rule_id(*r).to_string())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Starts the thread that turns notes into records; `None` when it
+/// cannot start.
+fn start_recorder(events: &Arc<Mutex<Records>>) -> Option<mpsc::SyncSender<Job>> {
+    let (send, jobs) = mpsc::sync_channel::<Job>(RECORDER_QUEUE);
+    let events = events.clone();
+    std::thread::Builder::new()
+        .name("fileguard-records".into())
+        .spawn(move || {
+            // Ends when the engine, and with it the sender, is gone.
+            for job in jobs {
+                match job {
+                    Job::Note(note) => {
+                        let record = note.record();
+                        events
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .keep(note.era, record);
+                    }
+                    Job::Flush(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        })
+        .ok()?;
+    Some(send)
+}
+
 impl Engine {
     /// Loads the stored set from `dir`, creating the directory (0700) when
     /// it is missing. A stored rule this build refuses is left out and
@@ -184,6 +319,11 @@ impl Engine {
             }
         };
         let compiled = Arc::new(compile(dir, &set, &system.startup));
+        let events = Arc::new(Mutex::new(Records {
+            era: 0,
+            ring: VecDeque::with_capacity(MAX_EVENTS),
+        }));
+        let recorder = start_recorder(&events);
         Engine {
             dir: dir.to_path_buf(),
             system,
@@ -197,10 +337,8 @@ impl Engine {
                 era: 0,
             }),
             applying: Mutex::new(()),
-            events: Mutex::new(Records {
-                era: 0,
-                ring: VecDeque::with_capacity(MAX_EVENTS),
-            }),
+            events,
+            recorder,
             scanning: Arc::new(AtomicBool::new(false)),
             reading: Arc::new(AtomicI32::new(0)),
             roots_notice: Mutex::new(String::new()),
@@ -298,7 +436,7 @@ impl Engine {
         if next_owner != owner || managed != active.managed {
             // Records made under the previous manager's rules are theirs,
             // including one a decision under those rules adds later.
-            let mut records = self.events.lock().unwrap_or_else(|e| e.into_inner());
+            let mut records = self.events();
             records.era += 1;
             records.ring.clear();
             era = records.era;
@@ -517,53 +655,39 @@ impl Engine {
         tree.len()
     }
 
-    /// Counts and records a denial or an audit.
-    fn note(&self, compiled: &Compiled, era: u64, event: &Event, pid: i32, verdict: Verdict) {
+    /// Counts a denial or an audit, and hands it to the recorder thread
+    /// (ADR 0526).
+    fn note(&self, compiled: &Arc<Compiled>, era: u64, event: &Event, pid: i32, verdict: Verdict) {
         let counter = match verdict.decision {
             Decision::Allow => return,
             Decision::Deny => &self.denied,
             Decision::Audit => &self.audited,
         };
         counter.fetch_add(1, Ordering::Relaxed);
-        let target = event.targets.get(verdict.target);
-        let mut path = target.map(|t| lossy(t.path)).unwrap_or_default();
-        if let Some(name) = target.map(|t| t.name).filter(|n| !n.is_empty()) {
-            if !path.ends_with('/') {
-                path.push('/');
+        let note = Note::new(compiled, era, event, pid, verdict);
+        match &self.recorder {
+            // A full queue leaves this one out of the records.
+            Some(recorder) => {
+                let _ = recorder.try_send(Job::Note(note));
             }
-            path.push_str(&lossy(name));
+            None => self.events().keep(note.era, note.record()),
         }
-        let record = EventRecord {
-            unix_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or_default(),
-            decision: verdict.decision,
-            operation: verdict.operation.unwrap_or(Operation::Write),
-            path,
-            process: lossy(event.process.executable),
-            signing_id: lossy(event.process.signing_id),
-            team_id: lossy(event.process.team_id),
-            pid,
-            rule: verdict
-                .rule
-                .map(|r| compiled.rule_id(r).to_string())
-                .unwrap_or_default(),
-        };
-        self.record(era, record);
     }
 
-    /// Keeps `record` unless the rules it was decided under belonged to a
-    /// previous manager.
-    fn record(&self, era: u64, record: EventRecord) {
-        let mut records = self.events.lock().unwrap_or_else(|e| e.into_inner());
-        if records.era != era {
+    fn events(&self) -> std::sync::MutexGuard<'_, Records> {
+        self.events.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits, at most half a second, until every denial and audit decided
+    /// so far is in the records.
+    fn flush_records(&self) {
+        let Some(recorder) = &self.recorder else {
             return;
+        };
+        let (done, wait) = mpsc::sync_channel(1);
+        if recorder.send(Job::Flush(done)).is_ok() {
+            let _ = wait.recv_timeout(Duration::from_millis(500));
         }
-        if records.ring.len() == MAX_EVENTS {
-            records.ring.pop_front();
-        }
-        records.ring.push_back(record);
     }
 
     /// The status as `caller` may see it: the rules and counters for
@@ -602,14 +726,9 @@ impl Engine {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            status.events = self
-                .events
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .ring
-                .iter()
-                .cloned()
-                .collect();
+            // The records include every decision made before this call.
+            self.flush_records();
+            status.events = self.events().ring.iter().cloned().collect();
         }
         status
     }
@@ -2351,8 +2470,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path());
         engine.apply(&rules(1), OWNER.into()).unwrap();
-        // A decision snapshots the rules and records afterwards; the rules
-        // change hands in between.
+        // A decision snapshots the rules and the recorder thread records it
+        // afterwards (ADR 0526); the rules change hands in between.
         let era = engine.read().era;
         engine
             .apply(&RuleSet::new(2, Vec::new()).to_json(), OWNER.into())
@@ -2368,12 +2487,13 @@ mod tests {
             pid: 9,
             rule: "r1".into(),
         };
-        engine.record(era, record.clone());
+        engine.events().keep(era, record.clone());
         engine.apply(&rules(3), OTHER_ADMIN.into()).unwrap();
         let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
         assert!(status.events.is_empty());
         // Records under the current manager's rules are kept.
-        engine.record(engine.read().era, record);
+        let era = engine.read().era;
+        engine.events().keep(era, record);
         let status = engine.status(ClientState::Running, "", OTHER_ADMIN.into(), false);
         assert_eq!(status.events.len(), 1);
     }
@@ -2491,6 +2611,54 @@ mod tests {
         assert_eq!(stats.errors, 4);
         assert_eq!(stats.deadline_allows, 1);
         assert!(unsafe { muster_fileguard_open(std::ptr::null()) }.is_null());
+    }
+
+    #[test]
+    fn deciding_never_waits_for_the_records() {
+        // ADR 0526: a denial is counted at once and recorded off the
+        // decision path, so a held records lock does not hold it up.
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Arc::new(Engine::open(dir.path()));
+        engine.apply(&rules(1), OWNER.into()).unwrap();
+        let held = engine.events();
+        let deciding = engine.clone();
+        let (sent, decided) = mpsc::channel();
+        std::thread::spawn(move || {
+            let targets = [Target::file(
+                b"/Users/example/Contracts/a.pdf",
+                Role::Source,
+            )];
+            let process = Process {
+                executable: b"/bin/rm",
+                codesigning_flags: 0,
+                ..Process::default()
+            };
+            let verdict = deciding.evaluate(
+                &Event {
+                    kind: EventKind::Unlink,
+                    detail: 0,
+                    process,
+                    ancestry: Ancestry::Unknown,
+                    targets: &targets,
+                },
+                7,
+            );
+            sent.send(verdict.decision).unwrap();
+        });
+        let decision = decided.recv_timeout(Duration::from_secs(5));
+        assert_eq!(
+            decision,
+            Ok(Decision::Deny),
+            "decided while the records were locked"
+        );
+        assert!(held.ring.is_empty());
+        drop(held);
+        let status = engine.status(ClientState::Running, "", OWNER.into(), false);
+        assert_eq!(status.stats.denied, 1);
+        assert_eq!(status.events.len(), 1, "the status waits for the recorder");
+        assert_eq!(status.events[0].path, "/Users/example/Contracts/a.pdf");
+        assert_eq!(status.events[0].process, "/bin/rm");
+        assert_eq!(status.events[0].pid, 7);
     }
 
     #[test]

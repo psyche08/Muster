@@ -43,6 +43,14 @@ static const gid_t kAdminGroup = 80;
 
 static MusterFileGuard *gEngine;
 static os_log_t gLog;
+// Every message is written from this queue (ADR 0526), so that nothing
+// answering the kernel, holding gConfig or serving XPC waits for logging.
+// The arguments are captured where Log is called.
+static dispatch_queue_t gLogQueue;
+#define Log(type, format, ...)                                                                     \
+    dispatch_async(gLogQueue, ^{                                                                   \
+      os_log_with_type(gLog, type, format, ##__VA_ARGS__);                                         \
+    })
 static uint64_t gHeadroom; // mach ticks a decision must leave before the deadline
 static _Atomic uint32_t gClientState = MFG_CLIENT_STARTING;
 // Bumped after every rule change: an answer decided before it is never
@@ -174,7 +182,8 @@ static inline MfgProcess Describe(const es_process_t *p) {
 
 // The hot path: no allocation here, and none in Rust unless it denies or
 // audits (or a name has a character with more than three combining marks).
-// Every AUTH message is answered exactly once.
+// Every AUTH message is answered exactly once, before anything is logged;
+// Rust hands a denial's record to its own thread (ADR 0526).
 static void Judge(es_client_t *client, const es_message_t *message) {
     if (message->action_type != ES_ACTION_TYPE_AUTH) {
         return;
@@ -310,10 +319,12 @@ static void Judge(es_client_t *client, const es_message_t *message) {
     }
     MfgProcess process = Describe(message->process);
     MfgVerdict verdict = muster_fileguard_evaluate(gEngine, event, flags, &process, targets, count);
-    if (verdict.decision == MFG_DENY) {
-        os_log_info(gLog, "denied operation %{public}u by pid %d", verdict.operation, process.pid);
-    }
     Respond(client, message, verdict, generation);
+    if (verdict.decision == MFG_DENY) {
+        uint32_t operation = verdict.operation;
+        pid_t pid = process.pid;
+        Log(OS_LOG_TYPE_INFO, "denied operation %{public}u by pid %d", operation, pid);
+    }
 }
 
 // MARK: - Process tree (ADR 0525)
@@ -368,7 +379,7 @@ static void StartTree(void) {
     }
     if (result != ES_NEW_CLIENT_RESULT_SUCCESS) {
         muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
-        os_log_error(gLog, "process tree client failed: %d; retrying", (int)result);
+        Log(OS_LOG_TYPE_ERROR, "process tree client failed: %d; retrying", (int)result);
         if (!gTreeRetryScheduled) {
             gTreeRetryScheduled = true;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), gConfig, ^{
@@ -380,7 +391,7 @@ static void StartTree(void) {
     }
     gTreeClient = client;
     size_t count = muster_fileguard_backfill(gEngine);
-    os_log(gLog, "process tree started with %zu processes", count);
+    Log(OS_LOG_TYPE_DEFAULT, "process tree started with %zu processes", count);
 }
 
 // MARK: - Watch list (gConfig)
@@ -410,7 +421,7 @@ static bool Select(NSString *entry, bool on) {
     }
     if (result != ES_RETURN_SUCCESS) {
         muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
-        os_log_error(gLog, "could not %{public}s watching a path", on ? "start" : "stop");
+        Log(OS_LOG_TYPE_ERROR, "could not %{public}s watching a path", on ? "start" : "stop");
         return false;
     }
     return true;
@@ -482,7 +493,7 @@ static void ClearCache(void) {
         return;
     }
     muster_fileguard_count(gEngine, MFG_COUNT_ERROR);
-    os_log_error(gLog, "es_clear_cache failed: %d; retrying", (int)result);
+    Log(OS_LOG_TYPE_ERROR, "es_clear_cache failed: %d; retrying", (int)result);
     if (gClearScheduled) {
         return;
     }
@@ -516,7 +527,7 @@ static void ForgetCachedAnswers(void) {
 // mounts where the rules cannot see it. Waits at most two seconds.
 static void CheckRoots(void) {
     if (muster_fileguard_check_roots(gEngine)) {
-        os_log_error(gLog, "a process's root directory is inside or above a protected path");
+        Log(OS_LOG_TYPE_ERROR, "a process's root directory is inside or above a protected path");
     }
 }
 
@@ -549,11 +560,11 @@ static void CheckManagedPolicy(void) {
     int32_t result = muster_fileguard_apply_managed(gEngine, policy.bytes, policy.length, present, &error);
     NSString *message = [[NSString alloc] initWithData:Take(error) encoding:NSUTF8StringEncoding] ?: @"";
     if (result < 0 && ![message isEqualToString:gPolicyError]) {
-        os_log_error(gLog, "the profile's file access policy was not applied: %{public}@", message);
+        Log(OS_LOG_TYPE_ERROR, "the profile's file access policy was not applied: %{public}@", message);
     }
     gPolicyError = result < 0 ? message : @"";
     if (result == 1) {
-        os_log(gLog, "file access policy %{public}s", present ? "forced by a profile" : "released");
+        Log(OS_LOG_TYPE_DEFAULT, "file access policy %{public}s", present ? "forced by a profile" : "released");
         // The engine already decides by the new rules.
         SyncWatchList();
         ForgetCachedAnswers();
@@ -630,7 +641,7 @@ static void StartClient(void) {
         return;
     }
     SetState(MFG_CLIENT_RUNNING, @"");
-    os_log(gLog, "file protection running");
+    Log(OS_LOG_TYPE_DEFAULT, "file protection running");
     // A process may have taken its root before the extension started.
     dispatch_async(gConfig, ^{
       CheckRoots();
@@ -744,6 +755,9 @@ static NSString *ClientRequirement(void) {
 int main(void) {
     @autoreleasepool {
         gLog = os_log_create("dev.linsheng.muster.fileguard", "fileguard");
+        gLogQueue = dispatch_queue_create("dev.linsheng.muster.fileguard.log",
+                                          dispatch_queue_attr_make_with_qos_class(
+                                              DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         mach_timebase_info_data_t timebase;
         mach_timebase_info(&timebase);
         gHeadroom = NSEC_PER_SEC * (uint64_t)timebase.denom / timebase.numer; // one second
@@ -751,7 +765,8 @@ int main(void) {
         gWatched = [NSMutableSet set];
         gEngine = muster_fileguard_open(kStateDir);
         if (!gEngine) {
-            os_log_fault(gLog, "could not open the rules store");
+            Log(OS_LOG_TYPE_FAULT, "could not open the rules store");
+            dispatch_sync(gLogQueue, ^{}); // written before the process ends
             return 1;
         }
         NSString *machService = NSBundle.mainBundle.infoDictionary[@"NSEndpointSecurityMachServiceName"];
