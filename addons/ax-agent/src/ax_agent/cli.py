@@ -59,11 +59,13 @@ class StopSignals:
     raises KeyboardInterrupt. A later SIGTERM or SIGHUP, or one after Ctrl-C
     has started cancelling the agent or after its task is done (asyncio.run
     may still be closing), is ignored. A second Ctrl-C still stops
-    the agent at once (asyncio's escape hatch when its shutdown hangs). Once
-    the agent has stopped (finishing) every one of these signals is ignored,
-    so none cuts short the temporary directory's deletion, the summary or
-    end-session. A signal ignored when the run starts (nohup) stays ignored,
-    and the previous handlers are put back at the end.
+    the agent at once (asyncio's escape hatch when its shutdown hangs). A
+    signal after the agent has finished does not change the result: a Ctrl-C
+    while asyncio.run is still closing only cuts that short, and the run keeps
+    what the agent returned. Once the agent has stopped (finishing) every one
+    of these signals is ignored, so none cuts short the temporary directory's
+    deletion, the summary or end-session. A signal ignored when the run starts
+    (nohup) stays ignored, and the previous handlers are put back at the end.
     """
 
     def __init__(self) -> None:
@@ -253,8 +255,13 @@ def _run_session(args: argparse.Namespace, cli: MusterCli, session: AxSession, r
             finally:
                 stop.finishing()
         except KeyboardInterrupt:  # Ctrl-C, or SIGTERM or SIGHUP turned into it
-            interrupted = True
-            result = AgentResult(ok=False, subtype="interrupted", text="", errors=[f"interrupted by {stop.name}"])
+            task = stop.task
+            if task is not None and task.done() and not task.cancelled() and task.exception() is None:
+                # The agent had finished and asyncio.run was still closing: its result stands.
+                result = task.result()
+            else:
+                interrupted = True
+                result = AgentResult(ok=False, subtype="interrupted", text="", errors=[f"interrupted by {stop.name}"])
         except Exception as exc:  # noqa: BLE001 - report what was done so far, whatever failed
             result = AgentResult(ok=False, subtype="error", text="", errors=[f"{type(exc).__name__}: {exc}"])
     if root.exists():

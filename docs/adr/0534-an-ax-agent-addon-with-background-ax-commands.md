@@ -266,12 +266,30 @@ crate, like ADR 0507.
   and is restricted to the `--app` the owner named. A bundle id follows
   musterd's rule, except that one starting with `-` is refused so it is
   never read as an option. Snapshot text reaches the model wrapped as
-  untrusted content: invisible characters are removed by Unicode category
+  untrusted content. Invisible characters are removed by Unicode category
   (control, format, surrogate, private-use and unassigned code points,
   line and paragraph separators, variation selectors, fillers and the
-  other default-ignorable characters) before any spelling of the closing
-  tag left in it is neutralized with a backslash before its `/`, which
-  never splits an escape and matches in linear time.
+  other default-ignorable characters). Free text is double-quoted with
+  `\`, `"` and newlines escaped, and a character whose own NFKC form
+  holds `"` or `\` (`＂`, `＼`) is written `\u{XXXX}`; roles, subroles and
+  action names are unquoted words in which `"`, `[` and `]`, and what
+  folds to them, become `'`, `(` and `)`. A field holds at most 160
+  characters (80 for a placeholder or identifier) between its quotes,
+  escapes counted, and is never cut inside
+  an escape; a line over 400 characters leaves out whole fields and keeps
+  the reference, role and flags. A closing tag left in the text (`<`,
+  `/` and the letters of `untrusted` in any case, with anything but
+  letters and digits between them) is neutralized with a backslash before
+  its `/`, which never splits an escape and matches in linear time. It is
+  looked for in the text as it is and in a fold in which each character
+  takes its own NFKC form, U+2039, U+27E8, U+3008 and U+2329 count as `<`,
+  and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
+  and circled forms and ligatures are caught); the backslash goes into the
+  text, whose characters are otherwise left as the app wrote them. Letters
+  whose NFKC form is not a Latin letter (Cyrillic, Greek or Armenian
+  look-alikes, precomposed accented letters) and other look-alike angle
+  brackets and slashes are not folded, so a tag spelled with them is not
+  caught. The system prompt explains the escapes.
 - `set_value` refuses text that is not valid Unicode (a lone surrogate)
   before asking the owner or spending the budget, and the text goes to
   the CLI as strict UTF-8.
@@ -292,9 +310,11 @@ crate, like ADR 0507.
   killed by a signal) is recorded as `unknown`, and so is a write whose
   CLI exits 3 (its reply was lost, D1).
 - SIGTERM and SIGHUP stop a run the way Ctrl-C does, and the run exits
-  128 plus the signal's number. Once the agent has stopped, further
-  signals are ignored until the temporary directory is deleted, the
-  summary printed and the session ended.
+  128 plus the signal's number. A signal after the agent has finished
+  does not change its result or the exit code (a Ctrl-C while asyncio is
+  still closing only cuts that short). Once the agent has stopped,
+  further signals are ignored until the temporary directory is deleted,
+  the summary printed and the session ended.
 - `ax-agent doctor` checks the `muster` CLI, the daemon, the settings and
   the app list.
 

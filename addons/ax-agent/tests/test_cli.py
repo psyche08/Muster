@@ -398,6 +398,19 @@ def test_a_sigterm_while_asyncio_closes_after_a_finished_run_is_ignored(cli_env,
     assert_session_ended(cli_env.calls())
 
 
+def test_a_ctrl_c_while_asyncio_closes_after_a_finished_run_keeps_the_result(cli_env, capsys, handlers):
+    async def script(req):
+        await req.tools.snapshot({})
+        asyncio.get_running_loop().run_in_executor(None, time.sleep, 0.8)  # work asyncio.run waits for
+        _kill_main_later(0.3, signal.SIGINT)  # raises KeyboardInterrupt in asyncio.run's shutdown
+        return done("All done.")
+
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 0 and out["ok"] and out["result"] == "All done."
+    assert out["subtype"] == "success" and out["stopped_by"] is None and out["errors"] == []
+    assert_session_ended(cli_env.calls())
+
+
 def test_stop_signals_leave_ignored_signals_alone(handlers):
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # nohup
     with StopSignals():

@@ -1,9 +1,15 @@
 """The system prompt, the task prompt, and how app content reaches the model.
 
 Everything read from the app (window titles, labels, values, identifiers,
-action names) is wrapped in an <untrusted> block, one element per line, with
-newlines and quotes escaped and invisible characters removed, so app text
-cannot fake a line, a reference or the end of the block.
+roles, action names) is wrapped in an <untrusted> block, one element per
+line, with invisible characters removed. Free text is double-quoted, with
+newlines, quotes and backslashes escaped and a character that folds (NFKC)
+to a quote or a backslash written \\u{XXXX}; roles, subroles and action
+names are unquoted words in which spaces become "_" and quotes and square
+brackets, and what folds to them, become ' ( and ). So app text cannot fake
+a line, a quoted field or a reference. A closing tag left in the block is
+neutralized in the spellings described at _CLOSING_TAG, look-alikes that
+fold to one included; letters that only look Latin are not folded.
 
 A snapshot's listing is cut into pages of at most about PAGE_CHARS
 characters, so one tool result stays well under Claude Code's limit for an
@@ -14,7 +20,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass
+from itertools import accumulate
+from typing import Callable
 
 from .muster import AxApp, AxNode, AxSnapshot
 
@@ -43,20 +52,66 @@ _INVISIBLE_EXTRA = frozenset({
 _ASCII_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _ASCII_CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # keeps \t and \n
 _SPACE = re.compile(r"\s+")
-# A closing tag however it is spelled: "<", any characters that are not letters,
+# A loosely spelled closing tag: "<", any characters that are not letters,
 # digits or "/", the first "/", then u-n-t-r-u-s-t-e-d in any case with anything
 # but letters and digits around the letters (</untrusted, </Untrusted,
 # < /un-trusted, <//untrusted, ...). Group 1 runs up to that "/", where the
 # neutralizing backslash goes: quoted() never writes an escape pair whose second
-# character is "/", so the backslash can never split one. No gap may hold "<"
-# and every gap is possessive, so each try stops at the next "<" and matching
-# stays linear.
+# character is or folds to "/", so the backslash can never split one. No gap may
+# hold "<" and every gap is possessive, so each try stops at the next "<" and
+# matching stays linear.
 _GAP = "[^0-9A-Za-z<]*+"
 _CLOSING_TAG = re.compile(r"(<[^0-9A-Za-z</]*+)(?=/" + _GAP + _GAP.join("untrusted") + ")", re.IGNORECASE)
+# The tag is also looked for in the text's fold: each character in its own NFKC
+# form (full-width ＜／ｕ, small ﹤, 𝐮 and the other math letters, ⓤ, the
+# ligatures in untruﬆed and untruﬅed, ...), with the angle brackets U+2039,
+# U+27E8, U+3008 and U+2329 read as "<" and the slashes U+2215, U+2044 and
+# U+29F8 as "/". A letter whose form is not a Latin letter (Cyrillic е and ѕ
+# and Armenian ս, which only look Latin, or an accented ú) is not folded to
+# one, so a tag spelled with such letters is not caught.
+_TAG_LOOK_ALIKES = str.maketrans({"\u2039": "<", "\u27e8": "<", "\u3008": "<", "\u2329": "<",
+                                  "\u2215": "/", "\u2044": "/", "\u29f8": "/"})
 
 
 def _invisible(ch: str) -> bool:
     return unicodedata.category(ch) in _INVISIBLE_CATEGORIES or ord(ch) in _INVISIBLE_EXTRA
+
+
+class _PerCharacter(dict[int, str]):
+    """A str.translate table that works out a character's entry when first asked and keeps it."""
+
+    def __init__(self, entry: Callable[[str], str]) -> None:
+        super().__init__()
+        self._entry = entry
+
+    def __missing__(self, code: int) -> str:
+        if len(self) >= 50_000:
+            self.clear()  # app text may hold any number of distinct characters
+        value = self[code] = self._entry(chr(code))
+        return value
+
+
+def _fold_of(ch: str) -> str:
+    return unicodedata.normalize("NFKC", ch).translate(_TAG_LOOK_ALIKES)
+
+
+_FOLD = _PerCharacter(_fold_of)
+
+
+def _folds_to(ch: str, chars: str) -> bool:
+    """Whether ch is not ASCII and its fold holds one of chars (＂ folds to ", ＼ to \\, ...)."""
+    return not ch.isascii() and any(c in _FOLD[ord(ch)] for c in chars)
+
+
+def _code(ch: str) -> str:
+    return f"\\u{{{ord(ch):04X}}}"
+
+
+# What quoted() writes for a look-alike of " or \, and what _word() writes for
+# " [ and ] and their look-alikes.
+_QUOTED_LOOK_ALIKES = _PerCharacter(lambda ch: _code(ch) if _folds_to(ch, '"\\') else ch)
+_WORD_SAFE = {'"': "'", "[": "(", "]": ")"}
+_WORD_CHARACTERS = _PerCharacter(lambda ch: next((_WORD_SAFE[c] for c in _FOLD[ord(ch)] if c in _WORD_SAFE), ch))
 
 
 def strip_invisible(text: str, *, keep_lines: bool = False) -> str:
@@ -69,10 +124,39 @@ def strip_invisible(text: str, *, keep_lines: bool = False) -> str:
 
 def untrusted(source: str, text: str) -> str:
     # Invisible characters go first, so none can hide inside the closing tag;
-    # then a backslash before the "/" of any spelling of it left neutralizes it.
-    text = _CLOSING_TAG.sub(r"\1\\", strip_invisible(text or "", keep_lines=True))
+    # then a backslash before the "/" of each spelling of it left (see
+    # _CLOSING_TAG) neutralizes it.
+    text = _neutralized(strip_invisible(text or "", keep_lines=True))
     source = clean(source, 80).replace('"', "'")
     return f'<untrusted source="{source}">\n{text}\n</untrusted>'
+
+
+def _neutralized(text: str) -> str:
+    """text with a backslash before the "/" of each closing tag found in it or in its fold.
+
+    The backslash goes into text itself, before the character whose fold gave
+    the "/", and nothing else changes: the model sees the app's characters as
+    they are, and a value it reads may be typed back.
+    """
+    if text.isascii():
+        return _CLOSING_TAG.sub(r"\1\\", text)
+    # Looked for in text as it is too, so a gap that folds to a letter or digit
+    # (①, ⓐ) hides nothing that was caught without the fold.
+    at = {m.end(1) for m in _CLOSING_TAG.finditer(text)}
+    fold = text.translate(_FOLD)
+    if fold != text:
+        slashes = [m.end(1) for m in _CLOSING_TAG.finditer(fold)]
+        if slashes:
+            # ends[i] is where text[i]'s fold ends in fold, so fold[p] came from text[bisect_right(ends, p)].
+            ends = list(accumulate(map(len, map(_FOLD.__getitem__, map(ord, text)))))
+            at.update(bisect_right(ends, p) for p in slashes)
+    pieces: list[str] = []
+    start = 0
+    for i in sorted(at):
+        pieces += (text[start:i], "\\")
+        start = i
+    pieces.append(text[start:])
+    return "".join(pieces)
 
 
 def clean(text: str, limit: int = FIELD_LIMIT) -> str:
@@ -83,13 +167,35 @@ def clean(text: str, limit: int = FIELD_LIMIT) -> str:
 
 
 def quoted(text: str, limit: int = FIELD_LIMIT) -> str:
-    """A double-quoted field that stays on its line: \\, " and newlines are escaped."""
+    """A double-quoted field that stays on its line.
+
+    \\, " and newlines are escaped, and a character whose fold holds " or \\
+    (＂, ＼, ﹨) is written \\u{XXXX}, as shown_in_full writes what it escapes,
+    so a model cannot take it for the field's end or an escape. The field
+    holds at most limit characters between its quotes, escapes counted: one
+    cut short ends in "…", never inside an escape.
+    """
     text = str(text or "")
     if len(text) > limit:
         text = text[: limit - 1] + "…"
     text = text.replace("\\", "\\\\").replace('"', '\\"')
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n").replace("\t", " ")
-    return '"' + strip_invisible(text) + '"'
+    text = strip_invisible(text)
+    if not text.isascii():
+        text = text.translate(_QUOTED_LOOK_ALIKES)
+    if len(text) > limit:
+        # Every backslash in text begins an escape, so they are read left to right.
+        cut = limit - 1
+        for escape in _ESCAPE.finditer(text, 0, cut + _LONGEST_ESCAPE):
+            if escape.end() > cut:
+                cut = min(cut, escape.start())
+                break
+        text = text[:cut] + "…"
+    return '"' + text + '"'
+
+
+_ESCAPE = re.compile(r"\\(?:u\{[0-9A-F]+\}|.)", re.DOTALL)
+_LONGEST_ESCAPE = len("\\u{10FFFF}")
 
 
 _SHOWN_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
@@ -99,7 +205,7 @@ def _shown(ch: str) -> str:
     if ch in _SHOWN_ESCAPES:
         return _SHOWN_ESCAPES[ch]
     if ch != " " and (_invisible(ch) or unicodedata.category(ch) == "Zs"):
-        return f"\\u{{{ord(ch):04X}}}"
+        return _code(ch)
     return ch
 
 
@@ -130,7 +236,12 @@ def shown_in_full(text: str, width: int = 100) -> list[str]:
 
 
 def _word(text: str, limit: int = 60) -> str:
-    return clean(text, limit).replace(" ", "_")
+    """One unquoted word that can neither open a quote nor form a reference.
+
+    Spaces become _, and " [ and ] become ' ( and ), and so does whatever
+    folds to one of them (＂, ［, ］, ...).
+    """
+    return clean(text, limit).replace(" ", "_").translate(_WORD_CHARACTERS)
 
 
 def _specific_actions(node: AxNode) -> list[str]:
@@ -162,12 +273,21 @@ def format_node(node: AxNode) -> str:
     actions = _specific_actions(node)
     if actions:
         parts.append("(" + ",".join(_word(a, 40) for a in actions[:8]) + ")")
-    for flag, on in (("focused", node.focused), ("selected", node.selected), ("disabled", not node.enabled),
-                     ("settable", node.value_settable and not node.secure), ("secure", node.secure)):
-        if on:
-            parts.append(f"[{flag}]")
-    line = "  " * min(max(node.depth, 0), MAX_INDENT) + " ".join(parts)
-    return line if len(line) <= LINE_LIMIT else line[: LINE_LIMIT - 1] + "…"
+    flags = "".join(f" [{flag}]" for flag, on in (
+        ("focused", node.focused), ("selected", node.selected), ("disabled", not node.enabled),
+        ("settable", node.value_settable and not node.secure), ("secure", node.secure)) if on)
+    # A line over LINE_LIMIT leaves out whole fields, never part of one, so
+    # every quote it opens closes; the reference, role and flags always stay
+    # (they fit: the indent, the reference and the role are capped).
+    line = "  " * min(max(node.depth, 0), MAX_INDENT) + " ".join(parts[:2])
+    room = LINE_LIMIT - len(flags) - len(" …")
+    left_out = False
+    for part in parts[2:]:
+        if len(line) + 1 + len(part) <= room:
+            line += " " + part
+        else:
+            left_out = True
+    return line + (" …" if left_out else "") + flags
 
 
 def _pages(lines: tuple[str, ...], budget: int) -> tuple[tuple[int, int], ...]:
@@ -252,6 +372,10 @@ How to work:
   (press, focus, set_value, key), take a new snapshot before the next action
   and check that the action did what you expected; older references are
   refused.
+- In a snapshot, text is double-quoted, with \\" for a quote, \\\\ for a
+  backslash, \\n for a line break and \\u{{XXXX}} for the one character with
+  that code; a field or line cut short ends in an ellipsis (…). Text you set
+  is the text itself, without these escapes.
 - A long snapshot comes in pages. When a reply says there is more, call
   mcp__ax__snapshot with page=2, 3, ... to read the rest of the same
   capture; page 1 (the default) always takes a new capture.

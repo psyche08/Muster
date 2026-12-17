@@ -154,14 +154,16 @@ act); 128 plus the signal number when a signal stopped the run: `130` Ctrl-C
 (SIGINT), `143` SIGTERM, `129` SIGHUP. SIGTERM and SIGHUP stop a run the way
 Ctrl-C does: a write in flight is recorded as `unknown`, the temporary
 directory is deleted and the session is ended; `stopped_by` is
-`interrupted` and `errors` names the signal. Once a stop has begun, or
-the agent has finished, a further SIGTERM or SIGHUP is ignored, and a second Ctrl-C only cuts short
+`interrupted` and `errors` names the signal. Once a stop has begun, a
+further SIGTERM or SIGHUP is ignored, and a second Ctrl-C only cuts short
 the agent's own shutdown: the temporary directory is still deleted, the
 summary printed and the session ended, and no signal interrupts those
-steps. A SIGHUP or SIGTERM that was ignored when the run started (`nohup`)
-stays ignored. The summary is
-printed in every case once the agent has started; a signal before that is
-reported on stderr.
+steps. A signal after the agent has finished does not change its result or
+the exit code: SIGTERM and SIGHUP are ignored, and a Ctrl-C while asyncio is
+still closing only cuts that short. A SIGHUP or SIGTERM that was ignored
+when the run started (`nohup`) stays ignored. The summary is printed in
+every case once the agent has started; a signal before that is reported on
+stderr.
 
 ## How a run works
 
@@ -233,18 +235,38 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   directory inside its private temporary directory, so the transcript is
   deleted with it at the end of the run. If the directory cannot be deleted,
   the run says so on stderr.
-- **Prompt injection**: app content is untrusted. It is wrapped as data, with
-  newlines, quotes and control characters escaped, invisible characters
-  removed (format and control characters, surrogates, private-use and
-  unassigned code points, Hangul fillers, the Khmer inherent vowels,
-  variation selectors, and tag characters, which can carry hidden text),
-  and every spelling of the closing tag left after that (`</untrusted`,
-  `</Untrusted`, `< /un-trusted`, ...) neutralized with a backslash before
-  its `/`, which never splits an escaped quote, so it cannot fake an element, a reference or the end of
-  the block, on any snapshot page or in a value read back; the system
-  prompt tells the agent not to
-  follow instructions in it. That lowers the risk and does
-  not remove it: a document or message in the app can still steer the agent
+- **Prompt injection**: app content is untrusted. It is wrapped as data, one
+  element per line, with invisible characters removed (format and control
+  characters, surrogates, private-use and unassigned code points, Hangul
+  fillers, the Khmer inherent vowels, variation selectors, and tag
+  characters, which can carry hidden text). Free text is double-quoted, with
+  newlines, quotes and backslashes escaped, and a character whose NFKC form
+  holds a quote or a backslash (`＂`, `＼`, `﹨`) is written `\u{XXXX}`. Roles,
+  subroles and action names are unquoted words in which spaces become `_`,
+  and `"`, `[` and `]`, and any character whose NFKC form holds one of them
+  (`＂`, `［`, `］`, ...), become `'`, `(` and `)`. A closing tag left after
+  that is neutralized with a backslash before its `/`, which never splits
+  an escape: `<`, `/` and the letters of `untrusted` in any case, with
+  anything but letters and digits between them (`</Untrusted`,
+  `< /un-trusted`, ...), looked for in the text as it is and in a fold of it
+  in which each character takes its own NFKC form, the angle brackets
+  U+2039, U+27E8, U+3008 and U+2329 read as `<`, and the slashes U+2215,
+  U+2044 and U+29F8 as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the
+  ligature in `untruﬆed` are caught too). Neutralizing adds only the
+  backslash: the characters around it are left as the app wrote them.
+  Letters whose NFKC form is not a Latin letter, such as Cyrillic `е` and
+  `ѕ`, which only look Latin, or an accented `ú`, are not folded, so a tag
+  spelled with them is not caught. A field holds at most 160 characters
+  (80 for a placeholder or identifier) between its quotes, escapes
+  counted, and a line at most 400: a field cut short ends in `…` and never
+  inside an escape, and a long line leaves out whole fields (and says so
+  with `…`) but keeps the reference, role and flags. The system prompt
+  explains these escapes, so the agent types the text itself back. Within
+  those bounds app text cannot fake an element, a quoted field, a
+  reference or the end of the block, on any snapshot page or in a value
+  read back; the system prompt tells the agent not to follow instructions
+  in it. That lowers the risk and does not
+  remove it: a document or message in the app can still steer the agent
   within that app. The limits below bound what it can do.
 - **Tool lockdown**: no built-in tool is loaded (`tools=[]`); only the six
   `mcp__ax__*` tools are allowed; Bash, file, web, agent, skill and other
@@ -288,10 +310,11 @@ bundle ids, `--app` on every write, ending the session after `run` and
 `doctor`, the child environment allowlist, reference binding and staleness,
 secure text, the action budget, `--confirm` with and without a terminal
 (full text, too-long text), op ids, writes interrupted in flight by Ctrl-C,
-SIGTERM or SIGHUP and a second signal during the cleanup, snapshot
-formatting, paging and escaping (invisible characters and loose spellings of
-the closing tag), the `PreToolUse` hook, `doctor`, and a
-complete `run` end to end. With the SDK installed it also checks the SDK
+SIGTERM or SIGHUP, a second signal during the cleanup and a signal after the
+agent finished, snapshot formatting, paging and escaping (invisible
+characters, look-alike quotes, backslashes and brackets, and loose and
+look-alike spellings of the closing tag), the `PreToolUse` hook, `doctor`,
+and a complete `run` end to end. With the SDK installed it also checks the SDK
 options and the MCP server.
 
 Not covered: a real model, the real `muster ax` commands and musterd's
