@@ -177,7 +177,7 @@ note = "{error} is the system's own message, usually in English."
 
 [settings_unreadable]
 en = "{reason}; nothing was changed or sent"
-zh-Hans = "{reason}；因此没有做任何更改，也没有发送任何内容"
+zh-Hans = "{reason}；没有做任何更改，也没有发送任何内容"
 note = "{reason} is settings_store_failed or settings_unknown."
 
 [settings_store_failed]
@@ -186,8 +186,8 @@ zh-Hans = "无法读取 AX agent 的设置：{error}"
 note = "{error} is the system's own message, usually in English."
 
 [settings_unknown]
-en = "The AX agent settings are in a form this version of Muster cannot read ({error}); deleting the API key resets them"
-zh-Hans = "当前版本的 Muster 无法读取 AX agent 设置的格式（{error}）；删除 API 密钥即可重置这些设置"
+en = "The AX agent settings are in a form this version of Muster cannot read ({error}); resetting them (Reset AX Agent Settings, or muster ax clear-key) restores the defaults and deletes the API key"
+zh-Hans = "当前版本的 Muster 无法读取 AX agent 设置的格式（{error}）；重置（“重置 AX agent 设置”或 muster ax clear-key）会恢复默认值并删除 API 密钥"
 note = "{error} is the decoder's own message, in English. A later version may have saved the settings."
 
 [done_settings_unreadable]
@@ -196,9 +196,9 @@ zh-Hans = "{done}。{reason}"
 same = true
 note = "{done} is what the request did, such as session_ended; {reason} is settings_store_failed or settings_unknown."
 
-[key_removed_settings_reset]
-en = "API key removed, and the AX agent settings this version could not read were reset to the defaults; the AX agent cannot run until a key is saved"
-zh-Hans = "已删除 API 密钥，当前版本无法读取的 AX agent 设置已重置为默认值；保存密钥之前 AX agent 无法运行"
+[settings_reset]
+en = "The AX agent settings this version could not read were reset to the defaults, and no API key is stored; the AX agent cannot run until a key is saved"
+zh-Hans = "当前版本无法读取的 AX agent 设置已重置为默认值，且没有存储 API 密钥；保存密钥之前 AX agent 无法运行"
 
 [session_ended]
 en = "The AX agent session ended"

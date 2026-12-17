@@ -6717,6 +6717,22 @@
         }
       }
     },
+    "Reset AX Agent Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset AX Agent Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置 AX agent 设置"
+          }
+        }
+      }
+    },
     "Restart terminal" : {
       "localizations" : {
         "en" : {

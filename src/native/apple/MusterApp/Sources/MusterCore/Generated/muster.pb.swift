@@ -10216,7 +10216,54 @@ public nonisolated struct Muster_V1_AxAgentStatus: Sendable {
   /// Clears the value of `session`. Subsequent reads from it will return its default value.
   public mutating func clearSession() {self._session = nil}
 
+  public var settings: Muster_V1_AxAgentStatus.Settings = .readable
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  /// Whether musterd could read the settings. When it could not, base_url,
+  /// model, auth and apps are empty, not the defaults, and message says
+  /// why; a client shows no settings then and sends none back.
+  public nonisolated enum Settings: SwiftProtobuf.Enum, Swift.CaseIterable {
+    public typealias RawValue = Int
+    case readable // = 0
+
+    /// the store did not answer; nothing resets them
+    case storeFailed // = 1
+
+    /// a form this build cannot decode; CLEAR_KEY resets them
+    case unknownForm // = 2
+    case UNRECOGNIZED(Int)
+
+    public init() {
+      self = .readable
+    }
+
+    public init?(rawValue: Int) {
+      switch rawValue {
+      case 0: self = .readable
+      case 1: self = .storeFailed
+      case 2: self = .unknownForm
+      default: self = .UNRECOGNIZED(rawValue)
+      }
+    }
+
+    public var rawValue: Int {
+      switch self {
+      case .readable: return 0
+      case .storeFailed: return 1
+      case .unknownForm: return 2
+      case .UNRECOGNIZED(let i): return i
+      }
+    }
+
+    // The compiler won't synthesize support with the UNRECOGNIZED case.
+    public static let allCases: [Muster_V1_AxAgentStatus.Settings] = [
+      .readable,
+      .storeFailed,
+      .unknownForm,
+    ]
+
+  }
 
   public init() {}
 
@@ -26191,7 +26238,7 @@ nonisolated extension Muster_V1_AxAgentSession: SwiftProtobuf.Message, SwiftProt
 
 nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AxAgentStatus"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}supported\0\u{3}base_url\0\u{1}model\0\u{1}auth\0\u{3}key_stored\0\u{1}apps\0\u{1}message\0\u{3}message_text\0\u{1}busy\0\u{1}session\0\u{1}settings\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -26209,6 +26256,7 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
       case 8: try { try decoder.decodeSingularMessageField(value: &self._messageText) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.busy) }()
       case 10: try { try decoder.decodeSingularMessageField(value: &self._session) }()
+      case 11: try { try decoder.decodeSingularEnumField(value: &self.settings) }()
       default: break
       }
     }
@@ -26249,6 +26297,9 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
     try { if let v = self._session {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
     } }()
+    if self.settings != .readable {
+      try visitor.visitSingularEnumField(value: self.settings, fieldNumber: 11)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -26263,9 +26314,14 @@ nonisolated extension Muster_V1_AxAgentStatus: SwiftProtobuf.Message, SwiftProto
     if lhs._messageText != rhs._messageText {return false}
     if lhs.busy != rhs.busy {return false}
     if lhs._session != rhs._session {return false}
+    if lhs.settings != rhs.settings {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
+}
+
+nonisolated extension Muster_V1_AxAgentStatus.Settings: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0READABLE\0\u{1}STORE_FAILED\0\u{1}UNKNOWN_FORM\0")
 }
 
 nonisolated extension Muster_V1_VoiceInputRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {

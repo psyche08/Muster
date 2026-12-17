@@ -72,7 +72,9 @@ _CLOSING_TAG = re.compile(r"(<(?:" + _CODE + "|[^0-9A-Za-z</])*+)(?=/" + _GAP + 
 # U+27E8, U+3008 and U+2329 read as "<" and the slashes U+2215, U+2044 and
 # U+29F8 as "/". A character whose form holds a digit or a letter that is not
 # one of "untrusted" (①, ², ⓐ, ½) keeps its own form, so it stays a gap there as
-# it is in the text. A letter whose form is not a Latin letter (Cyrillic е and
+# it is in the text, unless its form starts with the tag's last letter (ǳ for
+# dz, ㏈ for dB): nothing after that letter is looked at, so such a form can end
+# the tag whatever follows the d. A letter whose form is not a Latin letter (Cyrillic е and
 # ѕ and Armenian ս, which only look Latin, or an accented ú) is not folded to
 # one, so a tag spelled with such letters is not caught.
 _TAG_LOOK_ALIKES = str.maketrans({"\u2039": "<", "\u27e8": "<", "\u3008": "<", "\u2329": "<",
@@ -99,7 +101,8 @@ class _PerCharacter(dict[int, str]):
 
 def _fold_of(ch: str) -> str:
     fold = unicodedata.normalize("NFKC", ch).translate(_TAG_LOOK_ALIKES)
-    if not ch.isascii() and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold):
+    if (not ch.isascii() and fold[:1].lower() != "d"
+            and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold)):
         return ch
     return fold
 
@@ -117,9 +120,9 @@ def _code(ch: str) -> str:
 
 
 # What quoted() writes for a look-alike of " or \, and what _word() writes for
-# " [ and ] and their look-alikes.
+# " [ ] and \ and their look-alikes.
 _QUOTED_LOOK_ALIKES = _PerCharacter(lambda ch: _code(ch) if _folds_to(ch, '"\\') else ch)
-_WORD_SAFE = {'"': "'", "[": "(", "]": ")"}
+_WORD_SAFE = {'"': "'", "[": "(", "]": ")", "\\": "|"}
 _WORD_CHARACTERS = _PerCharacter(lambda ch: next((_WORD_SAFE[c] for c in _FOLD[ord(ch)] if c in _WORD_SAFE), ch))
 
 
@@ -245,10 +248,12 @@ def shown_in_full(text: str, width: int = 100) -> list[str]:
 
 
 def _word(text: str, limit: int = 60) -> str:
-    """One unquoted word that can neither open a quote nor form a reference.
+    """One unquoted word that can neither open a quote, form a reference nor hold an escape.
 
-    Spaces become _, and " [ and ] become ' ( and ), and so does whatever
-    folds to one of them (＂, ［, ］, ...).
+    Spaces become _, and " [ ] and \\ become ' ( ) and |, and so does whatever
+    folds to one of them (＂, ［, ］, ＼, ...): a \\u{XXXX} the model would read
+    as a character (a quote, or the < of a closing tag) never stands outside
+    the quotes.
     """
     return clean(text, limit).replace(" ", "_").translate(_WORD_CHARACTERS)
 
@@ -296,7 +301,7 @@ def format_node(node: AxNode) -> str:
     # in "…" inside its quotes, or left out when too little room is left; no
     # field after it is shown, so none stands where a missing one should be.
     # Every quote the line opens closes, and " …" before the flags says that
-    # fields were left out.
+    # the line was shortened.
     room = LINE_LIMIT - len(flags) - len(" …")
     line = head
     for i, part in enumerate(parts):
@@ -308,8 +313,6 @@ def format_node(node: AxNode) -> str:
             space = room - len(line) - 1 - len(name) - len('""')
             if space >= _SHORTEST_FIELD:
                 line += " " + name + quoted(text, space)
-                if i == len(parts) - 1:
-                    return line + flags
         return line + " …" + flags
     return line + flags
 

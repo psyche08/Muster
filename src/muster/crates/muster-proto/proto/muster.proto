@@ -2480,6 +2480,15 @@ message AxAgentStatus {
   bool busy = 9; // projected by the app while a request is outstanding
   // SESSION only.
   AxAgentSession session = 10;
+  // Whether musterd could read the settings. When it could not, base_url,
+  // model, auth and apps are empty, not the defaults, and message says
+  // why; a client shows no settings then and sends none back.
+  enum Settings {
+    READABLE = 0;
+    STORE_FAILED = 1;  // the store did not answer; nothing resets them
+    UNKNOWN_FORM = 2;  // a form this build cannot decode; CLEAR_KEY resets them
+  }
+  Settings settings = 11;
 }
 
 // Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or

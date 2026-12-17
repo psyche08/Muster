@@ -93,7 +93,8 @@ pub(crate) enum AxCommand {
     },
     /// Ask the endpoint whether the saved key works
     Test,
-    /// Delete the saved API key
+    /// Delete the saved API key; settings this version cannot read are
+    /// reset to the defaults too
     ClearKey,
 }
 
@@ -380,6 +381,15 @@ fn snapshot(snapshot: &v1::AxSnapshot) -> Value {
 }
 
 fn status(status: &v1::AxAgentStatus) -> Value {
+    use v1::ax_agent_status::Settings;
+    // Unreadable settings come with empty fields, which are not the
+    // defaults; "message" says why.
+    let settings = match Settings::try_from(status.settings) {
+        Ok(Settings::Readable) => "readable",
+        Ok(Settings::StoreFailed) => "store_failed",
+        Ok(Settings::UnknownForm) => "unknown_form",
+        Err(_) => "unknown",
+    };
     json!({
         "supported": status.supported,
         "base_url": status.base_url,
@@ -388,6 +398,7 @@ fn status(status: &v1::AxAgentStatus) -> Value {
         "key_stored": status.key_stored,
         "apps": status.apps,
         "message": status.message,
+        "settings": settings,
     })
 }
 
@@ -617,6 +628,7 @@ mod tests {
                 "key_stored",
                 "message",
                 "model",
+                "settings",
                 "supported"
             ]
         );

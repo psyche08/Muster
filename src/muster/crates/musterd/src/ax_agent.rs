@@ -158,6 +158,13 @@ impl Unreadable {
             Unreadable::Form(error) => display!(ax::SETTINGS_UNKNOWN, error = error),
         }
     }
+
+    fn settings(&self) -> v1::ax_agent_status::Settings {
+        match self {
+            Unreadable::Store(_) => v1::ax_agent_status::Settings::StoreFailed,
+            Unreadable::Form(_) => v1::ax_agent_status::Settings::UnknownForm,
+        }
+    }
 }
 
 /// The stored settings, or the defaults when none were ever saved. A
@@ -195,6 +202,7 @@ fn answer(daemon: &Daemon, message: Option<Text>) -> v1::AxAgentStatus {
         Ok(config) => config.status(true, key::exists(), message),
         Err(unreadable) => {
             let reason = unreadable.reason();
+            let settings = unreadable.settings() as i32;
             let message = match message {
                 Some(done) => keyed_with(
                     k::ax::DONE_SETTINGS_UNREADABLE,
@@ -209,6 +217,7 @@ fn answer(daemon: &Daemon, message: Option<Text>) -> v1::AxAgentStatus {
                 key_stored: key::exists(),
                 message,
                 message_text,
+                settings,
                 ..Default::default()
             }
         }
@@ -768,7 +777,7 @@ async fn change(
             // leaves them as they are.
             if let Err(Unreadable::Form(_)) = read(daemon) {
                 save_config(daemon, &Config::default())?;
-                return Ok(display!(ax::KEY_REMOVED_SETTINGS_RESET));
+                return Ok(display!(ax::SETTINGS_RESET));
             }
             Ok(display!(ax::KEY_REMOVED))
         }
@@ -1617,6 +1626,7 @@ mod tests {
     #[tokio::test]
     async fn settings_that_cannot_be_read_are_never_taken_for_the_defaults() {
         use v1::ax_agent_request::Action;
+        use v1::ax_agent_status::Settings;
         let _turn = KEY_TESTS.lock().await;
         let dir = tempfile::tempdir().unwrap();
         let daemon = daemon(dir.path()).await;
@@ -1633,6 +1643,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((saved.base_url.as_str(), saved.key_stored), (url, true));
+        assert_eq!(saved.settings(), Settings::Readable);
         let allowed = request_for_test(
             &daemon,
             v1::AxAgentRequest {
@@ -1651,6 +1662,7 @@ mod tests {
             .unwrap();
         assert!(get.supported && get.key_stored, "{get:?}");
         assert!(get.base_url.is_empty() && get.apps.is_empty(), "{get:?}");
+        assert_eq!(get.settings(), Settings::UnknownForm);
         assert!(get.message.contains("cannot read"), "{}", get.message);
         // Every action that needs them is refused before it does anything.
         for action in [
@@ -1695,14 +1707,12 @@ mod tests {
             ended.message
         );
         assert!(ended.message.contains("cannot read"), "{}", ended.message);
-        // Deleting the key resets them, and they can be saved again.
+        // Resetting them deletes the key, and they can be saved again.
         let cleared = request_for_test(&daemon, settings(Action::ClearKey))
             .await
             .unwrap();
-        assert_eq!(
-            cleared.message,
-            display!(ax::KEY_REMOVED_SETTINGS_RESET).as_str()
-        );
+        assert_eq!(cleared.message, display!(ax::SETTINGS_RESET).as_str());
+        assert_eq!(cleared.settings(), Settings::Readable);
         assert!(
             !cleared.key_stored && cleared.apps.is_empty(),
             "{cleared:?}"

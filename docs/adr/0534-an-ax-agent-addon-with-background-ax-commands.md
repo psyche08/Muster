@@ -95,7 +95,7 @@ may have happened, and the caller must snapshot rather than retry.
 | `snapshot` | `{"pid", "bundle_id", "capture": "c3", "window", "complete", "nodes": [{"ref": "c3.0", "depth", "role", "subrole", "title", "description", "value", "identifier", "placeholder", "enabled", "focused", "selected", "actions", "secure", "value_settable"}]}` |
 | `press`, `focus`, `set-value`, `key` | `{"status": "applied" \| "rejected" \| "unknown", "op_id", "message", "took_foreground", "value", "value_read", "repeated"}` |
 | `session` | `{"base_url": "http://127.0.0.1:<port>", "token", "model", "expires_unix"}` |
-| `status`, `config`, `allow`, `remove`, `test`, `clear-key`, `end-session` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message"}` |
+| `status`, `config`, `allow`, `remove`, `test`, `clear-key`, `end-session` | `{"supported", "base_url", "model", "auth", "key_stored", "apps", "message", "settings": "readable" \| "store_failed" \| "unknown_form"}` |
 
 The settings commands are the CLI face of D3: `config [--base-url U]
 [--model M] [--auth x-api-key|bearer] [--key-stdin]`, `allow <bundle-id>…`,
@@ -203,13 +203,18 @@ defaults would overwrite the stored endpoint and app list, and a session
 would pair the stored key with the default endpoint. Every action that
 needs them (`SAVE`, `ALLOW`, `REMOVE`, `SESSION`, `TEST` and every
 `muster ax` command) is refused before it does anything, and says so.
-`GET` answers with no settings and a message saying why, so the Mac page
-still shows and explains it; `END_SESSION` and `CLEAR_KEY`, which need no
-settings, run and say what they did and that the settings could not be
-read. A record this build cannot decode (one a later build wrote, or a
-damaged one) is reset to the defaults by `CLEAR_KEY` once the key is
-gone: with no key, the defaults pair no key with an endpoint and allow no
-app, and the owner can save again. A failing store is never reset.
+`GET` answers with no settings, `AxAgentStatus.settings` saying which
+failure it was (`STORE_FAILED` or `UNKNOWN_FORM`) and a message saying
+why. Empty fields are not the defaults, so the Mac page loads none of
+them into what it shows or sends back, offers no Save, Test or Add while
+they cannot be read, and explains why; `END_SESSION` and `CLEAR_KEY`,
+which need no settings, run and say what they did and that the settings
+could not be read. A record this build cannot decode (one a later build
+wrote, or a damaged one) is reset to the defaults by `CLEAR_KEY` once the
+key is gone: with no key, the defaults pair no key with an endpoint and
+allow no app, and the owner can save again. The page offers that reset
+as Reset AX Agent Settings, with or without a stored key. A failing store
+is never reset.
 
 A key stays with the endpoint it was saved for. A `SAVE` that moves the
 API root while a key is stored, and carries no new key, is refused ("A
@@ -283,14 +288,16 @@ crate, like ADR 0507.
   other default-ignorable characters). Free text is double-quoted with
   `\`, `"` and newlines escaped, and a character whose own NFKC form
   holds `"` or `\` (`＂`, `＼`) is written `\u{XXXX}`; roles, subroles and
-  action names are unquoted words in which `"`, `[` and `]`, and what
-  folds to them, become `'`, `(` and `)`. A field holds at most 160
+  action names are unquoted words in which `"`, `[`, `]` and `\`, and
+  what folds to them, become `'`, `(`, `)` and `|`, so no escape stands
+  outside the quotes. A field holds at most 160
   characters (80 for a placeholder or identifier) between its quotes,
   escapes counted, and is never cut inside an escape. A line over 400
   characters keeps the reference, role and flags and its fields in order
   while they fit; the first that does not fit is cut short, or left out
-  when little room is left, and no field after it is shown, so a
-  placeholder never stands where a value was left out. A closing tag left
+  when little room is left, no field after it is shown, so a placeholder
+  never stands where a value was left out, and ` …` before the flags
+  marks the line as shortened. A closing tag left
   in the text (`<`, `/` and the letters of `untrusted` in any case, with
   anything but letters, digits and `<` between them, a `\u{XXXX}` escape
   counting as one such character) is neutralized with a backslash before
@@ -300,7 +307,8 @@ crate, like ADR 0507.
   and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
   and circled forms and ligatures are caught), and a character whose form
   holds a digit or a letter not in `untrusted` (`①`, `ⓐ`) keeps its own
-  form, so it stays a gap; the backslash goes into the text, whose
+  form, so it stays a gap, unless the form starts with a `d` (`ǳ`), which
+  can end the tag; the backslash goes into the text, whose
   characters are otherwise left as the app wrote them. Letters
   whose NFKC form is not a Latin letter (Cyrillic, Greek or Armenian
   look-alikes, precomposed accented letters) and other look-alike angle
@@ -353,7 +361,12 @@ if another client moved it since; that Save replaces such a move. A key
 field holding only white space is no key, as musterd reads it. After a
 failed request other than `GET`, the app core reads the settings again
 and shows them next to the failure, so a key deleted before the failure
-(a moved root, D3) no longer reads as saved. The app core refuses
+(a moved root, D3) no longer reads as saved. A status whose settings
+could not be read (D3) changes no field: the page keeps what it last
+loaded, disables the fields, Save, Test and Add, hides the empty-list
+hint, and shows the message; when the record is in a form this build
+cannot decode it offers Reset AX Agent Settings (`CLEAR_KEY`) in place of
+Delete key. The app core refuses
 `SESSION` and `END_SESSION` from the shell: they are the addon's.
 
 ### D6. ADR 0414 D10

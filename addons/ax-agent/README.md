@@ -243,10 +243,11 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   newlines, quotes and backslashes escaped, and a character whose NFKC form
   holds a quote or a backslash (`＂`, `＼`, `﹨`) is written `\u{XXXX}`. Roles,
   subroles and action names are unquoted words in which spaces become `_`,
-  and `"`, `[` and `]`, and any character whose NFKC form holds one of them
-  (`＂`, `［`, `］`, ...), become `'`, `(` and `)`. A closing tag left after
-  that is neutralized with a backslash before its `/`, which never splits
-  an escape: `<`, `/` and the letters of `untrusted` in any case, with
+  and `"`, `[`, `]` and `\`, and any character whose NFKC form holds one of
+  them (`＂`, `［`, `］`, `＼`, ...), become `'`, `(`, `)` and `|`, so none
+  holds a `\u{XXXX}` the agent would read as a quote or a `<`. A closing
+  tag left after that is neutralized with a backslash before its `/`,
+  which never splits an escape: `<`, `/` and the letters of `untrusted` in any case, with
   anything but letters, digits and `<` between them (`</Untrusted`,
   `< /un-trusted`, ...; a `\u{XXXX}` escape counts as one such character),
   looked for in the text as it is and in a fold of it in which each
@@ -255,7 +256,9 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   as `/` (so `＜／ｕｎｔｒｕｓｔｅｄ`, `﹤`, `𝐮`, `ⓤ` and the ligature in
   `untruﬆed` are caught too). A character whose NFKC form holds a digit
   or a letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in the
-  fold, so it stays a gap there too. Neutralizing adds only the backslash:
+  fold, so it stays a gap there too, unless that form starts with a `d`
+  (`ǳ`, `㏈`), which can end the tag as the plain `</untrustedz` does.
+  Neutralizing adds only the backslash:
   the characters around it are left as the app wrote them. Letters whose
   NFKC form is not a Latin letter, such as Cyrillic `е` and `ѕ`, which
   only look Latin, or an accented `ú`, are not folded, so a tag spelled
@@ -265,8 +268,8 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   escape. A line too long for all its fields keeps the reference, role and
   flags and the fields in order while they fit; the first that does not
   fit is cut short (or left out when little room is left), no field after
-  it is shown, and ` …` before the flags says so. The system prompt
-  explains these escapes, so the agent types the text itself back. Within
+  it is shown, and ` …` before the flags says the line was shortened. The
+  system prompt explains these escapes, so the agent types the text itself back. Within
   those bounds app text cannot fake an element, a quoted field, a
   reference or the end of the block, on any snapshot page or in a value
   read back; the system prompt tells the agent not to follow instructions

@@ -148,6 +148,42 @@ final class AxAgentSettingsTests: XCTestCase {
         XCTAssertEqual(draft.baseURL, "https://other.example.com")
     }
 
+    /// A status whose settings musterd could not read carries none (ADR
+    /// 0534 D3): the draft keeps what it last loaded, so a key typed later
+    /// goes with the endpoint the owner saw, never with empty fields taken
+    /// for the defaults; and a draft that never loaded stays unloaded.
+    func testUnreadableSettingsChangeNothing() {
+        let unreadable: [Muster_V1_AxAgentStatus.Settings] = [.storeFailed, .unknownForm]
+        let blank = unreadable.map { settings in
+            Muster_V1_AxAgentStatus.with {
+                $0.supported = true
+                $0.keyStored = true
+                $0.settings = settings
+            }
+        }
+        var draft = AxAgentDraft()
+        draft.load(status(baseURL: "https://gateway.example.com", model: "model-1", auth: "bearer"))
+        for status in blank {
+            draft.load(status)
+            XCTAssertEqual(draft.baseURL, "https://gateway.example.com")
+            XCTAssertEqual(draft.model, "model-1")
+            XCTAssertEqual(draft.auth, AxAgentDraft.bearer)
+            XCTAssertTrue(draft.edited.isEmpty)
+        }
+        var request = Muster_V1_AxAgentRequest()
+        draft.fill(&request, key: "sk-test")
+        XCTAssertEqual(request.baseURL, "https://gateway.example.com")
+        XCTAssertEqual(request.auth, AxAgentDraft.bearer)
+
+        var fresh = AxAgentDraft()
+        for status in blank { fresh.load(status) }
+        XCTAssertEqual(fresh, AxAgentDraft())
+        // Readable again: the stored settings load.
+        fresh.load(status(baseURL: "https://gateway.example.com", auth: "bearer"))
+        XCTAssertEqual(fresh.baseURL, "https://gateway.example.com")
+        XCTAssertEqual(fresh.auth, AxAgentDraft.bearer)
+    }
+
     /// An unsupported status carries no settings; an auth style this build
     /// does not know shows as the API key header.
     func testUnsupportedStatusesAndUnknownAuthStyles() {
