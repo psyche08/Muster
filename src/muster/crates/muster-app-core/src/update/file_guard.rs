@@ -454,10 +454,17 @@ impl FileGuard {
     /// No extension runs to ask: the draft is the page's own, for a
     /// profile installed before the extension (ADR 0522).
     fn local(&self) -> bool {
-        matches!(
-            self.phase().0,
-            Phase::NotInstalled | Phase::AwaitingApproval
-        )
+        match self.phase().0 {
+            Phase::NotInstalled | Phase::AwaitingApproval => true,
+            // A refused activation leaves no extension to ask either: the
+            // draft and its profile stay on the page.
+            Phase::Error => {
+                matches!(self.outcome, Some((Step::Activate, Outcome::Failed, _)))
+                    && self.facts.as_ref().is_some_and(|f| !f.reachable)
+                    && self.enabled_version().is_none()
+            }
+            _ => false,
+        }
     }
 
     /// The extension decides who may change its rules; it says so in its
@@ -1954,6 +1961,8 @@ mod tests {
         assert_eq!(view.detail, "App is not in /Applications");
         assert!(view.message.contains("App is not in /Applications"));
         assert!(view.can_install);
+        // Nothing runs to ask: the draft is still the page's own.
+        assert!(view.shows_rules && view.can_edit && !view.can_apply);
     }
 
     #[test]
