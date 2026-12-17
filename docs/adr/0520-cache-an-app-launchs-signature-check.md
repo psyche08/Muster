@@ -1,7 +1,7 @@
 # ADR 0520: Reuse a desktop app launch's passed signature check for a minute
 
 - Date: 2026-12-16
-- Status: Accepted; source tests verified, device measurement pending
+- Status: Accepted; measured on a paired Mac
 - Related: [ADR 0468](0468-app-rpc.md) (the app links), ADR 0502
 
 ## Context
@@ -39,4 +39,6 @@ these checks were about 5% of the daemon's busy samples.
 - `musterd`: a passed check stands only for that pid, that launch time and
   less than a minute
   (`a_passed_signature_check_stands_only_for_that_launch_and_a_minute`).
-- Still to do: measure the daemon on an idle Mac running Orca.
+- Measured on a paired Mac together with ADR 0519 in one build: the
+  daemon's CPU fell from about 18% to about 9%. The two changes were not
+  measured apart.

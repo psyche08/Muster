@@ -1,7 +1,7 @@
 # ADR 0522: Install the file access policy before the extension, and stop listed teams by default
 
 - Date: 2026-12-17
-- Status: Accepted
+- Status: Accepted; verified on a Mac, MDM delivery pending
 - Related: [0378](0378-endpoint-security-file-protection.md), [0501](0501-desk-fixes-and-file-access-policy-profile.md), [runtime §3.3](../architecture/runtime.md#33-process-model)
 
 ## Context
@@ -192,9 +192,22 @@ The rules themselves were allow-lists only:
   when the requirement names another team. That build's extension
   satisfies `extension_requirement` with `codesign --verify -R`.
 - `swift build --target MusterUI` passes.
-- Not verified:
-  - an MDM server delivering the access profile, and activation without
-    the dialog;
-  - a profile-first install on a Mac, and the extension enforcing a
-    refusing rule;
-  - the editor's new switch on screen.
+- On a Mac that never had the extension, with a notarized build:
+  - the page showed the two default rules as stopping nothing, and
+    *Install profile* ahead of *Install extension*;
+  - a new rule opened as "Only the processes listed", with the switch to
+    the exceptions form; a bare team ID was saved as `team:`;
+  - after *Install profile* and System Settings, the policy was in the
+    forced preferences before the extension ran;
+  - the extension still needed approval and the access dialog; after
+    *Bypass System Protections* it showed the profile's three rules;
+  - a test program signed by the listed team got `EPERM` reading the test
+    folder; an ad hoc copy, `cat` and the shell could read and write it;
+  - the empty default rules stopped nobody;
+  - the exported MDM profile passed `plutil -lint`, and both the staged
+    and the activated extension satisfied its code requirement.
+- An unnotarized build's activation is refused as "code signature
+  invalid". The page then hid the draft and *Install profile*; the draft
+  now stays while nothing is installed (`a_refused_activation_is_reported_with_the_system_error`).
+- Not verified: an MDM server delivering the access profile, and
+  activation without the dialog.
