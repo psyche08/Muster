@@ -98,3 +98,4 @@
 1.8.3 f9718fde528f13a0d46c006d9ed3890cf095e6f0 Notarized Apple silicon portable, signed desktop update and registered-device iOS OTA build 253 (ADR 0500).
 1.9.0 bbe41b54ca0ea5c5bb656a609da9bc069b6cec6e Notarized Apple silicon portable and signed desktop update; iOS stays on 1.8.3 (253) (ADR 0512).
 1.9.1 7211b0f1f3f4b349159f3bb042a62b46a6d501cb Notarized Apple silicon portable and signed desktop update; iOS stays on 1.8.3 (253) (ADR 0518).
+1.9.2 0e91bf6d4a906fe548c7eaf81b8ca76933c71af6 Notarized Apple silicon portable, signed desktop update, registered-device iOS OTA build 277 and internal-testing HarmonyOS HAP 57 (ADR 0523).
