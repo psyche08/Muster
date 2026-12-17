@@ -282,7 +282,10 @@ mod tests {
 
     #[test]
     fn a_locked_screen_closes_the_window_unless_control_while_locked_is_offered() {
-        let mut policy = LocalPolicy::default();
+        let mut policy = LocalPolicy {
+            allow_locked_control: false,
+            ..LocalPolicy::default()
+        };
         let (roster, controller) = member(&["browser.view", "browser.control"]);
         let refused = grant(roster.state(), &controller, &policy, screen(true)).unwrap_err();
         assert!(refused.contains("screen is locked"), "{refused}");

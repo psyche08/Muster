@@ -121,6 +121,8 @@ fn status(resp: Resp) -> Status {
 #[tokio::test]
 async fn locked_browser_requires_the_local_switch_and_never_unlocks() {
     let (_dir, daemon, client, _presence, console, count) = fixture().await;
+    // On by default on a Mac (ADR 0524); start from off.
+    daemon.policy().write().unwrap().allow_locked_control = false;
     console.0.store(true, Ordering::SeqCst);
     assert!(client.call(request("denied-policy")).await.is_err());
     assert_eq!(count.load(Ordering::SeqCst), 0);

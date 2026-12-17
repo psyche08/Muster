@@ -417,6 +417,9 @@ async fn start_fixture(
         roster.insert(add).unwrap();
     }
     daemon.policy().write().unwrap().allow_locked_control = true;
+    // On by default (ADR 0524); these tests relock after each operation
+    // unless they turn the standing unlock on themselves.
+    daemon.policy().write().unwrap().standing.enabled = false;
     let port = Arc::new(Port(os.clone()));
     let owner = Arc::new(Owner::new(Some(port.clone())));
     let mut gate = Gate::new(daemon.device_id()).unwrap();
@@ -722,12 +725,62 @@ async fn a_standing_unlock_holds_until_local_input_then_relocks() {
 #[tokio::test]
 async fn a_standing_unlock_needs_its_switch_on() {
     let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    daemon.policy().write().unwrap().standing.enabled = false;
     let os = Os::new();
     let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
     assert!(owner.standing(daemon.clone()).await.is_err());
     assert!(!os.unlock_started.load(Ordering::SeqCst));
     assert!(owner.current.lock().unwrap().is_none());
     assert!(owner.writes.clone().try_write_owned().is_ok());
+    daemon.shutdown().await;
+}
+
+/// ADR 0524: a member's lease kept as the standing unlock outlives that
+/// member's request. Its later withdrawal (a client whose challenge expired)
+/// leaves the console unlocked under the cover; local input still ends it.
+#[tokio::test]
+async fn a_kept_standing_unlock_survives_its_requesters_withdrawal() {
+    let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
+    daemon.policy().write().unwrap().standing.enabled = true;
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
+    let nonce = consume(&owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    // The member's operation ends (its session does not exist); the lease
+    // is kept rather than relocked.
+    let _ = tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap();
+    let deadline = Instant::now() + SETTLE;
+    while !owner.holds_standing() {
+        assert!(Instant::now() < deadline, "the lease was not kept");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    owner
+        .cancel(
+            peer,
+            c.nonce(),
+            Some(muster_core::locked_use::CancelReason::Expired),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(owner.holds_standing());
+    assert!(os.unlocked.load(Ordering::SeqCst));
+    assert!(!os.released.load(Ordering::SeqCst));
+    os.input.fetch_add(1, Ordering::SeqCst);
+    ended(&owner).await;
+    assert!(os.released.load(Ordering::SeqCst));
+    assert!(!os.unlocked.load(Ordering::SeqCst));
+    drop(job);
     daemon.shutdown().await;
 }
 

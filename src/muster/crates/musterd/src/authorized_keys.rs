@@ -102,7 +102,7 @@ mod tests {
         });
         let mut policy = daemon.policy_view();
         policy.open_ports = vec!["tcp/22".into()];
-        assert!(!policy.allow_locked_control);
+        policy.allow_locked_control = false;
         daemon.set_policy(&policy).unwrap();
         assert!(matches!(
             client.call(lookup.clone()).await.unwrap(),
