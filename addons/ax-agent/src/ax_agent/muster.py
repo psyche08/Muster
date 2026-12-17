@@ -4,7 +4,9 @@ The addon talks to musterd only through the muster CLI. Each call runs one
 `muster ax ...` command with a short allowlisted environment, so no Claude
 credential and no gateway token reaches it, and reads one JSON object from
 its stdout. A refusal is a nonzero exit with one line on stderr and nothing
-on stdout.
+on stdout. A write (press, focus, set-value, key) that was sent to musterd
+and whose outcome was lost, for example because the connection closed, exits
+3 with the reason on stderr: it may have been done.
 
 Every write names the run's app with --app, so musterd refuses a reference
 captured in any other app, and carries a fresh --op id, so musterd never
@@ -28,12 +30,18 @@ KEYS = ("tab", "space", "left", "right", "up", "down", "return", "escape", "back
 STATUSES = ("applied", "rejected", "unknown")
 MAX_NODES_LIMIT = 4000
 END_SESSION_TIMEOUT_S = 5.0
+# The exit code of a write whose outcome was lost after it reached musterd.
+EXIT_OUTCOME_LOST = 3
 
 _PASS_EXACT = frozenset({"PATH", "HOME", "USER", "LANG", "TMPDIR"})
 # MUSTER_* variables pass to the CLI unless their name suggests a secret.
 _SECRET_NAME = re.compile(r"TOKEN|KEY|SECRET|PASS|CREDENTIAL|AUTH|COOKIE|PRIVATE", re.I)
 _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
-_BUNDLE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,254}$")
+# musterd's rule (muster_agent::ax_agent::checked_bundle_id): ASCII letters,
+# digits, ".", "_" and "-", at most 255 characters, with a dot that is neither
+# the first nor the last character. musterd also accepts a leading "-", which
+# is refused here so that a bundle id can never be read as an option.
+_BUNDLE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,254}")
 _REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.\d{1,9}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
@@ -89,7 +97,8 @@ def child_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
 
 
 def valid_bundle_id(value: str) -> bool:
-    return bool(_BUNDLE_ID.match(value or ""))
+    value = value or ""
+    return bool(_BUNDLE_ID.fullmatch(value)) and "." in value and not value.endswith(".")
 
 
 def valid_ref(value: str) -> bool:
@@ -279,13 +288,22 @@ class MusterCli:
         self.env = child_env(environ)
         self.timeout_s = timeout_s
 
-    def call(self, *args: str, stdin: str | None = None, timeout_s: float | None = None) -> dict[str, Any]:
+    def call(self, *args: str, stdin: str | None = None, timeout_s: float | None = None,
+             write: bool = False) -> dict[str, Any]:
+        """Run one command. write: it is a write, so exit 3 means its outcome was lost (MusterUncertain)."""
         label = "muster ax " + (args[0] if args else "")
         timeout = self.timeout_s if timeout_s is None else timeout_s
-        kwargs: dict[str, Any] = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
+        kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL}
+        if stdin is not None:
+            try:
+                data = stdin.encode("utf-8")  # strict: nothing is sent with characters replaced
+            except UnicodeEncodeError as exc:
+                raise MusterError(f"{label} was not run: its input has a surrogate code point at character "
+                                  f"{exc.start + 1}, which UTF-8 cannot encode") from None
+            kwargs = {"input": data}
         try:
-            proc = subprocess.run([self.binary, "ax", *args], capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", env=self.env, timeout=timeout, **kwargs)
+            proc = subprocess.run([self.binary, "ax", *args], capture_output=True, env=self.env, timeout=timeout,
+                                  **kwargs)
         except subprocess.TimeoutExpired:
             raise MusterTimeout(f"{label} did not finish within {timeout:g} s") from None
         except OSError as exc:
@@ -294,10 +312,13 @@ class MusterCli:
             raise MusterKilled(f"{label} was killed by signal {-proc.returncode}", code=proc.returncode)
         if proc.returncode != 0:
             # stderr only: stdout is empty on a refusal, and for `session` it would hold the token.
-            raise MusterError(f"{label} failed (exit {proc.returncode}): {_last_line(proc.stderr) or 'no message'}",
-                              code=proc.returncode)
+            reason = _last_line(proc.stderr.decode("utf-8", errors="replace")) or "no message"
+            if write and proc.returncode == EXIT_OUTCOME_LOST:
+                raise MusterUncertain(f"{label} reached musterd and its outcome was lost (exit {proc.returncode}): "
+                                      f"{reason}", code=proc.returncode)
+            raise MusterError(f"{label} failed (exit {proc.returncode}): {reason}", code=proc.returncode)
         try:
-            value = json.loads(proc.stdout)
+            value = json.loads(proc.stdout.decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
             raise MusterBadReply(f"{label} printed malformed JSON") from None
         if not isinstance(value, dict):
@@ -340,7 +361,7 @@ class MusterCli:
         if not valid_bundle_id(app):
             raise MusterError(f"{app[:80]!r} is not a bundle id")
         try:
-            raw = self.call(verb, ref, *extra, "--app", app, "--op", op_id, stdin=stdin)
+            raw = self.call(verb, ref, *extra, "--app", app, "--op", op_id, stdin=stdin, write=True)
         except MusterBadReply as exc:
             # The command ran to the end, so the write may have been done.
             raise MusterUncertain(f"{exc}; the write may have been done") from None

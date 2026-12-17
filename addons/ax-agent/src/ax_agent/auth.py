@@ -112,7 +112,19 @@ def session_env(session: AxSession, environ: Mapping[str, str] | None = None) ->
         "NO_PROXY": bypass,
         "no_proxy": bypass,
     }
-    if not env.get("MAX_MCP_OUTPUT_TOKENS"):
-        # Room for one snapshot page; the owner's own setting wins.
-        out["MAX_MCP_OUTPUT_TOKENS"] = str(MCP_OUTPUT_TOKENS)
+    out["MAX_MCP_OUTPUT_TOKENS"] = mcp_output_tokens(env)
     return out
+
+
+def mcp_output_tokens(environ: Mapping[str, str] | None = None) -> str:
+    """MAX_MCP_OUTPUT_TOKENS for the run: at least MCP_OUTPUT_TOKENS, room for one snapshot page.
+
+    The inherited value wins only when it is a higher positive integer: a lower
+    one would cut snapshot pages, which are a fixed size.
+    """
+    env = os.environ if environ is None else environ
+    try:
+        inherited = int(env.get("MAX_MCP_OUTPUT_TOKENS", "").strip())
+    except ValueError:
+        inherited = 0
+    return str(max(inherited, MCP_OUTPUT_TOKENS))

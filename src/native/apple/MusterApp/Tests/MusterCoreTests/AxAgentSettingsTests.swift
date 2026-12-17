@@ -79,6 +79,41 @@ final class AxAgentSettingsTests: XCTestCase {
         XCTAssertEqual(draft.edited, [.baseURL])
     }
 
+    /// A Save carries only what the owner edited, trimmed: musterd keeps
+    /// every other field as it has it, whoever changed it.
+    func testASaveCarriesOnlyTheEditedFields() {
+        var draft = AxAgentDraft()
+        draft.load(status(model: "model-1"))
+        var untouched = Muster_V1_AxAgentRequest()
+        draft.fill(&untouched)
+        XCTAssertFalse(untouched.hasBaseURL || untouched.hasModel || untouched.hasAuth)
+
+        draft.edit(.model, to: " model-2 ")
+        var request = Muster_V1_AxAgentRequest()
+        draft.fill(&request)
+        XCTAssertEqual(request.model, "model-2")
+        XCTAssertTrue(request.hasModel)
+        XCTAssertFalse(request.hasBaseURL || request.hasAuth)
+    }
+
+    /// Clearing the API URL saves the default, which musterd reports by
+    /// name: that answer ends the edit.
+    func testAClearedURLEndsWithTheDefault() {
+        var draft = AxAgentDraft()
+        draft.load(status(baseURL: "https://llm.example.com"))
+        draft.edit(.baseURL, to: "")
+        var request = Muster_V1_AxAgentRequest()
+        draft.fill(&request)
+        XCTAssertTrue(request.hasBaseURL)
+        XCTAssertEqual(request.baseURL, "")
+
+        draft.load(status(baseURL: AxAgentDraft.defaultBaseURL))
+        XCTAssertTrue(draft.edited.isEmpty)
+        XCTAssertEqual(draft.baseURL, AxAgentDraft.defaultBaseURL)
+        draft.load(status(baseURL: "https://other.example.com"))
+        XCTAssertEqual(draft.baseURL, "https://other.example.com")
+    }
+
     /// An unsupported status carries no settings; an auth style this build
     /// does not know shows as the API key header.
     func testUnsupportedStatusesAndUnknownAuthStyles() {

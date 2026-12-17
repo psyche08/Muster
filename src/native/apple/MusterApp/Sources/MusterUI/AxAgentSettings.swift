@@ -3,10 +3,11 @@
 import MusterCore
 import SwiftUI
 
-/// The endpoint fields as typed. A field the owner has not edited follows
-/// musterd: every answer reloads it, so a Save never writes back a value that
-/// was changed elsewhere (`muster ax config`, another window) after this page
-/// loaded it. An edited field keeps what the owner typed until an answer holds
+/// The endpoint fields as typed. A Save carries only the fields the owner
+/// edited, and musterd keeps every field a SAVE does not carry, so a Save
+/// never writes back a value changed elsewhere (`muster ax config`) after
+/// this page loaded it. A field the owner has not edited follows every
+/// answer. An edited field keeps what the owner typed until an answer holds
 /// that value, which is how a Save that landed looks; a refused Save leaves
 /// the typing in place next to its error. The key is not here: it is
 /// write-only.
@@ -16,6 +17,8 @@ struct AxAgentDraft: Equatable {
     /// The auth styles musterd accepts.
     static let apiKeyHeader = "x-api-key" // i18n: protocol
     static let bearer = "bearer" // i18n: protocol
+    /// The API root musterd uses, and reports, when none is saved.
+    static let defaultBaseURL = "https://api.anthropic.com" // i18n: protocol
 
     private(set) var baseURL = ""
     private(set) var model = ""
@@ -38,7 +41,7 @@ struct AxAgentDraft: Equatable {
         for field in Field.allCases {
             let stored = Self.value(field, in: status)
             if edited.contains(field) {
-                guard Self.trimmed(self[field]) == stored else { continue }
+                guard Self.canonical(field, self[field]) == stored else { continue }
                 edited.remove(field)
             }
             set(field, stored)
@@ -53,8 +56,22 @@ struct AxAgentDraft: Equatable {
         edited.insert(field)
     }
 
+    /// The edited fields, as musterd will store them, on a SAVE.
+    func fill(_ request: inout Muster_V1_AxAgentRequest) {
+        if edited.contains(.baseURL) { request.baseURL = Self.trimmed(baseURL) }
+        if edited.contains(.model) { request.model = Self.trimmed(model) }
+        if edited.contains(.auth) { request.auth = auth }
+    }
+
     static func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// `text` as musterd reports it once saved: trimmed, and an empty API
+    /// root as the default one.
+    private static func canonical(_ field: Field, _ text: String) -> String {
+        let text = trimmed(text)
+        return field == .baseURL && text.isEmpty ? defaultBaseURL : text
     }
 
     private mutating func set(_ field: Field, _ value: String) {
@@ -98,7 +115,7 @@ struct AxAgentSettings: View {
 
     var body: some View {
         Section {
-            TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: "https://api.anthropic.com"))
+            TextField("API URL", text: binding(.baseURL), prompt: Text(verbatim: AxAgentDraft.defaultBaseURL))
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("ax-agent-base-url")
             TextField("Model", text: binding(.model), prompt: Text("Default"))
@@ -186,18 +203,19 @@ struct AxAgentSettings: View {
         Binding(get: { draft[field] }, set: { draft.edit(field, to: $0) })
     }
 
-    /// The endpoint as typed, and the key once: it is copied and the field
-    /// cleared before the request leaves. SAVE never touches the app list.
+    /// The fields the owner edited, and the key once: it is copied and the
+    /// field cleared before the request leaves. SAVE never touches the app
+    /// list. A new API URL needs the key typed again when one is stored;
+    /// musterd says so.
     private func save() {
         let key = apiKey
         apiKey = ""
-        core.axAgent(.with {
+        var request = Muster_V1_AxAgentRequest.with {
             $0.action = .save
-            $0.baseURL = trimmed(draft.baseURL)
-            $0.model = trimmed(draft.model)
-            $0.auth = draft.auth
             $0.apiKey = key
-        })
+        }
+        draft.fill(&request)
+        core.axAgent(request)
     }
 
     /// Adds one app. ALLOW and REMOVE carry only the app: the rest of the

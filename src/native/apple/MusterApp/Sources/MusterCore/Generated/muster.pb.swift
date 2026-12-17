@@ -10034,16 +10034,42 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
 
   public var action: Muster_V1_AxAgentRequest.Action = .get
 
-  /// SAVE: the API root; requests go to {base_url}/v1/...
-  public var baseURL: String = String()
+  /// SAVE sets only the fields it carries; an absent one keeps its stored
+  /// value, so a client never writes back a value it read before another
+  /// client changed it.
+  /// SAVE: the API root; requests go to {base_url}/v1/... Empty for the
+  /// default.
+  public var baseURL: String {
+    get {_baseURL ?? String()}
+    set {_baseURL = newValue}
+  }
+  /// Returns true if `baseURL` has been explicitly set.
+  public var hasBaseURL: Bool {self._baseURL != nil}
+  /// Clears the value of `baseURL`. Subsequent reads from it will return its default value.
+  public mutating func clearBaseURL() {self._baseURL = nil}
 
   /// SAVE: empty for the SDK's default model.
-  public var model: String = String()
+  public var model: String {
+    get {_model ?? String()}
+    set {_model = newValue}
+  }
+  /// Returns true if `model` has been explicitly set.
+  public var hasModel: Bool {self._model != nil}
+  /// Clears the value of `model`. Subsequent reads from it will return its default value.
+  public mutating func clearModel() {self._model = nil}
 
   /// SAVE: x-api-key | bearer.
-  public var auth: String = String()
+  public var auth: String {
+    get {_auth ?? String()}
+    set {_auth = newValue}
+  }
+  /// Returns true if `auth` has been explicitly set.
+  public var hasAuth: Bool {self._auth != nil}
+  /// Clears the value of `auth`. Subsequent reads from it will return its default value.
+  public mutating func clearAuth() {self._auth = nil}
 
-  /// SAVE only; empty keeps the stored key.
+  /// SAVE only; empty keeps the stored key. A new base URL needs a new key
+  /// when one is stored: a key stays with the endpoint it was saved for.
   public var apiKey: String = String()
 
   /// ALLOW, REMOVE: bundle ids.
@@ -10121,6 +10147,10 @@ public nonisolated struct Muster_V1_AxAgentRequest: Sendable {
   }
 
   public init() {}
+
+  fileprivate var _baseURL: String? = nil
+  fileprivate var _model: String? = nil
+  fileprivate var _auth: String? = nil
 }
 
 public nonisolated struct Muster_V1_AxAgentSession: Sendable {
@@ -26056,9 +26086,9 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularEnumField(value: &self.action) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.auth) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self._baseURL) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self._model) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self._auth) }()
       case 5: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
       case 6: try { try decoder.decodeRepeatedStringField(value: &self.apps) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.sessionToken) }()
@@ -26068,18 +26098,22 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
     if self.action != .get {
       try visitor.visitSingularEnumField(value: self.action, fieldNumber: 1)
     }
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 2)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 3)
-    }
-    if !self.auth.isEmpty {
-      try visitor.visitSingularStringField(value: self.auth, fieldNumber: 4)
-    }
+    try { if let v = self._baseURL {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._model {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._auth {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 4)
+    } }()
     if !self.apiKey.isEmpty {
       try visitor.visitSingularStringField(value: self.apiKey, fieldNumber: 5)
     }
@@ -26094,9 +26128,9 @@ nonisolated extension Muster_V1_AxAgentRequest: SwiftProtobuf.Message, SwiftProt
 
   public static func ==(lhs: Muster_V1_AxAgentRequest, rhs: Muster_V1_AxAgentRequest) -> Bool {
     if lhs.action != rhs.action {return false}
-    if lhs.baseURL != rhs.baseURL {return false}
-    if lhs.model != rhs.model {return false}
-    if lhs.auth != rhs.auth {return false}
+    if lhs._baseURL != rhs._baseURL {return false}
+    if lhs._model != rhs._model {return false}
+    if lhs._auth != rhs._auth {return false}
     if lhs.apiKey != rhs.apiKey {return false}
     if lhs.apps != rhs.apps {return false}
     if lhs.sessionToken != rhs.sessionToken {return false}

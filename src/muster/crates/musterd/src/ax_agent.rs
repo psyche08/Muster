@@ -185,7 +185,8 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
     // the real outcome; it runs in a task of its own with its own OS-work
     // lifetime, like a dispatched send.
     let daemon = daemon.clone();
-    tokio::spawn(async move {
+    let op_id = r.op_id.clone();
+    let written = tokio::spawn(async move {
         let work = muster_agent::control_guard::WorkQueue::default();
         work.clone()
             .scope(async move {
@@ -220,8 +221,24 @@ pub async fn ax(daemon: &Arc<Daemon>, r: v1::AxRequest) -> Result<v1::AxReply, E
             })
             .await
     })
-    .await
-    .map_err(|e| Error::Unavailable(display!(daemon_errors::DISPATCH_FAILED, e = e)))?
+    .await;
+    match written {
+        Ok(reply) => reply,
+        // The task failed with the write in flight or done: say so, never
+        // "nothing was done". Its op id keeps the UNKNOWN it began with,
+        // so a repeat never acts again.
+        Err(error) => {
+            log::warn!("AX agent: a write failed in musterd: {error}");
+            Ok(v1::AxReply {
+                outcome: Some(rules::outcome(
+                    Status::Unknown,
+                    &op_id,
+                    display!(ax::WRITE_FAILED),
+                )),
+                ..Default::default()
+            })
+        }
+    }
 }
 
 /// The Locked Use write guard, released only after the write's last
@@ -528,6 +545,9 @@ async fn attempt(
     }
     let os = os.clone();
     let to_do = act.clone();
+    // Set just before the act: a worker that fails after it may have acted.
+    let acting = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let started = acting.clone();
     let checked = blocking(move || {
         let act = to_do;
         if os.input_generation(target.pid) != target.generation {
@@ -548,6 +568,7 @@ async fn attempt(
             ));
         }
         let before = os.frontmost();
+        started.store(true, std::sync::atomic::Ordering::SeqCst);
         let acted = os.act(target.pid, &target.handle, &act);
         let after = os.frontmost();
         let generation = os.input_generation(target.pid);
@@ -558,6 +579,9 @@ async fn attempt(
     let (acted, took_foreground, generation) = match checked {
         Ok(Ok(done)) => done,
         Ok(Err(text)) => return rejected(text),
+        Err(_) if acting.load(std::sync::atomic::Ordering::SeqCst) => {
+            return rules::outcome(Status::Unknown, op_id, display!(ax::WRITE_FAILED));
+        }
         Err(error) => return rejected(error_text(error)),
     };
     let mut outcome = match acted {
@@ -614,7 +638,7 @@ pub async fn request(daemon: &Daemon, r: v1::AxAgentRequest) -> Result<v1::AxAge
     }
     let mut session = None;
     // Reads and the endpoint test change nothing; everything else waits
-    // for the change before it.
+    // for the change before it. The test takes the lock only while it reads.
     let _settings = match action {
         Action::Get | Action::Test => None,
         _ => Some(daemon.ax_agent.settings.lock().await),
@@ -660,11 +684,25 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
     {
         return Err(Error::Invalid(display!(daemon_errors::API_KEY_NOT_VALID)));
     }
-    let moves = current.moves_sessions(&next, !new_key.is_empty());
-    if !new_key.is_empty() {
-        key_call(move || key::set(&new_key)).await?;
+    // A stored key stays with the endpoint it was saved for.
+    if new_key.is_empty() && current.moves_endpoint(&next) && key::exists() {
+        return Err(Error::Invalid(display!(ax::KEY_FOR_ENDPOINT)));
     }
+    let moves = current.moves_sessions(&next, !new_key.is_empty());
+    // The settings first, then the key: when the key cannot be stored the
+    // old settings come back, so the stored key and endpoint always belong
+    // together. Should that fail too, the old key goes, rather than reach
+    // the new endpoint.
     save_config(daemon, &next)?;
+    if !new_key.is_empty() {
+        if let Err(error) = key_call(move || key::set(&new_key)).await {
+            if save_config(daemon, &current).is_err() && current.moves_endpoint(&next) {
+                let _ = key_call(key::delete).await;
+                daemon.ax_agent.gateway.end_all();
+            }
+            return Err(error);
+        }
+    }
     // Sessions carry the endpoint, auth style and key they began with; a
     // new model name leaves running agents alone.
     if moves {
@@ -674,6 +712,9 @@ async fn save(daemon: &Daemon, r: &v1::AxAgentRequest) -> Result<Text, Error> {
 }
 
 async fn test(daemon: &Daemon) -> Text {
+    // The endpoint and the key are read as one pair, between changes; the
+    // probe itself waits for no one.
+    let settings = daemon.ax_agent.settings.lock().await;
     let config = config(daemon);
     let endpoint = match config.endpoint() {
         Ok(endpoint) => endpoint,
@@ -684,6 +725,7 @@ async fn test(daemon: &Daemon) -> Text {
         Ok(None) => return display!(ax::NO_KEY),
         Err(error) => return display!(ax::KEY_UNREADABLE, error = error_text(error)),
     };
+    drop(settings);
     match crate::ax_gateway::probe(&endpoint, config.auth, &key).await {
         Ok(status) if (200..300).contains(&status) => display!(ax::TEST_OK, status = status),
         Ok(status) => display!(ax::TEST_FAILED, status = status),
@@ -787,6 +829,7 @@ mod tests {
         take_foreground: AtomicBool,
         front: Mutex<Option<u32>>,
         watched: Mutex<Vec<(u32, Duration)>>,
+        captured: Mutex<Vec<u32>>,
     }
 
     impl Default for FakeOs {
@@ -835,6 +878,7 @@ mod tests {
                 take_foreground: AtomicBool::new(false),
                 front: Mutex::new(Some(1)),
                 watched: Mutex::default(),
+                captured: Mutex::default(),
             }
         }
     }
@@ -854,6 +898,12 @@ mod tests {
                     name: "Terminal".into(),
                     frontmost: true,
                 },
+                RunningApp {
+                    pid: 44,
+                    bundle_id: "com.example.other".into(),
+                    name: "Other".into(),
+                    frontmost: false,
+                },
             ]
         }
         fn signed(&self, _pid: u32, requirement: &str) -> bool {
@@ -864,7 +914,7 @@ mod tests {
             true
         }
         fn capture(&self, pid: u32, max: usize, _budget: Duration) -> Result<Capture, String> {
-            assert_eq!(pid, 42);
+            self.captured.lock().unwrap().push(pid);
             let nodes: Vec<Node> = self
                 .nodes
                 .lock()
@@ -1081,25 +1131,37 @@ mod tests {
     async fn unlisted_denied_or_unsigned_apps_are_never_read() {
         let state = fresh();
         let os = Arc::new(FakeOs::default());
-        let terminal = v1::AxRequest {
-            app: "com.apple.Terminal".into(),
-            ..request(v1::ax_request::Verb::Snapshot)
+        // Running and signed, so only the list and the deny list stop
+        // them: on the list but denied, and not on the list.
+        let refusal = |reply: Result<v1::AxReply, Error>| match reply {
+            Err(Error::Unavailable(text)) => text.split().0,
+            other => panic!("not refused: {other:?}"),
         };
-        assert!(matches!(
-            run(&state, &os, terminal, open()).await,
-            Err(Error::Unavailable(_))
-        ));
-        let other = v1::AxRequest {
-            app: "com.example.other".into(),
-            ..request(v1::ax_request::Verb::Snapshot)
-        };
-        assert!(run(&state, &os, other, open()).await.is_err());
+        for (app, expected) in [
+            (
+                "com.apple.Terminal",
+                display!(ax::DENIED, app = "com.apple.Terminal"),
+            ),
+            (
+                "com.example.other",
+                display!(ax::NOT_LISTED, app = "com.example.other"),
+            ),
+        ] {
+            let snapshot = v1::AxRequest {
+                app: app.into(),
+                ..request(v1::ax_request::Verb::Snapshot)
+            };
+            assert_eq!(
+                refusal(run(&state, &os, snapshot, open()).await),
+                expected.split().0
+            );
+        }
         os.signed.store(false, Ordering::SeqCst);
-        assert!(
-            run(&state, &os, request(v1::ax_request::Verb::Snapshot), open())
-                .await
-                .is_err()
+        assert_eq!(
+            refusal(run(&state, &os, request(v1::ax_request::Verb::Snapshot), open()).await),
+            display!(ax::UNSIGNED, app = APP).split().0
         );
+        assert!(os.captured.lock().unwrap().is_empty(), "nothing was read");
     }
 
     #[tokio::test]

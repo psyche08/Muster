@@ -15,6 +15,8 @@ AxTools is bound to the one app the owner named with --app:
 * with --confirm the owner answers y/N on the terminal before each write,
   seeing set_value's text in full; without a terminal, or for text too long
   to show, the write is refused;
+* set_value refuses text with a surrogate code point, which is not valid
+  UTF-8, before asking the owner or spending the budget;
 * a write still in flight when the run is cancelled or interrupted is
   recorded as `unknown`.
 
@@ -211,6 +213,13 @@ class AxTools:
         text = args.get("text")
         if not isinstance(text, str):
             return _text("set_value needs text, a string.", error=True)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            # A surrogate would be shown to the owner as \u{D800} but could not be written as it is.
+            return self._refuse("invalid_text", f"Refused: character {exc.start + 1} of the text is a surrogate "
+                                                f"code point (U+{ord(text[exc.start]):04X}), which is not valid "
+                                                "Unicode text and cannot be written. Use text without it.")
         return await self._write("set_value", args, text=text)
 
     async def key(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -295,7 +304,8 @@ class AxTools:
             op_id = str(uuid.uuid4())
             self.used += 1
             self.fresh = False  # the next write needs a new snapshot
-            action = Action(tool=tool, ref=ref, op_id=op_id, status="error", key=key,
+            # In flight until the command returns: unknown if anything stops the run before then.
+            action = Action(tool=tool, ref=ref, op_id=op_id, status="unknown", message=INTERRUPTED, key=key,
                             chars=len(text) if text is not None else None)
             self.actions.append(action)
             outcome: AxOutcome | None = None

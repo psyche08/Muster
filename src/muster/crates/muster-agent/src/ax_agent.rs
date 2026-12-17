@@ -147,20 +147,27 @@ impl Config {
     }
 
     /// This configuration with a SAVE request's fields applied. SAVE sets
-    /// the endpoint, model and auth; the app list changes only through
+    /// only the endpoint, model and auth it carries: an absent field keeps
+    /// its value, so a client never writes back one it read before another
+    /// client changed it. The app list changes only through
     /// [`Config::allowed`] and [`Config::removed`], so a client holding an
     /// old list cannot write it back.
     pub fn saved(&self, r: &v1::AxAgentRequest) -> Result<Config, Error> {
-        let base_url = r.base_url.trim();
-        let base_url = if base_url == DEFAULT_BASE_URL {
-            ""
-        } else {
-            base_url
+        let base_url = match r.base_url.as_deref().map(str::trim) {
+            Some(DEFAULT_BASE_URL) => String::new(),
+            Some(base_url) => base_url.to_owned(),
+            None => self.base_url.clone(),
         };
         let next = Config {
-            base_url: base_url.to_owned(),
-            model: checked_model(&r.model)?,
-            auth: Auth::parse(&r.auth)?,
+            base_url,
+            model: match &r.model {
+                Some(model) => checked_model(model)?,
+                None => self.model.clone(),
+            },
+            auth: match &r.auth {
+                Some(auth) => Auth::parse(auth)?,
+                None => self.auth,
+            },
             apps: self.apps.clone(),
         };
         next.endpoint()?;
@@ -192,10 +199,18 @@ impl Config {
         })
     }
 
+    /// Whether `next` sends requests to another API root. A stored key
+    /// stays with the endpoint it was saved for: a SAVE that moves the
+    /// endpoint must carry a new key when one is stored, so a key never
+    /// reaches a host the owner did not save it for.
+    pub fn moves_endpoint(&self, next: &Config) -> bool {
+        self.base_url() != next.base_url()
+    }
+
     /// Whether gateway sessions opened under `self` must end once `next`
     /// is saved: they carry the endpoint, auth and key they began with.
     pub fn moves_sessions(&self, next: &Config, new_key: bool) -> bool {
-        new_key || self.base_url() != next.base_url() || self.auth != next.auth
+        new_key || self.moves_endpoint(next) || self.auth != next.auth
     }
 
     /// The status a client shows; `message` is the last result.
@@ -677,17 +692,17 @@ pub fn outcome(status: v1::ax_outcome::Status, op_id: &str, message: Text) -> v1
 }
 
 /// Whether the gateway forwards a request for `path`: the versioned API
-/// only, in plain path characters, with no dot segments. A backslash, a
-/// percent escape or any other byte is refused: URL parsers treat some of
-/// them as separators and resolve the dots after this check.
+/// only, in plain path characters, with no segment that starts with a dot.
+/// A backslash, a percent escape, a `;` or any other byte is refused: URL
+/// parsers and upstream servers treat some of them as separators or path
+/// parameters (`..;`) and resolve the dots after this check. The API's own
+/// paths need none of them.
 pub fn gateway_path_allowed(path: &str) -> bool {
     path.starts_with("/v1/")
         && path
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._~/:@!$&'()*+,;=".contains(&b))
-        && !path
-            .split('/')
-            .any(|segment| segment == ".." || segment == ".")
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~/:@!$&'()*+,=".contains(&b))
+        && !path.split('/').any(|segment| segment.starts_with('.'))
 }
 
 /// Request or response headers the gateway never copies: hop-by-hop
@@ -851,44 +866,85 @@ mod tests {
         };
         let saved = config
             .saved(&v1::AxAgentRequest {
-                base_url: "https://gateway.example.com/anthropic".into(),
-                model: "a-model".into(),
-                auth: "bearer".into(),
+                base_url: Some("https://gateway.example.com/anthropic".into()),
+                model: Some("a-model".into()),
+                auth: Some("bearer".into()),
                 apps: vec!["com.apple.Notes".into()],
                 ..Default::default()
             })
             .unwrap();
         assert_eq!(saved.apps, ["com.apple.TextEdit"]);
         assert_eq!(saved.auth, Auth::Bearer);
+        assert!(config.moves_endpoint(&saved));
         assert!(config.moves_sessions(&saved, false));
         let saved = config
             .saved(&v1::AxAgentRequest {
-                base_url: DEFAULT_BASE_URL.into(),
-                model: "another-model".into(),
+                base_url: Some(DEFAULT_BASE_URL.into()),
+                model: Some("another-model".into()),
                 ..Default::default()
             })
             .unwrap();
         assert_eq!(saved.base_url, "");
         // Only the model changed: live sessions keep working; a new key
         // ends them.
+        assert!(!config.moves_endpoint(&saved));
         assert!(!config.moves_sessions(&saved, false));
         assert!(config.moves_sessions(&saved, true));
         for bad in [
             v1::AxAgentRequest {
-                base_url: "http://example.com".into(),
+                base_url: Some("http://example.com".into()),
                 ..Default::default()
             },
             v1::AxAgentRequest {
-                model: "a model".into(),
+                model: Some("a model".into()),
                 ..Default::default()
             },
             v1::AxAgentRequest {
-                auth: "basic".into(),
+                auth: Some("basic".into()),
                 ..Default::default()
             },
         ] {
             assert!(config.saved(&bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// A SAVE changes only the fields it carries: what another client
+    /// changed meanwhile stays.
+    #[test]
+    fn a_save_keeps_every_field_it_does_not_carry() {
+        let config = Config {
+            base_url: "https://gateway.example.com".into(),
+            model: "model-1".into(),
+            auth: Auth::Bearer,
+            apps: vec!["com.apple.TextEdit".into()],
+        };
+        let saved = config
+            .saved(&v1::AxAgentRequest {
+                model: Some("model-2".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            saved,
+            Config {
+                model: "model-2".into(),
+                ..config.clone()
+            }
+        );
+        assert_eq!(config.saved(&Default::default()).unwrap(), config);
+        // Present but empty: the default endpoint and the SDK's model.
+        let saved = config
+            .saved(&v1::AxAgentRequest {
+                base_url: Some(" ".into()),
+                model: Some(String::new()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            (saved.base_url(), saved.model.as_str()),
+            (DEFAULT_BASE_URL, "")
+        );
+        assert!(config.moves_endpoint(&saved));
     }
 
     #[test]
@@ -1108,6 +1164,11 @@ mod tests {
             "/api/oauth",
             "v1/messages",
             "/v1/%2e%2e/x",
+            "/v1/..;/admin",
+            "/v1/.;/x",
+            "/v1/messages;x=1",
+            "/v1/.hidden",
+            "/v1/..:/x",
             "/v1/..\\..\\x",
             "/v1/.\\x",
             "/v1/a b",

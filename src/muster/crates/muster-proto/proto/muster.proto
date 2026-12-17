@@ -2439,13 +2439,18 @@ message AxAgentRequest {
     END_SESSION = 7; // end the session of session_token
   }
   Action action = 1;
-  // SAVE: the API root; requests go to {base_url}/v1/...
-  string base_url = 2;
+  // SAVE sets only the fields it carries; an absent one keeps its stored
+  // value, so a client never writes back a value it read before another
+  // client changed it.
+  // SAVE: the API root; requests go to {base_url}/v1/... Empty for the
+  // default.
+  optional string base_url = 2;
   // SAVE: empty for the SDK's default model.
-  string model = 3;
+  optional string model = 3;
   // SAVE: x-api-key | bearer.
-  string auth = 4;
-  // SAVE only; empty keeps the stored key.
+  optional string auth = 4;
+  // SAVE only; empty keeps the stored key. A new base URL needs a new key
+  // when one is stored: a key stays with the endpoint it was saved for.
   string api_key = 5;
   // ALLOW, REMOVE: bundle ids.
   repeated string apps = 6;

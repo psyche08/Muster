@@ -367,6 +367,24 @@ def test_confirm_refuses_text_too_long_to_show():
     assert not call(plain, "set_value", {"ref": "c1.2", "text": "y" * (CONFIRM_TEXT_LIMIT + 1)}).get("is_error")
 
 
+def test_text_with_a_surrogate_is_refused_before_anything_else():
+    # Shown as \u{D800} under --confirm, the text could not be written as shown.
+    asked: list[str] = []
+    cli = FakeCli()
+    tools = AxTools(cli, app=APP, max_actions=1, confirm=lambda q: asked.append(q) or True)
+    call(tools, "snapshot")
+    out = call(tools, "set_value", {"ref": "c1.2", "text": "a\ud800b"})
+    assert out["is_error"] and "surrogate" in text_of(out) and "U+D800" in text_of(out)
+    assert asked == [] and tools.used == 0 and tools.refusals["invalid_text"] == 1
+    assert [c[0] for c in cli.calls] == ["snapshot"]
+    # Without --confirm too; the one action of the budget is still there for valid text.
+    plain = AxTools(FakeCli(), app=APP, max_actions=1)
+    call(plain, "snapshot")
+    assert call(plain, "set_value", {"ref": "c1.2", "text": "\udfff"})["is_error"] and plain.used == 0
+    assert not call(plain, "set_value", {"ref": "c1.2", "text": "a\U0001f600b"}).get("is_error")
+    assert plain.used == 1 and plain.refusals == {"invalid_text": 1}
+
+
 def test_confirm_without_a_terminal_refuses():
     def no_tty(question: str) -> bool:
         raise ConfirmUnavailable("stdin is not a terminal")

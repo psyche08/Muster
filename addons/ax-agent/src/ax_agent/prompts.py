@@ -2,8 +2,8 @@
 
 Everything read from the app (window titles, labels, values, identifiers,
 action names) is wrapped in an <untrusted> block, one element per line, with
-newlines, quotes and control characters escaped so app text cannot fake a
-line, a reference or the end of the block.
+newlines and quotes escaped and invisible characters removed, so app text
+cannot fake a line, a reference or the end of the block.
 
 A snapshot's listing is cut into pages of at most about PAGE_CHARS
 characters, so one tool result stays well under Claude Code's limit for an
@@ -27,15 +27,47 @@ PAGE_CHARS = 40_000
 # listing nor are worth printing.
 GENERIC_ACTIONS = frozenset({"AXShowMenu", "AXScrollToVisible", "AXRaise"})
 
-# C0/C1 controls, zero-width characters, bidirectional overrides and the BOM.
-_INVISIBLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]")
+# Invisible characters, removed from app text by category rather than from a
+# fixed list: every control (Cc), format (Cf: zero-width and bidirectional
+# characters, the word joiner, the soft hyphen, the tag characters, ...),
+# surrogate (Cs), private-use (Co) and unassigned (Cn) code point, the line and
+# paragraph separators, and the invisible characters of other categories: the
+# combining grapheme joiner, the Hangul fillers and the variation selectors.
+_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+_INVISIBLE_EXTRA = frozenset({
+    0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0,
+    *range(0x180B, 0x1810),  # Mongolian free variation selectors (U+180E is Cf)
+    *range(0xFE00, 0xFE10),  # variation selectors
+    *range(0xE0100, 0xE01F0),  # variation selectors supplement
+})
+_ASCII_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+_ASCII_CONTROL_BUT_LINES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")  # keeps \t and \n
 _SPACE = re.compile(r"\s+")
-_CLOSING_TAG = re.compile(r"</(untrusted)", re.IGNORECASE)
+# The "<" of a closing tag however it is spelled: "<", up to 32 characters that
+# are not letters or digits, "/", then u-n-t-r-u-s-t-e-d in any case with
+# anything but letters and digits around the letters (</untrusted, </Untrusted,
+# < /un-trusted, <//untrusted, ...). The first gap is bounded and excludes "<",
+# so matching stays linear.
+_GAP = "[^0-9A-Za-z]*"
+_CLOSING_TAG = re.compile(r"<(?=[^0-9A-Za-z<]{0,32}/" + _GAP + _GAP.join("untrusted") + ")", re.IGNORECASE)
+
+
+def _invisible(ch: str) -> bool:
+    return unicodedata.category(ch) in _INVISIBLE_CATEGORIES or ord(ch) in _INVISIBLE_EXTRA
+
+
+def strip_invisible(text: str, *, keep_lines: bool = False) -> str:
+    """text without invisible characters; keep_lines keeps \\n and \\t."""
+    if text.isascii():
+        return (_ASCII_CONTROL_BUT_LINES if keep_lines else _ASCII_CONTROL).sub("", text)
+    keep = "\n\t" if keep_lines else ""
+    return "".join(ch for ch in text if ch in keep or not _invisible(ch))
 
 
 def untrusted(source: str, text: str) -> str:
-    # Any spelling of the closing tag (</untrusted, </Untrusted, ...) is neutralized.
-    text = _CLOSING_TAG.sub(r"<\\/\1", text or "")
+    # Invisible characters go first, so none can hide inside the closing tag;
+    # then a backslash after the "<" of any spelling of it left neutralizes it.
+    text = _CLOSING_TAG.sub(r"<\\", strip_invisible(text or "", keep_lines=True))
     source = clean(source, 80).replace('"', "'")
     return f'<untrusted source="{source}">\n{text}\n</untrusted>'
 
@@ -43,7 +75,7 @@ def untrusted(source: str, text: str) -> str:
 def clean(text: str, limit: int = FIELD_LIMIT) -> str:
     """One line of plain text: whitespace collapsed, invisible characters removed, truncated."""
     text = _SPACE.sub(" ", str(text or ""))
-    text = _INVISIBLE.sub("", text).strip()
+    text = strip_invisible(text).strip()
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -54,17 +86,16 @@ def quoted(text: str, limit: int = FIELD_LIMIT) -> str:
         text = text[: limit - 1] + "…"
     text = text.replace("\\", "\\\\").replace('"', '\\"')
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n").replace("\t", " ")
-    return '"' + _INVISIBLE.sub("", text) + '"'
+    return '"' + strip_invisible(text) + '"'
 
 
 _SHOWN_ESCAPES = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
-_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs"})
 
 
 def _shown(ch: str) -> str:
     if ch in _SHOWN_ESCAPES:
         return _SHOWN_ESCAPES[ch]
-    if ch != " " and (unicodedata.category(ch) in _HIDDEN_CATEGORIES or _INVISIBLE.match(ch)):
+    if ch != " " and (_invisible(ch) or unicodedata.category(ch) == "Zs"):
         return f"\\u{{{ord(ch):04X}}}"
     return ch
 

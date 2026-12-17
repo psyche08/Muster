@@ -11,7 +11,8 @@ import types
 import pytest
 
 from conftest import APP, TOKEN, FakeRunner, text_of
-from ax_agent.cli import build_parser, main
+from ax_agent.cli import StopSignals, build_parser, main
+from ax_agent.muster import MusterCli
 from ax_agent.runner import AgentResult
 
 
@@ -221,6 +222,159 @@ def test_ctrl_c_during_a_write_is_in_the_summary(cli_env, capsys):
     assert "interrupted while the write was in flight" in out["actions"][0]["message"]
     assert "press c1.1 -> unknown" in err
     assert_session_ended(cli_env.calls())
+
+
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+@pytest.fixture
+def handlers():
+    """The signal handlers before the test; checked to be back afterwards, and put back regardless."""
+    before = {sig: signal.getsignal(sig) for sig in SIGNALS}
+    yield before
+    after = {sig: signal.getsignal(sig) for sig in SIGNALS}
+    for sig, handler in before.items():
+        signal.signal(sig, handler)
+    assert after == before
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_sigterm_or_sighup_during_a_write_stops_the_run_like_ctrl_c(cli_env, capsys, handlers, sig):
+    roots = []
+
+    async def script(req):
+        roots.append(req.cwd.parent)
+        await req.tools.snapshot({})
+        task = asyncio.ensure_future(req.tools.press({"ref": "c1.1"}))
+        await asyncio.sleep(0.3)  # the fake muster is still running the press
+        signal.raise_signal(sig)  # `timeout` sending SIGTERM, or the terminal closing
+        await task
+        raise AssertionError("not reached")
+
+    cli_env.scenario["sleep"] = {"press": 1}
+    cli_env.save()
+    code, out, err = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 128 + sig and code == {signal.SIGTERM: 143, signal.SIGHUP: 129}[sig]
+    assert out["exit_code"] == code and out["stopped_by"] == "interrupted" and not out["ok"]
+    assert out["errors"] == [f"interrupted by {signal.Signals(sig).name}"]
+    assert out["outcomes"]["unknown"] == 1 and out["actions_used"] == 1
+    assert "interrupted while the write was in flight" in out["actions"][0]["message"]
+    assert "press c1.1 -> unknown" in err
+    assert_session_ended(cli_env.calls())
+    assert roots and not roots[0].exists()  # the temporary directory with the transcript is gone
+
+
+@pytest.mark.parametrize("first", [signal.SIGTERM, signal.SIGINT])
+def test_a_second_signal_does_not_cut_the_cleanup_short(cli_env, capsys, handlers, first):
+    cleaned = []
+
+    async def script(req):
+        await req.tools.snapshot({})
+        task = asyncio.ensure_future(req.tools.press({"ref": "c1.1"}))
+        await asyncio.sleep(0.3)
+        signal.raise_signal(first)
+        try:
+            await task
+        except asyncio.CancelledError:
+            # More signals while the agent is being cancelled: they are ignored.
+            signal.raise_signal(signal.SIGHUP)
+            signal.raise_signal(signal.SIGTERM)
+            await asyncio.sleep(0.05)
+            cleaned.append("agent")
+            raise
+        raise AssertionError("not reached")
+
+    original = MusterCli.end_session
+
+    def end_session(self, token):
+        # And while the session is being ended, after the agent has stopped.
+        for sig in SIGNALS:
+            signal.raise_signal(sig)
+        cleaned.append("session")
+        return original(self, token)
+
+    cli_env.scenario["sleep"] = {"press": 1}
+    cli_env.save()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(MusterCli, "end_session", end_session)
+        code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 128 + first and out["errors"] == [f"interrupted by {signal.Signals(first).name}"]
+    assert cleaned == ["agent", "session"] and out["outcomes"]["unknown"] == 1
+    assert_session_ended(cli_env.calls())
+
+
+def test_a_second_ctrl_c_cuts_only_the_agent_short(cli_env, capsys, handlers):
+    roots = []
+
+    async def script(req):
+        roots.append(req.cwd.parent)
+        await req.tools.snapshot({})
+        task = asyncio.ensure_future(req.tools.press({"ref": "c1.1"}))
+        await asyncio.sleep(0.3)
+        signal.raise_signal(signal.SIGTERM)
+        try:
+            await task
+        except asyncio.CancelledError:
+            signal.raise_signal(signal.SIGINT)  # the agent's shutdown hangs; the owner presses Ctrl-C
+            await asyncio.sleep(5)
+        raise AssertionError("not reached")
+
+    cli_env.scenario["sleep"] = {"press": 1}
+    cli_env.save()
+    code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 143 and out["errors"] == ["interrupted by SIGTERM"] and out["outcomes"]["unknown"] == 1
+    assert_session_ended(cli_env.calls())
+    assert roots and not roots[0].exists()
+
+
+def test_a_signal_before_the_agent_starts(cli_env, capsys, handlers):
+    def factory(env):
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        except KeyboardInterrupt:
+            signal.raise_signal(signal.SIGHUP)  # a second one while it unwinds is ignored
+            raise
+        raise AssertionError("not reached")
+
+    code = main(["run", "--app", APP, "t"], runner_factory=factory)
+    out = capsys.readouterr()
+    assert code == 143 and out.out == "" and "stopped by SIGTERM" in out.err
+    assert_session_ended(cli_env.calls())
+
+
+def test_a_signal_after_the_agent_finished_does_not_change_the_run(cli_env, capsys, handlers):
+    async def script(req):
+        await req.tools.snapshot({})
+        return done()
+
+    original = MusterCli.end_session
+
+    def end_session(self, token):
+        signal.raise_signal(signal.SIGTERM)
+        return original(self, token)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(MusterCli, "end_session", end_session)
+        code, out, _ = run(["run", "--app", APP, "t"], capsys, FakeRunner(script))
+    assert code == 0 and out["ok"] and out["errors"] == []
+    assert_session_ended(cli_env.calls())
+
+
+def test_stop_signals_leave_ignored_signals_alone(handlers):
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # nohup
+    with StopSignals():
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+        signal.raise_signal(signal.SIGHUP)  # still ignored
+        assert signal.getsignal(signal.SIGTERM) is not handlers[signal.SIGTERM]
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    signal.signal(signal.SIGHUP, handlers[signal.SIGHUP])
+
+    # A background job of a non-interactive shell ignores SIGINT: SIGTERM still stops it.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    with StopSignals() as stop, pytest.raises(KeyboardInterrupt):
+        signal.raise_signal(signal.SIGTERM)
+    assert stop.signum == signal.SIGTERM and stop.exit_code == 143 and stop.name == "SIGTERM"
+    signal.signal(signal.SIGINT, handlers[signal.SIGINT])
 
 
 def test_end_session_failure_is_ignored(cli_env, capsys):

@@ -103,9 +103,11 @@ impl Gateway {
     }
 
     /// Ends the session `token` names, if it is live: its run is over.
-    /// Whether one ended.
+    /// Whether a live one ended; expired sessions go first, as in `open`.
     pub(crate) fn end(&self, token: &str) -> bool {
         let mut sessions = self.sessions.lock().unwrap();
+        let now = SystemTime::now();
+        sessions.retain(|session| session.expires > now);
         // Every live token is compared in constant time.
         let mut found = None;
         for (i, session) in sessions.iter().enumerate() {
@@ -458,6 +460,25 @@ mod tests {
         assert!(!request.contains("cookie"));
     }
 
+    /// The status line's code for `POST {path}` sent byte for byte.
+    async fn raw_status(base: &str, path: &str, token: &str) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let address = base.trim_start_matches("http://");
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer {token}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut reply = Vec::new();
+        stream.read_to_end(&mut reply).await.unwrap();
+        let reply = String::from_utf8_lossy(&reply);
+        reply
+            .split(' ')
+            .nth(1)
+            .and_then(|code| code.parse().ok())
+            .unwrap_or_else(|| panic!("no status line: {reply}"))
+    }
+
     #[tokio::test]
     async fn no_token_a_wrong_path_or_a_browser_gets_nothing() {
         let (endpoint, mut seen) = upstream().await;
@@ -499,13 +520,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(browser.status(), 403);
-        let dots = client
-            .post(format!("{base}/v1/%2e%2e/admin"))
-            .bearer_auth(&token)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(dots.status(), 404);
+        // reqwest would resolve these dots before sending: write the
+        // request line as a raw client could.
+        for path in ["/v1/%2e%2e/admin", "/v1/..;/admin", "/v1/%2E%2e/admin"] {
+            assert_eq!(raw_status(&base, path, &token).await, 404, "{path}");
+        }
         assert!(!gateway.end("muster-ax-guess"));
         assert!(gateway.end(&token));
         assert!(!gateway.end(&token));

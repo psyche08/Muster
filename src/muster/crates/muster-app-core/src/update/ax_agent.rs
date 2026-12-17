@@ -30,7 +30,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::AxAgentRequest)
 /// core has no AX agent, and SESSION and END_SESSION are the addon's,
 /// through `muster ax session`: a token never reaches or leaves the app. A
 /// refresh while a request runs is skipped; any other request says to wait.
-fn admit(state: &mut State, mut request: v1::AxAgentRequest) -> Option<v1::AxAgentRequest> {
+fn admit(state: &mut State, request: v1::AxAgentRequest) -> Option<v1::AxAgentRequest> {
     if state.embedded {
         return None;
     }
@@ -45,7 +45,12 @@ fn admit(state: &mut State, mut request: v1::AxAgentRequest) -> Option<v1::AxAge
         return None;
     }
     if matches!(action, Action::Allow | Action::Remove) {
-        request.apps = listed(&request.apps);
+        // Only the apps: nothing else of a list change reaches musterd.
+        return Some(v1::AxAgentRequest {
+            action: request.action,
+            apps: listed(&request.apps),
+            ..Default::default()
+        });
     }
     Some(request)
 }
@@ -88,17 +93,22 @@ mod tests {
     fn save() -> v1::AxAgentRequest {
         v1::AxAgentRequest {
             action: Action::Save as i32,
-            base_url: "https://api.anthropic.com".into(),
-            auth: "x-api-key".into(),
+            base_url: Some("https://api.anthropic.com".into()),
+            auth: Some("x-api-key".into()),
             ..Default::default()
         }
     }
 
     fn change(action: Action, apps: &[&str]) -> v1::AxAgentRequest {
+        // Endpoint fields and a key a list change must not carry on.
         v1::AxAgentRequest {
             action: action as i32,
             apps: apps.iter().map(|&app| app.into()).collect(),
-            ..Default::default()
+            base_url: Some("https://gateway.example.com".into()),
+            model: Some("model-1".into()),
+            auth: Some("bearer".into()),
+            api_key: "sk-test".into(),
+            session_token: "token".into(),
         }
     }
 
@@ -127,10 +137,14 @@ mod tests {
         ];
         for action in [Action::Allow, Action::Remove] {
             let sent = admit(&mut state, change(action, &typed)).expect("sent");
-            assert_eq!(sent.action, action as i32);
-            assert_eq!(sent.apps, ["com.example.notes", "com.example.editor"]);
-            assert!(sent.base_url.is_empty() && sent.model.is_empty());
-            assert!(sent.auth.is_empty() && sent.api_key.is_empty());
+            assert_eq!(
+                sent,
+                v1::AxAgentRequest {
+                    action: action as i32,
+                    apps: vec!["com.example.notes".into(), "com.example.editor".into()],
+                    ..Default::default()
+                }
+            );
         }
     }
 
@@ -140,7 +154,7 @@ mod tests {
     fn a_save_passes_the_endpoint_and_key_unchanged() {
         let mut state = fixtures::desktop();
         let mut typed = save();
-        typed.model = "claude-test".into();
+        typed.model = Some("claude-test".into());
         typed.api_key = "sk-test".into();
         let sent = admit(&mut state, typed.clone()).expect("sent");
         assert_eq!(sent, typed);

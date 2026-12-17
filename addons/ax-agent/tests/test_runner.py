@@ -39,8 +39,18 @@ def test_session_env():
         "DISABLE_TELEMETRY": "1", "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
         "MAX_MCP_OUTPUT_TOKENS": str(MCP_OUTPUT_TOKENS),
     }
-    # The owner's own MCP output limit wins.
-    assert "MAX_MCP_OUTPUT_TOKENS" not in session_env(SESSION, {"MAX_MCP_OUTPUT_TOKENS": "9000"})
+
+
+def test_mcp_output_limit_is_never_lowered():
+    def limit(inherited: str) -> str:
+        return session_env(SESSION, {"MAX_MCP_OUTPUT_TOKENS": inherited})["MAX_MCP_OUTPUT_TOKENS"]
+
+    # A lower inherited limit would cut snapshot pages, which are a fixed size.
+    assert limit("10000") == limit("9000") == str(MCP_OUTPUT_TOKENS)
+    # The owner's own higher limit wins.
+    assert limit("90000") == "90000" and limit(" 120000 ") == "120000"
+    for junk in ("", "lots", "0", "-5", "1e6", "50000 tokens"):
+        assert limit(junk) == str(MCP_OUTPUT_TOKENS), junk
 
 
 def test_session_env_keeps_the_gateway_off_proxies():

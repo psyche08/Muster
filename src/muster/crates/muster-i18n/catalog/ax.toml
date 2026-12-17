@@ -132,6 +132,14 @@ zh-Hans = "模型名称无效"
 en = "{auth} is not an auth style; use x-api-key or bearer"
 zh-Hans = "{auth} 不是认证方式；请使用 x-api-key 或 bearer"
 
+[write_failed]
+en = "musterd failed while the action ran, so it may have happened; take a snapshot to see"
+zh-Hans = "musterd 在执行该操作时出错，操作可能已经执行；请重新获取快照查看"
+
+[key_for_endpoint]
+en = "A new API base URL needs its API key: enter the key again. A saved key is only sent to the endpoint it was saved for"
+zh-Hans = "更换 API base URL 时需要一并填写 API 密钥：请重新输入。已保存的密钥只会发往保存时对应的端点"
+
 [bad_base_url]
 en = "the API base URL is not valid: {why}"
 zh-Hans = "API base URL 无效：{why}"

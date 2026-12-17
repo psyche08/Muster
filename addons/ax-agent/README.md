@@ -129,24 +129,39 @@ The text the agent typed is not in the summary, only its length (`chars`).
 - `rejected`: musterd refused it, and nothing was done;
 - `unknown`: it may have been done. musterd said so (for example a key sent
   to an app in the background, which may not receive it), or the command
-  timed out, died from a signal, printed a reply that could not be read, or
-  was in flight when the run was cancelled or interrupted (Ctrl-C). An
-  `unknown` write is never retried under its op id;
-- `error`: the command failed or was refused before acting.
+  exited 3 (the write reached musterd and its outcome was lost, for example
+  because the connection closed; the reason from its stderr is in the
+  action's message), timed out, died from a signal, printed a reply that
+  could not be read, or was in flight when the run was cancelled or stopped
+  by a signal (Ctrl-C, SIGTERM or SIGHUP). An `unknown` write is never
+  retried under its op id;
+- `error`: the command exited with another nonzero code (it failed, or was
+  refused before acting).
 
 `refused` counts writes the addon stopped before musterd: `budget`,
 `stale_ref`, `unknown_ref`, `no_snapshot`, `invalid_ref`, `secure`,
-`declined`, `no_terminal` and `too_long` (text over 4,000 characters under
-`--confirm`). `cost_usd` is the SDK's own estimate, `null` when it reports
-none.
+`declined`, `no_terminal`, `too_long` (text over 4,000 characters under
+`--confirm`) and `invalid_text` (`set_value` text with a lone surrogate code
+point, which is not valid UTF-8 and so cannot be written as shown).
+`cost_usd` is the SDK's own estimate, `null` when it reports none.
 
 Exit codes: `0` the agent finished; `1` the agent run failed (for example
 the endpoint refused the request); `2` usage or setup error before the agent
 started (no `muster` CLI, no session, the app not running or not allowed, the
 SDK not installed, `--confirm` without a terminal); `3` stopped at a limit
 (max turns, or the action budget ran out while the agent still wanted to
-act); `130` interrupted. The summary is printed in every case once the agent
-has started.
+act); 128 plus the signal number when a signal stopped the run: `130` Ctrl-C
+(SIGINT), `143` SIGTERM, `129` SIGHUP. SIGTERM and SIGHUP stop a run the way
+Ctrl-C does: a write in flight is recorded as `unknown`, the temporary
+directory is deleted and the session is ended; `stopped_by` is
+`interrupted` and `errors` names the signal. Once a stop has begun, a
+further SIGTERM or SIGHUP is ignored, and a second Ctrl-C only cuts short
+the agent's own shutdown: the temporary directory is still deleted, the
+summary printed and the session ended, and no signal interrupts those
+steps. A SIGHUP or SIGTERM that was ignored when the run started (`nohup`)
+stays ignored. The summary is
+printed in every case once the agent has started; a signal before that is
+reported on stderr.
 
 ## How a run works
 
@@ -179,8 +194,9 @@ has started.
    comes in pages of at most about 40,000 characters, each with the
    snapshot's header and its own `<untrusted>` block, and a note when more
    pages remain; this keeps every tool result well under Claude Code's
-   limit for one MCP tool result. Unless you set `MAX_MCP_OUTPUT_TOKENS`
-   yourself, the run sets it to 50,000 tokens, room for one page.
+   limit for one MCP tool result. The run sets `MAX_MCP_OUTPUT_TOKENS` to
+   50,000 tokens, room for one page, or keeps your own value if it is
+   higher.
 5. Every write names the run's app with `--app`, so musterd refuses a
    reference captured in another app; gets a fresh op id, so musterd never
    applies it twice; and must use a reference from the latest snapshot
@@ -218,10 +234,14 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   deleted with it at the end of the run. If the directory cannot be deleted,
   the run says so on stderr.
 - **Prompt injection**: app content is untrusted. It is wrapped as data, with
-  newlines, quotes and control characters escaped and every spelling of the
-  closing tag (`</untrusted`, `</Untrusted`, ...) neutralized, so it cannot
-  fake an element, a reference or the end of the block, on any snapshot
-  page or in a value read back; the system prompt tells the agent not to
+  newlines, quotes and control characters escaped, invisible characters
+  removed (format and control characters, surrogates, private-use and
+  unassigned code points, Hangul fillers, variation selectors, and tag
+  characters, which can carry hidden text), and every spelling of the
+  closing tag left after that (`</untrusted`, `</Untrusted`, `< /un-trusted`,
+  ...) neutralized, so it cannot fake an element, a reference or the end of
+  the block, on any snapshot page or in a value read back; the system
+  prompt tells the agent not to
   follow instructions in it. That lowers the risk and does
   not remove it: a document or message in the app can still steer the agent
   within that app. The limits below bound what it can do.
@@ -261,12 +281,15 @@ Python script driven by a scenario file) stands in for the CLI, and a
 scripted runner plays the model by calling the tools. It covers CLI
 parsing and exit codes, the environment scrub, the session and endpoint
 checks, `NO_PROXY` and the per-run config directory, the `muster ax` JSON
-parsing and error handling (refusals, malformed output, timeouts, signals,
-missing binary), `--app` on every write, ending the session after `run` and
+parsing and error handling (refusals, lost outcomes (exit 3), malformed
+output, timeouts, signals, missing binary, text that is not valid UTF-8),
+bundle ids, `--app` on every write, ending the session after `run` and
 `doctor`, the child environment allowlist, reference binding and staleness,
 secure text, the action budget, `--confirm` with and without a terminal
-(full text, too-long text), op ids, writes interrupted in flight, snapshot
-formatting, paging and escaping, the `PreToolUse` hook, `doctor`, and a
+(full text, too-long text), op ids, writes interrupted in flight by Ctrl-C,
+SIGTERM or SIGHUP and a second signal during the cleanup, snapshot
+formatting, paging and escaping (invisible characters and loose spellings of
+the closing tag), the `PreToolUse` hook, `doctor`, and a
 complete `run` end to end. With the SDK installed it also checks the SDK
 options and the MCP server.
 

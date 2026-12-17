@@ -68,8 +68,14 @@ const GONE: AXError = -25202;
 /// its first `AXManualAccessibility` (ADR 0534).
 const TREE_SETTLE: Duration = Duration::from_millis(300);
 
-/// The apps whose `AXManualAccessibility` this process has set.
-static MANUAL: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+/// The processes, by pid and start time, whose `AXManualAccessibility`
+/// this process has set (or that do not have it). A pid reused by a new
+/// process is a new entry; a failed set is tried again next time.
+static MANUAL: Mutex<Option<HashSet<(u32, u64)>>> = Mutex::new(None);
+
+/// The not-supported answers: an app that is no Chromium app is not asked
+/// again.
+const NOT_SUPPORTED: [AXError; 2] = [-25205, -25206];
 
 pub struct MacAxAgent;
 
@@ -92,15 +98,26 @@ impl Os for MacAxAgent {
         // Chromium apps expose their web contents only when asked. This
         // sets no focus and shows nothing, but it is a write: the app keeps
         // building its accessibility tree until it quits, as it does for a
-        // screen reader (ADR 0534 D1). Set once per app; the first time,
-        // give the tree a moment to appear.
-        let first = MANUAL
+        // screen reader (ADR 0534 D1). Set once per process; the first
+        // time, give the tree a moment to appear.
+        let process = (pid, super::codesign::process_start(pid).unwrap_or_default());
+        let set = MANUAL
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get_or_insert_with(HashSet::new)
-            .insert(pid);
-        if first && app.set_bool("AXManualAccessibility", true).is_ok() {
-            std::thread::sleep(TREE_SETTLE);
+            .contains(&process);
+        if !set {
+            let answer = app.set_bool("AXManualAccessibility", true);
+            if answer.is_ok() || answer.is_err_and(|status| NOT_SUPPORTED.contains(&status)) {
+                MANUAL
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert_with(HashSet::new)
+                    .insert(process);
+            }
+            if answer.is_ok() {
+                std::thread::sleep(TREE_SETTLE);
+            }
         }
         let window = app
             .element("AXFocusedWindow")
@@ -108,7 +125,11 @@ impl Os for MacAxAgent {
             .or_else(|| first_window(&app))
             // i18n: diagnostic detail inside an operation error
             .ok_or_else(|| "the app shows no window Accessibility can read".to_owned())?;
-        let title = window.string("AXTitle").unwrap_or_default();
+        let title = window
+            .attribute("AXTitle")
+            .as_ref()
+            .and_then(value_text)
+            .unwrap_or_default();
         let mut nodes = Vec::new();
         let mut handles: Vec<Handle> = Vec::new();
         let mut seen = HashSet::new();
@@ -249,14 +270,40 @@ fn first_window(app: &Element) -> Option<Element> {
 }
 
 /// A value read back as text: a string, a URL, or a number, fractional
-/// ones included. `None` when there is none to read.
+/// ones included. `None` when there is none to read. A string is read as
+/// UTF-16 and an unpaired surrogate becomes U+FFFD: an app may cut text in
+/// the middle of a pair, and CFString's own UTF-8 conversion panics on it.
 fn value_text(value: &core_foundation::base::CFType) -> Option<String> {
+    if let Some(string) = value.downcast::<core_foundation::string::CFString>() {
+        return Some(utf16_lossy(&string));
+    }
     ax::value_string(value).or_else(|| {
         value
             .downcast::<core_foundation::number::CFNumber>()
             .and_then(|n| n.to_f64())
             .map(|n| n.to_string())
     })
+}
+
+fn utf16_lossy(string: &core_foundation::string::CFString) -> String {
+    use core_foundation::base::TCFType;
+    use core_foundation_sys::base::CFRange;
+    use core_foundation_sys::string::{CFStringGetCharacters, CFStringGetLength};
+    let raw = string.as_concrete_TypeRef();
+    // SAFETY: a valid CFString; the buffer holds `length` UTF-16 units.
+    let length = unsafe { CFStringGetLength(raw) };
+    let mut units = vec![0u16; usize::try_from(length).unwrap_or_default()];
+    unsafe {
+        CFStringGetCharacters(
+            raw,
+            CFRange {
+                location: 0,
+                length: units.len() as _,
+            },
+            units.as_mut_ptr(),
+        );
+    }
+    String::from_utf16_lossy(&units)
 }
 
 /// One element's node, its children and whether they could be read, in
@@ -413,12 +460,14 @@ mod tests {
         }
     }
 
-    /// Reads the frontmost app's window without acting on it. Needs
+    /// Reads the frontmost app's window. It presses nothing, but it is a
+    /// write: like every capture it sets `AXManualAccessibility` on that
+    /// app, which a Chromium or Electron app keeps until it quits. Needs
     /// Accessibility for the test binary: `cargo test -p muster-platform
     /// ax_agent -- --ignored`.
     #[test]
     #[ignore]
-    fn captures_a_real_window_read_only() {
+    fn captures_the_frontmost_window() {
         let agent = MacAxAgent;
         assert!(
             agent.trusted(),
@@ -432,5 +481,32 @@ mod tests {
         assert_eq!(capture.nodes.len(), capture.handles.len());
         let again = agent.read(&capture.handles[0]).expect("the window again");
         assert_eq!(again.role, capture.nodes[0].role);
+    }
+
+    /// Text an app cut in the middle of a surrogate pair reads with a
+    /// replacement character instead of panicking.
+    #[test]
+    fn an_unpaired_surrogate_reads_as_a_replacement() {
+        use core_foundation::base::TCFType;
+        let units: Vec<u16> = "ab".encode_utf16().chain([0xD83D]).collect();
+        // SAFETY: a valid buffer of UTF-16 units; the string copies it.
+        let string = unsafe {
+            core_foundation::string::CFString::wrap_under_create_rule(
+                core_foundation_sys::string::CFStringCreateWithCharacters(
+                    std::ptr::null(),
+                    units.as_ptr(),
+                    units.len() as _,
+                ),
+            )
+        };
+        assert_eq!(
+            value_text(&string.as_CFType()).as_deref(),
+            Some("ab\u{FFFD}")
+        );
+        let plain = core_foundation::string::CFString::new("caf\u{e9} \u{1F600}");
+        assert_eq!(
+            value_text(&plain.as_CFType()).as_deref(),
+            Some("caf\u{e9} \u{1F600}")
+        );
     }
 }

@@ -1,7 +1,9 @@
 //! `muster ax`: the AX agent's background commands and settings (ADR 0534).
 //! Every command is the local owner's request to this Mac's musterd and
 //! prints one JSON object on stdout; a refusal exits non-zero with its
-//! message on stderr and nothing on stdout.
+//! message on stderr and nothing on stdout. A write whose outcome was lost
+//! after it was sent (the connection to musterd closed) exits with
+//! [`LOST`]: it may have been done.
 
 use std::io::Read;
 
@@ -15,6 +17,9 @@ use serde_json::{Value, json};
 
 /// The longest text `set-value` reads from stdin.
 const MAX_TEXT: u64 = 1024 * 1024;
+
+/// The exit code of a write sent to musterd whose outcome never came back.
+pub(crate) const LOST: i32 = 3;
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum AxCommand {
@@ -178,7 +183,6 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
             auth,
             key_stdin,
         } => {
-            let current = settings(client, Action::Get, Default::default()).await?;
             let api_key = if key_stdin {
                 let key = stdin_line(8192)?;
                 // i18n: CLI diagnostic for the local owner's scripts
@@ -187,10 +191,12 @@ pub(crate) async fn run(client: &Client, command: AxCommand) -> anyhow::Result<(
             } else {
                 String::new()
             };
+            // Only the flags given: what another client saved meanwhile
+            // stays.
             let request = v1::AxAgentRequest {
-                base_url: base_url.unwrap_or(current.base_url),
-                model: model.unwrap_or(current.model),
-                auth: auth.unwrap_or(current.auth),
+                base_url,
+                model,
+                auth,
                 api_key,
                 ..Default::default()
             };
@@ -260,7 +266,24 @@ async fn act(
         ..Default::default()
     };
     fill(&mut request);
-    let reply = ax(client, verb, request).await?;
+    let op_id = request.op_id.clone();
+    request.verb = verb as i32;
+    // A call that could not start was never sent: a plain error. Once it
+    // is sent, a closed connection loses the outcome, not the write.
+    let call = client.start(Req::Ax(request)).await?;
+    let reply = match call.finish().await {
+        Ok(Resp::Ax(reply)) => reply,
+        // i18n: CLI diagnostic for the local owner's scripts
+        Ok(other) => anyhow::bail!("unexpected AX response: {other:?}"),
+        Err(error @ (muster_rpc::Error::Closed | muster_rpc::Error::Io(_))) => {
+            // i18n: CLI diagnostic for the local owner's scripts
+            eprintln!(
+                "the outcome of operation {op_id} was lost ({error}); it may have been done, take a snapshot to see"
+            );
+            std::process::exit(LOST);
+        }
+        Err(error) => return Err(error.into()),
+    };
     let outcome = reply.outcome.unwrap_or_default();
     let status = match Status::try_from(outcome.status) {
         Ok(Status::Applied) => "applied",

@@ -70,6 +70,10 @@ What an outcome means is decided in Shared Rust:
 - A value write that succeeded but could not be read back is `applied`
   with `value_read: false` and says so; one whose read-back differs from
   the text says that.
+- A write that musterd fails on after the AX call began (the worker
+  panicked or was cancelled) is `unknown` ("musterd failed while the
+  action ran"), never a plain error that reads as nothing done. One that
+  fails before it is a refusal.
 - A key sent through the target process (ADR 0528's process route) is
   `applied`. A key that went through `AXUIElementPostKeyboardEvent` is
   `applied` only when the app was frontmost; to an app in the background
@@ -78,6 +82,9 @@ What an outcome means is decided in Shared Rust:
 
 Each command prints one JSON object on stdout. A refusal or a malformed
 request prints nothing on stdout, one line on stderr, and exits non-zero.
+A write verb whose connection to musterd closed after the request was
+sent exits 3 with the op id on stderr: the outcome was lost, the write
+may have happened, and the caller must snapshot rather than retry.
 
 | Command | stdout |
 | --- | --- |
@@ -93,10 +100,17 @@ The settings commands are the CLI face of D3: `config [--base-url U]
 reads a session token from stdin. `--key-stdin` with nothing on stdin is
 refused rather than saving an empty key.
 
-A snapshot sets `AXManualAccessibility` on the app, once per process, so
-Chromium and Electron apps expose their web contents. This is a write the
-app keeps until it quits: it goes on building its accessibility tree, as
-it does for a screen reader. It moves no focus and shows nothing.
+A snapshot sets `AXManualAccessibility` on the app, once per process
+(a pid with its start time, so a reused pid is a new process), so
+Chromium and Electron apps expose their web contents. A set that fails is
+tried again on the next snapshot; an app that answers that it has no such
+attribute is not asked again. This is a write the app keeps until it
+quits: it goes on building its accessibility tree, as it does for a
+screen reader. It moves no focus and shows nothing.
+
+Text is read from Core Foundation as UTF-16, and an unpaired surrogate
+(an app that cut text in the middle of a pair) becomes U+FFFD rather than
+failing the read.
 
 No coordinate clicks, pointer events, activation, `AXRaise`, menus,
 hotkey chords, clipboard or screenshots.
@@ -158,13 +172,24 @@ truncate each string to 400 characters.
 - the auth style: `x-api-key` (Anthropic) or `bearer`;
 - the app list (D2.1).
 
-`SAVE` changes the endpoint, model, auth style and key and never the app
-list; `ALLOW` and `REMOVE` add or take away only the apps they name. A
-change therefore never undoes another made since its sender last read
-the settings. Every action but `GET` and `TEST` runs under one settings
-lock in musterd, so two changes, or a change and a new session, never
-interleave. `TEST` reports a missing key or an invalid base URL as such,
-and a non-2xx answer by its status.
+`SAVE` sets only the fields it carries (base URL, model and auth style
+are `optional`; an empty base URL is the default) and the key when one
+is given, and never the app list; `ALLOW` and `REMOVE` add or take away
+only the apps they name. A change therefore never undoes another made
+since its sender last read the settings. Every action but `GET` runs
+under one settings lock in musterd, so two changes, or a change and a new
+session, never interleave; `TEST` reads the settings and key under it and
+probes the endpoint after letting it go. `TEST` reports a missing key or
+an invalid base URL as such, and a non-2xx answer by its status.
+
+A key stays with the endpoint it was saved for. A `SAVE` that moves the
+base URL while a key is stored, and carries no new key, is refused ("A new
+API base URL needs its API key"), so an endpoint the owner typed by
+mistake, or one another process set, never receives the old key. A `SAVE`
+writes the settings first and then the key; if the key cannot be stored
+the settings are put back, and if even that fails after a move, the
+stored key is deleted, so no state pairs the old key with the new
+endpoint.
 
 The key is write-only in musterd's own login-keychain item
 `dev.linsheng.musterd.ax-agent` / `api-key`, never in the kv store, logs
@@ -179,14 +204,16 @@ to the configured base URL without following redirects, and streams the
 reply back. It binds 127.0.0.1 only and starts on the first `SESSION`.
 
 - **Paths.** A path is forwarded only when it starts with `/v1/`, holds
-  only unreserved and sub-delimiter ASCII (no percent escapes,
-  backslashes or spaces) and has no `.` or `..` segment. The upstream
+  only unreserved and sub-delimiter ASCII other than `;` (no percent
+  escapes, backslashes, spaces or path parameters, which some servers
+  read as `..;` = `..`) and has no segment that starts with `.`. The upstream
   URL is then parsed and must keep the base URL's scheme, host and port,
   sit under its path's `/v1/`, and carry no user info; otherwise the
   request is refused.
 - **Sessions.** `END_SESSION` ends the session its token names; the addon
   ends its own when a run or doctor check is over. At most 32 sessions
   live at once; opening one more ends the session used least recently.
+  Expired sessions are dropped whenever one opens or ends.
   Saving a new key, base URL or auth style, or deleting the key, ends
   every session; a new model name does not.
 
@@ -211,13 +238,22 @@ crate, like ADR 0507.
   - `max_turns` and an action budget (default 40 writes).
 - The tools are `apps`, `snapshot`, `press`, `focus`, `set_value` and
   `key`. Each runs `muster ax …` (D1) with an allowlisted environment
-  and is restricted to the `--app` the owner named. Snapshot text reaches
-  the model wrapped as untrusted content.
+  and is restricted to the `--app` the owner named. A bundle id follows
+  musterd's rule, except that one starting with `-` is refused so it is
+  never read as an option. Snapshot text reaches the model wrapped as
+  untrusted content: invisible characters are removed by Unicode category
+  (control, format, surrogate, private-use and unassigned code points,
+  line and paragraph separators, variation selectors and fillers) before
+  any spelling of the closing tag left in it is neutralized.
+- `set_value` refuses text that is not valid Unicode (a lone surrogate)
+  before asking the owner or spending the budget, and the text goes to
+  the CLI as strict UTF-8.
 - `--confirm` asks on the terminal before each write and shows what it
   would do in full; a value longer than 4,000 characters is refused
   under `--confirm` rather than approved from a preview.
 - A snapshot is returned in pages of about 40,000 characters, so one
-  tool result stays within Claude Code's MCP output limit; later pages
+  tool result stays within Claude Code's MCP output limit, which the run
+  sets to at least 50,000 tokens (a higher inherited value stays); later pages
   come from the same capture without reading the app again. Generic
   actions (`AXShowMenu`, `AXScrollToVisible`, `AXRaise`) are left out of
   the listing.
@@ -226,7 +262,12 @@ crate, like ADR 0507.
   user hooks or MCP servers stay out of the run, and the transcript is
   deleted with the directory. `NO_PROXY` covers the loopback gateway.
 - A write interrupted while in flight (Ctrl-C, a cancelled task, a CLI
-  killed by a signal) is recorded as `unknown`.
+  killed by a signal) is recorded as `unknown`, and so is a write whose
+  CLI exits 3 (its reply was lost, D1).
+- SIGTERM and SIGHUP stop a run the way Ctrl-C does, and the run exits
+  128 plus the signal's number. Once the agent has stopped, further
+  signals are ignored until the temporary directory is deleted, the
+  summary printed and the session ended.
 - `ax-agent doctor` checks the `muster` CLI, the daemon, the settings and
   the app list.
 
@@ -236,10 +277,14 @@ An "AX agent" section on the Integrations page (macOS only): base URL,
 model, auth style, a write-only key field, Save, Test, Delete key, and
 the app list with add and remove. Rust owns the state
 (`AxAgentStatus` in the ViewModel); Swift renders it. Adding or removing
-an app sends `ALLOW` or `REMOVE` with that app alone. The endpoint fields
-follow each new status unless the owner has edited them since, so a Save
-never writes back values from when the page opened. The app core refuses
-`SESSION` and `END_SESSION` from the shell: they are the addon's.
+an app sends `ALLOW` or `REMOVE` with that app alone; the app core strips
+every other field from them. Save sends only the fields the owner edited
+(and the key, once), so it never writes back values from when the page
+opened. A field the owner has not edited follows each new status; an
+edited one keeps the typing until a status holds that value (an empty
+API URL matches the default one), so a refused Save leaves it next to its
+error. The app core refuses `SESSION` and `END_SESSION` from the shell:
+they are the addon's.
 
 ### D6. ADR 0414 D10
 

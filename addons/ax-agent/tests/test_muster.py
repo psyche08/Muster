@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
 import pytest
 
-from conftest import APP, TOKEN
+from conftest import APP, TOKEN, text_of
 from ax_agent import muster as muster_mod
+from ax_agent.cli import build_parser
 from ax_agent.muster import (AxOutcome, AxSession, MusterCli, MusterError, MusterKilled, MusterTimeout,
-                             MusterUncertain, child_env, find_muster)
+                             MusterUncertain, child_env, find_muster, valid_bundle_id)
+from ax_agent.tools import AxTools
 
 
 def test_find_muster_order(tmp_path, monkeypatch):
@@ -102,13 +105,13 @@ def test_outcome_value_means_nothing_unless_read_back():
 
 def test_cli_errors(fake_muster):
     cli = MusterCli(str(fake_muster.path), environ=fake_muster.environ())
-    fake_muster.scenario["fail"] = {"press": {"stderr": "the reference expired", "code": 3}}
+    fake_muster.scenario["fail"] = {"press": {"stderr": "the reference expired", "code": 1}}
     fake_muster.scenario["raw"] = {"session": "token=abc not json", "apps": "[1, 2]",
                                    "focus": '{"status": "maybe", "op_id": "x"}'}
     fake_muster.save()
     with pytest.raises(MusterError) as info:
         cli.press("c1.1", "op-1", app=APP)
-    assert "exit 3" in str(info.value) and "the reference expired" in str(info.value) and info.value.code == 3
+    assert "exit 1" in str(info.value) and "the reference expired" in str(info.value) and info.value.code == 1
     assert not isinstance(info.value, MusterUncertain)  # refused before acting
     with pytest.raises(MusterError, match="malformed JSON") as info:
         cli.session()
@@ -146,3 +149,58 @@ def test_cli_killed_by_a_signal_is_uncertain(fake_muster):
     assert isinstance(info.value, MusterUncertain) and info.value.code < 0
     with pytest.raises(MusterKilled):
         cli.apps()
+
+
+def test_a_write_whose_outcome_was_lost_is_uncertain(fake_muster):
+    # muster exits 3 when a write reached musterd and its outcome was lost; the reason is on stderr.
+    lost = {"stderr": "the connection to musterd closed while the write ran", "code": 3}
+    fake_muster.scenario["fail"] = {verb: lost for verb in ("press", "focus", "set-value", "key", "apps", "snapshot")}
+    fake_muster.save()
+    cli = MusterCli(str(fake_muster.path), environ=fake_muster.environ())
+    for write in (lambda: cli.press("c1.1", "op-1", app=APP), lambda: cli.focus("c1.1", "op-2", app=APP),
+                  lambda: cli.set_value("c1.1", "x", "op-3", app=APP), lambda: cli.key("c1.1", "tab", "op-4", app=APP)):
+        with pytest.raises(MusterUncertain, match="outcome was lost") as info:
+            write()
+        assert info.value.code == 3 and "the connection to musterd closed" in str(info.value)
+    # Exit 3 from a command that is not a write is an ordinary failure.
+    for read in (cli.apps, lambda: cli.snapshot(APP)):
+        with pytest.raises(MusterError) as info:
+            read()
+        assert not isinstance(info.value, MusterUncertain) and "exit 3" in str(info.value)
+
+    # The tool records the write as unknown, with the CLI's reason.
+    fake_muster.scenario["fail"] = {"press": lost}
+    fake_muster.save()
+    tools = AxTools(cli, app=APP, max_actions=5)
+    asyncio.run(tools.snapshot({}))
+    out = asyncio.run(tools.press({"ref": "c1.1"}))
+    assert not out.get("is_error") and "may have been done" in text_of(out)
+    (action,) = tools.actions_json()
+    assert action["status"] == "unknown" and "the connection to musterd closed" in action["message"]
+    assert tools.outcome_counts() == {"applied": 0, "rejected": 0, "unknown": 1, "error": 0}
+
+
+def test_text_is_sent_as_strict_utf8(fake_muster):
+    cli = MusterCli(str(fake_muster.path), environ=fake_muster.environ())
+    text = "Caf\u00e9 \u4e16\u754c \U0001f600\nzwei"
+    assert cli.set_value("c1.2", text, "op-1", app=APP).value == text
+    assert fake_muster.calls()[-1]["stdin"] == text
+    # A surrogate cannot be encoded: nothing is run, and nothing is sent with "?" in its place.
+    with pytest.raises(MusterError, match="surrogate") as info:
+        cli.set_value("c1.2", "a\ud800b", "op-2", app=APP)
+    assert not isinstance(info.value, MusterUncertain)
+    assert len(fake_muster.calls()) == 1
+
+
+def test_bundle_ids_follow_musterd():
+    # musterd's checked_bundle_id: ASCII letters, digits, ".", "_" and "-", at most
+    # 255 characters, a dot that is neither first nor last.
+    for good in ("com.vendor.my_app", "com.apple.TextEdit", "com.example.notes", "org.mozilla.firefox-esr", "a.b",
+                 "_vendor.app", "x" * 253 + ".y"):
+        assert valid_bundle_id(good), good
+    for bad in ("", "TextEdit", "my_app", ".com.x", "com.x.", "com apple", "com.apple.TextEdit\" or anchor trusted",
+                "com.\u4f8b\u5b50.app", "com/x.y", "com.x\n", " com.x", "x" * 254 + ".y", None):
+        assert not valid_bundle_id(bad), bad
+    # musterd also takes a leading "-"; the addon refuses it, so it can never be read as an option.
+    assert not valid_bundle_id("-com.x") and not valid_bundle_id("--app.x")
+    assert build_parser().parse_args(["run", "--app", "com.vendor.my_app", "t"]).app == "com.vendor.my_app"
