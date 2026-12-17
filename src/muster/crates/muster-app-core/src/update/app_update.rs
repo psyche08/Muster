@@ -31,24 +31,28 @@ pub(super) fn action(state: &mut State, ctx: &Ctx, action: app::AppUpdateAction)
     let Ok(action) = app::app_update_action::Action::try_from(action.action) else {
         return;
     };
-    if let Some(url) = state.app_update.answer(action) {
-        let kind = match state.app_update.fallback {
-            Some(_) => EffectKind::InstallUpdate,
-            None => EffectKind::Other,
-        };
-        effect(
-            state,
-            ctx,
-            kind,
-            app::effect::Ef::OpenUrl(app::OpenUrl { url }),
-        );
+    let Some(open) = state.app_update.answer(action) else {
+        return;
+    };
+    let kind = match open.fallback {
+        Some(_) => EffectKind::InstallUpdate,
+        None => EffectKind::Other,
+    };
+    let id = effect(
+        state,
+        ctx,
+        kind,
+        app::effect::Ef::OpenUrl(app::OpenUrl { url: open.url }),
+    );
+    if let Some(page) = open.fallback {
+        state.app_update.opening(id, page);
     }
 }
 
 /// The shell's answer to opening the HarmonyOS installer link (ADR 0535): if
 /// the system could not open it, the release page opens instead.
-pub(super) fn install_opened(state: &mut State, ctx: &Ctx, result: &app::EffectResult) {
-    let Some(url) = state.app_update.install_opened(result.ok) else {
+pub(super) fn install_opened(state: &mut State, ctx: &Ctx, id: u64, result: &app::EffectResult) {
+    let Some(url) = state.app_update.install_opened(id, result.ok) else {
         return;
     };
     log::info!(

@@ -102,10 +102,18 @@ class HarmonyOsManifestTests(unittest.TestCase):
             signed.write_bytes(b'\xef\xbb\xbf' + text.encode())
             with contextlib.redirect_stdout(io.StringIO()):
                 m.check(package, signed)
+            # An extra key changes nothing check compares.
+            extra = lambda v: text[:-1] + f', "x": {v}}}'
+            signed.write_bytes(extra('[[1.5, 2]]').encode())
+            with contextlib.redirect_stdout(io.StringIO()):
+                m.check(package, signed)
             # Python reads these; serde_json does not.
             for data in (text.encode('utf-16'), text.encode('utf-16-le'),
-                         text.replace('"c2lnbmF0dXJl"', 'NaN').encode(),
-                         text.replace('"c2lnbmF0dXJl"', '"\\ud800"').encode(),
+                         extra('NaN').encode(), extra('-Infinity').encode(),
+                         extra('1e400').encode(), extra('9' * 400).encode(),
+                         extra('"\\ud800"').encode(),
+                         extra('[' * 200 + ']' * 200).encode(),
+                         extra('[' * 50000 + ']' * 50000).encode(),
                          b'[]'):
                 signed.write_bytes(data)
                 with self.assertRaises(SystemExit):

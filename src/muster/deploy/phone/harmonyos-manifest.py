@@ -19,13 +19,15 @@ that signed the HAP. This script never sees that key or its passwords. `check`
 confirms that the signed manifest still describes this HAP and that the
 reminder can read it. Then mirror the HAP and the icon, and last the signed
 manifest, to the update site's HarmonyOS directory, where the manifest's URLs
-point. Do that before publishing the GitHub release: the reminder asks for a
-version's manifest once GitHub lists that version.
+point. Do that before `publish-github.py --publish` attaches the HAP to the
+release: the reminder asks for a version's manifest once the release carries
+its uploaded HAP.
 """
 import argparse
 import codecs
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -45,6 +47,9 @@ ICON = 'Muster-harmonyos-icon.png'
 ICON_SOURCE = ROOT / 'src/native/apple/MusterApp/Apps/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'
 # The installer refuses a larger manifest (error 10001).
 MAX_MANIFEST = 1024 * 1024
+# serde_json, which the reminder parses with, refuses nesting past 128 levels;
+# a manifest needs four.
+MAX_DEPTH = 100
 DEVICE_TYPES = ('phone', 'tablet', '2in1')
 VERSION = re.compile(r'\d{1,9}\.\d{1,9}\.\d{1,9}')
 
@@ -130,7 +135,8 @@ def write(hap, out):
 def reminder_json(data):
     """Parse `data` as the reminder does (`check_manifest` in app_update.rs,
     with serde_json): UTF-8 JSON after an optional UTF-8 byte order mark, with
-    no NaN or Infinity and no unpaired surrogate. Raises ValueError."""
+    no NaN or Infinity, no number beyond a double's range, no unpaired
+    surrogate, and limited nesting. Raises ValueError."""
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
     text = data.decode('utf-8')
@@ -138,7 +144,29 @@ def reminder_json(data):
     def refuse(name):
         raise ValueError(f'{name} is not JSON')
 
-    value = json.loads(text, parse_constant=refuse)
+    def number(literal):
+        value = float(literal)
+        if not math.isfinite(value):
+            raise ValueError(f'{literal[:20]} is out of range')
+        return value
+
+    def integer(literal):
+        # serde_json reads an integer beyond 64 bits as a double.
+        number(literal)
+        return int(literal)
+
+    try:
+        value = json.loads(text, parse_constant=refuse, parse_float=number, parse_int=integer)
+    except RecursionError:
+        raise ValueError('nested too deeply') from None
+    nested = [(value, 1)]
+    while nested:
+        item, depth = nested.pop()
+        if isinstance(item, (dict, list)):
+            if depth > MAX_DEPTH:
+                raise ValueError('nested too deeply')
+            children = item.values() if isinstance(item, dict) else item
+            nested.extend((child, depth + 1) for child in children)
     json.dumps(value, ensure_ascii=False).encode('utf-8')
     return value
 
@@ -173,7 +201,7 @@ def check(hap, signed):
         raise SystemExit(f'{out / names["hap"]} is not {hap}')
     print(f'{signed}: signed manifest for {BUNDLE} {app["versionName"]} ({app["versionCode"]})')
     print(f'mirror to https://{SITE_HOST}{SITE_DIR} in this order, the manifest last,')
-    print('before publishing the GitHub release:')
+    print('before attaching the HAP with publish-github.py --publish:')
     for f in files:
         print(f'  {f}')
 

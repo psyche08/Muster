@@ -145,10 +145,10 @@ remind.
   - Write and check the manifest with
     `src/muster/deploy/phone/harmonyos-manifest.py`, and sign it on the
     release Mac with Huawei's manifest signing tool and the key that signed
-    the HAP. Mirror the HAP and icon, then the manifest, before publishing
-    the GitHub release: a reminder shown before the manifest is there opens
-    the release page and counts for that version's day. The HarmonyOS README
-    has the steps.
+    the HAP. Mirror the HAP and icon, then the manifest, before
+    `publish-github.py --publish` attaches the HAP to the release: a
+    reminder shown before the manifest is there opens the release page and
+    counts for that version's day. The HarmonyOS README has the steps.
 
 ## Multica container: install, version and manual upgrade
 

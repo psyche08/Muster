@@ -5335,6 +5335,6 @@ async fn the_update_reminder_opens_the_download_page_once() {
         );
         assert_eq!(urls().len(), expected);
         assert_eq!(urls().last().unwrap().1, if opened { link } else { page });
-        assert_eq!(state.app_update.fallback, None);
+        assert!(state.app_update.fallbacks.is_empty());
     }
 }

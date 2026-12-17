@@ -107,14 +107,14 @@ $M check entry/build/default/outputs/default/entry-default-signed.hap "$OUT/Must
   the release Mac with the rest of the signing material.
 - `check` refuses a manifest that no longer matches the HAP, is unsigned, or
   cannot be read the way the reminder reads it: UTF-8 JSON, after an optional
-  byte order mark, with no `NaN` or `Infinity`.
+  byte order mark, with no `NaN`, `Infinity` or out-of-range number.
 - Mirror the HAP and icon first and the manifest last, in the order `check`
   prints them, because the reminder offers the installer as soon as the
-  manifest is there. Mirror all three before the GitHub release is
-  published. The phone asks for a version's manifest only once GitHub lists
-  that version, so an early manifest does no harm. A reminder shown before
-  the manifest is there opens the release page and uses up that version's
-  reminder for the day.
+  manifest is there. Mirror all three before `publish-github.py --publish`
+  attaches the HAP to the release. The phone asks for a version's manifest
+  only once the release carries its uploaded HAP, so an early manifest does
+  no harm. A reminder shown before the manifest is there opens the release
+  page and uses up that version's reminder for the day.
 - The site must answer `HEAD` with each file's size and a `Range` request
   with `206`. Raise `versionCode` in `AppScope/app.json5` for every release.
 

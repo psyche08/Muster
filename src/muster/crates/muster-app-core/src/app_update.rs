@@ -437,8 +437,16 @@ pub(crate) struct Reminder {
     pub checking: bool,
     /// The release the open dialog is about.
     pub shown: Option<Release>,
-    /// The release page to open if the system cannot open the installer
-    /// link the Update button opened (ADR 0535).
+    /// For each installer link the Update button opened, by effect id, the
+    /// release page to open if the system cannot open it (ADR 0535).
+    pub fallbacks: std::collections::HashMap<u64, String>,
+}
+
+/// What the Update button opens, and the release page to open if the system
+/// cannot open an installer link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Open {
+    pub url: String,
     pub fallback: Option<String>,
 }
 
@@ -524,29 +532,34 @@ impl Reminder {
     }
 
     /// The person's choice; what to open, if they chose to update: the
-    /// HarmonyOS installer link when there is one, with the release page
-    /// kept in `fallback`, or else the page.
-    pub fn answer(&mut self, action: app::app_update_action::Action) -> Option<String> {
+    /// HarmonyOS installer link when there is one, with the release page as
+    /// its fallback, or else the page.
+    pub fn answer(&mut self, action: app::app_update_action::Action) -> Option<Open> {
         let release = self.shown.take()?;
         match action {
-            app::app_update_action::Action::Open => match release.install {
-                Some(link) => {
-                    self.fallback = Some(release.page);
-                    Some(link)
-                }
-                None => {
-                    self.fallback = None;
-                    Some(release.page)
-                }
-            },
+            app::app_update_action::Action::Open => Some(match release.install {
+                Some(link) => Open {
+                    url: link,
+                    fallback: Some(release.page),
+                },
+                None => Open {
+                    url: release.page,
+                    fallback: None,
+                },
+            }),
             app::app_update_action::Action::Later => None,
         }
     }
 
-    /// Whether the system opened the installer link; the release page to
-    /// open instead if it did not.
-    pub fn install_opened(&mut self, ok: bool) -> Option<String> {
-        let page = self.fallback.take();
+    /// Keeps the release page for the installer link opened by `effect`.
+    pub fn opening(&mut self, effect: u64, fallback: String) {
+        self.fallbacks.insert(effect, fallback);
+    }
+
+    /// Whether the system opened the installer link that `effect` opened;
+    /// the release page to open instead if it did not.
+    pub fn install_opened(&mut self, effect: u64, ok: bool) -> Option<String> {
+        let page = self.fallbacks.remove(&effect);
         if ok { None } else { page }
     }
 
@@ -944,7 +957,10 @@ mod tests {
         assert!(prompt.message.contains("1.6.2"));
         assert!(!prompt.message.contains('('), "no build number to show");
         assert_eq!(
-            reminder.answer(Action::Open).as_deref(),
+            reminder
+                .answer(Action::Open)
+                .map(|open| open.url)
+                .as_deref(),
             Some("https://github.com/psyche08/Muster/releases/tag/v1.6.2")
         );
         // Without a product version there is nothing to compare with.
@@ -991,7 +1007,10 @@ mod tests {
         // A build published later the same day gets its own reminder, once.
         assert!(restarted.checked(release(191), today));
         assert_eq!(
-            restarted.answer(Action::Open).as_deref(),
+            restarted
+                .answer(Action::Open)
+                .map(|open| open.url)
+                .as_deref(),
             Some("https://linsheng.dev:8443/muster/ios/")
         );
         // A choice without a dialog opens nothing.
@@ -1224,34 +1243,47 @@ mod tests {
                 install: Some("store://enterprise/manifest?url=x".into()),
             })
         };
+        let link = "store://enterprise/manifest?url=x";
         assert!(reminder.checked(release("1.6.2"), today));
         assert_eq!(
-            reminder.answer(Action::Open).as_deref(),
-            Some("store://enterprise/manifest?url=x")
+            reminder.answer(Action::Open),
+            Some(Open {
+                url: link.into(),
+                fallback: Some(page.into()),
+            })
         );
-        assert_eq!(reminder.install_opened(false).as_deref(), Some(page));
-        assert_eq!(reminder.install_opened(false), None);
-        // Opened: nothing else; Later keeps no fallback.
+        reminder.opening(1, page.into());
+        assert_eq!(reminder.install_opened(1, false).as_deref(), Some(page));
+        assert_eq!(reminder.install_opened(1, false), None);
+        // Opened: nothing else; Later opens nothing.
         assert!(reminder.checked(release("1.6.3"), today));
         reminder.answer(Action::Open);
-        assert_eq!(reminder.install_opened(true), None);
-        assert_eq!(reminder.fallback, None);
+        reminder.opening(2, page.into());
+        assert_eq!(reminder.install_opened(2, true), None);
+        assert!(reminder.fallbacks.is_empty());
         assert!(reminder.checked(release("1.6.4"), today));
         assert_eq!(reminder.answer(Action::Later), None);
-        assert_eq!(reminder.fallback, None);
-        // An installer link the shell never answered leaves nothing behind
-        // for a later dialog that opens a page.
-        assert!(reminder.checked(release("1.6.5"), today));
-        reminder.answer(Action::Open);
+        // A dialog without an installer link opens the page alone.
         let page_only = Release {
-            version: "1.6.6".into(),
+            version: "1.6.5".into(),
             build: None,
             page: page.into(),
             install: None,
         };
         assert!(reminder.checked(Ok(page_only), today));
-        assert_eq!(reminder.answer(Action::Open).as_deref(), Some(page));
-        assert_eq!(reminder.fallback, None);
+        assert_eq!(
+            reminder.answer(Action::Open),
+            Some(Open {
+                url: page.into(),
+                fallback: None,
+            })
+        );
+        // Each installer link keeps its own page, whichever answers first.
+        reminder.opening(3, "page 3".into());
+        reminder.opening(4, "page 4".into());
+        assert_eq!(reminder.install_opened(4, true), None);
+        assert_eq!(reminder.install_opened(3, false).as_deref(), Some("page 3"));
+        assert!(reminder.fallbacks.is_empty());
     }
 
     #[test]

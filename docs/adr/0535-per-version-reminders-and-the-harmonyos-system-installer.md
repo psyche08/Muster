@@ -118,12 +118,14 @@ nothing on the phone installs it. Huawei's documentation, read on
    - `check <hap> <manifest>` refuses a manifest that no longer matches the
      HAP, is unsigned, is not named where the reminder looks, or cannot be
      read as the reminder reads it (UTF-8 JSON after an optional byte order
-     mark, no `NaN` or `Infinity`, no unpaired surrogate).
+     mark, no `NaN`, `Infinity` or out-of-range number, no unpaired
+     surrogate, limited nesting).
    - The HAP and icon are mirrored before the manifest, since the reminder
      offers the installer as soon as the manifest is there; `check` prints
-     them in that order. All three go up before the GitHub release is
-     published. The phone asks for a version's manifest only once GitHub
-     lists that version, so an early manifest does no harm, while a reminder
+     them in that order. All three go up before `publish-github.py
+     --publish` attaches the HAP to the release the Mac release created.
+     The phone asks for a version's manifest only once the release carries
+     its uploaded HAP, so an early manifest does no harm, while a reminder
      shown before the manifest is there opens the release page and uses up
      that version's reminder for the day.
 4. **Protocol.** No field changes. The `AppUpdatePrompt` comment describes
@@ -157,8 +159,8 @@ nothing on the phone installs it. Huawei's documentation, read on
   The app should keep its data, since the new HAP carries the same
   signature; no device has shown it yet.
 - Each HarmonyOS release needs one more step on the release Mac: write, sign
-  and check the manifest, then mirror the three files before the GitHub
-  release. Until the manifest is there, the reminder opens the release page
+  and check the manifest, then mirror the three files before attaching the
+  HAP to the GitHub release. Until the manifest is there, the reminder opens the release page
   as before, and a reminder shown then holds that version until the next
   day.
 - The designated-device limits apply: listed devices only, developer mode,
@@ -191,8 +193,8 @@ nothing on the phone installs it. Huawei's documentation, read on
       missing or stale;
     - the reducer from the dialog to the installer link, then the page when
       the system refuses the link, and nothing more when it opens;
-    - an installer link the shell never answered, which leaves no fallback
-      for a later dialog that opens a page.
+    - each installer link keeping its own fallback page by effect id, and a
+      dialog without an installer link opening the page alone.
   - `cargo clippy --offline --no-deps -p muster-app-core --tests -- -D warnings`
     is clean. Without `--no-deps`, clippy also lints the workspace crates
     muster-app-core depends on, and fails in
@@ -204,10 +206,12 @@ nothing on the phone installs it. Huawei's documentation, read on
     10 passed. They cover API level spelling, the manifest's URLs and fields,
     write then sign then check with a stand-in signature, the order `check`
     prints the files in, refusals, parsing as serde_json does (a byte order
-    mark passes; UTF-16, `NaN`, an unpaired surrogate and a non-object fail),
-    and constants shared with `app_update.rs` and `AppScope/app.json5`. With
-    `check` parsing by `json.loads(bytes)` as before, the parsing test
-    fails.
+    mark and an extra key pass; UTF-16, `NaN`, `-Infinity`, out-of-range
+    numbers, an unpaired surrogate, deep nesting and a non-object fail), and
+    constants shared with `app_update.rs` and `AppScope/app.json5`. With
+    `check` parsing by `json.loads(bytes)` as before, or without the refusal
+    of `NaN` and `Infinity`, the parsing test fails.
+  - Swift protos regenerated; only the `AppUpdatePrompt` comment changed.
 - **Review.** An adversarial review in three parts (Rust, HarmonyOS and
   release tooling, documents), each finding checked by a second agent,
   confirmed 11 minor findings, several reported by two parts, and refuted
@@ -218,8 +222,11 @@ nothing on the phone installs it. Huawei's documentation, read on
   from the release page unverified; the clippy note named the wrong
   command; the status line left out the HAP build; the release order
   relative to GitHub was unstated. A fallback page left by an unanswered
-  installer link, found while waiting for the review, is fixed as well.
-  - Swift protos regenerated; only the `AppUpdatePrompt` comment changed.
+  installer link, found while waiting for the review, is fixed as well: each
+  link now keeps its own page by effect id. A second pass over these fixes
+  found the release order named the wrong step, a `NaN` case that passed
+  for the wrong reason, and numbers and nesting that the script and
+  serde_json read differently; all are fixed.
 - **Builds.**
   - The Rust crate builds for the host in the test and clippy runs above.
   - The HAP was not built. `src/native/harmonyos/muster/scripts/build.sh`
