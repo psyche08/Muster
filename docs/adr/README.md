@@ -632,5 +632,5 @@ superseding decisions get new numbers and bidirectional links.
 | [0520](0520-cache-an-app-launchs-signature-check.md) | Accepted; measured on a paired Mac | Reuse a desktop app launch's passed signature check for a minute |
 | [0521](0521-speculative-card-reads-never-unlock.md) | Accepted; verified on a locked Mac | A speculative permission-card read for a running session never starts Locked Use |
 | [0522](0522-policy-before-extension-and-team-refusal-rules.md) | Accepted; verified on a Mac, MDM delivery pending | Install the file access policy before the extension, stop only listed teams by default, and save an MDM profile that grants the extension |
-| [0523](0523-release-1-9-2.md) | Accepted; not published | Muster 1.9.2 |
+| [0523](0523-release-1-9-2.md) | Accepted; published for macOS, iOS and HarmonyOS | Muster 1.9.2 |
 | [0524](0524-locked-control-and-standing-unlock-start-on.md) | Accepted; source verified, device check pending | Locked control and the standing unlock start on, a kept standing unlock outlives its requester, and a busy Claude session queues through AX |
