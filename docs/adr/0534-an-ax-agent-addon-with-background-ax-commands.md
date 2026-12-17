@@ -311,13 +311,13 @@ crate, like ADR 0507.
   and U+2215, U+2044 and U+29F8 as `/` (full-width, small, mathematical
   and circled forms and ligatures are caught), and a character whose form
   holds a digit or a letter not in `untrusted` (`①`, `ⓐ`) keeps its own
-  form, so it stays a gap; one whose form starts with a `d` (`ǳ`), which
-  can also end the tag, is looked for both as a gap and folded; the backslash goes into the text, whose
-  characters are otherwise left as the app wrote them. Letters
-  whose NFKC form is not a Latin letter (Cyrillic, Greek or Armenian
-  look-alikes, precomposed accented letters) and other look-alike angle
-  brackets and slashes are not folded, so a tag spelled with them is not
-  caught. The system prompt explains the escapes.
+  form, so it stays a gap; one whose form starts with a `d` (`ǳ`) is taken
+  for a gap or for the tag's last letter, whichever matches; the backslash
+  goes into the text, whose characters are otherwise left as the app wrote
+  them. Letters whose NFKC form is not a Latin letter (Cyrillic, Greek or
+  Armenian look-alikes, precomposed accented letters) and other look-alike
+  angle brackets and slashes are not folded, so a tag spelled with them is
+  not caught. The system prompt explains the escapes.
 - `set_value` refuses text that is not valid Unicode (a lone surrogate)
   before asking the owner or spending the budget, and the text goes to
   the CLI as strict UTF-8.

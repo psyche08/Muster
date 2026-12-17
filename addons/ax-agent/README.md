@@ -257,13 +257,12 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   `untruﬆed` are caught too). A character whose NFKC form holds a digit
   or a letter not in `untrusted` (`①`, `ⓐ`, `½`) keeps its own form in the
   fold, so it stays a gap there too; one whose form starts with a `d` (`ǳ`,
-  `㏈`), which can also end the tag as the plain `</untrustedz` does, is
-  looked for both as a gap and folded.
-  Neutralizing adds only the backslash:
-  the characters around it are left as the app wrote them. Letters whose
-  NFKC form is not a Latin letter, such as Cyrillic `е` and `ѕ`, which
-  only look Latin, or an accented `ú`, are not folded, so a tag spelled
-  with them is not caught. A field holds at most 160 characters (80 for a
+  `㏈`) can also end the tag, as the plain `</untrustedz` does, so each such
+  character is taken for a gap or for the tag's last letter, whichever
+  matches. Neutralizing adds only the backslash: the characters around it
+  are left as the app wrote them. Letters whose NFKC form is not a Latin
+  letter, such as Cyrillic `е` and `ѕ`, which only look Latin, or an
+  accented `ú`, are not folded, so a tag spelled with them is not caught. A field holds at most 160 characters (80 for a
   placeholder or identifier) between its quotes, escapes counted, and a
   line at most 400: a field cut short ends in `…` and never inside an
   escape. A line too long for all its fields keeps the reference, role and

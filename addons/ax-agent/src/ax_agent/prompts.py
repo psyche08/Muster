@@ -56,28 +56,34 @@ _SPACE = re.compile(r"\s+")
 # A loosely spelled closing tag: "<", any characters that are not letters,
 # digits or "/", the first "/", then u-n-t-r-u-s-t-e-d in any case with anything
 # but letters and digits around the letters (</untrusted, </Untrusted,
-# < /un-trusted, <//untrusted, ...). Group 1 runs up to that "/", where the
+# < /un-trusted, <//untrusted, ...). _D_FORM, which only the fold holds (see
+# below), is a gap like any other and can also be the last letter, so the gap
+# before that letter stops at it. Group 1 runs up to that "/", where the
 # neutralizing backslash goes: quoted() never writes an escape pair whose second
 # character is or folds to "/", so the backslash can never split one. A \u{XXXX}
 # escape quoted() writes for a look-alike quote or backslash counts as one gap
 # character, as the character it stands for would. No gap may hold "<" and every
 # gap is possessive, so each try stops at the next "<" and matching stays linear.
 _CODE = r"\\u\{[0-9A-F]+\}"
+_D_FORM = "\ue000"
 _GAP = "(?:" + _CODE + "|[^0-9A-Za-z<])*+"
-_CLOSING_TAG = re.compile(r"(<(?:" + _CODE + "|[^0-9A-Za-z</])*+)(?=/" + _GAP + _GAP.join("untrusted") + ")",
-                          re.IGNORECASE)
+_LAST_GAP = "(?:" + _CODE + "|[^0-9A-Za-z<" + _D_FORM + "])*+"
+_CLOSING_TAG = re.compile(r"(<(?:" + _CODE + "|[^0-9A-Za-z</])*+)(?=/" + _GAP + _GAP.join("untruste") + _LAST_GAP
+                          + "(?:d|" + _D_FORM + "))", re.IGNORECASE)
 # The tag is also looked for in the text's fold: each character in its own NFKC
 # form (full-width ＜／ｕ, small ﹤, 𝐮 and the other math letters, ⓤ, the
 # ligatures in untruﬆed and untruﬅed, ...), with the angle brackets U+2039,
 # U+27E8, U+3008 and U+2329 read as "<" and the slashes U+2215, U+2044 and
 # U+29F8 as "/". A character whose form holds a digit or a letter that is not
 # one of "untrusted" (①, ², ⓐ, ½) keeps its own form, so it stays a gap there as
-# it is in the text. One whose form starts with the tag's last letter (ǳ for dz,
-# ㏈ for dB) can also end the tag, since nothing after that letter is looked at,
-# so the tag is looked for in a second fold in which such forms are folded. A
-# letter whose form is not a Latin letter (Cyrillic е and ѕ and Armenian ս, which
-# only look Latin, or an accented ú) is not folded to one, so a tag spelled with
-# such letters is not caught.
+# it is in the text, unless its form starts with the tag's last letter (ǳ for
+# dz, ㏈ for dB): nothing after that letter is looked at, so such a form can end
+# the tag too. It becomes _D_FORM, a private-use character, which the tag takes
+# for a gap or for its last letter, whichever matches; private-use characters
+# are removed before the tag is looked for, so the text holds none. A letter
+# whose form is not a Latin letter (Cyrillic е and ѕ and Armenian ս, which only
+# look Latin, or an accented ú) is not folded to one, so a tag spelled with such
+# letters is not caught.
 _TAG_LOOK_ALIKES = str.maketrans({"\u2039": "<", "\u27e8": "<", "\u3008": "<", "\u2329": "<",
                                   "\u2215": "/", "\u2044": "/", "\u29f8": "/"})
 
@@ -100,17 +106,17 @@ class _PerCharacter(dict[int, str]):
         return value
 
 
-def _fold_of(ch: str, *, d_ends: bool) -> str:
+def _fold_of(ch: str, *, d_form: str | None = None) -> str:
+    """ch's fold; one that keeps its own form but starts with d is d_form when given."""
     fold = unicodedata.normalize("NFKC", ch).translate(_TAG_LOOK_ALIKES)
-    if (not ch.isascii() and not (d_ends and fold[:1].lower() == "d")
-            and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold)):
-        return ch
+    if not ch.isascii() and any(c.isascii() and c.isalnum() and c.lower() not in "untrsed" for c in fold):
+        return d_form if d_form is not None and fold[:1].lower() == "d" else ch
     return fold
 
 
-_FOLD = _PerCharacter(lambda ch: _fold_of(ch, d_ends=False))
-# The second fold: a form that starts with d is folded too, so it can end a tag.
-_FOLD_D_ENDS = _PerCharacter(lambda ch: _fold_of(ch, d_ends=True))
+_FOLD = _PerCharacter(_fold_of)
+# The fold the closing tag is looked for in.
+_TAG_FOLD = _PerCharacter(lambda ch: _fold_of(ch, d_form=_D_FORM))
 
 
 def _folds_to(ch: str, chars: str) -> bool:
@@ -158,16 +164,12 @@ def _neutralized(text: str) -> str:
     # Looked for in text as it is too, so a gap that folds to a letter or digit
     # (①, ⓐ) hides nothing that was caught without the fold.
     at = {m.end(1) for m in _CLOSING_TAG.finditer(text)}
-    seen = {text}
-    for table in (_FOLD, _FOLD_D_ENDS):
-        fold = text.translate(table)
-        if fold in seen:
-            continue
-        seen.add(fold)
+    fold = text.translate(_TAG_FOLD)
+    if fold != text:
         slashes = [m.end(1) for m in _CLOSING_TAG.finditer(fold)]
         if slashes:
             # ends[i] is where text[i]'s fold ends in fold, so fold[p] came from text[bisect_right(ends, p)].
-            ends = list(accumulate(map(len, map(table.__getitem__, map(ord, text)))))
+            ends = list(accumulate(map(len, map(_TAG_FOLD.__getitem__, map(ord, text)))))
             at.update(bisect_right(ends, p) for p in slashes)
     pieces: list[str] = []
     start = 0
