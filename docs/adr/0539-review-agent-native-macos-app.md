@@ -219,6 +219,11 @@ keep them thin and not duplicate business logic.
     from a stored PR row catches the error. The decision memory saved at
     merge does not. That matters only for PR records saved with a bad id
     before the fix.
+- Before posting to GitHub was turned on for this repository, which is
+  public, the reports were checked for what they could reveal. The
+  existing reports had no absolute paths, but a summary or a check's
+  evidence may quote one, and a path under the home directory names the
+  account. `redact` now shows the home directory as `~`.
 - Not run: Developer ID signing and notarization, Codex as the second
   reviewer (not signed in on the Mac), and posting to GitHub. The
   repository's GitHub Actions runs stay queued.

@@ -70,13 +70,16 @@ def test_path_guard_lets_skills_read_their_references(tmp_path):
 
 
 def test_redact_removes_secrets_from_reports():
-    env = {"MY_API_KEY": "synthetic-key-0123456789", "SHORT_TOKEN": "abc", "HOME": "/srv/dev-a"}
+    env = {"MY_API_KEY": "synthetic-key-0123456789", "SHORT_TOKEN": "abc", "HOME": "/srv/dev-a",
+           "EDITOR": "/usr/bin/synthetic-editor"}
     pem = "-----{} OPENSSH PRIVATE KEY-----"  # assembled, so the fixture is not itself a key block
-    text = f"key synthetic-key-0123456789 in /srv/dev-a\n{pem.format('BEGIN')}\nAAAA\n{pem.format('END')}\nabc"
+    text = (f"key synthetic-key-0123456789 in /srv/dev-a/ws/app.py, not /srv/dev-ab, via /usr/bin/synthetic-editor"
+            f"\n{pem.format('BEGIN')}\nAAAA\n{pem.format('END')}\nabc")
     out = redact(text, env)
     assert "synthetic-key" not in out and "[redacted MY_API_KEY]" in out
     assert "AAAA" not in out and "[redacted private key]" in out
-    assert out.endswith("abc") and "/srv/dev-a" in out  # short values and non-secrets stay
+    assert "in ~/ws/app.py" in out and "not /srv/dev-ab" in out  # the home directory only
+    assert out.endswith("abc") and "/usr/bin/synthetic-editor" in out  # short values and non-secrets stay
 
 
 def _tools(cfg, tmp_path):

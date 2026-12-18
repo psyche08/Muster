@@ -34,12 +34,17 @@ PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*
 
 
 def redact(text: str, environ: dict[str, str] | None = None) -> str:
-    """Remove private keys and the values of this process's secret variables."""
+    """Remove private keys and the values of this process's secret variables,
+    and show the home directory as ~: a report can be posted on a public PR,
+    and absolute paths would name the account."""
     env = os.environ if environ is None else environ
     text = PRIVATE_KEY.sub("[redacted private key]", text)
     for name, value in env.items():
         if SECRET_ENV.search(name) and len(value) >= 12 and value in text:
             text = text.replace(value, f"[redacted {name}]")
+    home = env.get("HOME", "")
+    if len(home) > 1:
+        text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
     return text
 
 

@@ -551,7 +551,9 @@ The PR under review is untrusted input, so the agent is locked down:
   instruction files and its own Codex home. Its sandbox can still read files
   outside the workspace, so every report is redacted before it is written or
   posted: private keys and the values of this process's variables whose
-  names contain KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL are removed.
+  names contain KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL are removed, and
+  the home directory is shown as `~`, so a comment on a public PR does not
+  name the account.
   Review untrusted repositories with Codex on a machine without other
   secrets.
 - The app listens on `127.0.0.1` only, and its API needs the token it
