@@ -1,7 +1,7 @@
 # ADR 0539: Review agent as a native macOS app
 
 - Date: 2026-12-17
-- Status: Accepted; engine and Swift core verified on Linux; on a Mac the package built and tested, and the app assembled, signed ad hoc and opened to its setup page; Developer ID signing, notarization and a review run from the app pending
+- Status: Accepted; engine and Swift core verified on Linux; on a Mac the package built and tested, the app assembled and signed ad hoc, and a review ran in it; Developer ID signing and notarization pending
 - Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (its macOS app replaced), [0538](0538-review-agent-finding-checks-integration-environment-and-knowledge-repo.md)
 
 ## Context
@@ -140,7 +140,10 @@ keep them thin and not duplicate business logic.
     exiting after a stand-in app that started it goes away;
   - interrupted reviews resumed: events requeued, the round marked failed;
   - `/api/open-pr` and `projects` in the overview;
-  - `init`, whose starter config loads.
+  - `init`, whose starter config loads;
+  - a requirement id that is not a plain file name refused on any event and
+    in any memory, and POST bodies with a missing or wrong-typed field
+    answered with 400 (both found by the review below).
 - Swift: `swift build` and `swift test` on Linux (Swift 6.1.2, Swift 5
   mode) pass 22 tests:
   - models decoded from answers captured from the engine on demo data
@@ -183,6 +186,28 @@ keep them thin and not duplicate business logic.
     states' action buttons were cut short ("Create Starter C…"): each
     button row now keeps its ideal size (`fixedSize()`). Second, the
     language field had no visible label: it now has one.
-- Not run: Developer ID signing and notarization, and creating a config and
-  running a review from the app. The repository's GitHub Actions runs stay
-  queued.
+- On the same Mac, the app reviewed this change (PR 510).
+  - The config came from the app's starter (`init`): subscription sign-in,
+    Claude only, results written to a file and not posted to GitHub. One
+    project was added for this repository. The backend is `local`: the Mac
+    has no Docker.
+  - The PR was queued with the bundled engine's `emit`; the engine that the
+    app started ran it. Round 1 failed when the SDK started ("Control
+    request timeout: initialize"). At the time, macOS was asking whether
+    Review Agent may access files on a removable volume. The prompt is the
+    likely cause; this is not proven. Once the prompt was answered, `retry`
+    ran round 2: verdict "comment", $1.35, two minor findings. The app's
+    window listed the PR with its verdict, its open findings, the
+    session's activity and the credits spent.
+  - Both findings were right and are fixed:
+    - Requirement ids were checked only on requirement events. A PR event
+      could carry `../x`, and the knowledge repository uses the id as a
+      file name. Every event that carries an id is now checked, and so is
+      every memory written. One pattern, `REQUIREMENT_ID` in `config.py`,
+      serves the events, the memories and the knowledge repository.
+    - A POST body with a missing field got 404, as if the record were
+      missing. A field of the wrong type closed the connection with no
+      answer. Both now get 400.
+- Not run: Developer ID signing and notarization, Codex as the second
+  reviewer (not signed in on the Mac), and posting to GitHub. The
+  repository's GitHub Actions runs stay queued.

@@ -45,7 +45,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from .config import Config
+from .config import REQUIREMENT_ID, Config
 from .memory import KINDS, Memory, MemoryStore
 from .store import Store, parse_iso
 from .workspace import git
@@ -63,7 +63,6 @@ _KIND_BY_HEADING = {**{h.lower(): k for k, h in HEADINGS.items()}, **{k.replace(
                     **{k: k for k in KINDS}}
 _ITEM = re.compile(r"^[-*]\s+(.*)$")
 _SCOPED = re.compile(r"^\[([A-Za-z0-9][A-Za-z0-9._-]*)\]\s+(.*)$")
-_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 PROPOSAL_KEY = "knowledge.proposal"
 SYNCED_KEY = "knowledge.synced_at"
 ERROR_KEY = "knowledge.error"
@@ -135,7 +134,7 @@ def read_items(root: Path, projects: set[str]) -> list[Item]:
     items: list[Item] = []
     files = [(base / "_global.md", None, None)]
     files += [(base / f"{p}.md", p, None) for p in sorted(projects)]
-    files += [(p, None, p.stem) for p in sorted((base / "requirements").glob("*.md")) if _NAME.match(p.stem)]
+    files += [(p, None, p.stem) for p in sorted((base / "requirements").glob("*.md")) if REQUIREMENT_ID.match(p.stem)]
     for path, project, requirement in files:
         if not path.is_file():
             continue

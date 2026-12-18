@@ -115,6 +115,8 @@ def test_bad_requests_are_refused(app):
     assert call(app, "POST", "/api/feedback", {"finding": "F-1", "verdict": "maybe"})[0] == 400
     assert call(app, "POST", "/api/nothing", {})[0] == 404
     assert call(app, "POST", "/api/message", [1, 2])[0] == 400
+    assert call(app, "POST", "/api/memory", {"status": "active"})[0] == 400  # no id
+    assert call(app, "POST", "/api/memory", {"id": [1], "status": "active"})[0] == 400
 
 
 def test_a_pr_can_be_opened_from_the_app(app):
@@ -125,6 +127,7 @@ def test_a_pr_can_be_opened_from_the_app(app):
     assert status == 200 and queued["event_id"]
     assert call(app, "POST", "/api/open-pr", {"project": "api", "pr": "9"})[0] == 400
     assert call(app, "POST", "/api/open-pr", {"project": "mobile", "pr": 1})[0] == 400
+    assert call(app, "POST", "/api/open-pr", {"project": "api", "pr": 1, "requirement": "../x"})[0] == 400
     store = Store(cfg.state_dir / "review-agent.db")
     try:
         [event] = store.list_events("queued", 10)

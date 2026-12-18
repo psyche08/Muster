@@ -264,6 +264,13 @@ def _store(app: App) -> Iterator[Store]:
         store.close()
 
 
+class _Body(dict):
+    """A POST body: a missing field is a bad request (400), not a missing record (404)."""
+
+    def __missing__(self, key: str) -> Any:
+        raise ValueError(f"missing field {key!r}")
+
+
 class _Handler(BaseHTTPRequestHandler):
     app: App
     server_version = "review-agent"
@@ -289,7 +296,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             self._json(HTTPStatus.BAD_REQUEST, {"error": "the body must be a JSON object"})
             return
-        self._api(lambda: self.app.post(urlparse(self.path).path, body))
+        self._api(lambda: self.app.post(urlparse(self.path).path, _Body(body)))
 
     def _host_ok(self) -> bool:
         if self.headers.get("Host") not in (self.app.address, self.app.address.replace("127.0.0.1", "localhost")):
@@ -307,7 +314,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.OK, call())
         except KeyError as exc:
             self._json(HTTPStatus.NOT_FOUND, {"error": f"not found: {exc}"})
-        except (EventError, ValueError) as exc:
+        except (EventError, ValueError, TypeError) as exc:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
 
     def _json(self, status: HTTPStatus, value: Any) -> None:

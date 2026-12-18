@@ -244,6 +244,8 @@ def test_invalid_events_are_rejected(setup):
         orch.emit("review.feedback", {"finding": "F-1", "verdict": "maybe"})
     with pytest.raises(EventError):
         orch.emit("unknown.type", {})
+    with pytest.raises(EventError):  # the knowledge repository names a file after it
+        orch.emit("pr.opened", {"project": "api", "pr": 1, "requirement": "../x"})
     a, created = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     b, created_again = orch.emit("requirement.review", {"requirement": "REQ-1"}, delivery_id="d-1")
     assert a == b and created and not created_again

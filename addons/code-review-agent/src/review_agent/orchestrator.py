@@ -34,7 +34,7 @@ from typing import Any, Callable
 from . import knowledge, knowledge_repo, verify
 from .activity import Activity
 from .budget import CreditLedger
-from .config import Config
+from .config import REQUIREMENT_ID, Config
 from .context import CommentView, FindingView, ProjectScope, RoundContext
 from .memory import MemoryStore
 from .panel import ReviewPanel
@@ -196,8 +196,10 @@ class Orchestrator:
                 raise EventError(f"verdict must be one of {FEEDBACK_VERDICTS}")
         if type_ in ("requirement.link", "requirement.review") or (type_ == "review.run" and "project" not in p):
             need("requirement")
-            if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", str(p["requirement"])):
-                raise EventError("requirement ids use letters, digits, '.', '_' and '-'")
+        # Checked on every event that carries one: PR events store it too, and
+        # the knowledge repository uses it as a file name.
+        if p.get("requirement") not in (None, "") and not REQUIREMENT_ID.match(str(p["requirement"])):
+            raise EventError("requirement ids use letters, digits, '.', '_' and '-'")
         if type_ == "requirement.link":
             prs = p.get("prs") or []
             if not isinstance(prs, list):

@@ -20,6 +20,9 @@ PUBLISHERS = ("file", "github")
 ENGINES = ("claude", "codex")
 SEVERITIES = ("blocker", "major", "minor", "nit")
 SERVICE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")   # a Docker Compose service
+# A requirement id. It also names a file in the knowledge repository, so no
+# slashes or leading dots.
+REQUIREMENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 NOTIFY_FORMATS = ("im", "json")
 # What a notification can be about: a completed round, any other handled
 # event (feedback, linking, a stored comment), or a skipped, deferred or

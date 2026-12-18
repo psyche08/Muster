@@ -24,6 +24,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Iterable
 
+from .config import REQUIREMENT_ID
 from .store import Store
 
 KINDS = ("convention", "pattern", "false_positive", "decision", "contract", "hotspot", "note")
@@ -83,6 +84,8 @@ class MemoryStore:
             raise ValueError(f"memory kind must be one of {KINDS}")
         if source not in SOURCES or status not in STATUSES:
             raise ValueError("invalid memory source or status")
+        if requirement is not None and not REQUIREMENT_ID.match(requirement):
+            raise ValueError("requirement ids use letters, digits, '.', '_' and '-'")
         content = " ".join(content.split())
         if not content:
             raise ValueError("memory content is empty")
