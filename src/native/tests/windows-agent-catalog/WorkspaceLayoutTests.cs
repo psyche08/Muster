@@ -145,7 +145,31 @@ internal static class WorkspaceLayoutTests
                 throw new Exception($"Mac column mismatch: {surface.Bounds}, {composer.Bounds}");
             Capture(width switch { 1841 => "session-desktop.png", 1160 => "workspace-conversation.png", _ => "workspace-compact.png" });
             CheckBubble(transcript, 0);
-            if (width == 1160) Streaming(form, vm, transcript, composer, submit);
+            if (width == 1160)
+            {
+                Streaming(form, vm, transcript, composer, submit);
+                var longChat = vm.Clone();
+                longChat.Chat.Session.Id = "long-thread";
+                longChat.Chat.Timeline.Insert(0, new ChatBlock { Id = "past", Kind = "message",
+                    Message = new AgentMessage { Role = "assistant", Text = string.Concat(Enumerable.Repeat("Earlier reply.\n", 100)) } });
+                longChat.Chat.Timeline.Insert(2, new ChatBlock { Id = "thought", Kind = "reasoning", Title = "Reasoning" });
+                longChat.Chat.Timeline.Insert(3, new ChatBlock { Id = "tool", Kind = "activity", Title = "1 command",
+                    DefaultExpanded = true, ActivityRows = { new ChatActivityRow { Id = "step", Title = "Read sample", Status = "completed" } } });
+                longChat.Chat.MessageCount = (uint)longChat.Chat.Timeline.Count;
+                form.Render(longChat);
+                transcript.Focus();
+                Application.DoEvents();
+                if (JumpToLatest.CanScrollDown(transcript))
+                    throw new Exception($"Long thread did not open at the end, y={transcript.GetPositionFromCharIndex(transcript.TextLength - 1).Y}/{transcript.ClientSize.Height}, caret={transcript.SelectionStart}/{transcript.TextLength}");
+                CheckBubble(transcript, transcript.Text.IndexOf("Which part", StringComparison.Ordinal));
+                Capture("opening-work-steps.png");
+                int heading = transcript.Text.IndexOf("Reasoning", StringComparison.Ordinal);
+                int detailIndex = transcript.Text.IndexOf("Read sample", StringComparison.Ordinal);
+                transcript.Select(heading, 3);
+                if (transcript.SelectionFont?.Bold != true || transcript.SelectionColor != WorkspaceStyle.Muted ||
+                    transcript.GetPositionFromCharIndex(detailIndex).X <= transcript.GetPositionFromCharIndex(heading).X)
+                    throw new Exception("Work headings and indented tool details lost their hierarchy");
+            }
             if (width == 760)
             {
                 var turns = vm.Clone();
