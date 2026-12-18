@@ -265,7 +265,7 @@ pub struct RemoteSession {
     /// How the latest turn ended when `state` is `Ended`: `failed` or
     /// `interrupted` (a stopped worker, a cancelled task), else empty. A
     /// cloud session's `ended` is a turn's outcome, not the conversation's
-    /// end, and the list shows it as that turn's result (ADR 0383).
+    /// end, and the list shows it as that turn's result (ADR 0007).
     pub outcome: &'static str,
     pub updated_unix: u64,
     pub archived: bool,
@@ -1475,7 +1475,7 @@ mod tests {
         );
     }
 
-    /// A cloud session's `ended` is how its latest turn ended (ADR 0383).
+    /// A cloud session's `ended` is how its latest turn ended (ADR 0007).
     #[test]
     fn ended_cloud_turns_carry_their_outcome() {
         assert_eq!(claude_state("failed"), (SessionState::Ended, "failed"));

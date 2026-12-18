@@ -31,7 +31,7 @@ for crate in ["muster-agent/src", "muster-platform/src"]:
             if "{" in lit or len(lit) > 80:
                 continue
             vocab.add(lit.replace('\\"', '"'))
-# The app profiles' labels are selector vocabulary too (ADR 0307). Comment
+# The app profiles' labels are selector vocabulary too (ADR 0006). Comment
 # lines are skipped; the other quoted strings are profile data.
 for f in (root / "muster-agent/profiles").glob("*.toml"):
     for line in f.read_text().splitlines():
@@ -144,7 +144,7 @@ for line in src.read_text().splitlines():
             value = url(value)
         elif key == "id":
             # A rendered document's heading anchors spell out its headings
-            # (Claude's file preview, ADR 0307): content, not a selector.
+            # (Claude's file preview, ADR 0006): content, not a selector.
             if value.startswith("user-content-") or not value.isascii():
                 value = stable(anchors, value, "anchor")
             else:

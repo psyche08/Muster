@@ -87,7 +87,7 @@ pub trait ServiceHandler: Send + Sync {
         recv: RecvStream,
     ) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 
-    /// Whether a stream `peer` opened on a desk lane (ADR 0452) is taken.
+    /// Whether a stream `peer` opened on a desk lane (ADR 0017) is taken.
     /// A lane never carries PeerLink's own services, whatever this says.
     fn accepts_lane(&self, _peer: DeviceId, _hello: &Hello) -> bool {
         false
@@ -236,7 +236,7 @@ pub struct Node {
     /// Inbound vnet datagrams: (peer, raw IPv4 packet).
     datagram_tx: Option<mpsc::Sender<(DeviceId, bytes::Bytes)>>,
     datagram_rx: Mutex<Option<mpsc::Receiver<(DeviceId, bytes::Bytes)>>>,
-    /// Desk lanes (ADR 0452): connections of their own, never in
+    /// Desk lanes (ADR 0017): connections of their own, never in
     /// `connections`, on sockets bound to one interface each.
     lanes: crate::lane::Lanes,
     closed: AtomicBool,
@@ -370,7 +370,7 @@ impl Node {
         &self.lanes
     }
 
-    /// Where this device's desk lane interfaces come from (ADR 0452).
+    /// Where this device's desk lane interfaces come from (ADR 0017).
     /// Without a source no lane is ever offered or dialed.
     pub fn set_interface_source(&self, source: Arc<dyn crate::lane::InterfaceSource>) {
         self.lanes.set_source(Some(source));

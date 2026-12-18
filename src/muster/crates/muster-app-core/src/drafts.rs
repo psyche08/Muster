@@ -29,8 +29,8 @@ pub(crate) fn saves_before(action: &muster_proto::app::intent::It) -> bool {
         It::DesktopSetupAction(a) => a.action == desktop_setup_action::Action::Restart as i32,
         It::DesktopUpdateAction(a) => a.action == desktop_update_action::Action::Install as i32,
         // Opening a session from the menu bar navigates, Restart Service
-        // restarts this Mac's app and daemon (ADR 0435), and the sharing
-        // actions that raise the main window move it (ADR 0436).
+        // restarts this Mac's app and daemon (ADR 0017), and the sharing
+        // actions that raise the main window move it (ADR 0017).
         It::MenuAction(a) => {
             use crate::update::desk::{
                 ADD_A_MAC, ADD_DEVICE, ARRANGE, MANAGE, OPEN_MUSTER_SETTINGS,

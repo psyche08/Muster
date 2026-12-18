@@ -1,4 +1,4 @@
-//! The pure half of this Mac's capture bridge (ADR 0429, S9 part 3): which
+//! The pure half of this Mac's capture bridge (ADR 0017, S9 part 3): which
 //! Macs this Mac's own keyboard and pointer may cross into, the holds that
 //! keep it from one, and the events held at the edge while an `Enter`
 //! waits for its answer. No I/O: the desk engine ([`super::engine`]) feeds
@@ -40,7 +40,7 @@ use muster_proto::Message;
 pub(crate) const REFUSAL_HOLD: Duration = Duration::from_secs(2);
 /// How long a link lost under a crossing keeps its target a wall, unless
 /// the target links again and sends its `Status` first (§4.6 step 5). It
-/// replaces ADR 0428's ten-second resume window.
+/// replaces archived ADR 0428's ten-second resume window.
 pub(crate) const RESUME_WALL: Duration = Duration::from_secs(10);
 
 /// What the desk engine gives the source engine to route over.

@@ -414,7 +414,7 @@ public nonisolated enum Muster_App_MenuBarBadge: SwiftProtobuf.Enum, Swift.CaseI
   public typealias RawValue = Int
   case none // = 0
 
-  /// a running turn; waiting never counts (ADR 0411)
+  /// a running turn; waiting never counts (ADR 0010)
   case working // = 1
   case needsYou // = 2
 
@@ -515,7 +515,7 @@ public nonisolated enum Muster_App_AttentionKind: SwiftProtobuf.Enum, Swift.Case
   case attentionRelayBlocked // = 9
   case attentionNeedsUpdate // = 10
 
-  /// ADR 0455's one-time notice (ADR 0436)
+  /// the desk's one-time clipboard notice (ADR 0017)
   case attentionClipboardNotice // = 11
   case UNRECOGNIZED(Int)
 
@@ -1403,7 +1403,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .vision(newValue)}
   }
 
-  /// Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+  /// Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
   /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
   /// SESSION (its token is the addon's) and every request in an embedded
   /// core.
@@ -1415,7 +1415,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .axAgent(newValue)}
   }
 
-  /// End process on one catalog row or the open chat (ADR 0540), sent
+  /// End process on one catalog row or the open chat (ADR 0008), sent
   /// after the shell's confirmation with the key captured when it opened.
   public var agentEndProcess: Muster_App_AgentEndProcess {
     get {
@@ -1425,7 +1425,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .agentEndProcess(newValue)}
   }
 
-  /// Settings › Voice input (ADR 0377)
+  /// Settings › Voice input (ADR 0010)
   public var voiceInput: Muster_V1_VoiceInputRequest {
     get {
       if case .voiceInput(let v)? = _storage._it {return v}
@@ -1443,7 +1443,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .voiceTranscribe(newValue)}
   }
 
-  /// The one new-session form (ADR 0389); 342 is the Remote keyboard's.
+  /// The one new-session form (ADR 0020); 342 is the Remote keyboard's.
   public var newSessionSelect: Muster_App_NewSessionSelect {
     get {
       if case .newSessionSelect(let v)? = _storage._it {return v}
@@ -1468,7 +1468,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .newSessionCreate(newValue)}
   }
 
-  /// Report a problem: logs and chosen sessions, redacted (ADR 0391).
+  /// Report a problem: logs and chosen sessions, redacted (ADR 0022).
   public var report: Muster_App_ReportAction {
     get {
       if case .report(let v)? = _storage._it {return v}
@@ -1800,7 +1800,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .agentLoadWork(newValue)}
   }
 
-  /// macOS file protection (ADR 0378)
+  /// macOS file protection (ADR 0023)
   public var fileGuard: Muster_App_FileGuardAction {
     get {
       if case .fileGuard(let v)? = _storage._it {return v}
@@ -1810,7 +1810,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
   }
 
   /// The display language the shell resolved, as a BCP 47 tag ("en",
-  /// "zh-Hans"): the system's, or the override in Settings (ADR 0412).
+  /// "zh-Hans"): the system's, or the override in Settings (ADR 0018).
   public var setLocale: String {
     get {
       if case .setLocale(let v)? = _storage._it {return v}
@@ -1819,7 +1819,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .setLocale(newValue)}
   }
 
-  /// the phone update reminder (ADR 0417)
+  /// the phone update reminder (ADR 0021)
   public var appUpdateAction: Muster_App_AppUpdateAction {
     get {
       if case .appUpdateAction(let v)? = _storage._it {return v}
@@ -1828,7 +1828,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .appUpdateAction(newValue)}
   }
 
-  /// The menu bar panel on a macOS desktop (ADR 0435); ignored elsewhere.
+  /// The menu bar panel on a macOS desktop (ADR 0017); ignored elsewhere.
   public var menuPanel: Muster_App_MenuPanel {
     get {
       if case .menuPanel(let v)? = _storage._it {return v}
@@ -1845,7 +1845,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     set {_uniqueStorage()._it = .menuAction(newValue)}
   }
 
-  /// Sharing and this Mac's displays on a macOS desktop (ADR 0436);
+  /// Sharing and this Mac's displays on a macOS desktop (ADR 0017);
   /// ignored elsewhere.
   public var desk: Muster_App_DeskIntent {
     get {
@@ -1921,23 +1921,23 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case multicaMutation(Muster_V1_MulticaMutation)
     case multicaMutationAcknowledge(Bool)
     case vision(Muster_V1_VisionRequest)
-    /// Settings › Integrations › AX agent on a macOS desktop (ADR 0534 D5):
+    /// Settings › Integrations › AX agent on a macOS desktop (archived ADR 0534 D5):
     /// GET, SAVE, TEST and CLEAR_KEY to the local musterd. The core drops
     /// SESSION (its token is the addon's) and every request in an embedded
     /// core.
     case axAgent(Muster_V1_AxAgentRequest)
-    /// End process on one catalog row or the open chat (ADR 0540), sent
+    /// End process on one catalog row or the open chat (ADR 0008), sent
     /// after the shell's confirmation with the key captured when it opened.
     case agentEndProcess(Muster_App_AgentEndProcess)
-    /// Settings › Voice input (ADR 0377)
+    /// Settings › Voice input (ADR 0010)
     case voiceInput(Muster_V1_VoiceInputRequest)
     /// the open chat's composer
     case voiceTranscribe(Muster_App_VoiceTranscribe)
-    /// The one new-session form (ADR 0389); 342 is the Remote keyboard's.
+    /// The one new-session form (ADR 0020); 342 is the Remote keyboard's.
     case newSessionSelect(Muster_App_NewSessionSelect)
     case newSessionBrowse(Muster_App_NewSessionBrowse)
     case newSessionCreate(Muster_App_NewSessionCreate)
-    /// Report a problem: logs and chosen sessions, redacted (ADR 0391).
+    /// Report a problem: logs and chosen sessions, redacted (ADR 0022).
     case report(Muster_App_ReportAction)
     case openAgents(Muster_App_OpenAgents)
     case agentCatalogAction(Muster_App_AgentCatalogAction)
@@ -1982,17 +1982,17 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
     case sessionViewApplied(Muster_App_SessionViewApplied)
     case nativeCreate(Muster_App_NativeCreate)
     case agentLoadWork(Muster_App_AgentLoadWork)
-    /// macOS file protection (ADR 0378)
+    /// macOS file protection (ADR 0023)
     case fileGuard(Muster_App_FileGuardAction)
     /// The display language the shell resolved, as a BCP 47 tag ("en",
-    /// "zh-Hans"): the system's, or the override in Settings (ADR 0412).
+    /// "zh-Hans"): the system's, or the override in Settings (ADR 0018).
     case setLocale(String)
-    /// the phone update reminder (ADR 0417)
+    /// the phone update reminder (ADR 0021)
     case appUpdateAction(Muster_App_AppUpdateAction)
-    /// The menu bar panel on a macOS desktop (ADR 0435); ignored elsewhere.
+    /// The menu bar panel on a macOS desktop (ADR 0017); ignored elsewhere.
     case menuPanel(Muster_App_MenuPanel)
     case menuAction(Muster_App_MenuAction)
-    /// Sharing and this Mac's displays on a macOS desktop (ADR 0436);
+    /// Sharing and this Mac's displays on a macOS desktop (ADR 0017);
     /// ignored elsewhere.
     case desk(Muster_App_DeskIntent)
     case monitors(Muster_App_MonitorsIntent)
@@ -2005,7 +2005,7 @@ public nonisolated struct Muster_App_Intent: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// One recording for the open chat's composer (ADR 0377). `id` is the
+/// One recording for the open chat's composer (ADR 0010). `id` is the
 /// shell's nonce, echoed in ChatView.voice.transcript_id with the text.
 public nonisolated struct Muster_App_VoiceTranscribe: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2146,7 +2146,7 @@ public nonisolated struct Muster_App_DesktopUpdateView: Sendable {
   public init() {}
 }
 
-/// A phone's reminder that a newer build is published (ADR 0417, ADR 0535).
+/// A phone's reminder that a newer build is published (ADR 0021).
 /// Shared Rust checks at launch and decides when it shows: at most once per
 /// published version and day, never for a TestFlight installation. The shell
 /// shows a dialog with these texts and reports the choice; Rust opens the
@@ -2312,7 +2312,7 @@ public nonisolated struct Muster_App_DeviceLockedUseView: Sendable {
   public init() {}
 }
 
-/// One Mac's forced mask (ADR 0171/0212) in the Settings device list, beside
+/// One Mac's forced mask (ADR 0004) in the Settings device list, beside
 /// its Locked Use switch. Turning it on needs the Mac unlocked.
 public nonisolated struct Muster_App_DeviceBlackoutView: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2507,7 +2507,7 @@ public nonisolated struct Muster_App_RequestAccessibility: Sendable {
 }
 
 /// macOS: Screen Recording for musterd, so a failed native send's window can
-/// be looked at (ADR 0116).
+/// be looked at (ADR 0022).
 public nonisolated struct Muster_App_RequestScreenRecording: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2691,7 +2691,7 @@ public nonisolated struct Muster_App_OrcaCreate: Sendable {
 
   public var catbossModel: String = String()
 
-  /// the CLI's own model; empty keeps its default (ADR 0389)
+  /// the CLI's own model; empty keeps its default (ADR 0020)
   public var model: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2700,7 +2700,7 @@ public nonisolated struct Muster_App_OrcaCreate: Sendable {
 }
 
 /// A new desktop (Code mode) session in the provider's own app on a Mac,
-/// started by its first message (ADR 0150). It starts no CLI.
+/// started by its first message (ADR 0007). It starts no CLI.
 public nonisolated struct Muster_App_NativeCreate: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2717,7 +2717,7 @@ public nonisolated struct Muster_App_NativeCreate: Sendable {
   /// the session's first message
   public var prompt: String = String()
 
-  /// as the app's picker names it; empty keeps its choice (ADR 0389)
+  /// as the app's picker names it; empty keeps its choice (ADR 0020)
   public var model: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2725,7 +2725,7 @@ public nonisolated struct Muster_App_NativeCreate: Sendable {
   public init() {}
 }
 
-/// One form for every new agent session (ADR 0389): the device, then any
+/// One form for every new agent session (ADR 0020): the device, then any
 /// provider it can start a session in, then where and with which model.
 public nonisolated struct Muster_App_NewSessionProvider: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2902,7 +2902,7 @@ public nonisolated struct Muster_App_NewSessionCreate: Sendable {
   /// the first message; required for an app session
   public var prompt: String = String()
 
-  /// CLI only: `model` is a CatBoss gateway model ID (ADR 0336)
+  /// CLI only: `model` is a CatBoss gateway model ID (ADR 0008)
   public var catboss: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2910,7 +2910,7 @@ public nonisolated struct Muster_App_NewSessionCreate: Sendable {
   public init() {}
 }
 
-/// A problem report (ADR 0391): a device's log tails and chosen sessions,
+/// A problem report (ADR 0022): a device's log tails and chosen sessions,
 /// redacted on that device, reviewed here, then filed as an issue in the
 /// owner's private repository.
 public nonisolated struct Muster_App_ReportAction: Sendable {
@@ -3127,7 +3127,7 @@ public nonisolated struct Muster_App_AgentOrganize: Sendable {
 }
 
 /// AgentCatalogRow.key or ChatView.end_process_key, captured when the
-/// confirmation opened (ADR 0272, ADR 0540).
+/// confirmation opened (ADR 0019, ADR 0008).
 public nonisolated struct Muster_App_AgentEndProcess: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3204,7 +3204,7 @@ public nonisolated struct Muster_App_AgentCatalogRow: Sendable {
   /// Archive is offered (native organization or the daemon's own catalog)
   public var canArchive: Bool = false
 
-  /// End process is offered (ADR 0540)
+  /// End process is offered (ADR 0008)
   public var canEndProcess: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -3455,7 +3455,7 @@ public nonisolated struct Muster_App_AgentLoadEarlier: Sendable {
 }
 
 /// A Worked group was expanded: load the work of the block with this ID
-/// (ADR 0160). Also the retry after a failed load.
+/// (ADR 0010). Also the retry after a failed load.
 public nonisolated struct Muster_App_AgentLoadWork: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3830,18 +3830,18 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
     case openSettings // = 9
 
     /// Write the draft as a configuration profile that forces it (ADR
-    /// 0501) and open it with System Settings › Device Management.
+    /// 0023) and open it with System Settings › Device Management.
     case installProfile // = 10
 
     /// Save the profile an MDM server delivers before Muster is installed:
-    /// it allows the extension and grants it Full Disk Access (ADR 0522).
+    /// it allows the extension and grants it Full Disk Access (ADR 0023).
     /// macOS refuses it installed by hand, so it is shown in Finder, not
     /// opened.
     case exportAccessProfile // = 11
 
     /// Add the policies of an MSanta policy document or a Muster rule set
     /// in `data` to the draft, replacing policies of the same name (ADR
-    /// 0525). Empty `data`: the MSanta policy on this Mac.
+    /// 0023). Empty `data`: the MSanta policy on this Mac.
     case `import` // = 12
     case UNRECOGNIZED(Int)
 
@@ -3911,7 +3911,7 @@ public nonisolated struct Muster_App_FileGuardAction: Sendable {
   fileprivate var _rule: Muster_App_FileGuardRuleView? = nil
 }
 
-/// One policy (ADR 0525): the paths it protects, what it stops there, and
+/// One policy (ADR 0023): the paths it protects, what it stops there, and
 /// which processes it stops or lets through. The extension stores one rule
 /// per path; the core groups them back.
 public nonisolated struct Muster_App_FileGuardRuleView: Sendable {
@@ -4174,7 +4174,7 @@ public nonisolated struct Muster_App_FileGuardView: @unchecked Sendable {
   }
 
   /// The rules section: the extension's rules, or before it is installed
-  /// the draft a profile installs first (ADR 0522).
+  /// the draft a profile installs first (ADR 0023).
   public var showsRules: Bool {
     get {_storage._showsRules}
     set {_uniqueStorage()._showsRules = newValue}
@@ -4369,7 +4369,7 @@ public nonisolated struct Muster_App_Effect: Sendable {
     set {ef = .sendDiagnostic(newValue)}
   }
 
-  /// macOS: the menu bar and Settings (ADR 0436)
+  /// macOS: the menu bar and Settings (ADR 0017)
   public var copyText: Muster_App_CopyText {
     get {
       if case .copyText(let v)? = ef {return v}
@@ -4387,7 +4387,7 @@ public nonisolated struct Muster_App_Effect: Sendable {
     set {ef = .fileGuard(newValue)}
   }
 
-  /// The composer's recording, recognized by the OS (ADR 0503); macOS and
+  /// The composer's recording, recognized by the OS (ADR 0010); macOS and
   /// iOS only, answered with SpeechFacts.
   public var transcribeSpeech: Muster_App_TranscribeSpeech {
     get {
@@ -4412,11 +4412,11 @@ public nonisolated struct Muster_App_Effect: Sendable {
     case finishDesktopUpdate(Muster_App_FinishDesktopUpdate)
     case activateNetwork(Muster_App_ActivateNetwork)
     case sendDiagnostic(Muster_App_SendDiagnostic)
-    /// macOS: the menu bar and Settings (ADR 0436)
+    /// macOS: the menu bar and Settings (ADR 0017)
     case copyText(Muster_App_CopyText)
     /// macOS only; answered with FileGuardFacts
     case fileGuard(Muster_App_FileGuardEffect)
-    /// The composer's recording, recognized by the OS (ADR 0503); macOS and
+    /// The composer's recording, recognized by the OS (ADR 0010); macOS and
     /// iOS only, answered with SpeechFacts.
     case transcribeSpeech(Muster_App_TranscribeSpeech)
 
@@ -4425,7 +4425,7 @@ public nonisolated struct Muster_App_Effect: Sendable {
   public init() {}
 }
 
-/// Effect.transcribe_speech (ADR 0503): turn one recording into text with the
+/// Effect.transcribe_speech (ADR 0010): turn one recording into text with the
 /// OS's own speech recognizer (Apple's Speech framework). Rust chose the
 /// provider, the locale and whether a server may help; the shell asks for the
 /// Speech Recognition permission if it was never asked, recognizes, and
@@ -4884,7 +4884,7 @@ public nonisolated struct Muster_App_EffectResult: Sendable {
   public init() {}
 }
 
-/// One service device in the switcher (ADR 0389).
+/// One service device in the switcher (ADR 0020).
 public nonisolated struct Muster_App_DeviceChoice: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5259,7 +5259,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
     set {_uniqueStorage()._serviceDevices = newValue}
   }
 
-  /// The device switcher above Agents and Terminals (ADR 0389).
+  /// The device switcher above Agents and Terminals (ADR 0020).
   public var devicePicker: Muster_App_DevicePickerView {
     get {_storage._devicePicker ?? Muster_App_DevicePickerView()}
     set {_uniqueStorage()._devicePicker = newValue}
@@ -5408,7 +5408,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `vision`. Subsequent reads from it will return its default value.
   public mutating func clearVision() {_uniqueStorage()._vision = nil}
 
-  /// The AX agent's endpoint and app list (ADR 0534 D5); `supported` only
+  /// The AX agent's endpoint and app list (archived ADR 0534 D5); `supported` only
   /// from a macOS desktop's musterd. Never carries a session token.
   public var axAgent: Muster_V1_AxAgentStatus {
     get {_storage._axAgent ?? Muster_V1_AxAgentStatus()}
@@ -5419,7 +5419,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `axAgent`. Subsequent reads from it will return its default value.
   public mutating func clearAxAgent() {_uniqueStorage()._axAgent = nil}
 
-  /// Settings › Voice input (ADR 0377)
+  /// Settings › Voice input (ADR 0010)
   public var voiceInput: Muster_V1_VoiceInputStatus {
     get {_storage._voiceInput ?? Muster_V1_VoiceInputStatus()}
     set {_uniqueStorage()._voiceInput = newValue}
@@ -5465,7 +5465,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `sessionLoad`. Subsequent reads from it will return its default value.
   public mutating func clearSessionLoad() {_uniqueStorage()._sessionLoad = nil}
 
-  /// macOS desktop only (ADR 0378)
+  /// macOS desktop only (ADR 0023)
   public var fileGuard: Muster_App_FileGuardView {
     get {_storage._fileGuard ?? Muster_App_FileGuardView()}
     set {_uniqueStorage()._fileGuard = newValue}
@@ -5475,7 +5475,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `fileGuard`. Subsequent reads from it will return its default value.
   public mutating func clearFileGuard() {_uniqueStorage()._fileGuard = nil}
 
-  /// the open problem report (ADR 0391); absent when closed
+  /// the open problem report (ADR 0022); absent when closed
   public var report: Muster_App_ReportView {
     get {_storage._report ?? Muster_App_ReportView()}
     set {_uniqueStorage()._report = newValue}
@@ -5485,7 +5485,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `report`. Subsequent reads from it will return its default value.
   public mutating func clearReport() {_uniqueStorage()._report = nil}
 
-  /// phones only (ADR 0417); absent when hidden
+  /// phones only (ADR 0021); absent when hidden
   public var appUpdate: Muster_App_AppUpdatePrompt {
     get {_storage._appUpdate ?? Muster_App_AppUpdatePrompt()}
     set {_uniqueStorage()._appUpdate = newValue}
@@ -5495,7 +5495,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `appUpdate`. Subsequent reads from it will return its default value.
   public mutating func clearAppUpdate() {_uniqueStorage()._appUpdate = nil}
 
-  /// The menu bar summary (ADR 0435): macOS desktops only, absent on phones
+  /// The menu bar summary (ADR 0017): macOS desktops only, absent on phones
   /// and in embedded cores.
   public var menuBar: Muster_App_MenuBarView {
     get {_storage._menuBar ?? Muster_App_MenuBarView()}
@@ -5506,7 +5506,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `menuBar`. Subsequent reads from it will return its default value.
   public mutating func clearMenuBar() {_uniqueStorage()._menuBar = nil}
 
-  /// Sharing and this Mac's displays (ADR 0436): macOS desktops only.
+  /// Sharing and this Mac's displays (ADR 0017): macOS desktops only.
   public var desk: Muster_App_DeskView {
     get {_storage._desk ?? Muster_App_DeskView()}
     set {_uniqueStorage()._desk = newValue}
@@ -5525,7 +5525,7 @@ public nonisolated struct Muster_App_ViewModel: @unchecked Sendable {
   /// Clears the value of `monitors`. Subsequent reads from it will return its default value.
   public mutating func clearMonitors() {_uniqueStorage()._monitors = nil}
 
-  /// A one-shot request to show a Settings page (ADR 0436).
+  /// A one-shot request to show a Settings page (ADR 0017).
   public var settingsSection: Muster_App_SettingsTarget {
     get {_storage._settingsSection ?? Muster_App_SettingsTarget()}
     set {_uniqueStorage()._settingsSection = newValue}
@@ -5932,7 +5932,7 @@ public nonisolated struct Muster_App_AgentsView: @unchecked Sendable {
     set {_uniqueStorage()._creating = newValue}
   }
 
-  /// Desktop session creation (ADR 0150): the desktops it can target, the
+  /// Desktop session creation (ADR 0007): the desktops it can target, the
   /// apps it creates in, whether one is under way, and the input of the last
   /// one that was refused, to correct and submit again.
   public var nativeCreateHosts: [Muster_V1_MemberView] {
@@ -5959,7 +5959,7 @@ public nonisolated struct Muster_App_AgentsView: @unchecked Sendable {
   /// Clears the value of `nativeCreateDraft`. Subsequent reads from it will return its default value.
   public mutating func clearNativeCreateDraft() {_uniqueStorage()._nativeCreateDraft = nil}
 
-  /// the one creation form (ADR 0389)
+  /// the one creation form (ADR 0020)
   public var newSession: Muster_App_NewSessionView {
     get {_storage._newSession ?? Muster_App_NewSessionView()}
     set {_uniqueStorage()._newSession = newValue}
@@ -5984,7 +5984,7 @@ public nonisolated struct Muster_App_AgentsView: @unchecked Sendable {
     set {_uniqueStorage()._sessions = newValue}
   }
 
-  /// How each session in `sessions` was started (ADR 0212): one label per
+  /// How each session in `sessions` was started (ADR 0004): one label per
   /// entry, in the same order; empty when the launch is unknown.
   public var launchLabels: [String] {
     get {_storage._launchLabels}
@@ -6179,7 +6179,7 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
   }
 
   /// Empty-composer hint, never user input. It is the suggestion when there
-  /// is one (ghost text, ADR 0413), otherwise the app's own hint.
+  /// is one (ghost text, ADR 0010), otherwise the app's own hint.
   public var composerPlaceholder: String {
     get {_storage._composerPlaceholder}
     set {_uniqueStorage()._composerPlaceholder = newValue}
@@ -6267,7 +6267,7 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._compactWrapUpIds = newValue}
   }
 
-  /// The composer's model and effort (ADR 0377): the selected option, else
+  /// The composer's model and effort (ADR 0010): the selected option, else
   /// the model the transcript last recorded; empty when unknown.
   public var currentModel: String {
     get {_storage._currentModel}
@@ -6327,7 +6327,7 @@ public nonisolated struct Muster_App_ChatView: @unchecked Sendable {
     set {_uniqueStorage()._subagentGroups = newValue}
   }
 
-  /// The open chat's row key when End process is offered (ADR 0540), empty
+  /// The open chat's row key when End process is offered (ADR 0008), empty
   /// otherwise. The shell captures it when its confirmation opens.
   public var endProcessKey: String {
     get {_storage._endProcessKey}
@@ -6361,7 +6361,7 @@ public nonisolated struct Muster_App_SubagentGroup: Sendable {
   public init() {}
 }
 
-/// Voice input in the composer (ADR 0377, ADR 0503). The shell records; Rust
+/// Voice input in the composer (ADR 0010). The shell records; Rust
 /// has the device's own recognizer (Effect.transcribe_speech) or the owner's
 /// speech-to-text service turn the recording into text and answers here.
 public nonisolated struct Muster_App_ComposerVoiceView: Sendable {
@@ -6383,11 +6383,11 @@ public nonisolated struct Muster_App_ComposerVoiceView: Sendable {
   public var error: String = String()
 
   /// Voice input is possible here but not yet set up: the mic is shown and
-  /// opens the voice settings instead of recording (ADR 0389).
+  /// opens the voice settings instead of recording (ADR 0020).
   public var setup: Bool = false
 
   /// The recording will be recognized on this device: the shell asks for the
-  /// Speech Recognition permission before it records (ADR 0503).
+  /// Speech Recognition permission before it records (ADR 0010).
   public var onDevice: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -6469,12 +6469,12 @@ public nonisolated struct Muster_App_ChatBlock: Sendable {
 
   /// working only: "" when children are complete; otherwise "unloaded",
   /// "loading" or "failed" (with details_error). An expanded block whose
-  /// details are unloaded or failed asks with AgentLoadWork (ADR 0160).
+  /// details are unloaded or failed asks with AgentLoadWork (ADR 0010).
   public var details: String = String()
 
   public var detailsError: String = String()
 
-  /// working only (ADR 0411): the live Working block of a running turn. Absent
+  /// working only (ADR 0010): the live Working block of a running turn. Absent
   /// on every other block.
   public var progress: Muster_App_ChatTurnProgress {
     get {_progress ?? Muster_App_ChatTurnProgress()}
@@ -6487,7 +6487,7 @@ public nonisolated struct Muster_App_ChatBlock: Sendable {
 
   /// admitted_send only: "" plain, "attention" (not yet confirmed in the
   /// conversation) or "failed". Shells style by this, never by the title,
-  /// which is display text in the person's language (ADR 0412).
+  /// which is display text in the person's language (ADR 0018).
   public var tone: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -6498,7 +6498,7 @@ public nonisolated struct Muster_App_ChatBlock: Sendable {
   fileprivate var _progress: Muster_App_ChatTurnProgress? = nil
 }
 
-/// A running turn's clock and tokens, decided by Shared Rust (ADR 0411). The
+/// A running turn's clock and tokens, decided by Shared Rust (ADR 0010). The
 /// shell shows the block's title, then the elapsed time it ticks from
 /// started_unix, then tokens_label, joined with " · ".
 public nonisolated struct Muster_App_ChatTurnProgress: Sendable {
@@ -6740,7 +6740,7 @@ public nonisolated struct Muster_App_TerminalView: @unchecked Sendable {
     set {_uniqueStorage()._nativeSources = newValue}
   }
 
-  /// The source application's appearance (ADR 0376); absent = client default.
+  /// The source application's appearance (ADR 0015); absent = client default.
   public var theme: Muster_V1_TerminalTheme {
     get {_storage._theme ?? Muster_V1_TerminalTheme()}
     set {_uniqueStorage()._theme = newValue}
@@ -6930,7 +6930,7 @@ public nonisolated struct Muster_App_TraceSpan: Sendable {
 
   /// The person's message that opens a turn (a `turn` span). Shells find a
   /// turn's start by this, not by the title, which is display text in the
-  /// app's language (ADR 0412 slice 3b).
+  /// app's language (archived ADR 0412 slice 3b).
   public var userMessage: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -7021,7 +7021,7 @@ public nonisolated struct Muster_App_MessagePart: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// markdown | code | mermaid (ADR 0392); shells show an unknown kind as code
+  /// markdown | code | mermaid (ADR 0010); shells show an unknown kind as code
   public var kind: String = String()
 
   public var text: String = String()
@@ -7194,7 +7194,7 @@ public nonisolated struct Muster_App_PendingAgentSend: Sendable {
 
 /// A confirmation shown before the action is sent: inline in the panel,
 /// which never takes key focus for a sheet; a sheet or an alert in Settings
-/// (ADR 0436).
+/// (ADR 0017).
 public nonisolated struct Muster_App_Confirm: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7352,7 +7352,7 @@ public nonisolated struct Muster_App_MenuBarView: @unchecked Sendable {
   /// Clears the value of `sessionsMore`. Subsequent reads from it will return its default value.
   public mutating func clearSessionsMore() {_uniqueStorage()._sessionsMore = nil}
 
-  /// ADR 0366: an offline host's activity is unconfirmed
+  /// ADR 0009: an offline host's activity is unconfirmed
   public var offlineHosts: [Muster_App_MenuHostNotice] {
     get {_storage._offlineHosts}
     set {_uniqueStorage()._offlineHosts = newValue}
@@ -7364,7 +7364,7 @@ public nonisolated struct Muster_App_MenuBarView: @unchecked Sendable {
     set {_uniqueStorage()._sessionsEmpty = newValue}
   }
 
-  /// Rust order (ADR 0389), at most 6
+  /// Rust order (ADR 0020), at most 6
   public var devices: [Muster_App_MenuDeviceRow] {
     get {_storage._devices}
     set {_uniqueStorage()._devices = newValue}
@@ -7465,19 +7465,19 @@ public nonisolated struct Muster_App_MenuSessionRow: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// device, provider and session ID (ADR 0103/0104)
+  /// device, provider and session ID (ADR 0009)
   public var key: String = String()
 
   public var kind: Muster_App_MenuSessionKind = .menuSessionUnspecified
 
   public var title: String = String()
 
-  /// client once, then device (ADR 0366)
+  /// client once, then device (ADR 0009)
   public var originLabel: String = String()
 
   public var hint: String = String()
 
-  /// WORKING only (ADR 0411)
+  /// WORKING only (ADR 0010)
   public var progress: Muster_App_ChatTurnProgress {
     get {_progress ?? Muster_App_ChatTurnProgress()}
     set {_progress = newValue}
@@ -7499,7 +7499,7 @@ public nonisolated struct Muster_App_MenuSessionRow: Sendable {
 }
 
 /// One offline host whose last known sessions needed the person or were
-/// working: "Mac-B is offline · 2 sessions unconfirmed" (ADR 0366).
+/// working: "Mac-B is offline · 2 sessions unconfirmed" (ADR 0009).
 public nonisolated struct Muster_App_MenuHostNotice: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -7553,7 +7553,7 @@ public nonisolated struct Muster_App_MenuPanel: Sendable {
 }
 
 /// Intent.menu_action: any PanelAction, from the panel or Settings: its id,
-/// for the `key` of the message that carries it (ADR 0436). A session row
+/// for the `key` of the message that carries it (ADR 0017). A session row
 /// sends "open" to open its conversation in the main window.
 public nonisolated struct Muster_App_MenuAction: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -7814,7 +7814,7 @@ public nonisolated struct Muster_App_DeskView: @unchecked Sendable {
     set {_uniqueStorage()._interface = newValue}
   }
 
-  /// "Connect over" (ADR 0452)
+  /// "Connect over" (ADR 0017)
   public var interfaceOptions: [Muster_App_DeskChoice] {
     get {_storage._interfaceOptions}
     set {_uniqueStorage()._interfaceOptions = newValue}
@@ -8057,7 +8057,7 @@ public nonisolated struct Muster_App_DeskCandidateRow: Sendable {
   fileprivate var _add: Muster_App_PanelAction? = nil
 }
 
-/// One side of one Mac another Mac can be put on (ADR 0451).
+/// One side of one Mac another Mac can be put on (ADR 0017).
 public nonisolated struct Muster_App_DeskPlaceOption: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -8647,7 +8647,8 @@ public nonisolated struct Muster_App_DisconnectedMonitor: Sendable {
 }
 
 /// This Mac's displays (ViewModel.monitors). Remote groups, Dim all and
-/// Restore are ADR 0433's and take the next free numbers.
+/// Restore belong to a later monitors slice (ADR 0017) and take the next
+/// free numbers.
 public nonisolated struct Muster_App_MonitorsView: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -8662,7 +8663,7 @@ public nonisolated struct Muster_App_MonitorsView: Sendable {
   /// "This Mac"
   public var scopeLabel: String = String()
 
-  /// this Mac's only, until ADR 0433
+  /// this Mac's only, until archived ADR 0433
   public var groups: [Muster_App_MonitorGroup] = []
 
   public var disconnected: [Muster_App_DisconnectedMonitor] = []
@@ -8795,7 +8796,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
     set {op = .moveTile(newValue)}
   }
 
-  /// a DeskPlaceOption, applied at once (ADR 0451)
+  /// a DeskPlaceOption, applied at once (ADR 0017)
   public var place: Muster_V1_DeskPlace {
     get {
       if case .place(let v)? = op {return v}
@@ -8829,7 +8830,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
     case selectTile(String)
     /// the inspector's X and Y
     case moveTile(Muster_App_MoveTile)
-    /// a DeskPlaceOption, applied at once (ADR 0451)
+    /// a DeskPlaceOption, applied at once (ADR 0017)
     case place(Muster_V1_DeskPlace)
     /// Pause Sharing and Quit; echoed in DeskView.paused_for_quit
     case pauseForQuit(UInt64)
@@ -8841,7 +8842,7 @@ public nonisolated struct Muster_App_DeskIntent: Sendable {
 
 /// A member's share right turned off. app-core drops `on: true`: a share
 /// is turned on only through DeskMemberRow.share_action and its Confirm,
-/// so no surface grants in one click (ADR 0436 §5).
+/// so no surface grants in one click (archived ADR 0436 §5).
 public nonisolated struct Muster_App_DeskShare: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

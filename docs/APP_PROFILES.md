@@ -4,12 +4,12 @@ Status: the profile form decided in ARCHITECTURE.md §3.6.4 (pending decision
 6, "yes"), in use since 2026-10-04 for Codex and Claude Code, including
 the record grammar of the two JSONL sources (step 3). Since
 2026-10-31 DeepSeek Harness is the first app added as a profile (step 5),
-viewed ([ADR 0073](adr/0073-deepseek-harness-session-viewing.md)) and driven
+viewed ([ADR 0012](adr/0012-deepseek-harness.md)) and driven
 through Muster's plugin inside it rather than Accessibility
-([ADR 0074](adr/0074-deepseek-harness-plugin-control.md)). Orca has a
+([ADR 0012](adr/0012-deepseek-harness.md)). Orca has a
 profile too: its chats are read from its own store, and a `[runtime]` table
 names the local interface the app itself serves
-([ADR 0340](adr/0340-orca-app-provider.md)).
+([ADR 0011](adr/0011-orca.md)).
 
 A profile describes one desktop app whose sessions Muster views and
 controls: who it is, how its windows and sessions are found, what its
@@ -60,13 +60,13 @@ given. Wherever `labels` appears it is either a list of strings or
 ### `[capabilities]`
 
 The rules here describe the current implementation.
-[ADR 0093](adr/0093-app-and-cli-capability-control-design.md) proposes separating
+[ADR 0013](adr/0013-agent-providers.md) proposes separating
 typed capabilities from their execution routes, allowing a verified App session
 to use plugins and AX for different capabilities. That proposal is not active:
 the exclusivity and capability derivation below still apply. Independent CLI
 sessions retain their own identity and capabilities, not these App profiles.
 
-[ADR 0095](adr/0095-shared-ax-navigation-and-preparation.md) implements shared
+[ADR 0006](adr/0006-accessibility-control.md) implements shared
 bounded AX session navigation without changing these capability rules. Codex
 thread IDs and uniquely mapped Claude desktop IDs can navigate directly; fresh
 exact-session AX evidence is still required. Selection hands its opaque verified
@@ -80,7 +80,7 @@ ChatGPT and Claude remain AX-controlled Apps, with no event-only Hook plugin.
 | `interrupt` | A running turn can be interrupted |
 | `files` | The session's working tree, files and git history can be browsed |
 | `model_options` | Native agent and Chat modes offer model and effort choices |
-| `end_process` | The idle process serving one session may be ended; off unless declared. Only `claude.toml` declares it, for Claude Code desktop workers on macOS, and the host still verifies each worker right before it signals ([ADR 0540](adr/0540-end-a-sessions-idle-process.md)) |
+| `end_process` | The idle process serving one session may be ended; off unless declared. Only `claude.toml` declares it, for Claude Code desktop workers on macOS, and the host still verifies each worker right before it signals ([ADR 0008](adr/0008-native-cli-sessions.md)) |
 
 A profile has at most one of `[controls]`, `[plugin]` and `[runtime]`: an
 app is driven through controls its profile records, through Muster's plugin
@@ -220,7 +220,7 @@ Accessibility-driven session; only the Accessibility steps are skipped.
 The app's sessions are driven through an interface the app itself serves
 on this Mac, which Muster finds through a descriptor file the app writes
 into its data directory while it runs (`muster_agent::orca_ide`; Orca,
-[ADR 0340](adr/0340-orca-app-provider.md)). Nothing of Muster's runs
+[ADR 0011](adr/0011-orca.md)). Nothing of Muster's runs
 inside the app. It excludes `[controls]` and `[plugin]`, needs no
 `[source]` table, and the app's windows are never scanned. Every exchange
 is bound to the serving process, verified against the app's signing
@@ -235,9 +235,9 @@ requirement, and the daemon's rules apply as for `[plugin]`. Like
 
 A profile declares only what the build offers. Orca's declares what its
 interface offers, and it is offered on every Mac that runs Orca: there is
-no owner's switch (ADR 0502, superseding ADR 0340 section 14). A daemon
+no owner's switch (ADR 0011, superseding archived ADR 0340 section 14). A daemon
 still advertises `agent.orca-ide.control.v1` for clients built before
-ADR 0502, which offer Orca's operations only where it is advertised.
+archived ADR 0502, which offer Orca's operations only where it is advertised.
 
 ### `[controls]`: the agent conversation
 
@@ -252,21 +252,21 @@ viewed, or driven through its `[plugin]` (DeepSeek Harness) or `[runtime]`
 | `draft` | `value` | How the prompt is put into the composer: set its value (ProseMirror re-reads its DOM). The engine then waits for the exact echo before any press |
 | `placeholders` | list | What an empty composer reports as its value (Codex: "Do anything"); never a draft |
 | `auxiliary_regions` | list, optional | Names of landmark regions that hold a conversation of their own, such as Claude's "Side chat"; a composer, submit or queued-message control inside one is not the session's |
-| `transcript_regions` | list, optional | Names of application groups that hold the conversation's transcript (Claude: "Chat messages"); control and sidebar scans do not walk into one, so a long conversation cannot exhaust their node limit (ADR 0307) |
-| `skip_panels` | bool, optional | The panels around the conversation hold no composer, Send, Stop, question form or queued prompt: complementary landmarks (asides), such as Claude's session sidebar and activity panel, and landmark regions inside another landmark region, such as Claude's side panel showing a file inside its primary pane; the control, question and queue walks do not walk into one (ADR 0307) |
+| `transcript_regions` | list, optional | Names of application groups that hold the conversation's transcript (Claude: "Chat messages"); control and sidebar scans do not walk into one, so a long conversation cannot exhaust their node limit (ADR 0006) |
+| `skip_panels` | bool, optional | The panels around the conversation hold no composer, Send, Stop, question form or queued prompt: complementary landmarks (asides), such as Claude's session sidebar and activity panel, and landmark regions inside another landmark region, such as Claude's side panel showing a file inside its primary pane; the control, question and queue walks do not walk into one (ADR 0006) |
 | `composer` | selector | The text area a prompt is drafted in |
 | `send` | selector | The control that submits it; looked up again when sending, since it may appear only with text and give way to Stop |
 | `stop` | selector | The control that stops the running turn; an enabled one means a turn is running, and an interrupt presses it |
 | `approve` | selector | The options of a pending permission prompt, each offered by its name |
 | `approval_scope` | `web-area` (default) or `main-conversation` | Require complete bound ancestry; the latter requires a main landmark and excludes complementary/navigation/tab panels |
-| `permission_card_prefixes` | list of nonempty strings, optional | Name prefixes of a permission group (Claude: "Permission request:" and the computer-use access card's "Claude wants to use "); expose only its exact enabled approval controls and include its request text. A named group inside a card belongs to that card; two cards withhold decisions (ADR 0461) |
-| `approval_menu` | optional table with trigger, primary and once labels | Recognize a split control on a named card. Only an explicit one-time response can expand the popup and select the matching item in its linked menu (ADR 0481). |
+| `permission_card_prefixes` | list of nonempty strings, optional | Name prefixes of a permission group (Claude: "Permission request:" and the computer-use access card's "Claude wants to use "); expose only its exact enabled approval controls and include its request text. A named group inside a card belongs to that card; two cards withhold decisions (ADR 0020) |
+| `approval_menu` | optional table with trigger, primary and once labels | Recognize a split control on a named card. Only an explicit one-time response can expand the popup and select the matching item in its linked menu (ADR 0006). |
 | `sessions` | table | How sessions are listed (below) |
-| `bound_window` | bool, optional | The app can show a session per window, so an operation is bound to the one window that shows its session and nothing is read or pressed in another (Claude, Codex; ADR 0296). False: the application is read as a whole |
+| `bound_window` | bool, optional | The app can show a session per window, so an operation is bound to the one window that shows its session and nothing is read or pressed in another (Claude, Codex; ADR 0016). False: the application is read as a whole |
 | `pages` | table, optional | How a page's URL names what it shows, for the page a navigation leaves and returns to. `code`: the form of a session page, `desktop-id` (the app's own id of the conversation, which its registry maps to the session; Claude), or `thread` (the session's id itself; Codex). `chat` (`host`, `segment`): a Chat conversation is `https://<host><segment><uuid>`; where the profile also has a `[chat]` table, `segment` must equal `[chat.url] segment`, or the build fails. The forms of `code` are a closed set that code interprets: an app whose session page has another form needs a new form in `profile::CodePage` and its reading in `navigation_restore`, a code change and not profile data alone |
 | `queue` | table, optional | The app's queue of prompts sent while a turn runs: `row` (a control only a queued row carries), `send_now`, `delete`, and `delete_returns_text` (default `false`; `true` when deleting puts the message back into the composer, so a delete needs an empty composer and clears only the returned text) |
-| `questions` | table, optional | Question cards: `submit`, `next`, `back`, `other` labels, each list in order of preference (the first label that names exactly one control decides; ADR 0461); `paged` (one page per question), `refresh_renderer` (ask Chromium for a fresh read), `button_choices` (a single-select card of plain buttons answers on press), `immediate_suggestions` (optional suggestion cards answer on press) |
-| `questions.recommended_suffix` | string, optional | Exact trailing text that becomes a separate badge on the first matching option in each question. Its full and displayed names must identify a single control (ADR 0465). |
+| `questions` | table, optional | Question cards: `submit`, `next`, `back`, `other` labels, each list in order of preference (the first label that names exactly one control decides; ADR 0020); `paged` (one page per question), `refresh_renderer` (ask Chromium for a fresh read), `button_choices` (a single-select card of plain buttons answers on press), `immediate_suggestions` (optional suggestion cards answer on press) |
+| `questions.recommended_suffix` | string, optional | Exact trailing text that becomes a separate badge on the first matching option in each question. Its full and displayed names must identify a single control (ADR 0006). |
 | `questions.skip` | labels, optional | Footer commands excluded from shortened option names. Muster never activates these commands. |
 
 A selector is `roles` (Accessibility roles, e.g. `["AXButton"]`), `attrs`
@@ -278,7 +278,7 @@ else the description, which finds a Chromium button labelled only by
 
 | `kind` | Fields | Meaning |
 |---|---|---|
-| `sidebar` | `landmarks` (navigation and complementary landmarks list sessions too), `standalone_title` (one exact title with recognized status/delegation metadata; incomplete or ambiguous labels refuse selection), `separate_conversation_views` (each conversation is its own web area beside the app shell, so the sidebar walk may skip those views; false when one web area holds both the list and the conversation), `outside_main` (optional: the list sits beside the main landmark, so the sidebar walk skips the main landmark and reads it only when it finds no list beside it; ADR 0307), `more` (`prefix`, `suffix`: the control that lists older sessions, named `<prefix><count><suffix>`), `in_window` (optional; `sidebars`: what the sidebar's landmark is named, `identifiers`: optional identifiers of a node that is the sidebar whatever it is named, `unavailable`: the heading of the alert the app shows while its service cannot be reached. Its optional `disclosure` table gives the `show` and `hide` prefixes and the counted `sessions`, `pending` and `unread` labels of a nested session list. The app driver supplies the registered parent and child. A look that reads one window only, for an operation bound to a window or while the app is not in front, then reads inside the conversation's web area and takes only that landmark as the list) | Rows in the app shell's sidebar |
+| `sidebar` | `landmarks` (navigation and complementary landmarks list sessions too), `standalone_title` (one exact title with recognized status/delegation metadata; incomplete or ambiguous labels refuse selection), `separate_conversation_views` (each conversation is its own web area beside the app shell, so the sidebar walk may skip those views; false when one web area holds both the list and the conversation), `outside_main` (optional: the list sits beside the main landmark, so the sidebar walk skips the main landmark and reads it only when it finds no list beside it; ADR 0006), `more` (`prefix`, `suffix`: the control that lists older sessions, named `<prefix><count><suffix>`), `in_window` (optional; `sidebars`: what the sidebar's landmark is named, `identifiers`: optional identifiers of a node that is the sidebar whatever it is named, `unavailable`: the heading of the alert the app shows while its service cannot be reached. Its optional `disclosure` table gives the `show` and `hide` prefixes and the counted `sessions`, `pending` and `unread` labels of a nested session list. The app driver supplies the registered parent and child. A look that reads one window only, for an operation bound to a window or while the app is not in front, then reads inside the conversation's web area and takes only that landmark as the list) | Rows in the app shell's sidebar |
 
 ### `[chat]`: the app's Chat mode (optional)
 
@@ -340,7 +340,7 @@ placeholder handling, and the scoped Queue control, including exclusion of
 the adjacent Markdown editor. These variants are not new live recordings
 and do not establish installed-daemon or real-send acceptance.
 
-### Composer suggestions (2026-10-17, updated 2026-12-09 for ADR 0413 and 0442)
+### Composer suggestions (2026-10-17, updated 2026-12-09 for ADRs 0010 and 0007)
 
 After a turn completes, the Codex desktop app (ChatGPT 26.1002, CLI
 0.163.0-alpha.10.2) can show a predicted next user message as the gray
@@ -355,7 +355,7 @@ App-server 0.163 through 0.174 reject `thread/prediction/request` as not
 implemented, and `experimentalPredictionMode` forks need the parent thread
 loaded. A second app-server cannot load the parent while the app holds its
 writer. Claude.app keeps no suggestion on disk or in the Accessibility tree
-either. ADR 0413 records the sources Muster uses instead.
+either. ADR 0010 records the sources Muster uses instead.
 
 **Desktop Codex sessions.** `muster_agent::prediction` asks for its own
 suggestion, only for a watched session: when the session is first watched,
@@ -379,7 +379,7 @@ an unknown turn id (`turn not found`). The fork is never persisted, and the
 source thread is not written.
 
 **Desktop Claude sessions.** On a Mac, musterd first reads Claude Desktop's
-own suggestion (ADR 0442), but only when the session is already on screen
+own suggestion (ADR 0007), but only when the session is already on screen
 with an attached controller, its turn is idle, the Mac is unlocked, nobody
 has used the keyboard or pointer for 30 seconds, and no other desktop task or
 Locked Use transaction holds the app. After 3 seconds it runs the **Read
@@ -392,7 +392,7 @@ turn. Otherwise, or when the read gives nothing, the same trigger runs
 with the prediction prompt, from the session's working directory. The fork is
 not saved and has no tools. It is not started when the transcript is over
 32 MiB (`unavailable:too-large`) or the working directory no longer exists
-(`unavailable:cwd-missing`), ADR 0536. A Claude turn has ended when the
+(`unavailable:cwd-missing`), ADR 0008. A Claude turn has ended when the
 transcript's newest non-sidechain record is an assistant message whose
 `stop_reason` is `end_turn`, `stop_sequence` or `refusal`.
 
@@ -442,7 +442,7 @@ scoped to the parent. Only these separate child files read `isSidechain`
 messages; parent transcripts retain their sidechain filtering. Orca keeps a
 sub-agent's rows in its chat's journal: each producer with visible rows is a
 child `orca-subagent:<session>:<sub-agent>` whose history is those rows
-(ADR 0340, section 13).
+(ADR 0011, section 13).
 
 Shared Rust projects the relationship and read-only flag, scopes navigation to
 the same device, hides composer/approval/interrupt controls, and rejects
@@ -495,7 +495,7 @@ or unreadable native draft, changed session, local input or lost authorization
 stops the probe. The client exposes the result for explicit use and discards it
 after the session's turn changes; it does not generate a substitute suggestion.
 musterd also runs the same probe by itself for a watched Claude Desktop
-session's composer suggestion, only under the conditions of ADR 0442 (see
+session's composer suggestion, only under the conditions of ADR 0007 (see
 "Composer suggestions").
 
 Claude may omit an older pending task proposal from the current accessibility

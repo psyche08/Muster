@@ -1,4 +1,4 @@
-//! Desk lanes (ADR 0452): a QUIC connection to a member on a socket bound to
+//! Desk lanes (ADR 0017): a QUIC connection to a member on a socket bound to
 //! one local interface, beside the member's PeerLink connection and outside
 //! it. MagicSock never sees a lane, the relay never carries one, a lane is
 //! not in `Node::connections`, and a lane carries only the service streams
@@ -139,7 +139,7 @@ impl LaneKind {
 }
 
 /// Which interface this Mac's lanes may use: its owner's
-/// `muster desk options --interface` (ADR 0452). Explicit choices are per
+/// `muster desk options --interface` (ADR 0017). Explicit choices are per
 /// end: they bind this Mac's lane socket only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LaneBinding {
@@ -343,7 +343,7 @@ pub enum LaneEvent {
     Interfaces,
 }
 
-/// A peer's lane as status shows it (ADR 0452 `DeskLaneState`).
+/// A peer's lane as status shows it (ADR 0017 `DeskLaneState`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneState {
     Up,
@@ -730,7 +730,7 @@ impl Lanes {
 
     /// This Mac's lane interfaces as the driver last read them, for status.
     /// Never reads the system itself, so status may ask on every tick:
-    /// while no lane is wanted nothing is read (ADR 0452 §2) and nothing is
+    /// while no lane is wanted nothing is read (archived ADR 0452 §2) and nothing is
     /// listed.
     pub(crate) fn interfaces(&self) -> Vec<LaneInterface> {
         let state = self.state.lock().unwrap();

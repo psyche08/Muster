@@ -1,5 +1,5 @@
 //! AX adapter for the coding composer's model and effort menus: a session's
-//! web area, or a new session's form before its first message (ADR 0181).
+//! web area, or a new session's form before its first message (ADR 0007).
 use super::*;
 use crate::macos::app_keys;
 use muster_agent::{
@@ -167,7 +167,7 @@ async fn close(scope: &impl Scope, kind: Kind) -> Result<(), Error> {
     // scope, which on a new-session form walks the page twice besides the
     // snapshot, about 250 ms a read. A 1 s budget allowed three or four
     // reads, the first right after the press, and timed out (1056-1137 ms)
-    // on a Mac whose Claude was busy (ADR 0194).
+    // on a Mac whose Claude was busy (ADR 0007).
     let picker = &picker;
     Step::new("close model/effort menu", Duration::from_secs(2))
         .until(ECHO_POLL, || async move {
@@ -282,7 +282,7 @@ enum Key {
 
 /// Focuses `item`, proves that the app's focused element and window are
 /// exactly it and the scope's window, and sends one key to the app through
-/// `app_keys::send`: application-directed input by the route ADR 0528
+/// `app_keys::send`: application-directed input by the route ADR 0006
 /// picks, never global input or the pointer (the way `native_organization`
 /// opens its submenus).
 async fn focused_key(scope: &impl Scope, item: &Element, key: Key) -> Result<(), Error> {
@@ -521,7 +521,7 @@ async fn press_effort(scope: &impl Scope, effort: &str) -> Result<String, Error>
 }
 
 /// Chooses a new session's model and effort on its form and reads both back
-/// before anything is drafted (ADR 0181). Empty names keep the app's choice.
+/// before anything is drafted (ADR 0007). Empty names keep the app's choice.
 /// A name the app does not offer refuses with `options::CREATE_REFUSED`.
 /// Returns what the pickers show, for one last read-only comparison just
 /// before the first message.

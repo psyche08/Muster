@@ -1,4 +1,4 @@
-//! End process for a Claude desktop worker (ADR 0540): what its children
+//! End process for a Claude desktop worker (ADR 0008): what its children
 //! are, one SIGTERM to the worker's own pid, and whether it is still alive.
 //! `muster_agent`'s `end_desktop_process` decides whether to call
 //! [`terminate_worker`] at all; nothing here chooses a process.

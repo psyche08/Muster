@@ -1,9 +1,9 @@
 //! A notification-style banner at the top right of the main display while
-//! Muster works in a desktop app the person may be using (ADR 0087). AppKit
+//! Muster works in a desktop app the person may be using (ADR 0004). AppKit
 //! windows need a main thread the daemon does not own, so the banner lives in
 //! a short helper process (`muster-panel --muster-notice`, from the bundle's
 //! `Contents/Helpers`: an AppKit process in `Contents/MacOS` would take the
-//! app's Launch Services identity, ADR 0128). Dropping the handle closes it;
+//! app's Launch Services identity, ADR 0018). Dropping the handle closes it;
 //! so does the daemon exiting, or [`LIFETIME`].
 
 use std::{

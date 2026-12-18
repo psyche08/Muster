@@ -2,7 +2,7 @@ using Muster.App;
 
 namespace Muster.Windows;
 
-// How the text transcript shows each block kind the core emits (ADR 0416).
+// How the text transcript shows each block kind the core emits (ADR 0009).
 // Rust decides every kind, title and default; this only picks the lines. The
 // core's contract test lists the kinds (muster-app-core render/block_kinds.rs);
 // TranscriptStepsTests mirrors it.

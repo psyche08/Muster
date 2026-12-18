@@ -26,7 +26,7 @@ entitlements_dir=$(mktemp -d)
 entitlements="$entitlements_dir/exported.entitlements"
 trap 'rm -rf "$entitlements_dir"' EXIT
 swift "$(dirname "$0")/check-presence-signing.swift" "$app" --export-entitlements "$entitlements"
-# Every Mac release carries file protection (ADR 0501); MUSTER_FILEGUARD=NO
+# Every Mac release carries file protection (ADR 0023); MUSTER_FILEGUARD=NO
 # packages a build without it on purpose.
 if [ "${MUSTER_FILEGUARD:-YES}" = YES ]; then python3 "$(dirname "$0")/check-fileguard.py" "$app"; fi
 args=(pack --packId Muster --packTitle Muster --packVersion "$version" --packDir "$app" --mainExe Muster --runtime "$channel" --channel "$channel" --delta None --noInst --outputDir "$output" --signAppIdentity "$SIGN_IDENTITY" --signDisableDeep --signEntitlements "$entitlements")

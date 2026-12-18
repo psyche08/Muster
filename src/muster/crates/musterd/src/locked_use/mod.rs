@@ -37,7 +37,7 @@ struct Current {
     accepting: Arc<std::sync::atomic::AtomicBool>,
     terminal: Option<TerminalLease>,
     manual: Option<(DeviceId, Vec<u8>, Arc<std::sync::atomic::AtomicBool>)>,
-    /// This Mac's own standing unlock (ADR 0511): any member queues on its
+    /// This Mac's own standing unlock (ADR 0004): any member queues on its
     /// own grants. Set from the start, or once a member's lease is kept.
     standing: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -75,12 +75,12 @@ impl std::ops::Deref for Current {
 }
 /// What this Mac's own (unsigned) lease does once the console is unlocked.
 pub(crate) enum LocalJob {
-    /// `/compact` in one conversation (ADR 0087).
+    /// `/compact` in one conversation (ADR 0004).
     Compact(String),
-    /// One operation a task scheduler grant (ADR 0097) or a local dispatch
-    /// grant (ADR 0199) reserved. The job names its grant.
+    /// One operation a task scheduler grant (ADR 0004) or a local dispatch
+    /// grant (ADR 0004) reserved. The job names its grant.
     Scheduled { job: Box<crate::scheduler::Job> },
-    /// The standing unlock (ADR 0511): nothing to run; the console stays
+    /// The standing unlock (ADR 0004): nothing to run; the console stays
     /// unlocked under the cover for members' operations until local input.
     Standing,
 }
@@ -138,7 +138,7 @@ enum Command {
         reply: Reply,
     },
     Shutdown,
-    /// A Remote viewer is being admitted (ADR 0533): end the standing
+    /// A Remote viewer is being admitted (ADR 0016): end the standing
     /// unlock once nothing runs under it. Sent only by `Owner::end_standing`.
     EndStanding,
 }
@@ -173,7 +173,7 @@ impl Owner {
 
     /// Whether a Locked Use window is open, from its challenge to its end.
     /// Never blocks: while another holder is changing the window it reads as
-    /// open, so a caller that treats it as a cover fails closed (ADR 0426).
+    /// open, so a caller that treats it as a cover fails closed (ADR 0017).
     pub(crate) fn active(&self) -> bool {
         match self.current.try_lock() {
             Ok(current) => current.is_some(),
@@ -446,7 +446,7 @@ impl Owner {
         )
     }
 
-    /// Idle compaction on a locked console (ADR 0087): this Mac's own lease
+    /// Idle compaction on a locked console (ADR 0004): this Mac's own lease
     /// for one `/compact` in one conversation, armed by its local switches
     /// instead of a requester's signature. The cover, watchdog, plugin
     /// consumption, observed unlock, local-input stop and confirmed relock
@@ -527,7 +527,7 @@ impl Owner {
         self.ask(|reply| Command::Unattended { reply }).await
     }
 
-    /// This Mac's own standing unlock (ADR 0511): unlock the console under
+    /// This Mac's own standing unlock (ADR 0004): unlock the console under
     /// the cover and keep it so, for members' operations, until local input
     /// ends it with a confirmed relock. Answers once the console is
     /// unlocked; the lease then holds by itself.
@@ -598,9 +598,9 @@ impl Owner {
         self.ask(|reply| Command::Unattended { reply }).await
     }
 
-    /// Whether this Mac holds its standing unlock now (ADR 0511).
+    /// Whether this Mac holds its standing unlock now (ADR 0004).
     /// What Locked Use holds the console for, read in one step for a Remote
-    /// viewer (ADR 0533): `None` when it holds nothing, `Some(true)` for the
+    /// viewer (ADR 0016): `None` when it holds nothing, `Some(true)` for the
     /// standing unlock and `Some(false)` for any other lease. Unlike
     /// [`Self::active`], contention waits instead of reading as a lease.
     pub(crate) fn holding(&self) -> Option<bool> {
@@ -620,7 +620,7 @@ impl Owner {
     }
 
     /// A Remote viewer is being admitted while this Mac holds its standing
-    /// unlock (ADR 0533). The viewer must never see the desktop that is
+    /// unlock (ADR 0016). The viewer must never see the desktop that is
     /// unlocked under the cover, so the lease ends with its ordinary confirmed
     /// relock once the operations already running under it finish; it takes
     /// no new ones meanwhile. Any other lease is left alone. Returns whether a
@@ -634,8 +634,8 @@ impl Owner {
             .is_some_and(|c| c.tx.try_send(Command::EndStanding).is_ok())
     }
 
-    /// One operation of a task scheduler grant (ADR 0097) or a local
-    /// dispatch grant (ADR 0199) on a locked console: this Mac's own lease,
+    /// One operation of a task scheduler grant (ADR 0004) or a local
+    /// dispatch grant (ADR 0004) on a locked console: this Mac's own lease,
     /// opened only by the grant's reservation,
     /// for exactly that operation. The lease, its cover, watchdog, input
     /// takeover, one plugin consumption and relock are those of every other
@@ -974,7 +974,7 @@ impl Owner {
             let (reply, result) = oneshot::channel();
             let admitted = (|| {
                 // A standing unlock queues any member, whatever the lease
-                // was first opened for (ADR 0511).
+                // was first opened for (ADR 0004).
                 let standing = active.standing.load(std::sync::atomic::Ordering::SeqCst);
                 let owner = active
                     .scope

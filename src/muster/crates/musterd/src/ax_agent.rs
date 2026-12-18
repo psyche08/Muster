@@ -1,4 +1,4 @@
-//! The AX agent (ADR 0534): background `muster ax` commands for the local
+//! The AX agent (ADR 0024): background `muster ax` commands for the local
 //! owner, and the settings of the LLM endpoint its addon talks to through
 //! musterd's loopback gateway. The rules are `muster_agent::ax_agent`; the
 //! platform's `Os` reads and acts. Every request is local-owner only and
@@ -364,7 +364,7 @@ pub(crate) async fn handle(
         let generation = reader.input_generation(pid);
         // Input is sampled for as long as a write may name this capture,
         // so the generation still tells input to the app from input
-        // elsewhere then (ADR 0534 D2).
+        // elsewhere then (archived ADR 0534 D2).
         reader.watch_input(pid, rules::CAPTURE_TTL);
         let capture = reader.capture(pid, max, rules::SNAPSHOT_TIME);
         (generation, capture)
@@ -596,7 +596,7 @@ async fn attempt(
     target: Target,
 ) -> v1::AxOutcome {
     let rejected = |text: Text| rules::outcome(Status::Rejected, op_id, text);
-    // Local input wins (ADR 0115): wait for the owner to stop using the app.
+    // Local input wins (ADR 0006): wait for the owner to stop using the app.
     let deadline = Instant::now() + rules::QUIET_WAIT;
     loop {
         let reader = os.clone();

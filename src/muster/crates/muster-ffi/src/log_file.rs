@@ -1,6 +1,6 @@
 //! The app's log file. A desktop app opened from Finder or the Dock has
 //! nowhere for stderr to go, so its log is kept as `app.log` beside the
-//! daemon's `musterd.log` (ADR 0137).
+//! daemon's `musterd.log` (ADR 0022).
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

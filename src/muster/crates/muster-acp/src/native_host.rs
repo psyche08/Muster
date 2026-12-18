@@ -56,7 +56,7 @@ impl NativeHost {
     }
 
     /// A Multica first turn, for either provider, is queued by the scheduler,
-    /// which creates it in the run's workspace folder (ADR 0221).
+    /// which creates it in the run's workspace folder (ADR 0014).
     fn first_request(&self, id: &str, binding: &Binding, prompt: String) -> Req {
         if let Some(run) = &self.multica_run {
             let task_id = format!("multica:{run}");
@@ -320,7 +320,7 @@ impl Host for NativeHost {
                                 };
                                 // The grant binds the run's own text; a session
                                 // in the workspace folder records it after the
-                                // brief (ADR 0221).
+                                // brief (ADR 0014).
                                 let granted = |text: &str| {
                                     matches(text)
                                         || (host.multica_run.is_some()

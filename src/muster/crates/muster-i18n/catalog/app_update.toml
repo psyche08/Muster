@@ -1,4 +1,4 @@
-# The phone update reminder (ADR 0417, ADR 0419, ADR 0535): a dialog shown at
+# The phone update reminder (ADR 0021): a dialog shown at
 # most once per version and day when a newer package is published. On
 # HarmonyOS, Update can hand the package to the system's installer.
 
@@ -14,7 +14,7 @@ note = "{version} is a version such as 1.6.2 (190) on iOS or 1.6.2 on Android an
 [install_message]
 en = "Muster {version} is available. Download and install it now?"
 zh-Hans = "Muster {version} 已发布，是否立即下载安装？"
-note = "HarmonyOS only (ADR 0535): Update hands the package to the system's installer, which asks again before it installs. {version} is a version such as 1.6.2."
+note = "HarmonyOS only (ADR 0021): Update hands the package to the system's installer, which asks again before it installs. {version} is a version such as 1.6.2."
 
 [build]
 en = "build {build}"

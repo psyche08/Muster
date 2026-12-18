@@ -1,4 +1,4 @@
-//! Desk lanes end to end on loopback (ADR 0452): members on PeerLink
+//! Desk lanes end to end on loopback (ADR 0017): members on PeerLink
 //! through a test relay, each with a fake interface source whose one
 //! "Thunderbolt" interface holds 127.0.0.1 (loopback is allowed, as for
 //! every test node). A lane forms beside PeerLink and carries only what the

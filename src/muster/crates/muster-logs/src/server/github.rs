@@ -1,8 +1,8 @@
 //! Files a stored problem report in the owner's private GitHub repository
-//! (ADR 0391). Each file is committed with the contents API under
+//! (ADR 0022). Each file is committed with the contents API under
 //! `reports/<YYYY-MM-DD>/<id>/<name>`, then one issue labelled `report`
 //! links them. The collector authenticates as a GitHub App whose key only
-//! it holds (ADR 0395, [`super::github_app`]), or with a token from its
+//! it holds (ADR 0022, [`super::github_app`]), or with a token from its
 //! environment.
 //!
 //! Everything in a report is the sender's. The title cannot mention anyone,
@@ -31,7 +31,7 @@ const API_VERSION: &str = "2022-11-28";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// One report at most: the wait for the report before it, every file and
 /// the issue. Cloudflare drops an origin that has not answered in 100 s
-/// (ADR 0394); nginx waits 95 s and the device 120 s.
+/// (ADR 0022); nginx waits 95 s and the device 120 s.
 pub const PUBLISH_TIMEOUT: Duration = Duration::from_secs(90);
 /// Characters of a fact shown in the issue at most.
 const MAX_FACT: usize = 64;

@@ -19,7 +19,7 @@ mod codex_picker;
 
 /// How long a window may take to show its renderer before navigation. A new
 /// ChatGPT window renders only after its feature-flag bootstrap, which reached
-/// its 60 s deadline on every window of one Mac (ADR 0154). Nothing has been
+/// its 60 s deadline on every window of one Mac (ADR 0007). Nothing has been
 /// navigated or typed while this runs, and the guard still stops on input.
 const WINDOW_STARTUP: Duration = Duration::from_secs(90);
 
@@ -58,7 +58,7 @@ fn single<T>(mut matches: impl Iterator<Item = T>) -> Result<Option<T>, Error> {
 const MAX_ANCESTRY: usize = 256;
 
 /// A composer of the session's own view: not one inside a region that holds
-/// a conversation of its own, such as Claude's side chat (ADR 0221). An
+/// a conversation of its own, such as Claude's side chat (ADR 0014). An
 /// ancestry too deep to read counts as no composer.
 fn session_composer(profile: &App, n: &Element) -> bool {
     let controls = profile.controls();
@@ -119,7 +119,7 @@ struct Guard {
 /// A hidden app renders nothing, so its AX tree stops changing. Background
 /// creation shows it without activating it, which leaves the foreground app
 /// and its key window alone, and hides it again when the creation ends unless
-/// its user has brought it to the front meanwhile (ADR 0220).
+/// its user has brought it to the front meanwhile (ADR 0007).
 struct Shown {
     app: Element,
     pid: u32,
@@ -350,7 +350,7 @@ fn codex_project_state() -> Option<Vec<u8>> {
     serde_json::to_vec(&serde_json::Value::Object(values)).ok()
 }
 
-/// Claude's environments, each a name for a main folder (ADR 0221, 0230).
+/// Claude's environments, each a name for a main folder (ADRs 0014 and 0007).
 fn claude_environment_state() -> Option<Vec<u8>> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     std::fs::read(home.join("Library/Application Support/Claude/ccd-session-presets.json")).ok()
@@ -370,7 +370,7 @@ pub fn require_listed_directory(provider: &str, cwd: &Path) -> Result<(), Error>
 }
 
 /// Muster never adds a project or folder to the app. A directory the app
-/// does not list as a project fails instead of waiting (ADR 0220).
+/// does not list as a project fails instead of waiting (ADR 0007).
 fn missing_directory(provider: &str, cwd: &Path) -> Result<(), Error> {
     if provider != "codex" {
         return Ok(());
@@ -401,7 +401,7 @@ fn selection_matches(
         });
         // A named environment carries its main folder (and any extra ones)
         // and shows no folder picker; "This computer" shows the folder it is
-        // set to (ADR 0230).
+        // set to (ADR 0007).
         let named = matches!(environments.as_slice(), [name] if name != "This computer")
             && !folders
             && claude_environment(cwd).as_deref() == environments.first().map(String::as_str);
@@ -554,7 +554,7 @@ async fn choose(
     if let [item] = matching.as_slice() {
         return guard.press(item);
     }
-    // The menu's size, never its names, for the next report (ADR 0506).
+    // The menu's size, never its names, for the next report (ADR 0007).
     log::info!(
         "Native picker: {} items, {} matching",
         items.len(),
@@ -575,7 +575,7 @@ async fn choose(
 }
 
 /// The open menu's items with the title of the nearest titled group around
-/// each, for Shared Rust to choose from (ADR 0506).
+/// each, for Shared Rust to choose from (ADR 0007).
 fn environment_items(
     window: &Element,
 ) -> Result<
@@ -689,7 +689,7 @@ async fn choose_claude_environment(
 /// Claude's new-session form names a folder through its environment picker:
 /// a named environment of the app's own runs in its main folder, with any
 /// extra folders attached, and "This computer" adds a folder picker. Prefer
-/// the environment whose main folder is `cwd` (ADR 0230); otherwise choose
+/// the environment whose main folder is `cwd` (ADR 0007); otherwise choose
 /// "This computer" and the exact folder from the app's recent list. Muster
 /// never adds a folder or an environment: one Claude does not list fails.
 async fn choose_claude_directory(
@@ -870,7 +870,7 @@ fn claude_code_window(tree: &[Element]) -> bool {
 /// A window whose empty form already shows the directory, or else the
 /// window's own in-app action that opens one: a project button, the Codex
 /// sidebar New chat with a project picker, or Claude's sidebar New. Navigation requires a
-/// draft-free window without a sheet or dialog (ADRs 0220 and 0297).
+/// draft-free window without a sheet or dialog (ADR 0007).
 fn ready_background_window(
     root: &Element,
     guard: &Guard,
@@ -1231,7 +1231,7 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                 }
             }
         } else if launch.is_none() {
-            // Muster never opens the Codex (ChatGPT) app (ADR 0543).
+            // Muster never opens the Codex (ChatGPT) app (ADR 0005).
             if let Some(refused) = muster_agent::route::creation_needs_running_app(provider) {
                 return Err(unavailable(refused));
             }
@@ -1271,7 +1271,7 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
     })
 }
 
-/// Follows an in-app route of ADR 0220, rule 2: presses the window's control
+/// Follows an in-app route of ADR 0007, rule 2: presses the window's control
 /// for a new session, if the form is not already shown, and pins a Codex
 /// window. Returns the window, whether Codex reuses it, and whether it is
 /// Claude's main window.
@@ -1328,7 +1328,7 @@ fn in_app_route(
 /// Submits the first message of a new session. A requested `model` or
 /// `effort` (names as the app shows them; empty keeps the app's choice) is
 /// chosen and read back on the new session's form first; one the app does
-/// not offer or confirm refuses before anything is drafted (ADR 0181).
+/// not offer or confirm refuses before anything is drafted (ADR 0007).
 pub async fn submit(
     provider: &str,
     cwd: &Path,
@@ -1400,7 +1400,7 @@ pub async fn submit(
             ));
         }
         // Under cover, too, the in-app route is used when a window offers
-        // it, and the directory route only when none does (ADR 0221). The
+        // it, and the directory route only when none does (ADR 0014). The
         // directory route reloads a form that is already shown, after the
         // form was verified and before the draft is written. The windows
         // are read here, once the app is active and they have settled.

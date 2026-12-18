@@ -1,5 +1,5 @@
 //! The owner's own vision-capable LLM looks at the app window a native send
-//! failed in and says what is on screen (ADR 0116).
+//! failed in and says what is on screen (ADR 0022).
 //!
 //! This module owns the rules: which endpoints are acceptable, the two
 //! request formats, how a reply is read and what of it reaches the phone.
@@ -60,7 +60,7 @@ pub struct Config {
 /// An owner-configured API root a request may go to: HTTPS anywhere, or
 /// HTTP to this machine for a local model server; never credentials, a
 /// query or a fragment, which could leak or redirect what is sent. Voice
-/// input (ADR 0377) applies the same rule.
+/// input (ADR 0010) applies the same rule.
 pub fn checked_base_url(base: &str) -> Result<url::Url, String> {
     let base = base.trim();
     if base.is_empty() {

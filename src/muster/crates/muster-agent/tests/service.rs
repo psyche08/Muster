@@ -106,7 +106,7 @@ fn codex_service(home: &std::path::Path) -> std::sync::Arc<AgentService> {
 /// Codex Desktop opens a side conversation by forking the thread and
 /// attaching the fork to it; the fork carries its parent's name. It has no
 /// row in the app's list, so it must not make the parent's row unnameable
-/// (ADR 0461): every action that selects the session by its row was refused.
+/// (ADR 0020): every action that selects the session by its row was refused.
 #[tokio::test]
 async fn a_codex_side_chat_sharing_its_parents_name_leaves_the_parent_nameable() {
     let dir = tempfile::tempdir().unwrap();
@@ -831,8 +831,8 @@ async fn command_line_claude_sessions_are_refused_before_any_desktop_lookup() {
 /// The 2026-12-10 report: a Codex CLI in an Orca terminal pane held the
 /// thread, the Codex app was not running, and the phone's prompt failed
 /// with "not visible in its native app". The catalog keeps the thread on
-/// the Codex app's route (ADR 0212), and the refusal for a closed app says
-/// where the session was started (ADR 0445).
+/// the Codex app's route (ADR 0004), and the refusal for a closed app says
+/// where the session was started (ADR 0007).
 #[tokio::test]
 async fn a_codex_thread_started_in_a_terminal_names_the_terminal_when_the_app_is_closed() {
     let dir = tempfile::tempdir().unwrap();
@@ -1131,7 +1131,7 @@ async fn cloud_sessions_are_listed_read_and_written_through_the_provider_api() {
     );
     assert!(posted.body.unwrap().contains("And the tests"));
     // A stopped worker ended a turn, not the conversation: the list shows
-    // the turn's outcome, and a prompt still goes to the provider (ADR 0383).
+    // the turn's outcome, and a prompt still goes to the provider (ADR 0007).
     let stopped = "cloud:claude:session_cloud2";
     assert_eq!(by_id(stopped).state, "ended");
     assert_eq!(by_id(stopped).last_turn_outcome, "interrupted");
@@ -1580,7 +1580,7 @@ async fn cli_started_claude_sessions_archive_in_muster_until_new_activity() {
     assert!(listed(&service, cli).is_some());
 }
 
-/// Side chats live under their parent (ADR 0383): neither Muster's journal
+/// Side chats live under their parent (ADR 0007): neither Muster's journal
 /// child nor a Codex thread its parent attached is a catalog row, and both
 /// remain the parent's sub-sessions. The attached thread's activity shows
 /// on the parent's row, and lookups that are not lists still find it.
@@ -1705,7 +1705,7 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
     assert_eq!(owner.as_deref(), Some(ATTACHED));
 }
 
-/// ADR 0540, amending ADR 0212: Muster's archive of a CLI session also ends
+/// ADR 0008, amending archived ADR 0212: Muster's archive of a CLI session also ends
 /// its idle child, and leaves the child of a session that is busy alone.
 /// Only the fixture's own children are ever signalled.
 #[cfg(unix)]

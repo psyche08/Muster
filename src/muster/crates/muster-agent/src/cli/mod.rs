@@ -128,7 +128,7 @@ impl Source {
             .unwrap_or_default()
     }
     /// The sessions clients watch, by key: only these get the CLI's
-    /// suggestions (ADR 0413).
+    /// suggestions (ADR 0010).
     pub fn watch(&self, keys: &[String]) {
         let remotes = {
             let entries = self.entries.lock().unwrap();
@@ -254,11 +254,11 @@ impl Source {
         next.info.turn_progress = render::progress(&items)
             .filter(|_| matches!(next.info.state.as_str(), "running" | "waiting_approval"));
         // Only discovery sees whether a child is live; a turn or a prompt
-        // seen here withdraws End process until it next looks (ADR 0540).
+        // seen here withdraws End process until it next looks (ADR 0008).
         if matches!(next.info.state.as_str(), "running" | "waiting_approval") {
             next.info.process_endable = false;
         }
-        // The CLI's suggestion follows a finished turn (ADR 0413).
+        // The CLI's suggestion follows a finished turn (ADR 0010).
         (
             next.info.composer_suggestion,
             next.info.composer_suggestion_state,
@@ -335,8 +335,8 @@ impl Source {
         Ok(ended?.map_or(id, |e| e.result_id()).into())
     }
 
-    /// Ends session `id`'s idle child before Muster archives it (ADR 0540,
-    /// amending ADR 0212). A busy session keeps its child: Conflict.
+    /// Ends session `id`'s idle child before Muster archives it (ADR 0008,
+    /// amending archived ADR 0212). A busy session keeps its child: Conflict.
     pub async fn release(&self, id: &str) -> Result<Ended, Error> {
         let remote = self.entry(id)?.remote;
         let ended = self.runtime.release(&remote).await;
@@ -347,7 +347,7 @@ impl Source {
     }
 
     /// The session's model and effort choices, after choosing `set` by name
-    /// (ADR 0377). Reading starts the CLI child if it is not running.
+    /// (ADR 0010). Reading starts the CLI child if it is not running.
     pub async fn model_options(
         &self,
         id: &str,
@@ -380,11 +380,11 @@ pub enum Action {
         interaction: String,
         option: String,
     },
-    /// End the idle process serving the session (ADR 0540).
+    /// End the idle process serving the session (ADR 0008).
     EndProcess,
 }
 
-/// What End process did (ADR 0540), as `OpResult.result_id` names it.
+/// What End process did (ADR 0008), as `OpResult.result_id` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {
     /// A live process was stopped and has exited.

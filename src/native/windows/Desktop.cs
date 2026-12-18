@@ -20,7 +20,7 @@ internal sealed class Desktop : Form
     readonly CheckBox requireLockedUseAuth = new() { Name = "RequireLockedUseAuth",
         Text = L.T("settings_require_locked_use_auth"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
-    // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0418).
+    // Bound to DesktopUpdateView.automatic; the choice is stored here and sent to Rust (ADR 0021).
     readonly CheckBox automaticUpdates = new() { Name = "AutomaticUpdates", Text = L.T("desktop_update_automatic"), AutoCheck = false,
         Dock = DockStyle.Top, AutoSize = true, Visible = false };
     readonly FlowLayoutPanel utilities = Bar();
@@ -88,7 +88,7 @@ internal sealed class Desktop : Form
     readonly ConcurrentQueue<(ulong, Effect)> effects = new();
     readonly Core core;
     readonly List<(Button Button, bool NeedsText)> composerButtons = new();
-    // The predicted next prompt the placeholder shows; Tab in an empty composer accepts it (ADR 0413).
+    // The predicted next prompt the placeholder shows; Tab in an empty composer accepts it (ADR 0010).
     string composerSuggestion = "";
     bool CanAcceptSuggestion => input.TextLength == 0 && composerSuggestion.Length > 0;
     void UpdateComposerButtons()
@@ -411,7 +411,7 @@ internal sealed class Desktop : Form
                 return;
             if (Interlocked.Exchange(ref pending, null) is {} v)
                 Render(v);
-            // A running turn's clock ticks between view models (ADR 0411),
+            // A running turn's clock ticks between view models (ADR 0010),
             // never under a reader's selection, which a render would drop.
             else if (current is { Screen: Page.Chat } && (history.Visible ? history.SelectionLength : output.SelectionLength) == 0
                 && transcript.ClockTicked())
@@ -441,7 +441,7 @@ internal sealed class Desktop : Form
         utilities.Controls.SetChildIndex(menu, 0);
     }
 
-    // System, English or 简体中文 (ADR 0412). Rust text switches at once; this
+    // System, English or 简体中文 (ADR 0018). Rust text switches at once; this
     // window's own text came from the catalog as its controls were made and
     // switches when Muster reopens.
     ToolStripMenuItem LanguageMenu()
@@ -534,7 +534,7 @@ internal sealed class Desktop : Form
             timer.Start();
             core.Lifecycle(appActive ? 0u : 1u);
             Send(new() { Refresh = new() });
-            // The stored choice starts or stops Rust's hourly schedule (ADR 0088, 0417).
+            // The stored choice starts or stops Rust's hourly schedule (ADR 0021).
             core.Send(DesktopUpdates.Stored());
         }
         catch (Exception e)
@@ -602,9 +602,9 @@ internal sealed class Desktop : Form
             core.Send(request);
     }
 
-    // End process (ADR 0540) for the row key captured when the row menu or chat action was built. Cancel is the
+    // End process (ADR 0008) for the row key captured when the row menu or chat action was built. Cancel is the
     // default, and the key is confirmed only while the same surface still offers it, before and after the
-    // question (ADR 0272); Rust checks it again when the intent arrives.
+    // question (ADR 0019); Rust checks it again when the intent arrives.
     bool ConfirmEndProcess(string key, bool fromChat)
     {
         bool Offered() => key.Length > 0 && current is {} v && (fromChat

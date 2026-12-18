@@ -4,7 +4,7 @@ using System.Security;
 
 namespace Muster.Windows;
 
-// The in-app language choice (ADR 0412): follow Windows, English or
+// The in-app language choice (ADR 0018): follow Windows, English or
 // Simplified Chinese. It is kept for the current Windows user beside the Power
 // menu's preference and applied before any window exists, so a change shows in
 // the desktop's own text after Muster reopens. Rust text follows at once.

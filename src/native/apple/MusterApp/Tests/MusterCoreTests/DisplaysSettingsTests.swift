@@ -1,4 +1,4 @@
-// Settings › Displays (ADR 0438 §4): which sections show, what each row
+// Settings › Displays (archived ADR 0438 §4): which sections show, what each row
 // shows, what the brightness slider sends for each apply mode and when its
 // thumb follows Rust again, the DDC/CI switch, and the disconnected
 // displays' Reconnect and Forget.
@@ -427,7 +427,7 @@ final class DisplaysSettingsTests: XCTestCase {
     }
 
     /// "Ask before dimming" writes musterd's stored setting; nothing here
-    /// dims (ADR 0433).
+    /// dims (a later monitors slice, ADR 0017).
     func testAskBeforeDimSendsItsIntent() {
         let recorder = Recorder()
         recorder.actions.setAskBeforeDim(false)

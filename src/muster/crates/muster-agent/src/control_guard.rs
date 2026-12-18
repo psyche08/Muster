@@ -42,7 +42,7 @@ struct DeliveryState {
     confirmation: Option<Confirmation>,
     receipt_budget: Option<std::time::Duration>,
     /// The last Accessibility failure turned into an error, with that
-    /// error's message (ADR 0414 D5).
+    /// error's message (archived ADR 0414 D5).
     recovery: Option<(crate::ax_engine::failure::Recovery, String)>,
 }
 impl Delivery {
@@ -53,7 +53,7 @@ impl Delivery {
     }
     /// A plain function, not an `async fn`, as are this module's other
     /// scopes: an `async fn` would keep `future` and the scoped copy of it,
-    /// doubling every caller's future (ADR 0226).
+    /// doubling every caller's future (ADR 0001).
     pub fn scope<F: Future>(&self, future: F) -> TaskLocalFuture<Delivery, F> {
         DELIVERY.scope(self.clone(), future)
     }
@@ -110,7 +110,7 @@ pub fn delivery_enter(tracked: bool) {
         state.entered = true;
     });
 }
-/// An Accessibility failure became the error `message` (ADR 0414 D5). The
+/// An Accessibility failure became the error `message` (archived ADR 0414 D5). The
 /// last one noted wins; outside a delivery scope nothing is kept.
 pub fn note_recovery(recovery: crate::ax_engine::failure::Recovery, message: &str) {
     let _ = DELIVERY.try_with(|delivery| {

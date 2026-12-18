@@ -263,7 +263,7 @@ pub struct Waiting {
 /// The unanswered prompts and the last turn of the session's current
 /// epoch. Prompts raised inside a subagent are not read here, as they are
 /// not in [`read`]; whether Orca surfaces those on the root is not
-/// confirmed on a running instance (ADR 0340).
+/// confirmed on a running instance (ADR 0011).
 pub fn waiting(db: &Path, session: &str) -> Result<Waiting, Error> {
     let conn = open(db)?;
     let mut statement = conn
@@ -716,7 +716,7 @@ pub struct QueuedCard {
 }
 
 /// The queued messages of the session's current epoch, in queue order. The
-/// card payload was not observed on a real store (ADR 0340): the text is
+/// card payload was not observed on a real store (ADR 0011): the text is
 /// read from the shapes Orca's schema allows and is empty when none fits.
 pub fn queued(db: &Path, session: &str) -> Result<Vec<QueuedCard>, Error> {
     let conn = open(db)?;

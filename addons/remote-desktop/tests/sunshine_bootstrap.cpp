@@ -39,7 +39,7 @@ int main() {
     }
   }
   {
-    // ADR 0533: keys reach the unlocked desktop, and on a Mac the login
+    // ADR 0016: keys reach the unlocked desktop, and on a Mac the login
     // surface of a locked console; never an unpresented surface.
     using muster_session::keys_reach;
     using muster_session::surface;

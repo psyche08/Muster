@@ -1,6 +1,6 @@
 // The main window is raised, never duplicated, and opened only when there is
 // none; an action's presentation decides whether it is raised at all
-// (ADR 0437 §2).
+// (archived ADR 0437 §2).
 #if os(macOS)
 import AppKit
 import XCTest

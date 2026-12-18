@@ -19,7 +19,7 @@ pub struct AxNode {
     pub selected: bool,
     /// AXDOMClassList: a web element's class names, space-separated. Read
     /// only where a profile tells elements apart by them (Orca's terminal
-    /// panes, ADR 0502); empty elsewhere.
+    /// panes, ADR 0011); empty elsewhere.
     pub classes: String,
     pub children: Vec<usize>,
     pub parent: Option<usize>,
@@ -106,7 +106,7 @@ pub enum Disclosure {
 }
 
 /// The state a press moves a disclosure to: it toggles, as `AXPress` does
-/// on macOS, and a leaf has nothing to toggle (ADR 0414). Windows used to
+/// on macOS, and a leaf has nothing to toggle (ADR 0006). Windows used to
 /// expand whatever the state, so pressing an open disclosure did nothing.
 pub fn toggle_disclosure(state: Disclosure) -> Option<Disclosure> {
     match state {

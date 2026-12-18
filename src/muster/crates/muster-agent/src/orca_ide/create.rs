@@ -8,7 +8,7 @@
 //! the first installed agent in Orca's catalog order.
 //!
 //! Every shape read here comes from Orca 1.4.278's installed code. None has
-//! been checked against a running instance (ADR 0340, "To confirm on a
+//! been checked against a running instance (ADR 0011, "To confirm on a
 //! running instance"), so each reader refuses what it does not recognise
 //! instead of guessing.
 

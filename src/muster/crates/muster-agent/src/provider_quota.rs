@@ -1,5 +1,5 @@
 //! Subscription quota windows read through each provider's own CLI
-//! (ADR 0513). Muster holds no provider credential here: the CLI answers
+//! (ADR 0013). Muster holds no provider credential here: the CLI answers
 //! under its own sign-in, and only window percentages and reset times are
 //! kept. A probe sends no prompt, starts no saved conversation, and is
 //! bounded in time and output.

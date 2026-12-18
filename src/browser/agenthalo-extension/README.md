@@ -5,7 +5,7 @@ Chrome web accessibility is a local Agent Halo capability. JavaScript adapts `ch
 validation, serial scheduling, each operation's execution deadline, AX tree pruning, and release after 15 seconds idle. There is no Python runtime.
 
 The extension also makes one request on the browser's behalf for the web window
-(ADR 0049): `fetch` reaches a site as this browser, with the session the person is
+(ADR 0024): `fetch` reaches a site as this browser, with the session the person is
 already signed in with, and opens no tab. It asks for no site access when installed
 (`optional_host_permissions`, nothing required) and refuses until the person grants
 that one origin in `chrome://extensions`. The caller may not send `cookie`, `host`,

@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "macOS file protection (ADR 0378): the rule model, its validation and stored format, and the one decision function the Endpoint Security extension asks"
+description = "macOS file protection (ADR 0023): the rule model, its validation and stored format, and the one decision function the Endpoint Security extension asks"
 
 [dependencies]
 serde.workspace = true

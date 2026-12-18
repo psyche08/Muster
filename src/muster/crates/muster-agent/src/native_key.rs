@@ -1,19 +1,19 @@
 //! Which route one application-directed key takes to a desktop app
-//! (ADR 0528, amending ADR 0414 D8 and D9).
+//! (ADR 0006, amending archived ADR 0414 D8 and D9).
 //!
 //! Muster sends single keys only after its caller has proved the exact
-//! focused element: Space on Claude's question Submit (ADR 0017), Backspace
-//! on a proved Codex selection (ADR 0098), arrows and Return on a focused
-//! menu item or slider (ADR 0181), Tab in a composer, Return in an Orca
-//! terminal (ADR 0502). The platform adapter says whether it may post
+//! focused element: Space on Claude's question Submit (ADR 0006), Backspace
+//! on a proved Codex selection (ADR 0006), arrows and Return on a focused
+//! menu item or slider (ADR 0007), Tab in a composer, Return in an Orca
+//! terminal (ADR 0011). The platform adapter says whether it may post
 //! events and posts the key. The route is decided here, once, before
 //! anything is posted, so a key that may have arrived is never sent again by another
-//! route (ADR 0017).
+//! route (ADR 0006).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The keys Muster sends to a desktop app. Up, Down and Escape are sent
-/// only by the AX agent (ADR 0534).
+/// only by the AX agent (ADR 0024).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Tab,
@@ -67,7 +67,7 @@ impl Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     /// The deprecated Accessibility keyboard call to the application
-    /// element. Measured on macOS 27.3 (ADR 0528): a Chromium app, which
+    /// element. Measured on macOS 27.3 (ADR 0006): a Chromium app, which
     /// every app Muster keys is, takes it wherever it takes `Process`, and
     /// macOS does not count it as user activity. A background AppKit window
     /// did not take it.
@@ -76,7 +76,7 @@ pub enum Route {
     /// moves none of the input counters local-input detection reads, and a
     /// background AppKit window takes it. But the posting process declares
     /// user activity to macOS (at most once every 5 s), which restarts the
-    /// screen saver, display-sleep and auto-lock timers (ADR 0528).
+    /// screen saver, display-sleep and auto-lock timers (ADR 0006).
     Process,
 }
 
@@ -94,9 +94,9 @@ impl Route {
 pub enum Setting {
     /// This build's choice, `Accessibility`: for the Chromium apps Muster
     /// keys, `Process` reaches no window the Accessibility call misses, and
-    /// it counts as user activity (ADR 0528). A later build may choose
+    /// it counts as user activity (ADR 0006). A later build may choose
     /// `Process`, for example when a macOS beta stops delivering the
-    /// Accessibility call (ADR 0414 D9).
+    /// Accessibility call (archived ADR 0414 D9).
     #[default]
     Auto,
     /// Always the deprecated Accessibility call.
@@ -158,11 +158,11 @@ pub fn describe(setting: Setting, post_access: Option<bool>) -> String {
     // i18n: command-line diagnostic
     let meaning = match setting {
         Setting::Auto => {
-            "keys use the Accessibility call, this build's choice (ADR 0528); `process` posts them to the app's process instead"
+            "keys use the Accessibility call, this build's choice (ADR 0006); `process` posts them to the app's process instead"
         }
         Setting::Accessibility => "keys use the Accessibility call",
         Setting::Process => {
-            "keys are posted to the app's process when Post Event access allows it; macOS counts each as user activity, which delays the screen saver and auto-lock (ADR 0528)"
+            "keys are posted to the app's process when Post Event access allows it; macOS counts each as user activity, which delays the screen saver and auto-lock (ADR 0006)"
         }
     };
     // i18n: command-line diagnostic
@@ -221,7 +221,7 @@ mod tests {
     fn the_status_names_the_setting_and_the_access() {
         let denied = describe(Setting::Auto, Some(false));
         assert!(denied.starts_with("auto: "), "{denied}");
-        assert!(denied.contains("ADR 0528"), "{denied}");
+        assert!(denied.contains("ADR 0006"), "{denied}");
         assert!(
             denied.contains("Post Event access: not granted"),
             "{denied}"

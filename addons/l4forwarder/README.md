@@ -1,9 +1,11 @@
 # l4forwarder
 
+Decisions: [ADR 0024](../../docs/adr/0024-add-ons.md).
+
 A small TCP/UDP port forwarder, kept as an addon beside Muster
-([ADR 0105](../../docs/adr/0105-l4forwarder-addon.md)). It ships inside the
+([ADR 0024](../../docs/adr/0024-add-ons.md)). It ships inside the
 Muster app, and musterd runs it
-([ADR 0107](../../docs/adr/0107-l4forwarder-in-muster-app.md)). Each rule
+([ADR 0024](../../docs/adr/0024-add-ons.md)). Each rule
 listens on one address and forwards one protocol to one upstream address: TCP
 byte for byte, UDP datagram for datagram.
 
@@ -71,7 +73,7 @@ target/release/l4forwarder --config config.json --check   # validate and list th
 
 Write the configuration to `l4forwarder.json` in musterd's state directory.
 musterd watches that directory
-([ADR 0108](../../docs/adr/0108-watch-l4forwarder-configuration.md)). As soon
+([ADR 0024](../../docs/adr/0024-add-ons.md)). As soon
 as the file appears it starts the bundled helper, restarts it when the file
 changes, and stops it when the file is removed. Atomic saves (write, then
 rename into place) are picked up too:
@@ -91,7 +93,7 @@ rename into place) are picked up too:
   daemon.
 - **Signals.** SIGTERM or SIGINT ends the helper at once, even while musterd
   keeps its input open, and musterd then starts it again
-  ([ADR 0328](../../docs/adr/0328-l4forwarder-exits-on-signal.md)).
+  ([ADR 0024](../../docs/adr/0024-add-ons.md)).
 - **Changes reconnect.** A configuration change restarts the helper, which
   closes the connections it carries.
 - **Upgrades.** A Muster update replaces the helper together with the daemon.

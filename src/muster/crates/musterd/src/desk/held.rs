@@ -1,7 +1,7 @@
-//! The crash-recovery file `desk.held` (ADR 0429; DESK_INPUT_SPEC R144;
+//! The crash-recovery file `desk.held` (ADR 0017; DESK_INPUT_SPEC R144;
 //! desk-and-displays §5.7).
 //!
-//! The target engine's `CrashJournal` (ADR 0423) decides when the set of
+//! The target engine's `CrashJournal` (ADR 0017) decides when the set of
 //! injected modifiers and buttons changed and what the file holds; this
 //! module writes it in musterd's state directory, atomically (a temporary
 //! file renamed over it) and without fsync, and reads it back on the next

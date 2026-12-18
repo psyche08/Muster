@@ -1,5 +1,5 @@
 // Where the menu bar panel sits and how tall it is (menu-bar-ui §2.1 and
-// §3.5, ADR 0437 §7): 360 pt wide, its top edge 4 pt under the status
+// §3.5, archived ADR 0437 §7): 360 pt wide, its top edge 4 pt under the status
 // button, centred on the button within 8 pt of the screen's edges, as tall
 // as its content up to min(visible height − 96, 720). Pure, so the
 // placement is tested without a window.

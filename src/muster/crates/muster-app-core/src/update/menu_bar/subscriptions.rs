@@ -1,5 +1,5 @@
 //! Read bounded local usage observations off the reducer thread, and ask the
-//! provider CLIs installed here for their windows (ADR 0513). Never read
+//! provider CLIs installed here for their windows (ADR 0013). Never read
 //! account credentials or send transcript data over the network.
 use super::*;
 use muster_agent::provider_quota::{self as quota, Reading, Source};

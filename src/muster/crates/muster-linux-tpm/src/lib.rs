@@ -1,4 +1,4 @@
-//! The Linux device key (ADR 0404): a non-exportable ECDSA P-256 key inside
+//! The Linux device key (ADR 0003): a non-exportable ECDSA P-256 key inside
 //! the TPM 2.0, reached through the kernel's resource manager (`/dev/tpmrm0`).
 //!
 //! The key is a *primary* key of the owner hierarchy. The TPM derives it from

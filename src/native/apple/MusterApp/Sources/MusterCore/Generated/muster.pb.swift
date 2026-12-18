@@ -244,7 +244,7 @@ public nonisolated enum Muster_V1_DeskReason: SwiftProtobuf.Enum, Swift.CaseIter
   case interrupted // = 29
   case incompatible // = 30
 
-  /// the pair's desk is bound to an interface whose lane is down (ADR 0452)
+  /// the pair's desk is bound to an interface whose lane is down (ADR 0017)
   case interfaceDown // = 31
   case UNRECOGNIZED(Int)
 
@@ -619,7 +619,7 @@ public nonisolated enum Muster_V1_DeskCrossingResult: SwiftProtobuf.Enum, Swift.
   case admitted // = 1
   case refused // = 2
 
-  /// no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0449)
+  /// no answer within 2 x RTT, at least 300 ms and at most 1 s (ADR 0017)
   case timedOut // = 3
 
   /// an Admit after the timeout, answered with ReleaseAll and Leave
@@ -955,7 +955,7 @@ public nonisolated enum Muster_V1_MonitorWrite: SwiftProtobuf.Enum, Swift.CaseIt
 
 }
 
-/// Whether a display can be disconnected now (ADR 0434).
+/// Whether a display can be disconnected now (ADR 0017).
 public nonisolated enum Muster_V1_MonitorDisconnect: SwiftProtobuf.Enum, Swift.CaseIterable {
   public typealias RawValue = Int
 
@@ -1155,7 +1155,7 @@ public nonisolated struct Muster_V1_Error: Sendable {
   public var message: String = String()
 
   /// `message` without its kind prefix, as catalog text, when the daemon
-  /// named it (ADR 0412 slice 3b). The kind is `code`.
+  /// named it (archived ADR 0412 slice 3b). The kind is `code`.
   public var text: Muster_V1_DisplayText {
     get {_text ?? Muster_V1_DisplayText()}
     set {_text = newValue}
@@ -1239,7 +1239,7 @@ public nonisolated struct Muster_V1_Error: Sendable {
 }
 
 /// Display text a daemon sends for the client to show in the client's own
-/// language (ADR 0412 slice 3). `key` names an entry of the muster-i18n
+/// language (archived ADR 0412 slice 3). `key` names an entry of the muster-i18n
 /// catalog ("<domain>.<key>"); `args` fill its {name} placeholders. It travels
 /// beside a plain-text field holding the same text in English, which a client
 /// shows when its catalog lacks the key (an older app, a newer daemon). Fields
@@ -1306,7 +1306,7 @@ public nonisolated struct Muster_V1_OpResult: Sendable {
   public var unconfirmed: String = String()
 
   /// REJECTED or UNKNOWN by a desktop Accessibility failure: what the person
-  /// can do next, as a stable key (ADR 0414 D5): retry, wait_for_app,
+  /// can do next, as a stable key (archived ADR 0414 D5): retry, wait_for_app,
   /// check_app_before_retry, unlock_mac, toggle_accessibility, show_window,
   /// show_window_space, leave_input_idle or check_app_view. Clients render
   /// their own text for it and ignore a key they do not know. Empty otherwise.
@@ -1934,7 +1934,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .agentOrganize(newValue)}
   }
 
-  /// Local owner only: one task's bounded scheduler grant (ADR 0097).
+  /// Local owner only: one task's bounded scheduler grant (ADR 0004).
   /// Field 74 was this request on the branch this change comes from;
   /// `vision` and `agent_organize` landed on `main` with 74 and 75
   /// first, so the grant takes the next one. No released build ever
@@ -1980,7 +1980,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
   }
 
   /// Local owner only: a named local service's standing dispatch grant
-  /// (ADR 0199).
+  /// (ADR 0004).
   public var agentDispatch: Muster_V1_AgentDispatchRequest {
     get {
       if case .agentDispatch(let v)? = req {return v}
@@ -2015,7 +2015,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .networkSetAccessMode(newValue)}
   }
 
-  /// Local owner only: voice input's speech-to-text service (ADR 0377).
+  /// Local owner only: voice input's speech-to-text service (ADR 0010).
   public var voiceInput: Muster_V1_VoiceInputRequest {
     get {
       if case .voiceInput(let v)? = req {return v}
@@ -2043,7 +2043,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
   }
 
   /// A member who may create agent sessions here browses for the folder
-  /// (ADR 0389).
+  /// (ADR 0020).
   public var directoryList: Muster_V1_DirectoryListRequest {
     get {
       if case .directoryList(let v)? = req {return v}
@@ -2053,7 +2053,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
   }
 
   /// A member who may read agent sessions here prepares and files a problem
-  /// report about them (ADR 0391).
+  /// report about them (ADR 0022).
   public var reportPrepare: Muster_V1_ReportPrepareRequest {
     get {
       if case .reportPrepare(let v)? = req {return v}
@@ -2070,7 +2070,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .reportSubmit(newValue)}
   }
 
-  /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+  /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0017).
   public var desk: Muster_V1_DeskRequest {
     get {
       if case .desk(let v)? = req {return v}
@@ -2079,7 +2079,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
     set {req = .desk(newValue)}
   }
 
-  /// Local owner only for now: this Mac's display brightness (ADR 0432).
+  /// Local owner only for now: this Mac's display brightness (ADR 0017).
   public var monitors: Muster_V1_MonitorsRequest {
     get {
       if case .monitors(let v)? = req {return v}
@@ -2089,7 +2089,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
   }
 
   /// Local owner only: the Input Monitoring prompt, asked by musterd for
-  /// itself (ADR 0429). Answers DeviceInfo.
+  /// itself (ADR 0017). Answers DeviceInfo.
   public var deviceRequestInputMonitoring: Muster_V1_DeviceRequestInputMonitoringRequest {
     get {
       if case .deviceRequestInputMonitoring(let v)? = req {return v}
@@ -2123,7 +2123,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
   }
 
   /// Ends the OS process serving one session now; the conversation is
-  /// kept and the next message starts it again (ADR 0540). Answers
+  /// kept and the next message starts it again (ADR 0008). Answers
   /// OpResult: result_id stopped | not_running.
   public var agentEndProcess: Muster_V1_AgentEndProcessRequest {
     get {
@@ -2211,7 +2211,7 @@ public nonisolated struct Muster_V1_Request: Sendable {
     /// and that OTA build speak the old number, and they are replaced by the
     /// next release.
     case agentOrganize(Muster_V1_AgentOrganizeRequest)
-    /// Local owner only: one task's bounded scheduler grant (ADR 0097).
+    /// Local owner only: one task's bounded scheduler grant (ADR 0004).
     /// Field 74 was this request on the branch this change comes from;
     /// `vision` and `agent_organize` landed on `main` with 74 and 75
     /// first, so the grant takes the next one. No released build ever
@@ -2222,38 +2222,38 @@ public nonisolated struct Muster_V1_Request: Sendable {
     case multicaMutation(Muster_V1_MulticaMutation)
     case deviceSetBlackout(Muster_V1_DeviceSetCoverRequest)
     /// Local owner only: a named local service's standing dispatch grant
-    /// (ADR 0199).
+    /// (ADR 0004).
     case agentDispatch(Muster_V1_AgentDispatchRequest)
     /// local streaming lease, canceled on disconnect
     case desktopSession(Muster_V1_DesktopSessionRequest)
     /// local only
     case networkRetryVnet(Muster_V1_NetworkRetryVnetRequest)
     case networkSetAccessMode(Muster_V1_NetworkSetAccessModeRequest)
-    /// Local owner only: voice input's speech-to-text service (ADR 0377).
+    /// Local owner only: voice input's speech-to-text service (ADR 0010).
     case voiceInput(Muster_V1_VoiceInputRequest)
     /// Local owner only: one recording, transcribed by that service.
     case transcribe(Muster_V1_TranscribeRequest)
     /// local sshd lookup, returns Ack on allow
     case authorizeLoginKey(Muster_V1_AuthorizeLoginKeyRequest)
     /// A member who may create agent sessions here browses for the folder
-    /// (ADR 0389).
+    /// (ADR 0020).
     case directoryList(Muster_V1_DirectoryListRequest)
     /// A member who may read agent sessions here prepares and files a problem
-    /// report about them (ADR 0391).
+    /// report about them (ADR 0022).
     case reportPrepare(Muster_V1_ReportPrepareRequest)
     case reportSubmit(Muster_V1_ReportSubmitRequest)
-    /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0426).
+    /// Local owner only: keyboard-and-mouse sharing between Macs (ADR 0017).
     case desk(Muster_V1_DeskRequest)
-    /// Local owner only for now: this Mac's display brightness (ADR 0432).
+    /// Local owner only for now: this Mac's display brightness (ADR 0017).
     case monitors(Muster_V1_MonitorsRequest)
     /// Local owner only: the Input Monitoring prompt, asked by musterd for
-    /// itself (ADR 0429). Answers DeviceInfo.
+    /// itself (ADR 0017). Answers DeviceInfo.
     case deviceRequestInputMonitoring(Muster_V1_DeviceRequestInputMonitoringRequest)
     case agentHandoff(Muster_V1_AgentHandoffRequest)
     case ax(Muster_V1_AxRequest)
     case axAgent(Muster_V1_AxAgentRequest)
     /// Ends the OS process serving one session now; the conversation is
-    /// kept and the next message starts it again (ADR 0540). Answers
+    /// kept and the next message starts it again (ADR 0008). Answers
     /// OpResult: result_id stopped | not_running.
     case agentEndProcess(Muster_V1_AgentEndProcessRequest)
 
@@ -2310,8 +2310,8 @@ public nonisolated struct Muster_V1_OrcaCreateRequest: Sendable {
 
   /// The CLI's own model for the new session, as the CLI names it (an alias
   /// or an ID); empty keeps the CLI's default. Kept with the session like a
-  /// model chosen later (ADR 0377); not with catboss_model. A host without
-  /// CLI_CREATE_MODEL ignores it (ADR 0389).
+  /// model chosen later (ADR 0010); not with catboss_model. A host without
+  /// CLI_CREATE_MODEL ignores it (ADR 0020).
   public var model: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -2320,7 +2320,7 @@ public nonisolated struct Muster_V1_OrcaCreateRequest: Sendable {
 }
 
 /// The sub-folders of one folder on the device, for choosing where a new
-/// agent session runs (ADR 0389). Names only: no file is listed or read.
+/// agent session runs (ADR 0020). Names only: no file is listed or read.
 public nonisolated struct Muster_V1_DirectoryListRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -2403,7 +2403,7 @@ public nonisolated struct Muster_V1_DirectoryList: Sendable {
   public init() {}
 }
 
-/// A problem report (ADR 0391): the tails of this device's logs and the
+/// A problem report (ADR 0022): the tails of this device's logs and the
 /// chosen sessions as text, redacted here. Nothing leaves the device until the
 /// prepared report is submitted.
 public nonisolated struct Muster_V1_ReportPrepareRequest: Sendable {
@@ -3139,7 +3139,7 @@ public nonisolated struct Muster_V1_DesktopUpdateLeaseRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The automatic updater asks (ADR 0417): refuse with BUSY, leaving the
+  /// The automatic updater asks (ADR 0021): refuse with BUSY, leaving the
   /// daemon running, while work is in progress here (a CLI agent turn, a
   /// remote desktop). The Settings button leaves it false.
   public var unattended: Bool = false
@@ -3745,7 +3745,7 @@ public nonisolated struct Muster_V1_DeviceRequestScreenRecordingRequest: Sendabl
   public init() {}
 }
 
-/// Input Monitoring for keyboard-and-mouse sharing (ADR 0429); the answer
+/// Input Monitoring for keyboard-and-mouse sharing (ADR 0017); the answer
 /// comes back as DeviceState.input_monitoring.
 public nonisolated struct Muster_V1_DeviceRequestInputMonitoringRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -3899,7 +3899,7 @@ public nonisolated struct Muster_V1_DeviceState: @unchecked Sendable {
 
   /// "" where the OS has no such permission; "granted" | "missing" on macOS
   /// (Screen Recording: what lets the daemon read an app's window pixels when
-  /// a native send fails, ADR 0116).
+  /// a native send fails, ADR 0022).
   public var screenRecording: String {
     get {_storage._screenRecording}
     set {_uniqueStorage()._screenRecording = newValue}
@@ -3935,7 +3935,7 @@ public nonisolated struct Muster_V1_DeviceState: @unchecked Sendable {
 
   /// "" where the OS has no such permission or the desk input adapter has not
   /// read it yet; "granted" | "missing" on macOS, as musterd reads them for
-  /// itself (ADR 0429; keyboard-and-mouse sharing): Input Monitoring
+  /// itself (ADR 0017; keyboard-and-mouse sharing): Input Monitoring
   /// (IOHIDCheckAccess, listen) and Post Event (CGPreflightPostEventAccess,
   /// what lets another Mac drive this one).
   public var inputMonitoring: String {
@@ -4879,7 +4879,7 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
   }
 
   /// Whether this machine offers itself as an external task scheduler's
-  /// runtime (`muster acp`, ADR 0009). Off until the owner turns it on: it
+  /// runtime (`muster acp`, ADR 0014). Off until the owner turns it on: it
   /// lets work this machine's owner did not start run here, so it is a
   /// decision to take, not a default to inherit.
   public var offerTasks: Bool {
@@ -4887,7 +4887,7 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
     set {_uniqueStorage()._offerTasks = newValue}
   }
 
-  /// The web window (ADR 0049); absent is off.
+  /// The web window (ADR 0024); absent is off.
   public var webWindow: Muster_V1_WebWindow {
     get {_storage._webWindow ?? Muster_V1_WebWindow()}
     set {_uniqueStorage()._webWindow = newValue}
@@ -4918,7 +4918,7 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
 
   /// Read-only here: written only through DeskRequest. PolicySetRequest
   /// ignores it and keeps the stored one. Only the local principal sees it;
-  /// other members read it as absent (ADR 0426).
+  /// other members read it as absent (ADR 0017).
   public var desk: Muster_V1_DeskPolicy {
     get {_storage._desk ?? Muster_V1_DeskPolicy()}
     set {_uniqueStorage()._desk = newValue}
@@ -4928,7 +4928,7 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
   /// Clears the value of `desk`. Subsequent reads from it will return its default value.
   public mutating func clearDesk() {_uniqueStorage()._desk = nil}
 
-  /// The standing unlock (ADR 0511). Absent in a PolicySetRequest keeps the
+  /// The standing unlock (ADR 0004). Absent in a PolicySetRequest keeps the
   /// stored one.
   public var standing: Muster_V1_StandingUnlock {
     get {_storage._standing ?? Muster_V1_StandingUnlock()}
@@ -4949,7 +4949,7 @@ public nonisolated struct Muster_V1_Policy: @unchecked Sendable {
 /// This Mac unlocks itself under the Locked Use cover once it has been locked,
 /// with no local input, for `delay_seconds` (10 s to 24 h; 60 by default), or
 /// once a member's Locked Use operation has run, and stays so until local
-/// input locks it again (ADR 0511). Needs `allow_locked_control`.
+/// input locks it again (ADR 0004). Needs `allow_locked_control`.
 public nonisolated struct Muster_V1_StandingUnlock: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5091,7 +5091,7 @@ public nonisolated struct Muster_V1_PolicySetRequest: Sendable {
   fileprivate var _policy: Muster_V1_Policy? = nil
 }
 
-/// Keyboard-and-mouse sharing between Macs (ADR 0426). Each Mac decides who
+/// Keyboard-and-mouse sharing between Macs (ADR 0017). Each Mac decides who
 /// may come in, one Mac at a time: its own entries, never a roster scope, and
 /// never replicated. Codes and values only, never display text.
 public nonisolated struct Muster_V1_DeskPolicy: Sendable {
@@ -5101,13 +5101,13 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
 
   /// "Share with other Macs", as it is now: on unless this Mac's owner
   /// turned it off, it stopped by itself, or Flowbar's Universal Control
-  /// holds a default off (ADR 0450). It governs keyboard and mouse, the
-  /// clipboard and displays (ADR 0455).
+  /// holds a default off (ADR 0017). It governs keyboard and mouse, the
+  /// clipboard and displays (ADR 0017).
   public var enabled: Bool = false
 
   public var followDeskLocks: Bool = false
 
-  /// ADR 0498: empty off, own ID publishes, peer ID follows only that Mac.
+  /// ADR 0017: empty off, own ID publishes, peer ID follows only that Mac.
   public var lockSource: String = String()
 
   public var allowRelay: Bool = false
@@ -5118,18 +5118,18 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   /// enabled_by_default).
   public var stoppedReason: String = String()
 
-  /// The owner never chose: sharing is on by default (ADR 0450). Then a
+  /// The owner never chose: sharing is on by default (ADR 0017). Then a
   /// stopped_reason "flowbar" lasts only while Flowbar's Universal Control
   /// is connected, and sharing is on again by itself once it is not.
   public var enabledByDefault: Bool = false
 
-  /// Which interface this Mac's desk uses (ADR 0452): "auto" (Thunderbolt
+  /// Which interface this Mac's desk uses (ADR 0017): "auto" (Thunderbolt
   /// when both Macs have it, otherwise PeerLink), "thunderbolt", "wifi",
   /// "ethernet", "peerlink", or a BSD name such as "bridge0". Never empty.
   public var interface: String = String()
 
   /// An upgrade started sharing the clipboard with a Mac this Mac shares
-  /// with (ADR 0455): the app shows a one-time notice until
+  /// with (ADR 0017): the app shows a one-time notice until
   /// DeskRequest.dismiss_clipboard_notice. A fresh install never sets it.
   public var clipboardNotice: Bool = false
 
@@ -5138,7 +5138,7 @@ public nonisolated struct Muster_V1_DeskPolicy: Sendable {
   public init() {}
 }
 
-/// This Mac's entry for `device_id` (ADR 0455). The daemon binds each entry
+/// This Mac's entry for `device_id` (ADR 0017). The daemon binds each entry
 /// to the member's current pairing when it stores it; the binding never
 /// leaves the device.
 public nonisolated struct Muster_V1_DeskGrant: Sendable {
@@ -5181,7 +5181,7 @@ public nonisolated struct Muster_V1_DeskInvite: Sendable {
 /// Every operation is the local owner's (LocalOnly). Each answers DeskStatus,
 /// except `watch: true`, which streams DeskStatus on Event.desk until
 /// cancelled and then answers Ack. Fields 12-13 belong to later desk slices
-/// (ADR 0429, ADR 0430).
+/// (ADR 0017).
 public nonisolated struct Muster_V1_DeskRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5287,7 +5287,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
   }
 
   /// One prompt for one missing grant, asked by musterd for itself on an
-  /// explicit owner action; never automatic (ADR 0429, input-spec R105).
+  /// explicit owner action; never automatic (ADR 0017, input-spec R105).
   /// The input-spec mi_request value: 0 Accessibility, 1 Input Monitoring,
   /// 2 Listen Event, 3 Post Event. Answers DeskStatus with the values
   /// re-read.
@@ -5308,7 +5308,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .resetDiagnostics(newValue)}
   }
 
-  /// one Mac beside another (ADR 0451); answers DeskStatus
+  /// one Mac beside another (ADR 0017); answers DeskStatus
   public var place: Muster_V1_DeskPlace {
     get {
       if case .place(let v)? = op {return v}
@@ -5317,7 +5317,7 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     set {op = .place(newValue)}
   }
 
-  /// the owner dismissed the one-time notice (ADR 0455)
+  /// the owner dismissed the one-time notice (ADR 0017)
   public var dismissClipboardNotice: Bool {
     get {
       if case .dismissClipboardNotice(let v)? = op {return v}
@@ -5350,16 +5350,16 @@ public nonisolated struct Muster_V1_DeskRequest: Sendable {
     case setOptions(Muster_V1_DeskOptions)
     case applyLayout(Muster_V1_DeskLayoutApply)
     /// One prompt for one missing grant, asked by musterd for itself on an
-    /// explicit owner action; never automatic (ADR 0429, input-spec R105).
+    /// explicit owner action; never automatic (ADR 0017, input-spec R105).
     /// The input-spec mi_request value: 0 Accessibility, 1 Input Monitoring,
     /// 2 Listen Event, 3 Post Event. Answers DeskStatus with the values
     /// re-read.
     case requestPermission(UInt32)
     /// starts a new diagnostics window
     case resetDiagnostics(Bool)
-    /// one Mac beside another (ADR 0451); answers DeskStatus
+    /// one Mac beside another (ADR 0017); answers DeskStatus
     case place(Muster_V1_DeskPlace)
-    /// the owner dismissed the one-time notice (ADR 0455)
+    /// the owner dismissed the one-time notice (ADR 0017)
     case dismissClipboardNotice(Bool)
 
   }
@@ -5400,7 +5400,7 @@ public nonisolated struct Muster_V1_DeskOptions: Sendable {
   /// Clears the value of `allowRelay`. Subsequent reads from it will return its default value.
   public mutating func clearAllowRelay() {self._allowRelay = nil}
 
-  /// DeskPolicy.interface (ADR 0452): "auto", "thunderbolt", "wifi",
+  /// DeskPolicy.interface (ADR 0017): "auto", "thunderbolt", "wifi",
   /// "ethernet", "peerlink" (alias "vnet") or a BSD name. Any write, even
   /// of the same value, forgets what this Mac and its peers learned.
   public var interface: String {
@@ -5454,7 +5454,7 @@ public nonisolated struct Muster_V1_DeskLayoutApply: Sendable {
   fileprivate var _base: Muster_V1_DeskStamp? = nil
 }
 
-/// The owner's one arrangement action (ADR 0451): `device_id` keeps its
+/// The owner's one arrangement action (ADR 0017): `device_id` keeps its
 /// native arrangement and moves as a whole so that its anchor display (its
 /// only built-in display, else its main display) touches the anchor display
 /// of `of` on `side`, sliding further only as far as clears the other
@@ -5520,7 +5520,7 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
 
   /// The display's own rectangle in its Mac's coordinates: for an applied
   /// tile, at Apply; for a layout tile, from the newest inventory this Mac
-  /// holds of that Mac, absent if it holds none (ADR 0451).
+  /// holds of that Mac, absent if it holds none (ADR 0017).
   public var local: Muster_V1_DeskRect {
     get {_local ?? Muster_V1_DeskRect()}
     set {_local = newValue}
@@ -5530,11 +5530,11 @@ public nonisolated struct Muster_V1_DeskTile: Sendable {
   /// Clears the value of `local`. Subsequent reads from it will return its default value.
   public mutating func clearLocal() {self._local = nil}
 
-  /// that inventory reports it built in (ADR 0451)
+  /// that inventory reports it built in (ADR 0017)
   public var builtIn: Bool = false
 
   /// The display's name from the newest inventory this Mac holds of that
-  /// Mac; "" when it has none (ADR 0436). Ignored in DeskLayoutApply.
+  /// Mac; "" when it has none (ADR 0017). Ignored in DeskLayoutApply.
   public var name: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -5562,8 +5562,8 @@ public nonisolated struct Muster_V1_DeskStamp: Sendable {
 }
 
 /// What another Mac lets this Mac do there, as it last said (informational;
-/// that Mac decides each Enter). A Mac with ADR 0455 reports clipboard
-/// equal to input; displays stays false until ADR 0433. An available Mac
+/// that Mac decides each Enter). A Mac with ADR 0017 reports clipboard
+/// equal to input; displays stays false until archived ADR 0433. An available Mac
 /// that reports input without clipboard may run an older Muster.
 public nonisolated struct Muster_V1_DeskRights: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -5654,13 +5654,13 @@ public nonisolated struct Muster_V1_DeskPeerStatus: @unchecked Sendable {
     set {_uniqueStorage()._path = newValue}
   }
 
-  /// the desk heartbeat round trip, the peer's hold left out (ADR 0449); 0 when not measured, as for a peer older than ADR 0449
+  /// the desk heartbeat round trip, the peer's hold left out (ADR 0017); 0 when not measured, as for a peer older than archived ADR 0449
   public var rttUs: UInt32 {
     get {_storage._rttUs}
     set {_uniqueStorage()._rttUs = newValue}
   }
 
-  /// the pair's desk lane (ADR 0452); absent while the desk service does not run
+  /// the pair's desk lane (ADR 0017); absent while the desk service does not run
   public var lane: Muster_V1_DeskLane {
     get {_storage._lane ?? Muster_V1_DeskLane()}
     set {_uniqueStorage()._lane = newValue}
@@ -5677,7 +5677,7 @@ public nonisolated struct Muster_V1_DeskPeerStatus: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// How the desk reaches one Mac (ADR 0452): over PeerLink, or over a desk
+/// How the desk reaches one Mac (ADR 0017): over PeerLink, or over a desk
 /// lane bound to one interface.
 public nonisolated struct Muster_V1_DeskLane: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -5717,7 +5717,7 @@ public nonisolated struct Muster_V1_DeskLane: Sendable {
   public init() {}
 }
 
-/// One of this Mac's interfaces a desk lane may bind (ADR 0452).
+/// One of this Mac's interfaces a desk lane may bind (ADR 0017).
 public nonisolated struct Muster_V1_DeskInterface: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -5813,7 +5813,7 @@ public nonisolated struct Muster_V1_DeskRun: Sendable {
   fileprivate var _stamp: Muster_V1_DeskStamp? = nil
 }
 
-/// Per-link measurements since the window started (ADR 0428). Codes and
+/// Per-link measurements since the window started (ADR 0017). Codes and
 /// numbers only. Times are microseconds.
 public nonisolated struct Muster_V1_DeskDiagnostics: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -5841,7 +5841,7 @@ public nonisolated struct Muster_V1_DeskLinkDiagnostics: @unchecked Sendable {
     set {_uniqueStorage()._peer = newValue}
   }
 
-  /// the desk heartbeat round trip on this link, the peer's hold left out (ADR 0449); 0 when not measured
+  /// the desk heartbeat round trip on this link, the peer's hold left out (ADR 0017); 0 when not measured
   public var rttUs: UInt32 {
     get {_storage._rttUs}
     set {_uniqueStorage()._rttUs = newValue}
@@ -5922,7 +5922,7 @@ public nonisolated struct Muster_V1_DeskLinkDiagnostics: @unchecked Sendable {
     set {_uniqueStorage()._motionHistogram = newValue}
   }
 
-  /// the link's carrier now (ADR 0452): "peerlink", or the lane's interface such as "bridge0"; "" while no link is up
+  /// the link's carrier now (ADR 0017): "peerlink", or the lane's interface such as "bridge0"; "" while no link is up
   public var carrier: String {
     get {_storage._carrier}
     set {_uniqueStorage()._carrier = newValue}
@@ -6079,13 +6079,13 @@ public nonisolated struct Muster_V1_DeskStatus: @unchecked Sendable {
     set {_uniqueStorage()._colorSlots = newValue}
   }
 
-  /// this Mac's lane interfaces while the desk wants a lane (ADR 0452)
+  /// this Mac's lane interfaces while the desk wants a lane (ADR 0017)
   public var interfaces: [Muster_V1_DeskInterface] {
     get {_storage._interfaces}
     set {_uniqueStorage()._interfaces = newValue}
   }
 
-  /// Where this Mac's input is and whose input is here (ADR 0436): the Mac
+  /// Where this Mac's input is and whose input is here (ADR 0017): the Mac
   /// this Mac's keyboard and mouse are on, and the Mac whose keyboard and
   /// mouse are on this Mac; "" for none. Both can hold at once (R145).
   public var sendingTo: String {
@@ -6117,7 +6117,7 @@ public nonisolated struct Muster_V1_DeskStatus: @unchecked Sendable {
 
 /// Why this Mac's input last came home from another Mac when this Mac did
 /// not cause it: not a Leave, a pause, a stop, Secure Input or its own
-/// share turned off (ADR 0436). Memory only.
+/// share turned off (ADR 0017). Memory only.
 public nonisolated struct Muster_V1_DeskEnd: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6135,7 +6135,7 @@ public nonisolated struct Muster_V1_DeskEnd: Sendable {
 }
 
 /// This Mac's keyboard-and-mouse permissions as the input adapter reads them
-/// for musterd itself (ADR 0429; input-spec R102-R105). Codes only.
+/// for musterd itself (ADR 0017; input-spec R102-R105). Codes only.
 public nonisolated struct Muster_V1_DeskPermissions: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6152,11 +6152,11 @@ public nonisolated struct Muster_V1_DeskPermissions: Sendable {
   /// A grant reads as given but the adapter measured without it (a tap that
   /// failed, key bits cleared, or Post Event granted after the adapter
   /// started): macOS caches grants per process, so musterd must restart
-  /// (R104; the ADR 0227 full restart).
+  /// (R104; the ADR 0018 full restart).
   public var restartRequired: Bool = false
 
   /// The program System Settings lists for these grants: musterd's own
-  /// path (ADR 0436).
+  /// path (ADR 0017).
   public var holderPath: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -6164,14 +6164,14 @@ public nonisolated struct Muster_V1_DeskPermissions: Sendable {
   public init() {}
 }
 
-/// This Mac's display brightness (ADR 0432): DisplayServices, DDC/CI and a
+/// This Mac's display brightness (ADR 0017): DisplayServices, DDC/CI and a
 /// software (gamma) scale, set by musterd's monitors helper; and disconnecting
-/// and reconnecting this Mac's displays (ADR 0434). Every operation is the
+/// and reconnecting this Mac's displays (ADR 0017). Every operation is the
 /// local owner's for now; disconnect, connect and forget stay local only, since
 /// a remote disconnect could leave a Mac with no display. Each answers
 /// MonitorsStatus, except `watch: true`, which streams MonitorsStatus on
 /// Event.monitors until cancelled and then answers Ack. Fields 4-7 belong to
-/// a later monitors slice (ADR 0433). Codes and values only, never display
+/// a later monitors slice (ADR 0017). Codes and values only, never display
 /// text.
 public nonisolated struct Muster_V1_MonitorsRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -6484,7 +6484,7 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
   public var flowbarBrightnessSync: Bool = false
 
   /// The helper has listed the displays in this run of musterd, so an
-  /// empty `panels` means no display it can see (ADR 0436).
+  /// empty `panels` means no display it can see (ADR 0017).
   public var listed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -6494,7 +6494,7 @@ public nonisolated struct Muster_V1_MonitorsStatus: Sendable {
 
 /// A loopback port on THIS machine standing for `port` on `device`'s loopback,
 /// carried over a forward stream (ARCHITECTURE §3.5) — or, with `window`, for
-/// that member's web window (ADR 0049), carried over its "web" service. Local
+/// that member's web window (ADR 0024), carried over its "web" service. Local
 /// callers only; the member decides for its own side. The call stays open and
 /// answers ForwardOpened once the port is listening; cancelling it closes the
 /// port and every connection on it.
@@ -6622,7 +6622,7 @@ public nonisolated struct Muster_V1_TerminalAttachRequest: Sendable {
 
 /// `text`, the style runs and a frame's `cursor_x` count characters (Unicode
 /// scalars), one per character of `text`; units past the text are blank cells
-/// (ADR 0376). The right half of a wide character is not a character.
+/// (ADR 0015). The right half of a wide character is not a character.
 public nonisolated struct Muster_V1_TerminalLine: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -6714,7 +6714,7 @@ public nonisolated struct Muster_V1_TerminalFrame: @unchecked Sendable {
 
   /// How the terminal looks on its own device, on full snapshots when the
   /// source can tell (an iTerm2 profile, a Ghostty configuration). Absent:
-  /// the client keeps the theme it has, or its default (ADR 0376).
+  /// the client keeps the theme it has, or its default (ADR 0015).
   public var theme: Muster_V1_TerminalTheme {
     get {_storage._theme ?? Muster_V1_TerminalTheme()}
     set {_uniqueStorage()._theme = newValue}
@@ -6976,7 +6976,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
 
   /// The next message the provider suggests after the newest completed turn
   /// (Codex and Claude, desktop and CLI), shown as ghost text in the empty
-  /// composer; empty when there is none (ADR 0413).
+  /// composer; empty when there is none (ADR 0010).
   public var composerSuggestion: String {
     get {_storage._composerSuggestion}
     set {_uniqueStorage()._composerSuggestion = newValue}
@@ -7038,7 +7038,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
     set {_uniqueStorage()._launch = newValue}
   }
 
-  /// The daemon can archive this session in its own catalog (ADR 0212): a
+  /// The daemon can archive this session in its own catalog (ADR 0004): a
   /// CLI-started session the provider's desktop app does not list. Provider
   /// stores are never written.
   public var musterArchivable: Bool {
@@ -7057,7 +7057,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
     set {_uniqueStorage()._lastTurnUnix = newValue}
   }
 
-  /// The running turn so far (ADR 0411), as the host observed it. Absent when
+  /// The running turn so far (ADR 0010), as the host observed it. Absent when
   /// no turn is running or the host cannot tell. Display only.
   public var turnProgress: Muster_V1_TurnProgress {
     get {_storage._turnProgress ?? Muster_V1_TurnProgress()}
@@ -7068,7 +7068,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
   /// Clears the value of `turnProgress`. Subsequent reads from it will return its default value.
   public mutating func clearTurnProgress() {_uniqueStorage()._turnProgress = nil}
 
-  /// Display-only diagnosis of composer_suggestion (ADR 0413): empty (not
+  /// Display-only diagnosis of composer_suggestion (ADR 0010): empty (not
   /// asked: unwatched, running, or unsupported) | pending | ready | empty
   /// (the provider had none) | unavailable:<class>. Never input authority.
   public var composerSuggestionState: String {
@@ -7076,7 +7076,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
     set {_uniqueStorage()._composerSuggestionState = newValue}
   }
 
-  /// Host evidence that End process (ADR 0540) would act now: a live,
+  /// Host evidence that End process (ADR 0008) would act now: a live,
   /// idle process that serves only this session and that Muster may end.
   /// An older host never sets it, so clients hide the action.
   public var processEndable: Bool {
@@ -7091,7 +7091,7 @@ public nonisolated struct Muster_V1_AgentSession: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// What a running turn has done so far (ADR 0411). Shells never read it:
+/// What a running turn has done so far (ADR 0010). Shells never read it:
 /// Shared Rust puts it on the turn's live Working block.
 public nonisolated struct Muster_V1_TurnProgress: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -7410,7 +7410,7 @@ public nonisolated struct Muster_V1_AgentMessage: @unchecked Sendable {
     set {_uniqueStorage()._previewJpegs = newValue}
   }
 
-  /// kind "work": a completed turn's collapsed work (ADR 0160)
+  /// kind "work": a completed turn's collapsed work (ADR 0010)
   public var work: Muster_V1_AgentWorkSpan {
     get {_storage._work ?? Muster_V1_AgentWorkSpan()}
     set {_uniqueStorage()._work = newValue}
@@ -7420,7 +7420,7 @@ public nonisolated struct Muster_V1_AgentMessage: @unchecked Sendable {
   /// Clears the value of `work`. Subsequent reads from it will return its default value.
   public mutating func clearWork() {_uniqueStorage()._work = nil}
 
-  /// `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0412)
+  /// `text` as catalog text, when Muster wrote it: a Claude card body (ADR 0018)
   public var textText: Muster_V1_DisplayText {
     get {_storage._textText ?? Muster_V1_DisplayText()}
     set {_uniqueStorage()._textText = newValue}
@@ -7671,7 +7671,7 @@ public nonisolated struct Muster_V1_AgentMessagesRequest: Sendable {
 
   public var diagnosticID: String = String()
 
-  /// Page the outline (ADR 0160): without a valid proof, the last `turns`
+  /// Page the outline (ADR 0010): without a valid proof, the last `turns`
   /// turns before before_id, at most `tail` records (0 = 200).
   public var turns: UInt32 = 0
 
@@ -7733,7 +7733,7 @@ public nonisolated struct Muster_V1_PendingInteraction: Sendable {
   /// Nonblocking provider question; collapsed by default.
   public var optional: Bool = false
 
-  /// The options as a shell shows them (ADR 0412 slice 3b): a shell shows
+  /// The options as a shell shows them (archived ADR 0412 slice 3b): a shell shows
   /// `label`, styles by `role` and answers with `id`, which is the option
   /// string AgentRespond has always carried. Set where Muster wrote the
   /// options (a queued message's Send now and Delete); app-core fills it
@@ -8044,7 +8044,7 @@ public nonisolated struct Muster_V1_AgentInterruptRequest: Sendable {
   public init() {}
 }
 
-/// End the idle process serving one session (ADR 0540). Never interrupts a
+/// End the idle process serving one session (ADR 0008). Never interrupts a
 /// turn and never starts a process.
 public nonisolated struct Muster_V1_AgentEndProcessRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -8324,8 +8324,8 @@ public nonisolated struct Muster_V1_AgentChatOptions: Sendable {
   /// why efforts cannot be set, when so
   public var note: String = String()
 
-  /// The model is fixed for this session (a CatBoss CLI session, ADR 0336):
-  /// `models` names it, selected, and a choice is refused (ADR 0377).
+  /// The model is fixed for this session (a CatBoss CLI session, ADR 0008):
+  /// `models` names it, selected, and a choice is refused (ADR 0010).
   public var modelFixed: Bool = false
 
   public var noteText: Muster_V1_DisplayText {
@@ -8963,7 +8963,7 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
-  /// ROUTE stores `route` for one provider and nothing else (ADR 0374).
+  /// ROUTE stores `route` for one provider and nothing else (ADR 0014).
   public nonisolated enum Action: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case check // = 0
@@ -9015,7 +9015,7 @@ public nonisolated struct Muster_V1_MulticaRequest: Sendable {
   fileprivate var _route: Muster_V1_MulticaRoute? = nil
 }
 
-/// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0374).
+/// How new Multica tasks for one provider reach a runtime on this Mac (ADR 0014).
 public nonisolated struct Muster_V1_MulticaRoute: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -9033,7 +9033,7 @@ public nonisolated struct Muster_V1_MulticaRoute: Sendable {
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
-  /// AUTO is the desktop-first policy of ADR 0064. ORCA is Codex only.
+  /// AUTO is the desktop-first policy of ADR 0014. ORCA is Codex only.
   public nonisolated enum Kind: SwiftProtobuf.Enum, Swift.CaseIterable {
     public typealias RawValue = Int
     case auto // = 0
@@ -9265,13 +9265,13 @@ public nonisolated struct Muster_V1_MulticaStatus: @unchecked Sendable {
   }
 
   /// Guest Multica CLI version, read-only (`multica --version`); empty when unknown.
-  /// Muster never upgrades Multica in place; see ADR 0077.
+  /// Muster never upgrades Multica in place; see ADR 0014.
   public var version: String {
     get {_storage._version}
     set {_uniqueStorage()._version = newValue}
   }
 
-  /// Per-provider runtime routes, Codex then Claude (ADR 0374).
+  /// Per-provider runtime routes, Codex then Claude (ADR 0014).
   public var routes: [Muster_V1_MulticaRouteStatus] {
     get {_storage._routes}
     set {_uniqueStorage()._routes = newValue}
@@ -9600,7 +9600,7 @@ public nonisolated struct Muster_V1_MulticaPage: @unchecked Sendable {
 /// A new desktop (Code mode) session in the provider's own app, from its
 /// first message. The scheduler bridge uses it locally; a member with the
 /// provider's Agent control uses it remotely, through Locked Use when the Mac
-/// is locked (ADR 0150). One submission per op_id; no CLI fallback.
+/// is locked (ADR 0007). One submission per op_id; no CLI fallback.
 public nonisolated struct Muster_V1_AgentNativeCreateRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -9618,7 +9618,7 @@ public nonisolated struct Muster_V1_AgentNativeCreateRequest: Sendable {
   /// own picker names them ("Opus 5.5", "High"). Empty keeps the app's current
   /// choice. Both are chosen and read back on the new session's form before
   /// the first message is sent; one that cannot be chosen or confirmed refuses
-  /// the creation and sends nothing (ADR 0181). A Mac without the service
+  /// the creation and sends nothing (ADR 0007). A Mac without the service
   /// "agent.native_create.options.v1" ignores these fields.
   public var model: String = String()
 
@@ -9634,7 +9634,7 @@ public nonisolated struct Muster_V1_AgentNativeCreateRequest: Sendable {
 }
 
 /// The owner's own vision-capable LLM, which looks at the app window a native
-/// send failed in (ADR 0116). Local owner only. The API key is write-only:
+/// send failed in (ADR 0022). Local owner only. The API key is write-only:
 /// musterd keeps it in its own login-keychain item and never returns it.
 public nonisolated struct Muster_V1_VisionRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -9746,7 +9746,7 @@ public nonisolated struct Muster_V1_VisionStatus: Sendable {
   fileprivate var _messageText: Muster_V1_DisplayText? = nil
 }
 
-/// The AX agent's background commands (ADR 0534): read and act on apps the
+/// The AX agent's background commands (ADR 0024): read and act on apps the
 /// owner listed in AxAgentRequest.apps, without activating them. Local owner
 /// only, never forwarded. Refused while the screen is locked, the Locked Use
 /// cover is up or a Locked Use transaction owns the console.
@@ -9796,7 +9796,7 @@ public nonisolated struct Muster_V1_AxRequest: Sendable {
     /// AXValue = text, read back
     case setValue // = 4
 
-    /// one key to the app's focused element (ADR 0528)
+    /// one key to the app's focused element (ADR 0006)
     case key // = 5
     case UNRECOGNIZED(Int)
 
@@ -10062,7 +10062,7 @@ public nonisolated struct Muster_V1_AxReply: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// The AX agent's LLM endpoint and app list (ADR 0534). Local owner only.
+/// The AX agent's LLM endpoint and app list (ADR 0024). Local owner only.
 /// The API key is write-only: musterd keeps it in its own login-keychain
 /// item and never returns it. SESSION hands the addon a loopback endpoint
 /// and a token instead; musterd forwards to base_url with the real key.
@@ -10312,7 +10312,7 @@ public nonisolated struct Muster_V1_AxAgentStatus: Sendable {
   fileprivate var _session: Muster_V1_AxAgentSession? = nil
 }
 
-/// Voice input (ADR 0377, ADR 0503): the device's own speech recognizer or
+/// Voice input (ADR 0010): the device's own speech recognizer or
 /// the owner's own speech-to-text service. Local owner only: a desktop
 /// configures its own musterd, a phone its embedded core. With nothing
 /// saved, a Mac or an iPhone uses Apple's on-device recognizer. The API key
@@ -10414,12 +10414,12 @@ public nonisolated struct Muster_V1_VoiceInputPreset: Sendable {
   /// English; hint_text names it
   public var hint: String = String()
 
-  /// Recognized by this device itself (ADR 0503): no base URL, model, key
+  /// Recognized by this device itself (ADR 0010): no base URL, model, key
   /// or connection test applies.
   public var onDevice: Bool = false
 
   /// The label and hint as catalog text, shown in the client's language
-  /// (ADR 0412, ADR 0454).
+  /// (ADR 0018, ADR 0010).
   public var labelText: Muster_V1_DisplayText {
     get {_labelText ?? Muster_V1_DisplayText()}
     set {_labelText = newValue}
@@ -10517,7 +10517,7 @@ public nonisolated struct Muster_V1_Transcript: Sendable {
   public init() {}
 }
 
-/// Local owner only (ADR 0097). One task's scheduler grant: at most a producer
+/// Local owner only (ADR 0004). One task's scheduler grant: at most a producer
 /// and a reviewer session of one provider in one directory, bounded quotas and
 /// lifetime, its desktop operations under Locked Use while the console is
 /// locked. Status, revoke and reconcile never touch the desktop.
@@ -10849,7 +10849,7 @@ public nonisolated struct Muster_V1_AgentSchedulerStatus: @unchecked Sendable {
   fileprivate var _storage = _StorageClass.defaultInstance
 }
 
-/// A standing grant for one named local service (ADR 0199): it creates
+/// A standing grant for one named local service (ADR 0004): it creates
 /// sessions under its roots and sends to the sessions its own creations bound,
 /// on a locked Mac under this Mac's own scheduled Locked Use lease. Local
 /// socket only.

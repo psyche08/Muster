@@ -1,5 +1,5 @@
 # Running a code block from a conversation in a terminal and returning its
-# output (muster-app-core update/code_runs.rs; ADR 0412).
+# output (muster-app-core update/code_runs.rs; ADR 0018).
 
 [preview_stale]
 en = "Code changed; open its preview again"

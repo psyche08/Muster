@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simplified Chinese (ADR 0412): the same keys and format arguments as values/strings.xml. -->
+<!-- Simplified Chinese (ADR 0018): the same keys and format arguments as values/strings.xml. -->
 <resources>
 
-    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0412). Not display text. -->
+    <!-- The language the app's own catalog resolved, passed to the Rust core (ADR 0018). Not display text. -->
     <string name="core_locale">zh-Hans</string>
 
     <!-- Shared words -->

@@ -1,0 +1,366 @@
+# ADR 0023: File Protection
+
+- Date: 2026-12-18
+- Status: Accepted
+- Domain: file-protection
+- Fact document: [FILE_PROTECTION.md](../FILE_PROTECTION.md)
+- Related: [ADR 0018](0018-mac-app.md), [ADR 0021](0021-updates-and-distribution.md)
+
+## Context
+
+The owner wants a Mac to refuse changes to, and reads of, a few chosen files
+and folders, such as the coding agents' configuration folders, even when the
+program runs as the same user or as root. File permissions, ACLs and the
+immutable flags do not stop the owner's own processes, and root can clear
+them. FSEvents and kqueue report a change only after it happened. On current
+macOS the supported way to answer a file operation before it happens is an
+Endpoint Security (ES) client with AUTH subscriptions. Apple ships it only as
+a System Extension signed with the restricted
+`com.apple.developer.endpoint-security.client` entitlement.
+
+The design follows Santa's file access authorization: an ES system extension
+that evaluates path rules, mutes itself and fails open on deadlines. No Santa
+source is copied. The owner also protects the same folders with MSanta, so
+the rules take MSanta's policy shape and the page can import its policy.
+
+This record consolidates the archived records listed under "Records it
+replaces". The desk fixes in archived record 0501 belong to
+[ADR 0017](0017-desk-and-displays.md) and [ADR 0018](0018-mac-app.md); only its
+file access policy profile is decided here.
+
+## Decision
+
+### 1. Shared Rust decides, the extension translates
+
+- `muster-fileguard` (foundation layer, no I/O) owns the rule set, its
+  validation and storage format, the watch list, who may change the rules,
+  the process tree and the one decision function `Compiled::evaluate`.
+  (was 0378, 0525)
+- `muster-fileguard-ffi` is a static library with a small C ABI
+  (`include/muster_fileguard.h`, layout pinned by a Rust test). It stores the
+  rules, keeps the event records and counters, applies forced policies and
+  fails open (allow, uncached) if anything panics. (was 0378, 0501)
+- `src/native/apple/MusterFileGuard` (XcodeGen target `MusterFileGuard`,
+  bundle `dev.linsheng.muster.fileguard`) is the ES client. It mutes itself,
+  inverts target-path muting so the kernel delivers only events under
+  watched paths, subscribes to eighteen AUTH events, translates each message
+  into the C ABI without allocating, and answers. The handler never waits on
+  the configuration queue or on file I/O. (was 0378)
+- The Swift adapter (`FileGuardAdapter.swift`) submits System Extension
+  requests and relays status and rules over XPC. It reports facts and never
+  judges a rule. `FileProtectionSettings.swift` renders the page. (was 0378)
+- The extension's XPC service accepts only `dev.linsheng.muster` signed by
+  the extension's own team. For each message it passes Rust the peer's uid,
+  GeneratedUID and `admin` membership. (was 0378)
+- Fail open: a deadline less than one second away, an engine error, an
+  unreadable rules file and a stopped client allow the operation. Counters
+  and the status make each case visible. A protection feature that can hang
+  the Mac is worse than one that can be bypassed in these rare cases.
+  (was 0378)
+
+### 2. Rules and policies
+
+- The stored format is `muster.fileguard.rules` version 2. Version 1 sets
+  are converted on reading and written back as version 2 by the next apply.
+  At most 128 rules with 32 list entries each. (was 0378, 0525)
+- A rule names an absolute path, a scope (subtree or exact), the operations
+  it watches, a mode (block or audit), a block list, an allow list, a choice
+  for every other process (`others`: block or allow), whether Apple platform
+  binaries are exempt, an optional policy name, a `disabled` flag and a
+  note. Rules with the same non-empty policy name and the same settings form
+  one policy, which the page edits as a whole. (was 0378, 0522, 0525)
+- A list entry is `team:`, `signing:` (with a team or `platform`), `path:` or
+  `cdhash:`, with an optional `tree:` prefix. An identity may be in only one
+  of a rule's two lists. (was 0378, 0525)
+- The block list matches what a process claims (team, signing ID, platform
+  flag and cdhash as the kernel reports them). The allow list matches only
+  what a signature proves: valid, signed, not debugged and, outside Apple's
+  platform, hardened runtime with library validation in force and no
+  `get-task-allow`. Anything else can be allowed only by path. (was 0378,
+  0522)
+- From the process that touches the file towards launchd, the closest
+  process an entry names decides, and the block list wins at the same depth.
+  The accessor is matched by every entry; an ancestor only by `tree:`
+  entries. A process no entry decides gets `others`. A rule with a `tree:`
+  entry stops a process whose ancestry the tree does not know. (was 0525)
+- A disabled rule, or one that lets everyone through with an empty block
+  list, is inert (`Rule::inert`): it is stored and shown but not compiled, so
+  nothing is watched for it. (was 0522, 0525)
+- A new rule protects every operation, reading included. A block rule that
+  protects reading also protects creating, renaming and hard-linking
+  (`READ_GUARDS`), so its files cannot be moved under a mount that shows them
+  elsewhere. (was 0378, 0522, 0525)
+- Validation refuses relative or unnormalized paths, `/`, system trees, busy
+  trees whose watch would slow every program (`/private/var`,
+  `/private/tmp`, `/private/var/folders`, caches, a home's `Library`, root's
+  home), any path directly under `/Users` (`/Users/Shared/<name>` is
+  allowed), and block rules under `/Volumes`. (was 0378)
+- Names compare as a case-insensitive APFS volume compares them: canonical
+  decomposition and full Unicode case folding, generated from Python's
+  `str.casefold` (`scripts/gen-fold.py`). A compile-time assertion keeps the
+  table and `unicode-normalization` at the same Unicode version. (was 0378)
+
+### 3. What counts as an operation
+
+- An open with `O_TRUNC` counts as a write and a truncation. A setattrlist
+  counts as the operations its common attributes change. (was 0378)
+- A rename or hard link that gives a covered file a name outside the rule,
+  renaming onto or exchanging data with a covered file, a spelling-only
+  rename, and moving, removing or cloning a directory above the rule count
+  as every operation the rule protects. (was 0378)
+- Mounting a volume over a rule's path, inside it or above it, and making
+  such a directory a process's root (`chroot`, except `/`), are refused for
+  every process and recorded as `mount` or `chroot`. No list entry applies.
+  (was 0378, 0522)
+- A snapshot of the startup disk's Data volume counts as reading every
+  rule's files not under `/Volumes`. A nullfs mount of a rule's path, inside
+  it or above it counts as reading (read-only) or every operation
+  (writable). For these two the rule's lists judge the process that mounts.
+  (was 0378, 0522)
+- What an exempt process mounts is not followed afterwards. Following
+  snapshot and nullfs views was built and removed; it needs live ES testing.
+  (was 0378)
+
+### 4. Who manages the rules
+
+- Root, or the account that manages the rules, may change them. That is the
+  first administrator to apply a non-empty set, named by user id and
+  GeneratedUID, while it stays an administrator. Applying an empty set gives
+  the rules up. (was 0378)
+- Only the managing account receives the event records, the process roots
+  notice and the dropped rules, which name paths and programs. Other
+  accounts see the rules and the counters. A change of manager starts a new
+  era, so the next manager never sees the previous one's records. (was 0378)
+
+### 5. Storage and apply checks
+
+- The rules live in `/Library/Application Support/dev.linsheng.muster.fileguard`
+  (root, 0700), written atomically, with `owner.json` and, while a profile
+  forces them, a `managed` marker. A built-in block rule protects that
+  directory. (was 0378, 0501)
+- A stored rule this build refuses is left out, kept in the status with its
+  settings (`dropped_rules`), and dropped by the next apply. Only an
+  unreadable set, or one of another format, loads as empty and is reported
+  (`load_error`). (was 0378)
+- `apply` refuses a block rule that newly protects what a nullfs mount
+  already shows elsewhere, usually a translocated app; the message says to
+  quit the app. (was 0378)
+- A set with a block rule at a new path or scope is checked against every
+  running process's root directory. The scan runs on its own thread for at
+  most two seconds; when it does not finish the set is refused, naming the
+  process and the network volumes. Any other set, including every set that
+  lowers protection, applies without the scan. The check repeats every
+  30 seconds and after each apply, and only reports. (was 0378)
+- After a rule change the extension selects new watch paths before
+  releasing old ones, stops caching answers and clears the ES cache, retrying
+  with backoff while `es_clear_cache` is throttled. An in-flight counter
+  keeps an answer decided under the old rules from being cached. (was 0378)
+
+### 6. Process tree
+
+- While a rule in force has a `tree:` entry, the extension runs a second ES
+  client for `NOTIFY_FORK`, `NOTIFY_EXEC` and `NOTIFY_EXIT` and fills in the
+  running processes from the process table. A client that cannot start is
+  retried every 30 seconds. (was 0525)
+- `Lineage` keys processes by pid and pid version, keeps an exited process
+  while a child is alive, holds at most 32,768 processes and walks at most 64
+  ancestors. (was 0525)
+
+### 7. Policy profile and install order
+
+- Shared Rust renders the rule set as a `.mobileconfig`
+  (`muster_fileguard::policy_profile`): one
+  `com.apple.ManagedClient.preferences` payload that forces domain
+  `dev.linsheng.muster.fileguard`, key `FileAccessPolicy`. Identifiers are
+  fixed, so a newer profile replaces the older one. (was 0501)
+- The extension reads the forced value as root before it starts its ES
+  client, every 15 seconds and before each status answer. Only a forced
+  value counts. `apply_managed` validates it and runs the same checks as an
+  apply. (was 0501, 0522)
+- A forced policy replaces the rules in force, whoever manages them, and
+  survives a restart. While it is forced, applies from the app are refused
+  and the page offers *Update profile*. Removing the profile removes its
+  rules. A refused policy changes nothing and is reported (`policy_error`).
+  (was 0501)
+- The page offers *Install profile* before *Install extension*, so the
+  policy is in place when the extension first runs. *Apply* needs a running
+  extension. (was 0522)
+- For an MDM-managed Mac, `access_profile(team)` renders a second profile:
+  a system extension policy that allows only `dev.linsheng.muster.fileguard`
+  for the app's team, and a privacy payload that grants it
+  `SystemPolicyAllFiles` by `extension_requirement(team)`. *Export MDM
+  profile* writes it to Downloads. macOS honours it only from an MDM server.
+  (was 0522)
+
+### 8. Settings page and import
+
+- `muster-app-core::update::file_guard` owns the install state, the draft
+  and the editor, validates each policy with `muster-fileguard`, resolves
+  `~` and real paths, and sends only a canonical, validated set. It refuses
+  a missing directory above a rule, a dangling link, a block rule off the
+  startup disk, and a subtree block rule that contains another volume's
+  mount point. (was 0378, 0525)
+- The editor is laid out like MSanta's Policy Center: protected paths, a
+  block list (highest priority), an allow list with *Anywhere in process
+  tree* or *Direct accessor* per entry, and *Other processes*. A bare
+  ten-character team ID is read as `team:`. (was 0522, 0525)
+- The page polls status every five seconds, at most 60 times, while it
+  waits for the owner in System Settings. Only desktop macOS shows it; the
+  embedded build and phones get no view. (was 0378)
+- *Import* reads an MSanta consumer policy (schema versions 1 to 4) or a
+  Muster rule set. Each MSanta policy becomes one rule per protected path.
+  What Muster cannot express, and paths missing or not allowed here, are
+  left out and named on the page. A path under another account's home moves
+  to this account's home. The result is a draft until applied. (was 0525)
+- Default policy: when the extension is not installed, or runs with no
+  rules and no forced profile, the page imports this Mac's MSanta policy
+  from `~/Library/Application Support/MSanta/consumer-policy.json`. Without
+  one, it shows inert rules for `~/.claude` and `~/.codex`
+  (`DEFAULT_PATHS`). No team IDs ship in the repository. (was 0522, 0525)
+
+### 9. Logs off the decision path
+
+- The `denied` and `audited` counters count on the decision path as atomic
+  increments. Everything else about a decision becomes a note handed to the
+  `fileguard-records` thread through a bounded queue of 1,024 notes. A full
+  queue drops the record, never the count. `status` waits at most half a
+  second for the queue. The ring keeps the last 64 records. (was 0378, 0526)
+- The extension writes every system log message from a serial utility
+  queue, and answers the kernel before it logs a denial. (was 0526)
+
+### 10. Build and packaging
+
+- `MUSTER_FILEGUARD` gates the extension. `project.yml` defaults to `NO`,
+  which builds MusterMac with `Apps/macOS/Muster.entitlements` and drops any
+  stale embedded extension. With `YES` and the scheme `MusterMacFileGuard`
+  the extension builds first, is embedded in
+  `Contents/Library/SystemExtensions`, and the app signs with
+  `MusterFileGuardHost.entitlements`. Both entitlements files are checked in.
+  (was 0378)
+- `install-mac.sh` and `package-macos.sh` build with `MUSTER_FILEGUARD=YES`
+  by default. `check-fileguard.py` refuses a bundle or Velopack portable
+  whose extension is missing, unsigned, lacks the ES entitlement or profile,
+  has another bundle identifier or team than the app, or fails
+  `extension_requirement`; it also refuses an app without the right to
+  install system extensions. Packaging runs it before and after `vpk pack`.
+  (was 0501, 0522)
+- The extension and `libmuster_fileguard_ffi.a` are arm64 only, like the
+  app's Rust core. (was 0378)
+
+## Alternatives
+
+- FSEvents, kqueue or file monitors: they report after the change and cannot
+  refuse it. (was 0378)
+- App Sandbox or TCC: they confine Muster, not other programs. (was 0378)
+- POSIX permissions, ACLs, `uchg`/`schg`: the owner or root removes them.
+  (was 0378)
+- A kernel extension or MACF policy: deprecated and unavailable without
+  reduced security. (was 0378)
+- Shipping Santa: a separate product with its own configuration and sync
+  model. (was 0378)
+- A profile installed by hand that grants Full Disk Access or approves the
+  extension: macOS ignores those payloads outside MDM. (was 0501, 0522)
+- Keeping forced rules after the profile is removed, or treating an
+  unforced value in the domain as policy: the first outlives anything the
+  owner can see, the second lets any process of the user change the rules.
+  (was 0501)
+- `AllowedTeamIdentifiers` in the MDM policy: it would allow every system
+  extension of the team. (was 0522)
+- Default team IDs or the owner's MSanta policy in the repository: which
+  teams to stop depends on the Mac's owner. Reading the policy on the Mac
+  gives the same result. (was 0522, 0525)
+- Storing policies instead of rules: no gain in what is enforced. (was 0525)
+- Reading the process tree from the process table on each event: a system
+  call per ancestor on the decision path, and processes whose parent exited
+  are lost. (was 0525)
+- Failing open when ancestry is unknown: a process could pass a block list
+  by having no known parent. (was 0525)
+- An unbounded records queue: a flood of denials could grow it without
+  limit in a root process. (was 0526)
+
+## Consequences
+
+- Without MDM, activation shows the access dialog once per Mac. Only
+  *Bypass System Protections* lets the extension run; *Cancel* or *Choose
+  Folders* leaves it without permission and the page shows *Needs Full Disk
+  Access*. (was 0522)
+- A block list keeps out programs that do not work around it. A listed
+  program that starts an unlisted one (`cat`, `sh`) without a `tree:` entry,
+  or drives another team's program, reaches the files through it.
+  (was 0522, 0525)
+- Any allow-list entry, and the Apple programs toggle, trusts everything
+  that program does for others: Electron apps with `RunAsNode`,
+  interpreters, scriptable apps, shells and file utilities. The page warns.
+  (was 0378)
+- A rule that blocks reading also refuses Time Machine's local snapshots and
+  app translocation inside it unless `backupd`, `backupd-helper` or `lsd`
+  are allowed. While an allowed process keeps such a mount, the files can be
+  read below its mount point. The page names the exceptions and the
+  exposure. (was 0378)
+- Signature exceptions do not match programs that disable library
+  validation or allow debugging, such as plug-in hosts and Debug builds;
+  they need a `path:` entry. (was 0378)
+- Siblings that share the first three characters of a rule's name, in any
+  equivalent spelling, reach the extension and are allowed. (was 0378, 0522)
+- Volumes other than the startup disk can be unmounted and moved; block
+  rules there are refused and audit rules record only while the volume stays
+  put. (was 0378)
+- Root can unload the extension with an administrator's approval, boot into
+  Recovery or turn SIP off. Rule changes are authorized by the app's
+  signature and the account, not by a fresh presence check. (was 0378)
+- `tree:` entries cost a second ES client, a mutex on the decision path and
+  memory for up to 32,768 processes. (was 0525)
+- Under a flood, the records can miss the newest decisions; the counters
+  stay exact. System log lines may follow their decision by a moment.
+  (was 0526)
+- Earlier builds refuse version 2 sets and rules with lists; install this
+  build before such a profile. Rules forced by a profile change only through
+  a newer profile. (was 0501, 0522, 0525)
+- Manual prerequisites: Apple's Endpoint Security entitlement and the
+  Developer ID profiles for `dev.linsheng.muster.fileguard` and
+  `dev.linsheng.muster`; the app in `/Applications`; approval in System
+  Settings and Full Disk Access; deactivation may need an administrator or a
+  restart. (was 0378, 0501)
+
+## Verification
+
+- `cargo test -p muster-fileguard`: validation, busy and system trees,
+  operation mapping (`O_TRUNC`, setattrlist), name equivalence, rename and
+  link escapes, mounts, roots, snapshots and nullfs, read guards, version 1
+  conversion, list precedence by depth, `tree:` entries with known and
+  unknown ancestry, inert rules, the profiles and `extension_requirement`,
+  MSanta import.
+- `cargo test -p muster-fileguard-ffi`: store round trip, atomic apply, the
+  managing account and its records, eras, mounts and chroots through the C
+  ABI, nullfs and process-root refusals at apply, a hung root scan, dropped
+  rules, forced policies, the process tree's fork, exec, exit and backfill,
+  and `deciding_never_waits_for_the_records`.
+- `cargo test -p muster-app-core --lib file_guard`: install states, editor
+  validation, profile before extension, the default policy from MSanta,
+  import, the MDM profile, polling and the Time Machine warnings.
+- `clang -fsyntax-only` on `MusterFileGuard/main.m`;
+  `xcodebuild -target MusterFileGuard CODE_SIGNING_ALLOWED=NO`;
+  `check-fileguard.py` on a signed build.
+- Verified on a Mac with a notarized build: the policy profile installed
+  before the extension, approval with *Bypass System Protections*, and a
+  listed team refused while others read and write.
+- Open: an MDM server delivering the access profile and activation without
+  the dialog; the process-tree client on a device; live ES behavior the
+  engine assumes (AUTH_MOUNT and AUTH_CHROOT delivery under inverted muting,
+  `f_mntfromname` forms, `es_clear_cache` throttling, which process mounts
+  Time Machine snapshots and translocated apps).
+
+## Records it replaces
+
+| Archived | Title | Outcome |
+|---|---|---|
+| [0378](archive/0378-endpoint-security-file-protection.md) | Protect chosen files with an Endpoint Security system extension | In force: §1–§5, §8, §10; single-path allow-list rules amended by 0522 and 0525 |
+| [0501](archive/0501-desk-fixes-and-file-access-policy-profile.md) | Desk fixes and the file access policy profile | In force: §7, §10 (file access policy profile and packaging check); desk, menu panel and extension name fixes belong to ADR 0017 and ADR 0018 |
+| [0522](archive/0522-policy-before-extension-and-team-refusal-rules.md) | Install the file access policy before the extension, and stop listed teams by default | In force: §7, §8, §10; rule shape and default policy amended by 0525 |
+| [0525](archive/0525-file-access-policies-with-block-and-allow-lists.md) | File access policies with block and allow lists, a process tree, and MSanta's policy as the default | In force: §2, §6, §8 |
+| [0526](archive/0526-file-protection-logs-off-the-decision-path.md) | File protection logs off the decision path | In force: §9 |
+
+## Amendments
+
+None yet. Later changes to this decision rewrite the sections above and add a
+dated entry here: what changed, why, and how it was verified.

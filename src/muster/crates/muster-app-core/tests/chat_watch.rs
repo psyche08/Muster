@@ -629,7 +629,7 @@ struct HistoryServer {
     deny_watch: std::sync::atomic::AtomicBool,
     watch_entered: Notify,
     release_watch: Notify,
-    /// Pages outlines when asked, as a current daemon does (ADR 0160).
+    /// Pages outlines when asked, as a current daemon does (ADR 0010).
     outline: bool,
 }
 impl Handler for HistoryServer {

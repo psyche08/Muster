@@ -1,4 +1,4 @@
-//! How a terminal looks in its own application (ADR 0376): an iTerm2
+//! How a terminal looks in its own application (ADR 0015): an iTerm2
 //! profile's or a Ghostty configuration's colours, font and cursor, as the
 //! display-only `TerminalTheme` a client draws the shared grid with.
 

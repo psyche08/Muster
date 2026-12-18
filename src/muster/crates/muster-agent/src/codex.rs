@@ -870,7 +870,7 @@ struct Head {
     cwd: Option<PathBuf>,
     hidden: bool,
     /// A side chat the parent attached (`attached_thread`): the app lists
-    /// it under its parent, never as a row of its own (ADR 0461).
+    /// it under its parent, never as a row of its own (ADR 0020).
     attached: bool,
     owned_by_muster: bool,
     parent_id: Option<String>,

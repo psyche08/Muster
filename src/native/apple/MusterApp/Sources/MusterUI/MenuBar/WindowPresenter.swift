@@ -1,6 +1,6 @@
 // Muster's one main window and Settings in it, raised from the menu bar,
 // the app menu and any action whose presentation is RAISE_MAIN_WINDOW
-// (ADR 0437 §2). Showing a window is OS lifecycle, not a Rust decision: Rust
+// (archived ADR 0437 §2). Showing a window is OS lifecycle, not a Rust decision: Rust
 // keeps the screen, and this only brings the window forward.
 #if os(macOS)
 import AppKit
@@ -51,7 +51,7 @@ public final class WindowPresenter {
     }
 
     /// Shows Settings in the main window. With a section it sends
-    /// `Intent.open_settings`, the deep link Rust resolves (ADR 0436 §9);
+    /// `Intent.open_settings`, the deep link Rust resolves (archived ADR 0436 §9);
     /// without one it keeps the page Settings last showed.
     public func showSettings(_ section: Muster_App_SettingsSection? = nil) {
         if let core = model?.core {
@@ -66,7 +66,7 @@ public final class WindowPresenter {
 
     /// Sends a button's action as `Intent.menu_action` with the key of the
     /// message that carries it, then does what its presentation asks. The
-    /// id goes back unread (ADR 0436 §2.5).
+    /// id goes back unread (archived ADR 0436 §2.5).
     public func perform(_ action: Muster_App_PanelAction, rowKey: String, dontAsk: Bool = false) {
         guard action.enabled, let core = model?.core else { return }
         core.menuAction(rowKey: rowKey, actionID: action.id, dontAsk: dontAsk)

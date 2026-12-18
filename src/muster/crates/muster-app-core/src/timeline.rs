@@ -126,7 +126,7 @@ fn window_range(
         }
         flush(&mut activity, activity_first.take(), completed, &mut out);
         if message.kind == "turn_summary" {
-            // The usage footer of a CLI turn has no text (ADR 0375).
+            // The usage footer of a CLI turn has no text (ADR 0010).
             if (start..end).contains(&index) {
                 out.push(ChatBlock {
                     id: message.id.clone(),
@@ -246,7 +246,7 @@ pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendant
     } else if own == "running" {
         // A running turn's Working group carries the turn's clock. A CLI
         // tool group has no title of the turn's own, so the marker follows
-        // it to show the clock (ADR 0411).
+        // it to show the clock (ADR 0010).
         if out.iter().any(|b| !b.completed && b.kind == "working") {
             return;
         }
@@ -268,7 +268,7 @@ pub(crate) fn activity_indicator(out: &mut Vec<ChatBlock>, own: &str, descendant
 }
 
 /// Put the running turn's clock and output tokens on its live Working block
-/// (ADR 0411). The host's account of the turn comes first; from a host that
+/// (ADR 0010). The host's account of the turn comes first; from a host that
 /// reports none, the clock starts at the loaded prompt that opened the
 /// running turn. Nothing unknown is shown: no clock without a start, no count
 /// before a response reports usage. "Needs you" is about the user, not the
@@ -316,7 +316,7 @@ fn prompt_time(messages: &[AgentMessage]) -> Option<u64> {
 }
 
 /// A running turn's output as it reads beside the clock: "950 tokens",
-/// "3.4k tokens", "12k tokens", "1.2M tokens" (ADR 0411).
+/// "3.4k tokens", "12k tokens", "1.2M tokens" (ADR 0010).
 pub(crate) fn tokens_label(n: u64) -> String {
     let compact = |value: f64, unit: &str| {
         let text = format!("{value:.1}");
@@ -344,7 +344,7 @@ fn turn(
     loaded: &Work,
 ) {
     // Loaded work follows its work record at the record's position, so a
-    // collapsed turn and a whole one classify and group alike (ADR 0160).
+    // collapsed turn and a whole one classify and group alike (ADR 0010).
     let mut rows: Vec<(usize, &AgentMessage)> = Vec::with_capacity(messages.len());
     for (index, message) in messages.iter().enumerate() {
         rows.push((index, message));
@@ -836,7 +836,7 @@ mod tests {
             .collect()
     }
     /// The running turn's Working group shows the host's clock and count; a
-    /// finished group, "Needs you" and an idle session show none (ADR 0411).
+    /// finished group, "Needs you" and an idle session show none (ADR 0010).
     #[test]
     fn the_running_turns_working_block_carries_its_progress() {
         let mut prompt = m("u", "user", "text");
@@ -902,7 +902,7 @@ mod tests {
         assert!(shown(&bare).is_empty());
     }
     /// A CLI timeline has no Working group: the marker follows a running
-    /// tool group and carries the clock (ADR 0411).
+    /// tool group and carries the clock (ADR 0010).
     #[test]
     fn a_running_cli_turn_shows_its_clock_after_its_tool_group() {
         let mut tool = m("tool", "assistant", "tool_call");
@@ -1529,7 +1529,7 @@ mod outline_tests {
     }
 
     /// Turns with cards, reasoning, interim prose, hidden records and a
-    /// summary, then a running turn (ADR 0160).
+    /// summary, then a running turn (ADR 0010).
     fn outline_fixture() -> Vec<AgentMessage> {
         let text = |id: &str, role: &str, phase: &str| AgentMessage {
             phase: phase.into(),

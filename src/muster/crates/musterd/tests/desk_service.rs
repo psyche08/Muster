@@ -10,12 +10,12 @@
 // wrongPairingCodeNeverRegistersAPeerOrArmsInput rather than porting it:
 // Muster has no pairing code.
 
-//! The `desk.v1` service over a real PeerLink (ADR 0428): the desk gate,
+//! The `desk.v1` service over a real PeerLink (ADR 0017): the desk gate,
 //! stream binding, liveness and per-target admission, the replicated
 //! layout and run register, invites, Take Back, resume after a lost link
 //! and the diagnostics, with the fake input adapter on every Mac; and
-//! clipboard sharing (ADR 0431) over a board in memory; and desk lanes
-//! (ADR 0452) over a fake interface table whose one interface holds
+//! clipboard sharing (ADR 0017) over a board in memory; and desk lanes
+//! (ADR 0017) over a fake interface table whose one interface holds
 //! 127.0.0.1. Mac-A, Mac-B and Mac-C are synthetic; a test that needs a
 //! phone or a controlled-only member joins Mac-B as one.
 //!
@@ -180,7 +180,7 @@ async fn network(members: &[(&str, &str)]) -> Vec<Mac> {
 }
 
 /// This Mac's owner turns "Share with other Macs" on or off, an
-/// explicit choice (ADR 0450; sharing is on before any). Relayed paths are
+/// explicit choice (ADR 0017; sharing is on before any). Relayed paths are
 /// allowed, so the tests do not depend on hole punching.
 fn share(mac: &Mac, on: bool) {
     let mut policy = mac.policy().write().unwrap();
@@ -190,7 +190,7 @@ fn share(mac: &Mac, on: bool) {
 }
 
 /// This Mac's owner adds `peer` to its desk (its half of the pair),
-/// sharing with it or not (ADR 0455).
+/// sharing with it or not (ADR 0017).
 async fn add(mac: &Mac, peer: DeviceId, share: bool) {
     let client = muster_rpc::Client::new(muster_local::connect(&mac.socket_path()).await.unwrap());
     client
@@ -479,7 +479,7 @@ impl Raw {
     }
 
     /// A heartbeat under no admission that echoes `echo`, which waited
-    /// here `held_us` (ADR 0449); `None` as a peer older than ADR 0449
+    /// here `held_us` (ADR 0017); `None` as a peer older than archived ADR 0449
     /// sends it.
     async fn echo(&mut self, seq: u64, echo: u64, held_us: Option<u32>) {
         let heartbeat = F::Heartbeat(proto::Heartbeat {
@@ -583,7 +583,7 @@ async fn phone_hello_refused() {
     phone.shutdown().await;
 }
 
-/// A controlled-only member (ADR 0404) is never a desk member either, even
+/// A controlled-only member (ADR 0003) is never a desk member either, even
 /// when it advertises `desk.v1` itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn controlled_only_hello_refused() {
@@ -1008,7 +1008,7 @@ async fn late_admit_after_enter_timeout_frees_seat() {
 }
 
 // ---------------------------------------------------------------------------
-// Heartbeat round trip and the `Enter` timeout (ADR 0449)
+// Heartbeat round trip and the `Enter` timeout (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// What this Mac reads of its round trip with `peer`: the peer status, then
@@ -1036,7 +1036,7 @@ async fn last_crossing(mac: &Mac, peer: DeviceId) -> v1::DeskCrossing {
 }
 
 /// The heartbeats' round trip leaves out how long each side held the
-/// other's `seq` before echoing it (ADR 0449): on loopback every link's
+/// other's `seq` before echoing it (ADR 0017): on loopback every link's
 /// RTT is known within 2.5 s and stays far below a heartbeat interval. The
 /// echo used to wait for the peer's next heartbeat, so one side of each
 /// link read up to a whole second.
@@ -1078,7 +1078,7 @@ async fn heartbeat_rtt_is_the_round_trip() {
 }
 
 /// A link's first heartbeat leaves at the next tick rather than a second
-/// after link-up (ADR 0449), so the RTT is known a second sooner.
+/// after link-up (ADR 0017), so the RTT is known a second sooner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn first_heartbeat_at_link_up() {
     let (macs, _a_desk, _b_desk, _) = raw_fixture().await;
@@ -1099,7 +1099,7 @@ async fn first_heartbeat_at_link_up() {
     b.shutdown().await;
 }
 
-/// A peer older than ADR 0449 echoes without saying how long it held the
+/// A peer older than archived ADR 0449 echoes without saying how long it held the
 /// `seq`: its round trip is not measured. One that says so is measured
 /// without its hold, however long it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1153,7 +1153,7 @@ async fn implausible_hold_is_ignored() {
 /// Before its `Admit` a target heartbeats only once a second, so the gap
 /// since the source last heard it passes 1 s for a moment each second. An
 /// `Enter` pending then waits for its own deadline and times out; it no
-/// longer goes Home as a lost link at once (§4.6, ADR 0449).
+/// longer goes Home as a lost link at once (§4.6, ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn unanswered_enter_times_out_not_link_lost() {
     let (macs, a_desk, mut raw, _diverted) = raw_target().await;
@@ -1228,7 +1228,7 @@ async fn unanswered_enter_times_out_not_link_lost() {
 }
 
 /// An `Enter` on a path with a 2 s round trip waits 1 s, not 4 s: the
-/// timeout is capped (ADR 0449).
+/// timeout is capped (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn slow_path_enter_waits_at_most_a_second() {
     let (macs, a_desk, mut raw, _diverted) = raw_target().await;
@@ -1291,7 +1291,7 @@ async fn slow_path_enter_waits_at_most_a_second() {
     b.shutdown().await;
 }
 
-/// A peer older than ADR 0449 gives no round trip to show, but its echo
+/// A peer older than archived ADR 0449 gives no round trip to show, but its echo
 /// still sets the `Enter` timeout, as before: a Mac that echoes after
 /// 300 ms and admits 400 ms after the `Enter` is admitted, not timed out
 /// at 300 ms.
@@ -1335,7 +1335,7 @@ async fn old_peer_slow_admit_is_admitted() {
 /// its deadline, and then counts as a lost link: the Mac is a wall until it
 /// links again and sends its `Status`, not only for the refusal hold, which
 /// would end while its silent link and old `Status` are still there
-/// (ADR 0449).
+/// (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn enter_into_a_silent_mac_is_a_lost_link() {
     let (macs, a_desk, _b_desk, desk_view) = pair().await;
@@ -1942,7 +1942,7 @@ async fn invite_never_grants() {
 }
 
 /// What Mac-A sees after adding Mac-B, both sharing, until Mac-B's owner
-/// allows it (desk-and-displays §13 A2, ADR 0449): Mac-B available with no
+/// allows it (desk-and-displays §13 A2, ADR 0017): Mac-B available with no
 /// input right for Mac-A, so a wall; no crossing tried and the capture not
 /// armed while Mac-B is the only peer. A forced `Enter` is refused
 /// `NOT_MEMBER`. Once allowed it is admitted; once Mac-B's owner turns its
@@ -2080,7 +2080,7 @@ async fn invite_from_candidate_without_entry_kept_pending() {
     let (a, b) = (&macs[0], &macs[1]);
     share(a, true);
     let (_a_desk, _b_desk) = (desk(a, "A").await, desk(b, "B").await);
-    // Mac-B's owner made no choice (sharing is on by default, ADR 0450)
+    // Mac-B's owner made no choice (sharing is on by default, ADR 0017)
     // and holds no entry.
     add(a, b.id(), true).await;
     let started = Instant::now();
@@ -2526,7 +2526,7 @@ async fn watched(
     }
 }
 
-/// What the app's watch reads about crossings (ADR 0436): Mac-A's watch
+/// What the app's watch reads about crossings (ADR 0017): Mac-A's watch
 /// names the Mac its input is on, and Mac-B names its visitor. Take Back
 /// leaves Mac-A an `end` naming Mac-B and RELEASED; the next crossing
 /// clears it, and Mac-A turning its own share off records none. Tiles
@@ -2823,7 +2823,7 @@ async fn inventory_and_doc_bursts_coalesce() {
 }
 
 // ---------------------------------------------------------------------------
-// The input adapter (ADR 0429)
+// The input adapter (ADR 0017)
 // ---------------------------------------------------------------------------
 
 fn one_display(name: &str) -> FakeAdapter {
@@ -2891,7 +2891,7 @@ async fn pair_with(b_adapter: FakeAdapter) -> (Vec<Mac>, DeskHandle, DeskHandle)
 }
 
 /// The will-sleep hook releases everything injected on this Mac before the
-/// sleep is acknowledged, within the hook bound (ADR 0427); nothing is
+/// sleep is acknowledged, within the hook bound (ADR 0017); nothing is
 /// injected after it, the visitor is sent home with `ASLEEP`, and after the
 /// wake it may come back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3108,10 +3108,10 @@ async fn adapter_failure_waits_for_the_owner() {
 }
 
 // ---------------------------------------------------------------------------
-// Permissions, updates and Flowbar (ADR 0429)
+// Permissions, updates and Flowbar (ADR 0017)
 // ---------------------------------------------------------------------------
 
-/// What an update lease on this Mac answers (ADR 0417): granted, or the
+/// What an update lease on this Mac answers (ADR 0021): granted, or the
 /// error it was refused with.
 async fn lease(mac: &Mac, unattended: bool) -> Result<(), String> {
     let client = muster_rpc::Client::new(muster_local::connect(&mac.socket_path()).await.unwrap());
@@ -3164,8 +3164,8 @@ const SHARED_WITH_A: &str = "busy: keyboard and mouse are being shared with Mac-
 const SHARED_WITH_B: &str = "busy: keyboard and mouse are being shared with Mac-B";
 
 /// While Mac-A's input is on Mac-B, an unattended update waits on both
-/// Macs, with a reason that names the other Mac (ADR 0429, extending ADR
-/// 0417's deferral set), and an attended update is still granted. Once
+/// Macs, with a reason that names the other Mac (ADR 0017, extending ADR
+/// 0021's deferral set), and an attended update is still granted. Once
 /// Mac-A is home, neither waits.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn update_deferred_while_sending_or_occupied() {
@@ -3327,11 +3327,11 @@ async fn flowbar_input_helper_blocks_arm() {
 }
 
 // ---------------------------------------------------------------------------
-// Sharing on by default (ADR 0450)
+// Sharing on by default (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// Relayed paths allowed, and nothing else: this Mac's owner makes no
-/// choice about sharing, which is on by default (ADR 0450).
+/// choice about sharing, which is on by default (ADR 0017).
 async fn allow_relay(mac: &Mac) {
     let options = v1::DeskOptions {
         allow_relay: Some(true),
@@ -3357,7 +3357,7 @@ async fn default_pair(lister: Arc<dyn ProcessLister>) -> (Vec<Mac>, DeskHandle, 
     (macs, a_desk, b_desk)
 }
 
-/// A Mac whose owner never chose shares by default (ADR 0450,
+/// A Mac whose owner never chose shares by default (ADR 0017,
 /// desk-and-displays §13 A1): its status reads on, by default, and its
 /// mode is READY, not PAUSED. With no Mac added nothing arms and no
 /// pasteboard helper runs, and nothing is written until the owner chooses.
@@ -3383,7 +3383,7 @@ async fn fresh_daemon_shares_by_default() {
 }
 
 /// An explicit off on a Mac sharing by default is the owner's choice
-/// (ADR 0450): it is written, it drops a stop that came by itself, and a
+/// (ADR 0017): it is written, it drops a stop that came by itself, and a
 /// restart on the same store keeps it. Turning sharing on again is a
 /// choice too, no longer the default.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3425,7 +3425,7 @@ async fn explicit_off_survives_restart() {
 /// Sharing on by default arms once both Macs hold entries for each other,
 /// with no command run. The third interruption within 60 s stops it as it
 /// stops an owner's on (R87): sticky and stored, the default kept, until
-/// the owner turns sharing on, which is a choice from then on (ADR 0450).
+/// the owner turns sharing on, which is a choice from then on (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn interrupted_stop_is_sticky_with_default_sharing() {
     let (macs, a_desk, _b_desk) = default_pair(Arc::new(Processes::default())).await;
@@ -3460,7 +3460,7 @@ async fn interrupted_stop_is_sticky_with_default_sharing() {
 }
 
 /// While its owner never chose, Flowbar's Universal Control holds this
-/// Mac's sharing off instead of stopping it (ADR 0450): the guard sees the
+/// Mac's sharing off instead of stopping it (ADR 0017): the guard sees the
 /// helper within a round, the capture disarms, and the status reads off
 /// with `stopped_reason` "flowbar" while nothing is written. Turning
 /// sharing on is refused meanwhile. Once Universal Control is disconnected
@@ -3522,7 +3522,7 @@ impl ProcessLister for Uninstalled {
 }
 
 /// With sharing on by default on every Mac, the guard lists processes
-/// every 2 s only where Flowbar is installed (ADR 0450): on a Mac without
+/// every 2 s only where Flowbar is installed (ADR 0017): on a Mac without
 /// it the guard only asks, and lists nothing; where it is installed it
 /// lists them as soon as the desk service starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3551,7 +3551,7 @@ async fn flowbar_guard_lists_only_with_flowbar_installed() {
 }
 
 /// Where Flowbar is not installed, every arm still looks for its Universal
-/// Control (ADR 0450): one that finds it holds sharing on by default off,
+/// Control (ADR 0017): one that finds it holds sharing on by default off,
 /// and the guard watches that hold until the helper ends. While the helper
 /// runs, the guard's own rounds keep the hold, with no gap in which a
 /// visitor could be let in.
@@ -3642,7 +3642,7 @@ impl ProcessLister for SlowLookup {
 }
 
 /// A guard round that did not look at the processes never ends a hold an
-/// arm set meanwhile (ADR 0450). Here the round is still asking whether
+/// arm set meanwhile (ADR 0017). Here the round is still asking whether
 /// Flowbar is installed, on a Mac where it is not, when a re-arm finds
 /// Universal Control and holds sharing on by default off. The hold
 /// outlasts that round, and the guard then watches it until the helper
@@ -3698,7 +3698,7 @@ async fn flowbar_hold_outlasts_a_guard_round_that_did_not_look() {
     b.shutdown().await;
 }
 
-/// A Flowbar hold lasts only while a desk service watches it (ADR 0450):
+/// A Flowbar hold lasts only while a desk service watches it (ADR 0017):
 /// once the service stops, this Mac reads on by default again, with mode
 /// OFF, and the next service's guard looks again at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -3817,7 +3817,7 @@ async fn input_permissions_reported_and_requested() {
 }
 
 // ---------------------------------------------------------------------------
-// This Mac's capture (ADR 0429, S9 part 3)
+// This Mac's capture (ADR 0017, S9 part 3)
 // ---------------------------------------------------------------------------
 
 /// An event the source engine emits for `target`, with its own stream's
@@ -4763,7 +4763,7 @@ async fn capture_status_mode_pointing() {
 }
 
 /// Pointing on another Mac holds back an unattended update on both Macs,
-/// as sending does (ADR 0429, extending ADR 0417's deferral set).
+/// as sending does (ADR 0017, extending archived ADR 0417's deferral set).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn update_deferred_while_pointing() {
     let (macs, a_desk, _b_desk, desk_view) = pair().await;
@@ -4790,7 +4790,7 @@ async fn update_deferred_while_pointing() {
 }
 
 // ---------------------------------------------------------------------------
-// This Mac's capture on its engine thread (ADR 0429, S9 part 3)
+// This Mac's capture on its engine thread (ADR 0017, S9 part 3)
 // ---------------------------------------------------------------------------
 
 /// Where Mac-B's own pointer pushes out toward Mac-A: the edge of Mac-B's
@@ -4992,11 +4992,11 @@ async fn threaded_seated_visitor_taken_back_by_own_input() {
 }
 
 // ---------------------------------------------------------------------------
-// Clipboard (ADR 0431)
+// Clipboard (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// This Mac's owner shares, and shares with each of `peers`: keyboard and
-/// mouse and the clipboard alike (ADR 0455).
+/// mouse and the clipboard alike (ADR 0017).
 async fn share_clipboard(mac: &Mac, peers: &[DeviceId]) {
     share(mac, true);
     for peer in peers {
@@ -5475,7 +5475,7 @@ async fn no_clip_stream_without_feature_bit() {
 }
 
 // ---------------------------------------------------------------------------
-// One share right per Mac (ADR 0455)
+// One share right per Mac (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// The rights another Mac's last `Status` gave this Mac, as `DeskStatus`
@@ -5546,7 +5546,7 @@ async fn mesh_clip_ready(what: &str, macs: &[(&DeskHandle, &FakePasteboard, Devi
 /// wall for the other. Mac-A still shares with Mac-C, so its pasteboard
 /// helper keeps running: its copies reach Mac-C and open no stream to
 /// Mac-B, Mac-B's copies reach Mac-C and not Mac-A, and a clip Mac-B sends
-/// anyway, as a Mac before ADR 0455 would, is refused at its header.
+/// anyway, as a Mac before archived ADR 0455 would, is refused at its header.
 /// Mac-C still crosses both ways. Mac-A's `Status` grants keyboard and
 /// mouse and the clipboard together, locked or not. Turned on again, both
 /// ways resume with no new invite; turned off while Mac-A is on Mac-B,
@@ -5583,7 +5583,7 @@ async fn share_off_for_one_mac_stops_both_ways() {
     mesh_clip_ready("every Mac sharing its clipboard", &all).await;
 
     // Mac-A's `Status` to Mac-B: the clipboard follows keyboard and mouse,
-    // unlocked and locked; displays stay off until ADR 0433.
+    // unlocked and locked; displays stay off until archived ADR 0433.
     let rights = rights_until("Mac-A's rights on Mac-B", b, a.id(), |r| r.input).await;
     assert!(
         rights.input && rights.clipboard && !rights.displays,
@@ -5814,7 +5814,7 @@ async fn share_off_for_one_mac_stops_both_ways() {
     }
 }
 
-/// Between Add and Allow no clip goes anywhere (ADR 0455): Mac-A shares
+/// Between Add and Allow no clip goes anywhere (ADR 0017): Mac-A shares
 /// with Mac-B, whose `Status` grants Mac-A no clipboard until Mac-B's owner
 /// allows it, so Mac-A reads no copy and opens no clip stream that Mac-B's
 /// fence would refuse. Once allowed, copies cross both ways.
@@ -5879,8 +5879,8 @@ async fn clipboard_waits_until_the_peer_shares_back() {
 }
 
 /// A peer that lets this Mac's keyboard and mouse in but not its
-/// clipboard, as a Mac before ADR 0455 does until its owner turns its
-/// clipboard right for this Mac on (ADR 0455 §6). Mac-B, played by the
+/// clipboard, as a Mac before archived ADR 0455 does until its owner turns its
+/// clipboard right for this Mac on (archived ADR 0455 §6). Mac-B, played by the
 /// test, declares CLIP and says it is available with `{input: true,
 /// clipboard: false}`. Mac-A treats it as a destination, shows those
 /// rights in `DeskStatus`, runs its helper without reading, and opens no
@@ -5955,7 +5955,7 @@ async fn older_peer_without_clipboard_gets_no_clip_stream() {
 
 /// `AddMember` with the share off, as an older CLI's `add --no-input`
 /// sends it, stores the entry as sent, never widened, with its colour, and
-/// still sends the Mac an invite (ADR 0455).
+/// still sends the Mac an invite (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn add_member_keeps_share_as_sent() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
@@ -5977,7 +5977,7 @@ async fn add_member_keeps_share_as_sent() {
     b.shutdown().await;
 }
 
-/// The relay rule covers the clipboard (ADR 0455). The sender sends no
+/// The relay rule covers the clipboard (ADR 0017). The sender sends no
 /// clip over a relayed path to a Mac that does not admit over one, and the
 /// receiver refuses a clip that came over a relayed path while its own
 /// "Allow sharing over relay connections" is off, and takes it once on.
@@ -6061,7 +6061,7 @@ async fn clipboard_refused_over_relay_unless_allowed() {
     b.shutdown().await;
 }
 
-/// A policy from before ADR 0455 is read once at start (ADR 0455): each
+/// A policy from before archived ADR 0455 is read once at start (ADR 0017): each
 /// entry's share is its keyboard-and-mouse right, `send_clipboard` is
 /// dropped, the stored policy is rewritten in the new form, and the
 /// one-time notice shows until the owner dismisses it, after which a
@@ -6107,7 +6107,7 @@ async fn older_policy_read_once_with_a_notice() {
 }
 
 // ---------------------------------------------------------------------------
-// Live displays and placement (ADR 0451)
+// Live displays and placement (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// The display of a Mac set up by [`desk`], on the desk.
@@ -6117,7 +6117,7 @@ fn frame_of(snapshot: &DeskSnapshot, mac: &Mac) -> muster_desk::Rect {
 
 /// One `place`, run on either Mac, puts a Mac on any side of the other, in
 /// either order, and both Macs hold it at once: no poll or hold to wait
-/// for (ADR 0451).
+/// for (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn place_reaches_both_macs_at_once() {
     let (macs, a_desk, b_desk, _) = pair().await;
@@ -6153,7 +6153,7 @@ async fn place_reaches_both_macs_at_once() {
             started.elapsed()
         );
         // One revision: the Mac that placed a moment ago on the other side
-        // does not place over a newer placement (ADR 0451).
+        // does not place over a newer placement (ADR 0017).
         assert_eq!(
             placed.layout.lamport,
             before.lamport + 1,
@@ -6205,7 +6205,7 @@ async fn place_reaches_both_macs_at_once() {
 }
 
 /// The target's half of a crossing right after a new layout revision
-/// (ADR 0451). A source refused for stale geometry holds the target off
+/// (ADR 0017). A source refused for stale geometry holds the target off
 /// until it hears a `Status` from it (`Holds::status`, tested in
 /// `capture.rs`); this raw source keeps no hold, so the test checks what
 /// the target sends. A new revision sends `Status` again on every inbound
@@ -6339,7 +6339,7 @@ async fn stands(raw: &mut Raw, a_desk: &DeskHandle, doc: &muster_desk::DeskDoc, 
     until(what, a_desk, |s| s.layout == doc.layout).await;
 }
 
-/// The placement guard (ADR 0451, critic U3-1), with the test playing
+/// The placement guard (ADR 0017, critic U3-1), with the test playing
 /// Mac-B. A re-arrange of the layout before a placement, written without
 /// seeing it at the placement's lamport and winning on its author, is
 /// placed over once, above both; a second one is left. A layout Mac-B's
@@ -6444,7 +6444,7 @@ async fn placement_guard_places_again_only_over_an_unseen_rearrange() {
 /// rectangle and built-in flag, on both Macs: from this Mac's own displays
 /// and from the other Mac's inventory. `muster desk status` prints the
 /// layout in this Mac's coordinates from them. A built-in flag read late
-/// reaches the other Mac without a new layout revision (ADR 0451).
+/// reaches the other Mac without a new layout revision (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn status_tiles_carry_native_rectangles_and_built_in() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
@@ -6556,7 +6556,7 @@ async fn status_tiles_carry_native_rectangles_and_built_in() {
 
 /// Two Macs that meet with layouts of their own end with the same layout,
 /// the lower `DeviceId` at its native coordinates and the other beside it,
-/// even when the other's own layout is newer (ADR 0451).
+/// even when the other's own layout is newer (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pair_layout_converges_whatever_lamport() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
@@ -6605,7 +6605,7 @@ async fn pair_layout_converges_whatever_lamport() {
 
 /// A display plugged into a Mac whose sharing is off reaches the other
 /// Mac's layout within the 1 s poll, with no restart, and the Mac stays
-/// paused (ADR 0451).
+/// paused (ADR 0017).
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn threaded_paused_hotplug_reaches_peer() {
@@ -6653,7 +6653,7 @@ async fn threaded_paused_hotplug_reaches_peer() {
 }
 
 // ---------------------------------------------------------------------------
-// Desk lanes (ADR 0452)
+// Desk lanes (ADR 0017)
 // ---------------------------------------------------------------------------
 
 /// The interface each Mac's fake table names: on loopback, 127.0.0.1 stands
@@ -6846,7 +6846,7 @@ fn lane_went_down(status: &v1::DeskStatus, peer: DeviceId, inbound: bool) -> boo
 }
 
 /// A pair with Thunderbolt moves its links onto the lane and learns it
-/// (ADR 0452). The lane going down under a crossing sends the source home
+/// (ADR 0017). The lane going down under a crossing sends the source home
 /// with `INTERFACE_DOWN`, its capture recalled, and the target releases
 /// everything; neither counts against sharing (R87). Strict once learned,
 /// the pair does not fall back to PeerLink: both Macs read unavailable with
@@ -6951,7 +6951,7 @@ async fn lane_down_mid_crossing_comes_home_with_interface_down() {
 }
 
 /// Only a desk control link whose `Hello` completed over a Thunderbolt
-/// lane teaches the pair its binding; a lane alone does not (ADR 0452).
+/// lane teaches the pair its binding; a lane alone does not (ADR 0017).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn learned_only_after_a_desk_hello_over_the_lane() {
     let macs = network(&[("Mac-A", "desktop"), ("Mac-B", "desktop")]).await;
@@ -6986,7 +6986,7 @@ async fn learned_only_after_a_desk_hello_over_the_lane() {
 }
 
 /// `--interface` written on one Mac, even the value it holds, forgets what
-/// both Macs learned (ADR 0452). The links stay on the lane, and when it
+/// both Macs learned (ADR 0017). The links stay on the lane, and when it
 /// then goes down the pair uses PeerLink instead of reading
 /// `INTERFACE_DOWN`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -7028,7 +7028,7 @@ async fn interface_write_forgets_on_both_macs() {
     b.shutdown().await;
 }
 
-/// A restart of either Mac forgets what both learned (ADR 0452): with the
+/// A restart of either Mac forgets what both learned (ADR 0017): with the
 /// lane down the pair reads `INTERFACE_DOWN` until Mac-B restarts, then
 /// uses PeerLink, and moves back onto the lane, learning it again, once
 /// the link returns.
@@ -7055,7 +7055,7 @@ async fn restart_forgets_the_binding() {
 }
 
 /// Bindings are per end, and an explicit one is strict from the first
-/// moment (ADR 0452): Mac-A bound to Wi-Fi, with no Wi-Fi lane between
+/// moment (ADR 0017): Mac-A bound to Wi-Fi, with no Wi-Fi lane between
 /// them, links with Mac-B neither way; both read unavailable with
 /// `INTERFACE_DOWN` and show both bindings. `--interface peerlink` on
 /// Mac-A brings PeerLink back at both ends.
@@ -7112,7 +7112,7 @@ async fn explicit_binding_is_strict_at_both_ends() {
     b.shutdown().await;
 }
 
-/// A pair without Thunderbolt is as before ADR 0452: with only a Wi-Fi
+/// A pair without Thunderbolt is as before archived ADR 0452: with only a Wi-Fi
 /// interface at each end, `auto` opens no lane endpoint and forms no lane,
 /// the links run over PeerLink, and the status lists the interface with no
 /// lane port and the pair's lane as not used.
@@ -7170,7 +7170,7 @@ impl Raw {
     }
 }
 
-/// A link's input and clip streams use its carrier (ADR 0452). On a pair
+/// A link's input and clip streams use its carrier (ADR 0017). On a pair
 /// whose links run on the lane, a copy crosses over it; an input or clip
 /// stream over PeerLink that names the lane link is reset as unbound and
 /// binds nothing; a control link over PeerLink is refused with
@@ -7199,7 +7199,7 @@ async fn streams_follow_their_links_carrier() {
     })
     .await;
 
-    // A lane is never relayed (ADR 0455): with relaying refused on both
+    // A lane is never relayed (ADR 0017): with relaying refused on both
     // Macs and each Mac's PeerLink path to the other read as relayed,
     // copies still cross the lane both ways, and no fence refuses one.
     let no_relay = v1::DeskOptions {
@@ -7305,7 +7305,7 @@ async fn streams_follow_their_links_carrier() {
     }
 }
 
-/// A refusal for the interface reaches the dialer's status (ADR 0452):
+/// A refusal for the interface reaches the dialer's status (ADR 0017):
 /// Mac-B's gate, played by the test, refuses Mac-A's link with
 /// `INTERFACE_DOWN`. Mac-A reads Mac-B unavailable with `INTERFACE_DOWN`
 /// first, though no lane is in play on Mac-A, and not as incompatible.
@@ -7368,7 +7368,7 @@ async fn a_refusal_for_the_interface_shows_until_another_failure() {
     b.shutdown().await;
 }
 
-/// Mac-B takes Mac-A off its desk while their lane is up (ADR 0452). Mac-B
+/// Mac-B takes Mac-A off its desk while their lane is up (ADR 0017). Mac-B
 /// closes the lane as unwanted and tells Mac-A so: its offer says
 /// `peerlink`. Mac-A forgets the pair's Thunderbolt binding, does not dial
 /// the lane again, and reads Mac-B as it would without lanes: linked over

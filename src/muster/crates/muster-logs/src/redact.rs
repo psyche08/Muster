@@ -14,7 +14,7 @@
 //!
 //! Redaction is pattern-based; it cannot know every secret a free-form log
 //! line may carry, so log statements must still not print secrets or
-//! conversation content (ADR 0228).
+//! conversation content (ADR 0022).
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 

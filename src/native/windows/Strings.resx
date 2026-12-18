@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-  <!-- The desktop's English display strings, also the fallback for every other language (ADR 0412). Keep Strings.zh-Hans.resx in step. -->
+  <!-- The desktop's English display strings, also the fallback for every other language (ADR 0018). Keep Strings.zh-Hans.resx in step. -->
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
     <xsd:element name="root" msdata:IsDataSet="true">

@@ -24,7 +24,7 @@ export struct MusterTextArea {
   @Param compactKeyboard: boolean = false;
   @Event onChange: (text: string) => void = (): void => {};
   @Event onSubmit: () => void = (): void => {};
-  /** A hardware Tab: true when the owner used it, e.g. to take a suggestion (ADR 0413). */
+  /** A hardware Tab: true when the owner used it, e.g. to take a suggestion (ADR 0010). */
   @Event onTab: () => boolean = (): boolean => false;
   private controller: TextAreaController = new TextAreaController();
   private editor: FieldEditor | null = null;

@@ -159,7 +159,7 @@ prints the actual DPI and the loaded assembly path. The images hold only
 synthetic devices and input. Without `--screenshots` the same assertions run
 and no image is written.
 
-The new-session form (ADR 0389) is driven by Shared Rust's
+The new-session form (ADR 0020) is driven by Shared Rust's
 `AgentsView.new_session`. The test finds controls by `Name`, picks a device,
 a provider, a place and a folder, types the first message, and calls
 `PerformClick()` in the test process. It checks the `NewSessionSelect`,
@@ -712,7 +712,7 @@ It clicks, focuses, launches and copies nothing, and prints no composer or
 clipboard data. It reads the composer's value only to tell whether it is
 blank, and reads only the clipboard's list of formats. A paired Mac cannot run it with `--target`. A remote shell
 signed in as the console user reads the same counts, because the CLI asks
-the daemon in the console session (ADR 0398). Record its output with the
+the daemon in the console session (ADR 0005). Record its output with the
 device report.
 
 In **Agents**, choose the idle Codex desktop test thread the operator named.
@@ -749,7 +749,7 @@ clipboard holds:
 - more data than the cap.
 
 A send that stops after writing its prompt takes the prompt back out of
-the composer, unless the composer changed (ADR 0398).
+the composer, unless the composer changed (ADR 0005).
 
 Send the approved test text once, read the same thread's history again, and
 check the new user message. Record the delivery receipt and the later model
@@ -761,8 +761,7 @@ in one WARN line of `musterd.log`,
 The device report names the version of the running musterd; the version
 the shortcut points to may have been updated earlier.
 
-A Windows host's Codex desktop threads take a prompt and files only (ADR
-0384). On the paired Mac or phone, confirm that the thread shows the
+A Windows host's Codex desktop threads take a prompt and files only (ADR 0005). On the paired Mac or phone, confirm that the thread shows the
 composer and files, and no Stop, approval, question or queued cards, model
 choice, organization or completion, also while the Windows host shows
 Reconnecting. An older client that still asks for one of those gets

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the Windows Installer patch feed (msi.win-x64.json; ADR 0418).
+"""Write the Windows Installer patch feed (msi.win-x64.json; ADR 0021).
 
 Run it in the publication directory after the release signing provider has
 signed every patch: the feed records the size and SHA-256 of the signed bytes.

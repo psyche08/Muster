@@ -31,7 +31,7 @@ pub struct Discovered {
     /// How the provider recorded the session being started; see [`crate::launch`].
     pub launch: &'static str,
     /// Muster can archive it in its own catalog: a CLI-started session the
-    /// provider's desktop app does not list (ADR 0212).
+    /// provider's desktop app does not list (ADR 0004).
     pub muster_archivable: bool,
 }
 
@@ -62,7 +62,7 @@ pub trait Viewer: Send {
         false
     }
     fn state(&self) -> SessionState;
-    /// The running turn so far, where the source records its usage (ADR 0411).
+    /// The running turn so far, where the source records its usage (ADR 0010).
     fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
         None
     }

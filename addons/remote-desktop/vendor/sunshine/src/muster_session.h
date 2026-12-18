@@ -63,7 +63,7 @@ namespace muster_session {
     return surface::desktop;
   }
 
-  // Which presented surface keys may reach (ADR 0533): the unlocked desktop
+  // Which presented surface keys may reach (ADR 0016): the unlocked desktop
   // while its console stays unlocked, and on a Mac the login surface while
   // the console is still locked, so a controlling viewer types on the real
   // lock screen. Each check runs only for its own surface.

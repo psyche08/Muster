@@ -1,5 +1,5 @@
 //! Codex and Claude Code CLIs that run in Orca's terminals, driven through
-//! Orca (ADR 0446). Muster lists such a conversation as its own Codex or
+//! Orca (ADR 0011). Muster lists such a conversation as its own Codex or
 //! Claude Code session; while Orca shows it in a terminal, a message for
 //! it goes through Orca's runtime as a keyed terminal prompt, the way
 //! Orca's own desktop client sends one, and not through the provider's
@@ -7,7 +7,7 @@
 //!
 //! Which conversation a terminal agent is comes from Orca's identity record
 //! ([`identity`]); which panes show it, from `agent.list`. A CLI that
-//! record does not name is found by its own process instead (ADR 0516):
+//! record does not name is found by its own process instead (ADR 0011):
 //! the one process in an Orca terminal that holds the conversation open,
 //! whose environment names its pane. Right before a
 //! prompt is typed, the pane is asked again which agent it runs, its
@@ -26,10 +26,10 @@ use crate::orca_ide::ax_fallback;
 use crate::orca_ide::identity::{self, Agent};
 
 /// How long Orca watches for the agent to start a turn after a prompt is
-/// submitted. For Codex see the additional proof in ADR 0482.
+/// submitted. For Codex see the additional proof in archived ADR 0482.
 const SUBMIT_WAIT: Duration = Duration::from_secs(8);
 /// A steering prompt often has no turn of its own. Keep replay parameters
-/// identical even when the current turn has since finished (ADR 0483).
+/// identical even when the current turn has since finished (ADR 0011).
 const STEER_WAIT: Duration = Duration::from_millis(500);
 const IDLE_CHECK_BUDGET: Duration = Duration::from_millis(500);
 const MAX_IDLE_CHECKS: u8 = 2;
@@ -68,7 +68,7 @@ impl Hosting {
 }
 
 /// A Codex or Claude Code CLI in an Orca terminal, found by its own
-/// process when Orca's identity record does not name it (ADR 0516). Its
+/// process when Orca's identity record does not name it (ADR 0011). Its
 /// environment names the pane Orca started it in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneProcess {
@@ -108,12 +108,12 @@ pub(super) struct PendingPrompt {
     text: String,
     confirmation: Option<crate::control_guard::Confirmation>,
     /// For a session bound through its process: the conversation's own
-    /// record, read from before the prompt (ADR 0516).
+    /// record, read from before the prompt (ADR 0011).
     receipt: Option<Arc<Mutex<crate::receipt::Receipt>>>,
 }
 
 /// Orca can miss a Codex turn start, or Codex can steer an existing
-/// turn (ADR 0482). Keep the baseline in memory with the
+/// turn (ADR 0011). Keep the baseline in memory with the
 /// pending operation. Never count an assistant echo or a partial tail.
 #[derive(Clone)]
 struct Baseline {
@@ -201,7 +201,7 @@ struct Target {
     handle: String,
     baseline: Option<Baseline>,
     /// Orca sees no agent in the terminal and so types the text as it is,
-    /// then Return (ADR 0516): a line break in it would submit early.
+    /// then Return (ADR 0011): a line break in it would submit early.
     raw: bool,
 }
 
@@ -316,7 +316,7 @@ fn read(
 }
 
 /// Where each session found in one pane is, for the Accessibility
-/// fallback (ADR 0502). A session in several panes gets no mark.
+/// fallback (ADR 0011). A session in several panes gets no mark.
 fn marks(at: &Serving, found: &HashMap<String, Hosted>) -> HashMap<String, ax_fallback::Mark> {
     let tab = |pane: &str| pane.split_once(':').map_or(pane, |(tab, _)| tab).to_owned();
     let tabs: Vec<String> = found
@@ -401,7 +401,7 @@ pub(super) fn refresh(
     bridge.check_idle_prompt(at, &found);
 }
 
-/// Lets go of the sessions bound through their processes (ADR 0516) whose
+/// Lets go of the sessions bound through their processes (ADR 0011) whose
 /// process exited, whose Orca launch no longer serves the runtime, or that
 /// Orca's identity record now names. Their controllers detach.
 pub(super) fn prune_adopted(
@@ -470,7 +470,7 @@ fn prompt_key(session: &str, operation: &str) -> String {
     )
 }
 
-/// What Orca's receipt of a prompt says (ADR 0340, section 15):
+/// What Orca's receipt of a prompt says (ADR 0011, section 15):
 /// `Some(true)` when Orca saw the agent start a turn on it, `Some(false)`
 /// when Orca typed nothing, `None` otherwise. Orca's `input_accepted` alone
 /// is not a send: it means the text was pasted, and Orca may have held the
@@ -515,7 +515,7 @@ impl Bridge {
 
     /// Whether the last prompt to `session` found Orca's runtime
     /// unreachable before dispatch, and if so the mark the Accessibility
-    /// fallback may use, or why it may not (ADR 0502). Taken once.
+    /// fallback may use, or why it may not (ADR 0011). Taken once.
     pub fn ax_fallback(&self, session: &str) -> Option<Result<ax_fallback::Mark, Error>> {
         let since = self.unreachable.lock().unwrap().remove(session)?;
         let now = Instant::now();
@@ -614,7 +614,7 @@ impl Bridge {
         })
     }
 
-    /// The terminal for a session bound through its process (ADR 0516),
+    /// The terminal for a session bound through its process (ADR 0011),
     /// checked right before a prompt is typed. Orca knows no agent session
     /// for it, so the checks are the process's own: it still runs in the
     /// foreground of the same pane and holds the conversation. Then the
@@ -679,7 +679,7 @@ impl Bridge {
     }
 
     /// Binds `session` to the Orca pane its CLI `process` runs in, for a
-    /// CLI Orca's identity record does not name (ADR 0516), and attaches
+    /// CLI Orca's identity record does not name (ADR 0011), and attaches
     /// its controller. `check` is asked again before every prompt. Nothing
     /// changes for a session the record names or while Orca's runtime is
     /// not live.
@@ -753,7 +753,7 @@ impl Bridge {
     }
 
     /// Waits up to `wait` for the conversation's own record to show the
-    /// prompt of `operation` (ADR 0516).
+    /// prompt of `operation` (ADR 0011).
     fn recorded(&self, session: &str, operation: &str, wait: Duration) -> bool {
         let Some(receipt) = self
             .prompts
@@ -1056,7 +1056,7 @@ impl Bridge {
         };
         let captured = target.baseline.is_some();
         // A session bound through its process has no Orca agent session to
-        // read back: its own record confirms the prompt (ADR 0516).
+        // read back: its own record confirms the prompt (ADR 0011).
         let receipt = if self.adopted_at(at, session) {
             match self.adopted_receipt(session, text) {
                 Ok(receipt) => Some(Arc::new(Mutex::new(receipt))),

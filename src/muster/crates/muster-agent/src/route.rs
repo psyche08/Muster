@@ -1,4 +1,4 @@
-//! What a session offers and how an operation reaches it (ADR 0341 §6).
+//! What a session offers and how an operation reaches it (archived ADR 0341 §6).
 //!
 //! The daemon refuses what a session does not offer before any queue, lock
 //! or ledger entry, and the shells show the same operation unavailable.
@@ -32,7 +32,7 @@ pub enum Capability {
     /// Inspect or complete what the app's window shows.
     Inspect,
     /// End the idle process serving the session; the conversation is kept
-    /// and the next prompt starts it again (ADR 0540).
+    /// and the next prompt starts it again (ADR 0008).
     EndProcess,
 }
 
@@ -134,7 +134,7 @@ impl CapabilitySet {
 
 /// What a child process Muster owns takes: text, answers, an interrupt,
 /// and End process, which stops the idle child until the next prompt
-/// (ADR 0540). It has no window to inspect and no sidebar.
+/// (ADR 0008). It has no window to inspect and no sidebar.
 const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::Send, true)
     .with(Capability::Respond, true)
@@ -143,7 +143,7 @@ const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::EndProcess, true);
 
 /// A Codex or Claude Code CLI child also takes a model and an effort: the
-/// runtime reads its catalog and journals the choice (ADR 0377).
+/// runtime reads its catalog and journals the choice (ADR 0010).
 const CLI_WITH_MODELS: CapabilitySet = CLI.with(Capability::ModelOptions, true);
 
 /// What never goes through an app's own control route, whatever the app:
@@ -167,14 +167,14 @@ pub fn capabilities(provider: &str, domain: Domain) -> Option<CapabilitySet> {
 }
 
 /// What a desktop app's agent session reached through Accessibility offers
-/// on a host whose adapter only sends (ADR 0384): the prompt, and what
+/// on a host whose adapter only sends (ADR 0005): the prompt, and what
 /// never goes through the app.
 pub const SEND_ONLY: CapabilitySet = APART_FROM_CONTROL.with(Capability::Send, true);
 
 /// Whether the Accessibility adapter of a host of `platform` that
 /// advertises `services` controls a desktop app's agent sessions beyond a
 /// prompt. A Windows host's Codex adapter sends and does nothing else (ADR
-/// 0281), so a Windows host does only when it advertises
+/// 0005), so a Windows host does only when it advertises
 /// [`muster_proto::APP_CONTROL`], which no Windows build does yet. Every
 /// other host does, advertised or not: a Mac's adapter did before the
 /// service existed, and an older host predates it.
@@ -279,7 +279,7 @@ impl SessionRoute {
 
     /// The same session while an app's own interface drives it although
     /// its provider's app is driven otherwise: a Codex or Claude Code CLI
-    /// that runs in an Orca terminal (ADR 0446).
+    /// that runs in an Orca terminal (ADR 0011).
     pub fn through_plugin(mut self) -> SessionRoute {
         self.route = Route::Plugin;
         self
@@ -326,14 +326,14 @@ pub fn creatable() -> Vec<&'static str> {
 
 /// Why an operation on a session of the desktop app `provider` stopped
 /// before anything was typed: the app that carries it has no running
-/// process on this Mac (ADR 0445). `None` when `provider` names no desktop
+/// process on this Mac (ADR 0007). `None` when `provider` names no desktop
 /// app.
 ///
 /// `launch` is the session's launch origin ([`crate::launch`]). It shapes
-/// the words only and routes nothing (ADR 0212). The person may be
+/// the words only and routes nothing (ADR 0004). The person may be
 /// watching that session live in a terminal, so its words say where
 /// Muster can reach such a session instead of asking only for an app the
-/// person never opened: an Orca terminal, through Orca (ADR 0446), and no
+/// person never opened: an Orca terminal, through Orca (ADR 0011), and no
 /// other.
 pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
     let app = muster_core::apps::app(provider)?;
@@ -351,7 +351,7 @@ pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
 
 /// Why a new desktop session of `provider` was not started: its app is not
 /// running on this Mac, and Muster does not open the Codex (ChatGPT) app
-/// for anyone (ADR 0543). `None` for an app Muster may still open to
+/// for anyone (ADR 0005). `None` for an app Muster may still open to
 /// create a session.
 pub fn creation_needs_running_app(provider: &str) -> Option<String> {
     if provider != crate::codex::PROVIDER.as_str() {
@@ -365,7 +365,7 @@ pub fn creation_needs_running_app(provider: &str) -> Option<String> {
 }
 
 /// The owner's order for a prompt to a desktop app's session on a Mac (ADR
-/// 0543): Accessibility first whenever Muster holds the permission and the
+/// 0005): Accessibility first whenever Muster holds the permission and the
 /// app is running. The app's own channels (app-server IPC, the Claude peer,
 /// Muster's own `codex app-server` child) carry a prompt only when
 /// Accessibility cannot. Muster never starts the app to deliver a prompt.
@@ -374,7 +374,7 @@ pub fn send_takes_accessibility_first(accessibility: Option<bool>, app_running: 
 }
 
 /// How an Accessibility send that did not go through failed, as far as the
-/// order of ADR 0543 needs to know.
+/// order of ADR 0005 needs to know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessibilityFailure {
     /// Accessibility could not reach or prepare the conversation before
@@ -397,7 +397,7 @@ pub fn accessibility_send_falls_back(failure: AccessibilityFailure, not_started:
 
 /// Who has a Codex thread open on this Mac: a process that holds the
 /// thread's writer lock (`<CODEX_HOME>/thread-writer-locks/<id>.lock`) or
-/// its rollout open, other than Muster's daemon (ADR 0515).
+/// its rollout open, other than Muster's daemon (ADR 0005).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Holders {
     /// These processes; none when the list is empty.
@@ -407,7 +407,7 @@ pub enum Holders {
 }
 
 /// What decides where a prompt to a desktop app's session goes once the
-/// app's own writers (app-server IPC, a peer) are ruled out (ADR 0515).
+/// app's own writers (app-server IPC, a peer) are ruled out (ADR 0005).
 #[derive(Clone, Debug)]
 pub struct ClosedApp<'a> {
     pub provider: &'a str,
@@ -424,7 +424,7 @@ pub struct ClosedApp<'a> {
 /// Where such a prompt goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosedAppRoute {
-    /// As before: the app's window, or the refusal of ADR 0445.
+    /// As before: the app's window, or the refusal of ADR 0007.
     Unchanged,
     /// Muster continues the thread in its own `codex app-server` child.
     Resume,
@@ -435,7 +435,7 @@ pub enum ClosedAppRoute {
     Held,
 }
 
-/// The owner's rule (ADR 0515): a Codex thread whose app is not running
+/// The owner's rule (ADR 0005): a Codex thread whose app is not running
 /// and that no other process has open is continued in Muster's own
 /// `codex app-server` child. A session Orca routes keeps Orca's route,
 /// a running app keeps the app's, and a thread another process has open,
@@ -462,7 +462,7 @@ pub fn closed_app_route(facts: &ClosedApp) -> ClosedAppRoute {
 
 /// Why a prompt to a session of `provider` stopped: its desktop app is not
 /// running and another process on this Mac has the thread open, so Muster
-/// does not continue it on its own (ADR 0515). The words keep ADR 0445's
+/// does not continue it on its own (ADR 0005). The words keep ADR 0007's
 /// shape: they name the terminal Muster reaches for a session started from
 /// the command line. `None` for a provider whose threads Muster does not
 /// continue.
@@ -484,7 +484,7 @@ pub fn thread_held(provider: &str, launch: &str) -> Option<String> {
 }
 
 /// Why a prompt waits: Muster's own child still runs the turn it continued
-/// in this thread while the desktop app is closed (ADR 0515).
+/// in this thread while the desktop app is closed (ADR 0005).
 pub const RESUMED_TURN_RUNNING: &str = "Muster is still running the turn it continued in this Codex thread while the Codex app is closed. Wait for it to finish, then try again. Nothing was sent.";
 
 #[cfg(test)]
@@ -496,7 +496,7 @@ mod tests {
     /// app was not running, failed with "not visible in its native app".
     /// The refusal names the app that is missing and, for a session
     /// started from the command line, the one terminal Muster reaches
-    /// (ADR 0445, ADR 0446).
+    /// (ADR 0007, ADR 0011).
     #[test]
     fn a_closed_app_is_named_and_a_terminal_session_is_told_which_terminal_muster_reaches() {
         let terminal = app_not_running("codex", "cli").unwrap();
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(app_not_running("nobody", "desktop"), None);
     }
 
-    /// ADR 0543: a prompt to a running desktop app takes Accessibility first;
+    /// ADR 0005: a prompt to a running desktop app takes Accessibility first;
     /// the app's own channels follow only when Accessibility is missing, the
     /// app is closed, or Accessibility provably submitted nothing because it
     /// could not reach the conversation.
@@ -546,7 +546,7 @@ mod tests {
         assert!(!accessibility_send_falls_back(Other, false));
     }
 
-    /// ADR 0543: Muster never opens the Codex app to create a session;
+    /// ADR 0005: Muster never opens the Codex app to create a session;
     /// Claude's app may still be opened for one.
     #[test]
     fn only_a_running_codex_app_takes_a_new_session() {
@@ -568,7 +568,7 @@ mod tests {
         }
     }
 
-    /// ADR 0515: Muster continues a Codex thread in its own app-server
+    /// ADR 0005: Muster continues a Codex thread in its own app-server
     /// child only while the Codex app is not running, Orca does not route
     /// the session and no other process has the thread open.
     #[test]
@@ -621,7 +621,7 @@ mod tests {
 
     /// The refusal for a thread another process has open says so, names
     /// the app that is closed and, for a session started from the command
-    /// line, the one terminal Muster reaches, as ADR 0445's words do.
+    /// line, the one terminal Muster reaches, as ADR 0007's words do.
     #[test]
     fn a_held_thread_is_refused_with_words_that_say_who_holds_it() {
         let terminal = thread_held("codex", "cli").unwrap();
@@ -654,7 +654,7 @@ mod tests {
         assert!(RESUMED_TURN_RUNNING.ends_with("Nothing was sent."));
     }
 
-    /// Orca's control route needs no owner's switch (ADR 0502): its
+    /// Orca's control route needs no owner's switch (ADR 0011): its
     /// sessions offer what the profile declares on every machine.
     #[test]
     fn orca_offers_its_declared_control_everywhere() {
@@ -683,7 +683,7 @@ mod tests {
     /// their files; any other host's, and a host this client knows no
     /// platform of, are not limited; a Windows host that advertises the
     /// control service is not either. Chats, CLI and cloud sessions, and an
-    /// app served by its own runtime, keep what they declare (ADR 0384).
+    /// app served by its own runtime, keep what they declare (ADR 0005).
     #[test]
     fn a_windows_host_offers_only_a_prompt_for_desktop_app_sessions() {
         let none: [&str; 0] = [];
@@ -802,7 +802,7 @@ mod tests {
         assert_eq!(capabilities("deepseek", Domain::Cloud), None);
     }
 
-    /// CatDesk was removed (ADR 0447). A catalog row, session id or request
+    /// CatDesk was removed (ADR 0013). A catalog row, session id or request
     /// from an older device that still names it is an unknown provider:
     /// nothing is profiled or routed for it, and each operation on it is
     /// refused on its own, never with a panic.
@@ -871,7 +871,7 @@ mod tests {
         }
     }
 
-    /// End process (ADR 0540): every CLI child Muster owns, a desktop app
+    /// End process (ADR 0008): every CLI child Muster owns, a desktop app
     /// only where its profile turns it on (Claude, not Codex), never a
     /// cloud session, and never a desktop app session on a Windows host
     /// whose adapter only sends.

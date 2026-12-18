@@ -32,14 +32,14 @@ pub const MAX_COVER_QUIET: Duration = Duration::from_millis(1_000);
 pub const TERMINAL_IDLE: Duration = Duration::from_secs(600);
 const MAX_TURN_BYTES: usize = 128;
 /// How long a cover over a console Locked Use locked again waits for the OS
-/// lock screen before it comes off anyway (ADR 0544).
+/// lock screen before it comes off anyway (ADR 0004).
 pub const LOCK_SCREEN_WAIT: Duration = Duration::from_secs(2);
 
 /// Whether the cover stays on after the gate released it: Locked Use locked
 /// the console again in this transaction, the console reads locked, and the
 /// OS lock screen is not on the display yet. The console reports locked
 /// before the lock screen is drawn; a cover removed in between shows the
-/// desktop (ADR 0544). A console that reads unlocked, a transaction that
+/// desktop (ADR 0004). A console that reads unlocked, a transaction that
 /// never locked, or a wait of [`LOCK_SCREEN_WAIT`] releases it.
 pub fn cover_waits_for_lock_screen(
     relocked: bool,
@@ -58,7 +58,7 @@ pub struct Console {
     pub audit_session: u32,
 }
 
-/// Immutable, target-issued challenge. Since ADR 0120 nothing signs it: the
+/// Immutable, target-issued challenge. Since ADR 0004 nothing signs it: the
 /// requester arms it on its granted `locked.control`, and the authenticated
 /// transport principal must match `requester` when the arm arrives. The
 /// signature field stays in the exchange for older clients and is ignored,
@@ -193,7 +193,7 @@ pub struct Observation {
 pub enum Phase {
     Idle,
     /// Issued and waiting for the requester to arm its own challenge. The name
-    /// is the protocol's; since ADR 0120 no signature is checked here.
+    /// is the protocol's; since archived ADR 0120 no signature is checked here.
     AwaitingSignature,
     Armed,
     Authorizing,
@@ -298,12 +298,12 @@ struct Lease {
     /// while its requester signs each next window, ended by idleness.
     terminal: bool,
     device: bool,
-    /// This Mac's own lease (ADR 0087): nobody signed it.
+    /// This Mac's own lease (ADR 0004): nobody signed it.
     unattended: bool,
     /// This Mac's own lease for one operation a task grant reserved (ADR
-    /// 0097): nobody signed it either, and it is not an unattended one.
+    /// 0004): nobody signed it either, and it is not an unattended one.
     scheduled: bool,
-    /// The standing unlock (ADR 0511): this Mac's own device lease, kept
+    /// The standing unlock (ADR 0004): this Mac's own device lease, kept
     /// until local input, that admits any member's operation on its own
     /// grants. Always `device` too.
     standing: bool,
@@ -427,7 +427,7 @@ impl Gate {
     }
 
     /// Only the explicit signed device scope, or this Mac's own standing
-    /// unlock (ADR 0511), authorizes host renewal. Ordinary operations and
+    /// unlock (ADR 0004), authorizes host renewal. Ordinary operations and
     /// terminals can never become persistent this way.
     pub fn maintain_device(
         &mut self,
@@ -513,7 +513,7 @@ impl Gate {
     }
 
     /// This Mac's own lease for one unattended operation in one provider's app
-    /// (ADR 0087). Nobody signs it: `arm_unattended` admits it on this Mac's
+    /// (ADR 0004). Nobody signs it: `arm_unattended` admits it on this Mac's
     /// local switches alone. Every other rule is unchanged: a freshly observed
     /// locked console, one plugin consumption, an observed unlock, the cover,
     /// the watchdog, local input, the deadline and a confirmed relock. No key
@@ -547,7 +547,7 @@ impl Gate {
         self.lease.as_ref().is_some_and(|l| l.unattended)
     }
 
-    /// This Mac's own standing unlock (ADR 0511): a device lease nobody
+    /// This Mac's own standing unlock (ADR 0004): a device lease nobody
     /// signs, admitted on this Mac's local switches alone (`allow_locked_control`
     /// and the standing unlock turned on). It keeps every other rule of a
     /// device lease: a freshly observed locked console, one plugin
@@ -599,7 +599,7 @@ impl Gate {
     }
 
     /// Keeps an active lease, once its own operations are done, as this
-    /// Mac's standing unlock instead of relocking (ADR 0511): only with the
+    /// Mac's standing unlock instead of relocking (ADR 0004): only with the
     /// standing unlock on, only after its own operation was taken, and never
     /// for a terminal session, which ends on its own terms. From here the lease is
     /// this Mac's own: its member's grant no longer holds it up, and any
@@ -636,7 +636,7 @@ impl Gate {
     }
 
     /// This Mac's own lease for one operation its task scheduler grant
-    /// reserved (ADR 0097). Only a `Reservation` opens it: its provider, op_id
+    /// reserved (ADR 0004). Only a `Reservation` opens it: its provider, op_id
     /// (the turn) and digest come from the grant, so no other operation can
     /// be taken under it. Like an unattended lease it is admitted on this
     /// Mac's local switches, keeps every other Locked Use rule, can never be
@@ -852,7 +852,7 @@ impl Gate {
         if signature.len() > 80 {
             return Err(reject("signature too large"));
         }
-        // ADR 0120: a remote member's `locked.control` is the authorization,
+        // ADR 0004: a remote member's `locked.control` is the authorization,
         // and the challenge and requester checked above bind this step to one
         // request. This Mac's own leases keep their separate admission paths:
         // `arm_unattended` and `arm_scheduled` are the only ways in, and they
@@ -1125,7 +1125,7 @@ impl Gate {
             .as_ref()
             .ok_or_else(|| reject("no transaction"))?;
         // A standing unlock is this Mac's own: any member may queue on its
-        // own grants, which are checked below (ADR 0511).
+        // own grants, which are checked below (ADR 0004).
         if (lease.challenge.requester != requester && !lease.standing)
             || !lease.action_taken
             || (!lease.device && lease.provider_queue.as_deref() != Some(provider))
@@ -1203,7 +1203,7 @@ impl Gate {
         if signature.len() > 80 {
             return Err(reject("signature too large"));
         }
-        // ADR 0120: the renewal is bound by its own outstanding challenge.
+        // ADR 0004: the renewal is bound by its own outstanding challenge.
         if lease.keys == Authorization::OwnMachine {
             return Err(reject("this Mac's own lease is not renewed by a requester"));
         }
@@ -1341,7 +1341,7 @@ impl Gate {
 }
 
 /// What authorizes a lease, re-derived on every gate tick so that losing it
-/// stops a live transaction (ADR 0120).
+/// stops a live transaction (ADR 0004).
 #[derive(Clone, PartialEq, Eq)]
 enum Authorization {
     /// A remote member's `locked.control`, granted by the network admin when
@@ -1350,7 +1350,7 @@ enum Authorization {
     /// user. The challenge still binds the operation to one request and one
     /// principal.
     Scope,
-    /// This Mac's own lease (ADR 0087, ADR 0097). There is no requester to
+    /// This Mac's own lease (ADR 0004). There is no requester to
     /// authorize, and its own admission path is the only way in.
     OwnMachine,
 }
@@ -1374,7 +1374,7 @@ enum Scope<'a> {
     Scheduled {
         provider: &'a str,
     },
-    /// This Mac's own standing unlock (ADR 0511).
+    /// This Mac's own standing unlock (ADR 0004).
     Standing,
 }
 
@@ -1398,7 +1398,7 @@ fn authorization(
         locked: true,
         ..TargetState::default()
     };
-    // A read-only inspection answers to the same grant as a write: ADR 0120
+    // A read-only inspection answers to the same grant as a write: ADR 0004
     // removed the separate key rule that distinguished them.
     let control = match scope {
         Scope::Agent { provider, .. } => Some(Permission::Agent {
@@ -1431,7 +1431,7 @@ fn authorization(
             | Scope::Standing => "locked.control is required",
         }));
     }
-    // ADR 0120: no enrolled key is looked up. The admin granted the scope when
+    // ADR 0004: no enrolled key is looked up. The admin granted the scope when
     // this member joined, and that grant is re-checked on every gate tick.
     state
         .active(&requester)

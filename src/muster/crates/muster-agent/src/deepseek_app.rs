@@ -1,5 +1,5 @@
 //! DeepSeek Harness driven through Muster's own plugin inside it
-//! (`deploy/deepseek-harness`, ADR 0074). The plugin serves one owner-only
+//! (`deploy/deepseek-harness`, ADR 0012). The plugin serves one owner-only
 //! socket under the app's home (`profiles/deepseek.toml`, `[plugin]`): the
 //! app's live state, prompts and interrupts through its session controller,
 //! and the approvals and question cards waiting for a person.
@@ -601,7 +601,7 @@ impl Link {
 
     /// Creates `session` in `cwd` through `task.create.v1`, then sends
     /// `text` as its first message under the request id
-    /// `prompt_id(session, operation)` (ADR 0167). Blocking, addressed only to
+    /// `prompt_id(session, operation)` (ADR 0012). Blocking, addressed only to
     /// `host`'s launch. Until the App confirms the session, a refusal is "not
     /// sent" and a lost reply unknown. After it, a refused first message
     /// names the blank session left behind, and a lost one is unknown unless

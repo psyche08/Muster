@@ -6,7 +6,7 @@
 // docs/third-party/flowbar-MIT.txt.
 //
 // OS adapters only: the pasteboard calls of the desk's pasteboard helper,
-// `muster-panel --desk-pasteboard` (ADR 0431). Rust decides everything in
+// `muster-panel --desk-pasteboard` (ADR 0017). Rust decides everything in
 // muster-desk's `clipboard` module: when to read, which types to read and
 // whether to send them, what to write and the marker on a remote write.
 // Nothing here filters, keeps a value, retries or waits.

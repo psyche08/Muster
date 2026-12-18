@@ -1,14 +1,14 @@
 //! Orca's chats, driven while the app runs: the link the daemon reads on a
-//! period and one controller per listed chat (ADR 0340).
+//! period and one controller per listed chat (ADR 0011).
 //!
 //! The runtime reports what waits for a person and what runs. Every
 //! change goes through [`super::rpc`], bound to the launch of Orca the link
 //! was checked on. Nothing is sent twice: an operation Orca may have
 //! carried out is asked about, never repeated.
 //!
-//! Orca's control is always on (ADR 0502): the driver builds the link
+//! Orca's control is always on (ADR 0011): the driver builds the link
 //! wherever Orca's home is known. The request and result shapes used here come from Orca 1.4.278's installed code and are
-//! not confirmed on a running instance (ADR 0340, "To confirm on a running
+//! not confirmed on a running instance (ADR 0011, "To confirm on a running
 //! instance").
 
 use std::collections::HashMap;
@@ -301,7 +301,7 @@ struct PendingSend {
     confirmation: Option<crate::control_guard::Confirmation>,
 }
 
-/// Orca's live link. Orca's control is always on (ADR 0502): the link
+/// Orca's live link. Orca's control is always on (ADR 0011): the link
 /// reads the runtime whenever Orca serves one.
 pub struct Bridge {
     home: PathBuf,
@@ -313,22 +313,22 @@ pub struct Bridge {
     pending: Mutex<HashMap<String, PendingSend>>,
     /// The last confirmed send of each chat.
     confirmed: Mutex<HashMap<String, String>>,
-    /// The Codex and Claude Code sessions Orca's terminals run (ADR 0446).
+    /// The Codex and Claude Code sessions Orca's terminals run (ADR 0011).
     hosting: Mutex<terminal::Hosting>,
     /// The prompt to each of those sessions that Orca has not confirmed.
     prompts: Mutex<HashMap<String, terminal::PendingPrompt>>,
     /// The last confirmed prompt to each of those sessions.
     prompted: Mutex<HashMap<String, String>>,
     /// Where each of those sessions' terminal was at the last successful
-    /// read, kept when Orca stops answering (ADR 0502).
+    /// read, kept when Orca stops answering (ADR 0011).
     marks: Mutex<HashMap<String, super::ax_fallback::Mark>>,
     /// The sessions whose last prompt found Orca's runtime unreachable
     /// before anything was dispatched, and when.
     unreachable: Mutex<HashMap<String, std::time::Instant>>,
     /// The CLIs in Orca's terminals that Orca's identity record does not
-    /// name, found by their own processes (ADR 0516).
+    /// name, found by their own processes (ADR 0011).
     adopted: Mutex<HashMap<String, terminal::Adopted>>,
-    /// When Muster starts an Orca that is not running (ADR 0527).
+    /// When Muster starts an Orca that is not running (ADR 0011).
     starter: start::Starter,
 }
 
@@ -395,7 +395,7 @@ impl Bridge {
         })
     }
 
-    /// When Muster starts an Orca that is not running (ADR 0527).
+    /// When Muster starts an Orca that is not running (ADR 0011).
     pub fn starter(&self) -> &start::Starter {
         &self.starter
     }
@@ -403,7 +403,7 @@ impl Bridge {
     /// The instance of Orca the link is read on. When no Orca runs and
     /// Muster may start one, it is started in the background, hidden, at
     /// the next read, and its runtime is waited for up to [`start::WAIT`]
-    /// (ADR 0527). An Orca that runs but does not answer is not waited for:
+    /// (ADR 0011). An Orca that runs but does not answer is not waited for:
     /// the error is the one [`Self::serving`] gives.
     pub async fn serving_or_start(&self) -> Result<Serving, Error> {
         let refused = match self.serving() {
@@ -673,7 +673,7 @@ impl Bridge {
     }
 
     /// Starts a chat in the Orca workspace at `directory` with `text` as
-    /// its first message, under Orca's default agent (ADR 0340, section
+    /// its first message, under Orca's default agent (ADR 0011, section
     /// 11). The two reads that choose the workspace and the agent create
     /// nothing. The launch is one request under one operation id: a reply
     /// that is lost is asked for again with that same request, which Orca
@@ -1401,7 +1401,7 @@ impl crate::app_link::AppLink for Bridge {
 }
 
 /// Starts Orca, hidden, when the read found none and Muster may start it
-/// now (ADR 0527).
+/// now (ADR 0011).
 fn start_if_absent(bridge: &Bridge, status: &Status, host: &dyn Host) {
     let seen = match status {
         Status::Live(..) => start::Seen::Live,
@@ -2417,7 +2417,7 @@ mod tests {
         }
     }
 
-    /// Orca's control is always on (ADR 0502): the first read finds the
+    /// Orca's control is always on (ADR 0011): the first read finds the
     /// runtime and a chat is driven, with nothing for an owner to turn on.
     #[tokio::test]
     async fn the_runtime_is_read_and_driven_without_an_owners_switch() {
@@ -3230,7 +3230,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // A Codex CLI in an Orca terminal (ADR 0446)
+    // A Codex CLI in an Orca terminal (ADR 0011)
 
     const THREAD: &str = "0190f0c1-0000-7000-8000-00000000a0a1";
     const ORCA_AGENT: &str = "5b0c1d2e-0000-4000-8000-0000000000e1";

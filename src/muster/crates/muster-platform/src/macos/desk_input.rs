@@ -1,4 +1,4 @@
-//! The macOS desk input adapter (ADR 0424): the binding between the desk
+//! The macOS desk input adapter (ADR 0017): the binding between the desk
 //! input engine of `muster-desk` and the Objective-C shim
 //! `MusterMacShim/Sources/Input/DeskInput.m` (docs/DESK_INPUT_SPEC.md R7).
 //!
@@ -25,7 +25,7 @@
 //!   wait in a bounded queue (spec section 5.6) and run a bounded number
 //!   per pass (R83). Every exit, orderly or after an adapter failure, ends
 //!   with `muster_input_destroy` (R41, R143, R144).
-//! - This Mac's own capture (ADR 0429, S9 part 3): the engine thread arms
+//! - This Mac's own capture (ADR 0017, S9 part 3): the engine thread arms
 //!   the source engine over the desk layer's view, arbitrates and crosses
 //!   at once, re-injects what routes home (R107), coalesces what goes to
 //!   another Mac (R30), and seats each visitor in its arbitration so this
@@ -1314,7 +1314,7 @@ pub enum EngineEvent {
         destroyed: ShimResult<()>,
     },
     /// What [`Engine::capture_arm`] or [`Engine::capture_disarm`] did (ADR
-    /// 0429, S9 part 3), after the outputs the job produced.
+    /// 0017, S9 part 3), after the outputs the job produced.
     Capture(CaptureAck),
     /// [`Engine::local_use`]: how long ago this Mac's own input last routed
     /// to its own displays, while its stream is there, and whether it holds
@@ -1517,7 +1517,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
     /// R42 lets `tap_start` block for up to 2 s, longer than the 1 s
     /// heartbeat timeout of R83, so the engine heartbeats right before it:
     /// the watchdog then has its whole timeout. A start that takes longer
-    /// still raises `WATCHDOG_EXPIRED` (ADR 0424).
+    /// still raises `WATCHDOG_EXPIRED` (ADR 0017).
     pub fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities> {
         let permissions = self.shim.permissions();
         let permissions = self.failing(permissions)?;
@@ -1558,7 +1558,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
         }
     }
 
-    // -- this Mac's capture (ADR 0429, S9 part 3) ---------------------------
+    // -- this Mac's capture (ADR 0017, S9 part 3) ---------------------------
 
     /// Arms this Mac's capture for the run `epoch` over `topology` and
     /// `members`, the desk layer's view (walls' panels removed). The
@@ -1900,7 +1900,7 @@ impl<S: EngineShim, C: Clock> Engine<S, C> {
     /// causes (R73).
     ///
     /// The engine thread arbitrates and crosses at once; the desk layer
-    /// turns what leaves here into the desk protocol (ADR 0429, S9 part
+    /// turns what leaves here into the desk protocol (ADR 0017, S9 part
     /// 3):
     ///
     /// - What routes home to this Mac is re-injected here (R107), as
@@ -3754,7 +3754,7 @@ mod tests {
         assert!(!capabilities.suppress && capabilities.inject);
     }
 
-    // -- this Mac's capture (ADR 0429, S9 part 3) -----------------------------
+    // -- this Mac's capture (ADR 0017, S9 part 3) -----------------------------
 
     const MAC_A: DeviceId = DeviceId([0xA1; 32]);
     const MAC_B: DeviceId = DeviceId([0xB2; 32]);

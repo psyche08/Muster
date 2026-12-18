@@ -5,7 +5,7 @@
 #   scripts/build-ffi.sh --debug    # unoptimized
 # Output: <target dir>/<triple>/{release,debug}/libmuster_ffi.a, which
 # project.yml points OTHER_LDFLAGS at per SDK. The target dir is
-# $CARGO_TARGET_DIR when set, else src/muster/target (ADR 0140).
+# $CARGO_TARGET_DIR when set, else src/muster/target (ADR 0001).
 #
 # The iOS targets need rustup's toolchain (rust-std for iOS); a Homebrew
 # `cargo` earlier on PATH fails with "can't find crate for `core`". The
@@ -35,7 +35,7 @@ for target in aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim; do
   cargo build $flag -p muster-ffi --target "$target"
   ls -la "${CARGO_TARGET_DIR:-target}/$target/$profile/libmuster_ffi.a"
 done
-# The file protection system extension's engine (ADR 0378), macOS only.
+# The file protection system extension's engine (ADR 0023), macOS only.
 # shellcheck disable=SC2086
 cargo build $flag -p muster-fileguard-ffi --target aarch64-apple-darwin
 ls -la "${CARGO_TARGET_DIR:-target}/aarch64-apple-darwin/$profile/libmuster_fileguard_ffi.a"

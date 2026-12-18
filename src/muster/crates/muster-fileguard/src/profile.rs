@@ -1,4 +1,4 @@
-//! The file access policy as a configuration profile (ADR 0501).
+//! The file access policy as a configuration profile (ADR 0023).
 //!
 //! A profile installed in System Settings › Device Management delivers the
 //! rule set to the extension as a forced managed preference: domain
@@ -12,7 +12,7 @@
 //! older one instead of adding a second policy.
 //!
 //! [`access_profile`] is the other half, for a Mac an MDM server manages
-//! (ADR 0522): it allows the extension and grants it Full Disk Access, so
+//! (ADR 0023): it allows the extension and grants it Full Disk Access, so
 //! that delivered before Muster is installed, activating the extension asks
 //! the user nothing. macOS refuses it from anywhere but an MDM server.
 
@@ -123,7 +123,7 @@ pub fn extension_requirement(team: &str) -> String {
     )
 }
 
-/// A `.mobileconfig` for an MDM server (ADR 0522): a system extension
+/// A `.mobileconfig` for an MDM server (ADR 0023): a system extension
 /// policy that allows the extension of `team`, keyed by its team ID, and a
 /// privacy policy (PPPC) that grants it Full Disk Access by
 /// [`extension_requirement`]. Delivered before Muster is installed, it

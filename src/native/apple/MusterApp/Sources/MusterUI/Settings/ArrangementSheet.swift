@@ -3,7 +3,7 @@ import AppKit
 import MusterCore
 import SwiftUI
 
-/// The arrangement sheet over Settings › Shared Macs (ADR 0438 §5, ADR
+/// The arrangement sheet over Settings › Shared Macs (archived ADR 0438 §5, archived ADR
 /// 0436 §10). It draws `DeskView.draft` as app-core keeps it: the tiles at
 /// their desk rects, Rust's snap guides and issues, the selected tile's
 /// detail and position, the conflict and the toolbar. Every edit is a
@@ -61,7 +61,7 @@ struct ArrangementSheet: View {
         }
         .frame(minWidth: Self.minimumSize.width, idealWidth: 760,
                minHeight: Self.minimumSize.height, idealHeight: 540)
-        // Only Cancel, Escape and Rust close the sheet (ADR 0436 §10).
+        // Only Cancel, Escape and Rust close the sheet (archived ADR 0436 §10).
         .interactiveDismissDisabled()
         .settingsConfirmation($confirmation, actions: settings)
         .accessibilityIdentifier("arrangement-sheet")
@@ -536,10 +536,10 @@ struct ArrangementTile: View {
 
 extension View {
     /// Shows the arrangement sheet over Settings › Shared Macs while the
-    /// draft is open (ADR 0438 §5). Only Rust closes it, by dropping the
+    /// draft is open (archived ADR 0438 §5). Only Rust closes it, by dropping the
     /// draft after Cancel, Escape or an accepted Apply. A window that
     /// closes takes the sheet with it and sends nothing, so the draft is
-    /// kept and the sheet is back when the window is (ADR 0436 §10).
+    /// kept and the sheet is back when the window is (archived ADR 0436 §10).
     func arrangementSheet(_ desk: Muster_App_DeskView, on page: SettingsCategory,
                           send: @escaping (Intent.OneOf_It) -> Void) -> some View {
         sheet(isPresented: ArrangementPresentation.presented(desk, on: page)) {

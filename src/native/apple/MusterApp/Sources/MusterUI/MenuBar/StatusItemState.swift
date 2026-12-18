@@ -1,5 +1,5 @@
 // What the status item shows and what its clicks do, decided from the
-// model alone (ADR 0437 §6, menu-bar-ui §2.1 and §2.3). Before the core
+// model alone (archived ADR 0437 §6, menu-bar-ui §2.1 and §2.3). Before the core
 // exists there is no ViewModel, so Swift picks one of three states; after,
 // every field comes from Rust's MenuBarView.
 #if os(macOS)
@@ -75,7 +75,7 @@ public struct StatusMenuItem: Equatable {
     }
 }
 
-/// The right-click menu (ADR 0437 §6): Open Muster, Settings…, Rust's Pause
+/// The right-click menu (archived ADR 0437 §6): Open Muster, Settings…, Rust's Pause
 /// or Resume Sharing while sharing is supported, and Quit Muster.
 public enum StatusMenu {
     public static func items(started: Bool, desk: Muster_App_DeskView?) -> [StatusMenuItem] {
@@ -84,7 +84,7 @@ public enum StatusMenu {
             StatusMenuItem(.settings, title: String(localized: "Settings…"), enabled: started, keyEquivalent: ","),
         ]
         // A menu item sends at once; an action that asks first is confirmed
-        // inline in the panel (ADR 0437 §7), so it is left out here.
+        // inline in the panel (archived ADR 0437 §7), so it is left out here.
         if let desk, desk.supported, desk.hasSwitchAction, !desk.switchAction.hasConfirm {
             let action = desk.switchAction
             items.append(StatusMenuItem(.separator))

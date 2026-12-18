@@ -1,5 +1,5 @@
 //! The pipe between musterd and its pasteboard helper,
-//! `muster-panel --desk-pasteboard` (ADR 0431): what each side sends, how
+//! `muster-panel --desk-pasteboard` (ADR 0017): what each side sends, how
 //! long each call may take, and the helper's request loop over any
 //! [`Board`]. It needs no operating system, so its tests run on every host;
 //! the helper's `NSPasteboard` is `macos::pasteboard` and musterd's side

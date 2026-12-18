@@ -407,7 +407,7 @@ impl Reader {
         self.state
     }
 
-    /// The turn the records leave open, as far as they go (ADR 0411).
+    /// The turn the records leave open, as far as they go (ADR 0010).
     pub fn progress(&self) -> Option<muster_proto::v1::TurnProgress> {
         self.usage.progress()
     }

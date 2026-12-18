@@ -8,7 +8,7 @@ pub mod forward;
 pub mod gossip;
 pub mod heartbeat;
 mod interfaces;
-// Desk lanes beside PeerLink, bound to one interface each (ADR 0452).
+// Desk lanes beside PeerLink, bound to one interface each (ADR 0017).
 pub mod lane;
 pub mod magicsock;
 pub mod node;

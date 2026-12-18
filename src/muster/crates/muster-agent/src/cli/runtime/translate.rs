@@ -3,7 +3,7 @@ use super::*;
 use crate::model::MessageKind;
 use base64::{Engine, engine::general_purpose::STANDARD};
 /// Journals one provider frame. `Some` is a reply the child needs at once:
-/// the answer to a request Muster cannot put to the person (ADR 0415).
+/// the answer to a request Muster cannot put to the person (ADR 0008).
 pub(super) fn event(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Error> {
     if s.agent == "codex" {
         codex(rt, s, f)
@@ -22,7 +22,7 @@ fn image_block(preview: Option<Vec<u8>>) -> Value {
         "previewJpeg":preview.map(|jpeg| STANDARD.encode(jpeg))})
 }
 /// A tool's output as the journal keeps it: at most its last 64 KiB, so one
-/// long command never outgrows a journal item (ADR 0415).
+/// long command never outgrows a journal item (ADR 0008).
 fn output(text: &str, truncated: bool) -> Value {
     const KEEP: usize = 64 * 1024;
     if text.len() <= KEEP {
@@ -46,7 +46,7 @@ fn clear_retry(rt: &NativeRuntime, s: &Session) -> Result<(), Error> {
     )?;
     rt.update(&s.id, |s| s.retry.clear())
 }
-/// One retry notice per turn, replaced by each later retry (ADR 0415).
+/// One retry notice per turn, replaced by each later retry (ADR 0008).
 fn retry(rt: &NativeRuntime, s: &Session, key: String, text: &str) -> Result<(), Error> {
     let key = if s.retry.is_empty() {
         let open = key.clone();
@@ -60,7 +60,7 @@ fn retry(rt: &NativeRuntime, s: &Session, key: String, text: &str) -> Result<(),
 fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Error> {
     let method = f["method"].as_str().unwrap_or_default();
     let p = &f["params"];
-    // A subagent's request is the person's to answer too (ADR 0415).
+    // A subagent's request is the person's to answer too (ADR 0008).
     if f.get("id").is_some() && !method.is_empty() {
         return codex_request(rt, s, f, method, p);
     }
@@ -84,7 +84,7 @@ fn codex(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Er
     codex_notification(rt, s, method, p).map(|()| None)
 }
 /// A Codex server request: a prompt the person answers, or, for one Muster
-/// cannot show, an immediate refusal so the turn goes on (ADR 0415).
+/// cannot show, an immediate refusal so the turn goes on (ADR 0008).
 fn codex_request(
     rt: &NativeRuntime,
     s: &Session,
@@ -239,7 +239,7 @@ fn codex_request(
 }
 /// The fields of an MCP form as questions: strings and numbers typed,
 /// booleans and enums chosen. `None` when a field is of another shape;
-/// such a form is declined (ADR 0415).
+/// such a form is declined (ADR 0008).
 fn form_questions(schema: &Value) -> Option<Vec<Value>> {
     let fields = schema["properties"].as_object()?;
     if fields.is_empty() || fields.len() > 16 {
@@ -321,12 +321,12 @@ fn codex_notification(
             clear_retry(rt, s)?;
             let turn = p["turn"]["id"].as_str().unwrap_or("unknown");
             let mut body = json!({"kind":"turn","state":p["turn"]["status"],"error":p["turn"]["error"]});
-            // The turn's usage travels with its boundary (ADR 0375).
+            // The turn's usage travels with its boundary (ADR 0010).
             if let Some(usage) = rt.item_body(&s.id, &format!("usage:{turn}"))? {
                 body["usage"] = usage;
             }
             rt.item(&s.id,&format!("turn:{turn}"),body)?;
-            // The next prompt the composer suggests (ADR 0413).
+            // The next prompt the composer suggests (ADR 0010).
             if p["turn"]["status"] == "completed" {
                 rt.want_sample(&s.id, p["turn"]["id"].as_str().unwrap_or_default());
             }
@@ -362,7 +362,7 @@ fn codex_notification(
         "error" => {
             let text = diagnostic::error_text(&p["error"]).unwrap_or_else(||"CLI agent reported an error; inspect its sign-in, limits and configuration.".into());
             // A failure Codex retries is one notice per turn, not one error
-            // per attempt; the turn's end clears it (ADR 0415).
+            // per attempt; the turn's end clears it (ADR 0008).
             if p["willRetry"] == true {
                 retry(rt, s, format!("retry:{turn}"), &format!("Reconnecting… ({text})"))
             } else {
@@ -466,7 +466,7 @@ fn codex_item(rt: &NativeRuntime, s: &Session, method: &str, p: &Value) -> Resul
             json!({"kind":"tool-call","name":"shell","callId":key,"input":item["command"],"state":if item["exitCode"].as_i64().is_some_and(|code| code != 0) { json!("failed") } else { item["status"].clone() },"output":output(item["aggregatedOutput"].as_str().unwrap_or_default(), false)})
         }
         // Shown as the history reader shows a file change: the edits named,
-        // then their patch (ADR 0415).
+        // then their patch (ADR 0008).
         Some("fileChange") => {
             let Some((title, patch)) = crate::codex_history::file_change(item, Some(cwd)) else {
                 return rt.item(&s.id, &key, status("Unsupported Codex item: fileChange"));
@@ -511,7 +511,7 @@ fn codex_item(rt: &NativeRuntime, s: &Session, method: &str, p: &Value) -> Resul
     rt.item(&s.id, &key, body)
 }
 /// An item with no streaming state, shown as the history reader shows it;
-/// one it does not know shows its type, never its payload (ADR 0415).
+/// one it does not know shows its type, never its payload (ADR 0008).
 fn codex_projected(rt: &NativeRuntime, s: &Session, key: &str, item: &Value) -> Result<(), Error> {
     let mut item = item.clone();
     // An image generation can carry its picture inline: megabytes of base64.
@@ -561,7 +561,7 @@ fn codex_projected(rt: &NativeRuntime, s: &Session, key: &str, item: &Value) -> 
 }
 /// The questions an agent message asks without waiting for them
 /// (`delivery: async`). They stay open after the turn: the person's answer
-/// is the next message (ADR 0415).
+/// is the next message (ADR 0008).
 fn async_questions(s: &Session, item: &Value) -> Option<Value> {
     let call = item["id"].as_str()?;
     let parsed = crate::questions::parse(item, call, &s.id)?;
@@ -583,7 +583,7 @@ fn async_questions(s: &Session, item: &Value) -> Option<Value> {
         "call":call,"resolution":{"state":"open","selectedOptionId":null},"generation":s.generation}),
     )
 }
-/// A turn's usage as the journal keeps it (ADR 0375): token sums, the request
+/// A turn's usage as the journal keeps it (ADR 0010): token sums, the request
 /// count and the sum of per-request cost estimates (null once a request had
 /// no price).
 fn usage_body(provider: &str) -> Value {
@@ -628,7 +628,7 @@ fn codex_usage(rt: &NativeRuntime, s: &Session, p: &Value) -> Result<(), Error> 
     }
     rt.update(&s.id, |s| s.usage_total = Some(total))?;
     // A composer sample between turns is Muster's request, not the user's
-    // turn (ADR 0413): its total is noted, never added.
+    // turn (ADR 0010): its total is noted, never added.
     if s.sampling && s.turn.is_empty() {
         return Ok(());
     }
@@ -767,7 +767,7 @@ fn claude_turn_usage(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Optio
     Ok(Some(body))
 }
 /// The API index of the next block of message `id`: Claude Code sends each
-/// block of a response in an `assistant` frame of its own (ADR 0415).
+/// block of a response in an `assistant` frame of its own (ADR 0008).
 fn claude_next_block(s: &Session, id: &str) -> usize {
     s.claude_blocks
         .iter()
@@ -792,7 +792,7 @@ fn same_block(old: &Value, new: &Value) -> bool {
 }
 fn claude(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Error> {
     // A subagent's frames: one activity line under the call that started it,
-    // never the main message's stream (ADR 0415).
+    // never the main message's stream (ADR 0008).
     if matches!(
         f["type"].as_str(),
         Some("assistant" | "user" | "stream_event")
@@ -855,7 +855,7 @@ fn claude_subagent(rt: &NativeRuntime, s: &Session, f: &Value, parent: &str) -> 
 }
 /// Claude's control requests: a tool permission or question is the
 /// person's; any other is refused at once so the turn does not wait for an
-/// answer that never comes (ADR 0415).
+/// answer that never comes (ADR 0008).
 fn claude_control(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<Option<Value>, Error> {
     let request = &f["request"];
     let key = format!(
@@ -1072,7 +1072,7 @@ fn claude_frame(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error>
                         json!({"kind":"tool-call","name":block["name"],"callId":block["id"],"input":block["input"],"state":"running"})
                     }
                     // Text, loaded tools (`tool_reference`) and images, as
-                    // the transcript reader shows them (ADR 0415).
+                    // the transcript reader shows them (ADR 0008).
                     Some("tool_result") => {
                         let text = crate::text::clip(
                             &crate::jsonl::output_text(&block["content"]),
@@ -1156,7 +1156,7 @@ fn claude_frame(rt: &NativeRuntime, s: &Session, f: &Value) -> Result<(), Error>
                 body,
             )
         }
-        // Claude Code's suggested next prompt after a turn (ADR 0413); a
+        // Claude Code's suggested next prompt after a turn (ADR 0010); a
         // turn that already started makes it stale.
         Some("prompt_suggestion") => {
             let text = f["suggestion"]
@@ -1294,7 +1294,7 @@ fn form_content(answers: &[Answer<'_>]) -> Result<Value, Error> {
 }
 /// The message that answers async questions, in the form Codex reads:
 /// `<send_user_message_question_reply>[{questionItemId, question,
-/// answer}…]</send_user_message_question_reply>` (ADR 0415).
+/// answer}…]</send_user_message_question_reply>` (ADR 0008).
 pub(super) fn async_answer(body: &Value, reply: PromptReply<'_>) -> Result<String, Error> {
     let call = body["call"]
         .as_str()
@@ -1457,7 +1457,7 @@ mod tests {
     fn price(model: &str, counts: [u64; 4], hour: u64) -> f64 {
         crate::usage::request_cost(model, "", counts, hour).unwrap()
     }
-    /// ADR 0413: usage a composer sample reports between turns is noted,
+    /// ADR 0010: usage a composer sample reports between turns is noted,
     /// so a later repeat is not a new request, but never added to a turn.
     #[test]
     fn a_composer_sample_is_not_the_users_turn() {
@@ -1490,7 +1490,7 @@ mod tests {
         );
     }
 
-    /// ADR 0413: Claude Code's suggestion follows a finished turn; one that
+    /// ADR 0010: Claude Code's suggestion follows a finished turn; one that
     /// arrives while a turn runs is stale, and a send clears it.
     #[test]
     fn claude_prompt_suggestions_follow_a_finished_turn() {

@@ -1,12 +1,12 @@
-//! Unattended update policy (ADR 0088, cadence and install timing from
-//! ADR 0417). The shell only stores the owner's on/off choice; this decides
+//! Unattended update policy (ADR 0021, cadence and install timing from
+//! ADR 0021). The shell only stores the owner's on/off choice; this decides
 //! when to check, download and install, reusing the same signed feed,
 //! verified package and daemon lease as the manual buttons.
 use std::time::{Duration, Instant};
 
 /// Delay before the first check, so startup and reconnects settle first.
 pub const FIRST_CHECK: Duration = Duration::from_secs(120);
-/// Between feed checks: every hour (ADR 0417).
+/// Between feed checks: every hour (ADR 0021).
 pub const CHECK_EVERY: Duration = Duration::from_secs(3600);
 /// How often a downloaded update looks again for a moment with no work in
 /// progress. Short, so the restart follows the end of that work closely.
@@ -41,7 +41,7 @@ pub struct Observed {
 }
 
 /// A downloaded update installs as soon as nothing is in progress; nobody
-/// has to leave the keyboard alone first (ADR 0417 replaces ADR 0088's
+/// has to leave the keyboard alone first (ADR 0021 replaces archived ADR 0088's
 /// 15-minute idle wait).
 pub fn step(schedule: &Schedule, now: Instant, seen: &Observed) -> Step {
     if seen.can_install && !schedule.install_failed {

@@ -1,4 +1,4 @@
-// Display strings outside ArkUI attributes (ADR 0412). The shell's text lives
+// Display strings outside ArkUI attributes (ADR 0018). The shell's text lives
 // in resources/base/element/string.json (English, the fallback) and
 // resources/zh_CN/element/string.json (Simplified Chinese). Views hand
 // `$r('app.string.…')` straight to components; code that needs a plain

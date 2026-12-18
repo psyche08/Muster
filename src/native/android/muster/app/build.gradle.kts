@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Release signing (ADR 0419). The keystore and its passwords stay on the
+// Release signing (ADR 0021). The keystore and its passwords stay on the
 // release Mac, outside the repository, in a properties file (storeFile,
 // storePassword, keyAlias, keyPassword) named by MUSTER_ANDROID_SIGNING; a
 // relative storeFile is found beside that file. Without it the release APK
@@ -35,7 +35,7 @@ android {
         versionCode = 10
         versionName = "1.8.2"
         // Only arm64-v8a is shipped; this also drops the other ABIs that
-        // dependencies bring (ADR 0420).
+        // dependencies bring (ADR 0020).
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -71,7 +71,7 @@ dependencies {
     implementation(project(":core"))
 
     // Its androidx.graphics:graphics-path 1.0.1 is already 16 KB aligned
-    // (ADR 0420). BOMs with graphics-path 1.1.0 (2026.11.01 and later) need
+    // (ADR 0020). BOMs with graphics-path 1.1.0 (2026.11.01 and later) need
     // AGP 9.1 and compileSdk 37.
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

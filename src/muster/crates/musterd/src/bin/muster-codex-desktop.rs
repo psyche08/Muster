@@ -1,4 +1,4 @@
-//! Opt-in desktop relay. Bridge only the desktop's own app-server (ADR 0491).
+//! Opt-in desktop relay. Bridge only the desktop's own app-server (ADR 0005).
 #[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
     eprintln!("The desktop launcher requires macOS or Windows.");

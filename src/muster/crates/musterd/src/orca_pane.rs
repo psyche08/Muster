@@ -1,6 +1,6 @@
 //! A Codex or Claude Code CLI in one of Orca's terminals that Orca's
 //! identity record does not name is found by its own process before a
-//! send (ADR 0516): the one process in an Orca terminal that holds the
+//! send (ADR 0011): the one process in an Orca terminal that holds the
 //! conversation, whose environment names its pane. The session is then
 //! driven through Orca's terminal like one the record names, and the
 //! process is checked again right before every prompt is typed.

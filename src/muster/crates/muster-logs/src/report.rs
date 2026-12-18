@@ -1,4 +1,4 @@
-//! Problem reports (ADR 0391): what the owner chose to publish (the tails of
+//! Problem reports (ADR 0022): what the owner chose to publish (the tails of
 //! this device's logs and the sessions they picked), redacted on the device,
 //! signed with the device key and sent to the collector, which files them as
 //! an issue in the owner's private repository.
@@ -31,7 +31,7 @@ pub const MAGIC: &[u8; 4] = b"MRPT";
 pub const CONTENT_TYPE: &str = "application/x-muster-report";
 /// Where the collector takes reports.
 pub const PATH: &str = "/v1/reports";
-/// The production collector's report endpoint (ADR 0394).
+/// The production collector's report endpoint (ADR 0022).
 pub const DEFAULT_URL: &str = "https://muster-logs-cdn.linsheng.dev/v1/reports";
 
 /// Files in one report at most: the logs and a handful of sessions.

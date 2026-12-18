@@ -1,4 +1,4 @@
-//! Sharing's projection (ADR 0436, ADR 0455), on Mac-A's desktop core with
+//! Sharing's projection (ADR 0017), on Mac-A's desktop core with
 //! Mac-B and Mac-C paired. Statuses are written as musterd sends them; the
 //! watch tests run against the in-process daemon.
 
@@ -218,7 +218,7 @@ async fn next(rx: &mut mpsc::UnboundedReceiver<Loop>) -> Msg {
 /// (a Mac missing one runs it with ADAPTER_DOWN, which reads
 /// NEEDS_PERMISSION), so OFF always reads "Not running" today; the last
 /// part feeds a status musterd does not send, to keep R9's rule for one
-/// that reports them while OFF (ADR 0436 §5).
+/// that reports them while OFF (archived ADR 0436 §5).
 #[tokio::test]
 async fn off_mode_without_service() {
     let dir = tempfile::tempdir().unwrap();
@@ -444,7 +444,7 @@ fn answers_drop_diagnostics() {
 /// Sharing is clicked, the answer still says RECEIVING, and the watch has
 /// already sent PAUSED. While the watch is open and has delivered a status,
 /// the answer's status is dropped; its notice, the Pause Sharing and Quit
-/// echo and the arrangement draft are still handled (ADR 0436 §4).
+/// echo and the arrangement draft are still handled (archived ADR 0436 §4).
 #[tokio::test]
 async fn answers_never_overwrite_a_newer_watch_status() {
     let dir = tempfile::tempdir().unwrap();
@@ -487,7 +487,7 @@ async fn answers_never_overwrite_a_newer_watch_status() {
 }
 
 /// A sharing change arrives with the policy; it must not drop an open
-/// Access page draft (ADR 0436 §4).
+/// Access page draft (archived ADR 0436 §4).
 #[tokio::test]
 async fn desk_only_policy_change_keeps_access_draft() {
     let dir = tempfile::tempdir().unwrap();
@@ -576,7 +576,7 @@ async fn one_switch_maps_to_set_enabled() {
     );
 }
 
-/// ADR 0455: the member switch writes its one bit and nothing else, and no
+/// ADR 0017: the member switch writes its one bit and nothing else, and no
 /// request carries a clipboard switch. The typed `set_share` only turns a
 /// share off: turning one on in one click is refused, since Share asks
 /// first through `share_action` (R12).
@@ -854,7 +854,7 @@ fn needs_permission_mode_from_adapter_down_and_missing_grant() {
 }
 
 /// A fresh Mac: sharing is on by default and nothing is shared, so a
-/// missing grant is no problem yet (ADR 0450, ADR 0455).
+/// missing grant is no problem yet (ADR 0017).
 #[test]
 fn fresh_mac_has_no_permission_row_or_problem_badge() {
     let mut state = macs();
@@ -1379,7 +1379,7 @@ fn members_order_online_first_and_cap_the_panel() {
 /// The panel's "N more" row under Shared Macs has a destination of its
 /// own: it sends `manage`, which opens Settings › Shared Macs, where every
 /// member is listed, never the Agents screen S15's "N more" rows open
-/// (ADR 0436 §2.7). `manage` is present whenever `members_more` is.
+/// (archived ADR 0436 §2.7). `manage` is present whenever `members_more` is.
 #[tokio::test]
 async fn members_more_row_sends_manage_to_shared_macs() {
     let dir = tempfile::tempdir().unwrap();
@@ -1779,8 +1779,8 @@ async fn interface_options_and_set_interface() {
 }
 
 /// Every interface write, even of the same value, makes this Mac and its
-/// peers forget the lanes they learned (ADR 0452), so app-core writes
-/// "Connect over" only when the choice changes it (ADR 0436 §5).
+/// peers forget the lanes they learned (ADR 0017), so app-core writes
+/// "Connect over" only when the choice changes it (archived ADR 0436 §5).
 #[tokio::test]
 async fn reselecting_the_interface_writes_nothing() {
     use app::desk_intent::Op as I;
@@ -2070,7 +2070,7 @@ async fn dismissed_interrupted_stays_dismissed_across_reload() {
     );
 }
 
-/// ADR 0436 §7: a dismissed update row stays dismissed after a relaunch,
+/// archived ADR 0436 §7: a dismissed update row stays dismissed after a relaunch,
 /// although the first status arrives before Mac-C's DeviceInfo says it has
 /// no desk.v1; it ends once Mac-C speaks desk.v1.
 #[tokio::test]

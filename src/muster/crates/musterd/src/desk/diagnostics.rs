@@ -1,4 +1,4 @@
-//! Per-link desk diagnostics (ADR 0428; desk-and-displays §4.4, §4.5):
+//! Per-link desk diagnostics (ADR 0017; desk-and-displays §4.4, §4.5):
 //! what device step A13 reads with `muster desk status --json --reset` to
 //! decide whether motion needs its own datagram (S21).
 //!
@@ -313,7 +313,7 @@ impl Diagnostics {
     }
 
     /// [`Diagnostics::report`], with each link's carrier now as `carrier`
-    /// names it for a peer and direction (ADR 0452).
+    /// names it for a peer and direction (ADR 0017).
     pub fn report_carried(
         &self,
         path: impl Fn(&DeviceId) -> v1::DeskPath,

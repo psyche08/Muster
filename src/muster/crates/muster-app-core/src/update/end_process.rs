@@ -1,8 +1,8 @@
-//! End process (ADR 0540): ends the idle process serving one catalog row or
+//! End process (ADR 0008): ends the idle process serving one catalog row or
 //! the open chat. The host decides whether End would act
 //! (`AgentSession.process_endable`) and re-checks it before it signals;
 //! the client only projects that, sends the row key its confirmation
-//! captured when it opened (ADR 0272), and says what the host answered.
+//! captured when it opened (ADR 0019), and says what the host answered.
 use super::*;
 use crate::daemon_text::Shown;
 use muster_i18n::t;

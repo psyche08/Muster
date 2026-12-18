@@ -2,7 +2,7 @@
 //! advance, so a change between snapshot and write means a person touched
 //! the machine and the write must not go ahead.
 //!
-//! Native writes to one app count only input that could reach it (ADR 0115):
+//! Native writes to one app count only input that could reach it (ADR 0006):
 //! this adapter reads which app has keyboard focus and whose window is under
 //! the pointer, and `muster_agent::local_input` decides. Locked Use keeps the
 //! Mac-wide counters.
@@ -80,7 +80,7 @@ fn count(types: &[u32]) -> u64 {
 
 /// The longest idle time [`user_input_idle`] reports; a longer one reads as
 /// this. A consumer that compares it with a clock must read this value as
-/// "at least this long", not as a time (ADR 0448).
+/// "at least this long", not as a time (ADR 0017).
 pub const USER_INPUT_IDLE_CAP: Duration = Duration::from_secs(86_400);
 
 fn idle_of(types: &[u32]) -> Duration {
@@ -188,7 +188,7 @@ fn under_pointer() -> Owner {
 /// server shows on screen now, and how many it holds off screen: on
 /// another Space, in full screen elsewhere, minimized or ordered out.
 /// Counts only; reading owners, layers and bounds needs no Screen
-/// Recording permission and no title is read (ADR 0414). `None` when the
+/// Recording permission and no title is read (ADR 0006). `None` when the
 /// window server gave no list.
 pub(super) fn window_server_windows(pid: u32) -> Option<(usize, usize)> {
     // SAFETY: returns a +1 array or NULL.
@@ -304,7 +304,7 @@ pub fn target_input_generation(pid: u32) -> u64 {
 }
 
 /// Keep sampling for `pid` until `until`, so a generation of it read now
-/// still compares input by input that long after (ADR 0534): past
+/// still compares input by input that long after (ADR 0024): past
 /// [`local_input::WATCH`] the gap rule would count input anywhere.
 pub fn keep_target_watched(pid: u32, until: Instant) {
     local_input::keep_until(pid, until);

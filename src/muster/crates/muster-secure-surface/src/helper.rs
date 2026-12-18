@@ -1,5 +1,5 @@
 //! The LocalSystem process that copies the UAC secure desktop into a frame
-//! section readable by the enrolled account (ADR 0397).
+//! section readable by the enrolled account (ADR 0016).
 //!
 //! `MusterStream` starts it in the console session with a restricted copy of
 //! its own token and hands it the connected pipe of the stream worker:

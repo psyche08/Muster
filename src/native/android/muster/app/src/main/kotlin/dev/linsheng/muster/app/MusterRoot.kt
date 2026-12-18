@@ -227,7 +227,7 @@ fun MusterRoot(model: MusterModel) {
         }
     }
     if (chatOptions) ChatOptionsSheet(core, vm.chat) { chatOptions = false }
-    // The phone update reminder (ADR 0417): Rust decides when it shows and
+    // The phone update reminder (ADR 0021): Rust decides when it shows and
     // what it says; "Update" has Rust open the download page.
     if (vm.hasAppUpdate()) {
         val prompt = vm.appUpdate
@@ -319,8 +319,8 @@ private fun ChatActions(core: MusterCore, vm: ViewModel, options: () -> Unit) {
     val chat = vm.chat
     if (!chat.canChooseModel && !chat.canBrowseFiles && !chat.canInterrupt && chat.endProcessKey.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    // End process (ADR 0540): the row key Rust offered when the confirmation opened, empty while it is closed. The
-    // question closes when the chat stops offering that key, and only that key is sent (ADR 0272).
+    // End process (ADR 0008): the row key Rust offered when the confirmation opened, empty while it is closed. The
+    // question closes when the chat stops offering that key, and only that key is sent (ADR 0019).
     var ending by remember { mutableStateOf("") }
     LaunchedEffect(chat.endProcessKey) { if (ending != chat.endProcessKey) ending = "" }
     IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.chat_actions)) }

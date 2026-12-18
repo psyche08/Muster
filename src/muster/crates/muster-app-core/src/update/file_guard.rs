@@ -1,4 +1,4 @@
-//! macOS file protection settings (ADR 0378).
+//! macOS file protection settings (ADR 0023).
 //!
 //! Shared Rust owns the whole page: what the extension's install state
 //! means, the rule draft and its validation (muster-fileguard), when to ask
@@ -7,11 +7,11 @@
 //! a rule is valid or what an install state means.
 //!
 //! The draft can also leave as a configuration profile that forces it (ADR
-//! 0501): the core writes the profile and asks the shell to open it, and
+//! 0023): the core writes the profile and asks the shell to open it, and
 //! the extension reads the policy once System Settings installs it.
 //!
 //! Before the extension is installed the page edits a draft of its own,
-//! which starts as the default policy (ADR 0522): the agents' folders,
+//! which starts as the default policy (ADR 0023): the agents' folders,
 //! with the processes to stop still to be listed. Installed as a profile
 //! first, it is in force from the extension's first event. For a Mac an
 //! MDM server manages, the page also saves the profile that allows the
@@ -45,7 +45,7 @@ const DEVICE_MANAGEMENT_URL: &str =
 const PROFILE_FILE: &str = "Muster File Access Policy.mobileconfig"; // i18n: a file name, not shown as text
 const ACCESS_PROFILE_FILE: &str = "Muster File Protection Access.mobileconfig"; // i18n: a file name, not shown as text
 /// MSanta's policy on this Mac, which the default policy and an import
-/// with no file read (ADR 0525).
+/// with no file read (ADR 0023).
 const MSANTA_POLICY: &str = "~/Library/Application Support/MSanta/consumer-policy.json"; // i18n: a path, not shown as text
 /// The kinds of an editor's identity row (FileGuardIdentityView.kind).
 const KIND_TEAM: &str = "team"; // i18n: a protocol literal
@@ -113,8 +113,8 @@ pub struct FileGuard {
     /// extension reports them forced.
     profile: Option<Vec<Rule>>,
     /// The default policy, resolved on this Mac: the draft while the
-    /// extension has no rules (ADR 0522); MSanta's policy here when there
-    /// is one (ADR 0525).
+    /// extension has no rules (ADR 0023); MSanta's policy here when there
+    /// is one (ADR 0023).
     defaults: Option<Vec<Rule>>,
     /// Where the defaults came from, said while the draft is them.
     defaults_note: String,
@@ -485,7 +485,7 @@ impl FileGuard {
     }
 
     /// No extension runs to ask: the draft is the page's own, for a
-    /// profile installed before the extension (ADR 0522).
+    /// profile installed before the extension (ADR 0023).
     fn local(&self) -> bool {
         match self.phase().0 {
             Phase::NotInstalled | Phase::AwaitingApproval => true,
@@ -1013,7 +1013,7 @@ fn label(op: Operation) -> &'static str {
     }
 }
 
-/// The draft's rules as policies (ADR 0525): a rule joins the first
+/// The draft's rules as policies (ADR 0023): a rule joins the first
 /// earlier policy it is the same policy as ([`Rule::same_policy`]); a rule
 /// without a policy name is a policy of its own.
 fn policies(rules: &[Rule]) -> Vec<Vec<&Rule>> {
@@ -1131,7 +1131,7 @@ fn policy_view(group: &[&Rule]) -> app::FileGuardRuleView {
 }
 
 /// A new policy: on, every operation, reading included, stopping only the
-/// processes it will list (ADR 0522, ADR 0525).
+/// processes it will list (ADR 0023).
 fn new_rule_view() -> app::FileGuardRuleView {
     app::FileGuardRuleView {
         enabled: true,
@@ -1143,10 +1143,10 @@ fn new_rule_view() -> app::FileGuardRuleView {
     }
 }
 
-/// The default policy on this Mac (ADR 0525): the policy MSanta enforces
+/// The default policy on this Mac (ADR 0023): the policy MSanta enforces
 /// here when there is one Muster can read, as an import adds it; otherwise
 /// a rule for each of [`DEFAULT_PATHS`], resolved as a typed path is,
-/// listing nobody yet (ADR 0522). A path this Mac cannot hold a rule for is
+/// listing nobody yet (ADR 0023). A path this Mac cannot hold a rule for is
 /// left out. With the rules, what the page says about where they came from.
 fn default_rules(local: Option<&str>, resolve: &dyn Fn(&str) -> Resolved) -> (Vec<Rule>, String) {
     if let Some(bytes) = local.and_then(|path| std::fs::read(path).ok())
@@ -1245,7 +1245,7 @@ fn rehome(path: &str, home: &str) -> String {
 }
 
 /// Adds the policies in `bytes` (an MSanta policy document or a Muster
-/// rule set, [`import_policy`]) to `draft` (ADR 0525). A policy replaces a
+/// rule set, [`import_policy`]) to `draft` (ADR 0023). A policy replaces a
 /// draft policy of the same name, and a path replaces a draft rule at the
 /// same path and scope; each path is resolved and checked as a typed one,
 /// with another account's home moved to this one's. What cannot be used
@@ -1689,7 +1689,7 @@ fn volumes_below(path: &str) -> Vec<String> {
 /// only guard. The kernel names each one relative to the root of the
 /// process that mounted it, so a volume mounted from inside a chroot made
 /// before the extension started or before the rule existed shows under a
-/// shorter name and may be missed here (ADR 0378).
+/// shorter name and may be missed here (ADR 0023).
 #[cfg(target_os = "macos")]
 fn mount_points() -> Vec<String> {
     // SAFETY: with a null buffer getfsstat only counts the mounts.
@@ -2043,7 +2043,7 @@ mod tests {
 
     /// Before the extension, the default policy is the draft; once a
     /// process is listed it leaves as a profile, and the extension starts
-    /// under it (ADR 0522).
+    /// under it (ADR 0023).
     #[test]
     fn the_default_policy_installs_as_a_profile_before_the_extension() {
         let mut guard = FileGuard::default();
@@ -2057,7 +2057,7 @@ mod tests {
             ["/Users/example/.claude", "/Users/example/.codex"]
         );
         // With no MSanta policy here to start from, every operation of the
-        // processes still to be listed (ADR 0525).
+        // processes still to be listed (ADR 0023).
         assert!(view.rules.iter().all(|r| {
             r.enabled
                 && !r.others_blocked
@@ -2218,7 +2218,7 @@ mod tests {
 
     /// The draft leaves as a profile that forces it; the page waits for
     /// the extension to report it forced and then offers only a newer
-    /// profile (ADR 0501).
+    /// profile (ADR 0023).
     #[test]
     fn the_draft_installs_as_a_profile_the_extension_then_forces() {
         let mut guard = refreshed(running(ClientState::Running, Vec::new()));
@@ -2559,7 +2559,7 @@ mod tests {
         let editor = guard.view(0).editor.expect("a new rule's editor");
         assert!(editor.paths.is_empty());
         // A new policy stops only the processes it lists, in everything
-        // they do there (ADR 0522, ADR 0525).
+        // they do there (ADR 0023).
         assert!(!editor.others_blocked);
         assert_eq!(editor.operations.len(), Operation::ALL.len());
 
@@ -3209,7 +3209,7 @@ mod tests {
     }
 
     /// One policy keeps several paths; the page edits and removes it as
-    /// one, and the extension stores a rule per path (ADR 0525).
+    /// one, and the extension stores a rule per path (ADR 0023).
     #[test]
     fn a_policy_protects_several_paths_and_is_changed_as_one() {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
@@ -3311,7 +3311,7 @@ mod tests {
     }
 
     /// An MSanta policy joins the draft as a policy, at this account's
-    /// home; what Muster cannot keep here is named (ADR 0525).
+    /// home; what Muster cannot keep here is named (ADR 0023).
     #[test]
     fn an_msanta_policy_is_imported_into_the_draft() {
         let mut guard = refreshed(running(ClientState::Running, vec![stored_rule()]));
@@ -3379,7 +3379,7 @@ mod tests {
     }
 
     /// With MSanta's policy on this Mac, the default policy is it, not yet
-    /// applied, and it can be imported again (ADR 0525).
+    /// applied, and it can be imported again (ADR 0023).
     #[test]
     fn the_default_policy_is_msanta_s_when_this_mac_has_one() {
         let dir = tempfile::tempdir().unwrap();

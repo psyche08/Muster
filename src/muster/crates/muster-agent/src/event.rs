@@ -5,7 +5,7 @@ use crate::*;
 /// What the service pushes to whoever watches.
 ///
 /// Messages and sessions are boxed: each is several hundred bytes (a message
-/// more since its display-text fields, ADR 0412), and an unboxed one makes
+/// more since its display-text fields, ADR 0018), and an unboxed one makes
 /// every event in a broadcast channel that size.
 #[derive(Clone, Debug)]
 pub enum Event {

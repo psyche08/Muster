@@ -1,4 +1,4 @@
-// The arrangement sheet (ADR 0438 §5, ADR 0436 §10): how the canvas maps
+// The arrangement sheet (archived ADR 0438 §5, archived ADR 0436 §10): how the canvas maps
 // desk points, what every edit and button sends, the keyboard, what
 // VoiceOver says, when the sheet shows and what closing it does, and that
 // Apply follows the view's `enabled`.

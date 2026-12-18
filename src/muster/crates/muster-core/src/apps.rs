@@ -66,7 +66,7 @@ pub const DEEPSEEK: DesktopApp = DesktopApp {
     team_id: "NAN929V4UM",
 };
 
-/// Orca.app (ADR 0340); it has no separate Chat mode. Its provider is not
+/// Orca.app (ADR 0011); it has no separate Chat mode. Its provider is not
 /// [`CLI_GROUP`]: that older name stands for Muster's own CLI sessions.
 pub const ORCA_IDE: DesktopApp = DesktopApp {
     provider: "orca-ide",
@@ -148,7 +148,7 @@ pub fn native_cli_request(value: &str) -> Option<&'static NativeCli> {
 }
 
 /// The provider name that stands for every native CLI at once: the
-/// historical catalog filter and scope suffix (`agents:orca`, ADR 0322).
+/// historical catalog filter and scope suffix (`agents:orca`, ADR 0008).
 /// Orca.app is a different provider with its own name.
 pub const CLI_GROUP: &str = "orca";
 

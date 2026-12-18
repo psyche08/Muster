@@ -2,7 +2,7 @@
 """Sign a desktop update feed with an offline P-256 release key; never copy the key.
 
 Velopack feeds (releases.<channel>.json) and the Windows Installer patch feed
-(msi.win-x64.json, written by msi-feed.py; ADR 0418) are signed the same way:
+(msi.win-x64.json, written by msi-feed.py; ADR 0021) are signed the same way:
 P-256/SHA-256 over UTF8(file name) + LF + the exact JSON bytes.
 """
 import argparse

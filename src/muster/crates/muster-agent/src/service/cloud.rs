@@ -344,7 +344,7 @@ impl AgentService {
             state: entry.remote.state.as_str().into(),
             // A failed or stopped cloud turn ends that turn, not the
             // conversation: the list shows it as the last turn's outcome
-            // (ADR 0383).
+            // (ADR 0007).
             last_turn_outcome: if entry.remote.state == SessionState::Ended {
                 entry.remote.outcome.into()
             } else {

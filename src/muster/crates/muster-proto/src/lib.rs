@@ -13,7 +13,7 @@ pub mod app {
 }
 
 /// Universal Control's daemon-to-daemon desk protocol (`desk.proto`,
-/// ADR 0428). Only musterd speaks it; framing and bounds are
+/// ADR 0017). Only musterd speaks it; framing and bounds are
 /// `muster-desk`'s `wire` module.
 pub mod desk {
     pub mod v1 {
@@ -31,16 +31,16 @@ pub mod outline;
 /// DeviceInfo capability for isolated host-local model routing on CLI creation.
 pub const CLI_CATBOSS: &str = "agent.cli.catboss.v1";
 /// DeviceInfo capability for a native CLI session's model and effort
-/// choices (ADR 0377).
+/// choices (ADR 0010).
 pub const CLI_MODEL_OPTIONS: &str = "agent.cli.options.v1";
 /// DeviceInfo capability: `DirectoryListRequest` lists a folder's
-/// sub-folders and the device's projects and environments (ADR 0389).
+/// sub-folders and the device's projects and environments (ADR 0020).
 pub const AGENT_DIRECTORIES: &str = "agent.directories.v1";
 /// DeviceInfo capability: `ReportPrepareRequest` and `ReportSubmitRequest`
-/// file a redacted problem report (ADR 0391).
+/// file a redacted problem report (ADR 0022).
 pub const REPORTS: &str = "device.reports.v1";
 /// DeviceInfo capability: `OrcaCreateRequest.model` opens the CLI session
-/// with that model (ADR 0389).
+/// with that model (ADR 0020).
 pub const CLI_CREATE_MODEL: &str = "agent.cli.create.model.v1";
 /// DeviceInfo capability for reading recorded workspace command results.
 pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
@@ -48,21 +48,21 @@ pub const TERMINAL_RUN_HISTORY: &str = "terminal.runs.v1";
 /// desktop app's agent sessions beyond sending a prompt (interrupt,
 /// answers, queue, organization, inspection, model choices). Every host but
 /// a Windows one advertises it; a Windows host's Codex adapter only sends
-/// (ADR 0384).
+/// (ADR 0005).
 pub const APP_CONTROL: &str = "agent.app.control.v1";
 /// DeviceInfo capability: Orca's sessions are controlled through Orca's own
 /// runtime on this host. Advertised by every host with an agent service:
-/// Orca's control is always on (ADR 0502). It used to mean that the Mac's
-/// owner had turned Orca's control on (ADR 0340, section 14), and clients
-/// built before ADR 0502 still offer Orca's operations only where it is
+/// Orca's control is always on (ADR 0011). It used to mean that the Mac's
+/// owner had turned Orca's control on (ADR 0011, section 14), and clients
+/// built before archived ADR 0502 still offer Orca's operations only where it is
 /// advertised; newer clients do not read it.
 pub const ORCA_IDE_CONTROL: &str = "agent.orca-ide.control.v1";
 /// DeviceInfo capability: the host resumes an ordinary session whose app or
 /// worker process exited, and starts a side chat on it, instead of refusing
-/// both as ended (ADR 0383). A client keeps the older read-only gate for a
+/// both as ended (ADR 0007). A client keeps the older read-only gate for a
 /// host it knows lacks this.
 pub const AGENT_SEND_EXITED: &str = "agent.send.exited.v1";
-/// The PeerLink service of Universal Control (`desk::v1`, ADR 0428), and the
+/// The PeerLink service of Universal Control (`desk::v1`, ADR 0017), and the
 /// DeviceInfo capability a Mac advertises once its input adapter is wired.
 pub const DESK: &str = "desk.v1";
 

@@ -1,5 +1,5 @@
 // Universal Control's daemon-to-daemon desk protocol, the PeerLink service
-// "desk.v1" between paired Macs (ADR 0428). Only musterd speaks it: the
+// "desk.v1" between paired Macs (ADR 0017). Only musterd speaks it: the
 // shells never see these messages, so the app generators do not compile this
 // file. Design: docs/architecture/desk-and-displays.md §4. Framing, bounds
 // and the conversion to Rust are muster-desk's `wire` module.
@@ -40,9 +40,9 @@ message Hello {
 }
 // generation: the admission the source is sending under, 0 when Home or Entering (§4.6)
 // echo: the peer's last seq; echo_held_us: microseconds from receiving that seq to
-// queueing this heartbeat, present whenever echo != 0 (ADR 0449). The receiver's
+// queueing this heartbeat, present whenever echo != 0 (ADR 0017). The receiver's
 // RTT is now - sent(echo) - echo_held_us; it takes no sample when the field is absent
-// (a peer older than ADR 0449). rtt_us is the sender's RTT, informational only:
+// (a peer older than archived ADR 0449). rtt_us is the sender's RTT, informational only:
 // receivers ignore it.
 message Heartbeat {
   uint64 seq = 1; uint64 echo = 2; uint32 rtt_us = 3; uint64 generation = 4;
@@ -74,7 +74,7 @@ enum Reason {
   STALE_GEOMETRY = 18; STALE_EPOCH = 19; RATE_LIMITED = 20; LOCAL_INPUT = 21; SILENCE = 22;
   OVERLOADED = 23; GRANT_REVOKED = 24; RELEASED = 25; DISPLAY_CHANGED = 26; CHORD = 27;
   SECURE_INPUT = 28; INTERRUPTED = 29; INCOMPATIBLE = 30;
-  INTERFACE_DOWN = 31;   // the pair's desk is bound to an interface whose lane is down (ADR 0452)
+  INTERFACE_DOWN = 31;   // the pair's desk is bound to an interface whose lane is down (ADR 0017)
 }
 enum Occupancy { FREE = 0; LOCAL_ACTIVE = 1; REMOTE = 2; }
 message Rights { bool input = 1; bool clipboard = 2; bool displays = 3; bool relay = 4; } // informational
@@ -82,7 +82,7 @@ message Status {
   Availability availability = 1; repeated Reason reasons = 2;
   Occupancy occupancy = 3; Rights rights_for_you = 4; bool accepts_placement = 5;
   // Single-use challenge for the chosen lock source on this control link.
-  // Zero disables lock requests. Echo in LockRequest.id (ADR 0498).
+  // Zero disables lock requests. Echo in LockRequest.id (ADR 0017).
   uint64 lock_token = 6;
 }
 
@@ -123,7 +123,7 @@ message LockRequest { uint64 id = 1; }
 message Invite { uint64 id = 1; }
 message ClipHeader { uint64 id = 1; uint64 total_len = 2; uint32 item_count = 3; bytes epoch = 4; }  // ≤ 8 MiB, ≤ 32 items; epoch = sender's run epoch (§6.3)
 message ClipChunk { uint64 offset = 1; bytes data = 2; bool last = 3; }
-// What a clip stream carries (ADR 0431): its chunks' data, in offset order,
+// What a clip stream carries (ADR 0017): its chunks' data, in offset order,
 // is one encoded ClipPayload of exactly `ClipHeader.total_len` bytes with
 // `item_count` items. The 8 MiB bound is on the representations' bytes;
 // `total_len` adds their encoding (at most 64 KiB more). musterd and its

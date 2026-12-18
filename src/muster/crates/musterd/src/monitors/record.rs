@@ -1,4 +1,4 @@
-//! The monitors records in musterd's store (ADR 0432). musterd is their only
+//! The monitors records in musterd's store (ADR 0017). musterd is their only
 //! writer: the monitors actor writes each one before it tells the helper to
 //! change anything (desk-and-displays §7.8).
 //!
@@ -10,7 +10,7 @@
 //!   ([`muster_monitors::restore::Record`]): the levels a desk-wide dim
 //!   replaced, who asked for the newest dim, and restores still waiting.
 //! - `monitors.ask_before_dim`: whether the first desk-wide dim asks first.
-//! - `monitors.disconnected` (ADR 0434): the displays this Mac disconnected,
+//! - `monitors.disconnected` (ADR 0017): the displays this Mac disconnected,
 //!   by UUID with the last ID as a hint
 //!   ([`muster_monitors::disconnect::Disconnected`]).
 //!

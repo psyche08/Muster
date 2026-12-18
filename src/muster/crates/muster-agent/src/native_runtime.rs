@@ -7,7 +7,7 @@ pub enum Destination {
     Desktop,
     Cli(PathBuf),
     /// The provider CLI with its model traffic sent to the host's local
-    /// CatBoss gateway and a private CLI profile (ADRs 0336 and 0374).
+    /// CatBoss gateway and a private CLI profile (ADRs 0008 and 0014).
     Gateway {
         program: PathBuf,
         model: String,
@@ -15,7 +15,7 @@ pub enum Destination {
     Unavailable,
 }
 
-/// How new Multica tasks for one provider reach a runtime (ADR 0374).
+/// How new Multica tasks for one provider reach a runtime (ADR 0014).
 /// `Auto` is the desktop-first policy of [`destination`]; every other kind is
 /// an explicit choice that never falls back to another one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -82,7 +82,7 @@ pub struct Inventory {
     /// application inventory cannot be read.
     pub desktop: Option<bool>,
     /// The provider's native CLI. Every route that runs a CLI, `Auto`
-    /// included, needs a native executable (ADR 0374).
+    /// included, needs a native executable (ADR 0014).
     pub cli: Option<PathBuf>,
     pub orca: Option<PathBuf>,
     /// The local CatBoss gateway port, or why the configured one is invalid.
@@ -277,7 +277,7 @@ fn catboss_model(model: &str) -> Option<String> {
 }
 
 /// The console owner observed before choosing a window. Foreground actions
-/// also require the quiet-window proof in ADR 0298.
+/// also require the quiet-window proof in archived ADR 0298.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NativeConsole {
     Covered,
@@ -329,8 +329,8 @@ impl NativeConsole {
     /// Whether a creation admitted in this console may go on in `now`. A
     /// background creation goes on while any other app owns the foreground:
     /// a switch among other apps does not touch the provider. It stops once
-    /// the provider is the active app or no app owns the foreground (ADR 0220,
-    /// rule 1; ADR 0221).
+    /// the provider is the active app or no app owns the foreground (ADR 0007,
+    /// rule 1; ADR 0014).
     pub fn creation_continues(self, now: Self) -> bool {
         match self {
             Self::Background(_) => matches!(now, Self::Background(_)),
@@ -562,7 +562,7 @@ pub fn multica_issue_prompt(issue: &str, title: &str, body: &str) -> String {
 
 /// A Multica run's working directory is `<workspace>/<run[..8]>/workdir`.
 /// Its native session is created in `<workspace>`, a folder the owner adds
-/// to each app once, never in the per-run directory (ADR 0221).
+/// to each app once, never in the per-run directory (ADR 0014).
 pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&'a Path> {
     use std::path::Component;
     let task = run
@@ -585,7 +585,7 @@ pub fn multica_workspace_directory<'a>(workdir: &'a Path, run: &str) -> Option<&
 }
 
 /// Sent before a Multica first turn that runs in the workspace folder, so
-/// the agent works in the run's own directory (ADR 0221).
+/// the agent works in the run's own directory (ADR 0014).
 pub fn multica_workspace_brief(workdir: &str) -> String {
     format!(
         "This Multica task's working directory is {workdir}. Before anything else, \
@@ -692,7 +692,7 @@ pub fn require_codex_project(state: &[u8], cwd: &Path) -> Result<String, Error> 
 
 /// Whether any of the app's local projects has `cwd` among its roots. A
 /// directory none lists cannot be reached without adding a project, which
-/// Muster never does (ADR 0220). Unreadable state proves nothing either way.
+/// Muster never does (ADR 0007). Unreadable state proves nothing either way.
 pub fn codex_lists_directory(bytes: &[u8], cwd: &Path) -> Option<bool> {
     let state: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let projects = state["local-projects"].as_object()?;
@@ -706,7 +706,7 @@ pub fn codex_lists_directory(bytes: &[u8], cwd: &Path) -> Option<bool> {
 /// The name of the one local Claude environment whose main folder is `cwd`,
 /// read from the app's own `ccd-session-presets.json`. Its extra folders do
 /// not matter: a session started from it runs in the main folder and has the
-/// extra folders attached (ADR 0230). The form shows an environment only by
+/// extra folders attached (ADR 0007). The form shows an environment only by
 /// name, so a name that any other environment also uses names no folder.
 /// Unreadable state or a remote target prove nothing.
 pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
@@ -741,7 +741,7 @@ pub fn claude_environment(bytes: &[u8], cwd: &Path) -> Option<String> {
 
 /// One item of Claude's open environment menu, as the platform read it: the
 /// title of the nearest titled group around it, if any, and every name it
-/// shows (ADR 0506).
+/// shows (ADR 0007).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EnvironmentItem {
     pub group: Option<String>,
@@ -932,7 +932,7 @@ mod tests {
     }
 
     /// Issue 6: the menu opened, but Muster only looked under a group titled
-    /// "Local" and reported that the picker never opened (ADR 0506).
+    /// "Local" and reported that the picker never opened (ADR 0007).
     #[test]
     fn the_local_environment_is_found_whatever_its_group_is_called() {
         use EnvironmentStep::*;

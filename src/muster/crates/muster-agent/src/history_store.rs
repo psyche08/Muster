@@ -43,7 +43,7 @@ fn path(root: &Path, session: &str, source: &Path) -> PathBuf {
             .unwrap_or_default()
     });
     // Projections carry turn costs, so a newly installed price catalog
-    // (ADR 0390) prices them again.
+    // (ADR 0013) prices them again.
     let prices = crate::price_catalog::revision();
     let mut hash = Sha256::new();
     for part in [
@@ -88,7 +88,7 @@ pub(crate) fn write(
     options.open(&file).ok()?;
     let mut db = Connection::open(&file).ok()?;
     db.busy_timeout(std::time::Duration::from_secs(1)).ok()?;
-    // The outline (ADR 0160) is stored beside the records, with the items
+    // The outline (ADR 0010) is stored beside the records, with the items
     // that start a turn marked for turn pages.
     db.execute_batch("CREATE TABLE IF NOT EXISTS metadata (version INTEGER, stamp TEXT); CREATE TABLE IF NOT EXISTS messages (position INTEGER PRIMARY KEY, id TEXT, body BLOB); CREATE INDEX IF NOT EXISTS message_ids ON messages(id,position); CREATE TABLE IF NOT EXISTS outline (position INTEGER PRIMARY KEY, id TEXT, body BLOB, turn INTEGER); CREATE INDEX IF NOT EXISTS outline_ids ON outline(id,position); CREATE INDEX IF NOT EXISTS outline_turns ON outline(turn,position);").ok()?;
     let existing: Option<String> = db

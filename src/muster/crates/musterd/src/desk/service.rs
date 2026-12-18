@@ -1,5 +1,5 @@
-//! The `desk.v1` service over PeerLink (ADR 0428; desk-and-displays §4)
-//! and over desk lanes (ADR 0452).
+//! The `desk.v1` service over PeerLink (ADR 0017; desk-and-displays §4)
+//! and over desk lanes (ADR 0017).
 //!
 //! This module moves bytes: it reads each stream's `Hello`, applies the
 //! desk gate before any frame is processed, opens this Mac's own links, and
@@ -113,7 +113,7 @@ pub(crate) enum Failure {
     /// The peer's desk gate refused this Mac, with the reason its `Refuse`
     /// gave ([`Reason::None`] when there was none): `NOT_MEMBER`, or
     /// `INTERFACE_DOWN` when the pair is bound to a lane and this link came
-    /// over PeerLink (ADR 0452).
+    /// over PeerLink (ADR 0017).
     Refused(Reason),
     /// The service was accepted and then dropped before the `Hello` reply:
     /// a peer without the desk service (§4.1).
@@ -165,7 +165,7 @@ pub(crate) enum Event {
         link: u64,
         role: StreamRole,
     },
-    /// The clipboard's helper, clip streams and transfers (ADR 0431).
+    /// The clipboard's helper, clip streams and transfers (ADR 0017).
     Clip(ClipEvent),
     Command(Command),
 }
@@ -194,7 +194,7 @@ impl DeskService {
     /// reads the daemon's session signals; a test adapter gets a feed of its
     /// own, which the test drives ([`DeskHandle::session`]). With
     /// `launcher`, this Mac shares its clipboard and declares CLIP (ADR
-    /// 0431).
+    /// 0017).
     pub(crate) async fn start(
         daemon: &Arc<Daemon>,
         spec: Spec,
@@ -233,7 +233,7 @@ impl DeskService {
         );
         let task = tokio::spawn(engine.run(rx, cancel.clone()));
         // Sharing stays off while Flowbar's Universal Control is connected
-        // (ADR 0429); the guard ends with the service.
+        // (ADR 0017); the guard ends with the service.
         tokio::spawn(super::flowbar::guard(
             Arc::downgrade(daemon),
             cancel.clone(),
@@ -272,7 +272,7 @@ impl DeskService {
     /// A `desk.v1` stream from `peer` on `carrier`, after muster-net
     /// admitted the service. Reads its `Hello`, applies the desk gate
     /// (§4.1), and hands the stream to the engine, which checks the carrier
-    /// against the pair's binding (ADR 0452).
+    /// against the pair's binding (ADR 0017).
     pub(crate) async fn accept(
         &self,
         daemon: &Arc<Daemon>,
@@ -861,7 +861,7 @@ enum Reply {
 }
 
 /// Opens this Mac's link to `peer`: its control stream, over the pair's
-/// desk lane when `lane` and over PeerLink otherwise (ADR 0452), then the
+/// desk lane when `lane` and over PeerLink otherwise (ADR 0017), then the
 /// `Hello` reply within [`HELLO_REPLY`] (§4.1, §4.2).
 pub(crate) async fn connect(
     daemon: Weak<Daemon>,
@@ -995,7 +995,7 @@ fn first_refusal(bytes: &[u8]) -> Option<Reason> {
 
 /// Opens a `desk.v1` stream to `peer` on the connection `via` names: a
 /// link's input and clip streams use the link's own carrier, never another
-/// (ADR 0452). A lane that is no longer up fails.
+/// (ADR 0017). A lane that is no longer up fails.
 pub(crate) async fn open_via(
     node: &Arc<Node>,
     peer: DeviceId,
@@ -1110,13 +1110,13 @@ pub struct PeerView {
     /// How many times this Mac applied the peer's `Inventory` and `DeskDoc`
     /// frames (§4.7: at most once every 100 ms).
     pub turns: u32,
-    /// The peer declared CLIP on this Mac's link to it (ADR 0431).
+    /// The peer declared CLIP on this Mac's link to it (ADR 0017).
     pub clip: bool,
     /// The `link_nonce` of the peer's link to this Mac, which its input
     /// and clip streams name.
     pub inbound_nonce: Option<u64>,
     /// The carrier of the peer's link to this Mac and of this Mac's link to
-    /// it: "peerlink", or the desk lane's interface (ADR 0452).
+    /// it: "peerlink", or the desk lane's interface (ADR 0017).
     pub inbound_carrier: Option<String>,
     pub outbound_carrier: Option<String>,
     /// This Mac learned the pair's Thunderbolt binding in this run.
@@ -1143,7 +1143,7 @@ pub struct DeskSnapshot {
     pub peers: Vec<PeerView>,
     /// Inbound input and clip streams waiting for their control slot.
     pub parked: usize,
-    /// Clipboard sharing (ADR 0431).
+    /// Clipboard sharing (ADR 0017).
     pub clip: ClipView,
     pub capture: CaptureSnapshot,
 }
@@ -1185,10 +1185,10 @@ pub(crate) struct EngineStatus {
     pub doc: Option<v1::DeskDocSummary>,
     pub permissions: Option<v1::DeskPermissions>,
     pub diagnostics: Option<v1::DeskDiagnostics>,
-    /// This Mac's lane interfaces (ADR 0452).
+    /// This Mac's lane interfaces (ADR 0017).
     pub interfaces: Vec<v1::DeskInterface>,
     /// The Mac this Mac's input is on, the Mac whose input is here, and
-    /// why this Mac's input last came home (ADR 0436).
+    /// why this Mac's input last came home (ADR 0017).
     pub sending_to: String,
     pub visitor: String,
     pub end: Option<v1::DeskEnd>,
@@ -1225,7 +1225,7 @@ pub(crate) enum Command {
         force: bool,
         reply: oneshot::Sender<Result<(), Error>>,
     },
-    /// `DeskRequest.place` (ADR 0451): `device` on `side` of `of`.
+    /// `DeskRequest.place` (ADR 0017): `device` on `side` of `of`.
     Place {
         device: DeviceId,
         side: muster_desk::arrange::Side,
@@ -1388,7 +1388,7 @@ impl DeskHandle {
     }
 
     /// The visitor's last input here is `by` older, as if the person had
-    /// left its pointer parked on this Mac that long (ADR 0429).
+    /// left its pointer parked on this Mac that long (ADR 0017).
     pub async fn idle_visitor(&self, by: Duration) {
         self.service
             .ask(|reply| Command::IdleVisitor(by, reply))
@@ -1449,7 +1449,7 @@ impl DeskHandle {
             .await;
     }
 
-    /// A session signal on this Mac (ADR 0427), as the daemon's signals
+    /// A session signal on this Mac (ADR 0017), as the daemon's signals
     /// thread reports it to the macOS adapter's service.
     pub fn session(&self, signal: Signal) {
         self.service.reach.feed().signal(signal);
@@ -1550,7 +1550,7 @@ mod tests {
             answered(Some(Reply::Refused(Reason::NotMember))).unwrap_err(),
             Failure::Refused(Reason::NotMember)
         );
-        // The refusal keeps its reason (ADR 0452).
+        // The refusal keeps its reason (ADR 0017).
         assert_eq!(
             answered(Some(Reply::Refused(Reason::InterfaceDown))).unwrap_err(),
             Failure::Refused(Reason::InterfaceDown)
@@ -1575,7 +1575,7 @@ mod tests {
         assert_eq!(answered(Some(Reply::Hello(control))).unwrap(), control);
     }
 
-    /// The gate's `Refuse` keeps its reason for the dialer (ADR 0452):
+    /// The gate's `Refuse` keeps its reason for the dialer (ADR 0017):
     /// `INTERFACE_DOWN` reads as itself, a code this version does not know
     /// as no reason, and a first frame that is not a `Refuse` as none.
     #[test]

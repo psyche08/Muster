@@ -67,7 +67,7 @@ pub trait LockedUseOs: Send + Sync {
     async fn request_unlock(&self, check: UnlockCheck) -> Result<(), String>;
     fn lock(&self);
     /// Whether the OS lock screen is on the display now. The console can
-    /// read locked before it is drawn (ADR 0544). May block briefly; a
+    /// read locked before it is drawn (ADR 0004). May block briefly; a
     /// platform that cannot tell answers true.
     fn lock_screen_shown(&self) -> bool {
         true

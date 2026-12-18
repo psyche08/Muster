@@ -1,6 +1,6 @@
 # Web window across two machines — 2026-10-22
 
-What ran: the web window (ADR 0049) on one Mac, reached from another over a
+What ran: the web window (ADR 0024) on one Mac, reached from another over a
 forward stream, and the bridge operation that hands a request to the person's
 own browser. The scheduler's real internal web origin is
 withheld here (docs/PUBLIC_CONTENT.md) and written below as
@@ -82,7 +82,7 @@ round then repeats round one's chain with the browser as the upstream.
 ## Round three (2026-10-23): no TCP port, the browser's scopes
 
 The window moved off loopback TCP onto a Unix socket, and members onto a `web`
-service stream decided by `browser.view` / `browser.control` (ADR 0049,
+service stream decided by `browser.view` / `browser.control` (ADR 0024,
 revised). Same two Macs, roles reversed so the window sits with the signed-in
 Chrome: `wb-dev` (`HHEF-HYP`, admin) on M1 Max holds the window, sharing the
 real bridge socket through a symlink; `m4pro-reader` (`7E2F-PRM`) on M4 Pro

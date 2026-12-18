@@ -1,4 +1,4 @@
-//! The one new-session form (ADR 0389). It lists every provider a device can
+//! The one new-session form (ADR 0020). It lists every provider a device can
 //! start a session in — the native CLIs anywhere Muster runs them, the
 //! desktop apps on a Mac — and routes the creation to the CLI or the app
 //! path that already exists (`cli::create`, `native_create::create`). The

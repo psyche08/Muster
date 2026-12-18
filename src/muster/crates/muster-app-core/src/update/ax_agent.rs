@@ -1,7 +1,7 @@
-//! Settings › Integrations › AX agent (ADR 0534 D5): the LLM endpoint the
+//! Settings › Integrations › AX agent (archived ADR 0534 D5): the LLM endpoint the
 //! AX agent addon reaches through musterd's loopback gateway, and the apps
 //! it may drive. The settings live with this Mac's musterd, as the vision
-//! settings do (ADR 0116): the API key goes out once in SAVE and never comes
+//! settings do (ADR 0022): the API key goes out once in SAVE and never comes
 //! back, and a shell never asks for a session, whose token is the addon's.
 
 use super::*;
@@ -20,7 +20,7 @@ pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::AxAgentRequest)
     spawn(ctx, async move {
         let result = call(&client, request).await;
         // A change that failed may still have changed something: musterd
-        // deletes a key before it writes a new API root (ADR 0534 D3). The
+        // deletes a key before it writes a new API root (archived ADR 0534 D3). The
         // settings are read again, so the page shows what musterd holds
         // next to the failure.
         let now = match &result {

@@ -120,7 +120,7 @@ private struct MulticaInstallationDialog: View {
     }
 }
 
-/// One provider's runtime route (ADR 0374). Rust projects the choices, their
+/// One provider's runtime route (ADR 0014). Rust projects the choices, their
 /// availability and what new tasks use; the shell collects the selection and
 /// its model ID or path and sends it back for Rust to validate and store.
 private struct MulticaRouteRow: View {

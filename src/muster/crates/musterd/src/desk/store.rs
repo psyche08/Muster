@@ -1,4 +1,4 @@
-//! The desk's kv records (ADR 0426, ADR 0428). Grants are not here: they
+//! The desk's kv records (ADR 0017). Grants are not here: they
 //! live in the local policy (`LocalPolicy.desk`). This module keeps what the
 //! policy does not: pending invites, the members' identity colour slots,
 //! this Mac's inventory counter, the last desk document and the other Macs'
@@ -21,7 +21,7 @@ use crate::Error;
 pub(crate) const INVITES: &str = "desk.invites";
 /// Identity colour slots by member.
 pub(crate) const COLOR_SLOTS: &str = "desk.color_slots";
-/// This Mac's own `Inventory.rev` counter (ADR 0428): persisted, so a
+/// This Mac's own `Inventory.rev` counter (ADR 0017): persisted, so a
 /// restarted daemon never sends a lower one on a new link.
 pub(crate) const INVENTORY_REV: &str = "desk.inventory_rev";
 /// The last desk document with what restores it (`Replica::stored`).

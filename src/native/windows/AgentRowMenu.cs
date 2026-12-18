@@ -5,8 +5,8 @@ namespace Muster.Windows;
 
 internal static class AgentRowMenu
 {
-    // `confirmEnd` asks before End process (ADR 0540), since this menu has no owner window. It gets the row key
-    // captured here and answers true only when the user confirmed and Rust still offers End for that key (ADR 0272).
+    // `confirmEnd` asks before End process (ADR 0008), since this menu has no owner window. It gets the row key
+    // captured here and answers true only when the user confirmed and Rust still offers End for that key (ADR 0019).
     public static void Populate(ContextMenuStrip menu, AgentCatalogRow row, Action<Intent> send, Func<string, bool> confirmEnd)
     {
         void Item(string label, Intent intent, bool enabled)

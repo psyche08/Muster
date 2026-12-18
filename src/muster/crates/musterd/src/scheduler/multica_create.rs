@@ -1,4 +1,4 @@
-//! Local owner review for one managed Multica first turn (ADR 0184).
+//! Local owner review for one managed Multica first turn (ADR 0014).
 use super::*;
 use tokio_util::sync::CancellationToken;
 
@@ -22,7 +22,7 @@ fn valid(o: &v1::AgentSchedulerOperate) -> bool {
 
 /// The native session's directory and first turn for a Multica run: the
 /// run's workspace folder, and a brief naming the run's own directory before
-/// its first turn (ADR 0221). The grant still binds the run's own directory
+/// its first turn (ADR 0014). The grant still binds the run's own directory
 /// and unchanged text.
 pub(super) fn native_destination(
     task_id: &str,
@@ -50,7 +50,7 @@ pub(super) fn native_destination(
 }
 
 /// Muster never adds a project: a destination the app's own state does not
-/// list fails before anything is reserved (ADR 0220, 0221).
+/// list fails before anything is reserved (ADRs 0007 and 0014).
 fn require_listed(provider: &str, directory: &std::path::Path) -> Result<(), Error> {
     #[cfg(target_os = "macos")]
     return Ok(
@@ -90,7 +90,7 @@ impl Drop for Pending<'_> {
 /// Whether the Mac is locked, read while no Locked Use transaction holds the
 /// console. A transaction unlocks the Mac under cover for its own operation
 /// and locks it again when it ends, so a run that arrives meanwhile waits for
-/// it instead of taking the unlocked path (ADR 0221).
+/// it instead of taking the unlocked path (ADR 0014).
 async fn console_locked(daemon: &Arc<Daemon>, cancel: &CancellationToken) -> Result<bool, Error> {
     loop {
         if let Ok(_console) = daemon.locked_use.writes.try_read() {
@@ -105,7 +105,7 @@ async fn console_locked(daemon: &Arc<Daemon>, cancel: &CancellationToken) -> Res
 
 /// Runs the one operation a Multica run's grant exists for, then closes the
 /// grant, whether the host issued it for a trusted dispatch or the local owner
-/// granted the proposal (ADR 0225). Nothing else uses it: later turns are
+/// granted the proposal (ADR 0014). Nothing else uses it: later turns are
 /// ordinary sends, and status and reconciliation read a closed grant. Left
 /// live, it would hold the Mac's one live scheduler grant until it expired.
 async fn run_once(
@@ -139,7 +139,7 @@ pub(super) async fn start(
         )));
     }
     let (workspace, workspace_prompt) = native_destination(&o.task_id, &o.directory, &o.text)?;
-    // The trusted enrollment names one Codex agent and runtime (ADR 0192).
+    // The trusted enrollment names one Codex agent and runtime (ADR 0014).
     let enrolled = o.provider == "codex";
     let scheduler = &daemon.scheduler;
     let granted = || scheduler.read(|r| Ok(r.get(&o.task_id).is_some()));

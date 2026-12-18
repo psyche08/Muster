@@ -1,9 +1,9 @@
 //! Continue a Codex thread in Muster's own `codex app-server` child while
 //! the Codex app is not running and no other process has the thread open
-//! (ADR 0515). [`crate::route::closed_app_route`] decides when.
+//! (ADR 0005). [`crate::route::closed_app_route`] decides when.
 //!
-//! This amends ADR 0445 (refuse when the app is closed) and ADR 0491
-//! ("never resume or take ownership") for that case only. The child runs in
+//! This amends archived ADR 0445 (refuse when the app is closed) and archived
+//! ADR 0491 ("never resume or take ownership") for that case only. The child runs in
 //! the thread's own Codex home and directory and resumes the thread with
 //! the model, provider and settings Codex recorded for it; nothing is
 //! overridden. It starts one turn and is stopped once that turn ends, which
@@ -259,7 +259,7 @@ impl Owner for Turn {
 
 /// Nobody watches a continued turn's prompts, so every request the child
 /// makes is declined: the turn goes on, and nothing is granted that no
-/// person granted (ADR 0515).
+/// person granted (ADR 0005).
 fn decline(frame: &Value, method: &str) -> Value {
     let result = match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
@@ -473,7 +473,7 @@ mod tests {
         assert!(agent.closed_app_thread("not-a-thread").is_none());
     }
 
-    /// The owner's case (ADR 0515): the child runs in the thread's own
+    /// The owner's case (ADR 0005): the child runs in the thread's own
     /// Codex home and directory, resumes the thread without overriding
     /// anything Codex recorded, starts one turn, declines what it asks, and
     /// lets the thread go once the turn ends.

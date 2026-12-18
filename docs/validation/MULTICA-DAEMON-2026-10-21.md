@@ -3,7 +3,7 @@
 > Privacy note: operational identities in this record are anonymized examples; see [public content policy](../PUBLIC_CONTENT.md). Technical outcomes and acceptance limits are unchanged.
 
 Release gate: **not applicable.** This is a protocol observation record for
-[ADR 0009](../adr/0009-task-contract-and-runtime-manifest.md). No Muster code was
+[ADR 0014](../adr/0014-multica.md). No Muster code was
 written, built, signed or installed, and nothing ran against a real Multica
 server. It establishes what the official daemon puts on the wire, nothing about
 Muster's own behaviour.
@@ -98,7 +98,7 @@ Claim body as actually sent:
 
 Heartbeat body: `{"runtime_id": "…", "supports_batch_import": true}`.
 
-## What this changes for ADR 0009
+## What this changes for ADR 0014
 
 - **Batch claim is the live path.** The official daemon claims with
   `POST /api/daemon/tasks/claim` across all of its runtime ids at once, not the
@@ -213,7 +213,7 @@ Mac. No scheduler took part.
   refused by the daemon: `conflict: Wait for the current turn, answer its prompt,
   or interrupt it`. `NativeRuntime` holds one turn per session, so a reply cannot
   be landed inside a turn through `agent.send`. This contradicts an earlier
-  revision of ADR 0009, which is corrected in its §4a: the server now reports the
+  revision of ADR 0014, which is corrected in its §4a: the server now reports the
   refusal, reports Muster's own version by default so no scheduler believes the
   capability is present, and the follow-up is a steer operation in Shared Rust.
 
@@ -285,7 +285,7 @@ copied into the container and read there, never printed.
   deliver all nine `MULTICA_*` variables to `muster acp` (the bridge log lists
   them), but `musterd` spawns the provider child, so the child inherits the
   daemon's environment instead. `OrcaCreateRequest` has no environment field.
-  Recorded as ADR 0009 §7a; the fix is per-session environment in Shared Rust.
+  Recorded as archived ADR 0009 §7a; the fix is per-session environment in Shared Rust.
 
 Left behind in the workspace, for deletion: agent `muster-bridge-test` and issue
 EXAMPLE-1. The `multica` darwin binary fetched for the host lives in the session's
@@ -294,7 +294,7 @@ scratch directory, not on `PATH`.
 ## Sixth run: the session environment reaches a real provider child
 
 `OrcaCreateRequest` gained `env`, threaded into `NativeRuntime`'s spawn
-(ADR 0009 §7b). Checked against a second `musterd` built from this branch, with
+(archived ADR 0009 §7b). Checked against a second `musterd` built from this branch, with
 its own state directory and socket under `/private/tmp/macp-dev` — the installed
 daemon predates the field and was left running untouched. A short path was needed
 because `MUSTER_DIR` derives socket paths and the session scratch directory

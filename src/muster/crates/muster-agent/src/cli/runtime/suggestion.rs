@@ -1,4 +1,4 @@
-//! The CLI's own suggested next prompt for sessions Muster runs (ADR 0413).
+//! The CLI's own suggested next prompt for sessions Muster runs (ADR 0010).
 //!
 //! Codex: after a completed turn of a watched session, one `thread/sample`
 //! on the thread the child already has loaded, as the desktop app asks for

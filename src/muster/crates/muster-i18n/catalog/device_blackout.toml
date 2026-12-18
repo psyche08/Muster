@@ -1,5 +1,5 @@
 # The forced mask (blackout) row beside Locked Use in the Settings device
-# list (ADR 0171, ADR 0212). The Mac's own status text is shown as it sends it.
+# list (ADR 0004). The Mac's own status text is shown as it sends it.
 
 [idle_hint]
 en = "Covers all screens when on · Prevents sleep"
@@ -21,7 +21,7 @@ zh-Hans = "正在解除强制遮罩…"
 en = "The Mac is locked; unlock it to turn this on"
 zh-Hans = "Mac 已锁屏；解锁后才能开启"
 
-# The Mac's own report of the mask, sent to the phone (ADR 0412 slice 3).
+# The Mac's own report of the mask, sent to the phone (archived ADR 0412 slice 3).
 # While turning on and off it reuses `turning_on` / `turning_off`.
 
 [mac_covered]

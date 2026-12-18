@@ -1,5 +1,5 @@
 //! Answer Codex desktop approvals through the desktop's own app-server
-//! (ADR 0517). One connection watches thread status and subscribes to a
+//! (ADR 0005). One connection watches thread status and subscribes to a
 //! thread only while it waits for an approval.
 use crate::{
     AgentService, Error, Event, PendingInteraction,
@@ -252,7 +252,7 @@ impl DesktopApprovals {
 }
 
 impl AgentService {
-    /// Start answering Codex desktop approvals over IPC (ADR 0517). `verify`
+    /// Start answering Codex desktop approvals over IPC (ADR 0005). `verify`
     /// checks the app-server's process, as for the writer.
     pub fn spawn_desktop_approvals(self: &Arc<Self>, verify: fn(u32) -> bool) {
         let Some(home) = self.config.codex_home.clone() else {

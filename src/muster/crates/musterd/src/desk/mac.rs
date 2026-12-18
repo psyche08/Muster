@@ -1,10 +1,10 @@
-//! The desk engine's side of the macOS input adapter (ADR 0429).
+//! The desk engine's side of the macOS input adapter (ADR 0017).
 //!
 //! The target engine and the shim handle live on the engine thread of
-//! `muster_platform::macos::desk_input` (ADR 0424), the only thread that
+//! `muster_platform::macos::desk_input` (ADR 0017), the only thread that
 //! uses the handle (R37). The desk engine reaches them through jobs
 //! ([`Runner`]), and the engine thread reports back through one channel
-//! ([`Message`]). This module does the hand-offs ADR 0424 left to the desk
+//! ([`Message`]). This module does the hand-offs ADR 0017 left to the desk
 //! layer:
 //!
 //! - **Lifecycle and readiness (R143).** The engine thread starts with the
@@ -12,7 +12,7 @@
 //!   known; it posts nothing without a visitor and runs no tap until this
 //!   Mac's capture is armed. Displays and Secure Input are polled whenever
 //!   the engine thread runs, paused or not, so a display change on a Mac
-//!   whose sharing is off or stopped still reaches its peers (ADR 0451).
+//!   whose sharing is off or stopped still reaches its peers (ADR 0017).
 //!   Which displays are built in is read from the shim's display list on
 //!   the engine thread at the start and after every display change
 //!   (`built_in_flags`); the engine thread's panels do not say. It starts
@@ -101,7 +101,7 @@ pub(crate) trait Side {
     fn prepare(&mut self, capture: bool) -> ShimResult<InputCapabilities>;
     /// Secure Input and displays are polled while `active` (R73, R133).
     /// This side keeps it true for the whole run of the engine thread,
-    /// whatever the desk's run state (ADR 0451).
+    /// whatever the desk's run state (ADR 0017).
     fn set_active(&mut self, active: bool);
     /// An adapter failure: the thread stops and destroys the handle.
     fn fail(&mut self, failure: AdapterFailure);
@@ -556,14 +556,14 @@ pub(crate) struct ThreadSide {
     measured: Option<InputCapabilities>,
     panels: Vec<Panel>,
     /// Which of [`ThreadSide::panels`] are built in, by display UUID
-    /// (ADR 0451).
+    /// (ADR 0017).
     built_in: HashMap<String, bool>,
     inbound: HashMap<DeviceId, Arc<Mutex<Inbound>>>,
     held: Arc<Mutex<HeldFile>>,
     inhibit: Arc<Mutex<Inhibit>>,
     feed: Arc<Feed>,
     /// Whether the current engine thread was told to poll (it is told
-    /// once per run, ADR 0451).
+    /// once per run, ADR 0017).
     active: Option<bool>,
     /// The engine thread's last permission read, which `Reach` shares.
     permissions: Arc<Mutex<Option<InputPermissions>>>,
@@ -781,7 +781,7 @@ impl ThreadSide {
     /// Every tick: a failed adapter restarts when the owner turns sharing
     /// on again (R143), readiness has a deadline, a tap retry may be due,
     /// a new engine thread is told to poll displays and Secure Input for
-    /// its whole run (R73, R133, ADR 0451), and a buffer a full job queue
+    /// its whole run (R73, R133, ADR 0017), and a buffer a full job queue
     /// left behind is moved.
     pub(crate) fn tick(&mut self, enabled: bool) {
         let now_ns = self.now_ns();
@@ -823,7 +823,7 @@ impl ThreadSide {
         }
         self.flush_capture();
         // Polled whatever the desk's run state: a paused or stopped Mac's
-        // display changes still reach its peers (ADR 0451). R73 asks for a
+        // display changes still reach its peers (ADR 0017). R73 asks for a
         // read at least every second while the desk is active; the reads
         // while it is not are extra. Nothing is armed or seated then, so
         // a read never releases anything in use.
@@ -1410,7 +1410,7 @@ impl ThreadSide {
                 return Some(Effect::CaptureAck(CaptureAck::Disarmed));
             }
             // It can send; what its tap measured beyond that is not
-            // reported (ADR 0429, clean-room follow-up).
+            // reported (ADR 0017, clean-room follow-up).
             desk_input::CaptureAck::Armed { epoch } => {
                 self.measured = None;
                 CaptureAck::Armed { epoch }
@@ -1561,7 +1561,7 @@ fn stop_runner(runner: &dyn Runner, held: &Mutex<HeldFile>) {
 
 /// This Mac's inventory from the engine thread's panels: each display's
 /// UUID (the panel id after this Mac's id), its local rectangle, and
-/// whether `built_in` says it is built in (ADR 0451).
+/// whether `built_in` says it is built in (ADR 0017).
 fn inventory(
     me: &DeviceId,
     panels: &[Panel],
@@ -1583,7 +1583,7 @@ fn inventory(
 }
 
 /// Which of this Mac's displays are built in, by display UUID, from the
-/// shim's display list (ADR 0451). Runs on the engine thread, the only one
+/// shim's display list (ADR 0017). Runs on the engine thread, the only one
 /// that uses the handle (R37).
 fn built_in_flags(side: &mut dyn Side) -> Option<HashMap<String, bool>> {
     let displays = side.parts().1.displays().ok()?;
@@ -2082,7 +2082,7 @@ mod tests {
 
     /// The inventory says which displays are built in from the first one
     /// on; a later read reports the inventory again only if that changed
-    /// (ADR 0451).
+    /// (ADR 0017).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn inventory_carries_built_in() {
         let dir = tempfile::tempdir().unwrap();
@@ -2137,7 +2137,7 @@ mod tests {
     }
 
     /// Displays are polled with sharing off too: a display plugged into a
-    /// paused Mac reaches the desk engine within the 1 s poll (ADR 0451).
+    /// paused Mac reaches the desk engine within the 1 s poll (ADR 0017).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn paused_hotplug_is_reported() {
         let dir = tempfile::tempdir().unwrap();

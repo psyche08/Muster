@@ -1,4 +1,4 @@
-//! The local owner's desk requests (ADR 0426), on a daemon whose network
+//! The local owner's desk requests (ADR 0017), on a daemon whose network
 //! holds this Mac (Mac-A), two other Macs and a phone.
 
 use std::sync::Arc;
@@ -75,7 +75,7 @@ async fn fixture() -> Fixture {
 }
 
 /// One entry as the owner's requests carry it and the view shows it: one
-/// right, the share (ADR 0455).
+/// right, the share (ADR 0017).
 fn entry(peer: DeviceId, share: bool) -> v1::DeskGrant {
     v1::DeskGrant {
         device_id: peer.to_hex(),
@@ -196,7 +196,7 @@ async fn desk_requests_write_grants_and_bump_generation() {
     daemon.shutdown().await;
 }
 
-/// `set_options.interface` (ADR 0452): checked before anything is written,
+/// `set_options.interface` (ADR 0017): checked before anything is written,
 /// stored in its canonical form (`vnet` is `peerlink`, `auto` is stored as
 /// nothing), shown in `DeskPolicy.interface`, and every write, even of the
 /// same value, counts for the engine to forget what it learned, while only
@@ -460,7 +460,7 @@ async fn desk_requests_refused_from_a_member() {
         Op::RemoveMember(f.mac_c.to_hex()),
         Op::AcceptInvite(entry(f.mac_b, true)),
         Op::DeclineInvite(f.mac_b.to_hex()),
-        // Every S8 op is the local owner's too (ADR 0428).
+        // Every S8 op is the local owner's too (ADR 0017).
         Op::SetEnabled(false),
         Op::Release(true),
         Op::Resume(true),
@@ -471,12 +471,12 @@ async fn desk_requests_refused_from_a_member() {
             interface: Some("peerlink".into()),
         }),
         Op::ApplyLayout(v1::DeskLayoutApply::default()),
-        // So is a placement (ADR 0451).
+        // So is a placement (ADR 0017).
         Op::Place(v1::DeskPlace::default()),
         Op::ResetDiagnostics(true),
-        // So is a permission prompt (ADR 0429).
+        // So is a permission prompt (ADR 0017).
         Op::RequestPermission(1),
-        // And the one-time notice (ADR 0455).
+        // And the one-time notice (ADR 0017).
         Op::DismissClipboardNotice(true),
     ] {
         assert!(
@@ -568,7 +568,7 @@ async fn target_names_this_mac_and_follows_the_cover() {
     daemon.shutdown().await;
 }
 
-/// The wire's view of sharing (ADR 0450): on by default with no choice
+/// The wire's view of sharing (ADR 0017): on by default with no choice
 /// stored; while Flowbar's Universal Control holds that default it reads
 /// off with `stopped_reason` "flowbar"; the hold changes nothing for an
 /// owner's choice, and a stored stop shows as stored.
@@ -597,7 +597,7 @@ fn view_shows_the_default_and_flowbar_hold() {
     assert_eq!(shown.stopped_reason, "interrupted");
 }
 
-/// The switch builds before ADR 0450 stored is read once at start: an off
+/// The switch builds before archived ADR 0450 stored is read once at start: an off
 /// with a Mac added stays the owner's off and is stored again in the new
 /// form; a policy already in the new form is not written.
 #[test]
@@ -634,7 +634,7 @@ fn stored_switch_read_once() {
     assert_eq!(store.meta("policy").unwrap().unwrap(), pretty);
 }
 
-/// The rights builds before ADR 0455 stored are read once at start: each
+/// The rights builds before archived ADR 0455 stored are read once at start: each
 /// entry's share is its keyboard-and-mouse right, never widened;
 /// `send_clipboard` is dropped; the one-time notice is set because the
 /// clipboard now goes to and from a Mac it did not before; and the policy
@@ -707,7 +707,7 @@ fn stored_rights_without_a_new_clipboard_set_no_notice() {
     }
 }
 
-/// The one-time notice (ADR 0455): shown to the local app while set,
+/// The one-time notice (ADR 0017): shown to the local app while set,
 /// cleared by `dismiss_clipboard_notice`, which writes only once; a
 /// `false` asks nothing.
 #[tokio::test]
@@ -734,7 +734,7 @@ async fn clipboard_notice_shown_until_dismissed() {
     daemon.shutdown().await;
 }
 
-/// What 1.7.0-beta1 stored, as it wrote it (ADR 0450, ADR 0455): sharing
+/// What 1.7.0-beta1 stored, as it wrote it (ADR 0017): sharing
 /// off with a Mac added, `send_clipboard` off, and the Mac's keyboard and
 /// mouse on with its clipboard and displays off. It reads as the owner's
 /// off, the Mac shared and the one-time notice set, and is stored once in
@@ -822,7 +822,7 @@ fn split_entry_alone_read_once() {
 /// An older CLI's `DeskGrant` carries its clipboard and displays rights
 /// as fields 3 and 4, now reserved: they are dropped when the request is
 /// decoded, and field 2, its keyboard-and-mouse right, is the share
-/// (ADR 0455). Its `DeskOptions` with only `send_clipboard` (field 3)
+/// (ADR 0017). Its `DeskOptions` with only `send_clipboard` (field 3)
 /// writes nothing and leaves the generation alone.
 #[tokio::test]
 async fn older_cli_rights_read_as_the_share() {

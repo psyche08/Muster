@@ -24,14 +24,14 @@ pub(super) const CAPTURE_HOST: &str = "Sunshine/muster-stream-host.exe";
 #[cfg(target_os = "macos")]
 pub(super) const CAPTURE_HOST: &str = "muster-stream-host";
 
-/// The Mac console as a Remote viewer may see it (ADR 0533).
+/// The Mac console as a Remote viewer may see it (ADR 0016).
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Console {
     /// The privacy cover is up, Locked Use works for someone, or the
     /// session is not on the console: no viewer may see it.
     Covered,
-    /// This Mac's own standing unlock (ADR 0511) holds the console unlocked
+    /// This Mac's own standing unlock (ADR 0004) holds the console unlocked
     /// under the cover. A viewer is admitted only to end it and wait for its
     /// relock; it never sees this desktop.
     Standing,
@@ -41,7 +41,7 @@ enum Console {
 
 /// ScreenCaptureKit follows the Mac console through one local unlock. The
 /// Locked Use cover counts as a cover like the privacy cover: the desktop
-/// unlocked under it is never streamed (ADR 0533).
+/// unlocked under it is never streamed (ADR 0016).
 #[cfg(target_os = "macos")]
 fn console(daemon: &Daemon) -> Console {
     if daemon.covered() {
@@ -69,7 +69,7 @@ const STANDING_RELOCK: Duration = Duration::from_secs(40);
 const DISPLAY_WAKE: Duration = Duration::from_secs(5);
 
 /// Capture needs an awake display: while every display sleeps the engine
-/// finds no active display and refuses to start (ADR 0533). Wake one with
+/// finds no active display and refuses to start (ADR 0016). Wake one with
 /// declared remote user activity, as Locked Use does for its lock screen,
 /// and name the reason when none comes up. The engine keeps its own display
 /// assertion once it streams; nothing here keeps the Mac awake after that.
@@ -146,7 +146,7 @@ struct ActiveHost<'a> {
     host: &'a Host,
     process: Option<HostProcess>,
     /// The desktop slot, released only once this engine is parked or gone,
-    /// so the next engine never races it for the fixed ports (ADR 0533).
+    /// so the next engine never races it for the fixed ports (ADR 0016).
     slot: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
@@ -174,7 +174,7 @@ impl Drop for ActiveHost<'_> {
 
 struct ConsoleSurface {
     initially_locked: bool,
-    /// Admission ended this Mac's standing unlock (ADR 0533): until this
+    /// Admission ended this Mac's standing unlock (ADR 0016): until this
     /// deadline only the viewer handshake proceeds, and media starts only
     /// once the relocked console has been seen.
     #[cfg(target_os = "macos")]
@@ -289,7 +289,7 @@ impl Handler for Host {
 }
 impl Host {
     /// A viewer admitted onto the standing unlock starts only on the
-    /// relocked console (ADR 0533). Its own console checks end the wait if
+    /// relocked console (ADR 0016). Its own console checks end the wait if
     /// the relock does not come in time or a cover rises.
     #[cfg(target_os = "macos")]
     async fn relocked(&self) -> Result<(), Error> {
@@ -393,7 +393,7 @@ impl Host {
                 && hello
                     .as_deref()
                     .is_some_and(muster_proto::v1::DesktopStreamSettings::viewer_has_keyboard));
-        // Control includes the keyboard on the lock screen too (ADR 0533):
+        // Control includes the keyboard on the lock screen too (ADR 0016):
         // macOS authenticates what is typed there; the engine sends keys only
         // to the locked console's login surface or the unlocked desktop.
         let launch = Launch {
@@ -553,7 +553,7 @@ pub(crate) fn admit(
             return None;
         };
         // The viewer sees the real lock screen, never the desktop unlocked
-        // under the cover: the standing unlock ends first (ADR 0533).
+        // under the cover: the standing unlock ends first (ADR 0016).
         if console == Console::Standing {
             let asked = daemon.locked_use.end_standing();
             log::info!(
@@ -768,7 +768,7 @@ pub(super) async fn start(
         )
     };
     // A failed launch stops the engine it spawned and waits for its exit,
-    // so the next attempt never races it for the fixed ports (ADR 0533).
+    // so the next attempt never races it for the fixed ports (ADR 0016).
     let retire = engine.clone();
     let launched: Result<HostProcess, Error> = async move {
     #[cfg(windows)]
@@ -933,7 +933,7 @@ mod tests {
         assert!(ConsoleSurface::admit(Console::Covered).is_none());
     }
 
-    /// ADR 0533: the desktop unlocked under the Locked Use cover is never
+    /// ADR 0016: the desktop unlocked under the Locked Use cover is never
     /// streamed. A viewer admitted onto the standing unlock waits for its
     /// relock and then shows the lock screen; any other Locked Use, or the
     /// standing unlock coming back, ends the session.
@@ -971,7 +971,7 @@ mod tests {
     }
 
     /// An unlocked desktop session follows no cover: the Locked Use cover
-    /// rising over it, standing or not, ends the session (ADR 0533).
+    /// rising over it, standing or not, ends the session (ADR 0016).
     #[cfg(target_os = "macos")]
     #[test]
     fn a_desktop_session_never_follows_the_console_under_a_cover() {

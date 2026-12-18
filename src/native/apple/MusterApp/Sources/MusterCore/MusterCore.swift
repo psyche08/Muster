@@ -102,19 +102,19 @@ public final class MusterCore: MusterShell {
         send(.navigate(Muster_App_Navigate.with { $0.screen = screen }))
     }
 
-    /// Settings at one section; Rust resolves the page (ADR 0436 §9).
+    /// Settings at one section; Rust resolves the page (archived ADR 0436 §9).
     public func openSettings(_ section: Muster_App_SettingsSection) {
         send(.openSettings(Muster_App_OpenSettings.with { $0.section = section }))
     }
 
     /// Whether the menu bar panel is open and the status item shown
-    /// (ADR 0435); app-core stores both from every report.
+    /// (ADR 0017); app-core stores both from every report.
     public func menuPanel(open: Bool, statusItemShown: Bool) {
         send(.menuPanel(Muster_App_MenuPanel.with { $0.open = open; $0.statusItemShown = statusItemShown }))
     }
 
     /// A menu bar button, by the key of the message that carries it and
-    /// the action's id, both sent back unread (ADR 0436 §2.5).
+    /// the action's id, both sent back unread (archived ADR 0436 §2.5).
     public func menuAction(rowKey: String, actionID: String, dontAsk: Bool = false) {
         send(.menuAction(Muster_App_MenuAction.with {
             $0.rowKey = rowKey; $0.actionID = actionID; $0.dontAsk = dontAsk
@@ -260,7 +260,7 @@ public final class MusterCore: MusterShell {
     public func agentOrganize(_ rowKey: String, action: Muster_V1_AgentOrganizeRequest.Action, section: String = "", name: String = "") {
         send(.agentOrganize(Muster_App_AgentOrganize.with { $0.rowKey = rowKey; $0.action = action; $0.sectionID = section; $0.name = name }))
     }
-    /// Ends the idle process behind one session (ADR 0540): a catalog row's
+    /// Ends the idle process behind one session (ADR 0008): a catalog row's
     /// key or the open chat's `endProcessKey`, captured when the confirmation
     /// opened. Rust re-checks it, sends the request and shows the result.
     public func agentEndProcess(_ key: String) {
@@ -277,12 +277,12 @@ public final class MusterCore: MusterShell {
     public func createDesktopSession(device: String, provider: String, directory: String, prompt: String) {
         send(.nativeCreate(Muster_App_NativeCreate.with { $0.deviceID = device; $0.provider = provider; $0.directory = directory; $0.prompt = prompt }))
     }
-    /// The new-session form (ADR 0389): a device or provider was chosen
+    /// The new-session form (ADR 0020): a device or provider was chosen
     /// (empty keeps Rust's choice), a folder opened, or the session asked for.
     public func newSessionSelect(device: String = "", provider: String = "") {
         send(.newSessionSelect(Muster_App_NewSessionSelect.with { $0.deviceID = device; $0.provider = provider }))
     }
-    /// Report a problem (ADR 0391): open on a device with sessions chosen,
+    /// Report a problem (ADR 0022): open on a device with sessions chosen,
     /// have the device prepare it for review, publish it, or close.
     public func reportOpen(device: String = "", sessions: [String] = []) {
         send(.report(Muster_App_ReportAction.with { $0.kind = .open; $0.deviceID = device; $0.sessions = sessions }))
@@ -363,11 +363,11 @@ public final class MusterCore: MusterShell {
 
     public func multica(_ request: Muster_V1_MulticaRequest) { send(.multica(request)) }
     public func vision(_ request: Muster_V1_VisionRequest) { send(.vision(request)) }
-    /// Settings › Integrations › AX agent (ADR 0534 D5): GET, SAVE, TEST
+    /// Settings › Integrations › AX agent (archived ADR 0534 D5): GET, SAVE, TEST
     /// and CLEAR_KEY to this Mac's musterd. Rust drops SESSION.
     public func axAgent(_ request: Muster_V1_AxAgentRequest) { send(.axAgent(request)) }
-    /// macOS file protection (ADR 0378): Shared Rust validates `rule`.
-    /// `data`: a policy file's bytes for IMPORT (ADR 0525).
+    /// macOS file protection (ADR 0023): Shared Rust validates `rule`.
+    /// `data`: a policy file's bytes for IMPORT (ADR 0023).
     public func fileGuard(_ action: Muster_App_FileGuardAction.Action, ruleID: String = "",
                           rule: Muster_App_FileGuardRuleView? = nil, data: Data = Data()) {
         send(.fileGuard(.with {
@@ -378,7 +378,7 @@ public final class MusterCore: MusterShell {
         }))
     }
 
-    /// Voice input's settings (ADR 0377); the API key goes out once and never comes back.
+    /// Voice input's settings (ADR 0010); the API key goes out once and never comes back.
     public func voiceInput(_ request: Muster_V1_VoiceInputRequest) { send(.voiceInput(request)) }
     /// One composer recording; the open chat's `voice` answers with the text for `id`.
     public func voiceTranscribe(id: String, audio: Data, mediaType: String) {
@@ -386,9 +386,9 @@ public final class MusterCore: MusterShell {
     }
 
     public func desktopUpdate(_ action: Muster_App_DesktopUpdateAction.Action) { send(.desktopUpdateAction(.with { $0.action = action })) }
-    /// The answer to the phone update reminder (ADR 0417).
+    /// The answer to the phone update reminder (ADR 0021).
     public func appUpdate(_ action: Muster_App_AppUpdateAction.Action) { send(.appUpdateAction(.with { $0.action = action })) }
-    /// The display language changed: "en" or "zh-Hans" (ADR 0412).
+    /// The display language changed: "en" or "zh-Hans" (ADR 0018).
     public func setLocale(_ tag: String) { send(.setLocale(tag)) }
     public func desktopSetup(_ action: Muster_App_DesktopSetupAction.Action) { send(.desktopSetupAction(.with { $0.action = action })) }
     public func setDeviceLockedUse(_ on: Bool, device: String) {
@@ -408,7 +408,7 @@ public final class MusterCore: MusterShell {
 
     public func agentLoadEarlier(all: Bool = false, latest: Bool = false, newer: Bool = false) { var r = Muster_App_AgentLoadEarlier(); r.all = all; r.latest = latest; r.newer = newer; send(.agentLoadEarlier(r)) }
 
-    /// Loads a collapsed turn's steps when its Worked group is expanded (ADR 0160).
+    /// Loads a collapsed turn's steps when its Worked group is expanded (ADR 0010).
     public func agentLoadWork(_ block: String) { send(.agentLoadWork(Muster_App_AgentLoadWork.with { $0.block = block })) }
 
     public func openTerminals(device: String = "") { send(.openTerminals(Muster_App_OpenTerminals.with { $0.deviceID = device })) }

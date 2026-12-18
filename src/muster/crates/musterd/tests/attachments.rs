@@ -171,7 +171,7 @@ async fn missing_accessibility_is_actionable_and_does_not_stage_attachments() {
 /// A daemon whose platform drives no desktop apps (Linux, or a test with
 /// `DefaultPlatform` on a Mac) selects nothing through Accessibility: without
 /// an attached controller a send is rejected clearly, with the failed
-/// preparation recorded under its operation (ADR 0494), before any
+/// preparation recorded under its operation (ADR 0005), before any
 /// attachment write, and desktop chats are unavailable.
 #[tokio::test]
 async fn platform_without_desktop_control_never_selects_through_accessibility() {

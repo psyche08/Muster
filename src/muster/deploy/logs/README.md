@@ -1,11 +1,11 @@
 # Deploying muster-logs
 
 `muster-logs` is the collector for desktop log uploads
-([ADR 0228](../../../../docs/adr/0228-hourly-redacted-log-upload.md)) and for
-problem reports (ADR 0391, [below](#problem-reports)).
+([ADR 0022](../../../../docs/adr/0022-diagnostics.md)) and for
+problem reports (ADR 0022, [below](#problem-reports)).
 Release builds of musterd send to
 **`https://muster-logs-cdn.linsheng.dev/v1/logs`**, once an hour
-([ADR 0394](../../../../docs/adr/0394-log-collector-on-v-behind-cloudflare.md)).
+([ADR 0022](../../../../docs/adr/0022-diagnostics.md)).
 The collector runs on `v.linsheng.dev`, and Cloudflare proxies the name.
 
 ```text
@@ -122,7 +122,7 @@ Keep the body limit at 16 MiB and the `X-Real-IP` header: the collector
 counts its per-address limits by that header. Behind the `stream` proxy every
 IPv4 peer is `127.0.0.1`, so the header must come from `CF-Connecting-IP`. A
 client that reaches v directly with this name can set that header itself,
-which makes the per-address limits advisory (ADR 0394). The per-device limits
+which makes the per-address limits advisory (ADR 0022). The per-device limits
 and the signatures do not depend on it. It trusts the header because it
 listens on loopback only (`--plain` refuses any other address), so only
 processes on the host reach it. Its only writable path is
@@ -164,7 +164,7 @@ key. musterd posts it to `https://muster-logs-cdn.linsheng.dev/v1/reports`
 
 The collector files each report as an issue in the owner's **private** GitHub
 repository, as a GitHub App whose key only the collector holds
-([ADR 0395](../../../../docs/adr/0395-file-reports-as-a-github-app.md)).
+([ADR 0022](../../../../docs/adr/0022-diagnostics.md)).
 Devices hold no GitHub credential.
 
 ```text

@@ -1,4 +1,4 @@
-// Shared Macs menu switch and rich Settings fixtures (ADR 0497).
+// Shared Macs menu switch and rich Settings fixtures (ADR 0017).
 #if os(macOS)
 import AppKit
 import MusterCore
@@ -42,7 +42,7 @@ func withHostedPanelContent<Content: View>(_ content: Content, width: CGFloat = 
 @MainActor
 final class SharedMacsSectionTests: XCTestCase {
 
-    // MARK: Fixtures, shaped as app-core projects them (ADR 0436 §5, §7, §10)
+    // MARK: Fixtures, shaped as app-core projects them (archived ADR 0436 §5, §7, §10)
 
     static func action(_ id: String, _ label: String, role: Muster_App_ActionRole = .secondary,
                        confirm: Muster_App_Confirm? = nil, enabled: Bool = true,
@@ -228,7 +228,7 @@ final class SharedMacsSectionTests: XCTestCase {
         }
     }
 
-    /// The view before musterd answers (ADR 0436 §2.4).
+    /// The view before musterd answers (archived ADR 0436 §2.4).
     static func loading() -> Muster_App_DeskView {
         Muster_App_DeskView.with {
             $0.supported = true

@@ -101,7 +101,7 @@ const WORK_LIMIT: u32 = 2000;
 
 /// A prompt or turn summary just arrived live, so the turn before it is
 /// complete: collapse it as the daemon's outline does and keep its records as
-/// that work's loaded records, so expanding it needs no round trip (ADR 0160).
+/// that work's loaded records, so expanding it needs no round trip (ADR 0010).
 fn collapse_completed_turn(chat: &mut Chat, ctx: &Ctx) {
     let end = chat.messages.len() - 1;
     let collapsed = muster_proto::outline::collapse(&mut chat.messages, end, !chat.has_earlier);
@@ -185,7 +185,7 @@ const AGENT_LIST_LIMIT: u32 = muster_agent::catalog::PAGE_SIZE as u32;
 
 /// Apply the same visibility rule to cached catalogs and live peer responses.
 /// Ended sessions remain history; archived sessions are hidden, and side chats
-/// stay under their parent even when an older host still lists them (ADR 0383).
+/// stay under their parent even when an older host still lists them (ADR 0007).
 pub(super) fn visible_agents(mut sessions: Vec<v1::AgentSession>) -> Vec<v1::AgentSession> {
     sessions.retain(muster_agent::catalog::listed);
     sessions
@@ -385,7 +385,7 @@ pub(super) const MAIN_LIST: Pace = Pace {
 /// One catalog watch on `device`, reconnecting with backoff until `token`
 /// is cancelled. `deliver` turns each update into the message its owner
 /// expects: the main list's `Msg::Agents`, or the menu bar feed's
-/// `Msg::MenuCatalog` (ADR 0435), and `pace` says how often each asks
+/// `Msg::MenuCatalog` (ADR 0017), and `pace` says how often each asks
 /// again. Sessions and sections are stamped with the device and its name.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_catalog_watch<F>(
@@ -597,7 +597,7 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
         crate::session_diagnostics::Trace::new(ctx.shell.clone(), &device, &session.id);
     flush_chat_cache(state, ctx);
     let session_id = session.id.clone();
-    // Its failed turn is seen now: the menu bar stops counting it (ADR 0435).
+    // Its failed turn is seen now: the menu bar stops counting it (ADR 0017).
     super::menu_bar::opened(state, &device, &session);
     // Desktop chats keep one draft across hosts; Agent sessions are host-local.
     let draft_host = if session.mode == "chat" { "" } else { &device };
@@ -613,10 +613,10 @@ pub(super) fn show_chat(state: &mut State, ctx: &Ctx, device: String, session: v
     let key = history_key(state, &device, &session_id);
     super::terminals::detach_session_terminal(state);
     // A recording being transcribed belongs to the conversation, not to
-    // this view of it: reopening the same chat keeps it (ADR 0377).
+    // this view of it: reopening the same chat keeps it (ADR 0010).
     let voice = super::voice::carried(state, &device, &session_id, &session.mode);
     // The composer's microphone needs the voice settings; ask again if the
-    // runtime did not answer before (ADR 0503).
+    // runtime did not answer before (ADR 0010).
     super::voice::ensure_loaded(state, ctx);
     state.chat = Some(Chat {
         load_trace: None,
@@ -756,7 +756,7 @@ pub(super) fn reconcile_queued(
 pub(super) struct ChatCatchUp {
     pub messages: Vec<v1::AgentMessage>,
     pub reset: bool,
-    /// The server pages an outline (ADR 0160).
+    /// The server pages an outline (ADR 0010).
     pub outline: bool,
     latest: bool,
 }
@@ -1262,7 +1262,7 @@ pub(super) fn intent_open_agent(state: &mut State, ctx: &Ctx, o: app::OpenAgent)
 
 pub(super) fn intent_agent_send(state: &mut State, ctx: &Ctx, mut s: app::AgentSend) {
     // Only an ended side chat or an archive refuses; an ordinary session
-    // whose process exited is resumed by the host (ADR 0383), unless that
+    // whose process exited is resumed by the host (ADR 0007), unless that
     // host is older and still refuses it.
     if let Some(reason) = state.chat.as_ref().and_then(|c| {
         muster_agent::side_chat::read_only_reason(&c.session)

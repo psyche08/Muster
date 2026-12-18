@@ -1,7 +1,7 @@
 use super::*;
 use muster_i18n::t;
 
-/// The owner's own LLM that looks at a failed native send (ADR 0116). Local
+/// The owner's own LLM that looks at a failed native send (ADR 0022). Local
 /// daemon only: the API key goes out once and never comes back.
 pub(super) fn request(state: &mut State, ctx: &Ctx, request: v1::VisionRequest) {
     if state.embedded {

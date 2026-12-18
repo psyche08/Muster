@@ -2,7 +2,7 @@ using Muster.App;
 
 namespace Muster.Windows;
 
-// The one way to start an agent session (ADR 0389): a device, any provider
+// The one way to start an agent session (ADR 0020): a device, any provider
 // it offers (a CLI or a desktop app), a folder typed, picked from the
 // device's places or browsed there, and an optional model. Rust owns every
 // choice and answers each selection and listing in the next view; this form

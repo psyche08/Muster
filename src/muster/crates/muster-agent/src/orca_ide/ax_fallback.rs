@@ -1,7 +1,7 @@
-//! The Accessibility fallback of a prompt to an Orca terminal (ADR 0502).
+//! The Accessibility fallback of a prompt to an Orca terminal (ADR 0011).
 //!
 //! A message for a Codex or Claude Code session that an Orca terminal runs
-//! goes through Orca's runtime (ADR 0446). When that runtime cannot be
+//! goes through Orca's runtime (ADR 0011). When that runtime cannot be
 //! reached before anything was dispatched, the message may be typed into
 //! the same terminal through Accessibility, once. Everything here decides;
 //! the platform reads Orca's window and performs the few actions asked for
@@ -96,7 +96,7 @@ fn refuse(why: &str) -> Error {
 }
 
 /// The message was typed but Return was not pressed: a known outcome, never
-/// reported as a pressed Return (ADR 0528). `why` goes in as its English, so
+/// reported as a pressed Return (ADR 0006). `why` goes in as its English, so
 /// the whole text can still nest in the caller's error text.
 fn not_submitted(why: &dyn std::fmt::Display) -> Error {
     Error::Conflict(display!(agent_errors::ORCA_AX_NOT_SUBMITTED, why = why))
@@ -404,10 +404,10 @@ pub trait Window {
     fn insert(&mut self, node: usize, text: &str) -> Result<(), Error>;
     /// Presses Return in the app, whose focus is `node` of the last capture.
     /// `Error::Conflict` says Return was not posted, so the text waits in
-    /// the terminal; any other error says it may have been (ADR 0528).
+    /// the terminal; any other error says it may have been (ADR 0006).
     fn submit(&mut self, node: usize) -> Result<(), Error>;
     /// Whether a modifier key is held now. The key Return would take would
-    /// be refused (ADR 0115), so nothing is typed while one is.
+    /// be refused (ADR 0006), so nothing is typed while one is.
     fn modifier_held(&self) -> bool;
     /// Waits for the window to follow a press or a focus change.
     fn settle(&mut self);

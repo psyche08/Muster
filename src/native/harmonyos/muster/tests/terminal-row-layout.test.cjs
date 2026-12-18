@@ -1,6 +1,6 @@
 // Run with Node and the TypeScript compiler bundled with DevEco Studio.
 // Tests how a terminal row is placed by the core's cell widths
-// (entry/src/main/ets/view/TerminalRowLayout.ts, ADR 0376).
+// (entry/src/main/ets/view/TerminalRowLayout.ts, ADR 0015).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

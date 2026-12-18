@@ -1,4 +1,4 @@
-# A standalone TCP/UDP port forwarder (ADR 0105). Deliberately outside the
+# A standalone TCP/UDP port forwarder (ADR 0024). Deliberately outside the
 # src/muster workspace: it depends on no Muster crate, and Muster authorizes
 # what reaches it (vnet `net:` scopes and open ports), not the other way round.
 [package]

@@ -1,4 +1,4 @@
-//! The extension's process tree (ADR 0525): who started whom, and who each
+//! The extension's process tree (ADR 0023): who started whom, and who each
 //! process is, so that a rule's `tree:` entries can name an ancestor of the
 //! process that touches a file.
 //!

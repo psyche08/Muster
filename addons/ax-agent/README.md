@@ -1,10 +1,12 @@
 # ax-agent
 
+Decisions: [ADR 0024](../../docs/adr/0024-add-ons.md).
+
 An agent that does a task in one macOS app for you, in the background,
 through Accessibility. It is built on the
 [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) and
 kept as an addon beside Muster
-([ADR 0534](../../docs/adr/0534-an-ax-agent-addon-with-background-ax-commands.md)).
+([ADR 0024](../../docs/adr/0024-add-ons.md)).
 It does not depend on any Muster crate: its only tools are the
 `muster ax` background commands, run through the `muster` CLI.
 
@@ -57,7 +59,7 @@ section:
 
 Some apps can never be added: Muster itself, the login window and security
 dialogs, System Settings, Keychain Access and Passwords, terminals, password
-managers, and the provider apps Muster drives itself (ADR 0534 D2). An app
+managers, and the provider apps Muster drives itself ([ADR 0024](../../docs/adr/0024-add-ons.md) §4). An app
 must also be signed (ad-hoc and unsigned apps are refused).
 
 Then check everything with:
@@ -299,7 +301,7 @@ settings commands (`status`, `config`, `allow`, `remove`, `test`,
   says so, and typing passwords.
 - **Same-user software**: any process running as you can call `muster ax`
   and mint a session token, as with every local-only Muster command
-  (ADR 0534 Consequences).
+  ([ADR 0024](../../docs/adr/0024-add-ons.md), Consequences).
 
 ## Tests
 

@@ -1,4 +1,4 @@
-// A running turn's output tokens and clock (ADR 0411), drawn after a title as
+// A running turn's output tokens and clock (ADR 0010), drawn after a title as
 // " · 3.4k tokens · 1:12". One view for every place that shows a running
 // turn: the transcript's Working block now, the session header and the
 // session list later.
@@ -73,7 +73,7 @@ enum TurnProgress {
 
     /// The token label and the clock, leaving out what Rust does not know:
     /// what the menu bar's WORKING session rows speak, since VoiceOver
-    /// skips their `TurnProgressLabel` (ADR 0437 §7).
+    /// skips their `TurnProgressLabel` (archived ADR 0437 §7).
     static func parts(_ progress: Muster_App_ChatTurnProgress, now: Date) -> [String] {
         let started = progress.startedUnix
         let clock = started > 0 ? self.clock(Int64(now.timeIntervalSince1970) - Int64(started)) : ""

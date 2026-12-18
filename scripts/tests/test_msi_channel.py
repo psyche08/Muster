@@ -1,4 +1,4 @@
-"""The Windows Installer servicing channel's packaging rules (ADR 0418).
+"""The Windows Installer servicing channel's packaging rules (ADR 0021).
 
 Runs anywhere: it authors the WiX sources and the patch feed without WiX,
 SignTool or Windows, and checks them against the Rust updater's constants.

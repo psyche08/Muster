@@ -137,7 +137,7 @@ fn is_right_half(row: &[Cell], i: usize) -> bool {
     row[i].ch == WIDE_SPACER && i > 0 && row[i - 1].ch != WIDE_SPACER
 }
 
-/// A row as the wire carries it (ADR 0376): one character, one style unit and
+/// A row as the wire carries it (ADR 0015): one character, one style unit and
 /// one width per character, never for the right half of a wide character; a
 /// cell's combining marks follow its character with width 0 and its style.
 /// `text` loses its trailing blanks; the style runs cover the whole row.

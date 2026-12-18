@@ -2,7 +2,7 @@ using Microsoft.Win32;
 using Muster.Windows;
 using System.Globalization;
 
-// The language preference and the catalogs it selects (ADR 0412).
+// The language preference and the catalogs it selects (ADR 0018).
 internal static class LanguageTests
 {
     static void Check(bool value, string message)

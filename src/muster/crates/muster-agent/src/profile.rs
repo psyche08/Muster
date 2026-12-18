@@ -147,15 +147,15 @@ pub enum SessionList {
         /// text is then its title.
         standalone_title: bool,
         /// Whether a conversation is its own web area beside the app shell,
-        /// so the sidebar walk can skip those views (ADR 0080). False for an
+        /// so the sidebar walk can skip those views (ADR 0009). False for an
         /// app whose one web area holds both the session list and the open
-        /// conversation (ADR 0091): skipping it would hide the sidebar too.
+        /// conversation (ADR 0009): skipping it would hide the sidebar too.
         separate_conversation_views: bool,
         /// Whether the list sits outside the main landmark, which holds the
         /// open conversation with its transcript, composer and panels. The
         /// sidebar walk then reads only the window around the main landmark,
         /// and reads the main landmark too only when it finds no list
-        /// outside it (ADR 0307).
+        /// outside it (ADR 0006).
         outside_main: bool,
         /// The control that lists older sessions, pressed when the session
         /// is not among the rows shown.
@@ -320,13 +320,13 @@ pub struct Controls {
     pub composer_scope: crate::native_scan::ComposerScope,
     /// Names of landmark regions that hold a conversation of their own inside
     /// the session's view, such as Claude's side chat. A composer, submit or
-    /// queued-message control inside one is not the session's (ADR 0221).
+    /// queued-message control inside one is not the session's (ADR 0014).
     pub auxiliary_regions: &'static [&'static str],
     /// Names of application groups that hold the conversation's transcript:
     /// one element per message, never the session list, the composer, or
     /// its Send and Stop. Control and session-list scans do not walk into
     /// one, so a long conversation cannot use up their node budget
-    /// (ADR 0307).
+    /// (ADR 0006).
     pub transcript_regions: &'static [&'static str],
     /// Whether the panels around the conversation hold none of the
     /// composer, Send or Stop: complementary landmarks (asides), such as
@@ -334,7 +334,7 @@ pub struct Controls {
     /// inside another landmark region, such as the side panel showing a
     /// file inside Claude's primary pane. The control scan then does not
     /// walk into one, so a long session list or a large panel cannot use up
-    /// its node budget (ADR 0307).
+    /// its node budget (ADR 0006).
     pub skip_panels: bool,
     /// What the composer reports as its value while empty.
     pub placeholders: &'static [&'static str],
@@ -356,7 +356,7 @@ pub struct Controls {
     pub sessions: SessionList,
     /// Whether an operation on a session is bound to the one window that
     /// shows it: the app can show a session per window, and nothing is
-    /// read or pressed in another (ADR 0296). False: the app as a whole.
+    /// read or pressed in another (ADR 0016). False: the app as a whole.
     pub bound_window: bool,
     pub pages: Pages,
     /// `None`: the app has no queued send.
@@ -527,7 +527,7 @@ pub struct Capabilities {
     pub model_options: bool,
     /// Native organization through AX with file confirmation.
     pub organization: bool,
-    /// The idle process serving one session may be ended (ADR 0540). The
+    /// The idle process serving one session may be ended (ADR 0008). The
     /// host still checks every session before it signals anything.
     pub end_process: bool,
 }
@@ -1567,7 +1567,7 @@ AXWebArea title="Session - Claude Code"
     /// nothing below it.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Prune {
-        /// Nothing: the scan before ADR 0307.
+        /// Nothing: the scan before archived ADR 0307.
         Nothing,
         /// Transcripts and complementary landmarks: the scan before it
         /// skipped landmark regions inside another.
@@ -1840,7 +1840,7 @@ AXWebArea title="Session - Claude Code"
     /// landmark region holds it and the composer, and a navigation landmark
     /// beside it jumps to each user message. The whole web area stays under
     /// a quarter of the node limit, so Codex's control scan, which skips
-    /// nothing (ADR 0307), completes, and the profile finds its one
+    /// nothing (ADR 0006), completes, and the profile finds its one
     /// composer in this layout.
     #[test]
     fn a_long_codex_conversation_renders_only_its_latest_exchange() {
@@ -2005,7 +2005,7 @@ AXWebArea title="Session - Claude Code"
     }
 
     /// Only an app whose conversation is a separate web area may have that
-    /// view skipped while the session list is looked up (ADR 0080/0091).
+    /// view skipped while the session list is looked up (ADR 0009).
     #[test]
     fn only_separate_conversation_views_are_pruned() {
         let SessionList::Sidebar {
@@ -2297,7 +2297,7 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(capabilities("nobody"), None);
     }
 
-    /// `[capabilities] end_process` (ADR 0540) is off unless a profile
+    /// `[capabilities] end_process` (ADR 0008) is off unless a profile
     /// turns it on: Claude does, for its desktop workers; Codex and every
     /// other app do not.
     #[test]
@@ -2315,7 +2315,7 @@ AXWebArea title="Session - Claude Code"
 
     /// An app driven through a runtime of its own is never found by its
     /// windows through its profile: what does is chosen by these fields.
-    /// An Accessibility fallback for it (ADR 0502) must come with its own
+    /// An Accessibility fallback for it (ADR 0011) must come with its own
     /// recorded selectors, not with these.
     #[test]
     fn an_app_with_a_runtime_of_its_own_is_never_found_by_its_windows() {

@@ -1,4 +1,4 @@
-//! Voice input (ADR 0377, ADR 0503): the composer's recording, turned into
+//! Voice input (ADR 0010): the composer's recording, turned into
 //! text by the device's own recognizer (in the app, as an effect) or by the
 //! owner's own speech-to-text service (here). The configuration is
 //! local-owner only; with nothing saved, a Mac or an iPhone uses Apple's
@@ -25,7 +25,7 @@ const MAX_BODY: usize = 1024 * 1024;
 const MAX_KEY: usize = 4096;
 
 /// The saved configuration, or what a device with nothing saved uses: the
-/// on-device recognizer where the shell has one (ADR 0503).
+/// on-device recognizer where the shell has one (ADR 0010).
 pub fn config(daemon: &Daemon) -> Config {
     daemon
         .store()
@@ -220,7 +220,7 @@ pub async fn transcribe(
         )));
     }
     if config.format.on_device() {
-        // The app recognizes the recording itself (ADR 0503).
+        // The app recognizes the recording itself (ADR 0010).
         return Err(Error::Unavailable(muster_agent::display!(
             daemon_errors::VOICE_INPUT_RECOGNIZED_IN_APP
         )));
@@ -326,7 +326,7 @@ async fn send(upload: rules::Upload) -> Result<(u16, String), String> {
     Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-/// musterd's own login-keychain item, as for the vision key (ADR 0116).
+/// musterd's own login-keychain item, as for the vision key (ADR 0022).
 #[cfg(target_os = "macos")]
 mod key {
     use muster_platform::macos::vision::Secret;
@@ -415,7 +415,7 @@ mod key {
 mod tests {
     use super::*;
 
-    /// ADR 0503: the settings screen learns from Rust which preset is the
+    /// ADR 0010: the settings screen learns from Rust which preset is the
     /// device's own recognizer; a build without one does not offer it.
     #[test]
     fn the_presets_mark_the_on_device_recognizer() {

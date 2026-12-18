@@ -1,4 +1,4 @@
-//! Which web area of an app shows a conversation (ADR 0343 D2 frame plan,
+//! Which web area of an app shows a conversation (archived ADR 0343 D2 frame plan,
 //! D3).
 //!
 //! The frame walk starts at the application and reads what lies around the
@@ -136,7 +136,7 @@ pub fn views(capture: &Capture, areas: &[Area], session: &str) -> Views {
     }
 }
 
-/// How a look that proved nothing is followed up (ADR 0343 D5, D13).
+/// How a look that proved nothing is followed up (archived ADR 0343 D5, D13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     /// An operation or an attach: somebody waits for the answer, so the
@@ -176,7 +176,7 @@ pub const READINESS_PAUSES: [Duration; 2] =
     [Duration::from_millis(100), Duration::from_millis(250)];
 
 /// Whether the app's Accessibility tree was built when a frame capture was
-/// taken (ADR 0343 D5). Chromium builds a window's tree on demand: until it
+/// taken (archived ADR 0343 D5). Chromium builds a window's tree on demand: until it
 /// has, a window holds no web area, or web areas without content, and
 /// every session reads as "not open".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

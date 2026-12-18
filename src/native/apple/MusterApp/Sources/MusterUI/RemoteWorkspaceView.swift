@@ -86,7 +86,7 @@ struct RemoteWorkspaceView: View {
 #if os(iOS)
 /// The phone's keyboard on the Remote desktop. There is no field to send
 /// from: every key goes to the host as it is typed, as from a desktop viewer,
-/// and the core turns it into the host's key transitions (ADR 0389).
+/// and the core turns it into the host's key transitions (ADR 0020).
 private struct RemoteKeyboard: View {
     let core: MusterCore
     let device: String

@@ -1,4 +1,4 @@
-// Desk input shim (ADR 0424): OS calls only. Rust decides modes, routing,
+// Desk input shim (ADR 0017): OS calls only. Rust decides modes, routing,
 // keys and safety policy (R8, R9); this file adds only the safety mechanisms
 // of R10 that must keep working while the engine is stalled.
 //

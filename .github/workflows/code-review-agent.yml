@@ -1,4 +1,4 @@
-# addons/code-review-agent (ADR 0507): a standalone Python package, checked on
+# addons/code-review-agent (ADR 0024): a standalone Python package, checked on
 # its own so a change there does not run the Muster core suite and vice versa.
 # The tests use a scripted agent: no model calls and no credentials.
 name: code-review-agent

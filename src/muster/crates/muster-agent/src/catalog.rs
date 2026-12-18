@@ -74,7 +74,7 @@ pub fn display_key(group: &AgentCatalogGroup) -> String {
 }
 
 /// Side chats live under their parent's sub-sessions, never in the catalog,
-/// its continuation pages or search (ADR 0383): neither Muster's journal
+/// its continuation pages or search (ADR 0007): neither Muster's journal
 /// children nor provider threads a parent attached as a side chat.
 pub fn listed(s: &AgentSession) -> bool {
     !s.archived && s.relationship != "sidechat" && !crate::side_chat::is_child(&s.id)
@@ -267,7 +267,7 @@ fn page_impl(
             group.next_cursor = cursor(&key, eligible[contiguous - 1]);
         }
         // Return a bounded set of live families beyond the contiguous page
-        // to a newly connected viewer. They never move its cursor (ADR 0475).
+        // to a newly connected viewer. They never move its cursor (ADR 0005).
         if per_provider && requested.is_empty() {
             for state in ["waiting_approval", "running"] {
                 let extra: Vec<_> = rows

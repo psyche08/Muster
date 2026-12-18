@@ -192,7 +192,7 @@ impl AgentService {
                 }
             }
         }
-        // One card per approval: the IPC card replaces the window's (ADR 0517).
+        // One card per approval: the IPC card replaces the window's (ADR 0005).
         #[cfg(any(windows, target_os = "macos"))]
         {
             let cards = self.desktop_approval_cards(id);

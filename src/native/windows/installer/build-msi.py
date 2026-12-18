@@ -1,6 +1,6 @@
 """Author an x64 MSI and an optional MSP from extracted, operator-verified portable releases.
 
-The MSI is the servicing baseline (ADR 0360, ADR 0418): its MsiPatchCertificate
+The MSI is the servicing baseline (ADR 0021): its MsiPatchCertificate
 table lets a standard user apply patches signed with the registered publisher
 certificate. Every release built with --baseline yields a cumulative MSP from
 that baseline. Both outputs are unsigned; the release signing provider signs

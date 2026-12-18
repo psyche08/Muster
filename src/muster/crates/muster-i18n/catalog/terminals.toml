@@ -1,4 +1,4 @@
-# Terminals (ADR 0412): the terminal status line, notices and errors for
+# Terminals (ADR 0018): the terminal status line, notices and errors for
 # device terminals, Locked Use terminal sessions and in-app SSH.
 
 [connection_timed_out]

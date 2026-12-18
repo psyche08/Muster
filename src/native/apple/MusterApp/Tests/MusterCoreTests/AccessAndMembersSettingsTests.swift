@@ -1,4 +1,4 @@
-// Settings › Access to this device and Member permissions (ADR 0438 §6):
+// Settings › Access to this device and Member permissions (archived ADR 0438 §6):
 // the Access draft ignores sharing, the one Shared Macs tile shows Rust's
 // count and sends Manage…, and on the Access page it mirrors each Mac's
 // inbound access line read-only.
@@ -46,7 +46,7 @@ final class AccessAndMembersSettingsTests: XCTestCase {
         }
     }
 
-    /// Mac-B, shared and online, and Mac-C, not shared (ADR 0455 U-c: both
+    /// Mac-B, shared and online, and Mac-C, not shared (ADR 0017 U-c: both
     /// lines read NOT_SHARED).
     private func members() -> [Muster_App_DeskMemberRow] {
         [
@@ -88,7 +88,7 @@ final class AccessAndMembersSettingsTests: XCTestCase {
     }
 
     /// The view app-core sends before musterd answers: Manage… stays, the
-    /// count is empty (ADR 0436 §2.4).
+    /// count is empty (archived ADR 0436 §2.4).
     private func loading() -> Muster_App_DeskView {
         Muster_App_DeskView.with {
             $0.supported = true

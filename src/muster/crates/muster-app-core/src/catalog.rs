@@ -400,14 +400,14 @@ pub(crate) fn project(state: &State, sessions: &[AgentSession]) -> Vec<AgentCata
     }
     out
 }
-/// How the session was started (ADR 0212), as the provider recorded it.
+/// How the session was started (ADR 0004), as the provider recorded it.
 /// The flat session list's labels, one per session in the same order.
 pub(crate) fn launch_labels(sessions: &[AgentSession]) -> Vec<String> {
     sessions.iter().map(|s| client_label(s).into()).collect()
 }
 /// The client a session runs in, named the same on every platform: the
 /// ChatGPT and Claude desktop apps are "Desktop", not a macOS bundle name
-/// (ADR 0382).
+/// (ADR 0009).
 pub(crate) fn client_label(s: &AgentSession) -> &str {
     match (s.provider.as_str(), s.launch.as_str()) {
         ("chatgpt", _) | ("codex", "desktop") => "ChatGPT Desktop", // i18n: product name
@@ -476,7 +476,7 @@ pub(crate) fn list_activity(
         _ => {}
     }
     match (s.state.as_str(), s.process_state.as_str()) {
-        // Only a side chat ends (ADR 0383). An ordinary session whose process
+        // Only a side chat ends (ADR 0007). An ordinary session whose process
         // exited is idle: the next message resumes it where its provider can.
         ("ended", _) | (_, "ended") if muster_agent::side_chat::is_child(&s.id) => (
             "ended",
@@ -771,7 +771,7 @@ mod projection_tests {
         assert_ne!(shown.rows[0].key, shown.rows[1].key);
         assert_eq!(state.agents.native_sections.len(), 2);
     }
-    /// End process (ADR 0540) follows the host's `process_endable`; the
+    /// End process (ADR 0008) follows the host's `process_endable`; the
     /// client only withholds it from rows it may not act on.
     #[test]
     fn end_process_is_offered_only_where_the_host_says_it_would_act() {
@@ -919,7 +919,7 @@ mod projection_tests {
         s.state = "waiting_approval".into();
         assert_eq!(list_activity(&s, false, true).0, "waiting_approval");
         // An exited process: idle either way, but only a host that resumes
-        // the session is promised a resume (ADR 0383).
+        // the session is promised a resume (ADR 0007).
         let exited = AgentSession {
             state: "idle".into(),
             process_state: "ended".into(),
@@ -954,7 +954,7 @@ mod projection_tests {
             ("orca-ide", "orca-dsh", "Orca DSH"),
             ("orca-ide", "", "Orca"),
             // A row from an older host naming a provider removed in ADR
-            // 0447 shows its own name.
+            // 0013 shows its own name.
             ("catdesk", "", "catdesk"),
         ] {
             s.provider = provider.into();
@@ -1118,7 +1118,7 @@ mod projection_tests {
     }
 }
 
-/// Native organization through the provider's desktop app (ADR 0111). A
+/// Native organization through the provider's desktop app (ADR 0007). A
 /// session that app does not list has no native row to act on.
 pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
     !s.read_only
@@ -1132,13 +1132,13 @@ pub(crate) fn can_organize(state: &State, s: &AgentSession) -> bool {
 }
 
 /// Archive: native when the desktop app lists the session, otherwise in the
-/// daemon's own catalog for a CLI-started session (ADR 0212).
+/// daemon's own catalog for a CLI-started session (ADR 0004).
 pub(crate) fn can_archive(state: &State, s: &AgentSession) -> bool {
     can_organize(state, s)
         || (s.muster_archivable && !s.read_only && !s.archived && !state.offline(&s.device_id))
 }
 
-/// End process (ADR 0540). The host alone decides whether End would act
+/// End process (ADR 0008). The host alone decides whether End would act
 /// now (`process_endable`, which an older host never sets, so End stays
 /// hidden there); the client adds only what it knows better: an offline
 /// host and an End of this row already in flight.

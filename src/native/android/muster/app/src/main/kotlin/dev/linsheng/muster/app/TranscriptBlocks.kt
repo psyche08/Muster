@@ -36,7 +36,7 @@ import muster.app.ChatBlock
 import muster.app.ChatDiffFile
 import muster.app.ChatDiffLine
 
-// Timeline blocks beyond messages and tool groups (ADR 0416). Shared Rust
+// Timeline blocks beyond messages and tool groups (ADR 0009). Shared Rust
 // gives each its kind, title and default; these views only draw them.
 
 /** Recorded reasoning: one quiet row, folded until the reader opens it. */

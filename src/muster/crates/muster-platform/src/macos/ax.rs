@@ -93,7 +93,7 @@ pub const MAX_CHILDREN: usize = 4096;
 pub const WALK_BUDGET: Duration = Duration::from_secs(2);
 const TIMEOUT: f32 = 0.25;
 /// The messaging timeout of a delivering call: a press, or a value or
-/// focus write (ADR 0414). Electron answers on its main thread, which is
+/// focus write (ADR 0006). Electron answers on its main thread, which is
 /// busiest exactly when Stop is pressed; a longer wait turns more
 /// "unanswered, may have happened" outcomes into answers. Reads keep
 /// [`TIMEOUT`].
@@ -105,7 +105,7 @@ pub fn trusted() -> bool {
 }
 
 /// [`trusted`], read again for a short while when it says no: a fresh
-/// process can see a transient denial before TCC answers (ADR 0414).
+/// process can see a transient denial before TCC answers (ADR 0006).
 /// Blocking; a trusted process returns at once.
 pub fn trusted_settled() -> bool {
     muster_agent::ax_engine::trust::settled(trusted, std::thread::sleep)
@@ -202,7 +202,7 @@ impl Element {
     /// One key pair through the deprecated Accessibility keyboard call to
     /// this application element: the `Accessibility` route of
     /// `muster_agent::native_key`. Only `app_keys` calls it, after the
-    /// caller proved the exact focused element (ADR 0528).
+    /// caller proved the exact focused element (ADR 0006).
     pub(super) fn ax_key_pair(&self, virtual_key: u16) -> Result<(), AXError> {
         unsafe extern "C" {
             fn AXUIElementPostKeyboardEvent(
@@ -629,7 +629,7 @@ impl Element {
     }
 
     /// A delivering press under [`DELIVERY_TIMEOUT`], with how long the app
-    /// took to answer, so a failure can be classified (ADR 0414). The
+    /// took to answer, so a failure can be classified (ADR 0006). The
     /// proxy's read timeout is restored afterwards.
     pub fn press_timed(&self) -> Pressed {
         self.set_timeout(DELIVERY_TIMEOUT.as_secs_f32());
@@ -641,7 +641,7 @@ impl Element {
     }
 
     /// `call` on this proxy under [`DELIVERY_TIMEOUT`], with how long it
-    /// took, for a delivering write other than a press (ADR 0414). The
+    /// took, for a delivering write other than a press (ADR 0006). The
     /// proxy's read timeout is restored afterwards.
     pub fn delivering<T>(&self, call: impl FnOnce(&Element) -> T) -> (T, Duration) {
         self.set_timeout(DELIVERY_TIMEOUT.as_secs_f32());
@@ -718,7 +718,7 @@ impl Element {
         mut first_visit: impl FnMut(&Element) -> bool,
     ) -> (usize, &'static str, u128) {
         // One walk at a time per target process, the most urgent first
-        // (ADR 0343 D1). Waiting for the turn is not the walk's own time.
+        // (archived ADR 0343 D1). Waiting for the turn is not the walk's own time.
         let mut turn = super::ax_port::Turn::take(self);
         let started = Instant::now();
         let mut queue = std::collections::VecDeque::from([self.clone()]);

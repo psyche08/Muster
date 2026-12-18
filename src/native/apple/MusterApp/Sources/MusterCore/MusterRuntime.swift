@@ -28,13 +28,13 @@ public enum MusterRuntimeError: Error, CustomStringConvertible {
     }
 }
 
-/// What a desktop app shows before its main page (ADR 0227); Shared Rust
+/// What a desktop app shows before its main page (ADR 0018); Shared Rust
 /// decides, from what the platform's service adapter reports.
 public enum DesktopStartup: Equatable, Sendable {
     /// musterd answers from the system LaunchAgent: open the main page.
     case ready
     /// musterd does not answer. An installed app prepares the service
-    /// automatically, including macOS's own prompts (ADR 0405); an
+    /// automatically, including macOS's own prompts (ADR 0018); an
     /// attach-only build (`automatic` false) asks first.
     case start(needsAdmin: Bool, automatic: Bool)
     /// musterd answers from an older registration: offer the move.
@@ -96,7 +96,7 @@ public final class MusterRuntime {
     private static let launchLocale: Void = AppLanguage.launchTag.withCString { muster_set_locale($0) }
 
     /// The startup checks run before a core exists: they report in the
-    /// language the app launched with (ADR 0412). Once only, so a later
+    /// language the app launched with (ADR 0018). Once only, so a later
     /// check never undoes a language chosen in Settings meanwhile.
     private static func applyLaunchLocale() { _ = launchLocale }
 

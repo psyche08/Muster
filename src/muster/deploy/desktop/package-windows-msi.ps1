@@ -1,5 +1,5 @@
 # Build, sign and publish one release of the Windows Installer servicing
-# channel (ADR 0360, ADR 0418): the baseline MSI for new machines, and one
+# channel (ADR 0021): the baseline MSI for new machines, and one
 # cumulative patch per supported baseline, listed in the signed feed.
 #
 # MUSTER_SIGN_TEMPLATE is the release signing provider's command with {{file}}

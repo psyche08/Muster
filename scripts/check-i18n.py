@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the display-string convention of ADR 0412 (English and Simplified
+"""Checks the display-string convention of ADR 0018 (English and Simplified
 Chinese). Run from anywhere in the repository:
 
     scripts/check-i18n.py           # exit 1 on a problem
@@ -19,7 +19,7 @@ Rust (src/muster/crates/muster-i18n/catalog/*.toml):
   - the crates whose errors carry catalog text (ERROR_SCOPES) build no
     error from an English literal or `format!` sentence: the message is
     `display!(daemon_errors::…)` or `display!(agent_errors::…)`. Other
-    crates' errors are non-interactive text and stay English (ADR 0412
+    crates' errors are non-interactive text and stay English (ADR 0018
     decision 5).
 
 Every catalog (all of the above and below):
@@ -127,7 +127,7 @@ NATIVE = ROOT / "src/native"
 PENDING: list[tuple[str, str]] = []
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
-# Computer terms Chinese text keeps in English (ADR 0412): the English
+# Computer terms Chinese text keeps in English (ADR 0018): the English
 # pattern, and the renderings the Chinese may not use where the English has it.
 GLOSSARY: dict[str, tuple[re.Pattern, tuple[str, ...]]] = {
     "subagent": (re.compile(r"\bsub-?agents?\b", re.I), ("子智能体", "子代理")),
@@ -171,7 +171,7 @@ def glossary_problem(en: str, zh: str) -> str | None:
             # 按提示 is "as prompted", not a prompt.
             text = zh.replace("按提示", "") if rendering == "提示" else zh
             if rendering in text:
-                return f"zh-Hans renders {term!r} as {rendering!r}; keep it in English (ADR 0412 glossary)"
+                return f"zh-Hans renders {term!r} as {rendering!r}; keep it in English (ADR 0018 glossary)"
     return None
 
 
@@ -363,7 +363,7 @@ def rust_unused(entries: dict[str, dict]) -> None:
 # --- Apple ------------------------------------------------------------------
 
 SPECIFIER = re.compile(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?(?:lld|llu|ld|lu|lf|@|d|u|f|i|s|x|X|c)")
-# AppKit text the status item sets (ADR 0437): AppKit never looks a literal
+# AppKit text the status item sets (ADR 0017): AppKit never looks a literal
 # up, so one must come through String(localized:).
 APPKIT_TEXT = r"\bNSMenuItem\(\s*title:\s*|\.toolTip\s*=\s*"
 APPKIT_LITERAL = re.compile(f"(?:{APPKIT_TEXT})$")
@@ -790,12 +790,12 @@ def c_literals(text: str, language: str):
 
 def shell_catalog(shell: Shell) -> tuple[dict[str, str], dict[str, str]] | None:
     if not shell.english.exists():
-        problem(rel(shell.english.parent), "missing; see ADR 0412")
+        problem(rel(shell.english.parent), "missing; see ADR 0018")
         return None
     english = shell.load(shell.english)
     chinese = shell.load(shell.chinese) if shell.chinese.exists() else {}
     if not shell.chinese.exists():
-        problem(rel(shell.chinese.parent), "missing; see ADR 0412")
+        problem(rel(shell.chinese.parent), "missing; see ADR 0018")
     where_en, where_zh = rel(shell.english), rel(shell.chinese)
     for key, en in english.items():
         if HAN.search(en):
@@ -899,9 +899,9 @@ def main() -> int:
     for line in problems:
         print(f"i18n: {line}", file=sys.stderr)
     if problems:
-        print(f"i18n: {len(problems)} problem(s); see ADR 0412", file=sys.stderr)
+        print(f"i18n: {len(problems)} problem(s); see ADR 0018", file=sys.stderr)
         return 1
-    print(f"i18n: {len(entries)} Rust, {len(strings or {})} Apple, {', '.join(counts)} entries follow ADR 0412")
+    print(f"i18n: {len(entries)} Rust, {len(strings or {})} Apple, {', '.join(counts)} entries follow ADR 0018")
     return 0
 
 

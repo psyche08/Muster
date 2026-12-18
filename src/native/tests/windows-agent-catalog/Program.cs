@@ -85,7 +85,7 @@ internal static class Program
             Check(menu.Items.Count == 2 && menu.Items[0].Text == "Unpin" && !menu.Items[0].Enabled
                 && menu.Items[1].Enabled, "pending organization and independent parent navigation");
         }
-        // End process (ADR 0540) asks first and sends only the row key captured when the menu was built.
+        // End process (ADR 0008) asks first and sends only the row key captured when the menu was built.
         row.CanEndProcess = true;
         var asked = new List<string>();
         bool confirm = false;

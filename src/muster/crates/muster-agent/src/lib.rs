@@ -117,7 +117,7 @@ struct Open {
     meta: model::SessionMeta,
     custom_title: bool,
     notice: String,
-    /// The viewer's running turn as of its last read (ADR 0411).
+    /// The viewer's running turn as of its last read (ADR 0010).
     progress: Option<muster_proto::v1::TurnProgress>,
     messages: Vec<Message>,
     last_used: Instant,
@@ -148,7 +148,7 @@ struct RuntimeObservation {
 
 /// A Claude desktop worker as its registration and the process probe
 /// described it. Only this can offer End process on an app session
-/// (ADR 0540), and only as a hint: the End itself reads it all again.
+/// (ADR 0008), and only as a hint: the End itself reads it all again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ClaudeWorker {
     /// An interactive worker on its own peer socket.
@@ -202,7 +202,7 @@ pub struct CatalogSnapshot {
 }
 
 /// The catalog the pages of every watching client are built from, built
-/// once for all of them (`AgentService::watched_catalog`, ADR 0514).
+/// once for all of them (`AgentService::watched_catalog`, ADR 0009).
 #[derive(Default)]
 struct CatalogFeed {
     /// Open [`CatalogWatch`]es.
@@ -270,7 +270,7 @@ impl Prediction {
             _ => None,
         }
     }
-    /// `AgentSession.composer_suggestion_state` (ADR 0413).
+    /// `AgentSession.composer_suggestion_state` (ADR 0010).
     fn state(&self) -> String {
         match &self.outcome {
             None => "pending".into(),
@@ -315,15 +315,15 @@ pub struct AgentService {
     #[cfg(any(windows, target_os = "macos"))]
     desktop_writes: Mutex<HashMap<String, Arc<unconfirmed::WriteGuard>>>,
     /// The children that run a turn Muster continued in a thread while its
-    /// desktop app is closed, by session (ADR 0515).
+    /// desktop app is closed, by session (ADR 0005).
     #[cfg(target_os = "macos")]
     resumed_turns: Mutex<HashMap<String, Arc<cli::runtime::process::Process>>>,
-    /// One End process of a desktop app's worker at a time (ADR 0540): a
+    /// One End process of a desktop app's worker at a time (ADR 0008): a
     /// second End of the same worker waits for the first, then reads it
     /// again rather than signalling it twice.
     #[cfg(target_os = "macos")]
     ending: tokio::sync::Mutex<()>,
-    /// Codex desktop approvals answered over IPC (ADR 0517).
+    /// Codex desktop approvals answered over IPC (ADR 0005).
     #[cfg(any(windows, target_os = "macos"))]
     desktop_approvals: codex_approvals::DesktopApprovals,
     open_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,

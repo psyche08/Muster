@@ -1,6 +1,6 @@
 import Foundation
 
-/// The display language (ADR 0412): English or Simplified Chinese.
+/// The display language (ADR 0018): English or Simplified Chinese.
 ///
 /// The choice is the app's own `AppleLanguages` preference, the same one
 /// the system's per-app language setting writes (iOS Settings › Muster ›

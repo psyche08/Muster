@@ -21,7 +21,7 @@ impl AgentService {
 
     /// One suggestion per completed turn of a watched session whose provider
     /// predicts (Codex, Claude): asked for once, kept while that turn stays
-    /// the newest, dropped when a new turn starts (ADR 0413).
+    /// the newest, dropped when a new turn starts (ADR 0010).
     pub(crate) async fn refresh_prediction(self: &Arc<Self>, id: String) {
         let Some(predictor) = self.config.predictor.clone() else {
             return;
@@ -30,7 +30,7 @@ impl AgentService {
             let inner = self.inner.lock().unwrap();
             match inner.catalog.get(&id) {
                 // Forks of isolated Orca conversations would use this
-                // host's desktop login (ADRs 0462 and 0484).
+                // host's desktop login (ADRs 0011 and 0015).
                 Some(d)
                     if d.provider.driver().predicts()
                         && !d.hidden

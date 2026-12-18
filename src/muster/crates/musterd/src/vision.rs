@@ -1,5 +1,5 @@
 //! The owner's own vision-capable LLM looks at the app window a native send
-//! failed in (ADR 0116). The configuration is local-owner only; the API key
+//! failed in (ADR 0022). The configuration is local-owner only; the API key
 //! is write-only and lives in musterd's own login-keychain item. The rules
 //! (endpoints, request formats, what reaches the phone) are
 //! `muster_agent::vision`.

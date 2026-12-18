@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Install the signed Muster MSI baseline once, as an administrator (ADR 0418).
+Install the signed Muster MSI baseline once, as an administrator (ADR 0021).
 
 .DESCRIPTION
 Afterwards the enrolled account's Muster updates itself with publisher-signed
@@ -100,7 +100,7 @@ if ($code -notin 0, 3010) {
 }
 # The stream service needs its own SID in its token: the worker task below
 # grants its run right to that SID. The MSI does not set the SID type (WiX
-# warns its service configuration may not work; ADR 0418). A patch keeps it.
+# warns its service configuration may not work; ADR 0021). A patch keeps it.
 & (Join-Path ([Environment]::SystemDirectory) 'sc.exe') sidtype MusterStream unrestricted | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not give MusterStream its service SID ($LASTEXITCODE)" }
 

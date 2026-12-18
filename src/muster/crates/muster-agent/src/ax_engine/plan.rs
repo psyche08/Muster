@@ -1,4 +1,4 @@
-//! Capture plans (ADR 0343 D2): which subtrees a walk reads.
+//! Capture plans (archived ADR 0343 D2): which subtrees a walk reads.
 //!
 //! A plan is built here from the profile's region rules and handed to the
 //! walk, so the platform adapter holds no profile knowledge. A plan sees a
@@ -9,7 +9,7 @@ use crate::desktop_chat::AxTree;
 use crate::profile::Controls;
 
 /// The most nodes a walk a decision is made on reads. A larger tree is
-/// refused as incomplete, never sampled (ADR 0056, ADR 0307).
+/// refused as incomplete, never sampled (ADR 0009, ADR 0006).
 pub const NODE_LIMIT: usize = 4096;
 
 /// Whether `index` sits inside a landmark region, not counting itself.
@@ -23,7 +23,7 @@ fn in_region(tree: &AxTree, index: usize) -> bool {
 ///
 /// A transcript holds one element per message and none of these controls,
 /// and where the profile says so neither do the panels beside the
-/// conversation (ADR 0307). Both are kept as single nodes, so the capture
+/// conversation (ADR 0006). Both are kept as single nodes, so the capture
 /// still shows that they exist.
 pub fn controls(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + '_ {
     move |tree, index| {
@@ -42,7 +42,7 @@ pub fn controls(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + 
 ///
 /// A form sits in the transcript or beside the composer, so both are read.
 /// The panels beside the conversation hold none where the profile says so
-/// (ADR 0307) and are kept as single nodes. These are the nodes the walk
+/// (ADR 0006) and are kept as single nodes. These are the nodes the walk
 /// this replaces read.
 pub fn form(controls: &Controls) -> impl FnMut(&AxTree, usize) -> Descent + '_ {
     move |tree, index| {

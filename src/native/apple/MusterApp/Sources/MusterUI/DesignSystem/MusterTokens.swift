@@ -1,5 +1,5 @@
 // Muster's colour roles, spacing, radii and sizes for the menu bar panel and
-// the pages built after it (menu-bar-ui §7, ADR 0437 §4). Values are literal
+// the pages built after it (menu-bar-ui §7, archived ADR 0437 §4). Values are literal
 // sRGB in code, never an asset catalog: `swift test` has no catalog, so the
 // tests read the same values the app draws. The table changes together with
 // menu-bar-ui §7.1.

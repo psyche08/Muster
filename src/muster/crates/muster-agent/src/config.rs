@@ -11,13 +11,13 @@ pub struct AgentConfig {
     pub history_cache: Option<PathBuf>,
     pub side_chat_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
-    /// Independent Codex CLI storage used by Orca terminals (ADR 0485).
+    /// Independent Codex CLI storage used by Orca terminals (ADR 0011).
     pub orca_codex_home: Option<PathBuf>,
     /// Shared runtime. Only locally linked Codex sessions enter the catalog.
     pub orca_runtime_codex_home: Option<PathBuf>,
     pub claude_home: Option<PathBuf>,
     /// The Claude Code config folder Orca starts its terminal agents with,
-    /// when it is not `claude_home` (ADR 0462): its conversations are listed
+    /// when it is not `claude_home` (ADR 0011): its conversations are listed
     /// beside the others, but run on Orca's model route, so Muster never
     /// forks one with this host's own Claude Code login.
     pub orca_claude_home: Option<PathBuf>,
@@ -27,7 +27,7 @@ pub struct AgentConfig {
     /// DeepSeek Harness's state directory (`~/.dsh`, its session logs).
     pub deepseek_home: Option<PathBuf>,
     /// Orca.app: its data directory. Nothing of Orca is read unless the
-    /// home is given; with it, Orca's control is always on (ADR 0502).
+    /// home is given; with it, Orca's control is always on (ADR 0011).
     pub orca: orca_ide::Settings,
     pub poll: Duration,
     pub rescan: Duration,
@@ -39,9 +39,9 @@ pub struct AgentConfig {
     /// Owned native CLI runtime, separate from desktop controls.
     pub cli_runtime: Option<Arc<cli::runtime::NativeRuntime>>,
     /// Suggests the next message after a watched session's completed turn
-    /// (the composer's ghost text, ADR 0413); `None` suggests nothing.
+    /// (the composer's ghost text, ADR 0010); `None` suggests nothing.
     pub predictor: Option<Arc<dyn prediction::Predictor>>,
-    /// Muster's own archive of CLI-started sessions (ADR 0212); `None` keeps
+    /// Muster's own archive of CLI-started sessions (ADR 0004); `None` keeps
     /// it in memory.
     pub muster_archive: Option<PathBuf>,
 }

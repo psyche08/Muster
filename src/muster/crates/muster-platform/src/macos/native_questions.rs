@@ -162,9 +162,9 @@ fn submit_application_focus(
 
 /// The conversation's web area as a question form is looked for in it:
 /// one capture, read with `Reading::Form` under the form plan, and the
-/// element of each node for the presses (ADR 0343 plan 6.2). The panels
+/// element of each node for the presses (ADR 0006 plan 6.2). The panels
 /// hold no question form, and one file open in Claude's side panel filled
-/// the node limit (ADR 0307). Proposals, wrap-ups and earlier questions
+/// the node limit (ADR 0006). Proposals, wrap-ups and earlier questions
 /// are in the transcript, which is read.
 ///
 /// Electron replaces a card's elements while it turns a page, and a walk
@@ -986,7 +986,7 @@ impl NativeAppController {
     }
 
     /// Activates the form's own Submit, Next or Back. Claude's card commands
-    /// take focus on AXPress without acting (ADR 0017, ADR 0134), so such a
+    /// take focus on AXPress without acting (ADR 0006), so such a
     /// profile focuses the exact control and sends one Space.
     fn activate_question_command(
         &self,

@@ -3,7 +3,7 @@ import Foundation
 import MusterCore
 import Speech
 
-/// Apple's speech recognizer as an OS-only effect (ADR 0503). Shared Rust
+/// Apple's speech recognizer as an OS-only effect (ADR 0010). Shared Rust
 /// chose the provider, the locale and whether Apple's server may help; this
 /// adapter asks for the Speech Recognition permission when it was never
 /// asked, recognizes one recording from a private temporary file that is

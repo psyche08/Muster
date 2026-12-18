@@ -19,7 +19,7 @@ impl Reply {
         }
     }
 
-    /// None is positive evidence for one exact unsaved thread (ADR 0475).
+    /// None is positive evidence for one exact unsaved thread (ADR 0005).
     fn resumed(self, thread: &str) -> Result<Option<Value>, Error> {
         match self.resume_outcome(thread) {
             Resumed::Thread(reply) => Ok(Some(reply)),
@@ -47,7 +47,7 @@ impl Reply {
                 return Resumed::NoRollout;
             }
             // Codex 0.177 and 0.178 refuse a thread whose writer lock
-            // another process holds with these words (ADR 0515).
+            // another process holds with these words (ADR 0005).
             if message.contains("already has an active writer") {
                 return Resumed::OtherWriter;
             }
@@ -69,7 +69,7 @@ pub(crate) enum Resumed {
 
 /// Who reads a child's frames that are not replies, and learns that it
 /// exited: the CLI runtime's journal, or the turn a closed app's thread
-/// continues in (ADR 0515).
+/// continues in (ADR 0005).
 pub(crate) trait Owner: Send + Sync {
     /// `Some` is a reply the child needs at once.
     fn event(&self, session: &str, generation: &str, frame: &Value)
@@ -78,7 +78,7 @@ pub(crate) trait Owner: Send + Sync {
 }
 
 pub(crate) struct Process {
-    /// `None` once End process closed it (ADR 0540): the child reads EOF,
+    /// `None` once End process closed it (ADR 0008): the child reads EOF,
     /// and every later write answers that the child exited.
     stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
     waiting: Mutex<HashMap<String, oneshot::Sender<Reply>>>,
@@ -88,12 +88,12 @@ pub(crate) struct Process {
     pub generation: String,
     pub claude: bool,
     /// The CLI's model catalog as it answered (Claude's `initialize`
-    /// `models`, Codex's `model/list` pages), once read (ADR 0377).
+    /// `models`, Codex's `model/list` pages), once read (ADR 0010).
     pub models: Mutex<Option<Vec<Value>>>,
     /// The model and effort the CLI reports running (Codex's thread).
     pub reported: Mutex<(String, String)>,
     /// Codex: this child has started or resumed the session's thread. A
-    /// child that only read options has none (ADR 0377).
+    /// child that only read options has none (ADR 0010).
     pub thread: AtomicBool,
     /// Held while the thread is started or resumed, so two sends racing on
     /// a new child open one thread.
@@ -101,16 +101,16 @@ pub(crate) struct Process {
     /// The version the CLI reported when it initialized (Codex's
     /// `userAgent`, Claude's `claude_code_version`); empty when unknown.
     pub version: Mutex<String>,
-    /// Claude: started with `--prompt-suggestions` (ADR 0413).
+    /// Claude: started with `--prompt-suggestions` (ADR 0010).
     pub suggestions: AtomicBool,
     /// Claude: this child was asked to resume a conversation the CLI no
-    /// longer has, and said so before exiting (ADR 0410).
+    /// longer has, and said so before exiting (ADR 0008).
     pub resume_missing: AtomicBool,
     /// Set once the child's output has been read to its end.
     ended: watch::Sender<bool>,
     /// Set once the child has been waited for: after its process group was
     /// sent SIGTERM, then SIGKILL if it outlived 3 seconds, or at once when
-    /// it exited by itself (ADR 0540).
+    /// it exited by itself (ADR 0008).
     reaped: watch::Receiver<bool>,
 }
 impl Process {
@@ -138,7 +138,7 @@ impl Process {
         cmd.env_remove("CLAUDECODE")
             .env_remove("CLAUDE_CODE_ENTRYPOINT");
         // What the session runs is looked up on the child's PATH, which
-        // gains the user's directories the daemon's lacks (ADR 0329).
+        // gains the user's directories the daemon's lacks (ADR 0008).
         if let Some(path) = path {
             cmd.env("PATH", path);
         }
@@ -200,7 +200,7 @@ impl Process {
                 };
                 // Output already written is read before an exit is noticed:
                 // a child that reports why it stops and exits at once must
-                // not lose that report (ADR 0410).
+                // not lose that report (ADR 0008).
                 tokio::select! {
                     biased;
                     _ = stopped.changed() => break,
@@ -229,7 +229,7 @@ impl Process {
             // Reported even when the last handle went before this task ran,
             // as when a failed send drops the child it just stopped: the
             // session must not keep the generation of a child that is gone,
-            // or the catalog would offer End process for it (ADR 0540). The
+            // or the catalog would offer End process for it (ADR 0008). The
             // owner ignores a generation that is no longer the session's.
             if let Some(runtime) = owner.upgrade() {
                 runtime.exited(&session, &generation);
@@ -264,7 +264,7 @@ impl Process {
     }
     fn deliver(&self, frame: &Value) -> bool {
         // Not a turn: Claude Code found no conversation to resume and exits
-        // before reading any input. Kept out of the journal (ADR 0410).
+        // before reading any input. Kept out of the journal (ADR 0008).
         if self.claude
             && frame["type"] == "result"
             && frame["startup_failure_reason"] == "resume_target_not_found"
@@ -390,7 +390,7 @@ impl Process {
     pub fn stop(&self) {
         let _ = self.stop.send(true);
     }
-    /// End process (ADR 0540): stops this child, then closes its input, so
+    /// End process (ADR 0008): stops this child, then closes its input, so
     /// a CLI exits on EOF even where nothing signals it (Windows) and sooner
     /// where its process group gets SIGTERM, and waits up to `limit` until
     /// it is reaped. A child still there after `limit` was told to stop and
@@ -411,7 +411,7 @@ impl Process {
         let _ = self.ended.subscribe().wait_for(|ended| *ended).await;
     }
     /// Waits until this child has been waited for, its process group
-    /// signalled first unless it exited by itself (ADR 0540). A child that
+    /// signalled first unless it exited by itself (ADR 0008). A child that
     /// exited by itself leaves its group unsignalled: what it started may
     /// outlive it.
     pub async fn reaped(&self) {
@@ -456,7 +456,7 @@ mod tests {
         unsafe { libc::kill(pid, 0) == 0 }
     }
 
-    /// ADR 0540: `reaped` fires only once the child is waited for, and by
+    /// ADR 0008: `reaped` fires only once the child is waited for, and by
     /// then what the child started in its process group was signalled too.
     /// Only processes this test spawns are signalled.
     #[tokio::test]
@@ -515,7 +515,7 @@ mod tests {
         }
     }
 
-    /// ADR 0540: End closes the child's input after stopping it, so a CLI
+    /// ADR 0008: End closes the child's input after stopping it, so a CLI
     /// that ignores SIGTERM, as on Windows where nothing signals it, still
     /// exits by itself on EOF rather than being killed. The shell and its
     /// `cat` ignore SIGTERM; `ended` is written only after `cat` read EOF.
@@ -539,7 +539,7 @@ mod tests {
         assert!(matches!(wrote, Err(Error::Unavailable(_))), "{wrote:?}");
     }
 
-    /// ADR 0540: a child still there when End's wait runs out was told to
+    /// ADR 0008: a child still there when End's wait runs out was told to
     /// stop and may yet exit, so End answers an unknown outcome. The test
     /// kills the `sleep` it started itself rather than wait for the
     /// reader's SIGKILL.

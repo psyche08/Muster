@@ -1,4 +1,4 @@
-//! How a provider recorded a session being started (ADR 0212): the client
+//! How a provider recorded a session being started (ADR 0004): the client
 //! named in its own transcript or thread metadata. Display only; it never
 //! decides who may drive a session.
 

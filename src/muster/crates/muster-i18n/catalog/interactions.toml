@@ -1,4 +1,4 @@
-# The options Muster itself offers on a pending interaction (ADR 0412
+# The options Muster itself offers on a pending interaction (ADR 0018
 # slice 3b). The daemon sends each as an action whose id is the option
 # string AgentRespond carries; the client shows the label by name.
 

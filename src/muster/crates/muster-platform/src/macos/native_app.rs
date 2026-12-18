@@ -305,7 +305,7 @@ pub fn discover(profile: &AppProfile, pid: u32, resolver: &Resolver) -> Vec<Stri
     let Ok(root) = super::session_window::for_profile(&app, profile.controls()) else {
         return Vec::new();
     };
-    // One frame capture (ADR 0343 D2, D8): a batched read per node, and
+    // One frame capture (archived ADR 0343 D2, D8): a batched read per node, and
     // nothing below a web area that shows a conversation.
     let mut host = super::ax_capture::LiveHost::new(root);
     let shown = super::ax_port::with_priority(super::ax_port::Priority::Discovery, || {
@@ -357,7 +357,7 @@ struct SidebarScan {
 /// Read-only: finds the controls that name `session` in the app's session
 /// list (see the profile's `SessionList`). The look itself, which areas
 /// are read and what their rows mean, is `ax_engine::sidebar::list` on one
-/// live host (ADR 0343 D8); this keeps the trace lines and the elements.
+/// live host (archived ADR 0343 D8); this keeps the trace lines and the elements.
 #[allow(clippy::too_many_arguments)]
 fn scan_sidebar(
     profile: &AppProfile,
@@ -617,7 +617,7 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         self.root != self.app || matches!(self.console, NativeConsole::Background(_))
     }
     fn dispatches_routes(&self) -> bool {
-        // Not switched on (ADR 0343 D12): `navigate` dispatches nothing.
+        // Not switched on (archived ADR 0343 D12): `navigate` dispatches nothing.
         false
     }
     fn sole_window(&self) -> bool {
@@ -784,7 +784,7 @@ impl muster_agent::native_navigation::Host for NavigationHost<'_> {
         use muster_agent::ax_engine::host::{AxHost, Reading};
         let started = std::time::Instant::now();
         // The window's outermost web areas from one frame capture: a
-        // batched read per node, nothing below a web area (ADR 0343 D2).
+        // batched read per node, nothing below a web area (archived ADR 0343 D2).
         // A capture that stopped early still names the areas it met.
         let mut host = super::ax_capture::LiveHost::new(self.root.clone());
         let Ok(capture) = host.capture(
@@ -846,7 +846,7 @@ pub async fn select_session(
             trace: &trace,
             console: NativeConsole::observe(covered, Some(pid), focus),
             root: super::session_window::for_profile(&app, profile.controls())?,
-            // A covered window is guarded by its lease, not by focus (ADR 0351).
+            // A covered window is guarded by its lease, not by focus (ADR 0004).
             foreground: if !covered && focus == muster_agent::local_input::Owner::Process(pid) {
                 Some(super::input::quiet_foreground(pid).await?)
             } else {
@@ -1010,7 +1010,7 @@ impl Surface {
 /// Finds the surface of a session, looking as the caller's port priority
 /// says. A new periodic or background caller must run under
 /// `with_priority(Observation | Discovery)`: the default priority is an
-/// operation's, which waits for the app and looks again (ADR 0343 D5).
+/// operation's, which waits for the app and looks again (archived ADR 0343 D5).
 fn find_surface(
     profile: &AppProfile,
     app: &Element,
@@ -1018,7 +1018,7 @@ fn find_surface(
     resolver: &Resolver,
 ) -> Result<Surface, Error> {
     // An operation and an attach wait for the app; the periodic look of an
-    // attached session does not (ADR 0343 D5).
+    // attached session does not (archived ADR 0343 D5).
     let look = Look::of(super::ax_port::priority());
     find_surface_traced(profile, app, session, resolver, None, look)
 }
@@ -1057,10 +1057,10 @@ enum SurfaceScan {
     /// The control scan stopped early; Shared Rust decides whether to repeat.
     Incomplete(muster_agent::native_scan::ScanStop),
     /// No view shows the session and the app has not built its tree, so
-    /// that proves nothing yet (ADR 0343 D5). With the empty web areas met.
+    /// that proves nothing yet (archived ADR 0343 D5). With the empty web areas met.
     NotReady(muster_agent::ax_engine::surface::TreeState, Vec<Element>),
     /// A conversation on screen whose session could not be proven, with
-    /// the reason's name and what the frame read (ADR 0343 D13).
+    /// the reason's name and what the frame read (archived ADR 0343 D13).
     Unproven {
         reason: &'static str,
         nodes: usize,
@@ -1104,7 +1104,7 @@ fn find_surface_traced(
                     ));
                 }
                 // Ask the app for its tree again and have the renderer
-                // serialize what it holds (a read-only hit test, ADR 0007).
+                // serialize what it holds (a read-only hit test, ADR 0004).
                 // Nothing is activated, raised or opened. Every caller does
                 // this; only one that waits also looks again here.
                 if let Some(process) = app.pid().map(Element::application) {
@@ -1205,7 +1205,7 @@ fn find_surface_traced(
     }
 }
 
-/// What a web area shows, by its own URL and title (ADR 0343 D2).
+/// What a web area shows, by its own URL and title (archived ADR 0343 D2).
 ///
 /// The resolver answers with a session or with nothing, and "nothing" is
 /// also its answer when the app's registry could not be read in time. A
@@ -1251,7 +1251,7 @@ fn scan_surface(
     trace: Option<&Trace>,
 ) -> Result<Surface, SurfaceScan> {
     use muster_agent::ax_engine::surface::{self, Sight, Views};
-    // One look, decided in Shared Rust (ADR 0343 D2, D3, D8): a frame
+    // One look, decided in Shared Rust (archived ADR 0343 D2, D3, D8): a frame
     // capture from the application, every web area with its key, and the
     // controls of the one view that shows the session. A conversation's
     // view is resolved from its own key; its transcript is never read.
@@ -1490,7 +1490,7 @@ fn find_controls(profile: &AppProfile, web_area: &Element) -> Controls {
 }
 
 /// For a walk from a conversation's web area that skips the profile's
-/// panels as the control scan does (ADR 0307): whether `element` is one,
+/// panels as the control scan does (ADR 0006): whether `element` is one,
 /// kept but not walked below, and whether its children sit inside a
 /// landmark region. `in_region` says whether `element` does. The subrole
 /// is read only for a profile that skips panels.
@@ -1513,8 +1513,8 @@ fn find_controls_with_budget(
     use muster_agent::ax_engine::{controls, plan};
     let rules = profile.controls();
     // One bounded capture of the conversation's web area, decided in
-    // Shared Rust (ADR 0343 D2, D3). A transcript and, where the profile
-    // says so, the panels are kept as single nodes (ADR 0307).
+    // Shared Rust (archived ADR 0343 D2, D3). A transcript and, where the profile
+    // says so, the panels are kept as single nodes (ADR 0006).
     use muster_agent::ax_engine::host::{AxHost, Reading};
     let mut host = super::ax_capture::LiveHost::new(web_area.clone());
     let mut descent = plan::controls(rules);
@@ -1811,7 +1811,7 @@ impl NativeAppController {
     }
 
     /// Input that could reach this app since attach; a person's use of other
-    /// apps does not change it (ADR 0115).
+    /// apps does not change it (ADR 0006).
     fn input_generation(&self) -> u64 {
         target_input_generation(self.pid)
     }
@@ -1940,7 +1940,7 @@ impl NativeAppController {
         let mut previous_process = None;
         let mut next_observation = std::time::Instant::now();
         // A session whose view is not shown fails every look the same way;
-        // look less often until one finds it again (ADR 0343 D1).
+        // look less often until one finds it again (archived ADR 0343 D1).
         let mut backoff = muster_agent::ax_engine::port::ObservationBackoff::default();
         loop {
             tokio::time::sleep(STATE_POLL).await;
@@ -2068,7 +2068,7 @@ impl NativeAppController {
     }
 
     /// `observe` for a caller that is not an operation: its walks give way
-    /// to one (ADR 0343 D1).
+    /// to one (archived ADR 0343 D1).
     async fn observe_at(&self, priority: super::ax_port::Priority) -> bool {
         let _observation = self.observation.lock().await;
         let (root, web_area) = {
@@ -3056,7 +3056,7 @@ impl Controller for NativeAppController {
         let pressed = button.press_timed();
         trace.record(format_args!("{}", pressed.fields()));
         // AX can report an error after delivering a press: only a status
-        // that reached no control is "not sent" (ADR 0414).
+        // that reached no control is "not sent" (ADR 0006).
         if let Some(failure) = pressed.failure("approval_press") {
             log::info!("{}", failure.line(&Default::default()));
             let code = failure.code.unwrap_or_default();
@@ -3214,7 +3214,7 @@ impl Controller for NativeAppController {
             }));
         };
         // The composer's state from a capture, as the settle compares it
-        // after the press (ADR 0414). A capture that does not show this
+        // after the press (ADR 0006). A capture that does not show this
         // Stop as the composer's button leaves the press unjudged.
         let before = self.stop_look(&web_area, STOP_LOOK_BUDGET);
         let mut trace = Trace::new("interrupt", self.profile.app.provider, &self.session);
@@ -3225,7 +3225,7 @@ impl Controller for NativeAppController {
         let pressed = stop.press_timed();
         trace.record(format_args!("{}", pressed.fields()));
         // A Stop that errored may still have fired: the ledger must keep
-        // it undecided, never "not sent" (ADR 0414).
+        // it undecided, never "not sent" (ADR 0006).
         if let Some(failure) = pressed.failure("stop_press") {
             log::info!("{}", failure.line(&Default::default()));
             let code = failure.code.unwrap_or_default();
@@ -3276,10 +3276,10 @@ fn screen_locked() -> bool {
 
 /// The budget of one controls capture a Stop settle reads: the controls
 /// plan keeps the transcript as one node, so a capture is short, but an
-/// incomplete one proves nothing (ADR 0414).
+/// incomplete one proves nothing (ADR 0006).
 const STOP_LOOK_BUDGET: Duration = Duration::from_millis(600);
 
-/// Whether the daemon may drive `pid` as `profile`'s app (ADR 0414): the
+/// Whether the daemon may drive `pid` as `profile`'s app (ADR 0006): the
 /// settled Accessibility trust, explained by the lock first when it says
 /// no, then the code signature. Blocking: an untrusted reading is read
 /// again for up to 1.5 s.
@@ -3295,7 +3295,7 @@ fn admission(profile: &'static AppProfile, pid: u32) -> Result<(), Error> {
 }
 
 /// `1` when the target `pid` is in front now and `before` was another
-/// app: the delivering step brought it forward (ADR 0414). Content-free.
+/// app: the delivering step brought it forward (ADR 0006). Content-free.
 fn took_foreground(pid: u32, before: muster_agent::local_input::Owner) -> u8 {
     use muster_agent::local_input::Owner;
     let target = Owner::Process(pid);

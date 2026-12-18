@@ -77,7 +77,7 @@ function AllDevicesGlyph(color: ResourceColor) {
 }
 
 /**
- * The device switcher above Agents and Terminals (ADR 0389). Rust orders
+ * The device switcher above Agents and Terminals (ADR 0020). Rust orders
  * `ViewModel.device_picker` (this device, online, offline) and says when
  * there are too many for chips: then the row shows "All devices", the
  * chosen device and a button with the online count that opens a searchable

@@ -186,7 +186,7 @@ fun AgentsScreen(core: MusterCore, vm: ViewModel) {
         DeviceTabs(vm, agents.deviceId, select = { core.openAgents(it) }, details = { core.selectDevice(it) })
         PullToRefreshBox(isRefreshing = false, onRefresh = { core.openAgents(agents.deviceId) }, modifier = Modifier.fillMaxWidth().weight(1f)) {
             LazyColumn(Modifier.fillMaxSize()) {
-                // One form for every provider a device offers (ADR 0389).
+                // One form for every provider a device offers (ADR 0020).
                 if (agents.newSession.devicesList.isNotEmpty()) {
                     item(key = "new-session") {
                         TextButton(onClick = { creating = true }, enabled = !agents.newSession.creating, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -561,7 +561,7 @@ fun ChatComposer(
     chat: ChatView,
     modifier: Modifier = Modifier,
     stacked: Boolean = false,
-    /** The device's voice settings, for the setup sheet the mic opens before a service is configured (ADR 0389). */
+    /** The device's voice settings, for the setup sheet the mic opens before a service is configured (ADR 0020). */
     voiceInput: VoiceInputStatus = VoiceInputStatus.getDefaultInstance(),
 ) {
     val context = LocalContext.current
@@ -670,7 +670,7 @@ fun ChatComposer(
                     }
                 }
                 // The provider's suggested next prompt is the empty field's
-                // ghost text (the core's placeholder); Tab or Use takes it (ADR 0413).
+                // ghost text (the core's placeholder); Tab or Use takes it (ADR 0010).
                 val suggesting = text.isEmpty() && chat.composerSuggestion.isNotEmpty()
                 val acceptSuggestion = {
                     val accepted = suggesting && !busy
@@ -1009,7 +1009,7 @@ fun WorkingGroup(block: ChatBlock, core: MusterCore?) {
     }
 }
 
-/** "0:45", "1:12", "1:02:03": a stopwatch of whole seconds since a running turn started (ADR 0411). */
+/** "0:45", "1:12", "1:02:03": a stopwatch of whole seconds since a running turn started (ADR 0010). */
 fun elapsedLabel(seconds: Long): String {
     val s = maxOf(0L, seconds)
     val (h, m, sec) = Triple(s / 3600, s % 3600 / 60, s % 60)
@@ -1017,7 +1017,7 @@ fun elapsedLabel(seconds: Long): String {
 }
 
 /**
- * "Working · 3.4k tokens · 1:12" (ADR 0411): Rust decides the start time and
+ * "Working · 3.4k tokens · 1:12" (ADR 0010): Rust decides the start time and
  * the token label, and leaves out what it does not know; only the clock is
  * computed here. Tabular digits keep the clock's width steady as it ticks.
  */
@@ -1043,7 +1043,7 @@ private fun rememberWorkingTitle(block: ChatBlock): String {
 }
 
 /**
- * An expanded group whose steps are not loaded yet (ADR 0160). Rust decides
+ * An expanded group whose steps are not loaded yet (ADR 0010). Rust decides
  * the state; this asks for the steps when shown and offers a retry.
  */
 @Composable

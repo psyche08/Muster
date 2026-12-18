@@ -1,4 +1,4 @@
-//! Hourly log upload (ADR 0228): the daemon hands `muster_logs::upload` its
+//! Hourly log upload (ADR 0022): the daemon hands `muster_logs::upload` its
 //! log files, its state file, and who it is at each upload (device key,
 //! network, the names redaction must replace). Scanning, redaction,
 //! scheduling and the cursors are muster-logs'.
@@ -46,7 +46,7 @@ fn identity(daemon: &Weak<Daemon>) -> Option<Identity> {
     identity_of(&*daemon.upgrade()?)
 }
 
-/// Who this device is for an upload or a problem report (ADR 0391); `None`
+/// Who this device is for an upload or a problem report (ADR 0022); `None`
 /// while the daemon stops.
 pub(crate) fn identity_of(daemon: &Daemon) -> Option<Identity> {
     if daemon.closing.load(std::sync::atomic::Ordering::Relaxed) {

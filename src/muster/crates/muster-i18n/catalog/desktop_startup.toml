@@ -1,5 +1,5 @@
 # What the desktop app says before its main page when the background
-# service cannot be prepared (ADR 0021, ADR 0227).
+# service cannot be prepared (ADR 0018).
 
 [busy]
 en = "Desktop startup is already in progress"

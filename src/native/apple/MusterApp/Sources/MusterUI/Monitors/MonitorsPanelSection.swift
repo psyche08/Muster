@@ -1,4 +1,4 @@
-// The panel's Displays section, this Mac only (ADR 0437 §7, ADR 0436 §6,
+// The panel's Displays section, this Mac only (archived ADR 0437 §7, archived ADR 0436 §6,
 // menu-bar-ui §3.1, §4.7 and §4.9): each group's rows with a brightness
 // slider that follows Rust's `apply`, the write states, Disconnect…
 // confirmed inline, the Disconnected list with Reconnect and Forget, then

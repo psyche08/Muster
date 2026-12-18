@@ -1,4 +1,4 @@
-//! Problem reports (ADR 0391). A member who may read agent sessions here
+//! Problem reports (ADR 0022). A member who may read agent sessions here
 //! prepares a report: the tails of this device's logs and the chosen sessions
 //! rendered as Markdown, all redacted on this device with the log upload's
 //! redactor. It is kept here for review; only a submit from the same caller

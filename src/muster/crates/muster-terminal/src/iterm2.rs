@@ -369,7 +369,7 @@ impl Iterm2 {
         Ok((lines, (x, y)))
     }
 
-    /// The session profile's colours, font and cursor (ADR 0376). Display
+    /// The session profile's colours, font and cursor (ADR 0015). Display
     /// only; a refusal or an older iTerm2 leaves the client's default.
     pub async fn theme(&self, session: &str) -> Result<TerminalTheme, Error> {
         let reply = self
@@ -708,7 +708,7 @@ impl Iterm2 {
             lines
                 .iter()
                 // Cells for current clients; characters for clients that
-                // draw one character per column (ADR 0376).
+                // draw one character per column (ADR 0015).
                 .map(|l| crate::row_cells(&l.text, &l.cells).max(l.text.chars().count() as u32))
                 .max()
                 .unwrap_or(0)
@@ -880,7 +880,7 @@ fn cell_style(style: &crate::proto::CellStyle) -> crate::grid::Style {
     Style { fg, bg, flags }
 }
 
-/// One iTerm2 line as a row (ADR 0376): its characters, one style unit and
+/// One iTerm2 line as a row (ADR 0015): its characters, one style unit and
 /// one cell width each, then the styles of the blank cells past the text.
 /// A cell holding several code points gives the first its cell and the rest
 /// none; the empty cell after a wide character is that character's right half

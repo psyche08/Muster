@@ -343,7 +343,7 @@ mod tests {
     }
 
     /// `agents:catdesk` names a provider this version no longer has (ADR
-    /// 0447): a scope granted before its removal still shows, by its own
+    /// 0013): a scope granted before its removal still shows, by its own
     /// name, so the admin sees it and can turn it off, and saving the
     /// editor neither drops it unseen nor fails.
     #[test]

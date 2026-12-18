@@ -61,7 +61,7 @@ expire after 14 days. The emulator installs the unsigned HAP.
 ### Release on GitHub
 
 The signed HAP is also an asset of the product's GitHub release, where the
-update reminder looks for it (ADR 0419):
+update reminder looks for it (ADR 0021):
 
 ```sh
 ../../../muster/deploy/phone/publish-github.py v1.6.2 \
@@ -73,10 +73,10 @@ release profile of distribution type `internaltesting`, not DevEco's
 automatic debug signature. The signing material stays on the release Mac,
 outside the repository. Only the devices that profile lists can install it,
 with `hdc install` or through the install manifest below. A phone cannot
-install a HAP downloaded from the release page (ADR 0535). Mirror the install
+install a HAP downloaded from the release page (ADR 0021). Mirror the install
 manifest before adding `--publish`.
 
-### Install manifest (ADR 0535)
+### Install manifest (ADR 0021)
 
 A phone installs a newer version through the system's designated-device
 installer. When the update reminder finds a signed manifest for that version
@@ -150,7 +150,7 @@ highlights are a tint of the accent.
 
 ## Strings and language
 
-The shell's display text is English and Simplified Chinese (ADR 0412). It
+The shell's display text is English and Simplified Chinese (ADR 0018). It
 lives in `entry/src/main/resources/base/element/string.json` (English, the
 fallback for every other language) and `resources/zh_CN/element/string.json`
 with the same keys; only `module_desc` and `entry_desc` are base-only.
@@ -330,7 +330,7 @@ MacBook's layout (`MacLayout.ts`, US ANSI): `` ` ``1–0 `-` `=` delete, tab
 Q–P `[` `]` `\`, caps lock A–L `;` `'` return, shift Z–M `,` `.` `/` shift,
 then fn/🌐, control, option, command, the space bar, command, option and
 control, with each key's width in proportion so the columns line up. Above
-the number row an edit row (ADR 0389) holds copy, paste, Home, End, Page Up,
+the number row an edit row (ADR 0020) holds copy, paste, Home, End, Page Up,
 Page Down and the four arrows; a terminal adds esc and F1–F12 above that. Letter caps show capitals, symbol
 caps both characters, and Shift types the upper one. As with macOS Pinyin, a
 tap on caps lock switches 中/英 and holding it locks capitals; in Chinese the

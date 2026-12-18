@@ -1,4 +1,4 @@
-//! Volatile, single-use handoffs for an already authorized CLI session (ADR 0475).
+//! Volatile, single-use handoffs for an already authorized CLI session (ADR 0005).
 use crate::{Daemon, Error};
 use muster_core::{
     DeviceId, DeviceKind,

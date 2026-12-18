@@ -2,7 +2,7 @@
 //!
 //! A message is [`Text`]: its `Display` is the English, which logs and
 //! code that compares error text use, and [`Error::named`] is the catalog
-//! name a client renders in its own language (ADR 0412 slice 3b).
+//! name a client renders in its own language (archived ADR 0412 slice 3b).
 
 use crate::display_text::Text;
 
@@ -47,7 +47,7 @@ mod tests {
     use super::*;
 
     /// The English stays what logs and comparisons read; the name is the
-    /// message alone, for a client to render (ADR 0412 slice 3b).
+    /// message alone, for a client to render (archived ADR 0412 slice 3b).
     #[test]
     fn an_error_keeps_its_english_and_names_its_message() {
         let error = Error::Invalid(crate::display!(agent_errors::EMPTY_MESSAGE));

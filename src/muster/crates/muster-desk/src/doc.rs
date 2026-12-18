@@ -3,7 +3,7 @@
 // Copyright (c) 2026 Sheng. The full MIT notice is in
 // docs/third-party/flowbar-MIT.txt.
 
-//! The desk's shared layout document (ADR 0425).
+//! The desk's shared layout document (ADR 0017).
 //!
 //! There is no arbiter. Every Mac keeps a [`Replica`] of one replicated
 //! document, [`DeskDoc`]: the layout (tiles in desk coordinates, plus the
@@ -48,7 +48,7 @@
 //! cannot see. A re-arrange is `arrange(peers, remembered: [applied,
 //! tiles])`, followed by the held layout's applied layer and tiles when it
 //! starts from a refused one. An arrangement that places fewer than two
-//! Macs is left out of `remembered` (ADR 0451): it says nothing about where
+//! Macs is left out of `remembered` (ADR 0017): it says nothing about where
 //! Macs are relative to each other, so two Macs that meet with layouts of
 //! their own are both placed afresh, the lower `DeviceId` at its native
 //! coordinates, and both compute the same layout. The arranger is
@@ -59,7 +59,7 @@
 //! **Placement.** Where the Macs sit relative to each other is the owner's
 //! choice: [`Replica::place`] puts one Mac on a side of another and commits
 //! it as an Apply, so the applied layer keeps it through later re-arranges
-//! (ADR 0451). The automatic placement is only a starting point.
+//! (ADR 0017). The automatic placement is only a starting point.
 //!
 //! **Bounds.** Stamps have `lamport < 2^62` and an author exactly a
 //! `DeviceId` long; local stamps use `checked_add` and are never written at
@@ -330,7 +330,7 @@ pub enum DocError {
     /// The arrangement has no tiles.
     Empty,
     /// The device has no tiles on the layout, so nothing can be placed
-    /// beside it (ADR 0451).
+    /// beside it (ADR 0017).
     NotPlaced(DeviceId),
     /// A Mac cannot be placed beside itself.
     NextToItself(DeviceId),
@@ -738,7 +738,7 @@ impl Replica {
     /// misrepresents them, or it refused a newer layout that misrepresents
     /// a connected member (nobody else may correct that one). Only the
     /// displays and their native rectangles count: a new name or built-in
-    /// flag moves no tile, so it writes no new layout revision (ADR 0451).
+    /// flag moves no tile, so it writes no new layout revision (ADR 0017).
     pub fn rearrange_due(&self) -> bool {
         let Some(own) = &self.own else {
             return false;
@@ -764,7 +764,7 @@ impl Replica {
     /// applied layer and tiles, so a pair the held layout arranged keeps its
     /// place beside a newer layout that left it out. An arrangement that
     /// places fewer than two Macs records nothing about where Macs are
-    /// relative to each other and is left out (ADR 0451): two Macs that
+    /// relative to each other and is left out (ADR 0017): two Macs that
     /// meet with layouts of their own are both newcomers, the one with the
     /// lower `DeviceId` keeps its native coordinates and the other joins
     /// it, so both compute the same layout whichever of theirs was newer. A
@@ -923,7 +923,7 @@ impl Replica {
         self.write_layout(draft.to_vec(), applied)
     }
 
-    /// Places `device` on `side` of `of` (ADR 0451), the owner's one
+    /// Places `device` on `side` of `of` (ADR 0017), the owner's one
     /// arrangement action. `device` keeps its native arrangement and moves
     /// as a whole so that its anchor display touches `of`'s anchor display
     /// on that side ([`arrange::place`]), sliding further along the same
@@ -1229,7 +1229,7 @@ impl Replica {
     }
 }
 
-/// One display of a Mac being placed or placed beside (ADR 0451).
+/// One display of a Mac being placed or placed beside (ADR 0017).
 struct Placing {
     uuid: String,
     name: String,
@@ -1271,7 +1271,7 @@ fn close(a: &Rect, b: &Rect) -> bool {
 }
 
 /// Whether `panels` place at least two Macs: only then do they record
-/// where Macs are relative to each other (ADR 0451).
+/// where Macs are relative to each other (ADR 0017).
 fn relates_macs(panels: &[Panel]) -> bool {
     panels
         .first()
@@ -2314,7 +2314,7 @@ mod tests {
         ));
     }
 
-    // Placement (ADR 0451).
+    // Placement (ADR 0017).
 
     fn screen(
         uuid: &str,
@@ -2607,7 +2607,7 @@ mod tests {
     }
 
     /// The anchor is a Mac's only built-in display; from a Mac that sends
-    /// no built-in flag (older than ADR 0451), its main display.
+    /// no built-in flag (older than archived ADR 0451), its main display.
     #[test]
     fn place_falls_back_to_the_main_display() {
         let own_a = inventory(1, &[screen("a1", 0.0, 0.0, 1000.0, 700.0, false)]);
@@ -2812,7 +2812,7 @@ mod tests {
 
     /// A display's new name or built-in flag moves no tile, so no
     /// re-arrange is due and no layout revision is written, also against a
-    /// basis stored before ADR 0451 with every flag false. Only the
+    /// basis stored before archived ADR 0451 with every flag false. Only the
     /// displays and their native rectangles count, in any order.
     #[test]
     fn flag_or_name_change_needs_no_rearrange() {

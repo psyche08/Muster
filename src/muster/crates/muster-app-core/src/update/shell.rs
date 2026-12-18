@@ -224,7 +224,7 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
             reconnect(state, ctx);
             terminals::foreground_terminal(state, ctx);
             super::send_recovery::restore(state, ctx);
-            // Phones stay in memory for days between launches (ADR 0417).
+            // Phones stay in memory for days between launches (ADR 0021).
             super::app_update::launch(state, ctx);
         }
         app::Lifecycle::Background => {
@@ -234,7 +234,7 @@ pub fn lifecycle(state: &mut State, ctx: &Ctx, event: app::Lifecycle) {
             }
             multica::background(state);
             // The main list stops; the menu bar feed (`menu_watches`, ADR
-            // 0435) and the desk watch (ADR 0436) do not: a desktop's panel
+            // 0017) and the desk watch (ADR 0017) do not: a desktop's panel
             // and icon follow sessions and sharing while every window is
             // closed.
             state.catalog_watches.clear();
@@ -293,7 +293,7 @@ pub(super) fn reconnect(state: &mut State, ctx: &Ctx) {
     activate_network(state, ctx);
     ctx.backend.network_changed();
     load_basics(state, ctx);
-    // A runtime that was not up at launch answers now (ADR 0503).
+    // A runtime that was not up at launch answers now (ADR 0010).
     super::voice::ensure_loaded(state, ctx);
     if state.workspace() == Screen::Agents {
         load_catalog(state, ctx);

@@ -1,4 +1,4 @@
-//! Orca's runtime RPC, the control route of ADR 0340: one JSON line per
+//! Orca's runtime RPC, the control route of ADR 0011: one JSON line per
 //! request and one per reply over the Unix socket the running app names in
 //! `orca-runtime.json`.
 //!
@@ -58,7 +58,7 @@ pub const MAX_SERVER_PROTOCOL: i64 = 3;
 pub const MAX_PROMPT: usize = 256 * 1024;
 
 const STRUCTURED: &str = "agent-session.structured.v1";
-/// A host that keeps receipts of keyed terminal prompts (ADR 0446).
+/// A host that keeps receipts of keyed terminal prompts (ADR 0011).
 pub const TERMINAL_PROMPT_DELIVERY: &str = "terminal.prompt-delivery.v1";
 /// A host that names the agent an Orca pane runs.
 pub const TERMINAL_AGENT_ID: &str = "terminal.agent-id.v1";
@@ -368,7 +368,7 @@ impl Method {
             | Method::TerminalAgentStatus => &[],
             Method::TerminalAgentId => &[TERMINAL_AGENT_ID],
             // Without it a keyed prompt is typed as raw input, with no
-            // receipt and no replay (ADR 0446).
+            // receipt and no replay (ADR 0011).
             Method::TerminalSend => &[TERMINAL_PROMPT_DELIVERY],
             // Without the fence a replay of a key Orca never saw would be
             // run as a first send.
@@ -785,7 +785,7 @@ impl Request {
 
     // The three requests below serve session creation. Their parameters
     // are Orca 1.4.278's own schemas, read from the installed app; none has
-    // been sent to a running instance yet (ADR 0340, "To confirm on a
+    // been sent to a running instance yet (ADR 0011, "To confirm on a
     // running instance").
 
     /// The Orca workspace at `directory`, a folder workspace included.
@@ -879,7 +879,7 @@ impl Request {
 
     /// The terminal that shows an Orca pane, by the pane's key: `agent.show`
     /// names a terminal agent's panes by key, and `terminal.send` takes only
-    /// a terminal handle (ADR 0446).
+    /// a terminal handle (ADR 0011).
     pub fn terminal_resolve_pane(pane: &str, worktree: &str) -> Result<Self, Error> {
         let mut params = Map::new();
         params.insert("paneKey".into(), json!(bounded("Orca pane", pane, 512)?));
@@ -916,7 +916,7 @@ impl Request {
     }
 
     /// A prompt for the agent CLI in the Orca terminal `handle`, sent the
-    /// way Orca keeps a receipt of (ADR 0446): typed and submitted as the
+    /// way Orca keeps a receipt of (ADR 0011): typed and submitted as the
     /// person at the Mac would, keyed by `request` (a UUID), with Orca
     /// watching up to `wait` for the agent to start a turn. Orca answers a
     /// repeated `request` with its receipt and never types it twice;
@@ -950,7 +950,7 @@ impl Request {
         params.insert("enter".into(), json!(true));
         params.insert("agentPrompt".into(), json!(true));
         // Orca keeps a receipt only for a prompt from its own desktop
-        // client; the owner decided Muster sends as one (ADR 0446).
+        // client; the owner decided Muster sends as one (ADR 0011).
         params.insert("client".into(), json!({"id": CLIENT_ID, "type": "desktop"}));
         params.insert(
             "waitSubmitMs".into(),
@@ -1042,7 +1042,7 @@ pub struct Refusal {
 
 /// The codes Orca answers with before the handler of a request runs, so
 /// that nothing was started. From Orca 1.4.278's installed code, not
-/// confirmed on a running instance (ADR 0340, section 13): the dispatcher's
+/// confirmed on a running instance (ADR 0011, section 13): the dispatcher's
 /// admission (unknown method, scope, parameters, runtime fence) and the
 /// admission of a mutation (the feature is off, the operation id is in use
 /// or its ledger is full, the chat is unknown). A code that is not listed
@@ -1345,7 +1345,7 @@ impl std::fmt::Display for CallError {
 #[derive(Clone, Debug)]
 pub struct Config {
     /// The route's switch. Off by default: turning it on is the owner's
-    /// decision to let Muster use Orca's local credential (ADR 0340).
+    /// decision to let Muster use Orca's local credential (ADR 0011).
     pub enabled: bool,
     /// Orca's data directory.
     pub home: PathBuf,
@@ -1983,7 +1983,7 @@ mod tests {
     }
 
     /// A terminal prompt carries its key beside `params`, where Orca reads
-    /// it, and a replay asks for the replay-only contract (ADR 0446).
+    /// it, and a replay asks for the replay-only contract (ADR 0011).
     #[test]
     fn a_terminal_prompt_is_keyed_on_the_request_line() {
         const KEY: &str = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";

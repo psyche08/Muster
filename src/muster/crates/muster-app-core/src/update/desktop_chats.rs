@@ -455,15 +455,15 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
 }
 
 /// Reads the open session's model and effort once, unasked, where reading
-/// can never need Locked Use (ADR 0377): a Codex or Claude Code CLI child,
+/// can never need Locked Use (ADR 0010): a Codex or Claude Code CLI child,
 /// which the host daemon serves whether or not it is locked. Every app
 /// session waits until the person opens the composer's model menu: a
 /// desktop app's pickers are read through Accessibility, and even an app
 /// with its own local interface (Orca IDE) is a Locked Use operation when a
 /// remote device asks a locked Mac.
 ///
-/// Only while the session's CLI child is running (ADR 0540, amending ADR
-/// 0377): reading models starts a child for a session that has none, so
+/// Only while the session's CLI child is running (ADR 0008, amending ADR
+/// 0010): reading models starts a child for a session that has none, so
 /// opening a chat would leave one behind for nothing. The composer's model
 /// menu (`ChatOptionsLoad`) still reads them, starting a child if it must.
 pub(super) fn auto_options(state: &mut State, ctx: &Ctx) {
@@ -719,7 +719,7 @@ mod quiet_options_tests {
         }
     }
 
-    /// ADR 0377: only a CLI session reads its models when the chat opens.
+    /// ADR 0010: only a CLI session reads its models when the chat opens.
     /// An app session, even one with its own local interface, waits for the
     /// user to open the model menu: on a locked Mac that read is a Locked
     /// Use operation.
@@ -755,7 +755,7 @@ mod quiet_options_tests {
         assert!(!reads_options_quietly(&read_only));
     }
 
-    /// ADR 0540 amends ADR 0377: opening a CLI chat whose child is not
+    /// ADR 0008 amends archived ADR 0377: opening a CLI chat whose child is not
     /// running reads no models, since the read would start a child only to
     /// leave it behind. The composer's model menu still reads them.
     #[tokio::test]

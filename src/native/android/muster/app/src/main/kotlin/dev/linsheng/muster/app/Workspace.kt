@@ -90,7 +90,7 @@ fun WorkspaceSwitcher(core: MusterCore, vm: ViewModel) {
 }
 
 /**
- * The device switcher above Agents and Terminals (ADR 0389). Rust orders the
+ * The device switcher above Agents and Terminals (ADR 0020). Rust orders the
  * devices; a few show as chips, more as the current choice and a searchable
  * list grouped by presence. A long press opens a device's details.
  */

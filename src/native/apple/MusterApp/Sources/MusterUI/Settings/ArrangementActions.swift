@@ -2,7 +2,7 @@
 import MusterCore
 import SwiftUI
 
-/// What the arrangement sheet sends (ADR 0438 §5). Edits to the draft are
+/// What the arrangement sheet sends (archived ADR 0438 §5). Edits to the draft are
 /// typed `DeskIntent`s that app-core keeps in its draft; the toolbar's
 /// buttons are the draft's `PanelAction`s, sent as `menu_action` on
 /// `draft.key`. Whether a button or a place may be used is Rust's
@@ -15,7 +15,7 @@ struct ArrangementActions {
         desk(.selectTile(key))
     }
 
-    /// A drag's position, and `end` on release (ADR 0436 §10: `end` commits
+    /// A drag's position, and `end` on release (archived ADR 0436 §10: `end` commits
     /// the snapped position).
     func drag(_ drag: ArrangementDrag, end: Bool) {
         desk(.dragTile(drag.intent(end: end)))
@@ -40,7 +40,7 @@ struct ArrangementActions {
     }
 
     /// "Right of Mac-A" on a Mac's label tile: puts that Mac on that side
-    /// at once (ADR 0451). A place Rust disabled sends nothing.
+    /// at once (ADR 0017). A place Rust disabled sends nothing.
     func place(_ tile: Muster_App_DeskTileView, _ option: Muster_App_DeskPlaceOption) {
         guard option.enabled else { return }
         desk(.place(Muster_V1_DeskPlace.with {
@@ -55,7 +55,7 @@ struct ArrangementActions {
     }
 }
 
-/// When the arrangement sheet shows (ADR 0438 §5): over Settings › Shared
+/// When the arrangement sheet shows (archived ADR 0438 §5): over Settings › Shared
 /// Macs while the draft is open. Only Rust closes it, by dropping the
 /// draft, so a window that closes and opens again shows it again.
 enum ArrangementPresentation {
@@ -66,7 +66,7 @@ enum ArrangementPresentation {
     /// The sheet's `isPresented`. Cancel, Escape and an accepted Apply
     /// close it from Rust; a window that closes takes the sheet with it and
     /// sends nothing, so the draft is kept and the sheet is back with the
-    /// window (ADR 0436 §10).
+    /// window (archived ADR 0436 §10).
     static func presented(_ desk: Muster_App_DeskView, on page: SettingsCategory) -> Binding<Bool> {
         Binding(get: { shows(desk, on: page) }, set: { _ in })
     }

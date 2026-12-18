@@ -896,7 +896,7 @@ pub(crate) fn project_all(
     });
     Some(std::iter::once(call).chain(result).collect())
 }
-/// Turn usage of a paginated thread (ADR 0375). Its SQLite projection has no
+/// Turn usage of a paginated thread (ADR 0010). Its SQLite projection has no
 /// token records, but the app-server still writes the thread's rollout; read
 /// it incrementally with the transcript tracker and place each summary after
 /// the last item of its turn.
@@ -1885,7 +1885,7 @@ mod item_gap_tests {
         assert_eq!(shown[1].tool_status, "failed");
     }
 
-    /// ADR 0413: a paginated thread's catalog path is the shared history
+    /// ADR 0010: a paginated thread's catalog path is the shared history
     /// database, so its newest turn comes from `thread_turns`, and a store
     /// without that table falls back to the thread's own rollout.
     #[test]

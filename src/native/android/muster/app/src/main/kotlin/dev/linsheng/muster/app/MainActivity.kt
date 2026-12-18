@@ -36,7 +36,7 @@ class MainActivity : FragmentActivity() {
         model.presenceAuthorizer = ::authorize
         model.localAuthenticator = ::authenticate
         // The core outlives the activity, which is recreated when the app's
-        // language changes (ADR 0412): Rust text follows the language this
+        // language changes (ADR 0018): Rust text follows the language this
         // activity's resources resolved.
         model.core.setLocale(getString(R.string.core_locale))
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

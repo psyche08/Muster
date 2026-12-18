@@ -4,7 +4,7 @@
 // the compact form under its native navigation bar, which keeps the title and
 // the actions menu. Presentation only: every value comes from the Rust-owned
 // ChatView and every control sends an Intent or a shell-only preference. See
-// ADR 0086, ADR 0103 and ADR 0106.
+// ADR 0012 and ADR 0009.
 #if canImport(SwiftUI)
 import SwiftUI
 
@@ -37,7 +37,7 @@ struct SessionChromeActions {
     var files: () -> Void = {}
     var git: () -> Void = {}
     var sideChat: (Bool) -> Void = { _ in }
-    /// Opens the End process confirmation, which `ChatView` owns (ADR 0540).
+    /// Opens the End process confirmation, which `ChatView` owns (ADR 0008).
     var endProcess: () -> Void = {}
 }
 
@@ -79,7 +79,7 @@ struct SessionChromeHeader: View {
         }
         // The header's chips and tabs sit in fixed-height strips, so the
         // header's type stops growing at the default Dynamic Type size, as
-        // its fixed sizes did before the tokens (ADR 0342).
+        // its fixed sizes did before the tokens (ADR 0010).
         .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityIdentifier("session-chrome")
     }

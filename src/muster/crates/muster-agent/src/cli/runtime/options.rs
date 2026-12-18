@@ -1,4 +1,4 @@
-//! The model and reasoning effort of a native CLI session (ADR 0377).
+//! The model and reasoning effort of a native CLI session (ADR 0010).
 //!
 //! Codex lists its catalog with `model/list` and takes `model` and `effort`
 //! on `turn/start` ("for this turn and subsequent turns"). Claude Code lists
@@ -310,7 +310,7 @@ pub(super) fn shown(
     }
 }
 
-/// A CatBoss session's model is fixed at creation (ADR 0336).
+/// A CatBoss session's model is fixed at creation (ADR 0008).
 pub(super) fn fixed(session: &str, model: &str) -> AgentChatOptions {
     let (note, note_text) = crate::display!(chat_options::CATBOSS_MODEL_FIXED).split();
     AgentChatOptions {
@@ -393,7 +393,7 @@ mod tests {
         assert!(selected(&models, "", "model-z-9").is_none());
     }
 
-    /// ADR 0377: a model the CLI runs outside its list is named as it is.
+    /// ADR 0010: a model the CLI runs outside its list is named as it is.
     #[test]
     fn a_running_model_missing_from_the_catalog_is_listed() {
         let mut models = codex();
@@ -423,7 +423,7 @@ mod tests {
         );
     }
 
-    /// ADR 0377: a model change keeps an effort the new model offers and
+    /// ADR 0010: a model change keeps an effort the new model offers and
     /// otherwise replaces it, so the CLI never keeps one that is not shown.
     #[test]
     fn a_model_change_carries_or_replaces_the_effort() {

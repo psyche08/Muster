@@ -1,6 +1,6 @@
 //! Shared desktop updater. Velopack owns bundle replacement on macOS and
 //! Windows Installer applies signed patches to an MSI installation (ADR
-//! 0418); Muster owns network policy, signed-feed validation, downgrade
+//! 0021); Muster owns network policy, signed-feed validation, downgrade
 //! policy and UI state.
 pub mod auto;
 pub mod msi;
@@ -38,7 +38,7 @@ pub struct Lease {
 #[derive(Debug)]
 pub enum LeaseError {
     /// An unattended request found work in progress (a CLI turn, a remote
-    /// desktop); the next tick asks again (ADR 0417). Not an error to show.
+    /// desktop); the next tick asks again (ADR 0021). Not an error to show.
     Busy(String),
     Failed(String),
 }

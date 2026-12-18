@@ -30,7 +30,7 @@ const ATTRIBUTES: [&str; 14] = [
     "AXARIACurrent",
 ];
 /// [`ATTRIBUTES`], then the web element's class names: read only by the
-/// walks that tell elements apart by them (Orca's terminals, ADR 0502).
+/// walks that tell elements apart by them (Orca's terminals, ADR 0011).
 const ATTRIBUTES_WITH_CLASSES: [&str; 15] = [
     "AXRole",
     "AXSubrole",
@@ -78,7 +78,7 @@ fn snapshot_impl(
     } else {
         &ATTRIBUTES
     };
-    // A snapshot takes its turn at the app like any walk (ADR 0343 D1).
+    // A snapshot takes its turn at the app like any walk (archived ADR 0343 D1).
     let mut turn = super::ax_port::Turn::take(root);
     let started = Instant::now();
     let mut tree = AxTree {

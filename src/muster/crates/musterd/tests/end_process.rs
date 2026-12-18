@@ -1,4 +1,4 @@
-//! End process over RPC (ADR 0540) on Muster's own CLI children, played by
+//! End process over RPC (ADR 0008) on Muster's own CLI children, played by
 //! the deterministic native-CLI fixture. A paired phone ends them on a
 //! locked Mac with no Locked Use operation: End drives no window. Only the
 //! fixture children this test starts are ever signalled.
@@ -298,7 +298,7 @@ async fn run() {
     assert!(alive(owned_pid), "End stopped a Multica task's child");
     assert_eq!(host.store().ledger().status("end-owned").unwrap(), None);
 
-    // Archive in Muster (ADR 0212) ends an idle child and leaves a busy
+    // Archive in Muster (ADR 0004) ends an idle child and leaves a busy
     // one, whose next activity brings the session back.
     let archived = op_result(&client, archive(&busy, "archive-busy")).await;
     assert_eq!(archived.status(), Status::Applied, "{archived:?}");

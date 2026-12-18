@@ -328,7 +328,7 @@ fun TerminalGrid(terminal: TerminalView, core: MusterCore, modifier: Modifier) {
         for (line in terminal.linesList) {
             val top = line.index * cellHeight
             val baseline = top - metrics.ascent
-            // The core places every character (ADR 0376): text, style runs and
+            // The core places every character (ADR 0015): text, style runs and
             // the cursor count characters, `cell_widths` gives their cells.
             val layout = TerminalRowLayout(line.text, line.cellWidths.toByteArray())
             if (line.index == cursorY) cursorRow = layout

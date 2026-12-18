@@ -1,7 +1,7 @@
-//! Under musterd (ADR 0107) the forwarder's standard input is a pipe from
+//! Under musterd (ADR 0024) the forwarder's standard input is a pipe from
 //! its supervisor; when that closes, the forwarder exits rather than outlive
 //! a supervisor that could not stop it. A signal still ends it while that
-//! input stays open (ADR 0328), so musterd sees the exit and restarts it.
+//! input stays open (ADR 0024), so musterd sees the exit and restarts it.
 
 use std::io::Write;
 use std::path::PathBuf;

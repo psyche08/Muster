@@ -52,7 +52,7 @@ The project links and bundles cargo's outputs from `$CARGO_TARGET_DIR` when
 `xcodebuild` runs with it set, and from each workspace's own `target/`
 otherwise (Xcode opened from the Dock has no such variable). With it set,
 `addons/l4forwarder` builds into the same directory as `src/muster`
-([ADR 0140](../../../../docs/adr/0140-resolve-cargo-output-through-cargo-target-dir.md)).
+([ADR 0001](../../../../docs/adr/0001-repository-process.md)).
 
 Both targets carry the bundle id `dev.linsheng.muster` (one product on
 both platforms; it is also the APNs topic the relay's push hook uses).
@@ -83,7 +83,7 @@ differ.
 
 The daemon ships inside the bundle and launchd runs it from the system
 LaunchAgent `/Library/LaunchAgents/dev.linsheng.musterd.plist`
-([ADR 0227](../../../../docs/adr/0227-system-launchagent-startup-gate-and-full-restart.md)).
+([ADR 0018](../../../../docs/adr/0018-mac-app.md)).
 When musterd is not running the app asks before its main page; the first
 start (and any start after the LaunchAgent's definition changed) asks for
 the administrator's password to write that file. Upgrading the app with an
@@ -93,13 +93,13 @@ unchanged definition needs no password:
 |---|---|
 | `Muster.app/Contents/MacOS/musterd` | the daemon (copied by the MusterMac post-build script from cargo's `release/musterd`, under `$CARGO_TARGET_DIR` or `src/muster/target`; build it with `cargo build --release -p musterd --features sep`) |
 | `Muster.app/Contents/Helpers/muster` | the command line, same origin; `alias muster=/Applications/Muster.app/Contents/Helpers/muster` (not next to the app executable: `muster` and `Muster` collide on a case-insensitive volume). Every Muster process on the Mac runs from the installed bundle, none from a build tree |
-| `Muster.app/Contents/Helpers/muster-panel` | the AppKit panel helper: the idle-compaction banner ([ADR 0087](../../../../docs/adr/0087-idle-compaction-on-a-locked-or-busy-mac.md)) and the Locked Use console cover, each one borderless and non-activating, on a main thread the daemon has none of. Not in `Contents/MacOS`: an AppKit process there takes `Muster.app` as its main bundle and registers with Launch Services under the app's own bundle id, which hid the app's windows from the Accessibility API ([ADR 0128](../../../../docs/adr/0128-the-panel-helper-keeps-its-own-identity.md)). Build it with `cargo build --release -p muster-platform --bin muster-panel` |
-| `Muster.app/Contents/Helpers/l4forwarder` | the TCP/UDP forwarder addon ([ADR 0107](../../../../docs/adr/0107-l4forwarder-in-muster-app.md)), copied from `release/l4forwarder` under `$CARGO_TARGET_DIR` or `addons/l4forwarder/target`; build it with `(cd addons/l4forwarder && cargo build --release --locked)`. musterd runs it while `l4forwarder.json` is in the state directory |
+| `Muster.app/Contents/Helpers/muster-panel` | the AppKit panel helper: the idle-compaction banner ([ADR 0004](../../../../docs/adr/0004-locked-use.md)) and the Locked Use console cover, each one borderless and non-activating, on a main thread the daemon has none of. Not in `Contents/MacOS`: an AppKit process there takes `Muster.app` as its main bundle and registers with Launch Services under the app's own bundle id, which hid the app's windows from the Accessibility API ([ADR 0018](../../../../docs/adr/0018-mac-app.md)). Build it with `cargo build --release -p muster-platform --bin muster-panel` |
+| `Muster.app/Contents/Helpers/l4forwarder` | the TCP/UDP forwarder addon ([ADR 0024](../../../../docs/adr/0024-add-ons.md)), copied from `release/l4forwarder` under `$CARGO_TARGET_DIR` or `addons/l4forwarder/target`; build it with `(cd addons/l4forwarder && cargo build --release --locked)`. musterd runs it while `l4forwarder.json` is in the state directory |
 | `Muster.app/Contents/Resources/SystemLaunchAgent/dev.linsheng.musterd.plist` | the LaunchAgent template (`Apps/macOS/dev.linsheng.musterd.system.plist`); the app writes its bytes to a fresh `/Library/LaunchAgents/dev.linsheng.musterd.plist`, root:wheel 0644 |
 | `Muster.app/Contents/Library/LaunchAgents/dev.linsheng.musterd.plist` | the SMAppService plist of older installations (`Apps/macOS/dev.linsheng.musterd.plist`), kept only so the app can unregister that job when it moves it |
 | `~/Library/Application Support/Muster/` | store (`musterd.db`), socket (`musterd.sock`), the app's own state, and `l4forwarder.json` when forwarding is configured |
 | `~/Library/Logs/Muster/musterd.log` | the daemon's log (`musterd --log`); the addon's is `l4forwarder.log` beside it |
-| `~/Library/Logs/Muster/app.log` | the app's own log, from its shared-Rust core at info, kept to two files of 8 MiB (`app.log`, `app.log.1`; [ADR 0137](../../../../docs/adr/0137-keep-the-desktop-apps-log-in-a-file.md)) |
+| `~/Library/Logs/Muster/app.log` | the app's own log, from its shared-Rust core at info, kept to two files of 8 MiB (`app.log`, `app.log.1`; [ADR 0022](../../../../docs/adr/0022-diagnostics.md)) |
 
 The relay is set in the app (Settings › Relay) or with
 `muster relay muster.linsheng.dev:9443`; the daemon remembers it.
@@ -119,8 +119,7 @@ with software keys. Only the copy in `/Applications` touches launchd: a
 build run from DerivedData waits for a musterd you start yourself and says
 so before its main page.
 
-File protection (Settings › 文件保护, [ADR 0378](../../../../docs/adr/0378-endpoint-security-file-protection.md),
-[ADR 0501](../../../../docs/adr/0501-desk-fixes-and-file-access-policy-profile.md))
+File protection (Settings › 文件保护, [ADR 0023](../../../../docs/adr/0023-file-protection.md))
 needs Apple's Endpoint Security entitlement and provisioning profiles that
 carry it. `scripts/install-mac.sh` and releases build it in by default; a
 plain `xcodebuild -scheme MusterMac` leaves it out and keeps its signature:
@@ -161,7 +160,7 @@ Accessibility › musterd) and the LaunchAgent survive rebuilds.
 The script never writes `/Library/LaunchAgents`. It may reload a usable
 LaunchAgent that already matches the new bundle. Otherwise, on the next
 launch Muster asks macOS for administrator approval and writes a fresh plist
-from the template's bytes without copying extended attributes (ADR 0405).
+from the template's bytes without copying extended attributes (ADR 0018).
 Muster starts `musterd` automatically and registers `muster-helper` separately;
 macOS may still ask the owner to approve background services.
 
@@ -190,7 +189,7 @@ the join sheet shows the paste field; `muster invite` prints the text.
 
 The `MusterRemoteDebug` scheme builds a UI-test runner that lets a Mac (or an
 agent on it) see and drive the Muster app on a phone or simulator without
-Xcode's Device Hub window (ADR 0396). It drives the app by its release bundle
+Xcode's Device Hub window (ADR 0001). It drives the app by its release bundle
 id, `dev.linsheng.muster`, so it works with whatever build is installed —
 TestFlight, App Store or a development build — and never installs or replaces
 the app. The runner itself is `dev.linsheng.muster.remotedebug.xctrunner`,

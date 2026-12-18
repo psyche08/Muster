@@ -1,5 +1,5 @@
 # Status lines the daemon writes under Settings › Chrome extension, Vision and
-# Voice input (ADR 0412 slice 3). The daemon sends the name; the client
+# Voice input (archived ADR 0412 slice 3). The daemon sends the name; the client
 # renders it.
 
 [browser_connected]

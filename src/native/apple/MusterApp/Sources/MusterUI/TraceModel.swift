@@ -1,5 +1,5 @@
 // Presentation-only projection of the Rust-owned execution trace (DSH-style
-// session trace page, ADR 0083). Foundation only: no SwiftUI, so the ledger
+// session trace page, ADR 0007). Foundation only: no SwiftUI, so the ledger
 // grouping, three-lane timeline layout and formatting are unit-testable on
 // Linux CI. Nothing here decides trust or reconstructs session state: the
 // spans come from `chat.trace`, and missing timing stays missing.

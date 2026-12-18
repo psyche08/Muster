@@ -6,7 +6,7 @@ use std::path::PathBuf;
 pub use muster_proto::v1::{AgentMessage, AgentSession, PendingInteraction};
 
 /// A desktop app whose sessions the service reads: a handle to its profile
-/// (ADR 0341). The registry (`muster_core::apps`) and `profiles/*.toml` say
+/// (ADR 0013). The registry (`muster_core::apps`) and `profiles/*.toml` say
 /// which apps exist; code that means one particular app names the constant
 /// its module defines (`codex::PROVIDER`).
 #[derive(Clone, Copy)]
@@ -198,7 +198,7 @@ pub struct Message {
     pub questions: Vec<muster_proto::v1::InteractionQuestion>,
     pub preview_jpegs: Vec<Vec<u8>>,
     /// `text` as catalog text, when Muster wrote it (a Claude card body):
-    /// the client renders it in its own language (ADR 0412).
+    /// the client renders it in its own language (ADR 0018).
     pub text_text: Option<muster_proto::v1::DisplayText>,
 }
 

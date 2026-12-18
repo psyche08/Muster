@@ -1,4 +1,4 @@
-//! muster-i18n (ADR 0412): the display strings Rust produces for people,
+//! muster-i18n (ADR 0018): the display strings Rust produces for people,
 //! in English and Simplified Chinese.
 //!
 //! Every user-visible string a Rust ViewModel carries comes from the keyed
@@ -33,7 +33,7 @@ pub struct Key(u16);
 
 impl Key {
     /// The entry's dotted name, `<domain>.<key>`: what diagnostics print and
-    /// what another process sends to name the entry (ADR 0412 slice 3).
+    /// what another process sends to name the entry (archived ADR 0412 slice 3).
     pub fn name(self) -> &'static str {
         NAMES[self.0 as usize]
     }
@@ -199,7 +199,7 @@ fn placeholders(template: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Text another process sent as a catalog name and arguments (ADR 0412
+/// Text another process sent as a catalog name and arguments (ADR 0018
 /// slice 3), in the current locale. `None` when this build's catalog lacks
 /// the name or the arguments do not fill the entry's placeholders exactly,
 /// so the caller shows the sender's own text instead; never panics on what

@@ -47,7 +47,7 @@ pub const SCAN_RETRY_PAUSE: Duration = Duration::from_millis(100);
 ///
 /// A read the system refused with `kAXErrorAPIDisabled` (-25211) is not
 /// transient either: the daemon's Accessibility grant is stale, and only
-/// the person can renew it (ADR 0414).
+/// the person can renew it (ADR 0006).
 pub fn repeat_scan(stop: ScanStop, attempts: usize) -> bool {
     attempts < SCAN_ATTEMPTS
         && matches!(stop, ScanStop::NodeRead(code) if code != Some(crate::ax_engine::failure::API_DISABLED))
@@ -89,7 +89,7 @@ pub struct ViewPlace {
 /// The app's windows for a choice: those `AXWindows` listed, then its
 /// focused and its main window where the list left them out, once each.
 /// The list omits a window on another Space until something has read it,
-/// while the app still names it as focused or main (ADR 0414, after
+/// while the app still names it as focused or main (ADR 0006, after
 /// Orca's window inventory). `is_window` keeps out anything else.
 pub fn merge_windows<W: PartialEq + Clone>(
     listed: Vec<W>,

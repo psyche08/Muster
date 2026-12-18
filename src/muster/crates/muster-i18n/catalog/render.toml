@@ -1,5 +1,5 @@
 # The chat, device picker, join and Mac setup text the ViewModel projection
-# (muster-app-core render.rs) produces (ADR 0412).
+# (muster-app-core render.rs) produces (ADR 0018).
 
 # Why the composer takes no new message.
 [side_chat_ended_read_only]

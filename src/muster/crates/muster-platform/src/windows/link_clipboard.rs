@@ -75,7 +75,7 @@ fn formats() -> Result<Vec<u32>, Error> {
 }
 /// Count and classify format IDs only. Availability and size of the data
 /// are checked by save() immediately before a copy
-/// (`muster debug ax-code`; ADR 0398).
+/// (`muster debug ax-code`; ADR 0005).
 pub(super) fn borrowable() -> Result<(usize, bool), Error> {
     let hwnd = unsafe {
         CreateWindowExW(
@@ -105,7 +105,7 @@ pub(super) fn borrowable() -> Result<(usize, bool), Error> {
     ))
 }
 /// Copies of the clipboard's memory formats, or nothing when one of its
-/// formats cannot be put back faithfully (ADR 0398).
+/// formats cannot be put back faithfully (ADR 0005).
 fn save() -> Result<Vec<Saved>, Error> {
     let kept = native_code_send::restorable_clipboard(&formats()?).ok_or_else(unavailable)?;
     let mut total = 0usize;
@@ -210,7 +210,7 @@ pub(super) fn copied(
             let value = link();
             // Local input may have made the owner's own copy in Codex: that
             // copy is kept. A clipboard that still holds the thread link is
-            // put back either way, and the interruption reported (ADR 0398).
+            // put back either way, and the interruption reported (ADR 0005).
             let interrupted = super::chat::target_input_generation(pid) != input;
             if interrupted && value.is_err() {
                 return Err(unavailable());
@@ -370,7 +370,7 @@ mod tests {
             assert_eq!(link().unwrap(), original);
         }
         // An app's registered format (a browser's HTML) is put back with
-        // the text (ADR 0398).
+        // the text (ADR 0005).
         const FIXTURE: &[u8] = c"fixture".to_bytes_with_nul();
         let other =
             unsafe { RegisterClipboardFormatW(windows_sys::w!("Muster fixture custom data")) };

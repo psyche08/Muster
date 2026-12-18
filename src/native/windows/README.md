@@ -62,7 +62,7 @@ console. Task Scheduler starts the enrolled account's ordinary stream worker.
 The worker starts the private media engine only for an authorized viewer.
 While a UAC prompt holds the secure desktop, the service starts
 `muster-secure-surface.exe` for the worker so the viewer can see, but not
-answer, the prompt (ADR 0397). The physical console must
+answer, the prompt (ADR 0016). The physical console must
 provide a supported display surface. A disconnected RDP session can continue
 hosting the device daemon and its desktop application integrations.
 
@@ -148,7 +148,7 @@ Starting a real Wintun adapter requires Windows administrator approval.
 The desktop's own text lives in [Strings.resx](Strings.resx) (English, also
 the fallback for any other language) and
 [Strings.zh-Hans.resx](Strings.zh-Hans.resx) (Simplified Chinese), as
-[ADR 0412](../../../docs/adr/0412-display-strings-in-english-and-chinese.md)
+[ADR 0018](../../../docs/adr/0018-mac-app.md)
 describes. To add a string, add the same snake_case key, prefixed by its area
 (`chat_…`, `settings_…`, `common_…` for shared words), to both files with the
 same `{0}` placeholders, then show it with `L.T("key")` or
@@ -188,7 +188,7 @@ binary and source archives named in
 the packager fetches the same files from the MSYS2 repository. Each input
 is verified before extraction.
 
-### Build the MSI channel (ADR 0360, ADR 0418)
+### Build the MSI channel (ADR 0021)
 
 Use WiX 3.14, Python 3 and a verified, extracted x64 portable ZIP. Supply the signing certificate as a public DER-encoded .cer. Keep each baseline's extracted payload and its entire build output at their original paths for future patch builds. Use new output directories on the build volume.
 

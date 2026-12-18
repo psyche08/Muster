@@ -1,4 +1,4 @@
-//! Claude Desktop's own composer suggestion, read before forking (ADR 0442).
+//! Claude Desktop's own composer suggestion, read before forking (ADR 0007).
 //!
 //! Claude Desktop shows a predicted next prompt as ghost text in an empty
 //! composer and keeps it only in its page. When the session is already the
@@ -8,7 +8,7 @@
 //! Tab, read the value and restore the empty draft. It never navigates,
 //! never unlocks the Mac, never waits behind a person's operation and never
 //! sends Return. In every other case, or when the app has no suggestion, the
-//! temporary fork of ADR 0413 answers instead.
+//! temporary fork of ADR 0010 answers instead.
 
 use std::sync::{Arc, OnceLock, Weak};
 #[cfg(any(test, target_os = "macos"))]
@@ -51,7 +51,7 @@ impl DesktopFirst {
 }
 
 /// Providers whose desktop app's own suggestion is read first. Codex keeps
-/// its fork (ADR 0413): it is cheap, and Codex's Tab path is not verified
+/// its fork (ADR 0010): it is cheap, and Codex's Tab path is not verified
 /// on a device.
 fn reads_desktop(provider: &str) -> bool {
     provider == "claude"
@@ -252,7 +252,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Stands in for the ADR 0413 fork and records who reached it.
+    /// Stands in for the ADR 0010 fork and records who reached it.
     #[derive(Default)]
     struct Fork(Mutex<Vec<String>>);
 

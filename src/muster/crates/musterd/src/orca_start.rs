@@ -1,4 +1,4 @@
-//! Starting Orca hidden when it is not running (ADR 0527): the local
+//! Starting Orca hidden when it is not running (ADR 0011): the local
 //! owner's switch. On unless turned off (`muster debug orca-start off`).
 //! Shared Rust decides when Orca is started
 //! (`muster_agent::orca_ide::start`); this keeps the switch across daemon

@@ -1,6 +1,6 @@
 // The status item's template images: every PDF ships in the package
 // bundle, and the 12 mode × badge composites are distinct template images
-// (menu-bar-ui §2.3, ADR 0437 §5).
+// (menu-bar-ui §2.3, archived ADR 0437 §5).
 #if os(macOS)
 import AppKit
 import XCTest

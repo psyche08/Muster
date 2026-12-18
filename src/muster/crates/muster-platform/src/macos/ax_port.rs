@@ -1,4 +1,4 @@
-//! The Accessibility port of each target process (ADR 0343 D1): which gate a
+//! The Accessibility port of each target process (archived ADR 0343 D1): which gate a
 //! walk takes and at what priority. The ordering itself is decided in
 //! `muster_agent::ax_engine::port`; this holds the per-process registry and
 //! the calling thread's part of it.

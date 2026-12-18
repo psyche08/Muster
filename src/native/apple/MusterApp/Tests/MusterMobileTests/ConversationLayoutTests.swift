@@ -102,7 +102,7 @@ final class ConversationLayoutTests: XCTestCase {
         XCTAssertGreaterThan(open.sizeThatFits(in: CGSize(width: 370, height: 900)).height,
                              closed.sizeThatFits(in: CGSize(width: 370, height: 900)).height + 100,
                              "Working must render progress text by default while its tool batch stays collapsed")
-        // The running turn's clock and tokens (ADR 0411) stay on the title's
+        // The running turn's clock and tokens (ADR 0010) stay on the title's
         // one line at the narrowest phone width, whatever the clock reads.
         var timed = collapsed
         timed.progress = .fixture { $0.startedUnix = UInt64(Date().timeIntervalSince1970) - 4000; $0.tokensLabel = "12.3k tokens" }
@@ -128,7 +128,7 @@ final class ConversationLayoutTests: XCTestCase {
             }
         }
         vm.chat.composerSuggestion = "继续检查发送失败，并保留现有草稿。"
-        // The core shows the suggestion as the empty composer's ghost text (ADR 0413).
+        // The core shows the suggestion as the empty composer's ghost text (ADR 0010).
         vm.chat.composerPlaceholder = vm.chat.composerSuggestion
         vm.chat.providerLabel = "Codex"
         for scheme in [ColorScheme.light, .dark] {

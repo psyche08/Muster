@@ -38,7 +38,7 @@ pub(super) fn sole(app: &Element, root: &Element) -> bool {
 }
 
 pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result<Element, Error> {
-    // A failed read is kept apart from an empty list (ADR 0343 D5).
+    // A failed read is kept apart from an empty list (archived ADR 0343 D5).
     let (listed, read_error) = match app.attribute_result("AXWindows") {
         Ok(value) => (Element::elements_of(&value), None),
         Err(code) => (Vec::new(), Some(code)),
@@ -46,7 +46,7 @@ pub(super) fn selected(app: &Element, inspection: Option<&Inspection>) -> Result
     let focused = app.element("AXFocusedWindow");
     let main = app.element("AXMainWindow");
     // AXWindows leaves out a window on another Space that the app still
-    // names as focused or main (ADR 0414); `sole` counts them too.
+    // names as focused or main (ADR 0006); `sole` counts them too.
     let mut windows = merge_windows(listed, focused.as_ref(), main.as_ref(), |w| {
         w.role() == "AXWindow"
     });

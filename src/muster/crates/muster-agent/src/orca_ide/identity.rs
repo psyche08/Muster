@@ -1,5 +1,5 @@
 //! Orca's record of which agent conversation each of its terminal agents
-//! is (ADR 0446): `agent-hooks/agent-identities.db` in the app's data
+//! is (ADR 0011): `agent-hooks/agent-identities.db` in the app's data
 //! directory. Orca writes one link per agent conversation the first time
 //! its hooks report one, naming the conversation by the agent's own id
 //! (the Codex thread id, the Claude Code session id) and by the session

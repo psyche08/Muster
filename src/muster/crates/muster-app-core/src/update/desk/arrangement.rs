@@ -1,4 +1,4 @@
-//! The mini map and the arrangement draft (ADR 0436 §10, ADR 0451).
+//! The mini map and the arrangement draft (archived ADR 0436 §10, ADR 0017).
 //!
 //! The mini map draws the layout musterd holds: every display of every Mac
 //! on it, where this Mac's pointer is, and the crossing in progress. The
@@ -30,7 +30,7 @@ pub(crate) const LAYOUT: &str = "desk.layout";
 /// The draft's row key.
 pub(crate) const DRAFT: &str = "desk.draft";
 
-// The draft's action ids (ADR 0436 §2.6); `arrange` is the desk module's.
+// The draft's action ids (archived ADR 0436 §2.6); `arrange` is the desk module's.
 pub(crate) const APPLY: &str = "apply";
 pub(crate) const APPLY_MINE: &str = "apply_mine";
 pub(crate) const REVERT: &str = "revert";
@@ -167,7 +167,7 @@ fn label_of(tiles: &[v1::DeskTile], device: &str) -> Option<usize> {
 }
 
 /// Each tile's display name; one the inventory does not name reads as the
-/// Displays page reads it (ADR 0436 §6): "Built-in Display", or numbered
+/// Displays page reads it (archived ADR 0436 §6): "Built-in Display", or numbered
 /// among its Mac's external displays in tile order, since a tile carries no
 /// display id.
 fn titles(tiles: &[v1::DeskTile]) -> Vec<String> {
@@ -294,7 +294,7 @@ fn shared(policy: &v1::DeskPolicy, device: &str) -> bool {
         .any(|grant| grant.device_id == device && shares_with(grant))
 }
 
-/// How a Mac's tiles are drawn (ADR 0436 §10), with the word VoiceOver
+/// How a Mac's tiles are drawn (archived ADR 0436 §10), with the word VoiceOver
 /// says for it: OFFLINE while the roster or the layout says it is offline;
 /// PAUSED while its outbound line (§5) reads NOT_SHARED ("Not shared") or
 /// NOT_SHARING ("Not sharing"), and for this Mac's own while its switch is
@@ -365,7 +365,7 @@ fn arrange_action(policy: &v1::DeskPolicy) -> app::PanelAction {
 }
 
 /// Every side of every other Mac on the layout, for `device`'s label tile
-/// (ADR 0451).
+/// (ADR 0017).
 fn places(
     state: &State,
     tiles: &[v1::DeskTile],

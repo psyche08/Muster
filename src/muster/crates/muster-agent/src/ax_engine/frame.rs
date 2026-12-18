@@ -1,10 +1,10 @@
-//! The state of a target app's window frame (ADR 0343 D5).
+//! The state of a target app's window frame (archived ADR 0343 D5).
 //!
 //! "No usable desktop session window" used to cover five different facts:
 //! a locked screen, a failed read of the window list, an app with no
 //! window, an app whose windows are all minimized, and an app showing only
 //! dialogs. They differ in whether waiting helps and in what the user can
-//! do, so the frame names which one it is. ADR 0414 adds two more: a
+//! do, so the frame names which one it is. ADR 0006 adds two more: a
 //! stale Accessibility grant, and windows that are only off screen.
 use crate::ax_engine::failure::{API_DISABLED, AxFailure, Kind};
 

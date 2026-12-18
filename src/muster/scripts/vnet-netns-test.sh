@@ -6,7 +6,7 @@
 # cuts it.
 #
 # alpha is an admin desktop, bravo a Linux server: a controlled-only device
-# (ADR 0404). alpha reaches bravo's granted port; bravo reaches nothing of
+# (ADR 0003). alpha reaches bravo's granted port; bravo reaches nothing of
 # alpha's, not even with a grant, and none of alpha's services. The daemon is
 # built with `linux-test-device`: a release Linux musterd signs with the TPM
 # and is always a server, so it could not be alpha.
@@ -191,7 +191,7 @@ print("echo ok:", len(got), "bytes")
 PY
 blocked a "$B_VIP" 9101 "ungranted port" || fail "ungranted port reachable"
 
-# --- controlled only: bravo reaches nothing of alpha's (ADR 0404) -----------
+# --- controlled only: bravo reaches nothing of alpha's (ADR 0003) -----------
 blocked b "$A_VIP" 9200 "controlled-only device to an open port" \
   || fail "a controlled-only device reached another device's port"
 if muster_b --target alpha info >"$LOG/target.log" 2>&1; then

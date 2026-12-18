@@ -499,7 +499,7 @@ internal enum class SettingsGroup(@StringRes val title: Int) {
 }
 
 /**
- * The app's display language (ADR 0412): the system's, or Android 13's
+ * The app's display language (ADR 0018): the system's, or Android 13's
  * per-app language, which Android Settings › Apps › Muster › Language sets
  * too. `tag` is what LocaleManager takes; the activity is recreated on a
  * change and passes the language its resources resolved to the core.
@@ -670,7 +670,7 @@ internal fun SettingsScreen(core: MusterCore, vm: ViewModel, model: MusterModel,
     }
 }
 
-/** Locked Use and the forced mask side by side (ADR 0212); Rust decides what each switch allows. */
+/** Locked Use and the forced mask side by side (ADR 0004); Rust decides what each switch allows. */
 @Composable
 private fun DeviceControlTiles(core: MusterCore, lockedUse: muster.app.DeviceLockedUseView?, mask: muster.app.DeviceBlackoutView?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,5 @@
-# Multica text the daemon writes (ADR 0412 slice 3): installation stages,
-# each provider's runtime routes in Settings (ADR 0374) and access to another
+# Multica text the daemon writes (archived ADR 0412 slice 3): installation stages,
+# each provider's runtime routes in Settings (ADR 0014) and access to another
 # device's service. The daemon sends the name; the client renders it.
 
 [stage_checking_setup]

@@ -1,4 +1,4 @@
-//! Composer suggestions (ADR 0413): asked for once per completed turn of a
+//! Composer suggestions (ADR 0010): asked for once per completed turn of a
 //! watched Codex or Claude session, carried on its `AgentSession`, and
 //! dropped when a new turn starts.
 
@@ -190,7 +190,7 @@ fn service(
 
 /// Every Codex Desktop thread is paginated now: its catalog path is the
 /// shared history database, so the turn comes from `thread_turns` and the
-/// fork names the thread, never that database (ADR 0413).
+/// fork names the thread, never that database (ADR 0010).
 #[tokio::test]
 async fn a_paginated_codex_thread_is_predicted_by_id() {
     let dir = tempfile::tempdir().unwrap();

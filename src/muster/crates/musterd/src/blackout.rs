@@ -10,7 +10,7 @@ use tokio::sync::watch;
 
 const KEY: &str = "display.blackout";
 /// `status` while the mask is off: released phone apps compare it, so it
-/// keeps this text rather than the English one (ADR 0412 slice 3).
+/// keeps this text rather than the English one (archived ADR 0412 slice 3).
 const OFF_STATUS: &str = "已关闭"; // i18n: protocol (compared by released clients)
 pub(crate) struct Blackout {
     // Serialize persistence with publishing the corresponding desired state.
@@ -21,7 +21,7 @@ pub(crate) struct Blackout {
 
 impl Blackout {
     /// `monitors`, when this Mac controls display brightness, stops its
-    /// helper before the panel covers the screens (ADR 0432).
+    /// helper before the panel covers the screens (ADR 0017).
     #[cfg(target_os = "macos")]
     pub fn start(
         store: &Store,

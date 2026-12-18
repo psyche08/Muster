@@ -1,5 +1,5 @@
 //! Per-provider runtime routes: the host inventory they are checked against
-//! and the read-only projection Settings renders (ADR 0374). Validation and
+//! and the read-only projection Settings renders (ADR 0014). Validation and
 //! the destination policy live in `muster_agent::native_runtime`.
 use super::*;
 use muster_agent::display;
@@ -484,7 +484,7 @@ mod tests {
         assert!(claude.message.contains("not recognized"));
     }
 
-    /// ADR 0374, live: on a Mac with the CatBoss gateway and native CLIs, the
+    /// ADR 0014, live: on a Mac with the CatBoss gateway and native CLIs, the
     /// inventory the daemon builds offers CatBoss for both providers, a
     /// CatBoss route is accepted, and it is the effective route. Run with
     /// `MUSTER_LIVE_CATBOSS=1 cargo test -p musterd catboss_live -- --ignored`.

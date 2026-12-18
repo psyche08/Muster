@@ -244,7 +244,7 @@ def main():
                        windows=args.windows, android=args.android, linux=args.linux, harmonyos=args.harmonyos)
     (args.output / "index.html").write_text(page)
     (args.output / "SHA256SUMS").write_text(f"{checksum}  {ipa_name}\n{checksum}  Muster.ipa\n")
-    # The installed app's update reminder reads this (ADR 0417): the build
+    # The installed app's update reminder reads this (ADR 0021): the build
     # number it compares with its own CFBundleVersion, and the version shown.
     (args.output / "version.json").write_text(json.dumps({
         "build": int(info["CFBundleVersion"]),

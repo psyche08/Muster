@@ -1,4 +1,4 @@
-//! macOS file protection (ADR 0378).
+//! macOS file protection (ADR 0023).
 //!
 //! Shared Rust owns everything about a protection rule: what it says
 //! ([`Rule`], [`RuleSet`]), when it is valid, how it is stored, which
@@ -13,7 +13,7 @@
 //!   [`ExtensionStatus`] for the shells.
 //!
 //! The extension's process tree ([`Lineage`]) lets a rule name an ancestor
-//! of the process that touches a file (ADR 0525).
+//! of the process that touches a file (ADR 0023).
 //!
 //! No I/O, no runtime: the extension's storage and the app's path
 //! canonicalization live with their callers.

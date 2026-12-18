@@ -1,17 +1,17 @@
-//! The phone update reminder (ADR 0417). A phone cannot replace its own app,
+//! The phone update reminder (ADR 0021). A phone cannot replace its own app,
 //! so Shared Rust only decides whether to remind: it asks where the
 //! platform's packages are published whether a newer one exists, and shows a
 //! dialog at most once per published version and local calendar day
-//! (ADR 0535). The shell renders the dialog; "Update" opens the download
+//! (ADR 0021). The shell renders the dialog; "Update" opens the download
 //! page.
 //!
 //! iOS reads the build number published next to its registered-device OTA
 //! page. Android and HarmonyOS packages are assets of the product's GitHub
-//! release (ADR 0419): their reminder lists the repository's releases and
+//! release (ADR 0021): their reminder lists the repository's releases and
 //! compares the newest one carrying this platform's package with this app's
 //! product version.
 //!
-//! HarmonyOS installs the package itself (ADR 0535): when the update site
+//! HarmonyOS installs the package itself (ADR 0021): when the update site
 //! holds a signed install manifest for that version, "Update" opens the
 //! system's designated-device installer link for it, which downloads,
 //! verifies and installs the HAP, instead of the release page, where a phone
@@ -50,7 +50,7 @@ const MAX_VERSION_FILE: usize = 4096;
 /// Ten releases measured 50 KiB in December 2026.
 const MAX_RELEASE_LIST: usize = 1024 * 1024;
 const RECORD: &str = "app-update.json";
-/// Where the HarmonyOS install manifest and its HAP are mirrored (ADR 0535):
+/// Where the HarmonyOS install manifest and its HAP are mirrored (ADR 0021):
 /// the update site on the standard HTTPS port, since the installer wants the
 /// manifest, the package and the icon on one host named in the manifest, and
 /// a GitHub asset URL redirects to another host.
@@ -82,7 +82,7 @@ impl Platform {
         }
     }
     /// The name of this platform's package among a GitHub release's assets
-    /// (ADR 0419); iOS is not published there.
+    /// (ADR 0021); iOS is not published there.
     pub fn asset_name(self, version: &str) -> Option<String> {
         match self {
             Self::Ios => None,
@@ -93,7 +93,7 @@ impl Platform {
 }
 
 /// Where the signed install manifest for a HarmonyOS version is published
-/// (ADR 0535), beside its HAP on the update site.
+/// (ADR 0021), beside its HAP on the update site.
 fn harmonyos_manifest_path(version: &str) -> String {
     format!("{HARMONYOS_SITE_DIR}Muster-{version}-harmonyos.json5")
 }
@@ -153,7 +153,7 @@ pub enum Source {
     #[default]
     Direct,
     /// TestFlight updates its own builds and its version is not published
-    /// on the page: no reminder (ADR 0417).
+    /// on the page: no reminder (ADR 0021).
     TestFlight,
 }
 
@@ -220,7 +220,7 @@ pub struct Release {
     /// in here.
     pub page: String,
     /// The HarmonyOS installer link the Update button opens instead, when
-    /// the update site holds a manifest for this version (ADR 0535); the
+    /// the update site holds a manifest for this version (ADR 0021); the
     /// page is the fallback if the system cannot open it.
     pub install: Option<String>,
 }
@@ -355,7 +355,7 @@ where
 pub struct Record {
     pub shown_day: Option<i64>,
     /// None in a record written before reminders were counted per release
-    /// (ADR 0535): that day's reminder counts for every release.
+    /// (ADR 0021): that day's reminder counts for every release.
     pub shown_releases: Option<Vec<String>>,
     pub checked_at: Option<u64>,
 }
@@ -438,7 +438,7 @@ pub(crate) struct Reminder {
     /// The release the open dialog is about.
     pub shown: Option<Release>,
     /// For each installer link the Update button opened, by effect id, the
-    /// release page to open if the system cannot open it (ADR 0535).
+    /// release page to open if the system cannot open it (ADR 0021).
     pub fallbacks: std::collections::HashMap<u64, String>,
 }
 
@@ -467,7 +467,7 @@ impl Reminder {
 
     /// Whether to ask the server now: at most once an hour, also after a
     /// reminder today, since a release published later that day gets its
-    /// own reminder (ADR 0535).
+    /// own reminder (ADR 0021).
     pub fn should_check(&self, now: u64) -> bool {
         let recent = self.record.checked_at.is_some_and(|at| {
             // A clock set back does not stop checks for good.
@@ -619,7 +619,7 @@ pub async fn fetch(platform: Platform, own_version: Option<[u64; 3]>) -> Result<
 }
 
 /// Adds the HarmonyOS installer link when the update site holds a usable
-/// manifest for the release (ADR 0535); without one the Update button opens
+/// manifest for the release (ADR 0021); without one the Update button opens
 /// the release page as before.
 async fn with_installer<F, Fut>(mut release: Release, fetch_manifest: F) -> Release
 where

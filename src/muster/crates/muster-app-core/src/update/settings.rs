@@ -1,4 +1,4 @@
-//! Settings navigation (ADR 0436 §9): which Settings page the shell shows.
+//! Settings navigation (archived ADR 0436 §9): which Settings page the shell shows.
 //!
 //! Rust is the source. `OpenSettings` comes from the panel's buttons that
 //! raise the main window and from the shell's own sidebar; each one sets
