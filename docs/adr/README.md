@@ -650,3 +650,4 @@ superseding decisions get new numbers and bidirectional links.
 | [0541](0541-release-1-9-3.md) | Accepted; published for macOS and iOS (registered-device OTA) | Muster 1.9.3 |
 | [0543](0543-accessibility-first-for-desktop-prompts.md) | Accepted; source and tests verified, Windows and Linux checked only, signing, installation and paired-device acceptance pending | Accessibility first for desktop prompts, and never open the Codex app |
 | [0544](0544-keep-the-cover-until-the-lock-screen-shows.md) | Accepted; source and tests verified, signing, installation and physical Touch ID acceptance pending; one-touch unlock not decided | Keep the Locked Use cover until the lock screen shows |
+| [0545](0545-windows-conversation-paint.md) | Accepted, native form and reader tests passed | Paint the Windows session list and conversation after layout |

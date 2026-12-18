@@ -33,6 +33,17 @@ internal static class AgentSidebarTests
             } } } };
         sidebar.Display(view, null, ("host-b", "session"));
         Check(list.SelectedIndex == 2 && list.Height > 3 * list.ItemHeight, "selected host in equal-title catalog");
+        var unchanged = list.Items[2];
+        var updated = view.Clone();
+        updated.Sections[0].Rows[0].Activity = "active";
+        updated.Sections[0].Rows[0].ActivityHint = "Working";
+        var painted = new HashSet<int>();
+        list.DrawItem += (_, e) => painted.Add(e.Index);
+        sidebar.Display(updated, null, ("host-b", "session"));
+        list.Refresh();
+        Check(ReferenceEquals(unchanged, list.Items[2]) && list.SelectedIndex == 2 &&
+            list.Items[1].ToString()!.Contains("Working") && painted.IsSupersetOf([0, 1, 2]),
+            "repaint visible rows while retaining the unchanged selected session");
         var point = list.GetItemRectangle(1).Location + new Size(4, 2);
         var click = new MouseEventArgs(MouseButtons.Left, 1, point.X, point.Y, 0);
         Raise(list, "OnMouseDown", click);

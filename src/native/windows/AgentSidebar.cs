@@ -6,6 +6,26 @@ namespace Muster.Windows;
 
 internal sealed class AgentSidebar : UserControl
 {
+    // BeginUpdate defers the ListBox paint but still exposes individual
+    // WM_DRAWITEM calls once it resumes. Present all visible rows together.
+    sealed class SessionList : ListBox
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0014) { m.Result = 1; return; } // WM_ERASEBKGND
+            if (m.Msg == 0x000F && ClientSize.Width > 0 && ClientSize.Height > 0)
+            {
+                BufferedClient.Paint(this, 0, dc =>
+                {
+                    var print = Message.Create(Handle, 0x0318, dc, 4); // WM_PRINTCLIENT, PRF_CLIENT
+                    base.WndProc(ref print);
+                });
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
     sealed record Entry(string Section, string Label, Intent Action, AgentCatalogRow? Row = null, AgentSession? Session = null,
         AgentCatalogSection? Group = null)
     {
@@ -21,7 +41,7 @@ internal sealed class AgentSidebar : UserControl
     readonly TextBox status = new() { Name = "AgentCatalogStatus", AccessibleName = L.T("agent_catalog_status"),
         Dock = DockStyle.Top, Multiline = true, ReadOnly = true, WordWrap = true,
         ScrollBars = ScrollBars.Vertical, Visible = false };
-    readonly ListBox list = new() { Name = "AgentSessions", AccessibleName = L.T("agent_sessions"),
+    readonly SessionList list = new() { Name = "AgentSessions", AccessibleName = L.T("agent_sessions"),
         Dock = DockStyle.Fill, HorizontalScrollbar = true, IntegralHeight = false };
     readonly Button create, more, clear;
     readonly DeviceTabs devices = new();
@@ -357,8 +377,14 @@ internal sealed class AgentSidebar : UserControl
             list.BeginUpdate();
             try
             {
-                list.Items.Clear();
-                list.Items.AddRange(Entries(next).ToArray());
+                int index = 0;
+                foreach (var entry in Entries(next))
+                {
+                    if (index == list.Items.Count) list.Items.Add(entry);
+                    else if (!entry.Equals(list.Items[index])) list.Items[index] = entry;
+                    index++;
+                }
+                while (list.Items.Count > index) list.Items.RemoveAt(list.Items.Count - 1);
                 bool keep = !scopeChanged && active == shown;
                 int selection = keep ? Index(e => e.Matches(selected)) : -1;
                 list.SelectedIndex = selection >= 0 ? selection : ActiveIndex();
