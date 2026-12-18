@@ -523,6 +523,21 @@ pub(crate) fn session_app(
     }
 }
 
+/// Whether a process of the desktop app a session lives in runs on this Mac
+/// (any of the provider's apps: ChatGPT or Codex for Codex). Read only;
+/// nothing here starts the app (ADR 0543).
+#[cfg(target_os = "macos")]
+pub(crate) fn session_app_running(agent: &AgentService, session: &str) -> bool {
+    use muster_platform::macos::native_app::{app_pids, profiles};
+    let Some((app, _)) = session_app(agent, session) else {
+        return false;
+    };
+    profiles()
+        .into_iter()
+        .filter(|profile| profile.app.provider == app.app.provider)
+        .any(|profile| !app_pids(profile).is_empty())
+}
+
 /// How long input that could reach the app a session lives in has been
 /// quiet (ADR 0115). Every local input counts while that app is unknown or
 /// not running.

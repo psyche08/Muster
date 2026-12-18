@@ -31,6 +31,10 @@ pub(super) struct Os {
     resume_submit: tokio::sync::Notify,
     work: muster_agent::control_guard::WorkQueue,
     extensions: std::sync::Mutex<Vec<Duration>>,
+    /// Whether the OS lock screen is drawn (ADR 0544).
+    lock_screen: AtomicBool,
+    /// When the owner last released the cover.
+    released_at: std::sync::Mutex<Option<Instant>>,
 }
 impl Os {
     fn new() -> Arc<Self> {
@@ -58,6 +62,8 @@ impl Os {
             resume_submit: tokio::sync::Notify::new(),
             work: Default::default(),
             extensions: Default::default(),
+            lock_screen: AtomicBool::new(true),
+            released_at: Default::default(),
         })
     }
 }
@@ -80,6 +86,7 @@ impl ConsoleGuard for Guard {
     fn lock(&mut self) {}
     fn release(&mut self) -> Result<(), String> {
         self.0.released.store(true, Ordering::SeqCst);
+        *self.0.released_at.lock().unwrap() = Some(Instant::now());
         Ok(())
     }
 }
@@ -145,6 +152,9 @@ impl LockedUseOs for Port {
     fn lock(&self) {
         self.0.locks.fetch_add(1, Ordering::SeqCst);
         self.0.unlocked.store(false, Ordering::SeqCst);
+    }
+    fn lock_screen_shown(&self) -> bool {
+        self.0.lock_screen.load(Ordering::SeqCst)
     }
     #[cfg(unix)]
     fn plugin_peer(&self, _: &std::os::unix::net::UnixStream) -> bool {
@@ -1169,6 +1179,57 @@ async fn failed_native_action_still_relocks_and_releases_only_after_lock() {
     assert!(os.released.load(Ordering::SeqCst));
     assert!(!os.unlocked.load(Ordering::SeqCst));
     assert!(os.locks.load(Ordering::SeqCst) > 0);
+    daemon.shutdown().await;
+}
+/// ADR 0544: once Locked Use locked the console again, the cover stays
+/// until the lock screen shows, and comes off anyway after the bounded wait.
+#[tokio::test]
+async fn a_relocked_cover_waits_for_the_lock_screen_within_a_bound() {
+    let (_dir, daemon, owner, os, c, key, peer, job) = start().await;
+    os.lock_screen.store(false, Ordering::SeqCst);
+    let reply = execute(owner.clone(), &os, &c, &key, peer).await;
+    let nonce = consume(&owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while os.locks.load(Ordering::SeqCst) == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the console was never locked again"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let relocked = Instant::now();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(
+        !os.released.load(Ordering::SeqCst),
+        "the cover came off before the lock screen showed"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(4), reply)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err()
+    );
+    tokio::time::timeout(Duration::from_secs(4), job)
+        .await
+        .unwrap()
+        .unwrap();
+    let released = os.released_at.lock().unwrap().unwrap();
+    assert!(
+        released.duration_since(relocked) + Duration::from_millis(300)
+            >= muster_core::locked_use::LOCK_SCREEN_WAIT,
+        "released before the bounded wait ended"
+    );
+    assert!(!os.unlocked.load(Ordering::SeqCst));
     daemon.shutdown().await;
 }
 #[tokio::test]

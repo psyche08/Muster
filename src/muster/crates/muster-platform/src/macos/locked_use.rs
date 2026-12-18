@@ -265,6 +265,9 @@ impl LockedUseOs for MacLockedUse {
     fn lock(&self) {
         lock();
     }
+    fn lock_screen_shown(&self) -> bool {
+        lock_window_shown()
+    }
     fn plugin_peer(&self, stream: &std::os::unix::net::UnixStream) -> bool {
         let requirement = CString::new("anchor apple and (identifier \"com.apple.authorizationhost\" or identifier \"com.apple.authorizationhosthelper.arm64\" or identifier \"com.apple.authorizationhosthelper.x86_64\")").unwrap();
         unsafe { muster_locked_peer(stream.as_raw_fd(), requirement.as_ptr(), 0) }
@@ -357,6 +360,13 @@ fn password_field() -> Option<ax::Element> {
         }
     }
     None
+}
+
+/// Whether a genuine Apple loginwindow shows the lock screen: its
+/// authorization field, or its one `login` window while it shows only the
+/// clock. Reads roles and identifiers only, never a value (ADR 0544).
+fn lock_window_shown() -> bool {
+    password_field().is_some() || login_window_pid().is_some()
 }
 
 /// A reveal is allowed only for the one known window of a genuine Apple

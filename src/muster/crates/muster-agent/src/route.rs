@@ -349,6 +349,52 @@ pub fn app_not_running(provider: &str, launch: &str) -> Option<String> {
     })
 }
 
+/// Why a new desktop session of `provider` was not started: its app is not
+/// running on this Mac, and Muster does not open the Codex (ChatGPT) app
+/// for anyone (ADR 0543). `None` for an app Muster may still open to
+/// create a session.
+pub fn creation_needs_running_app(provider: &str) -> Option<String> {
+    if provider != crate::codex::PROVIDER.as_str() {
+        return None;
+    }
+    let app = muster_core::apps::app(provider)?;
+    Some(format!(
+        "The {} app is not running on this Mac, and Muster does not open it. Open the app, then try again. Nothing was created.",
+        app.source_label
+    ))
+}
+
+/// The owner's order for a prompt to a desktop app's session on a Mac (ADR
+/// 0543): Accessibility first whenever Muster holds the permission and the
+/// app is running. The app's own channels (app-server IPC, the Claude peer,
+/// Muster's own `codex app-server` child) carry a prompt only when
+/// Accessibility cannot. Muster never starts the app to deliver a prompt.
+pub fn send_takes_accessibility_first(accessibility: Option<bool>, app_running: bool) -> bool {
+    accessibility == Some(true) && app_running
+}
+
+/// How an Accessibility send that did not go through failed, as far as the
+/// order of ADR 0543 needs to know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibilityFailure {
+    /// Accessibility could not reach or prepare the conversation before
+    /// typing: the window, its navigation or a quiet moment were not there,
+    /// or a person was using the app.
+    Unreachable,
+    /// Anything else: an earlier write is unconfirmed, the outcome is
+    /// unknown, the request is invalid or not authorized.
+    Other,
+}
+
+/// Whether a prompt Accessibility could not deliver goes on through the
+/// app's own channels: only when nothing was submitted and Accessibility
+/// could not reach the conversation. A refused target, an unconfirmed
+/// earlier write or a possibly submitted prompt stays an error, so a prompt
+/// is never written twice.
+pub fn accessibility_send_falls_back(failure: AccessibilityFailure, not_started: bool) -> bool {
+    not_started && failure == AccessibilityFailure::Unreachable
+}
+
 /// Who has a Codex thread open on this Mac: a process that holds the
 /// thread's writer lock (`<CODEX_HOME>/thread-writer-locks/<id>.lock`) or
 /// its rollout open, other than Muster's daemon (ADR 0515).
@@ -481,6 +527,35 @@ mod tests {
         // Not a desktop app: the caller keeps its own words.
         assert_eq!(app_not_running("codex-cli", "cli"), None);
         assert_eq!(app_not_running("nobody", "desktop"), None);
+    }
+
+    /// ADR 0543: a prompt to a running desktop app takes Accessibility first;
+    /// the app's own channels follow only when Accessibility is missing, the
+    /// app is closed, or Accessibility provably submitted nothing because it
+    /// could not reach the conversation.
+    #[test]
+    fn a_prompt_takes_accessibility_first_and_falls_back_only_unsubmitted() {
+        assert!(send_takes_accessibility_first(Some(true), true));
+        assert!(!send_takes_accessibility_first(Some(true), false));
+        assert!(!send_takes_accessibility_first(Some(false), true));
+        assert!(!send_takes_accessibility_first(None, true));
+        use AccessibilityFailure::*;
+        assert!(accessibility_send_falls_back(Unreachable, true));
+        assert!(!accessibility_send_falls_back(Unreachable, false));
+        assert!(!accessibility_send_falls_back(Other, true));
+        assert!(!accessibility_send_falls_back(Other, false));
+    }
+
+    /// ADR 0543: Muster never opens the Codex app to create a session;
+    /// Claude's app may still be opened for one.
+    #[test]
+    fn only_a_running_codex_app_takes_a_new_session() {
+        let refused = creation_needs_running_app("codex").unwrap();
+        assert!(refused.contains("not running"), "{refused}");
+        assert!(refused.contains("does not open it"), "{refused}");
+        assert!(refused.ends_with("Nothing was created."), "{refused}");
+        assert_eq!(creation_needs_running_app("claude"), None);
+        assert_eq!(creation_needs_running_app("nobody"), None);
     }
 
     fn closed(app_running: bool, orca: bool, holders: Holders) -> ClosedApp<'static> {

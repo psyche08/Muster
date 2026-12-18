@@ -109,6 +109,10 @@ zh-Hans = "{reason}。已自动使用 {route}。"
 en = "{reason}. Muster tried {route}. {error}"
 zh-Hans = "{reason}。已切换到 {route}。{error}"
 
+[ax_unreachable]
+en = "Accessibility could not reach the conversation"
+zh-Hans = "无障碍（AX）无法操作该对话"
+
 [orca_runtime_unreachable]
 en = "Orca's runtime interface could not be reached"
 zh-Hans = "无法连接 Orca 的运行时接口"

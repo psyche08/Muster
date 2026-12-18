@@ -3,6 +3,21 @@
 See [ADR 0476](adr/0476-desktop-writer.md), [ADR 0477](adr/0477-claude-desktop-peer.md) and [ADR 0517](adr/0517-answer-codex-desktop-approvals-over-ipc.md).
 Results below are specific to the tested desktop builds. A session listing alone confers no write access.
 
+## Route order on a Mac
+
+Since [ADR 0543](adr/0543-accessibility-first-for-desktop-prompts.md), a
+prompt to a ChatGPT (Codex) or Claude desktop session takes Accessibility
+first whenever the app runs and Muster holds the Accessibility permission.
+The writers below carry it only when Accessibility could not reach the
+conversation before typing anything (a busy foreground window, local input
+that did not go quiet, a conversation it could not find or select); the
+result then says "Muster used IPC". A failed Accessibility submission is
+never resent by another route. When the app is not running, the order is
+the app-server writer, the Claude peer, then Muster's own app-server child
+for a closed app's thread ([ADR 0515](adr/0515-continue-a-codex-thread-while-the-app-is-closed.md)).
+Muster never opens the Codex app, for a prompt or to create a session.
+Windows keeps the writer first, then UI Automation.
+
 ## ChatGPT Code on macOS and Windows
 
 A loaded Codex thread can be written by another client of its existing
@@ -145,10 +160,14 @@ if delivery remains unknown. Never repeat an uncertain send by another
 route.
 
 This path requires a unique current Desktop binding and a signed, idle
-worker with a private local messaging endpoint. With no advertised endpoint,
-Muster uses the existing native controls. If the socket disappears, refuses
-the connection or times out before submission, Muster automatically tries
-Accessibility once for the same send ([ADR 0480](adr/0480-claude-peer-ax-fallback.md)).
+worker with a private local messaging endpoint. While Claude Desktop runs,
+Muster uses its native controls first and this peer only when they cannot
+reach the conversation ([ADR 0543](adr/0543-accessibility-first-for-desktop-prompts.md)).
+With no advertised endpoint, Muster uses the existing native controls. If
+the socket disappears, refuses the connection or times out before
+submission, Muster automatically tries Accessibility once for the same
+send ([ADR 0480](adr/0480-claude-peer-ax-fallback.md)), unless
+Accessibility already failed for it.
 This may temporarily select the conversation. The Mac must grant Accessibility
 access for this step. Busy or unverified workers block submission. A missing
 receipt after a possible write never triggers automatic resending.
