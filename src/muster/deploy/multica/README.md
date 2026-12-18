@@ -8,14 +8,11 @@ directory ships, and forwards only an authenticated task handshake to
 `musterd`. The historical ACP stdio shim is kept only as a record (see
 "Legacy path" at the end) and is not the current setup.
 
-Decision records: [ADR 0009](../../../../docs/adr/0009-task-contract-and-runtime-manifest.md)
-is the historical shim proposal; [ADR 0051](../../../../docs/adr/0051-multica-management-and-live-catalog.md),
-[0053](../../../../docs/adr/0053-multica-native-workbench-and-runtime-routing.md),
-[0054](../../../../docs/adr/0054-native-multica-targeted-installation.md),
-[0060](../../../../docs/adr/0060-multica-runtime-recovery.md),
-[0064](../../../../docs/adr/0064-multica-native-runtime.md) and
-[0077](../../../../docs/adr/0077-multica-runtime-state-and-manual-upgrade.md)
-describe the current state, recovery rules and acceptance limits.
+Decision record: [ADR 0014](../../../../docs/adr/0014-multica.md)
+describes the current state, recovery rules and acceptance limits, and
+lists the archived records it replaced, from the first shim proposal on.
+How the pieces fit together is in
+[docs/architecture/multica.md](../../../../docs/architecture/multica.md).
 
 ## Geometry
 
@@ -48,17 +45,23 @@ Apple container (guest)                         host (macOS)
 Muster's managed install (`musterd::multica`) creates the container from the
 Apple `container` runtime and provisions both sides:
 
-- Data root (default `~/Documents/Multica`): `config/` is mounted at
-  `/root/.multica`, `workspaces/` is mounted at the **same absolute path** on
-  host and guest, and `bin/` holds the host-side Multica CLI. The root carries
-  a `muster-owned` marker and is created mode `0700`; files Muster writes there
-  are mode `0600`.
+- Data root (default `~/Documents/Multica`): mounted at `/muster`; `config/`
+  is mounted at `/root/.multica`, and `workspaces/` at the **same absolute
+  path** on host and guest. The root carries a `.muster-owned` marker and is
+  created mode `0700`; files Muster writes there are mode `0600`. It holds only
+  what the container needs (the bridge token and the wrappers), because the
+  container can write it.
+- Data image (optional): when `<data root>.sparsebundle` exists beside the
+  root, Muster attaches it and mounts its APFS volume at the root, as the user,
+  before it starts a stopped container. An unmounted root that holds files is
+  refused.
 - Guest: an init process (`--init`) reaps orphaned children; a Multica CLI installation from the operator-supplied trusted HTTPS
   installer, plus `curl`, `ca-certificates`, `socat`, `git` and
   `openssh-client`.
-- Host: the same installer (or an already installed `multica` CLI) copied into
-  `bin/multica`. Settings shows the terminal login command; login is never done
-  by the app.
+- Host: the same installer (or an already installed `multica` CLI outside the
+  data root) provisions `multica-bin/multica` in a host-only directory beside
+  Muster's `multica.json`, never under the data root. Settings shows the
+  terminal login command; login is never done by the app.
 - Wrappers: `runtime-command` and `runtime-codex` / `runtime-claude` are written
   under the data root, then installed in the container as
   `/usr/local/bin/codex` and `/usr/local/bin/muster-native-claude`. When the
@@ -72,6 +75,12 @@ Apple `container` runtime and provisions both sides:
   starts, so anonymous connections cannot share a task's session key. Task
   credentials are created per task by `muster-acp` and revoked when the turn
   ends; a daemon restart revokes launchers left behind by a previous run.
+  Task launchers, session bindings, task pins and CatBoss profiles also live in
+  host-only directories beside `multica.json` (`multica-credentials/`,
+  `multica-sessions/`, `multica-pins/`, `multica-catboss/`), mode `0700`.
+- Routes: Settings → Runtime routing chooses, per provider, where new tasks run
+  (automatic, desktop app, CLI, Orca's `codex`, CatBoss, or a chosen native
+  executable). A task keeps the destination it started with.
 
 An existing container is adopted without changing it: Muster reads its id,
 configured mounts and `app_url` / `server_url`, and keeps its tools and login.
@@ -86,10 +95,14 @@ patch and the attended migration of existing containers to `--init`.
   daemon then starts the container runtime and container when stopped,
   reconciles the bridge listener, token and provider wrappers, and starts the
   Multica daemon. Closing the app does not stop any of it.
+- The supervisor reads container state every 15 seconds with
+  `container list`. Its guest checks (daemon probe, wrapper reconciliation,
+  status checks) go through one long-lived guest shell per container start,
+  falling back to one-shot execs, because each exec costs the unpatched Apple
+  runtime memory until the container stops.
 - Successful wrapper provisioning is cached per container incarnation and
   configuration. Unchanged wrappers are rechecked every five minutes; a restart,
   bridge/configuration/provider change or failed refresh invalidates the cache.
-  Daemon health probes keep their 15-second cadence.
 - With keep-alive off, Muster does not start stopped services; it still
   reconciles the runtime-bridge listener and wrappers without starting them, so
   a running container's next task uses the current bridge instead of a stale
@@ -109,9 +122,11 @@ the guest CLI, the host CLI or the container base is an operator operation:
 2. Turn keep-alive off and stop the container with Apple
    `container stop <name>`. Do not delete the data root.
 3. Run the trusted installer for the desired Multica CLI version inside the
-   container and on the host (the host copy goes to the data root's `bin/`,
-   with `MULTICA_BIN_DIR` pointing there), or install the CLI by your normal
-   package path. Keep the existing mounts and login configuration.
+   container and on the host, or install the CLI by your normal package path.
+   Muster's Install provisions the host copy itself, into the host-only
+   `multica-bin/` beside `multica.json` (it runs the installer with
+   `MULTICA_BIN_DIR` pointing there); a copy in the data root is never used.
+   Keep the existing mounts and login configuration.
 4. Start the container and the daemon (re-enable keep-alive to let Muster
    supervise them), then verify the reported version, that the workspace and
    task lists load, and that a task can run.
@@ -142,7 +157,9 @@ running it.
 
 ## Legacy path (historical, not supported)
 
-The first Multica integration (ADR 0009) selected a "kiro-cli"-style ACP
+The first Multica integration (archived
+[0009](../../../../docs/adr/archive/0009-task-contract-and-runtime-manifest.md))
+selected a "kiro-cli"-style ACP
 command in the container and forwarded ACP stdio to a Python host process,
 `acp-bridge.py`, which spawned `muster acp` on the Mac:
 
@@ -158,8 +175,9 @@ command in the container and forwarded ACP stdio to a Python host process,
   misrepresented a Codex CLI bridge as a Kiro runtime.
 
 Do not use `acp-bridge.py`, `muster acp` or the kiro-cli alias as a current
-setup path. They are retained for reading the history in ADR 0009 and the
-validation record
+setup path. `muster acp` still answers only while the owner turns on the
+default-off `offer_tasks` policy. These files are retained for reading the
+history and the validation record
 [MULTICA-DAEMON-2026-10-21](../../../../docs/validation/MULTICA-DAEMON-2026-10-21.md);
 they are not a supported configuration and should not be wired into a new
 container.
@@ -169,7 +187,8 @@ container.
 - Rust: `musterd::multica::installation` (bounded/redacted output, timeout,
   exclusivity), `musterd::multica` (config validation, migration acceptance,
   supervision with a fake `container` executable), `musterd::multica::bridge`
-  (handshake, session key, wrapper installation) and the app-core install
+  (handshake, session key, wrapper installation, routes and pins),
+  `guest_shell`, `host_state` and `image`, and the app-core install
   progress/reconnect tests under `muster-app-core/tests/multica_install.rs`.
 - Python: `tests/test_runtime_command.py` drives the wrapper with a fake
   `socat` to prove an open stdin cannot keep a failed transport alive.
