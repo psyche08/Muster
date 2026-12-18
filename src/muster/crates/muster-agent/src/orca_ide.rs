@@ -43,6 +43,12 @@ pub struct Driver;
 pub static DRIVER: Driver = Driver;
 
 impl crate::provider::AppDriver for Driver {
+    /// Offered after Claude and Codex, and by clients only on a Mac that
+    /// says Orca keeps its data there (ADR 0011).
+    fn creation_rank(&self) -> Option<u8> {
+        Some(2)
+    }
+
     fn home<'a>(&self, config: &'a crate::AgentConfig) -> Option<&'a PathBuf> {
         config.orca.home.as_ref()
     }

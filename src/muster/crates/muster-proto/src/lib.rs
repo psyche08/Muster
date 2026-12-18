@@ -57,6 +57,10 @@ pub const APP_CONTROL: &str = "agent.app.control.v1";
 /// built before archived ADR 0502 still offer Orca's operations only where it is
 /// advertised; newer clients do not read it.
 pub const ORCA_IDE_CONTROL: &str = "agent.orca-ide.control.v1";
+/// DeviceInfo capability: Orca keeps its data on this Mac, so the New
+/// session form offers an Orca chat here (ADR 0011). Clients offer Orca only
+/// on a host that advertises it; Claude and Codex are offered on every Mac.
+pub const ORCA_IDE_CREATE: &str = "agent.native_create.orca-ide.v1";
 /// DeviceInfo capability: the host resumes an ordinary session whose app or
 /// worker process exited, and starts a side chat on it, instead of refusing
 /// both as ended (ADR 0007). A client keeps the older read-only gate for a

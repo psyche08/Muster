@@ -63,7 +63,6 @@ fn app_label(provider: &str) -> String {
 /// Every device a session can be created on, this one first, each with the
 /// providers it offers.
 pub(crate) fn devices(state: &State) -> Vec<app::NewSessionDevice> {
-    let apps = native_create::apps();
     let mac_hosts: Vec<String> = native_create::hosts(state)
         .into_iter()
         .map(|m| m.device_id)
@@ -74,6 +73,7 @@ pub(crate) fn devices(state: &State) -> Vec<app::NewSessionDevice> {
         .filter_map(|m| {
             let mut providers = cli_providers(state, &m.device_id);
             if mac_hosts.contains(&m.device_id) {
+                let apps = native_create::apps_on(state, &m.device_id);
                 providers.extend(apps.iter().map(|id| app::NewSessionProvider {
                     id: (*id).into(),
                     label: app_label(id),

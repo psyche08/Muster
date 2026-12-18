@@ -55,7 +55,8 @@ In Agents, choose **New session**, pick a Mac, then **Claude Code** or
 **Codex**, an absolute directory on that Mac and a first message. A model and
 an effort are optional; empty keeps the app's current choice. The session
 is created by its first message. The form offers the apps
-`route::creatable()` returns, Claude first, then Codex.
+`route::creatable()` returns, Claude first, then Codex. Orca follows on a
+Mac where Orca is installed; see [ORCA_ADAPTER.md](ORCA_ADAPTER.md).
 
 The app must already list the directory:
 

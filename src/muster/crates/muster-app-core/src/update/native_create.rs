@@ -12,6 +12,17 @@ pub(crate) fn apps() -> Vec<&'static str> {
     muster_agent::route::creatable()
 }
 
+/// The apps offered on the Mac `device`: Orca only where the Mac says Orca
+/// keeps its data there, since most Macs have no Orca (ADR 0011).
+pub(crate) fn apps_on(state: &State, device: &str) -> Vec<&'static str> {
+    let orca = crate::render::host_services(state, device)
+        .is_some_and(|(_, s)| s.iter().any(|x| x == muster_proto::ORCA_IDE_CREATE));
+    apps()
+        .into_iter()
+        .filter(|app| *app != "orca-ide" || orca)
+        .collect()
+}
+
 /// The members a desktop session can be created on.
 pub(crate) fn hosts(state: &State) -> Vec<v1::MemberView> {
     state
@@ -35,20 +46,23 @@ pub(super) fn create(state: &mut State, ctx: &Ctx, input: app::NativeCreate) {
     }
     let directory = input.directory.trim().to_owned();
     if !hosts(state).iter().any(|m| m.device_id == input.device_id)
-        || !apps().contains(&input.provider.as_str())
+        || !apps_on(state, &input.device_id).contains(&input.provider.as_str())
         || !directory.starts_with('/')
         || input.prompt.trim().is_empty()
     {
         state.toast(t!(native::CHOOSE_HOST_APP_DIRECTORY_MESSAGE), true);
         return;
     }
-    // A Mac that cannot choose would ignore the model and use its own.
+    // A Mac that cannot choose would ignore the model (for Orca, the agent)
+    // and use its own.
+    let choice = if input.provider == "orca-ide" {
+        "agent.native_create.orca_agent.v1"
+    } else {
+        "agent.native_create.options.v1"
+    };
     if !input.model.trim().is_empty()
-        && crate::render::host_services(state, &input.device_id).is_some_and(|(_, services)| {
-            !services
-                .iter()
-                .any(|s| s == "agent.native_create.options.v1")
-        })
+        && crate::render::host_services(state, &input.device_id)
+            .is_some_and(|(_, services)| !services.iter().any(|s| s == choice))
     {
         state.toast(t!(native::UPDATE_FOR_MODEL_CHOICE), true);
         return;

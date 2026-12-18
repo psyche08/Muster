@@ -125,10 +125,21 @@ advertises `agent.native_create.orca_agent.v1`. A model or an effort is
 refused. If Orca is not running and starting is allowed, the creation starts
 it hidden and waits up to 60 s for its runtime.
 
-The New session form does not list Orca today: Orca's driver has no
-`creation_rank`, so `route::creatable()` returns Claude and Codex only.
-The form's Orca agent field (`NewSessionView.selects_orca_agent`) is
-therefore not reachable from a client.
+### From the New session form
+
+In Agents, choose **New session**, a Mac, then **Orca**, an absolute
+directory that is an Orca workspace on that Mac, and a first message. The
+optional field names the Orca agent; leave it empty for Orca's default. The
+form suggests Orca's agent IDs (`dsh`, `codex`, `claude` and others), and
+the Mac checks that Orca offers the one chosen.
+
+Orca is listed after Claude and Codex, and only on a Mac that advertises
+`agent.native_create.orca-ide.v1` (`muster_proto::ORCA_IDE_CREATE`). musterd
+advertises it when Orca's data directory
+(`~/Library/Application Support/orca`) existed at its start; a Mac that
+installs Orca later is offered after musterd restarts. Only the Apple
+shells label the field **Orca Agent**; the other shells show it as
+**Model**, and what is typed still travels in `orca_agent`.
 
 ## Agent CLIs in Orca terminals
 

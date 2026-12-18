@@ -74,7 +74,8 @@ replaces".
   advertises `agent.native_create.v1` in `DeviceInfo.services`; clients check
   it first. (was 0150)
 - The shared New session form offers the apps that `route::creatable()`
-  returns, Claude first, then Codex. The client intent `NativeCreate`
+  returns, Claude first, then Codex, then Orca on a Mac that has it
+  ([ADR 0011](0011-orca.md) §6). The client intent `NativeCreate`
   validates a reachable desktop Mac, a creatable app, an absolute directory
   and a non-blank first message, then sends one `op_request_from` with a
   fresh `op_id`. One creation runs at a time per client. (was 0150)

@@ -733,10 +733,10 @@ mod tests {
         }
     }
 
-    /// Creation is offered in Claude and Codex, in that order.
+    /// Creation is offered in Claude, Codex and Orca, in that order.
     #[test]
-    fn creation_is_offered_in_claude_then_codex() {
-        assert_eq!(creatable(), ["claude", "codex"]);
+    fn creation_is_offered_in_claude_codex_then_orca() {
+        assert_eq!(creatable(), ["claude", "codex", "orca-ide"]);
     }
 
     fn offered(provider: &str, domain: Domain) -> Vec<Capability> {
