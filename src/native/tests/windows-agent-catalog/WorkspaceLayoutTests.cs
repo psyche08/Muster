@@ -169,6 +169,15 @@ internal static class WorkspaceLayoutTests
                 if (transcript.SelectionFont?.Bold != true || transcript.SelectionColor != WorkspaceStyle.Muted ||
                     transcript.GetPositionFromCharIndex(detailIndex).X <= transcript.GetPositionFromCharIndex(heading).X)
                     throw new Exception("Work headings and indented tool details lost their hierarchy");
+                int indent = transcript.GetPositionFromCharIndex(detailIndex).X;
+                longChat.Chat.Timeline.RemoveAt(4);
+                longChat.Chat.MessageCount--;
+                longChat.Chat.ContentRevision++;
+                form.Render(longChat);
+                Application.DoEvents();
+                if (!transcript.Text.EndsWith("Read sample · completed") ||
+                    transcript.GetPositionFromCharIndex(detailIndex).X != indent)
+                    throw new Exception("Tool row lost its indent or gained a newline at the end of a live turn");
             }
             if (width == 760)
             {

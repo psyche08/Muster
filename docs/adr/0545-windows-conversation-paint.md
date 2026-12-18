@@ -42,3 +42,8 @@ WindowsAgentCatalog and WindowsWorktree passed at 192 DPI. The long-thread
 test exposed focus scrolling to the start of the document. A newly opened
 latest page now puts its initial caret at the end. Subsequent updates keep
 the existing selection. Installed-device evidence is reported separately.
+
+Paired Windows observation showed that a final tool row lost its indent
+until the next item arrived. Apply the temporary paragraph terminator from
+ADR 0532 to final work headings and details too. Compare the same tool row
+before and after removing the following reply, including its copied text.

@@ -380,10 +380,12 @@ internal sealed partial class HistoryTranscript : NamedRichTextBox
             {
                 // RichEdit drops the final paragraph's margins without a terminating
                 // paragraph mark. Remove the mark before exposing the document.
-                bool endsInPrompt = prompts.Count > 0 && prompts[^1].Last == offset - 1;
-                if (endsInPrompt) rtf.Append(@"\par ");
+                int lastLine = lines.FindLastIndex(text => text.Length > 0);
+                bool preserveMargins = lastLine >= 0 && (images.Count == 0 || images[^1].Line <= lastLine) &&
+                    runs[lastLine].Any(s => (s.Style & (TextStyle.Prompt | TextStyle.WorkHeading | TextStyle.WorkDetail)) != 0);
+                if (preserveMargins) rtf.Append(@"\par ");
                 Rtf = rtf.Append('}').ToString();
-                if (endsInPrompt && TextLength == offset + 1)
+                if (preserveMargins && TextLength == offset + 1)
                 {
                     Select(offset, 1);
                     SelectedText = "";
