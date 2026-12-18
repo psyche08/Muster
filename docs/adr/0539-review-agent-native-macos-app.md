@@ -208,6 +208,17 @@ keep them thin and not duplicate business logic.
     - A POST body with a missing field got 404, as if the record were
       missing. A field of the wrong type closed the connection with no
       answer. Both now get 400.
+  - The app was rebuilt from commit `8968822`; its files matched the
+    commit's, and the bundled engine's changed modules had the commit's
+    blob ids. In that build, an event with the requirement `../x` and
+    POST bodies with a missing or wrong-typed field were refused with 400.
+    A `pr.synchronize` to the new head then ran round 3 in the same
+    session: verdict "approve", $2.36, both findings resolved, none open.
+    The app's window showed the PR as approved with no open findings.
+    One claim in the report was wrong. It said the only memory path fed
+    from a stored PR row catches the error. The decision memory saved at
+    merge does not. That matters only for PR records saved with a bad id
+    before the fix.
 - Not run: Developer ID signing and notarization, Codex as the second
   reviewer (not signed in on the Mac), and posting to GitHub. The
   repository's GitHub Actions runs stay queued.
