@@ -5202,20 +5202,22 @@ async fn a_problem_report_is_prepared_on_a_device_reviewed_and_filed() {
 
 /// The phone reminder (ADR 0417): the view carries the dialog while it is
 /// open, "Update" opens the platform's fixed download page and closes it,
-/// and a second answer does nothing.
+/// and a second answer does nothing. On HarmonyOS it opens the system's
+/// installer link instead, and the page only if the system cannot open the
+/// link (ADR 0535).
 #[tokio::test]
 async fn the_update_reminder_opens_the_download_page_once() {
     use crate::app_update::{Platform, Release, Reminder};
     use app::app_update_action::Action;
     use muster_proto::Message as _;
-    struct Effects(std::sync::Mutex<Vec<app::Effect>>);
+    struct Effects(std::sync::Mutex<Vec<(u64, app::Effect)>>);
     impl crate::Shell for Effects {
         fn on_view(&self, _: &[u8]) {}
-        fn on_effect(&self, _: u64, bytes: &[u8]) {
+        fn on_effect(&self, id: u64, bytes: &[u8]) {
             self.0
                 .lock()
                 .unwrap()
-                .push(app::Effect::decode(bytes).unwrap());
+                .push((id, app::Effect::decode(bytes).unwrap()));
         }
         fn hw_public_key(&self) -> Option<Vec<u8>> {
             None
@@ -5261,21 +5263,78 @@ async fn the_update_reminder_opens_the_download_page_once() {
             version: "1.6.2".into(),
             build: None,
             page: "https://github.com/psyche08/Muster/releases/tag/v1.6.2".into(),
+            install: None,
         }),
     );
     let prompt = crate::render::view_model(&state).app_update.unwrap();
     assert_eq!(prompt.title, t!(app_update::TITLE));
     assert_eq!(prompt.open_label, t!(app_update::OPEN));
+    assert_eq!(prompt.message, t!(app_update::MESSAGE, version = "1.6.2"));
     let open = app::AppUpdateAction {
         action: Action::Open as i32,
     };
     app_update::action(&mut state, &ctx, open);
     assert!(crate::render::view_model(&state).app_update.is_none());
     app_update::action(&mut state, &ctx, open);
-    let effects = shell.0.lock().unwrap();
-    assert_eq!(effects.len(), 1);
-    assert!(matches!(
-        &effects[0].ef,
-        Some(app::effect::Ef::OpenUrl(o)) if o.url == "https://github.com/psyche08/Muster/releases/tag/v1.6.2"
-    ));
+    let urls = || -> Vec<(u64, String)> {
+        let effects = shell.0.lock().unwrap();
+        effects
+            .iter()
+            .map(|(id, effect)| match &effect.ef {
+                Some(app::effect::Ef::OpenUrl(o)) => (*id, o.url.clone()),
+                other => panic!("unexpected effect {other:?}"),
+            })
+            .collect()
+    };
+    let page = "https://github.com/psyche08/Muster/releases/tag/v1.6.3";
+    let link = "store://enterprise/manifest?url=https%3A%2F%2Fexample.invalid%2Fm.json5";
+    assert_eq!(urls().len(), 1);
+    assert_eq!(
+        urls()[0].1,
+        "https://github.com/psyche08/Muster/releases/tag/v1.6.2"
+    );
+    // An answer to a plain page changes nothing.
+    effect_result(&mut state, &ctx, urls()[0].0, app::EffectResult::default());
+    assert_eq!(urls().len(), 1);
+
+    // HarmonyOS with an install manifest: the installer link, then the page
+    // when the system refuses the link, and nothing more when it opens.
+    for (opened, expected) in [(false, 3), (true, 4)] {
+        state.app_update = Reminder {
+            platform: Some(Platform::HarmonyOs),
+            own_version: Some([1, 6, 1]),
+            dir: dir.path().into(),
+            ..Default::default()
+        };
+        app_update::checked(
+            &mut state,
+            Ok(Release {
+                version: "1.6.3".into(),
+                build: None,
+                page: page.into(),
+                install: Some(link.into()),
+            }),
+        );
+        let prompt = crate::render::view_model(&state).app_update.unwrap();
+        assert_eq!(
+            prompt.message,
+            t!(app_update::INSTALL_MESSAGE, version = "1.6.3")
+        );
+        app_update::action(&mut state, &ctx, open);
+        let (id, url) = urls().last().unwrap().clone();
+        assert_eq!(url, link);
+        effect_result(
+            &mut state,
+            &ctx,
+            id,
+            app::EffectResult {
+                ok: opened,
+                error: if opened { "" } else { "16000019" }.into(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(urls().len(), expected);
+        assert_eq!(urls().last().unwrap().1, if opened { link } else { page });
+        assert!(state.app_update.fallbacks.is_empty());
+    }
 }

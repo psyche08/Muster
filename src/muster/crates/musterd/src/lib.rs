@@ -6,6 +6,8 @@
 
 pub mod agent_bridge;
 mod authorized_keys;
+mod ax_agent;
+mod ax_gateway;
 mod blackout;
 pub mod browser;
 pub mod build_info;
@@ -401,6 +403,8 @@ pub struct Daemon {
     pub(crate) desktop_tasks: desktop_tasks::DesktopTasks,
     pub(crate) handoffs: handoff::Transfers,
     pub(crate) agent_operations: crate::agent_bridge::ProviderQueues,
+    /// The AX agent's captures, operation outcomes and gateway (ADR 0534).
+    pub(crate) ax_agent: Arc<ax_agent::State>,
 }
 
 impl Daemon {
@@ -695,6 +699,7 @@ impl Daemon {
             desktop_tasks: Default::default(),
             handoffs: Default::default(),
             agent_operations: crate::agent_bridge::ProviderQueues::default(),
+            ax_agent: Default::default(),
         });
         // The owner's key route, before any request can reach a desktop app
         // (ADR 0528).

@@ -397,6 +397,9 @@ pub enum EffectKind {
     /// A recording for the OS's own speech recognizer (ADR 0503); its
     /// chat is in `State::voice_runtime`.
     Speech,
+    /// The HarmonyOS installer link for a newer release (ADR 0535); its
+    /// fallback page is in `State::app_update`.
+    InstallUpdate,
 }
 
 /// A desktop-chat request that met a busy Mac, retried on the next one.
@@ -525,6 +528,9 @@ pub struct State {
     pub multica_mutation_applied: bool,
     pub multica_mutation_uncertain: bool,
     pub vision: v1::VisionStatus,
+    /// The AX agent's settings as musterd last answered (ADR 0534 D5).
+    /// Never holds a session token.
+    pub ax_agent: v1::AxAgentStatus,
     pub file_guard: crate::update::file_guard::FileGuard,
     pub voice_input: v1::VoiceInputStatus,
     /// Whether `voice_input` was loaded, and the recordings the shell's
@@ -690,6 +696,7 @@ impl State {
             multica_mutation_applied: false,
             multica_mutation_uncertain: false,
             vision: v1::VisionStatus::default(),
+            ax_agent: v1::AxAgentStatus::default(),
             file_guard: Default::default(),
             voice_input: v1::VoiceInputStatus::default(),
             voice_runtime: Default::default(),

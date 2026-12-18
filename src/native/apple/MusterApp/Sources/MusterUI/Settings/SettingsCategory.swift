@@ -82,14 +82,16 @@ enum SettingsCategory: CaseIterable, Hashable {
 
     /// The categories this core shows, in sidebar order. Shared Macs and
     /// Displays follow their views' `supported`, which only a macOS desktop
-    /// core sets (ADR 0436 §2.4).
+    /// core sets (ADR 0436 §2.4). Integrations shows while any of its
+    /// sections does, the AX agent's on macOS only (ADR 0534 D5).
     static func visible(_ vm: ViewModel) -> [SettingsCategory] {
         allCases.filter { category in
             switch category {
             case .sharing: vm.localDeviceHasServices
             case .sharedMacs: vm.desk.supported
             case .displays: vm.monitors.supported
-            case .integrations: (vm.vision.supported || vm.multica.supported) && !vm.embedded
+            case .integrations:
+                ((vm.vision.supported || vm.multica.supported) && !vm.embedded) || AxAgentSettings.shows(vm)
             case .fileProtection: FileProtectionSettings.shows(vm)
             case .general, .members, .network, .device: true
             }

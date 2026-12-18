@@ -330,7 +330,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0212](0212-forced-mask-tiles-and-session-launch.md) | Accepted | Put the forced mask beside Locked Use, label session launch origin and archive CLI sessions in Muster |
 | [0213](0213-bare-sidebar-badges-and-quiet-speculative-card-reads.md) | Accepted | Recognize bare single-PR and fork sidebar badges, and keep failed speculative permission-card reads quiet |
 | [0214](0214-member-display-name.md) | Accepted | Rename an enrolled device using a signed roster update |
-| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383 | Show Codex and Claude side chats as independently addressable sub-sessions |
+| [0215](0215-side-questions.md) | Accepted; partly superseded by ADR 0383; amended by 0536 | Show Codex and Claude side chats as independently addressable sub-sessions |
 | [0216](0216-background-approval-window.md) | Accepted | Resolve a background Claude window for approval inspection |
 | [0217](0217-transcript-view-initializers-internal.md) | Accepted; source verified, iOS simulator build passes | Keep the transcript views' memberwise initializers internal under Xcode 26.4 |
 | [0218](0218-removed-device-readd.md) | Accepted; source and tests verified, paired-device acceptance pending | Let a removed device rejoin through a fresh admin-approved Add |
@@ -460,7 +460,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0343](0343-snapshot-first-accessibility-engine.md) | Proposed; census and design recorded; page rows superseded by 0447 | Drive every AX flow from bounded snapshots decided in Shared Rust, through one port per target process |
 | [0344](0344-version-1-2-0.md) | Accepted for packaging | Release Muster 1.2.0 |
 | [0345](0345-name-a-mouse-only-remote-session.md) | Accepted; physical acceptance pending | Name a mouse-only Remote session instead of discarding keys silently |
-| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending | Desktop control is one permission covering mouse and keyboard |
+| [0346](0346-desktop-control-includes-the-keyboard.md) | Accepted; physical acceptance pending; locked-start keyboard superseded by 0533 | Desktop control is one permission covering mouse and keyboard |
 | [0347](0347-repeated-failure-log-levels.md) | Accepted | Report a repeated failure once, not on every retry |
 | [0348](0348-shared-download-store.md) | Accepted | Keep pinned build downloads in a store shared across checkouts |
 | [0349](0349-remote-key-forwarding-and-input-capture.md) | Accepted; corrected by 0350; physical acceptance pending | Forward every key and capture input on the macOS Remote viewer |
@@ -527,13 +527,13 @@ superseding decisions get new numbers and bidirectional links.
 | [0410](0410-cli-resume-on-continue.md) | Accepted; source tests and live CLI checks recorded, installed-host acceptance pending | Resume the provider conversation in every later CLI child |
 | [0411](0411-working-turn-elapsed-time-and-tokens.md) | Accepted; source tests recorded, integration build and installed-device acceptance pending | Show a running turn's elapsed time and tokens on its Working block |
 | [0412](0412-display-strings-in-english-and-chinese.md) | Accepted; slices 1, 2 and 3a implemented, app builds and device acceptance pending, slice 3b in progress | Display strings in English and Simplified Chinese |
-| [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending | Show the predicted next prompt for every agent source |
-| [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending; D8 and D9 amended by 0528 | Align Accessibility failure handling with Orca computer use |
+| [0413](0413-composer-suggestions-from-every-source.md) | Accepted; source tests and live CLI checks, installed acceptance pending; Claude fork amended by 0536 | Show the predicted next prompt for every agent source |
+| [0414](0414-align-accessibility-failures-with-orca-computer-use.md) | Accepted; slices 1 (macOS), 2 (Windows) and 3 (recovery-key transport) source-checked, device acceptance pending; D8 and D9 amended by 0528; D10 amended by 0534 | Align Accessibility failure handling with Orca computer use |
 | [0415](0415-cli-stream-format-compatibility.md) | Accepted; source tests on the build Mac, Linux checks and installed acceptance pending | Read every frame current Claude Code and Codex CLIs send |
 | [0416](0416-history-and-desktop-format-compatibility.md) | Accepted; source tests on the build Mac per half, combined build, Linux, Android, Windows tests and installed acceptance pending | Read every record current Claude Code and Codex stores keep |
-| [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md) | Accepted; source and unit tests verified, installed-device acceptance pending; Android and HarmonyOS download source superseded by [ADR 0419](0419-android-and-harmonyos-packages-on-github-releases.md) | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder |
+| [0417](0417-hourly-desktop-updates-and-phone-update-reminder.md) | Accepted; source and unit tests verified, installed-device acceptance pending; Android and HarmonyOS download source superseded by [ADR 0419](0419-android-and-harmonyos-packages-on-github-releases.md); reminder cadence amended by 0535 | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder |
 | [0418](0418-windows-msi-patch-updates.md) | Accepted; source, unit tests and WiX 3.14 MSI and patch builds verified, signing and installed acceptance pending | Update a Windows MSI installation with signed patches from the shared updater |
-| [0419](0419-android-and-harmonyos-packages-on-github-releases.md) | Accepted; source, unit tests and the live release query verified, first publication and device acceptance pending | Publish Android and HarmonyOS packages on the GitHub release |
+| [0419](0419-android-and-harmonyos-packages-on-github-releases.md) | Accepted; source, unit tests and the live release query verified, first publication and device acceptance pending; HarmonyOS Update button amended by 0535 | Publish Android and HarmonyOS packages on the GitHub release |
 | [0420](0420-android-16-kb-page-size-compatibility.md) | Accepted; build, alignment and Pixel launch verified, 16 KB-kernel boot and release build pending | Link the Android JNI library for 16 KB pages with NDK r30 and ship arm64-v8a only |
 | [0421](0421-desk-displays-and-menu-bar-design.md) | Proposed; design and the pure monitors crate recorded with narrow checks, full checks and device acceptance pending | Share one keyboard and mouse across Macs, control display brightness and add a menu bar panel, moved from Flowbar |
 | [0422](0422-portable-desk-input-model-and-geometry.md) | Proposed; source and narrow checks only, coordinator checks and device acceptance pending | Portable desk input model, macOS key tables, validation, rate limits and geometry for Universal Control |
@@ -616,7 +616,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0504](0504-subagent-states-and-groups.md) | Accepted | Subagent states and Waiting/Working/Done groups |
 | [0505](0505-answers-to-claude-go-through-ax.md) | Accepted | Answers to a Claude question are typed, not relayed |
 | [0506](0506-claude-environment-menu-without-group-titles.md) | Accepted; source and tests verified, device acceptance pending | Find a Claude environment without relying on the menu's group titles |
-| [0507](0507-code-review-agent-addon.md) | Accepted; requirement reviews amended by 0532; live model and Docker runs pending | An event-driven, multi-round, cross-project code review agent on the Claude Agent SDK as an addon |
+| [0507](0507-code-review-agent-addon.md) | Accepted; requirement reviews amended by 0537; live model and Docker runs pending | An event-driven, multi-round, cross-project code review agent on the Claude Agent SDK as an addon |
 | [0508](0508-review-agent-on-a-personal-machine-via-chat.md) | Accepted; live IM push and model run pending | Run the review agent on a personal machine from a chat: chat output, IM push, credential-free local builds |
 | [0509](0509-peer-sends-need-no-foreground-window.md) | Accepted; source verified, device check pending | A send through the Claude peer or app-server IPC needs no foreground window |
 | [0510](0510-locked-use-cover-is-black-before-the-screen-wakes.md) | Accepted; source verified, device check pending | The Locked Use cover is black before the screen wakes |
@@ -632,7 +632,7 @@ superseding decisions get new numbers and bidirectional links.
 | [0520](0520-cache-an-app-launchs-signature-check.md) | Accepted; measured on a paired Mac | Reuse a desktop app launch's passed signature check for a minute |
 | [0521](0521-speculative-card-reads-never-unlock.md) | Accepted; verified on a locked Mac | A speculative permission-card read for a running session never starts Locked Use |
 | [0522](0522-policy-before-extension-and-team-refusal-rules.md) | Accepted; verified on a Mac, MDM delivery pending | Install the file access policy before the extension, stop only listed teams by default, and save an MDM profile that grants the extension |
-| [0523](0523-release-1-9-2.md) | Accepted; published for macOS, iOS and HarmonyOS | Muster 1.9.2 |
+| [0523](0523-release-1-9-2.md) | Accepted; published for macOS, iOS (OTA and public TestFlight) and HarmonyOS | Muster 1.9.2 |
 | [0524](0524-locked-control-and-standing-unlock-start-on.md) | Accepted; source verified, device check pending | Locked control and the standing unlock start on, a kept standing unlock outlives its requester, and a busy Claude session queues through AX |
 | [0525](0525-file-access-policies-with-block-and-allow-lists.md) | Accepted; source verified, device check pending | File access policies with block and allow lists, a process tree, and MSanta's policy as the default |
 | [0526](0526-file-protection-logs-off-the-decision-path.md) | Accepted; source verified, device check pending | File protection logs off the decision path |
@@ -641,6 +641,11 @@ superseding decisions get new numbers and bidirectional links.
 | [0529](0529-windows-viewer-udp-ports.md) | Proposed | Allocate Windows viewer UDP ports per session |
 | [0530](0530-windows-desktop-workspace.md) | Accepted, Windows form tests verified, installed acceptance pending | Align the Windows workspace with the Mac desktop |
 | [0531](0531-windows-session-refresh.md) | Accepted, Windows form tests verified, paired refresh pending | Keep the Windows conversation stable during streaming |
-| [0532](0532-review-agent-two-reviewers-sessions-knowledge-and-app.md) | Accepted; source, tests and Linux app build verified, live model runs pending; extended by 0533, macOS app replaced by 0534 | Review agent with two reviewers (Claude and Codex), one session per PR, a knowledge base, a local app and a standalone build |
-| [0533](0533-review-agent-finding-checks-integration-environment-and-knowledge-repo.md) | Accepted; source and tests verified, live model and Docker runs pending | Review agent checks severe findings one at a time by reproducing them, in an integration environment, with a knowledge repository changed through PRs |
-| [0534](0534-review-agent-native-macos-app.md) | Accepted; engine and Swift core verified on Linux, macOS build pending | Review agent as a native SwiftUI macOS app around the bundled engine |
+| [0532](0532-windows-prompt-bubbles.md) | Accepted, Windows form tests verified, paired refresh pending | Group Windows prompt text in rounded bubbles |
+| [0533](0533-remote-viewer-on-the-locked-mac.md) | Accepted; source and tests verified, physical Remote acceptance pending | A Remote viewer types on the Mac lock screen and reconnects after the standing unlock |
+| [0534](0534-an-ax-agent-addon-with-background-ax-commands.md) | Accepted; source and tests verified, device acceptance pending | An AX agent addon driving owner-chosen apps through background `muster ax` commands |
+| [0535](0535-per-version-reminders-and-the-harmonyos-system-installer.md) | Accepted; source, unit tests and the update site's download checks verified; HAP build (the ArkTS change is uncompiled), first signed manifest, publication and device acceptance pending | Remind once per version a day, and update HarmonyOS through the system's designated-device installer |
+| [0536](0536-codex-desktop-workers-and-side-chats-that-say-why.md) | Accepted; source and tests verified, HarmonyOS uncompiled, signing, publication, installation and device acceptance pending | Find the Codex desktop worker under the app's helper, and let side chats say why they cannot answer |
+| [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) | Accepted; source, tests and Linux app build verified, live model runs pending; extended by 0538, macOS app replaced by 0539 | Review agent with two reviewers (Claude and Codex), one session per PR, a knowledge base, a local app and a standalone build |
+| [0538](0538-review-agent-finding-checks-integration-environment-and-knowledge-repo.md) | Accepted; source and tests verified, live model and Docker runs pending | Review agent checks severe findings one at a time by reproducing them, in an integration environment, with a knowledge repository changed through PRs |
+| [0539](0539-review-agent-native-macos-app.md) | Accepted; engine and Swift core verified on Linux, macOS build pending | Review agent as a native SwiftUI macOS app around the bundled engine |

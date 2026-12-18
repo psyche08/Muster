@@ -107,6 +107,18 @@ mod process {
             }
             unavailable("desktop engine exited")
         }
+        /// Stop the engine and wait, bounded, until the OS has reaped it, so
+        /// the next engine binds the same fixed ports only after this one
+        /// has released them (ADR 0533).
+        pub async fn stop(&self) {
+            if let Ok(mut child) = self.0.lock() {
+                let _ = child.start_kill();
+            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            while self.pid().is_some() && tokio::time::Instant::now() < deadline {
+                sleep(Duration::from_millis(20)).await;
+            }
+        }
     }
     impl LocalEngine for Engine {
         fn owns_tcp(&self, addr: SocketAddrV4) -> bool {

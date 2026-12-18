@@ -12,27 +12,53 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// The keys Muster sends to a desktop app.
+/// The keys Muster sends to a desktop app. Up, Down and Escape are sent
+/// only by the AX agent (ADR 0534).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Tab,
     Space,
     Left,
     Right,
+    Up,
+    Down,
     Return,
+    Escape,
     Backspace,
 }
 
 impl Key {
+    pub const ALL: [Key; 9] = [
+        Key::Tab,
+        Key::Space,
+        Key::Left,
+        Key::Right,
+        Key::Up,
+        Key::Down,
+        Key::Return,
+        Key::Escape,
+        Key::Backspace,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Tab => "Tab",
             Self::Space => "Space",
             Self::Left => "Left",
             Self::Right => "Right",
+            Self::Up => "Up",
+            Self::Down => "Down",
             Self::Return => "Return",
+            Self::Escape => "Escape",
             Self::Backspace => "Backspace",
         }
+    }
+
+    /// The key a lower-case name like `return` stands for.
+    pub fn parse(name: &str) -> Option<Key> {
+        Self::ALL
+            .into_iter()
+            .find(|key| key.name().eq_ignore_ascii_case(name.trim()))
     }
 }
 

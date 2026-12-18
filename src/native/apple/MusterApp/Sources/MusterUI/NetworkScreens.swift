@@ -1024,6 +1024,9 @@ struct SettingsView: View {
         if vm.vision.supported && !vm.embedded {
             VisionSettings(core: core, status: vm.vision)
         }
+        if AxAgentSettings.shows(vm) {
+            AxAgentSettings(core: core, status: vm.axAgent)
+        }
     }
 
     var body: some View {

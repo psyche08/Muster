@@ -258,11 +258,6 @@ en = "Claude could not answer in a temporary fork; check the CLI version and sig
 zh-Hans = "Claude 无法在临时 fork 中回答；请检查 CLI 版本和登录状态"
 note = "Sent as unavailable."
 
-[claude_fork_timed_out]
-en = "Claude fork timed out"
-zh-Hans = "Claude fork 超时"
-note = "Sent as unavailable."
-
 [claude_local_account_ambiguous]
 en = "Claude local account is ambiguous"
 zh-Hans = "Claude 本地账户不明确"
@@ -317,6 +312,11 @@ note = "Sent as not found."
 en = "Claude side question timed out"
 zh-Hans = "Claude 旁问超时"
 note = "Sent as unavailable."
+
+[claude_side_question_timed_out_long_session]
+en = "Claude did not answer within {seconds} seconds: this session is long, so its temporary fork loads slowly. Try again, or ask in the session itself"
+zh-Hans = "Claude 未在 {seconds} 秒内回答：此会话很长，临时 fork 加载较慢。请重试，或直接在会话中提问"
+note = "Sent as unavailable; recorded as the side chat's failed answer."
 
 [claude_uuid_mapping_changed_before_readback]
 en = "Claude UUID mapping changed before readback"
@@ -1663,6 +1663,11 @@ note = "Sent as conflict."
 [side_answer_empty_too_long_try]
 en = "The side answer was empty or too long; try a narrower question"
 zh-Hans = "旁问的回答为空或过长；请缩小问题范围"
+note = "Sent as unavailable."
+
+[side_chat_folder_missing]
+en = "This session's working folder no longer exists, so Claude cannot open the session in a temporary fork for a side chat"
+zh-Hans = "此会话的工作文件夹已不存在，Claude 无法在临时 fork 中打开该会话来旁聊"
 note = "Sent as unavailable."
 
 [side_chat_full_start_another_from]

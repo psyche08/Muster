@@ -49,6 +49,28 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertLessThan(visible.firstIndex(of: .displays)!, visible.firstIndex(of: .fileProtection) ?? visible.count)
     }
 
+    /// ADR 0534 D5: the AX agent alone is enough for Integrations on a Mac
+    /// desktop, never in an embedded (phone) core or on iOS.
+    func testIntegrationsShowsWhenOnlyTheAXAgentIsSupported() {
+        var vm = ViewModel()
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
+        XCTAssertFalse(AxAgentSettings.shows(vm))
+
+        vm.axAgent = Muster_V1_AxAgentStatus.with { $0.supported = true }
+        XCTAssertFalse(vm.vision.supported || vm.multica.supported)
+        #if os(macOS)
+        XCTAssertTrue(AxAgentSettings.shows(vm))
+        XCTAssertTrue(SettingsCategory.visible(vm).contains(.integrations))
+        #else
+        XCTAssertFalse(AxAgentSettings.shows(vm))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
+        #endif
+
+        vm.embedded = true
+        XCTAssertFalse(AxAgentSettings.shows(vm))
+        XCTAssertFalse(SettingsCategory.visible(vm).contains(.integrations))
+    }
+
     func testTargetAppliesOncePerID() {
         var navigation = SettingsNavigation()
         XCTAssertNil(navigation.category)

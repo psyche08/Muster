@@ -293,8 +293,14 @@ impl Element {
         if unsafe { AXUIElementCopyActionNames(self.raw(), &mut raw) } != 0 || raw.is_null() {
             return Vec::new();
         }
-        let names: CFArray<CFString> = unsafe { CFArray::wrap_under_create_rule(raw) };
-        names.iter().map(|n| n.to_string()).collect()
+        // The app builds this array: an item that is not a string is
+        // skipped, and a custom action name can hold an unpaired surrogate.
+        let names: CFArray<CFType> = unsafe { CFArray::wrap_under_create_rule(raw) };
+        names
+            .iter()
+            .filter_map(|item| item.downcast::<CFString>())
+            .map(|name| utf16_lossy(&name))
+            .collect()
     }
     pub fn perform(&self, name: &str) -> Result<(), AXError> {
         let result = unsafe {
@@ -632,6 +638,18 @@ impl Element {
         let elapsed = started.elapsed();
         self.set_timeout(TIMEOUT);
         Pressed { status, elapsed }
+    }
+
+    /// `call` on this proxy under [`DELIVERY_TIMEOUT`], with how long it
+    /// took, for a delivering write other than a press (ADR 0414). The
+    /// proxy's read timeout is restored afterwards.
+    pub fn delivering<T>(&self, call: impl FnOnce(&Element) -> T) -> (T, Duration) {
+        self.set_timeout(DELIVERY_TIMEOUT.as_secs_f32());
+        let started = Instant::now();
+        let result = call(self);
+        let elapsed = started.elapsed();
+        self.set_timeout(TIMEOUT);
+        (result, elapsed)
     }
 
     /// Read-only renderer query. Chromium serves ordinary AX attribute reads
@@ -981,6 +999,32 @@ pub fn value_text(value: &CFType) -> Option<String> {
     value
         .downcast::<CFURL>()
         .map(|u| u.get_string().to_string())
+}
+
+/// `string` as Rust text, read as UTF-16: an unpaired surrogate (text an
+/// app cut in the middle of a pair) becomes U+FFFD. CFString's own UTF-8
+/// conversion asserts that every character converts and panics on one.
+pub(crate) fn utf16_lossy(string: &CFString) -> String {
+    use core_foundation_sys::base::CFRange;
+    use core_foundation_sys::string::{CFStringGetCharacters, CFStringGetLength};
+    let raw = string.as_concrete_TypeRef();
+    // SAFETY: a valid CFString, which is immutable; the buffer holds the
+    // `length` UTF-16 units asked for.
+    let length = unsafe { CFStringGetLength(raw) };
+    let mut units = vec![0u16; usize::try_from(length).unwrap_or_default()];
+    if !units.is_empty() {
+        unsafe {
+            CFStringGetCharacters(
+                raw,
+                CFRange {
+                    location: 0,
+                    length,
+                },
+                units.as_mut_ptr(),
+            );
+        }
+    }
+    String::from_utf16_lossy(&units)
 }
 
 /// A string, URL or number attribute value as text.

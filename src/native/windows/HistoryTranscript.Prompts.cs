@@ -1,0 +1,106 @@
+using System.Runtime.InteropServices;
+
+namespace Muster.Windows;
+
+internal sealed partial class HistoryTranscript
+{
+    readonly List<(int Start, int Last)> prompts = [];
+    int promptWidth;
+
+    // RTF margins use twips. Reserve room for the native scrollbar even before
+    // the reply grows long enough to need it, so earlier prompts keep wrapping.
+    int PromptIndent(int start, int end)
+    {
+        int available = Width - LogicalToDeviceUnits(32);
+        int limit = Math.Max(1, Math.Min(LogicalToDeviceUnits(525 - 32),
+            available - Math.Min(LogicalToDeviceUnits(76), available / 4)));
+        int scrollbar = SystemInformation.VerticalScrollBarWidth;
+        int width = 0;
+        for (int i = start; i <= end && width < limit; i++)
+            foreach (var line in lines[i].AsSpan().EnumerateLines())
+            {
+                if (line.Length > 1024) { width = limit; break; }
+                var size = TextRenderer.MeasureText(line, Font, Size.Empty,
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.ExpandTabs);
+                width = Math.Max(width, size.Width);
+                if (width >= limit) break;
+            }
+        // RichEdit can place a short line precisely. Wrapped paragraphs need
+        // a common leading edge so their last lines stay aligned on the left.
+        if (start == end && width + scrollbar < limit && !lines[start].AsSpan().ContainsAny('\r', '\n')) return -1;
+        return Math.Max(0, available - Math.Min(width + scrollbar, limit) + LogicalToDeviceUnits(16)) * 1440 / DeviceDpi;
+    }
+
+    List<Rectangle> VisiblePrompts()
+    {
+        int gap = LogicalToDeviceUnits(8);
+        var result = new List<Rectangle>();
+        int top = GetCharIndexFromPosition(Point.Empty);
+        int bottom = GetCharIndexFromPosition(new Point(ClientSize.Width - 1, ClientSize.Height - 1));
+        int length = TextLength;
+        foreach (var (start, last) in prompts)
+        {
+            if (last < top) continue;
+            if (start > bottom) break;
+            var first = GetPositionFromCharIndex(start);
+            // RichEdit reports the top of the line including paragraph spacing.
+            // The next paragraph gives an exact bottom, even with fallback fonts.
+            int end;
+            if (last + 2 < length) end = GetPositionFromCharIndex(last + 2).Y - gap;
+            else
+            {
+                int y = GetPositionFromCharIndex(last).Y;
+                end = y + (first.Y == y ? LogicalToDeviceUnits(18) : 0) + Font.Height + LogicalToDeviceUnits(14);
+            }
+            result.Add(Rectangle.FromLTRB(Math.Max(0, first.X - LogicalToDeviceUnits(16)), first.Y + gap,
+                ClientSize.Width - 1, end));
+        }
+        return result;
+    }
+
+    void DrawPrompts(Graphics graphics, List<Rectangle> bounds)
+    {
+        int radius = LogicalToDeviceUnits(20);
+        foreach (var rect in bounds)
+        {
+            if (rect.Width <= 0 || rect.Height <= 0) continue;
+            if (SystemInformation.HighContrast)
+                graphics.DrawRoundedRectangle(SystemPens.WindowText, rect, new Size(radius * 2, radius * 2));
+            else
+                // Composite over native glyphs and selection. White becomes the Mac #f4f4f4 surface.
+                WorkspaceStyle.FillRounded(graphics, rect, Color.FromArgb(11, Color.Black), radius);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Size = 72)]
+    struct PaintStruct { public nint Hdc; }
+
+    [DllImport("user32.dll")]
+    static extern nint BeginPaint(nint hwnd, out PaintStruct paint);
+    [DllImport("user32.dll")]
+    static extern bool EndPaint(nint hwnd, ref PaintStruct paint);
+
+    // Paint native text and decoration together. Never tint the screen in place,
+    // where partial invalidations would darken the same pixels repeatedly.
+    void PaintPrompts(List<Rectangle> bounds, nint printDC)
+    {
+        PaintStruct paint = default;
+        nint dc = printDC != 0 ? printDC : BeginPaint(Handle, out paint);
+        try
+        {
+            using var buffer = BufferedGraphicsManager.Current.Allocate(dc, ClientRectangle);
+            var g = buffer.Graphics;
+            g.Clear(BackColor);
+            nint target = g.GetHdc();
+            try
+            {
+                var print = Message.Create(Handle, 0x0318, target, 4); // WM_PRINTCLIENT, PRF_CLIENT
+                base.WndProc(ref print);
+            }
+            finally { g.ReleaseHdc(target); }
+            DrawPrompts(g, bounds);
+            buffer.Render(dc);
+        }
+        finally { if (printDC == 0) EndPaint(Handle, ref paint); }
+    }
+}

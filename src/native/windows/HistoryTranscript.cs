@@ -8,7 +8,7 @@ namespace Muster.Windows;
 
 internal sealed record TranscriptImage(int Line, ByteString Bytes);
 
-internal sealed class HistoryTranscript : NamedRichTextBox
+internal sealed partial class HistoryTranscript : NamedRichTextBox
 {
     sealed record Picture(Size Size, string Hex);
     readonly Dictionary<ByteString, Picture?> cache = new();
@@ -74,8 +74,6 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         projectedLinks ??= [];
         speakerLines ??= [];
         projectedStyles ??= [];
-        if (pictures.Count == 0 && images.Count == 0 && links.Count == 0 && projectedLinks.Count == 0
-            && speakers.Count == 0 && speakerLines.Count == 0 && styles.Count == 0 && projectedStyles.Count == 0) return;
         bool same = origin == scope;
         bool samePictures = same && images.SequenceEqual(pictures);
         if (samePictures && blocks.SequenceEqual(projected) && links.SequenceEqual(projectedLinks)
@@ -90,7 +88,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         links = projectedLinks;
         speakers = speakerLines;
         styles = projectedStyles;
-        lines = pictures.Count == 0 && links.Count == 0 && speakers.Count == 0 && styles.Count == 0 ? [] : text;
+        lines = text;
         if (!same || pictures.Count == 0) { sizes.Clear(); cache.Clear(); }
         else if (sizes.Count != 0)
         {
@@ -132,7 +130,15 @@ internal sealed class HistoryTranscript : NamedRichTextBox
 
     protected override void WndProc(ref Message m)
     {
-        base.WndProc(ref m);
+        const int Paint = 0x000F, EraseBackground = 0x0014, Print = 0x0317;
+        if (m.Msg is Paint or EraseBackground or Print && prompts is { Count: > 0 }
+            && !updating && ClientSize.Width > 0 && ClientSize.Height > 0 && VisiblePrompts() is { Count: > 0 } visible)
+        {
+            // The buffer covers the client. A separate erase would flash white first.
+            if (m.Msg == EraseBackground) m.Result = 1;
+            else if (m.Msg == Paint || m.WParam != 0) PaintPrompts(visible, m.WParam);
+        }
+        else base.WndProc(ref m);
         // Painting, scrollbar, wheel, line scroll and scroll-to-caret can move
         // the visible document without changing the projected conversation.
         if (m.Msg is 0x000F or 0x0115 or 0x020A or 0x00B6 or 0x00B7) ScheduleViewport();
@@ -224,9 +230,10 @@ internal sealed class HistoryTranscript : NamedRichTextBox
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        if (!updating && images is { Count: > 0 } && IsHandleCreated)
+        if (!updating && IsHandleCreated && (images is { Count: > 0 } || prompts is { Count: > 0 }))
         {
-            if (AvailableWidth != layoutWidth) RenderDocument(true);
+            if ((images.Count > 0 && AvailableWidth != layoutWidth) ||
+                (prompts.Count > 0 && Width != promptWidth)) RenderDocument(true);
             ScheduleViewport();
         }
     }
@@ -235,18 +242,21 @@ internal sealed class HistoryTranscript : NamedRichTextBox
     {
         var viewport = preservePosition && IsHandleCreated ? new TranscriptViewport(this, BlockOffsets) : null;
         offsets.Clear();
+        prompts.Clear();
+        promptWidth = Width;
         BlockOffsets = [];
         nativeLinks.Clear();
-        if (images.Count == 0 && links.Count == 0 && speakers.Count == 0 && styles.Count == 0) { Clear(); return; }
+        if (images.Count == 0 && lines.Count == 0) { Clear(); return; }
         layoutWidth = AvailableWidth;
         var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Segoe UI;}{\f1\fmodern Consolas;}}")
             .Append(@"{\colortbl ;");
-        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted,
-            SystemInformation.HighContrast ? WorkspaceStyle.Canvas : Color.FromArgb(237, 243, 254) })
+        foreach (var color in new[] { WorkspaceStyle.Sidebar, WorkspaceStyle.Muted })
             rtf.Append($@"\red{color.R}\green{color.G}\blue{color.B};");
         int fontSize = (int)Math.Round(Font.SizeInPoints * 2);
         rtf.Append(@"}\f0\fs").Append(fontSize).Append(' ');
         var runs = styles.ToLookup(span => span.Line);
+        bool IsPrompt(int line) => runs[line].Any(s => s.Style.HasFlag(TextStyle.Prompt));
+        int promptEnd = -1, promptStart = 0, indent = 0;
         bool first = true;
         int offset = 0;
         void Paragraph()
@@ -262,6 +272,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
             {
                 Paragraph();
                 int index = next++;
+                rtf.Append(@"\pard\b0 ");
                 var bytes = images[index].Bytes;
                 offsets.Add(offset);
                 var size = sizes.GetValueOrDefault(bytes, new Size(240, 120));
@@ -285,17 +296,36 @@ internal sealed class HistoryTranscript : NamedRichTextBox
             if (line == lines.Count || lines[line].Length == 0) continue;
             int lineOffset = 0;
             var spans = runs[line].ToArray();
+            bool prompt = IsPrompt(line);
+            if (prompt && line > promptEnd)
+            {
+                promptStart = textOffsets[line];
+                promptEnd = line;
+                while (IsPrompt(promptEnd + 1)) promptEnd++;
+                while (promptEnd > line && lines[promptEnd].Length == 0) promptEnd--;
+                indent = PromptIndent(line, promptEnd);
+            }
             int nextSpan = 0;
             foreach (var part in lines[line].AsSpan().EnumerateLines())
             {
                 Paragraph();
-                rtf.Append(speakers.Contains(line) ? @"\pard\li120\ri140\sb200\sa60\b " : @"\pard\li120\ri140\sa40\b0 ");
-                if (lineOffset == 0 && speakers.Contains(line - 1) && lines[line - 1].Length == 0)
-                    rtf.Append(@"\sb240\sa120 ");
-                if (speakers.Contains(line) && runs[line + 1].Any(run => run.Style.HasFlag(TextStyle.Prompt)))
-                    rtf.Append(@"\qr\ri180 ");
-                if (spans.Length > 0 && spans[0].Style.HasFlag(TextStyle.Prompt))
-                    rtf.Append(@"\qr\li1140\ri240\sb150\sa150 ");
+                if (prompt)
+                {
+                    rtf.Append(@"\pard\b0").Append(indent < 0 ? @"\qr" : @"\ql\li" + indent).Append(@"\ri240")
+                        .Append(offset == promptStart ? @"\sb270" : @"\sb0")
+                        .Append(line == promptEnd && lineOffset + part.Length == spans[0].Length
+                            ? @"\sa270 " : @"\sa0 ");
+                }
+                else
+                {
+                    rtf.Append(speakers.Contains(line) ? @"\pard\li120\ri140\sb200\sa60\b " : @"\pard\li120\ri140\sa40\b0 ");
+                    if (lineOffset == 0 && speakers.Contains(line - 1) && lines[line - 1].Length == 0)
+                        rtf.Append(@"\sb150\sa120 ");
+                    if (lineOffset == 0 && spans.Any(s => s.Style.HasFlag(TextStyle.Notice)))
+                        rtf.Append(@"\sb120\sa120 ");
+                    if (speakers.Contains(line) && IsPrompt(line + 1))
+                        rtf.Append(@"\qr\ri180 ");
+                }
                 int cursor = 0;
                 while (nextSpan < spans.Length && spans[nextSpan].Start < lineOffset + part.Length)
                 {
@@ -310,7 +340,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
                     if (span.Style.HasFlag(TextStyle.Heading)) rtf.Append(@"\fs").Append(fontSize + 6).Append(' ');
                     if (span.Style.HasFlag(TextStyle.Code)) rtf.Append(@"\f1\fs").Append((int)(WorkspaceStyle.CodePoints * 2)).Append(@"\highlight1 ");
                     if (span.Style.HasFlag(TextStyle.Quote)) rtf.Append(@"\cf2 ");
-                    if (span.Style.HasFlag(TextStyle.Prompt)) rtf.Append(@"\highlight3 ");
+                    if (span.Style.HasFlag(TextStyle.Notice)) rtf.Append(@"\cf2\fs").Append((int)(WorkspaceStyle.SecondaryFont.SizeInPoints * 2)).Append(' ');
                     cursor = Math.Min(end - lineOffset, part.Length);
                     RichText.AppendLiteral(rtf, part[start..cursor]);
                     rtf.Append('}');
@@ -321,6 +351,7 @@ internal sealed class HistoryTranscript : NamedRichTextBox
                 lineOffset += part.Length + 1;
                 offset += part.Length;
             }
+            if (prompt && line == promptEnd && offset > promptStart) prompts.Add((promptStart, offset - 1));
         }
         foreach (var block in blocks)
         {
@@ -333,7 +364,17 @@ internal sealed class HistoryTranscript : NamedRichTextBox
         {
             using (new ReaderUpdate(this))
             {
+                // RichEdit drops the final paragraph's margins without a terminating
+                // paragraph mark. Remove the mark before exposing the document.
+                bool endsInPrompt = prompts.Count > 0 && prompts[^1].Last == offset - 1;
+                if (endsInPrompt) rtf.Append(@"\par ");
                 Rtf = rtf.Append('}').ToString();
+                if (endsInPrompt && TextLength == offset + 1)
+                {
+                    Select(offset, 1);
+                    SelectedText = "";
+                    Select(0, 0);
+                }
                 var format = new CharFormat { Size = 92, Mask = 0x20, Effects = 0x20 }; // CFM_LINK, CFE_LINK
                 foreach (var link in links)
                 {

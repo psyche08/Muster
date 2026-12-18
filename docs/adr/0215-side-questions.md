@@ -1,7 +1,7 @@
 # ADR 0215: Side chats are independently addressable sub-sessions
 
 - Date: 2026-11-16
-- Status: Accepted; device acceptance pending. Partly superseded by [ADR 0383](0383-only-side-chats-end.md): only side chats end, and they are not catalog rows
+- Status: Accepted; device acceptance pending. Partly superseded by [ADR 0383](0383-only-side-chats-end.md): only side chats end, and they are not catalog rows. Creating and asking amended by [ADR 0536](0536-codex-desktop-workers-and-side-chats-that-say-why.md): the host refuses a Claude side chat whose parent's working folder no longer exists
 - Related: [ADR 0102](0102-session-sections-hierarchy-search.md), [ADR 0173](0173-direct-native-cli-protocols.md), architecture §3.6.2 and §3.7
 
 ## Context

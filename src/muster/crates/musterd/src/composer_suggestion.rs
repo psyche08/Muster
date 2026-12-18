@@ -284,6 +284,7 @@ mod tests {
             turn: "turn-1".into(),
             rollout: None,
             cwd: "/tmp/example-project".into(),
+            transcript_bytes: 0,
         }
     }
 

@@ -71,6 +71,7 @@ impl AgentService {
                 rollout: (source.provider == crate::codex::PROVIDER && !codex_history::is(&source))
                     .then(|| source.path.clone()),
                 cwd: source.meta.cwd.clone(),
+                transcript_bytes: source.size,
             };
             let outcome = predictor.predict(request).await;
             if let Err(class) = outcome {

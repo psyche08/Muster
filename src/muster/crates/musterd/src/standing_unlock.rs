@@ -27,7 +27,10 @@ pub(crate) async fn run(daemon: Weak<Daemon>) {
         let now = Instant::now();
         let locked = daemon.platform().locked();
         let idle = muster_platform::macos::input::user_input_idle();
-        if !due.ready(delay, locked, idle, now) {
+        // A Remote viewer drives the real lock screen; an unlock under the
+        // cover would end its session (ADR 0533).
+        let viewer = daemon.desktop_occupancy.engaged();
+        if !due.ready(delay, locked && !viewer, idle, now) {
             continue;
         }
         // Another lease owns the console, or this one already holds.
@@ -43,7 +46,9 @@ pub(crate) async fn run(daemon: Weak<Daemon>) {
 }
 
 /// When to ask: the console locked, with no local input, for the delay, and
-/// at most once per delay while asking fails.
+/// at most once per delay while asking fails. The caller reports a console
+/// with a Remote viewer as not locked, so the delay counts again from when the
+/// viewer leaves (ADR 0533).
 #[derive(Default)]
 struct Due {
     locked_since: Option<Instant>,

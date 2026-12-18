@@ -6,6 +6,7 @@
 
 pub mod app_keys;
 pub mod ax;
+pub mod ax_agent;
 mod ax_capture;
 mod ax_port;
 pub mod blackout;
@@ -31,6 +32,7 @@ pub mod orca_terminal;
 pub mod pasteboard;
 pub mod pasteboard_client;
 pub mod procs;
+pub mod remote_display;
 #[cfg(feature = "sep")]
 pub mod sep;
 pub mod session_signals;

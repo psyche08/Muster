@@ -110,6 +110,9 @@ pub(crate) fn view(vm: &mut app::ViewModel) {
     if let Some(vision) = &mut vm.vision {
         put(&mut vision.message, vision.message_text.as_ref());
     }
+    if let Some(ax_agent) = &mut vm.ax_agent {
+        put(&mut ax_agent.message, ax_agent.message_text.as_ref());
+    }
     if let Some(voice) = &mut vm.voice_input {
         put(&mut voice.message, voice.message_text.as_ref());
         for preset in &mut voice.presets {

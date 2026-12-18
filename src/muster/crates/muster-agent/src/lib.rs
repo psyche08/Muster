@@ -7,6 +7,7 @@
 pub mod app_link;
 mod app_rpc;
 pub mod attachments;
+pub mod ax_agent;
 pub mod ax_engine;
 mod cache;
 pub mod catalog;

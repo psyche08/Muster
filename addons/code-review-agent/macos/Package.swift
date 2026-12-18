@@ -1,5 +1,5 @@
 // swift-tools-version: 5.10
-// Review Agent for macOS (ADR 0534): a native SwiftUI shell around the
+// Review Agent for macOS (ADR 0539): a native SwiftUI shell around the
 // review engine. The engine is the bundled Python program
 // (`review-agent app --shell`); the app starts it, talks to its local API,
 // and decides nothing about reviews itself.

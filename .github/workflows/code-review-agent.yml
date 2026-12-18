@@ -1,4 +1,4 @@
-# addons/code-review-agent (ADRs 0507, 0532, 0533, 0534): a standalone Python package and
+# addons/code-review-agent (ADRs 0507, 0537, 0538, 0539): a standalone Python package and
 # app, checked on its own so a change there does not run the Muster core suite
 # and vice versa. The tests use scripted agents: no model calls and no
 # credentials. The swift job tests the macOS app's core on Linux; the app job

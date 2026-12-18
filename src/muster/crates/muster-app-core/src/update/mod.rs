@@ -32,6 +32,7 @@ pub(crate) mod admitted;
 mod agents;
 mod app_update;
 mod approval_cards;
+mod ax_agent;
 mod catalog;
 mod cli;
 pub(crate) mod code_runs;
@@ -199,6 +200,9 @@ pub enum Msg {
     },
     Multica(Result<v1::MulticaStatus, Error>),
     Vision(Result<v1::VisionStatus, Error>),
+    /// An AX agent request's answer, and after a failed change the
+    /// settings as musterd then holds them.
+    AxAgent(Result<v1::AxAgentStatus, Error>, Option<v1::AxAgentStatus>),
     /// Time to ask the file protection extension again (ADR 0378).
     FileGuardPoll,
     VoiceInput(Result<v1::VoiceInputStatus, Error>),
@@ -519,6 +523,7 @@ pub fn init(state: &mut State, ctx: &Ctx) {
     multica::request(state, ctx, v1::MulticaRequest::default());
     multica::start_discovery(state, ctx);
     vision::request(state, ctx, v1::VisionRequest::default());
+    ax_agent::request(state, ctx, v1::AxAgentRequest::default());
     voice::request(state, ctx, v1::VoiceInputRequest::default());
     app_update::launch(state, ctx);
 }
@@ -584,6 +589,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         }
         It::Multica(request) => multica::request(state, ctx, request),
         It::Vision(request) => vision::request(state, ctx, request),
+        It::AxAgent(request) => ax_agent::request(state, ctx, request),
         It::FileGuard(action) => file_guard::intent(state, ctx, action),
         // Display only: every later render uses it (ADR 0412).
         It::SetLocale(tag) => muster_i18n::set_locale(muster_i18n::Locale::from_tag(&tag)),
@@ -806,6 +812,7 @@ fn intent_navigate(state: &mut State, ctx: &Ctx, n: app::Navigate) {
         }
         if screen == Screen::Settings {
             vision::request(state, ctx, v1::VisionRequest::default());
+            ax_agent::request(state, ctx, v1::AxAgentRequest::default());
             voice::request(state, ctx, v1::VoiceInputRequest::default());
         }
         if screen == Screen::DesktopChats {
@@ -1031,6 +1038,7 @@ pub fn msg(state: &mut State, ctx: &Ctx, msg: Msg) {
         Msg::MulticaPage { generation, result } => multica::apply_page(state, generation, result),
         Msg::Multica(result) => multica::apply_result(state, result),
         Msg::Vision(result) => vision::apply_result(state, result),
+        Msg::AxAgent(result, now) => ax_agent::apply_result(state, result, now),
         Msg::FileGuardPoll => file_guard::poll(state, ctx),
         Msg::VoiceInput(result) => voice::apply_result(state, result),
         Msg::Transcript {

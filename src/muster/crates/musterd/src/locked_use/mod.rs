@@ -138,6 +138,9 @@ enum Command {
         reply: Reply,
     },
     Shutdown,
+    /// A Remote viewer is being admitted (ADR 0533): end the standing
+    /// unlock once nothing runs under it. Sent only by `Owner::end_standing`.
+    EndStanding,
 }
 
 pub struct Owner {
@@ -596,12 +599,39 @@ impl Owner {
     }
 
     /// Whether this Mac holds its standing unlock now (ADR 0511).
+    /// What Locked Use holds the console for, read in one step for a Remote
+    /// viewer (ADR 0533): `None` when it holds nothing, `Some(true)` for the
+    /// standing unlock and `Some(false)` for any other lease. Unlike
+    /// [`Self::active`], contention waits instead of reading as a lease.
+    pub(crate) fn holding(&self) -> Option<bool> {
+        self.current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
     pub(crate) fn holds_standing(&self) -> bool {
         self.current
             .lock()
             .unwrap()
             .as_ref()
             .is_some_and(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// A Remote viewer is being admitted while this Mac holds its standing
+    /// unlock (ADR 0533). The viewer must never see the desktop that is
+    /// unlocked under the cover, so the lease ends with its ordinary confirmed
+    /// relock once the operations already running under it finish; it takes
+    /// no new ones meanwhile. Any other lease is left alone. Returns whether a
+    /// standing unlock was asked to end.
+    pub(crate) fn end_standing(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|c| c.standing.load(std::sync::atomic::Ordering::SeqCst))
+            .is_some_and(|c| c.tx.try_send(Command::EndStanding).is_ok())
     }
 
     /// One operation of a task scheduler grant (ADR 0097) or a local

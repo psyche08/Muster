@@ -1,12 +1,12 @@
-# ADR 0533: Review agent checks findings by reproducing them, in an integration environment, with a knowledge repository
+# ADR 0538: Review agent checks findings by reproducing them, in an integration environment, with a knowledge repository
 
 - Date: 2026-12-17
 - Status: Accepted; source and tests verified, live model and Docker runs pending
-- Related: [0507](0507-code-review-agent-addon.md), [0532](0532-review-agent-two-reviewers-sessions-knowledge-and-app.md) (extended), [0534](0534-review-agent-native-macos-app.md)
+- Related: [0507](0507-code-review-agent-addon.md), [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (extended), [0539](0539-review-agent-native-macos-app.md)
 
 ## Context
 
-ADR 0532 listed other architectures for the review agent. The owner chose
+ADR 0537 listed other architectures for the review agent. The owner chose
 two of them and added a third requirement:
 
 - generate, then verify: check each finding on its own before it is

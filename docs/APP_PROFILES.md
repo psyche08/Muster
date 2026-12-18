@@ -389,9 +389,11 @@ turn. Otherwise, or when the read gives nothing, the same trigger runs
 `claude --print --safe-mode --no-session-persistence --resume <id>
 --fork-session --tools "" --strict-mcp-config --disable-slash-commands`
 with the prediction prompt, from the session's working directory. The fork is
-not saved and has no tools. A Claude turn has ended when the transcript's
-newest non-sidechain record is an assistant message whose `stop_reason` is
-`end_turn`, `stop_sequence` or `refusal`.
+not saved and has no tools. It is not started when the transcript is over
+32 MiB (`unavailable:too-large`) or the working directory no longer exists
+(`unavailable:cwd-missing`), ADR 0536. A Claude turn has ended when the
+transcript's newest non-sidechain record is an assistant message whose
+`stop_reason` is `end_turn`, `stop_sequence` or `refusal`.
 
 **CLI sessions Muster runs.** Claude Code 2.1.339 prints
 `{"type":"prompt_suggestion","suggestion":…}` after a turn when started with
@@ -409,14 +411,17 @@ turn drops it, and it is hidden while the session runs or waits for approval.
 `AgentSession.composer_suggestion` carries it and
 `AgentSession.composer_suggestion_state` says why there is none: `pending`,
 `ready`, `empty` (the model had no prediction) or `unavailable:<class>`
-(`fork`, `turn`, `sample`, `timeout`, `cli-missing`, `unsupported` and the
-like). `muster agent-watch` prints the state. `ChatView.composer_placeholder`
-shows the suggestion when present; Tab in an empty composer, or the **Use**
-control, puts it in the draft. Otherwise the placeholder is the provider app's
-own text: `Do anything` and `Work with Codex` for Codex, `Ask ChatGPT` for its
-Chat mode, and Claude.app's new-chat text for Claude. Each suggestion is one
+(`fork`, `turn`, `sample`, `timeout`, `spawn`, `cli-missing`, `cwd-missing`,
+`too-large`, `unsupported` and the like). `muster agent-watch` prints the
+state. `ChatView.composer_placeholder` shows the suggestion when present;
+Tab in an empty composer, or the **Use** control, puts it in the draft.
+Otherwise the placeholder is the provider app's own text: `Do anything`
+and `Work with Codex` for Codex, `Ask ChatGPT` for its Chat mode, and
+Claude.app's new-chat text for Claude. Each suggestion is one
 low-effort model call, and its wording may differ from the app's. Failures are
-logged at info level with the class only, never the text.
+logged at info level with the class only, never the text; a Claude fork that
+exits unsuccessfully also logs its exit code and the first line of its
+standard error.
 
 ### Subagent viewing
 

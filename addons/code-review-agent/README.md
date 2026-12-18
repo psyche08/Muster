@@ -5,7 +5,7 @@ An event-driven code review agent built on the
 an optional second reviewer on the
 [Codex SDK](https://developers.openai.com/codex/sdk), kept as an addon beside
 Muster ([ADR 0507](../../docs/adr/0507-code-review-agent-addon.md),
-[ADR 0532](../../docs/adr/0532-review-agent-two-reviewers-sessions-knowledge-and-app.md)).
+[ADR 0537](../../docs/adr/0537-review-agent-two-reviewers-sessions-knowledge-and-app.md)).
 It does not depend on any Muster crate, and it is built and released as its
 own app: no Muster package contains it.
 
@@ -145,7 +145,7 @@ app prints, and requests with another `Host` header are refused.
 
 ### The macOS app
 
-`Review Agent.app` ([ADR 0534](../../docs/adr/0534-review-agent-native-macos-app.md),
+`Review Agent.app` ([ADR 0539](../../docs/adr/0539-review-agent-native-macos-app.md),
 source in [`macos/`](macos)) is the same app in native windows, for macOS 14
 or later. It runs the engine inside it (`Contents/Resources/engine`) as
 `review-agent app --shell` and shows what the engine's API serves; the

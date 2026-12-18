@@ -722,6 +722,48 @@ async fn a_standing_unlock_holds_until_local_input_then_relocks() {
     daemon.shutdown().await;
 }
 
+/// ADR 0533: a Remote viewer ends the standing unlock with the ordinary
+/// confirmed relock before the cover comes off, so the viewer can only ever
+/// see the lock screen. No other lease answers to it.
+#[tokio::test]
+async fn a_remote_viewer_ends_the_standing_unlock_with_a_relock() {
+    let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;
+    daemon.policy().write().unwrap().standing.enabled = true;
+    let os = Os::new();
+    let owner = Arc::new(Owner::new(Some(Arc::new(Port(os.clone())))));
+    assert!(!owner.end_standing());
+    assert_eq!(owner.holding(), None);
+    let (task_owner, task_daemon) = (owner.clone(), daemon.clone());
+    let reply = tokio::spawn(async move { task_owner.standing(task_daemon).await });
+    unlock_started(&os).await;
+    let nonce = consume(&owner).await;
+    let tx = owner.current.lock().unwrap().clone().unwrap();
+    tx.send(Command::Terminal {
+        nonce,
+        allowed: true,
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    os.unlocked.store(true, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_secs(3), reply)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(owner.holds_standing());
+    assert_eq!(owner.holding(), Some(true));
+    assert!(owner.end_standing());
+    ended(&owner).await;
+    assert!(os.released.load(Ordering::SeqCst));
+    assert!(!os.unlocked.load(Ordering::SeqCst));
+    assert!(os.locks.load(Ordering::SeqCst) > 0);
+    assert_eq!(owner.holding(), None);
+    assert!(!owner.end_standing());
+    daemon.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_standing_unlock_needs_its_switch_on() {
     let (_dir, daemon, _owner, _os, _c, _key, _peer, _job) = start().await;

@@ -1,0 +1,214 @@
+# The AX agent's background commands and its settings (ADR 0534).
+
+[not_listed]
+en = "{app} is not on the AX agent's app list; add it in Muster's settings"
+zh-Hans = "{app} 不在 AX agent 的应用列表中；请在 Muster 设置中添加"
+note = "{app} is a bundle id."
+
+[denied]
+en = "Muster never lets the AX agent drive {app}"
+zh-Hans = "Muster 不允许 AX agent 操作 {app}"
+note = "{app} is a bundle id: Muster itself, a system security app, a terminal, a password manager or a provider app Muster drives itself."
+
+[unsigned]
+en = "{app} is not validly signed, so the AX agent does not drive it"
+zh-Hans = "{app} 没有有效签名，AX agent 不会操作它"
+
+[not_running]
+en = "{app} is not running"
+zh-Hans = "{app} 没有运行"
+
+[locked]
+en = "the Mac is locked; the AX agent acts only while it is unlocked"
+zh-Hans = "Mac 已锁定；AX agent 只在 Mac 解锁时操作"
+
+[covered]
+en = "the Locked Use cover is up; the AX agent acts only while it is down"
+zh-Hans = "Locked Use 遮罩已升起；AX agent 只在遮罩降下时操作"
+
+[console_busy]
+en = "a Locked Use transaction owns the console"
+zh-Hans = "一个 Locked Use 事务正在占用控制台"
+
+[no_accessibility]
+en = "Accessibility is not granted to musterd on this Mac"
+zh-Hans = "这台 Mac 没有为 musterd 授予辅助功能权限"
+
+[macos_only]
+en = "The AX agent runs only on macOS"
+zh-Hans = "AX agent 只在 macOS 上运行"
+
+[bad_ref]
+en = "{reference} is not an element reference from a snapshot"
+zh-Hans = "{reference} 不是快照中的元素引用"
+
+[stale_ref]
+en = "{reference} is from an older or expired snapshot of {app}; take a new snapshot"
+zh-Hans = "{reference} 来自 {app} 较旧或已过期的快照；请重新获取快照"
+
+[changed]
+en = "the element at {reference} changed since the snapshot; take a new snapshot"
+zh-Hans = "{reference} 处的元素在快照之后发生了变化；请重新获取快照"
+
+[owner_used_app]
+en = "someone used {app} since the snapshot; take a new snapshot"
+zh-Hans = "快照之后有人使用了 {app}；请重新获取快照"
+
+[owner_busy]
+en = "someone is using {app}; nothing was done. Try again after they stop"
+zh-Hans = "有人正在使用 {app}；未执行任何操作，请在对方停止后重试"
+
+[secure]
+en = "{reference} is secure text; the AX agent never touches it"
+zh-Hans = "{reference} 是安全文本；AX agent 不会触碰它"
+
+[not_pressable]
+en = "{reference} offers no press action"
+zh-Hans = "{reference} 没有可按下的操作"
+
+[disabled]
+en = "{reference} is disabled"
+zh-Hans = "{reference} 处于禁用状态"
+
+[not_settable]
+en = "{reference} has no value that can be set"
+zh-Hans = "{reference} 没有可设置的值"
+
+[not_focused]
+en = "{reference} is not the focused element of {app}; focus it first"
+zh-Hans = "{reference} 不是 {app} 的焦点元素；请先聚焦它"
+
+[unknown_key]
+en = "{key} is not a key the AX agent sends; it sends tab, space, left, right, up, down, return, escape and backspace"
+zh-Hans = "AX agent 不发送 {key}；它只发送 tab、space、left、right、up、down、return、escape 和 backspace"
+
+[text_too_long]
+en = "the text is too long for one value ({length} characters, at most {limit})"
+zh-Hans = "文本对于一个值来说太长（{length} 个字符，最多 {limit} 个）"
+
+[op_reused]
+en = "operation {op} was already used for a different action"
+zh-Hans = "操作 {op} 已用于另一个动作"
+
+[op_pending]
+en = "operation {op} is still running or its outcome is unknown; it is not run again"
+zh-Hans = "操作 {op} 仍在运行或结果未知；不会再次执行"
+
+[applied]
+en = "done"
+zh-Hans = "已完成"
+
+[value_differs]
+en = "the value read back differs from the text written"
+zh-Hans = "读回的值与写入的文本不同"
+
+[value_unread]
+en = "written; the value could not be read back"
+zh-Hans = "已写入；无法读回该值"
+
+[action_failed]
+en = "the action may or may not have happened: {why}"
+zh-Hans = "该操作可能已执行，也可能没有：{why}"
+note = "{why} is the Accessibility error, in English."
+
+[refused_before]
+en = "nothing was done: {why}"
+zh-Hans = "未执行任何操作：{why}"
+note = "{why} is the Accessibility error, in English."
+
+[bad_bundle_id]
+en = "{app} is not a bundle id"
+zh-Hans = "{app} 不是 bundle id"
+
+[too_many_apps]
+en = "the app list holds at most {limit} apps"
+zh-Hans = "应用列表最多容纳 {limit} 个应用"
+
+[bad_model]
+en = "the model name is not valid"
+zh-Hans = "模型名称无效"
+
+[bad_auth]
+en = "{auth} is not an auth style; use x-api-key or bearer"
+zh-Hans = "{auth} 不是认证方式；请使用 x-api-key 或 bearer"
+
+[write_failed]
+en = "musterd failed while the action ran, so it may have happened; take a snapshot to see"
+zh-Hans = "musterd 在执行该操作时出错，操作可能已经执行；请重新获取快照查看"
+
+[key_for_endpoint]
+en = "A new API base URL needs its API key: enter the key again. A saved key is only sent to the endpoint it was saved for"
+zh-Hans = "更换 API base URL 时需要一并填写 API 密钥：请重新输入。已保存的密钥只会发往保存时对应的端点"
+
+[bad_base_url]
+en = "the API base URL is not valid: {why}"
+zh-Hans = "API base URL 无效：{why}"
+note = "{why} is in English."
+
+[saved]
+en = "Saved"
+zh-Hans = "已保存"
+
+[key_removed]
+en = "API key removed; the AX agent cannot run until a key is saved"
+zh-Hans = "已删除 API 密钥；保存密钥之前 AX agent 无法运行"
+
+[no_key]
+en = "No API key is saved; save one in Muster's settings"
+zh-Hans = "尚未保存 API 密钥；请在 Muster 设置中保存"
+
+[test_ok]
+en = "The endpoint accepted the key (HTTP {status})"
+zh-Hans = "端点接受了该密钥（HTTP {status}）"
+
+[test_failed]
+en = "The endpoint answered HTTP {status}; check the key, the auth style and the API base URL"
+zh-Hans = "端点返回 HTTP {status}；请检查密钥、认证方式和 API base URL"
+
+[test_unreachable]
+en = "The endpoint could not be reached: {error}"
+zh-Hans = "无法连接端点：{error}"
+note = "{error} is the network's own message, usually in English."
+
+[key_unreadable]
+en = "The saved API key could not be read: {error}"
+zh-Hans = "无法读取已保存的 API 密钥：{error}"
+note = "{error} is the system's own message, usually in English."
+
+[settings_unreadable]
+en = "{reason}; nothing was changed or sent"
+zh-Hans = "{reason}；没有做任何更改，也没有发送任何内容"
+note = "{reason} is settings_store_failed or settings_unknown."
+
+[settings_store_failed]
+en = "The AX agent settings could not be read: {error}"
+zh-Hans = "无法读取 AX agent 的设置：{error}"
+note = "{error} is the system's own message, usually in English."
+
+[settings_unknown]
+en = "The AX agent settings are in a form this version of Muster cannot read ({error}); resetting them (Reset AX Agent Settings, or muster ax clear-key) restores the defaults and deletes the API key"
+zh-Hans = "当前版本的 Muster 无法读取 AX agent 设置的格式（{error}）；重置（“重置 AX agent 设置”或 muster ax clear-key）会恢复默认值并删除 API 密钥"
+note = "{error} is the decoder's own message, in English. A later version may have saved the settings."
+
+[done_settings_unreadable]
+en = "{done}. {reason}"
+zh-Hans = "{done}。{reason}"
+same = true
+note = "{done} is what the request did, such as session_ended; {reason} is settings_store_failed or settings_unknown."
+
+[settings_reset]
+en = "The AX agent settings this version could not read were reset to the defaults, and no API key is stored; the AX agent cannot run until a key is saved"
+zh-Hans = "当前版本无法读取的 AX agent 设置已重置为默认值，且没有存储 API 密钥；保存密钥之前 AX agent 无法运行"
+
+[session_ended]
+en = "The AX agent session ended"
+zh-Hans = "AX agent 会话已结束"
+
+[no_session]
+en = "No live AX agent session has that token; nothing was ended"
+zh-Hans = "没有使用该 token 的有效 AX agent 会话；未结束任何会话"
+
+[gateway_failed]
+en = "Muster could not start its local endpoint for the AX agent: {error}"
+zh-Hans = "Muster 无法为 AX agent 启动本地端点：{error}"
+note = "{error} is the system's own message, usually in English."

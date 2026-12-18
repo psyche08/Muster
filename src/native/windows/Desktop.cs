@@ -46,7 +46,6 @@ internal sealed class Desktop : Form
     readonly WorkspaceWelcome chatWelcome = new() { Visible = false };
     readonly DesktopChatSidebar chatSidebar = new() { Dock = DockStyle.Left, Visible = false };
     readonly AgentSidebar agentSidebar = new() { Dock = DockStyle.Left, Visible = false };
-    List<BlockOffset> plainOffsets = [];
     (string Device, string Session)? readingScope;
     readonly RemoteWorkspace remote = new() { Dock = DockStyle.Fill, Visible = false };
     readonly JumpToLatest jump = new();
@@ -805,9 +804,6 @@ internal sealed class Desktop : Form
     internal void Render(ViewModel v)
     {
         var previousScope = readingScope;
-        TextBoxBase previousReader = history.Visible ? history : output;
-        var previousViewport = previousScope != null && previousReader.Visible
-            ? new TranscriptViewport(previousReader, history.Visible ? history.BlockOffsets : plainOffsets) : null;
         current = v;
         var page = v.Screen;
         bool split = v.Workspace is Page.Agents or Page.DesktopChats &&
@@ -1484,16 +1480,17 @@ internal sealed class Desktop : Form
         conversationTerminal.Display(inWorkspaceTerminal ? v.Chat : null, inWorkspaceTerminal ? v.Terminal : null);
         readingScope = selectedTab == SessionTab.Conversation ? chatKey : null;
         bool latestPage = v.Chat?.HasNewer == false;
-        bool rich = speakers.Count > 0 || images.Count > 0 || links.Count > 0;
+        // Keep a single selectable document across notices, prompts and streamed replies.
+        bool showHistory = conversation != null;
         related.Visible = inRelated;
         related.Display(inRelated ? v.Chat : null, selectedTab);
         trace.Visible = inTrace;
         trace.Display(inTrace ? v.Chat : null);
-        history.Visible = !inTrace && rich;
+        history.Visible = showHistory;
         browserPanel.Display(page == Page.Browser ? v.Browser : null);
         invitePanel.Display(page == Page.Invite && v.CanInvite ? v.Invite : null, page == Page.Invite && v.CanInvite);
         terminalDirectory.Display(page == Page.Terminals ? v.Terminals : null, v.DevicePicker, v.Busy);
-        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote or Page.Terminals) && !inRelated && !inTrace && !rich && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal;
+        output.Visible = page is not (Page.Invite or Page.Browser or Page.Remote or Page.Terminals) && !inRelated && !inTrace && !showHistory && page is not (Page.DesktopChats or Page.Agents) && !showingSource && !showingTerminal && !inWorkspaceTerminal;
         terminal.Visible = showingTerminal;
         list.Visible = rows.Count > 0;
         if (focusNetworkList && page == Page.Settings)
@@ -1502,30 +1499,19 @@ internal sealed class Desktop : Form
             FocusNetworkList();
         }
         terminal.Display(showingTerminal ? v.Terminal : null);
-        history.Display(readingScope, lines, images, blocks, latestPage, links, speakers, styles);
-        var text = !rich ? string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x))) : "";
-        bool textChanged = output.Text != text;
-        if (textChanged)
+        history.Display(readingScope, showHistory ? lines : [], images, blocks, latestPage, links, speakers, styles);
+        var text = showHistory ? "" : string.Join("\r\n", lines.Where(x => !string.IsNullOrEmpty(x)));
+        if (output.Text != text)
         {
-            using var plainUpdate = readingScope != null && !rich ? new ReaderUpdate(output) : default;
             int pos = output.SelectionStart;
             output.Text = text;
             output.Select(Math.Min(pos, text.Length), 0);
         }
-        TextBoxBase reader = rich ? history : output;
-        plainOffsets = readingScope != null && !rich ? TranscriptViewport.PlainOffsets(blocks, lines) : [];
-        if (readingScope != null)
+        if (readingScope != null && previousScope != readingScope)
         {
-            if (previousScope != readingScope)
-            {
-                reader.Select(0, 0);
-                if (latestPage) TranscriptViewport.End(reader);
-            }
-            else if (reader != previousReader || (reader == output && textChanged))
-            {
-                previousViewport?.Restore(reader, rich ? history.BlockOffsets : plainOffsets, latestPage);
-            }
+            history.Select(0, 0);
+            if (latestPage) TranscriptViewport.End(history);
         }
-        jump.Display(readingScope != null ? v.Chat : null, reader);
+        jump.Display(readingScope != null ? v.Chat : null, history);
     }
 }

@@ -65,6 +65,8 @@ fn access_for(req: &Req) -> Access {
         Req::Multica(_)
         | Req::MulticaMutation(_)
         | Req::Vision(_)
+        | Req::Ax(_)
+        | Req::AxAgent(_)
         | Req::VoiceInput(_)
         | Req::Transcribe(_)
         | Req::AgentScheduler(_)
@@ -1702,6 +1704,8 @@ async fn dispatch(
         }
         Req::Multica(r) => Resp::Multica(daemon.multica.request(r, &daemon.socket_path()).await?),
         Req::Vision(r) => Resp::Vision(crate::vision::request(daemon, r).await?),
+        Req::Ax(r) => Resp::Ax(Box::pin(crate::ax_agent::ax(daemon, r)).await?),
+        Req::AxAgent(r) => Resp::AxAgent(Box::pin(crate::ax_agent::request(daemon, r)).await?),
         Req::DirectoryList(r) => Resp::DirectoryList(crate::directories::list(r).await?),
         Req::ReportPrepare(r) => {
             Resp::ReportPrepared(Box::pin(report_prepare(daemon, ctx, r)).await?)
@@ -3643,13 +3647,97 @@ pub(crate) fn codex_owner(pid: u32) -> bool {
 }
 #[cfg(target_os = "macos")]
 pub(crate) fn codex_owner(pid: u32) -> bool {
-    muster_platform::macos::codesign::process_satisfies(
+    let verified = muster_platform::macos::codesign::process_satisfies(
         pid,
         &format!(
             "anchor apple generic and identifier \"codex\" and certificate leaf[subject.OU] = \"{}\"",
             muster_core::apps::CODEX.team_id
         ),
-    )
+    );
+    if !verified {
+        name_refused_codex_peer(pid);
+    }
+    verified
+}
+
+/// Names a Codex IPC peer that failed the identity check, once per
+/// process, at warn: a `codex app-server` that is not the desktop's, such
+/// as a stale daemon whose executable an upgrade deleted, can keep the
+/// managed endpoint's socket. Sends then use Accessibility, and the send
+/// log says only `reason=Identity`. Logging only.
+#[cfg(target_os = "macos")]
+fn name_refused_codex_peer(pid: u32) {
+    use muster_platform::macos::{codesign, procs};
+    static NAMED: std::sync::Mutex<RefusedPeers> =
+        std::sync::Mutex::new(RefusedPeers(std::collections::VecDeque::new()));
+    let start = codesign::process_start(pid);
+    if !NAMED.lock().unwrap().first((pid, start)) {
+        return;
+    }
+    let path = procs::executable(pid);
+    let alive = start.is_some() && codesign::process_start(pid) == start;
+    log::warn!(
+        "Codex desktop IPC peer pid={pid} executable={} failed the identity check; \
+         its endpoint is not used while this process holds the socket",
+        refused_peer_executable(path.as_deref(), alive)
+    );
+}
+
+/// The refused Codex IPC peers already named, by pid and launch.
+#[cfg(target_os = "macos")]
+struct RefusedPeers(std::collections::VecDeque<(u32, Option<u64>)>);
+
+#[cfg(target_os = "macos")]
+impl RefusedPeers {
+    const KEPT: usize = 16;
+
+    /// Whether `peer` is named for the first time; the oldest of
+    /// [`Self::KEPT`] is forgotten.
+    fn first(&mut self, peer: (u32, Option<u64>)) -> bool {
+        if self.0.contains(&peer) {
+            return false;
+        }
+        if self.0.len() == Self::KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back(peer);
+        true
+    }
+}
+
+/// What the log says of a refused peer's executable: the file it runs,
+/// or that the file is gone while the process still runs.
+#[cfg(target_os = "macos")]
+fn refused_peer_executable(path: Option<&std::path::Path>, alive: bool) -> String {
+    match (path, alive) {
+        (Some(path), _) => path.display().to_string(),
+        (None, true) => "gone (deleted or replaced since it started)".into(),
+        (None, false) => "unknown (the process exited)".into(),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn names_each_refused_codex_peer_once() {
+    let mut named = RefusedPeers(Default::default());
+    assert!(named.first((7, Some(1))));
+    assert!(!named.first((7, Some(1))));
+    // The same pid in a later launch is another peer.
+    assert!(named.first((7, Some(2))));
+    assert!(named.first((8, None)));
+    assert!(!named.first((8, None)));
+    for pid in 100..100 + RefusedPeers::KEPT as u32 {
+        assert!(named.first((pid, Some(1))));
+    }
+    assert_eq!(named.0.len(), RefusedPeers::KEPT);
+    assert!(named.first((7, Some(1))));
+    let path = std::path::Path::new("/opt/example/bin/codex");
+    assert_eq!(
+        refused_peer_executable(Some(path), true),
+        "/opt/example/bin/codex"
+    );
+    assert!(refused_peer_executable(None, true).starts_with("gone"));
+    assert!(refused_peer_executable(None, false).starts_with("unknown"));
 }
 
 async fn native_operation(

@@ -1,6 +1,9 @@
 //! Serialize admission decisions independently from native engine teardown.
 use muster_core::DeviceId;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
@@ -10,10 +13,21 @@ pub(super) struct Occupant {
     stop: CancellationToken,
 }
 
+/// The viewer occupying the desktop, and how many Remote viewers are
+/// admitted (from the host's admission until its session ends).
 #[derive(Default)]
-pub(crate) struct Occupancy(Mutex<Option<Occupant>>);
+pub(crate) struct Occupancy(Mutex<Option<Occupant>>, AtomicUsize);
 
 pub(super) struct Reservation(Arc<Occupancy>, Arc<()>);
+
+/// One admitted Remote viewer, counted until it is dropped (ADR 0533).
+pub(super) struct Admitted(Arc<Occupancy>);
+
+impl Drop for Admitted {
+    fn drop(&mut self) {
+        self.0.1.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 impl Drop for Reservation {
     fn drop(&mut self) {
@@ -31,6 +45,20 @@ impl Occupancy {
     /// A member is viewing or driving this desktop right now.
     pub(crate) fn occupied(&self) -> bool {
         self.0.lock().unwrap().is_some()
+    }
+
+    /// Count a Remote viewer from its admission, before it has reserved the
+    /// desktop, so nothing starts on the console under it meanwhile.
+    pub(super) fn admit(self: &Arc<Self>) -> Admitted {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Admitted(self.clone())
+    }
+
+    /// A Remote viewer is admitted, connecting, viewing or driving this
+    /// desktop. The standing unlock waits for it (ADR 0533).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn engaged(&self) -> bool {
+        self.occupied() || self.1.load(Ordering::SeqCst) > 0
     }
 
     pub(super) fn reserve(
@@ -93,6 +121,22 @@ mod tests {
             Err(None)
         ));
         assert!(slot.reserve(c, &third, None).is_ok());
+    }
+    #[test]
+    fn an_admitted_viewer_engages_the_desktop_until_it_leaves() {
+        let slot = Arc::new(Occupancy::default());
+        assert!(!slot.engaged());
+        let admitted = slot.admit();
+        let again = slot.admit();
+        assert!(slot.engaged());
+        drop(admitted);
+        assert!(slot.engaged());
+        let stop = CancellationToken::new();
+        let lease = slot.reserve(DeviceId([1; 32]), &stop, None).ok().unwrap();
+        drop(again);
+        assert!(slot.engaged());
+        drop(lease);
+        assert!(!slot.engaged());
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn competing_clients_cannot_both_displace_the_same_viewer() {

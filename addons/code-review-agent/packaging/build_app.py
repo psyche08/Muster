@@ -12,7 +12,7 @@ docker sandbox backend, Docker:
                               review agent, the Claude Agent SDK (which
                               carries the Claude Code CLI) and, unless
                               --no-codex, the Codex SDK and CLI installed
-    Review Agent.app          (macOS) the native app (macos/, ADR 0534):
+    Review Agent.app          (macOS) the native app (macos/, ADR 0539):
       Contents/MacOS/ReviewAgent        SwiftUI, built here with `swift build`
       Contents/Resources/engine/        the tree above, which the app runs as
                                         `review-agent app --shell`

@@ -1,7 +1,7 @@
 # ADR 0419: Publish Android and HarmonyOS packages on the GitHub release
 
 - Date: 2026-12-09
-- Status: Accepted; source, unit tests and the live release query verified, first publication and device acceptance pending
+- Status: Accepted; source, unit tests and the live release query verified, first publication and device acceptance pending; HarmonyOS Update button amended by [ADR 0535](0535-per-version-reminders-and-the-harmonyos-system-installer.md) (the system's installer when a signed manifest is published)
 - Related: supersedes the Android and HarmonyOS download page of
   [ADR 0417](0417-hourly-desktop-updates-and-phone-update-reminder.md);
   [ADR 0407](0407-product-version-1-6-1.md),

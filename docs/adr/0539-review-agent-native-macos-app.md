@@ -1,13 +1,13 @@
-# ADR 0534: Review agent as a native macOS app
+# ADR 0539: Review agent as a native macOS app
 
 - Date: 2026-12-17
 - Status: Accepted; engine, Swift core and its tests verified on Linux, the SwiftUI app not yet compiled or run on a Mac
-- Related: [0532](0532-review-agent-two-reviewers-sessions-knowledge-and-app.md) (its macOS app replaced), [0533](0533-review-agent-finding-checks-integration-environment-and-knowledge-repo.md)
+- Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (its macOS app replaced), [0538](0538-review-agent-finding-checks-integration-environment-and-knowledge-repo.md)
 
 ## Context
 
 The owner set the target: the review agent is a native app on macOS.
-Before this decision, `Review Agent.app` (ADR 0532) was a shell script. It
+Before this decision, `Review Agent.app` (ADR 0537) was a shell script. It
 started `review-agent app` and opened the local web UI in the browser.
 
 The engine already does the work: the worker, the per-PR sessions, the
@@ -95,7 +95,7 @@ keep them thin and not duplicate business logic.
   - It signs the app ad hoc. With `--sign`, it signs every binary inside
     with a Developer ID, the hardened runtime and
     `macos/Bundle/ReviewAgent.entitlements`, ready to notarize.
-  - The shell-script app of ADR 0532 is gone. The Linux build, the web UI
+  - The shell-script app of ADR 0537 is gone. The Linux build, the web UI
     and `review-agent app` are unchanged.
 - **CI.** The workflow's Linux job also runs `swift test` and the strings
   check. The macOS app is built by the `app` job when the workflow is run
@@ -157,6 +157,14 @@ keep them thin and not duplicate business logic.
   A live test passed against the real engine on the demo config: started,
   read, selected, and stopped by SIGTERM in under three seconds.
 - `scripts/check-strings.py`: 169 keys, no problems.
+- The SwiftUI sources were type-checked on Linux, in Swift 5 mode, against
+  stand-in SwiftUI, AppKit and UserNotifications modules. The stand-ins are
+  not in the repository. They copy the macOS 14 SDK's actor isolation:
+  `body` runs on the main actor, the protocols themselves do not. A
+  deliberate missing member and a main-actor property read from a
+  nonisolated helper both failed. The app gave no errors and one warning,
+  a trailing closure in an `if let` condition, now fixed. The stand-ins
+  cannot prove that the real SDK's signatures match the app's calls.
 - Not run: compiling the `ReviewAgent` SwiftUI target, assembling, signing
   and notarizing `Review Agent.app`, and using it on a Mac. No Mac was
   reachable from this session, and the repository's GitHub Actions runs stay
