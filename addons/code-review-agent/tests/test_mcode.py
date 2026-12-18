@@ -209,3 +209,58 @@ async def test_own_pr_is_not_approved(mc):
     assert outcome.status == "done", outcome.message
     assert not [c for c in fake.calls() if c["cmd"] in ("comment", "approve", "post")]
     assert "approved" not in outcome.details["published"]["mcode"]
+
+
+UPDATED = """📨 Tusk补发：Pull request源分支已更新
+[原commit] e27168039a130bde55fd6114449531c2dd7b4560
+[新commit] c162993e582a7ccf51bdc7df12bb4f673e7066e1
+[标   题]  feature idcAgent
+[目标仓库]  sec/moa-server-v3
+[目标分支]  master
+[链   接]  https://code.example.com/code/repo-detail/sec/moa-server-v3/pr/397
+"""
+CREATED = """📨 dev-a创建了Pull request
+[标   题]  feature oversea hidden
+[来源仓库]  sec/moa_refactoring
+[链   接]  https://code.example.com/code/repo-detail/sec/moa_refactoring/pr/1532
+"""
+
+
+def test_notices():
+    assert mcode.parse_notice(UPDATED) == ("pr.synchronize", {
+        "project": "mcode", "repo": "sec/moa-server-v3", "pr": 397,
+        "head_sha": "c162993e582a7ccf51bdc7df12bb4f673e7066e1"})
+    assert mcode.parse_notice(CREATED) == ("pr.opened", {"project": "mcode", "repo": "sec/moa_refactoring",
+                                                         "pr": 1532})
+    assert mcode.parse_notice("📨 您的Pull request已合并\n" + CREATED.split("\n", 1)[1]) is None
+    assert mcode.parse_notice("📨 dev-a创建了Pull request\nno link") is None
+    assert mcode.parse_notice("") is None
+
+
+def test_notice_command(mc, tmp_path, monkeypatch, capsys):
+    import io
+    from review_agent import cli
+    cfg, store, runner, orch, fake, upstream, head = mc
+    path = tmp_path / "review-agent.toml"
+    path.write_text(f"""state_dir = "{tmp_path / 'cli-state'}"
+[auth]
+mode = "api_key"
+api_key_env = "TEST_REVIEW_KEY"
+[sandbox]
+backend = "local"
+[review]
+publish = ["file"]
+[mcode]
+repos = ["sec/*"]
+git_url = "{tmp_path / 'mcode'}/{{repo}}"
+tool = "{fake.tool}"
+""")
+    monkeypatch.setattr("sys.stdin", io.StringIO("📨 您的Pull request已合并\n[链   接]  x/repo-detail/sec/api/pr/7"))
+    assert cli.main(["-c", str(path), "--format", "im", "mcode-notice"]) == 0
+    assert "skipped" in capsys.readouterr().out
+    text = CREATED.replace("sec/moa_refactoring/pr/1532", "sec/api/pr/7")
+    monkeypatch.setattr("sys.stdin", io.StringIO(text))
+    assert cli.main(["-c", str(path), "--format", "im", "mcode-notice", "--no-wait",
+                     "--delivery-id", "tusk-run-1"]) == 0
+    out = capsys.readouterr().out
+    assert "mc-sec-api#7" in out, out

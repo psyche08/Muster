@@ -63,6 +63,37 @@ class McodeError(RuntimeError):
     pass
 
 
+PR_LINK = re.compile(r"/repo-detail/([A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*)/pr/(\d+)")
+NEW_COMMIT = re.compile(r"\[新commit\]\s*([0-9a-f]{7,40})")
+
+
+def parse_notice(text: str) -> tuple[str, dict[str, Any]] | None:
+    """The event for a notice of the Code代码仓库 account, as Tusk Server passes
+    it on: a PR created (pr.opened) or its source branch updated
+    (pr.synchronize), with the PR from its link and the head from 新commit.
+    None for any other notice."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if not lines:
+        return None
+    first = lines[0].lstrip("📨").strip()
+    first = first.removeprefix("Tusk补发：").removeprefix("Tusk补发:").strip()
+    lowered = first.lower()
+    if "源分支已更新" in first:
+        type_ = "pr.synchronize"
+    elif "pull request" in lowered and ("创建了" in first or "已创建" in first):
+        type_ = "pr.opened"
+    else:
+        return None
+    link = PR_LINK.search(text)
+    if not link:
+        return None
+    payload: dict[str, Any] = {"project": MCODE_PROJECT, "repo": link.group(1), "pr": int(link.group(2))}
+    head = NEW_COMMIT.search(text)
+    if head:
+        payload["head_sha"] = head.group(1)
+    return type_, payload
+
+
 def project_name(repo: str) -> str:
     base = "mc-" + re.sub(r"[^a-z0-9_-]+", "-", repo.lower()).strip("-")
     if len(base) <= 40:

@@ -418,6 +418,19 @@ After the round:
 None of these calls is retried; what happened is in the result
 (`details.published.mcode`, and a `MCode:` line with `--format im`).
 
+Tusk Server hands its MCode PR notices to the agent with its
+`runner: review-agent` rules. Each run pipes the notice text in:
+
+```sh
+review-agent -c review-agent.toml --format im mcode-notice --delivery-id tusk-run-42 < notice.txt
+```
+
+`mcode-notice` finds the PR link (`…/repo-detail/<project>/<repo>/pr/<N>`)
+and the notice kind: a created PR is `pr.opened`, and an updated source
+branch, with the `[新commit]` it names, is `pr.synchronize`, Tusk Server's
+re-sent notices (`Tusk补发：…`) included. Any other message prints that it was
+skipped and exits 0. Otherwise it works like `emit`, with the same exit codes.
+
 ## Two reviewers
 
 With `review.engines = ["claude", "codex"]` a round has three steps:

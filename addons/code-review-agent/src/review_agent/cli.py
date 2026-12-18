@@ -10,6 +10,9 @@ meant to be posted to a chat as they are. With [notify] command set, results
 of events nobody waits on (queued, deferred, handled by the worker) are sent
 to that command too.
 
+`review-agent mcode-notice` takes an MCode PR notice as Tusk Server passes it
+on (on stdin) and handles it like `emit` (see mcode.py).
+
 `review-agent app` runs the worker together with a local web UI that shows
 each PR's session, the progress of running rounds and the team memory, and
 takes messages for a PR's session. `review-agent claude-login` and
@@ -31,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import mcode
 from .budget import CreditLedger
 from .config import Config, ConfigError, load_config
 from .memory import KINDS, MemoryStore
@@ -79,6 +83,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="JSON object, @file, or - for stdin (default)")
     emit.add_argument("--delivery-id", help="idempotency key; a repeated id is not queued twice")
     emit.add_argument("--no-wait", action="store_true", help="only queue the event")
+
+    notice = add("mcode-notice", help="handle an MCode PR notice (text on stdin), as Tusk Server passes it on")
+    notice.add_argument("--delivery-id", help="idempotency key; a repeated id is not queued twice")
+    notice.add_argument("--no-wait", action="store_true", help="only queue the event")
 
     worker = add("worker", help="handle queued events")
     worker.add_argument("--once", action="store_true", help="drain the queue and exit")
@@ -185,11 +193,19 @@ def main(argv: list[str] | None = None, *, runner_factory: RunnerFactory = _defa
 def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factory: RunnerFactory) -> int:
     cmd = args.command
     im = args.format == "im"
-    if cmd == "emit":
-        payload = _read_payload(args.payload)
+    if cmd in ("emit", "mcode-notice"):
+        if cmd == "emit":
+            type_, payload = args.type, _read_payload(args.payload)
+        else:
+            parsed = mcode.parse_notice(sys.stdin.read())
+            if parsed is None:
+                message = "Not an MCode PR created or updated notice; skipped."
+                print(message if im else json.dumps({"status": "skipped", "message": message}))
+                return 0
+            type_, payload = parsed
         orch = _orchestrator(cfg, store, runner_factory)
         notifier = Notifier(cfg.notify, store, auth=cfg.auth)
-        event_id, created = orch.emit(args.type, payload, delivery_id=args.delivery_id)
+        event_id, created = orch.emit(type_, payload, delivery_id=args.delivery_id)
         if args.no_wait or not created:
             status = "queued" if created else "duplicate"
             if im:

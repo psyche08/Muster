@@ -105,6 +105,14 @@ report is written, and only on a PR that is still open at the reviewed head.
   posting. What happened goes into `details.published.mcode`. With
   `--format im` it also goes into a `MCode:` line of the result, which
   Tusk Server delivers to the owner.
+- **Tusk Server passes notices on as they are.** `review-agent mcode-notice`
+  reads the notice text on standard input and works out the event itself:
+  the PR link gives the repository and number, a created PR is `pr.opened`,
+  and an updated source branch is `pr.synchronize` with the `[新commit]` as
+  its head. Tusk Server's re-sent notices count too. Any other notice is
+  skipped with exit 0. Tusk Server passes `--delivery-id tusk-run-<run>`, so
+  a run started twice queues one event. Tusk Server's side is its own
+  ADR 0024 (`runner: review-agent`).
 
 ## Alternatives
 
@@ -153,7 +161,9 @@ report is written, and only on a PR that is still open at the reviewed head.
     blocker is open;
   - skipping a stale head and a merged PR;
   - a worker that did not know the project yet;
-  - no approval on the owner's own PR.
+  - no approval on the owner's own PR;
+  - reading created, updated and re-sent notices, and skipping others,
+    directly and through `mcode-notice`.
 - The engine suite passes, except
   `test_shell_mode_reports_ready_and_ends_with_its_app`. That test reads
   `/proc` and fails on macOS without this change too.
