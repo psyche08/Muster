@@ -1,0 +1,396 @@
+# ADR 0021: Updates and distribution
+
+- Date: 2026-12-18
+- Status: Accepted
+- Domain: updates-distribution
+- Fact document: [DESKTOP_UPDATES.md](../DESKTOP_UPDATES.md)
+- Related: [ADR 0001](0001-repository-process.md), [ADR 0018](0018-mac-app.md), [ADR 0019](0019-windows-app.md), [ADR 0020](0020-mobile-apps.md), [ADR 0022](0022-diagnostics.md)
+
+## Context
+
+This record covers how a Muster release is numbered, built, published and
+installed, and how each installed app learns of a newer one. macOS updates
+itself through Velopack. Windows installs from a ZIP, with a Windows Installer
+patch channel in source. iOS is installed from a registered-device OTA page or
+TestFlight. Android and HarmonyOS packages are attached to the GitHub release.
+
+Several forces shape it:
+
+- An update restarts musterd. That stops CLI agent turns, closes remote
+  desktop sessions and tears down the virtual network, which may be the link
+  an operator uses to reach the Mac.
+- Trust in a package must not depend on the download host. The app verifies
+  a signed feed with a key compiled into it.
+- One operator builds every release on their own machines, from one commit.
+- Phones cannot replace their own app.
+
+Release-by-release records live in [docs/RELEASES.md](../RELEASES.md). This
+record consolidates the archived records listed under "Records it replaces".
+It also keeps the lasting rules that release records stated; those records
+are summarized in RELEASES.md and archived under their old numbers, and the
+bullets that come from them cite those numbers.
+
+## Decision
+
+### 1. Version numbers
+
+- `scripts/desktop-version.py` derives the desktop version from history. It
+  counts first-parent commits after the integration anchor, adds the count to
+  120 for the product number (three digits with decimal carry, so 120 is
+  1.2.0) and to 139 for the Apple build number. On `main` the count continues
+  from the main baseline at distance 24. (was 0359, 0372)
+- A product-version milestone resets the product number: the first
+  integration after a listed commit takes that version, and later
+  integrations advance the patch. Milestones live only in
+  `scripts/desktop-version.py`. A milestone or anchor counts only when it is
+  on the first-parent line of the commit being stamped; a branch whose
+  first-parent line lacks it keeps its numbers. (was 0359, 0372, 0402, 0403,
+  0407, 0453)
+- The Apple build number keeps the full integration distance, so it only
+  increases, across milestones and platforms. (was 0402, 0403, 0407, 0453)
+- A version or build number is never reused for different source. A number
+  that an installed or published build carries is spent, even if the build
+  was never released. The updater offers only a strictly newer version:
+  Velopack runs with downgrades off, and the MSI selector skips an equal or
+  older patch. (was 0050, 0057, 0081, 0085, 0138, 0152, 0166, 0403)
+- A targeted installation is not a release. Its build number is above every
+  build already installed on the owner's Macs, so no installation is a
+  downgrade. `src/muster/deploy/desktop/released-commits.txt` lists published
+  versions only, each with its stamped commit. (was 0057)
+- `--stamp-next` writes the next version into the Windows project, the
+  XcodeGen source and the generated Xcode project before the release commit.
+  `--check` verifies them at `HEAD`. A rebase means recomputing. (was 0359)
+- `project.yml` is the only source of the Mac project's version.
+  `install-mac.sh` runs `xcodegen generate` and fails when the committed
+  `project.pbxproj` no longer matches, printing the diff. (was 0121)
+
+### 2. Building and publishing
+
+- The operator builds both Apple artifacts on their own workstation from one
+  clean, merged commit. macOS is signed with the local Developer ID and
+  notarized; iOS is signed for registered devices. (was 0144, 0327)
+- The desktop feed's private key stays on the Mac that holds it, outside the
+  repository and the site. The package and feed travel to the key for
+  signing; the key does not travel. No script or agent copies it;
+  `sign-feed.py` takes it only as `--key`. (was 0089, 0144, 0166)
+- One exception is on record. For 1.9.0 the owner made a copy of the key on
+  a second Mac, and the 1.9.0 and 1.9.1 feeds were signed there. That was
+  the owner's own decision, not a precedent. Later records say only that
+  the feed was signed on the release Mac. Whether the copy still exists is
+  not recorded; until the owner says otherwise, both Macs hold the key.
+  (was 0512, 0518)
+- Every macOS publication also publishes the matching iOS build, unless the
+  owner explicitly asks otherwise. 1.9.0 and 1.9.1 were published for the
+  Mac only, and their records name no such request; 1.9.3 returned to the
+  rule. (was 0081, 0166, 0182, 0512, 0518, 0541)
+- Every Mac package on the download site or a GitHub release is the Velopack
+  portable built by `src/muster/deploy/desktop/package-macos.sh` with
+  `vpk pack`, from the same run as the published `-full.nupkg` and feed. A
+  plain Xcode build or an `install-mac.sh` bundle is never published. The
+  publisher checks that the zip holds `UpdateMac` and
+  `Contents/Resources/sq.version` with the package version. (was 0457)
+- Publication to the update site goes in this order: packages (portable,
+  `Muster-<version>-osx-arm64-full.nupkg`, hash-named IPA, HAP), hash-named
+  iOS manifests, the fixed aliases, `SHA256SUMS`, the feed with its `.sig`
+  and `version.json`, then the pages. A client therefore never sees a feed,
+  manifest or page that names a missing file. Every file is read back over
+  HTTPS and matched by digest. (was 0088, 0089, 0138, 0166, 0523, 0541)
+- The `.nupkg`'s app carries the notarized portable's CDHash, so the bytes
+  it installs are the notarized ones. `sign-feed.py` checks every listed
+  package and verifies its signature against the compiled-in public key
+  before it writes the `.sig`. (was 0088, 0089, 0166)
+- The download page shows a card only for a package the publisher staged.
+  Package file names carry the version, each directory carries a
+  `SHA256SUMS`, and a package mirrored from GitHub matches GitHub's bytes
+  exactly, checked before the page switches. (was 0466, 0487)
+- A GitHub release is created as a draft with its assets. Their digests are
+  checked against the local files, and only then is it published. (was 0541)
+- A prerelease label belongs to the package, not the bundle: the package
+  version, Git tag, GitHub release and page say `1.7.0-beta1`, the bundles
+  say `1.7.0`. The GitHub release is marked prerelease, phone reminders
+  ignore it, and no phone packages are attached. The site keeps one
+  latest-only feed, so installations with automatic updates take a
+  prerelease. (was 0453)
+- Superseded files leave the site only with the owner's explicit approval
+  of the exact list. `prune-releases.py` is a dry run by default and prints
+  that list. Immediately before `--apply` the dry run is repeated, and it
+  must produce the same list. An automatic approval is not the owner's.
+  Until the owner approves, the old files stay. (was 0050, 0059, 0081, 0143,
+  0182)
+- The default Xcode Cloud workflow archives `MusteriOS` for App Store
+  distribution without a TestFlight External Testing post-action. External
+  beta submission happens only for a build the operator selects explicitly; a
+  request to build does not authorize it. No internal-testing action is added
+  in its place. The setting lives in App Store Connect and must be read back
+  there. Cancelling old runs is a separate operation. (was 0024, 0059)
+- The Android APK and HarmonyOS HAP are assets of the same GitHub release, as
+  `Muster-<x.y.z>-android.apk` and `Muster-<x.y.z>-harmonyos.hap`.
+  `src/muster/deploy/phone/publish-github.py` attaches them. It refuses a tag
+  that is not `v<x.y.z>`, a missing, draft or prerelease release, a version
+  mismatch, and an unsigned or debug-signed APK. It uploads packages first,
+  then the merged `SHA256SUMS`, then compares GitHub's digests. Without
+  `--publish` it only checks. (was 0419)
+- The Android release build signs with the key named by the properties file
+  in `MUSTER_ANDROID_SIGNING`, kept on the release Mac. Without it the APK is
+  unsigned and the publisher refuses it. (was 0419)
+- `src/muster/deploy/phone/harmonyos-manifest.py write` derives the HarmonyOS
+  install manifest from the release HAP; the owner signs it with Huawei's
+  tool and the HAP's key, which the script never sees. `check` refuses a
+  manifest that does not match the HAP, is unsigned, or cannot be read the
+  way the reminder reads it. The HAP and icon are mirrored before the
+  manifest, and all three before `publish-github.py --publish`. (was 0535)
+
+### 3. The macOS updater
+
+- Shared Rust owns update state, policy, transport and validation
+  (`muster-app-core/src/desktop_update`). The shell renders
+  `DesktopUpdateView` and performs OS callbacks; it cannot supply a package
+  URL, hash or path. (earlier than the archived records)
+- The feed `releases.<channel>.json` is signed with P-256/SHA-256 over the
+  UTF-8 file name, LF and the exact JSON bytes. The public key is compiled in
+  from `desktop_update/release-public.pem`. The private key lives outside the
+  repository with mode 0600 and is never uploaded. `sign-feed.py` signs and
+  checks every listed package against the compiled key. (was 0088)
+- The key was replaced for 1.1.10. Earlier builds trust the old key and can
+  only move forward by installing a portable by hand. (was 0088)
+- Fetches use DoH only and verified HTTPS, with no system DNS, proxy or
+  redirect, and bounded sizes. Only full packages are used. Package ID, plain
+  file name, SHA-256 and exact size are checked after download and again
+  before applying. Downgrades and automatic apply on startup are off.
+  (earlier than the archived records)
+- Before stopping the service, Shared Rust takes a local-only update lease
+  from musterd. Its console fence waits up to 18 seconds for operations in
+  flight, then blocks new console writes. A failed lease leaves the daemon
+  running. (earlier than the archived records)
+- Automatic updates are on by default. The shell stores only the on/off
+  choice and sends it as `AUTO_ON` or `AUTO_OFF`. `desktop_update::auto`
+  checks two minutes after launch and then every hour, downloads an available
+  update at once, and installs it as soon as no work is in progress. (was
+  0088, 0417)
+- "No work in progress" has two halves. The core's guards
+  (`State::can_update_unattended`) hold: no send, terminal attachment, Locked
+  Use, presence prompt or privacy cover. A locked screen does not block. And
+  musterd grants the unattended lease: it refuses
+  `DesktopUpdateLeaseRequest.unattended` with `BUSY`, before taking the
+  console fence, while a member's remote desktop session or a CLI agent turn
+  with a live child is running. (was 0417)
+- A refused or held-back install shows the status `deferred`, keeps the
+  download and retries every 60 seconds. The Settings Install button sends
+  `unattended = false` and is not deferred, but needs an unlocked screen. An
+  unattended install that fails after stopping the service waits for the
+  next check. (was 0088, 0417)
+- A failed check, download, install start or install writes one `warn` line
+  to `app.log` with the text Settings shows. A deferral is `info`; a check
+  that finds nothing logs nothing. (was 0458)
+
+### 4. Installing a Mac by hand or remotely
+
+- `install-mac.sh` waits for the app to exit before replacing it: it polls
+  every 0.5 s, sends SIGKILL once at 5 s, and at 10 s exits 1 without
+  touching `/Applications/Muster.app`. The daemon's `launchctl bootout` comes
+  after the wait. (was 0122)
+- A remote installation prefers a route that does not depend on Muster.
+  Bundle replacement is never driven inside an SSH session carried by the
+  virtual network, because stopping musterd cuts it. (was 0050, 0144)
+- Otherwise the operator stages and verifies all inputs, then submits a
+  one-shot job to the target user's launchd domain. The job owns the whole
+  stop, replace and start sequence and records progress locally. The
+  operator confirms the job was accepted before disconnecting, never replays
+  a job whose result is unknown, and treats an unreachable target as
+  unverified. (was 0144)
+- `scripts/install-staged-macos.py` runs that job. It checks both bundles and
+  the system LaunchAgent, keeps a verified copy of the installed app on the
+  same volume, and starts a 60-second deadline at replacement. Success needs
+  a new daemon PID with the intended build stamp, identity and running app,
+  and a fresh device-info call from a designated paired Mac, bound to this
+  attempt. On a missed deadline or failure it restores the previous app and
+  its services. The copy is removed only after confirmation. (was 0353,
+  0355)
+
+- A Mac is installed from the published Velopack portable. A plain
+  `install-mac.sh` bundle has no updater metadata, so the signed feed cannot
+  reach it; it is for development only. (was 0138)
+- Macs are installed one at a time. After the bundle is replaced, the
+  operator waits about ten seconds, runs `open` once and then checks; a
+  launched app that fails is not relaunched. A single `xcrun stapler
+  validate` failure is inconclusive and is re-checked with `spctl`; it is
+  never a reason to relax the gate. (was 0050)
+- Publication, installation and acceptance are separate results. An OTA
+  publication is not an installation, and an installation is not
+  acceptance. (was 0143, 0166)
+
+### 5. Windows
+
+- A Windows release is a full x64 ZIP. `Apply-Update.cmd` installs it under
+  the x64 Program Files folder in `Muster\versions\<version>`, after one UAC
+  prompt. The invoking user reads the package and sends its bytes over a
+  one-way local pipe. The elevated side verifies the pinned manifest and
+  every file digest, publishes the directory by rename, and accepts no path
+  or destination from the client. The user's own shortcut and Chrome native
+  host are then switched. Development builds stay unprivileged. (was 0310)
+- Installing files never silently turns on agent control, replaces a running
+  network identity or changes SSH policy. (was 0233)
+- A per-machine MSI servicing channel exists in source. The baseline MSI
+  registers the release signer's certificate in `MsiPatchCertificate`, so
+  Windows Installer lets a standard user apply a patch signed by that
+  certificate without UAC. Product code and component identities stay fixed
+  within the servicing line. Each release builds one cumulative patch per
+  supported baseline, with `MinorUpdateTargetRTM`. (was 0360, 0418)
+- `msi.win-x64.json`, signed with the desktop feed key, lists each baseline's
+  patch with size and SHA-256. `desktop_update::msi` selects the entry for
+  the registered baseline, verifies the patch after download and before
+  applying, and applies it from a detached waiter after the app exits. A
+  refused patch is recorded and not retried hourly; a busy Windows Installer
+  (1618) holds it back for four hours; a check from Settings ignores both.
+  `Install-MsiChannel.ps1` is the one administrator step. (was 0418)
+- No machine has been adopted into the MSI channel. It needs an Authenticode
+  certificate, which released Windows binaries do not have yet. Until then
+  every Windows update goes through the ZIP and UAC. (was 0360, 0418, 0444)
+- The Windows shell calls `muster_desktop_update_startup()` before any
+  window, renders the shared update view, stores its on/off choice under
+  `HKCU\Software\Muster\Desktop\AutomaticUpdates`, and stops and restarts its
+  own daemon on `PrepareDesktopUpdate` and `FinishDesktopUpdate`. (was 0418)
+
+### 6. Phone update reminders
+
+- Phones do not update themselves. Shared Rust's `app_update` checks at
+  launch and on return to the foreground, at most once an hour, and keeps its
+  state in `app-update.json`. TestFlight installations never check. (was
+  0417)
+- iOS reads `version.json` from its OTA directory and reminds when `build` is
+  greater than the installed build. **Update** opens the fixed OTA page. The
+  URL is compiled in, so the file is unsigned: a forged file can only show
+  the reminder. `package-ota.py` writes it. (was 0417)
+- Android and HarmonyOS read the repository's GitHub releases, ten a page,
+  newest first, at most five pages and 1 MiB. They take the highest
+  `v<x.y.z>` release that is not a draft or prerelease and carries this
+  platform's uploaded package, and compare it with the installed version
+  name. **Update** opens that release's page, built from the compiled-in
+  repository and the checked version. (was 0419)
+- A reminder appears at most once per published version per local calendar
+  day. `shown_releases` keeps the day's last 16. A record from before this
+  rule counts its day for every release. (was 0535)
+- On HarmonyOS, once a newer release is found, the core reads that version's
+  install manifest from the update site's standard-port host. If it names
+  this app, that version and that host and carries a non-empty `sign`,
+  **Update** opens `store://enterprise/manifest?url=<encoded manifest URL>`.
+  The system's installer verifies the signature; the core does not. If the
+  link does not open, or there is no usable manifest, the release page
+  opens. (was 0535)
+- Shells only render the prompt (`ViewModel.app_update`) and send
+  `Intent.app_update_action`. Cadence and throttling stay in Rust. (was 0417)
+
+## Alternatives
+
+- Install after 15 minutes of HID idle. Replaced: a Mac in use never updated,
+  and releases took hours to arrive. (was 0088, 0417)
+- Restart at once, whatever is running. Rejected: it kills CLI turns and
+  closes remote desktops mid-use. (was 0417)
+- Count work in progress in the app core. Rejected: CLI children and remote
+  desktop sessions live in musterd, which grants the lease anyway. (was 0417)
+- Diff the generated Xcode project before regenerating it. Rejected: it would
+  compare against the previous build's output, not `project.yml`. (was 0121)
+- Windows as a machine-wide MSI only. Replaced by the ZIP: it coupled every
+  application update to administrator access. (was 0233, 0240)
+- A per-user Windows install directory. Replaced by Program Files: code that
+  LocalSystem services run must not be writable by the account. (was 0240,
+  0310)
+- A SYSTEM updater service (`MusterUpdate`) trusting the release key instead
+  of Authenticode, which would retire the MSI path. Proposed because
+  code-signing certificates now last about a year and every renewal needs a
+  patch transition. Not adopted and not implemented. Adopting it means
+  amending §5. (was 0444)
+- Sign the phone version file. Rejected: a second release key on phones, for
+  a file that can only open a fixed page. (was 0417)
+- Prune superseded files as soon as the new aliases verify. Rejected: a
+  deletion from the public site cannot be undone, so the owner approves the
+  exact list each time. (was 0050, 0059, 0143)
+- Re-sign the feed wherever a release is built. Rejected: the key would
+  spread to every build machine. The feed travels to the key instead. (was
+  0089, 0144)
+- Install the HarmonyOS HAP from the GitHub release. Not possible: a phone
+  cannot install from the release page, and GitHub assets redirect to
+  another host, which the installer refuses. (was 0535)
+
+## Consequences
+
+- An automatic install restarts the app and daemon whenever nothing is in
+  progress, even while the owner is at the Mac. Only the listed work defers
+  it.
+- Installations older than 1.1.10 need a manual portable install.
+- Each Windows update needs a UAC prompt until the MSI channel has a
+  certificate and an accepted installation.
+- The MSI channel ties updates to one signing certificate's lifetime. A
+  renewal needs a transition release while the old certificate is valid, and
+  `build-msi.py` does not author one yet. (was 0444)
+- HarmonyOS installs through the designated-device installer work only on
+  devices listed in the signing profile, with developer mode on, and last 90
+  days. (was 0535)
+- A release number depends on first-parent history. If another pull request
+  lands first, the stamp check fails and the version must be recomputed.
+  (was 0359)
+- A reminder shown before the HarmonyOS manifest is published opens the
+  release page and uses up that version's reminder for the day. (was 0535)
+- Superseded files stay on the site until the owner approves a prune, which
+  can be several releases later. Their URLs keep working until then.
+- A key copy the owner makes is outside every check in this repository; only
+  the owner can say where copies are.
+
+## Verification
+
+- `cargo test -p muster-app-core desktop_update` covers the policy, feed and
+  MSI selection, including
+  `an_unattended_lease_is_deferred_while_work_is_in_progress`.
+- `cargo test -p muster-app-core app_update` covers the reminders, including
+  `reminds_of_each_newer_build_at_most_once_a_day`,
+  `pages_past_releases_without_the_package` and
+  `only_a_signed_manifest_for_this_app_and_version_is_offered`.
+- `crates/muster-app-core/src/update/tests.rs` checks
+  `State::can_update_unattended`; `crates/musterd/tests/desk_service.rs`
+  checks the daemon's deferral (`update_deferred_while_sending_or_occupied`,
+  `update_deferred_while_pointing`).
+- `python3 -m unittest discover scripts/tests`: `test_install_staged_macos.py`,
+  `test_msi_channel.py`, `test_harmonyos_manifest.py`,
+  `test_publish_phone_release.py`, `test_release_ancestry.py`.
+- `python3 scripts/desktop-version.py --check` at a release commit.
+- Open: installed acceptance of hourly unattended updates on a Mac in use;
+  the UAC ZIP update on a real Windows machine; a signed MSI and a
+  standard-user patch update; the first signed HarmonyOS manifest and device
+  install; device acceptance of the Android and HarmonyOS reminders; a
+  readback of the Xcode Cloud post-action setting; whether the copy of the
+  feed key made for 1.9.0 still exists.
+
+## Records it replaces
+
+| Archived | Title | Outcome |
+|---|---|---|
+| [0024](archive/0024-cloud-external-testing-opt-in.md) | Make Cloud external testing opt-in | In force: §2; hosted setting not read back |
+| [0088](archive/0088-unattended-desktop-updates.md) | Unattended desktop updates and a new feed signing key | In force: §2, §3; idle rule and cadence amended by 0417 |
+| [0121](archive/0121-generated-xcode-project-follows-project-yml.md) | `project.yml` is the Mac project's only version, and drift is reported | In force: §1 |
+| [0122](archive/0122-wait-for-the-app-to-exit-before-replacing-it.md) | Wait for Muster to exit before replacing its bundle | In force: §4 |
+| [0144](archive/0144-local-release-and-independent-installation.md) | Local Apple release and independent installation jobs | In force: §2, §4; "no program backup" amended by 0353 and 0355 |
+| [0233](archive/0233-windows-desktop-msi.md) | Windows desktop and MSI distribution | In force: §5 (install invariants); MSI-only distribution replaced by 0240 |
+| [0240](archive/0240-windows-portable-distribution.md) | Distribute Windows as a per-user portable package | Amended by 0310: ZIP kept, per-user directory replaced by Program Files |
+| [0310](archive/0310-windows-elevated-release-updates.md) | Install Windows release files with UAC | In force: §5 |
+| [0327](archive/0327-native-desktop-release.md) | Build the desktop release from a shared main commit | Release record: shared-commit rule in §2 |
+| [0353](archive/0353-supervised-macos-install.md) | Require peer confirmation for a remote-only macOS replacement | In force: §4 |
+| [0355](archive/0355-peer-confirmed-staged-install.md) | Confirm a staged macOS installation from its paired viewer | In force: §4 |
+| [0359](archive/0359-commit-derived-desktop-version.md) | Derive desktop release numbers from the integration history | In force: §1 |
+| [0360](archive/0360-windows-installer-signed-patches.md) | Service the Windows desktop with signed Windows Installer patches | In force: §5 (in source, not adopted) |
+| [0372](archive/0372-main-release-line.md) | Continue the desktop release sequence on main | In force: §1 (main baseline); the 1.4.6 release is a release record |
+| [0417](archive/0417-hourly-desktop-updates-and-phone-update-reminder.md) | Hourly desktop updates that wait only for work in progress, and a daily phone update reminder | In force: §3, §6; phone source amended by 0419, cadence by 0535 |
+| [0418](archive/0418-windows-msi-patch-updates.md) | Update a Windows MSI installation with signed patches from the shared updater | In force: §5 (in source, not adopted) |
+| [0419](archive/0419-android-and-harmonyos-packages-on-github-releases.md) | Publish Android and HarmonyOS packages on the GitHub release | In force: §2, §6; HarmonyOS Update button amended by 0535 |
+| [0444](archive/0444-windows-system-updater-trusted-by-the-release-key.md) | Update Windows installations from a SYSTEM updater that trusts the release key | Not adopted: proposal only, see Alternatives |
+| [0457](archive/0457-mac-releases-are-velopack-packages.md) | Mac packages on the download site and GitHub are Velopack portables | In force: §2 |
+| [0458](archive/0458-desktop-update-errors-in-app-log.md) | Desktop update errors are written to app.log | In force: §3 |
+| [0535](archive/0535-per-version-reminders-and-the-harmonyos-system-installer.md) | Remind once per version a day, and update HarmonyOS through the system's designated-device installer | In force: §2, §6 |
+
+Release records are superseded by [docs/RELEASES.md](../RELEASES.md), not by
+this record. The lasting rules in these ones are kept in §1, §2 and §4:
+[0050](archive/0050-paired-release-1-0-94.md), [0057](archive/0057-targeted-deployment-1-1-0.md), [0059](archive/0059-first-public-apple-release.md), [0081](archive/0081-paired-release-1-1-8.md), [0085](archive/0085-paired-release-1-1-9.md), [0089](archive/0089-paired-release-1-1-10.md), [0138](archive/0138-paired-release-1-1-22.md), [0143](archive/0143-paired-release-1-1-23.md), [0152](archive/0152-install-1-1-26-for-desktop-session-acceptance.md), [0166](archive/0166-release-apple-1-1-28.md), [0182](archive/0182-publish-native-create-options.md), [0402](archive/0402-product-version-1-5-0.md), [0403](archive/0403-product-version-1-6-0-on-main.md), [0407](archive/0407-product-version-1-6-1.md), [0453](archive/0453-release-1-7-0-beta1.md), [0466](archive/0466-release-1-7-2.md), [0487](archive/0487-release-1-8-0.md), [0512](archive/0512-release-1-9-0.md), [0518](archive/0518-release-1-9-1.md), [0523](archive/0523-release-1-9-2.md), [0541](archive/0541-release-1-9-3.md).
+
+## Amendments
+
+None yet. Later changes to this decision rewrite the sections above and add a
+dated entry here: what changed, why, and how it was verified.
