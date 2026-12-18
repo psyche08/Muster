@@ -1,7 +1,7 @@
 # ADR 0539: Review agent as a native macOS app
 
 - Date: 2026-12-17
-- Status: Accepted; engine, Swift core and its tests verified on Linux, the SwiftUI app not yet compiled or run on a Mac
+- Status: Accepted; engine and Swift core verified on Linux, the Swift package built and tested on a Mac; the app not yet assembled, signed or run
 - Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (its macOS app replaced), [0538](0538-review-agent-finding-checks-integration-environment-and-knowledge-repo.md)
 
 ## Context
@@ -165,7 +165,12 @@ keep them thin and not duplicate business logic.
   nonisolated helper both failed. The app gave no errors and one warning,
   a trailing closure in an `if let` condition, now fixed. The stand-ins
   cannot prove that the real SDK's signatures match the app's calls.
-- Not run: compiling the `ReviewAgent` SwiftUI target, assembling, signing
-  and notarizing `Review Agent.app`, and using it on a Mac. No Mac was
-  reachable from this session, and the repository's GitHub Actions runs stay
-  queued.
+- On a Mac (Apple silicon, Xcode 27.3, Swift 6.4.4), the package was
+  exported from commit `7619283f` into a temporary folder and built there:
+  - `swift build` (debug) and `swift build -c release --product
+    ReviewAgent`, the build the packaging script runs, both finished with no
+    errors or warnings;
+  - `swift test` ran 23 tests with no failures; the live engine test was
+    skipped.
+- Not run: assembling, signing and notarizing `Review Agent.app`, and using
+  it on a Mac. The repository's GitHub Actions runs stay queued.
