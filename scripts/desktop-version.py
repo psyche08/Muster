@@ -21,9 +21,10 @@ PRE_183 = "f5ebc1f1698c09a9704af76d3841c7a06cf803d6"  # Parent of 1.8.3 (ADR 050
 PRE_190 = "469f9332782070fd2d9f7288ea4d94019c337c5c"  # Parent of 1.9.0 (ADR 0511).
 PRE_191 = "e6b60aeffbcfccf7a64aaea88522e4a4c5abdf14"  # Parent of 1.9.1 (ADR 0518).
 PRE_192 = "3cb5792e8fdcc1904537f8c82fbc505397b67632"  # Parent of 1.9.2 (ADR 0523, moved for the HarmonyOS link fix).
+PRE_193 = "c60ed842f5fac1150d708851518756679e53eb98"  # Parent of 1.9.3 (ADR 0541).
 # Product-version milestones, newest first: the first integration after each
 # commit on its first-parent line takes that number, later ones advance the patch.
-MILESTONES = ((PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
+MILESTONES = ((PRE_193, 193), (PRE_192, 192), (PRE_191, 191), (PRE_190, 190), (PRE_183, 183), (PRE_182, 182), (PRE_181, 181), (PRE_180, 180), (PRE_172, 172), (PRE_171, 171), (PRE_170, 170), (PRE_161, 161), (PRE_160, 160), (PRE_150, 150))
 APPLE = Path("src/native/apple/MusterApp")
 
 
