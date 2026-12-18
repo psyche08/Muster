@@ -1,0 +1,227 @@
+"""CodexRunner against a stand-in for the openai-codex SDK (not installed in CI).
+
+The stand-in mirrors the parts of openai-codex 0.178 the runner uses; the
+shapes were checked against the real package's notification models."""
+
+from __future__ import annotations
+
+import asyncio
+import enum
+import sys
+import types
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import make_config
+from review_agent.codex_runner import CONFIG_OVERRIDES, CodexRunner
+from review_agent.kit import REVIEW_SKILLS
+from review_agent.prompts import CHALLENGE_SCHEMA
+from review_agent.runner import AgentRequest
+
+
+class ApprovalMode(enum.Enum):
+    deny_all = "deny_all"
+    auto_review = "auto_review"
+
+
+class Sandbox(enum.Enum):
+    read_only = "read_only"
+    full_access = "full_access"
+
+
+class TurnStatus(enum.Enum):
+    completed = "completed"
+    failed = "failed"
+
+
+@dataclass
+class TextInput:
+    text: str
+
+
+@dataclass
+class SkillInput:
+    name: str
+    path: str
+
+
+class ThreadTokenUsageUpdatedNotification(SimpleNamespace):
+    pass
+
+
+class TurnCompletedNotification(SimpleNamespace):
+    pass
+
+
+class AgentMessageThreadItem(SimpleNamespace):
+    pass
+
+
+class CommandExecutionThreadItem(SimpleNamespace):
+    pass
+
+
+def event(method, payload):
+    return SimpleNamespace(method=method, payload=payload)
+
+
+def usage(**tokens):
+    return ThreadTokenUsageUpdatedNotification(token_usage=SimpleNamespace(
+        total=SimpleNamespace(model_dump=lambda: tokens)))
+
+
+def completed(status="completed", error=None):
+    return event("turn/completed", TurnCompletedNotification(turn=SimpleNamespace(
+        status=TurnStatus[status], error=SimpleNamespace(message=error) if error else None)))
+
+
+def message(text, phase="final_answer"):
+    return event("item/completed", SimpleNamespace(item=AgentMessageThreadItem(
+        text=text, phase=SimpleNamespace(value=phase))))
+
+
+class FakeSdk:
+    """Records how the runner drives Codex; plays back scripted events."""
+
+    def __init__(self, events, delay=0.0):
+        self.events = events
+        self.delay = delay
+        self.calls = []
+
+    def module(self):
+        sdk = self
+
+        class Thread:
+            id = "thread-9"
+
+            async def turn(self, inputs, **kw):
+                sdk.calls.append(("turn", inputs, kw))
+                return SimpleNamespace(stream=sdk.stream)
+
+        class AsyncCodex:
+            def __init__(self, config):
+                sdk.calls.append(("config", config))
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def thread_start(self, **kw):
+                sdk.calls.append(("start", kw))
+                return Thread()
+
+            async def thread_resume(self, thread_id, **kw):
+                sdk.calls.append(("resume", thread_id, kw))
+                return Thread()
+
+        mod = types.ModuleType("openai_codex")
+        mod.ApprovalMode, mod.Sandbox, mod.TextInput, mod.SkillInput = ApprovalMode, Sandbox, TextInput, SkillInput
+        mod.AsyncCodex = AsyncCodex
+        mod.CodexConfig = lambda **kw: kw
+        sub = types.ModuleType("openai_codex.types")
+        sub.ThreadTokenUsageUpdatedNotification = ThreadTokenUsageUpdatedNotification
+        sub.TurnCompletedNotification = TurnCompletedNotification
+        sub.TurnStatus = TurnStatus
+        return mod, sub
+
+    async def stream(self):
+        await asyncio.sleep(self.delay)
+        for e in self.events:
+            yield e
+
+
+@pytest.fixture
+def codex(monkeypatch):
+    def install(events, delay=0.0):
+        sdk = FakeSdk(events, delay)
+        mod, sub = sdk.module()
+        monkeypatch.setitem(sys.modules, "openai_codex", mod)
+        monkeypatch.setitem(sys.modules, "openai_codex.types", sub)
+        return sdk
+    return install
+
+
+def request(tmp_path, **kw):
+    return AgentRequest(prompt="Review api#1", system_prompt="codex rules", cwd=tmp_path, tools=None,
+                        max_budget_usd=1.0, **kw)
+
+
+async def test_review_turn_is_read_only_with_the_kit(tmp_path, repos, codex):
+    cfg = make_config(tmp_path, repos, codex={"model": "gpt-test", "effort": "medium", "input_usd_per_mtok": 2.0,
+                                              "cached_input_usd_per_mtok": 0.5, "output_usd_per_mtok": 8.0})
+    command = event("item/completed", SimpleNamespace(item=CommandExecutionThreadItem(command="git diff main")))
+    sdk = codex([command, message("Reading server.py", "commentary"), message('{"verdict": "approve"}'),
+                 event("thread/tokenUsage/updated", usage(input_tokens=1_000_000, cached_input_tokens=400_000,
+                                                          output_tokens=100_000)), completed()])
+    logged = []
+    req = request(tmp_path)
+    req.log = lambda *a: logged.append(a)
+    result = await CodexRunner(cfg).run(req)
+
+    assert result.ok and result.structured == {"verdict": "approve"} and result.session_id == "thread-9"
+    assert result.cost_usd == pytest.approx((600_000 * 2.0 + 400_000 * 0.5 + 100_000 * 8.0) / 1e6)
+    (_, config), (_, start), (_, inputs, turn) = sdk.calls
+    assert config["config_overrides"] == CONFIG_OVERRIDES and 'web_search="disabled"' in CONFIG_OVERRIDES
+    assert start["sandbox"] is Sandbox.read_only and start["approval_mode"] is ApprovalMode.deny_all
+    assert start["developer_instructions"] == "codex rules" and start["model"] == "gpt-test"
+    assert inputs[0] == TextInput("Review api#1")
+    assert [i.name for i in inputs[1:]] == list(REVIEW_SKILLS)
+    assert all(i.path.endswith(f"{i.name}/SKILL.md") for i in inputs[1:])
+    assert turn["effort"] == "medium" and turn["output_schema"]["required"]
+    assert ("codex", "tool", "$ git diff main") in logged and ("codex", "text", "Reading server.py") in logged
+
+
+async def test_challenge_resumes_the_thread_without_skills(tmp_path, repos, codex):
+    sdk = codex([message('{"verdicts": []}'), completed()])
+    result = await CodexRunner(make_config(tmp_path, repos)).run(
+        request(tmp_path, resume="thread-9", stage="challenge", output_schema=CHALLENGE_SCHEMA))
+    assert result.ok and result.cost_usd == 0.0
+    (_, _), (kind, thread_id, _), (_, inputs, turn) = sdk.calls
+    assert kind == "resume" and thread_id == "thread-9"
+    assert inputs == [TextInput("Review api#1")] and turn["output_schema"] is CHALLENGE_SCHEMA
+
+
+async def test_failed_turn_and_bad_answer_are_errors(tmp_path, repos, codex):
+    codex([completed("failed", "usage limit reached")])
+    failed = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    assert not failed.ok and failed.errors == ["usage limit reached"]
+
+    codex([message("not json"), completed()])
+    bad = await CodexRunner(make_config(tmp_path, repos)).run(request(tmp_path))
+    assert not bad.ok and "not JSON" in bad.errors[0] and bad.text == "not json"
+
+
+async def test_timeout(tmp_path, repos, codex):
+    codex([completed()], delay=5)
+    cfg = make_config(tmp_path, repos, codex={"timeout_s": 0.05})
+    result = await CodexRunner(cfg).run(request(tmp_path, resume="thread-1"))
+    assert result.subtype == "timeout" and result.session_id == "thread-1"
+
+
+def test_codex_login_uses_the_review_home(tmp_path, repos, capfd):
+    from review_agent.cli import main
+
+    fake = tmp_path / "codex"
+    fake.write_text('#!/bin/sh\necho "home=$CODEX_HOME args=$*"\n')
+    fake.chmod(0o755)
+    cfg = make_config(tmp_path, repos)
+    config = tmp_path / "review-agent.toml"
+    config.write_text(f'state_dir = "{cfg.state_dir}"\n[codex]\ncodex_bin = "{fake}"\n[sandbox]\nbackend = "local"\n'
+                      f'[projects.api]\nrepo = "{repos["api"].path}"\n')
+    assert main(["-c", str(config), "codex-login", "--with-api-key"]) == 0
+    assert main(["-c", str(config), "codex-login", "status"]) == 0
+    out = capfd.readouterr().out.splitlines()
+    home = cfg.state_dir / "codex"
+    assert out == [f"home={home} args=login --with-api-key", f"home={home} args=login status"]
+    assert home.stat().st_mode & 0o777 == 0o700
+
+
+async def test_runner_passes_the_review_home(tmp_path, repos, codex):
+    sdk = codex([message("{}"), completed()])
+    cfg = make_config(tmp_path, repos, codex={"home": str(tmp_path / "ch")})
+    await CodexRunner(cfg).run(request(tmp_path))
+    assert sdk.calls[0][1]["env"] == {"CODEX_HOME": str(tmp_path / "ch")}

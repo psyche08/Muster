@@ -1,0 +1,192 @@
+{
+  "key": "pr:api#11",
+  "status": "open",
+  "session_id": "claude-6",
+  "codex_thread_id": "codex-2",
+  "pr": {
+    "project": "api",
+    "number": 11,
+    "title": "Rename id to user_id",
+    "author": "dev-a",
+    "base_ref": "main",
+    "head_sha": "ff4dbadc2ecdb4111f78b4caa42af07d1beade1f",
+    "state": "open",
+    "requirement": "REQ-42"
+  },
+  "rounds": [
+    {
+      "number": 1,
+      "status": "completed",
+      "trigger": "pr.opened",
+      "verdict": "request_changes",
+      "summary": "The rename is consistent across api and web, but the handler still crashes on requests without an id.",
+      "cost_usd": 0.7,
+      "started_at": "2026-12-17T14:24:15Z",
+      "finished_at": "2026-12-17T14:24:15Z",
+      "error": null,
+      "design": {
+        "applies": true,
+        "approach": "Rename the response field in place and update the web client in the same requirement.",
+        "alternatives": [
+          {
+            "option": "Serve both id and user_id for one release",
+            "tradeoff": "safer rollout, but two names to remove later"
+          },
+          {
+            "option": "Version the endpoint",
+            "tradeoff": "clean break, much more code for one field"
+          }
+        ],
+        "verdict": "sound",
+        "rationale": "The only consumer is web#5, which ships with this change."
+      },
+      "dropped": [
+        {
+          "project": "api",
+          "file": "retry.py",
+          "line": 2,
+          "severity": "minor",
+          "category": "duplication",
+          "title": "Second retry helper duplicates http.retry()",
+          "detail": "Detail.",
+          "suggestion": "Fix it.",
+          "existing_id": null,
+          "refuted_by": "codex",
+          "evidence": "retry.py wraps http.retry() and adds the jitter the API needs"
+        },
+        {
+          "project": "api",
+          "file": "server.py",
+          "line": 2,
+          "severity": "blocker",
+          "category": "security",
+          "title": "SQL query built from the request",
+          "detail": "Detail.",
+          "suggestion": "Fix it.",
+          "existing_id": null,
+          "provenance": "claude; not challenged",
+          "refuted_by": "verification",
+          "evidence": "The query uses bound parameters (db.py:14).\n\n$ python -c 'lookup(\"1; drop table x\")'\nNone"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": 1,
+      "review_key": "pr:api#11",
+      "role": "operator",
+      "author": "lead",
+      "body": "Is the missing-id case reachable in production?",
+      "created_at": "2026-12-17T14:24:15Z"
+    },
+    {
+      "id": 2,
+      "review_key": "pr:api#11",
+      "role": "agent",
+      "author": "",
+      "body": "Old mobile builds still call this endpoint without an id, so the crash is reachable today.",
+      "created_at": "2026-12-17T14:24:15Z"
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-74eeac3b",
+      "review_key": "pr:api#11",
+      "fingerprint": "80d62de8047b1997",
+      "project": "api",
+      "pr": 11,
+      "file": "server.py",
+      "line": 2,
+      "severity": "major",
+      "category": "correctness",
+      "title": "Handler returns None when req.id is missing",
+      "detail": "`handler` reads `req.id` without a check; old clients omit it.",
+      "suggestion": "Return 400 when the id is missing.",
+      "status": "open",
+      "first_round": 1,
+      "last_round": 1,
+      "resolution_note": "",
+      "updated_at": "2026-12-17T14:24:15Z",
+      "provenance": "claude+codex",
+      "verification": "{\"verdict\": \"confirmed\", \"evidence\": \"A request without an id raises AttributeError at server.py:2.\", \"reproduction\": \"$ python -c 'from server import handler; handler(object())'\\nAttributeError: 'object' object has no attribute 'id'\"}"
+    }
+  ],
+  "problems": [],
+  "busy": false,
+  "live_log": "message-3",
+  "knowledge": {
+    "pr": {
+      "project": "api",
+      "pr": 11,
+      "requirement": "REQ-42",
+      "title": "Rename id to user_id",
+      "summary": "The rename is consistent across api and web, but the handler still crashes on requests without an id.",
+      "design": {
+        "applies": true,
+        "approach": "Rename the response field in place and update the web client in the same requirement.",
+        "alternatives": [
+          {
+            "option": "Serve both id and user_id for one release",
+            "tradeoff": "safer rollout, but two names to remove later"
+          },
+          {
+            "option": "Version the endpoint",
+            "tradeoff": "clean break, much more code for one field"
+          }
+        ],
+        "verdict": "sound",
+        "rationale": "The only consumer is web#5, which ships with this change."
+      },
+      "files": [
+        "server.py"
+      ],
+      "verdict": "request_changes",
+      "round": 1,
+      "state": "open"
+    },
+    "siblings": [],
+    "earlier": [],
+    "memories": [
+      {
+        "id": 1,
+        "project": null,
+        "requirement": null,
+        "kind": "convention",
+        "content": "Errors are returned as problem+json.",
+        "tags": "",
+        "source": "repo",
+        "status": "active",
+        "confidence": 1.0,
+        "hits": 1,
+        "proposal": ""
+      },
+      {
+        "id": 2,
+        "project": "api",
+        "requirement": null,
+        "kind": "decision",
+        "content": "Ids are UUIDs.",
+        "tags": "",
+        "source": "repo",
+        "status": "active",
+        "confidence": 1.0,
+        "hits": 1,
+        "proposal": ""
+      },
+      {
+        "id": 3,
+        "project": "api",
+        "requirement": null,
+        "kind": "hotspot",
+        "content": "Old mobile builds call /item without an id",
+        "tags": "",
+        "source": "agent",
+        "status": "pending",
+        "confidence": 1.0,
+        "hits": 0,
+        "proposal": "review-agent/knowledge-20261217-142415"
+      }
+    ]
+  }
+}

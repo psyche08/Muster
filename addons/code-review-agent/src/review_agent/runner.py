@@ -5,10 +5,12 @@ The agent is locked down for reviewing untrusted code:
 * setting_sources=[]: no .claude/ settings, hooks, skills or CLAUDE.md are
   loaded from the checked-out PRs (or from this machine's user settings);
 * permission_mode="dontAsk" with an explicit allow list: Read, Grep, Glob,
-  the Agent tool for the three review subagents, and this review's own MCP
-  tools. Bash, file writes and web access are removed outright;
+  the Agent tool for the three review subagents, this review's own MCP
+  tools, and the Skill tool limited to the review kit's skills (loaded as a
+  local plugin). Bash, file writes and web access are removed outright;
 * a PreToolUse hook keeps Read, Grep and Glob inside the review workspace
-  and denies any tool on the deny list, for subagents too;
+  (and the read-only review kit) and denies any tool on the deny list, for
+  subagents too;
 * max_budget_usd caps the round, and subagents cannot spawn subagents.
 """
 
@@ -21,7 +23,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from .activity import Activity
 from .config import Config
+from .kit import KIT_DIR, REVIEW_SKILLS, claude_skill
 from .prompts import (
     BUILD_VERIFIER_PROMPT,
     CROSS_PROJECT_PROMPT,
@@ -34,7 +38,7 @@ log = logging.getLogger(__name__)
 
 DENIED_TOOLS = [
     "Bash", "BashOutput", "KillShell", "Write", "Edit", "MultiEdit", "NotebookEdit",
-    "WebFetch", "WebSearch", "Skill", "SlashCommand", "Workflow", "SendMessage",
+    "WebFetch", "WebSearch", "SlashCommand", "Workflow", "SendMessage",
     "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "ScheduleWakeup",
     "ReportFindings", "ListAgents", "Monitor", "PushNotification", "AskUserQuestion", "DesignSync",
     "Agent(fork)",
@@ -51,6 +55,15 @@ class AgentRequest:
     max_budget_usd: float
     resume: str | None = None
     transcript_path: Path | None = None
+    # Which turn this is (review, challenge, synthesis, answer) and the
+    # schema its structured output must match.
+    stage: str = "review"
+    output_schema: dict[str, Any] = field(default_factory=lambda: REVIEW_OUTPUT_SCHEMA)
+    activity: Activity | None = None
+
+    def log(self, engine: str, kind: str, text: str) -> None:
+        if self.activity is not None:
+            self.activity(engine, kind, text)
 
 
 @dataclass
@@ -72,9 +85,13 @@ class AgentRunner(Protocol):
     async def run(self, request: AgentRequest) -> AgentResult: ...
 
 
-def path_guard(allowed_root: Path):
-    """PreToolUse hook: deny listed tools and file access outside the workspace."""
+def path_guard(allowed_root: Path, read_only_roots: tuple[Path, ...] = (KIT_DIR,)):
+    """PreToolUse hook: deny listed tools and file access outside the workspace.
+
+    The review kit is readable too, so skills can point at their references.
+    """
     root = allowed_root.resolve()
+    roots = (root, *(r.resolve() for r in read_only_roots))
 
     async def hook(input_data: dict[str, Any], tool_use_id: str | None, context: Any) -> dict[str, Any]:
         name = input_data.get("tool_name", "")
@@ -92,7 +109,7 @@ def path_guard(allowed_root: Path):
                     continue
                 target = Path(value)
                 target = (target if target.is_absolute() else Path(input_data.get("cwd") or root) / target).resolve()
-                if target != root and root not in target.parents:
+                if not any(target == r or r in target.parents for r in roots):
                     reason = f"{name} may only access files inside the review workspace {root}"
         if reason:
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -117,6 +134,7 @@ def subagents(cfg: Config, tools: ReviewTools) -> dict[str, Any]:
                         "its worktree directory, the scope (full or incremental) and what to focus on.",
             prompt=PROJECT_REVIEWER_PROMPT,
             tools=["Read", "Grep", "Glob", *mcp("list_changed_files", "get_diff", "memory_search")],
+            skills=[claude_skill(s) for s in REVIEW_SKILLS if s != "cross-project-review"],
             model=model,
         ),
         "build-verifier": AgentDefinition(
@@ -124,7 +142,8 @@ def subagents(cfg: Config, tools: ReviewTools) -> dict[str, Any]:
                         "projects and which steps matter.",
             prompt=BUILD_VERIFIER_PROMPT,
             tools=["Read", "Grep", "Glob",
-                   *mcp("sandbox_run", "sandbox_exec", "integration_run", "list_changed_files")],
+                   *mcp("sandbox_run", "sandbox_exec", "integration_run", "integration_exec", "integration_logs",
+                        "list_changed_files")],
             model=model,
         ),
         "cross-project-analyst": AgentDefinition(
@@ -132,12 +151,15 @@ def subagents(cfg: Config, tools: ReviewTools) -> dict[str, Any]:
                         "shared types, events, migrations, config) and deploy-order compatibility.",
             prompt=CROSS_PROJECT_PROMPT,
             tools=["Read", "Grep", "Glob", *mcp("list_changed_files", "get_diff", "memory_search")],
+            skills=[claude_skill("cross-project-review")],
             model=model,
         ),
     }
 
 
 class ClaudeAgentRunner:
+    engine = "claude"
+
     def __init__(self, cfg: Config, auth_env: dict[str, str]) -> None:
         self.cfg = cfg
         self.auth_env = auth_env
@@ -165,10 +187,12 @@ class ClaudeAgentRunner:
             disallowed_tools=list(DENIED_TOOLS),
             mcp_servers={SERVER_NAME: req.tools.build_server()},
             agents=subagents(self.cfg, req.tools),
+            plugins=[{"type": "local", "path": str(KIT_DIR)}],
+            skills=[claude_skill(s) for s in REVIEW_SKILLS],
             hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[path_guard(req.cwd)])]},
             max_turns=self.cfg.model.max_turns,
             max_budget_usd=req.max_budget_usd,
-            output_format={"type": "json_schema", "schema": REVIEW_OUTPUT_SCHEMA},
+            output_format={"type": "json_schema", "schema": req.output_schema},
             resume=req.resume,
             env={
                 **self.auth_env,
@@ -207,11 +231,14 @@ class ClaudeAgentRunner:
                     for block in message.content:
                         if isinstance(block, TextBlock):
                             last_text = block.text
-                        if transcript and isinstance(block, ToolUseBlock):
-                            transcript.write(json.dumps({
-                                "tool": block.name, "input": block.input,
-                                "subagent": message.parent_tool_use_id,
-                            }, default=str) + "\n")
+                            req.log("claude", "text", block.text)
+                        if isinstance(block, ToolUseBlock):
+                            req.log("claude", "tool", _describe_tool(block.name, block.input))
+                            if transcript:
+                                transcript.write(json.dumps({
+                                    "tool": block.name, "input": block.input,
+                                    "subagent": message.parent_tool_use_id,
+                                }, default=str) + "\n")
                 elif isinstance(message, ResultMessage):
                     result = message
         except Exception as exc:  # noqa: BLE001 - query() raises after yielding an error result
@@ -243,6 +270,15 @@ class ClaudeAgentRunner:
             duration_ms=result.duration_ms,
             errors=errors,
         )
+
+
+def _describe_tool(name: str, tool_input: Any) -> str:
+    """One line for the app's progress view: the tool and its main argument."""
+    args = tool_input if isinstance(tool_input, dict) else {}
+    for key in ("file_path", "pattern", "path", "step", "command", "query", "subagent_type", "skill", "project"):
+        if args.get(key):
+            return f"{name.removeprefix(f'mcp__{SERVER_NAME}__')} {args[key]}"
+    return name.removeprefix(f"mcp__{SERVER_NAME}__")
 
 
 def _jsonable(value: Any) -> Any:

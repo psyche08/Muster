@@ -93,6 +93,8 @@ def test_memory_dedup_search_and_scope(store):
     relevant = mem.relevant(projects=["api"], requirement=None, hints=["server.py"], limit=5)
     assert a in [m.id for m in relevant]
     assert mem.get(a).hits == 1
+    with pytest.raises(ValueError):  # it names a file in the knowledge repository
+        mem.add("Totals are in cents", kind="decision", requirement="../../x")
 
 
 def test_fingerprint_ignores_punctuation_and_case():

@@ -10,6 +10,11 @@ meant to be posted to a chat as they are. With [notify] command set, results
 of events nobody waits on (queued, deferred, handled by the worker) are sent
 to that command too.
 
+`review-agent app` runs the worker together with a local web UI that shows
+each PR's session, the progress of running rounds and the team memory, and
+takes messages for a PR's session. `review-agent codex-login` signs the
+Codex reviewer in, in its own Codex home.
+
 Exit codes: 0 done or skipped, 1 failed, 2 usage or configuration error,
 3 deferred (budget exhausted or another worker holds the review).
 """
@@ -43,6 +48,15 @@ def _default_runner(cfg: Config) -> AgentRunner:
     from .runner import make_runner
 
     return make_runner(cfg)
+
+
+def _orchestrator(cfg: Config, store: Store, runner_factory: RunnerFactory) -> Orchestrator:
+    second = None
+    if "codex" in cfg.review.engines:
+        from .codex_runner import CodexRunner
+
+        second = CodexRunner(cfg)
+    return Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory), second_runner=second)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -107,17 +121,52 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("project")
     check.add_argument("--ref", required=True, help="commit or branch to check out")
     check.add_argument("--steps", help="comma-separated steps (default: all)")
+
+    app = sub.add_parser("app", help="run the worker with the local web UI")
+    app.add_argument("--port", type=int, default=8765, help="port (default 8765; 0 picks a free one)")
+    app.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    app.add_argument("--shell", action="store_true",
+                     help="engine of the macOS app: print a JSON ready line, no browser, exit with the parent")
+
+    init = sub.add_parser("init", help="write a starter config (to --config, $REVIEW_AGENT_CONFIG or "
+                                       "~/.config/review-agent/review-agent.toml) unless it exists")
+    init.add_argument("--language", default="English", help="language of the reviews (default English)")
+
+    login = sub.add_parser("codex-login", help="sign the Codex reviewer in (codex login, in codex.home)")
+    login.add_argument("status", nargs="?", choices=["status"], help="show whether it is signed in")
+    login.add_argument("--with-api-key", action="store_true", help="read an OpenAI API key from stdin")
+    login.add_argument("--device-auth", action="store_true", help="sign in with a code, without a local browser")
+
+    know = sub.add_parser("knowledge", help="the knowledge base")
+    ksub = know.add_subparsers(dest="action", required=True)
+    k_export = ksub.add_parser("export", help="write projects, requirements and PRs as Markdown")
+    k_export.add_argument("--dir", help="target directory (default: knowledge.export_dir)")
+    ksub.add_parser("sync", help="import the knowledge repository (knowledge.repo) into memory")
+    ksub.add_parser("propose", help="propose memories that are not in the knowledge repository yet, as a PR")
+    ksub.add_parser("status", help="the knowledge repository's sync and proposal state")
     return ap
 
 
 def main(argv: list[str] | None = None, *, runner_factory: RunnerFactory = _default_runner) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "init":
+        from .starter import write_starter
+
+        path = Path(args.config or os.environ.get("REVIEW_AGENT_CONFIG")
+                    or "~/.config/review-agent/review-agent.toml").expanduser()
+        try:
+            written = write_starter(path, language=args.language)
+        except ValueError as exc:
+            print(f"review-agent: {exc}", file=sys.stderr)
+            return 2
+        _print({"config": str(path), "written": written})
+        return 0
     try:
         cfg = load_config(args.config)
     except ConfigError as exc:
         print(f"review-agent: {exc}", file=sys.stderr)
         return 2
-    if args.format == "im" and args.command in ("memory", "sandbox-check"):
+    if args.format == "im" and args.command in ("memory", "sandbox-check", "knowledge"):
         args.format = "json"  # no chat rendering for these; keep them machine-readable
     store = Store(cfg.state_dir / "review-agent.db")
     try:
@@ -134,7 +183,7 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
     im = args.format == "im"
     if cmd == "emit":
         payload = _read_payload(args.payload)
-        orch = Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory))
+        orch = _orchestrator(cfg, store, runner_factory)
         notifier = Notifier(cfg.notify, store, auth=cfg.auth)
         event_id, created = orch.emit(args.type, payload, delivery_id=args.delivery_id)
         if args.no_wait or not created:
@@ -159,7 +208,7 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
         return EXIT.get(outcome.status, 1)
 
     if cmd == "worker":
-        orch = Orchestrator(cfg, store, _LazyRunner(cfg, runner_factory))
+        orch = _orchestrator(cfg, store, runner_factory)
         notifier = Notifier(cfg.notify, store, auth=cfg.auth)
         while True:
             asyncio.run(orch.drain(on_outcome=lambda o: _report(o, cfg, store, notifier, im=im)))
@@ -226,6 +275,46 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
 
     if cmd == "sandbox-check":
         return _sandbox_check(args, cfg)
+
+    if cmd == "app":
+        from .app import App, run_app
+
+        def push(worker_store: Store, outcome: Outcome) -> None:
+            _report(outcome, cfg, worker_store, Notifier(cfg.notify, worker_store, auth=cfg.auth), im=im)
+
+        app = App(cfg, lambda c, s: _orchestrator(c, s, runner_factory), on_outcome=push)
+        return run_app(app, port=0 if args.shell else args.port, open_browser=not (args.no_browser or args.shell),
+                       shell=args.shell)
+
+    if cmd == "codex-login":
+        import subprocess
+
+        from .codex_runner import codex_bin, codex_home
+
+        env = {**os.environ, "CODEX_HOME": codex_home(cfg)}
+        argv = [codex_bin(cfg), "login", *(["status"] if args.status else []),
+                *(["--with-api-key"] if args.with_api_key else []), *(["--device-auth"] if args.device_auth else [])]
+        return subprocess.run(argv, env=env).returncode
+
+    if cmd == "knowledge" and args.action != "export":
+        from .knowledge_repo import from_config
+
+        repo = from_config(cfg, store, MemoryStore(store))
+        if repo is None:
+            raise ValueError("set knowledge.repo to use a knowledge repository")
+        if args.action == "status":
+            _print(repo.status())
+        else:
+            _print(asyncio.run(getattr(repo, args.action)()))
+        return 0
+    if cmd == "knowledge":
+        from .knowledge import export
+
+        target = args.dir or cfg.knowledge.export_dir
+        if not target:
+            raise ValueError("give --dir or set knowledge.export_dir")
+        _print({"written": [str(p) for p in export(store, Path(target).expanduser())]})
+        return 0
     raise ValueError(f"unknown command {cmd}")
 
 
