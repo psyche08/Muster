@@ -1,7 +1,7 @@
 # ADR 0542: Review agent through a model gateway, in homes of its own, signed with a stable identity
 
 - Date: 2026-12-18
-- Status: Accepted; source and tests verified; Developer ID build, installation and a two-reviewer round through the gateway pending
+- Status: Accepted; source, tests, Developer ID build and installation verified; a Claude round through the gateway verified; a Codex round through the gateway pending
 - Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (Codex's own home), [0539](0539-review-agent-native-macos-app.md) (the macOS app, signed ad hoc)
 
 ## Context
@@ -142,5 +142,33 @@ The owner set three requirements for the review agent on the M4mini:
   - `macos/scripts/check-strings.py`: 172 keys, 0 problems.
 - **Gateway.** On the M4mini, CatBoss answered `/v1/models` with and without
   a placeholder key, and it served `/v1/messages` and `/v1/responses`.
-- **Build, signing, installation and a round through the gateway.**
-  Pending.
+- **Build and signing.** `build_app.py --sign` with the Developer ID
+  produced an app whose identifier is `dev.linsheng.muster.review-agent`,
+  with a secure timestamp and the hardened runtime.
+  `codesign --verify --deep --strict` passed. The app is not notarized.
+- **Installation.** The app was installed in
+  `/Volumes/Developer/CodeReviewer` with an empty store.
+  - At first launch the engine did not start within the app's 90 seconds,
+    probably while a macOS permission prompt waited.
+  - It started after Restart Engine.
+  - `claude-login status` and `codex-login status` print the gateway message.
+- **A round through the gateway.** Round 1 on PR 510 reviewed its own head
+  (`4347bd20`).
+  - Claude made 28 requests through CatBoss, and all succeeded.
+  - The verdict was Comment, with no findings, and the comment was posted
+    on the PR. It held no local paths, account names or keys.
+  - The SDK's estimate for the round was $0.88.
+  - Codex's first request got HTTP 402, because the OpenAI account behind
+    the gateway had no credit left. The round recorded the failure and went
+    on with Claude only.
+  - Earlier the same day, a direct Codex call through the same provider
+    answered, with reasoning effort `high`. A round with Codex is pending.
+- **Desktop markers.**
+  - Claude Code started from a shell inside the Claude desktop app inherits
+    that app's environment. Its requests then say `claude-desktop` and
+    `Anthropic-Client-Platform: desktop_app`.
+  - The account behind the gateway refused such a request for want of
+    purchased credit, while plain requests and Claude Code started with a
+    clean environment were paid from the plan's monthly API credit.
+  - The app's engine starts with a clean environment, so its requests
+    carry no such markers.
