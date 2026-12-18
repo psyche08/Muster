@@ -186,6 +186,17 @@ replaces".
   only the new text when the existing text, formatting, links and anchors
   are unchanged, batches document changes and restores the viewport before
   the paint. (was 0531)
+- Painting waits for layout. The session list keeps its native control,
+  keyboard and accessibility behavior, keeps unchanged entries and composes
+  each frame offscreen, so a refresh never shows a half-cleared list.
+  Prompt bubbles repaint once RichEdit settles on the intended viewport. A
+  newly opened latest page puts the caret at the end; later updates keep
+  the selection. Work headings get extra space and secondary tool rows an
+  indent in the same selectable document, with the temporary paragraph
+  terminator also applied to the final work heading and detail. Ordering,
+  disclosure defaults, actions and session identity stay in the Rust
+  projection. Repaints coalesce and keep selection, focus, scroll anchors
+  and draft text. (was 0545)
 - Each RichEdit window is named for UI Automation with `EM_SETUIANAME`
   (`NamedRichTextBox`). (was 0270)
 
@@ -330,8 +341,18 @@ replaces".
 | [0530](archive/0530-windows-desktop-workspace.md) | Align the Windows workspace with the Mac desktop | In force: §4 |
 | [0531](archive/0531-windows-session-refresh.md) | Keep the Windows conversation stable during streaming | In force: §6 |
 | [0532](archive/0532-windows-prompt-bubbles.md) | Group Windows prompt text in rounded bubbles | In force: §6 |
+| [0545](archive/0545-windows-conversation-paint.md) | Paint the Windows session list and conversation after layout | In force: §6 (merged from main as an amendment, 2026-12-18) |
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add
-a dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-18: §6 paints the session list and the conversation after
+  layout. A refresh in the installed viewer exposed a partly cleared list,
+  and a long thread could show a prompt without its bubble until the next
+  scroll. Delaying the refresh would risk stale actions, and separate bubble
+  windows would break continuous selection. WindowsAgentCatalog and
+  WindowsWorktree passed at 192 DPI; the installed paired check of refresh,
+  history, disclosure and return to latest is reported separately. (Written
+  as archived ADR 0545 on main the same day, then folded in here.)

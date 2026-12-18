@@ -72,6 +72,16 @@ internal sealed partial class HistoryTranscript
         }
     }
 
+    void PaintPrompts(List<Rectangle> bounds, nint printDC) =>
+        BufferedClient.Paint(this, printDC, dc =>
+        {
+            var print = Message.Create(Handle, 0x0318, dc, 4); // WM_PRINTCLIENT, PRF_CLIENT
+            base.WndProc(ref print);
+        }, graphics => DrawPrompts(graphics, bounds));
+}
+
+internal static class BufferedClient
+{
     [StructLayout(LayoutKind.Sequential, Size = 72)]
     struct PaintStruct { public nint Hdc; }
 
@@ -82,25 +92,22 @@ internal sealed partial class HistoryTranscript
 
     // Paint native text and decoration together. Never tint the screen in place,
     // where partial invalidations would darken the same pixels repeatedly.
-    void PaintPrompts(List<Rectangle> bounds, nint printDC)
+    public static void Paint(Control control, nint printDC, Action<nint> draw, Action<Graphics>? overlay = null)
     {
+        var handle = control.Handle;
         PaintStruct paint = default;
-        nint dc = printDC != 0 ? printDC : BeginPaint(Handle, out paint);
+        nint dc = printDC != 0 ? printDC : BeginPaint(handle, out paint);
         try
         {
-            using var buffer = BufferedGraphicsManager.Current.Allocate(dc, ClientRectangle);
+            using var buffer = BufferedGraphicsManager.Current.Allocate(dc, control.ClientRectangle);
             var g = buffer.Graphics;
-            g.Clear(BackColor);
+            g.Clear(control.BackColor);
             nint target = g.GetHdc();
-            try
-            {
-                var print = Message.Create(Handle, 0x0318, target, 4); // WM_PRINTCLIENT, PRF_CLIENT
-                base.WndProc(ref print);
-            }
+            try { draw(target); }
             finally { g.ReleaseHdc(target); }
-            DrawPrompts(g, bounds);
+            overlay?.Invoke(g);
             buffer.Render(dc);
         }
-        finally { if (printDC == 0) EndPaint(Handle, ref paint); }
+        finally { if (printDC == 0) EndPaint(handle, ref paint); }
     }
 }

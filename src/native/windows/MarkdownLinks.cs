@@ -9,7 +9,11 @@ namespace Muster.Windows;
 
 internal sealed record TranscriptLink(int Line, int Start, int Length, string Destination);
 [Flags]
-internal enum TextStyle { Normal = 0, Bold = 1, Italic = 2, Code = 4, Heading = 8, Quote = 16, Prompt = 32, Notice = 64 }
+internal enum TextStyle
+{
+    Normal = 0, Bold = 1, Italic = 2, Code = 4, Heading = 8, Quote = 16, Prompt = 32, Notice = 64,
+    WorkHeading = 128, WorkDetail = 256
+}
 internal sealed record TranscriptStyle(int Line, int Start, int Length, TextStyle Style);
 
 internal static class MarkdownLinks

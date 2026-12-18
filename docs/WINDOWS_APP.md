@@ -85,6 +85,11 @@ clipboard, file pickers, the TPM presence prompt, and the power request.
 - While a reply streams, the shell appends only new text when nothing
   before it changed, batches document changes, and restores the reading
   position before the next paint.
+- Painting waits for layout. The session list keeps unchanged entries and
+  composes each frame offscreen, so a refresh never shows a half-cleared
+  list; prompt bubbles repaint once the transcript settles on the intended
+  viewport. A newly opened latest page puts the caret at the end. Work
+  headings get extra space and secondary tool rows an indent.
 - Expanded work steps, reasoning disclosure and per-file diffs are view
   choices kept for the open conversation. Rust supplies the defaults.
 - Every RichEdit window has a UI Automation name (`EM_SETUIANAME`), so

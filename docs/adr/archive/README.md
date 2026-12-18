@@ -544,3 +544,4 @@ lines and links are maintained; their text is left as written.
 | [0541](0541-release-1-9-3.md) | Muster 1.9.3 | release | [RELEASES.md](../../RELEASES.md) |
 | [0543](0543-accessibility-first-for-desktop-prompts.md) | Accessibility first for desktop prompts, and never open the Codex app | desktop-send | [ADR 0005](../0005-desktop-writers.md) |
 | [0544](0544-keep-the-cover-until-the-lock-screen-shows.md) | Keep the Locked Use cover until the lock screen shows | locked-use | [ADR 0004](../0004-locked-use.md) |
+| [0545](0545-windows-conversation-paint.md) | Paint the Windows session list and conversation after layout | windows-app | [ADR 0019](../0019-windows-app.md) |

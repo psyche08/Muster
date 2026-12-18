@@ -1532,7 +1532,9 @@ internal sealed class Desktop : Form
         }
         if (readingScope != null && previousScope != readingScope)
         {
-            history.Select(0, 0);
+            // Taking focus scrolls the native caret into view. On a fresh
+            // latest page keep it with the tail instead of the first line.
+            history.Select(latestPage ? history.TextLength : 0, 0);
             if (latestPage) TranscriptViewport.End(history);
         }
         jump.Display(readingScope != null ? v.Chat : null, history);

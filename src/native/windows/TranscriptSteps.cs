@@ -75,6 +75,8 @@ internal sealed partial class TranscriptSteps
             string heading = block.Progress is null ? TranscriptKinds.Heading(block) : WorkingTitle(block, now);
             if (block.Kind == "notice" && heading.Length > 0)
                 styles?.Add(new(lines.Count, 0, heading.ReplaceLineEndings("\n").Length, TextStyle.Notice));
+            if (heading.Length > 0 && block.Kind is "working" or "reasoning" or "activity")
+                styles?.Add(new(lines.Count, 0, heading.ReplaceLineEndings("\n").Length, TextStyle.WorkHeading));
             if (heading.Length > 0) lines.Add(heading);
             if (TranscriptKinds.Folds(block.Kind) && !expanded) continue;
             if (TranscriptKinds.Speaker(block.Kind) && block.Message is { Role.Length: > 0 } author)
@@ -150,15 +152,20 @@ internal sealed partial class TranscriptSteps
             else yield return m.Role == "user" ? Styled(m.Text) : Prose(m.Text, "");
         }
         if (!expanded) yield break;
+        string Detail(string value)
+        {
+            styles?.Add(new(lines.Count, 0, value.ReplaceLineEndings("\n").Length, TextStyle.WorkDetail));
+            return value;
+        }
         if (b.Details == "loading") yield return L.T("transcript_loading_steps");
         if (b.Details == "failed") yield return b.DetailsError;
         foreach (var row in b.ActivityRows)
         {
-            yield return row.Status.Length == 0 ? row.Title : $"{row.Title} · {row.Status}";
+            yield return Detail(row.Status.Length == 0 ? row.Title : $"{row.Title} · {row.Status}");
             if (!tools.Contains((work, b.Id, row.Id))) continue;
-            if (row.ToolName.Length > 0) yield return row.ToolName;
-            if (row.Detail.Length > 0) yield return row.Detail;
-            if (row.Output.Length > 0) yield return L.T("transcript_output") + "\r\n" + row.Output;
+            if (row.ToolName.Length > 0) yield return Detail(row.ToolName);
+            if (row.Detail.Length > 0) yield return Detail(row.Detail);
+            if (row.Output.Length > 0) yield return Detail(L.T("transcript_output") + "\r\n" + row.Output);
         }
     }
 
