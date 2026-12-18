@@ -99,6 +99,15 @@
   <data name="agent_directory" xml:space="preserve">
     <value>Agent 目录</value>
   </data>
+  <data name="agent_end_process" xml:space="preserve">
+    <value>结束进程</value>
+  </data>
+  <data name="agent_end_process_confirm_body" xml:space="preserve">
+    <value>对话会保留，发送消息时会重新启动。这个会话里的循环和定时任务会停止。</value>
+  </data>
+  <data name="agent_end_process_confirm_title" xml:space="preserve">
+    <value>结束这个会话的进程？</value>
+  </data>
   <data name="agent_expand_replies" xml:space="preserve">
     <value>展开回复</value>
   </data>

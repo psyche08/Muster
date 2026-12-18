@@ -186,6 +186,7 @@ impl Source {
             }
             entry.info.composer_suggestion = info.composer_suggestion;
             entry.info.composer_suggestion_state = info.composer_suggestion_state;
+            entry.info.process_endable = info.process_endable;
             entry.info.read_only = false;
             entry.info.transcript_notice.clear();
         }
@@ -198,6 +199,7 @@ impl Source {
             entry.info.read_only = true;
             entry.info.state = "unknown".into();
             entry.info.process_state = "unknown".into();
+            entry.info.process_endable = false;
             entry.info.turn_progress = None;
             entry.info.transcript_notice =
                 "The CLI runtime is unavailable. Cached history is read-only.".into();
@@ -251,6 +253,11 @@ impl Source {
         .into();
         next.info.turn_progress = render::progress(&items)
             .filter(|_| matches!(next.info.state.as_str(), "running" | "waiting_approval"));
+        // Only discovery sees whether a child is live; a turn or a prompt
+        // seen here withdraws End process until it next looks (ADR 0540).
+        if matches!(next.info.state.as_str(), "running" | "waiting_approval") {
+            next.info.process_endable = false;
+        }
         // The CLI's suggestion follows a finished turn (ADR 0413).
         (
             next.info.composer_suggestion,
@@ -317,8 +324,26 @@ impl Source {
             }
             entry.remote.clone()
         };
-        self.runtime.apply(&remote, op, action).await?;
-        Ok(id.into())
+        let ending = matches!(action, Action::EndProcess);
+        let ended = self.runtime.apply(&remote, op, action).await;
+        if ending {
+            // Whatever End answered, the catalog is read again, so the row
+            // shows what End left: after a stop, after it cleared a gone
+            // child's generation, and after an unknown outcome.
+            let _ = self.discover().await;
+        }
+        Ok(ended?.map_or(id, |e| e.result_id()).into())
+    }
+
+    /// Ends session `id`'s idle child before Muster archives it (ADR 0540,
+    /// amending ADR 0212). A busy session keeps its child: Conflict.
+    pub async fn release(&self, id: &str) -> Result<Ended, Error> {
+        let remote = self.entry(id)?.remote;
+        let ended = self.runtime.release(&remote).await;
+        if !matches!(ended, Ok(Ended::NotRunning) | Err(Error::Conflict(_))) {
+            let _ = self.discover().await;
+        }
+        ended
     }
 
     /// The session's model and effort choices, after choosing `set` by name
@@ -355,4 +380,23 @@ pub enum Action {
         interaction: String,
         option: String,
     },
+    /// End the idle process serving the session (ADR 0540).
+    EndProcess,
+}
+
+/// What End process did (ADR 0540), as `OpResult.result_id` names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// A live process was stopped and has exited.
+    Stopped,
+    /// No process served the session; nothing was signalled or started.
+    NotRunning,
+}
+impl Ended {
+    pub fn result_id(self) -> &'static str {
+        match self {
+            Self::Stopped => "stopped",
+            Self::NotRunning => "not_running",
+        }
+    }
 }

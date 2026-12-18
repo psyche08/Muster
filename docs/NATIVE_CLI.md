@@ -67,7 +67,10 @@ request to fail. See [ADR 0336](adr/0336-catboss-cli-sessions.md).
 The composer names the session's model and offers the CLI's own catalog in its
 model menu, with an effort menu where the model has efforts
 ([ADR 0377](adr/0377-orca-style-composer-model-and-voice.md)). Opening the chat
-reads the catalog. If the CLI is not running, this starts it with the same
+reads the catalog only while the session's child is running
+(`process_state` `running`), so opening a chat never starts a child
+([ADR 0540](adr/0540-end-a-sessions-idle-process.md)). Opening the model menu
+still reads it. If the CLI is not running, that read starts it with the same
 handshake as a first send; no model request is made.
 
 - Codex lists its models with `model/list`. The choice is sent as `model` and
@@ -103,6 +106,32 @@ advertises `agent.cli.options.v1`.
   deleted an old transcript, a session that never got an answer starts again
   under the same name. A session with answers refuses the send and says why.
   It never continues silently in a new conversation.
+- A child runs until it exits, musterd stops, the person ends it, or Muster
+  archives its idle session; there is no idle reaper. End process
+  ([ADR 0540](adr/0540-end-a-sessions-idle-process.md)) stops one session's
+  idle child under the runtime's `mutations` lock, as every other CLI
+  operation does. It refuses while a turn runs or a prompt waits, never
+  interrupts, and never starts a child: with no live child it answers
+  `not_running`, and clears the generation of a child that is gone, so the
+  catalog stops offering End for it. Otherwise it stops the child's process
+  group (SIGTERM, 3 s grace, then SIGKILL; on Windows only the direct child is
+  killed), closes the child's input so that a CLI exiting on EOF stops
+  sooner, and waits up to 8 s until the child is reaped, still holding
+  `mutations`. A child not reaped by then is an unknown outcome
+  (`agent_errors::END_PROCESS_CLI_NO_EXIT`), never a refusal. The journal and
+  the provider conversation are kept, so the next message resumes it as above.
+  Each End is a ledgered operation with an operation ID, so a retry never
+  signals twice. The catalog offers End (`process_endable`) only for a live
+  child with no turn running and no prompt waiting.
+- Only the CLI's own process group is signalled. Both CLIs start tool shells
+  and helpers in their own sessions or process groups, which Muster never
+  signals: they are left to the CLI's own shutdown, and they are orphaned if
+  the CLI is SIGKILLed after 3 s. A background shell, dev server or long test
+  the agent started therefore ends or is orphaned with the CLI, and the CLI's
+  in-process loops and scheduled tasks stop. Archive in Muster ends an idle
+  child the same way and leaves a busy one running. A session whose journal
+  names no child generation is archived at once, without waiting for the
+  runtime's lock.
 - The UI receives Muster messages and question/approval cards, never provider
   JSON used to infer authority. Revisions update existing rows; Markdown,
   reasoning, tool calls/results, diffs and turn outcomes use typed Rust projections.

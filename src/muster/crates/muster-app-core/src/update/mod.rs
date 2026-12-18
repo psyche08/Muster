@@ -40,6 +40,7 @@ pub(crate) mod desk;
 mod desktop_chats;
 mod desktop_session;
 pub(crate) mod device_blackout;
+mod end_process;
 pub(crate) mod file_guard;
 mod files;
 pub(crate) mod handoff;
@@ -673,6 +674,7 @@ pub fn intent(state: &mut State, ctx: &Ctx, intent: app::Intent) {
         It::ResolveAgentSend(r) => send_recovery::resolve(state, ctx, r),
         It::AgentRespond(r) => agents::intent_agent_respond(state, ctx, r),
         It::AgentInterrupt(_) => agents::intent_agent_interrupt(state, ctx),
+        It::AgentEndProcess(a) => end_process::intent(state, ctx, a),
         It::AgentLoadEarlier(load) => agents::intent_agent_load_earlier(state, ctx, load),
         It::AgentLoadWork(load) => agents::intent_agent_load_work(state, ctx, &load.block),
         It::OpenTerminals(r) => terminals::intent_open_terminals(state, ctx, r),

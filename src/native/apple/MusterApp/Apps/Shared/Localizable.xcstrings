@@ -2795,6 +2795,22 @@
     "End" : {
       "shouldTranslate" : false
     },
+    "End Process" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End Process"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束进程"
+          }
+        }
+      }
+    },
     "End side chat" : {
       "localizations" : {
         "en" : {
@@ -2823,6 +2839,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结束 terminal"
+          }
+        }
+      }
+    },
+    "End this session's process?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End this session's process?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束这个会话的进程？"
           }
         }
       }
@@ -8306,6 +8338,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ax-agent 插件通过 musterd 的辅助功能命令在后台操作下面列出的应用。它从这些应用读取的文字（例如标题、标签和输入框内容）会发送到上面配置的服务。API Key 只能写入：它保存在 musterd 自己的钥匙串条目里，不会离开 musterd；插件只会拿到一个短期有效的本地 token。测试连接使用已保存的设置。"
+          }
+        }
+      }
+    },
+    "The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话会保留，发送消息时会重新启动。这个会话里的循环和定时任务会停止。"
           }
         }
       }

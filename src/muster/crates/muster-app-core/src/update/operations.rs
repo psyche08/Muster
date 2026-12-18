@@ -548,6 +548,13 @@ pub(super) fn msg_op_done(
         super::terminals::msg_terminal_input_done(state, ctx, device, response_origin, result);
         return;
     }
+    // An End's answer belongs to its row, whatever chat is open (ADR 0540).
+    if what == super::end_process::WHAT {
+        if let Some((_, key)) = response_origin {
+            super::end_process::ended(state, ctx, key, result);
+        }
+        return;
+    }
     if what == "send"
         && let Some((_, tag)) = &response_origin
         && let Ok(result) = &result

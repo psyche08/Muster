@@ -222,6 +222,10 @@ message Request {
     AgentHandoffRequest agent_handoff = 349;
     AxRequest ax = 350;
     AxAgentRequest ax_agent = 351;
+    // Ends the OS process serving one session now; the conversation is
+    // kept and the next message starts it again (ADR 0540). Answers
+    // OpResult: result_id stopped | not_running.
+    AgentEndProcessRequest agent_end_process = 352;
   }
 }
 
@@ -1645,6 +1649,10 @@ message AgentSession {
   // asked: unwatched, running, or unsupported) | pending | ready | empty
   // (the provider had none) | unavailable:<class>. Never input authority.
   string composer_suggestion_state = 32;
+  // Host evidence that End process (ADR 0540) would act now: a live,
+  // idle process that serves only this session and that Muster may end.
+  // An older host never sets it, so clients hide the action.
+  bool process_endable = 33;
 }
 
 // What a running turn has done so far (ADR 0411). Shells never read it:
@@ -1907,6 +1915,13 @@ message AgentRespondRequest {
 }
 
 message AgentInterruptRequest {
+  string op_id = 1;
+  string session = 2;
+}
+
+// End the idle process serving one session (ADR 0540). Never interrupts a
+// turn and never starts a process.
+message AgentEndProcessRequest {
   string op_id = 1;
   string session = 2;
 }

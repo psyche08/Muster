@@ -42,6 +42,7 @@ impl AgentService {
                         activity: reader.read(id, &path, d.provider, process.start, false).0,
                         process_state: ProcessState::Running,
                         start: process.start,
+                        claude: None,
                     },
                 );
             }
@@ -49,6 +50,20 @@ impl AgentService {
         crate::claude::observe(claude, &catalog, &mut reader, &mut observed);
         Self::observe_subagents(&catalog, &plugins, &mut reader, &mut observed);
         reader.retain(|id| observed.contains_key(id));
+        drop(reader);
+        // Whether anything else holds a worker End process could stop is
+        // read only for one that has been idle long enough (ADR 0540).
+        #[cfg(target_os = "macos")]
+        {
+            let now = model::now_unix();
+            for (id, observation) in observed.iter_mut() {
+                if let Some(worker) = observation.claude.as_mut().filter(|w| w.ready(now)) {
+                    worker.unheld = catalog
+                        .get(id)
+                        .is_some_and(|d| self.end_hold(id, d).is_none());
+                }
+            }
+        }
         let changed = {
             let mut inner = self.inner.lock().unwrap();
             let changed = inner.runtime.len() != observed.len()
@@ -57,12 +72,12 @@ impl AgentService {
                         old.observed.elapsed() >= RUNTIME_FRESHNESS
                             || old.activity != new.activity
                             || old.process_state != new.process_state
+                            || old.claude != new.claude
                     })
                 });
             inner.runtime = observed;
             changed
         };
-        drop(reader);
         if changed {
             let _ = self.events.send(Event::ListChanged);
         }
@@ -115,6 +130,7 @@ impl AgentService {
                         activity,
                         process_state,
                         start,
+                        claude: None,
                     },
                 );
             }

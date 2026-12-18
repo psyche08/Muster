@@ -5,6 +5,7 @@
 //! authorization step; the platform layer never decides.
 
 pub mod agent_bridge;
+mod agent_end_process;
 mod authorized_keys;
 mod ax_agent;
 mod ax_gateway;

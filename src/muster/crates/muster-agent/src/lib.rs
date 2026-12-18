@@ -106,6 +106,8 @@ mod service;
 pub use crate::config::AgentConfig;
 pub use crate::error::Error;
 pub use crate::event::Event;
+#[cfg(target_os = "macos")]
+pub use crate::service::EndDeps;
 
 struct Open {
     history_index: muster_proto::history::Index,
@@ -139,6 +141,44 @@ struct RuntimeObservation {
     process_state: ProcessState,
     /// The verified worker's launch (`ProcessIdentity::start`).
     start: u64,
+    /// What Claude Code's registry said of the session's own worker; `None`
+    /// for every other observation, a Codex worker's or a subagent's.
+    claude: Option<ClaudeWorker>,
+}
+
+/// A Claude desktop worker as its registration and the process probe
+/// described it. Only this can offer End process on an app session
+/// (ADR 0540), and only as a hint: the End itself reads it all again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ClaudeWorker {
+    /// An interactive worker on its own peer socket.
+    interactive: bool,
+    /// When it last turned idle, in unix seconds; `None` unless idle.
+    idle_since: Option<u64>,
+    /// Whether all its children are git's fsmonitor wrapper.
+    quiet_children: Option<bool>,
+    /// That nothing else holds the session: no prompt or question waits for
+    /// the person, no desktop write is unconfirmed, and no other app owns
+    /// it. Read only for a worker that is otherwise [`Self::ready`].
+    unheld: bool,
+}
+
+impl ClaudeWorker {
+    /// How long a worker must have been idle before End process is offered.
+    const IDLE_FOR: u64 = 600;
+
+    /// Whether the worker itself could be ended at `now` (unix seconds).
+    fn ready(&self, now: u64) -> bool {
+        self.interactive
+            && self.quiet_children == Some(true)
+            && self
+                .idle_since
+                .is_some_and(|since| now >= since.saturating_add(Self::IDLE_FOR))
+    }
+
+    fn endable(&self, now: u64) -> bool {
+        self.ready(now) && self.unheld
+    }
 }
 
 /// A cloud session as last listed, and its transcript once someone read it.
@@ -278,6 +318,11 @@ pub struct AgentService {
     /// desktop app is closed, by session (ADR 0515).
     #[cfg(target_os = "macos")]
     resumed_turns: Mutex<HashMap<String, Arc<cli::runtime::process::Process>>>,
+    /// One End process of a desktop app's worker at a time (ADR 0540): a
+    /// second End of the same worker waits for the first, then reads it
+    /// again rather than signalling it twice.
+    #[cfg(target_os = "macos")]
+    ending: tokio::sync::Mutex<()>,
     /// Codex desktop approvals answered over IPC (ADR 0517).
     #[cfg(any(windows, target_os = "macos"))]
     desktop_approvals: codex_approvals::DesktopApprovals,

@@ -12,6 +12,7 @@ import muster.app.Intent
 import muster.app.Lifecycle
 import muster.app.Screen
 import muster.app.ViewModel
+import muster.app.agentEndProcess
 import muster.app.agentLoadEarlier
 import muster.app.agentLoadWork
 import muster.app.agentRespond
@@ -310,6 +311,8 @@ class MusterCore(config: MusterConfig, val keys: MusterKeys) : AutoCloseable {
             }
         })
     fun agentInterrupt() = send(intent { agentInterrupt = muster.app.AgentInterrupt.getDefaultInstance() })
+    /** End process (ADR 0540): the row key `ChatView.endProcessKey` offered when the confirmation opened. */
+    fun agentEndProcess(rowKey: String) = send(intent { agentEndProcess = agentEndProcess { this.rowKey = rowKey } })
     fun setDeviceLockedUse(on: Boolean, device: String) = send(intent { setDeviceLockedUse = muster.app.SetDeviceLockedUse.newBuilder().setOn(on).setDeviceId(device).build() })
     fun cancelLockedUse() = send(intent { cancelLockedUse = muster.app.CancelLockedUse.getDefaultInstance() })
     fun agentLoadEarlier(all: Boolean = false, latest: Boolean = false, newer: Boolean = false) = send(intent { agentLoadEarlier = agentLoadEarlier { this.all = all; this.latest = latest; this.newer = newer } })

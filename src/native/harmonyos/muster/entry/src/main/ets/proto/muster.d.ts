@@ -751,6 +751,9 @@ export namespace muster {
 
             /** Request deviceRequestInputMonitoring */
             deviceRequestInputMonitoring?: (muster.v1.IDeviceRequestInputMonitoringRequest|null);
+
+            /** Request agentEndProcess */
+            agentEndProcess?: (muster.v1.IAgentEndProcessRequest|null);
         }
 
         /** Represents a Request. */
@@ -1017,8 +1020,11 @@ export namespace muster {
             /** Request deviceRequestInputMonitoring. */
             public deviceRequestInputMonitoring?: (muster.v1.IDeviceRequestInputMonitoringRequest|null);
 
+            /** Request agentEndProcess. */
+            public agentEndProcess?: (muster.v1.IAgentEndProcessRequest|null);
+
             /** Request req. */
-            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring");
+            public req?: ("deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentEndProcess");
 
             /**
              * Creates a new Request instance using the specified properties.
@@ -10479,6 +10485,9 @@ export namespace muster {
 
             /** AgentSession composerSuggestionState */
             composerSuggestionState?: (string|null);
+
+            /** AgentSession processEndable */
+            processEndable?: (boolean|null);
         }
 
         /** Represents an AgentSession. */
@@ -10585,6 +10594,9 @@ export namespace muster {
 
             /** AgentSession composerSuggestionState. */
             public composerSuggestionState: string;
+
+            /** AgentSession processEndable. */
+            public processEndable: boolean;
 
             /**
              * Creates a new AgentSession instance using the specified properties.
@@ -12779,6 +12791,64 @@ export namespace muster {
 
             /**
              * Gets the default type url for AgentInterruptRequest
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
+        /** Properties of an AgentEndProcessRequest. */
+        interface IAgentEndProcessRequest {
+
+            /** AgentEndProcessRequest opId */
+            opId?: (string|null);
+
+            /** AgentEndProcessRequest session */
+            session?: (string|null);
+        }
+
+        /** Represents an AgentEndProcessRequest. */
+        class AgentEndProcessRequest implements IAgentEndProcessRequest {
+
+            /**
+             * Constructs a new AgentEndProcessRequest.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.v1.IAgentEndProcessRequest);
+
+            /** AgentEndProcessRequest opId. */
+            public opId: string;
+
+            /** AgentEndProcessRequest session. */
+            public session: string;
+
+            /**
+             * Creates a new AgentEndProcessRequest instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AgentEndProcessRequest instance
+             */
+            public static create(properties?: muster.v1.IAgentEndProcessRequest): muster.v1.AgentEndProcessRequest;
+
+            /**
+             * Encodes the specified AgentEndProcessRequest message. Does not implicitly {@link muster.v1.AgentEndProcessRequest.verify|verify} messages.
+             * @param message AgentEndProcessRequest message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.v1.IAgentEndProcessRequest, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AgentEndProcessRequest message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AgentEndProcessRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.v1.AgentEndProcessRequest;
+
+            /**
+             * Gets the default type url for AgentEndProcessRequest
              * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
              * @returns The default type url
              */
@@ -18524,6 +18594,9 @@ export namespace muster {
             /** Intent vision */
             vision?: (muster.v1.IVisionRequest|null);
 
+            /** Intent agentEndProcess */
+            agentEndProcess?: (muster.app.IAgentEndProcess|null);
+
             /** Intent voiceInput */
             voiceInput?: (muster.v1.IVoiceInputRequest|null);
 
@@ -18813,6 +18886,9 @@ export namespace muster {
             /** Intent vision. */
             public vision?: (muster.v1.IVisionRequest|null);
 
+            /** Intent agentEndProcess. */
+            public agentEndProcess?: (muster.app.IAgentEndProcess|null);
+
             /** Intent voiceInput. */
             public voiceInput?: (muster.v1.IVoiceInputRequest|null);
 
@@ -18973,7 +19049,7 @@ export namespace muster {
             public openSettings?: (muster.app.IOpenSettings|null);
 
             /** Intent it. */
-            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
+            public it?: ("refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"agentEndProcess"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings");
 
             /**
              * Creates a new Intent instance using the specified properties.
@@ -22124,6 +22200,58 @@ export namespace muster {
             public static getTypeUrl(typeUrlPrefix?: string): string;
         }
 
+        /** Properties of an AgentEndProcess. */
+        interface IAgentEndProcess {
+
+            /** AgentEndProcess rowKey */
+            rowKey?: (string|null);
+        }
+
+        /** Represents an AgentEndProcess. */
+        class AgentEndProcess implements IAgentEndProcess {
+
+            /**
+             * Constructs a new AgentEndProcess.
+             * @param [properties] Properties to set
+             */
+            constructor(properties?: muster.app.IAgentEndProcess);
+
+            /** AgentEndProcess rowKey. */
+            public rowKey: string;
+
+            /**
+             * Creates a new AgentEndProcess instance using the specified properties.
+             * @param [properties] Properties to set
+             * @returns AgentEndProcess instance
+             */
+            public static create(properties?: muster.app.IAgentEndProcess): muster.app.AgentEndProcess;
+
+            /**
+             * Encodes the specified AgentEndProcess message. Does not implicitly {@link muster.app.AgentEndProcess.verify|verify} messages.
+             * @param message AgentEndProcess message or plain object to encode
+             * @param [writer] Writer to encode to
+             * @returns Writer
+             */
+            public static encode(message: muster.app.IAgentEndProcess, writer?: $protobuf.Writer): $protobuf.Writer;
+
+            /**
+             * Decodes an AgentEndProcess message from the specified reader or buffer.
+             * @param reader Reader or buffer to decode from
+             * @param [length] Message length if known beforehand
+             * @returns AgentEndProcess
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            public static decode(reader: ($protobuf.Reader|Uint8Array), length?: number): muster.app.AgentEndProcess;
+
+            /**
+             * Gets the default type url for AgentEndProcess
+             * @param [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns The default type url
+             */
+            public static getTypeUrl(typeUrlPrefix?: string): string;
+        }
+
         /** Properties of an AgentOrganizationTarget. */
         interface IAgentOrganizationTarget {
 
@@ -22241,6 +22369,9 @@ export namespace muster {
 
             /** AgentCatalogRow canArchive */
             canArchive?: (boolean|null);
+
+            /** AgentCatalogRow canEndProcess */
+            canEndProcess?: (boolean|null);
         }
 
         /** Represents an AgentCatalogRow. */
@@ -22296,6 +22427,9 @@ export namespace muster {
 
             /** AgentCatalogRow canArchive. */
             public canArchive: boolean;
+
+            /** AgentCatalogRow canEndProcess. */
+            public canEndProcess: boolean;
 
             /**
              * Creates a new AgentCatalogRow instance using the specified properties.
@@ -27873,6 +28007,9 @@ export namespace muster {
 
             /** ChatView voice */
             voice?: (muster.app.IComposerVoiceView|null);
+
+            /** ChatView endProcessKey */
+            endProcessKey?: (string|null);
         }
 
         /** Represents a ChatView. */
@@ -28024,6 +28161,9 @@ export namespace muster {
 
             /** ChatView voice. */
             public voice?: (muster.app.IComposerVoiceView|null);
+
+            /** ChatView endProcessKey. */
+            public endProcessKey: string;
 
             /**
              * Creates a new ChatView instance using the specified properties.

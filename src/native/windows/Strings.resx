@@ -99,6 +99,15 @@
   <data name="agent_directory" xml:space="preserve">
     <value>Agents directory</value>
   </data>
+  <data name="agent_end_process" xml:space="preserve">
+    <value>End process</value>
+  </data>
+  <data name="agent_end_process_confirm_body" xml:space="preserve">
+    <value>The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop.</value>
+  </data>
+  <data name="agent_end_process_confirm_title" xml:space="preserve">
+    <value>End this session's process?</value>
+  </data>
   <data name="agent_expand_replies" xml:space="preserve">
     <value>Expand replies</value>
   </data>

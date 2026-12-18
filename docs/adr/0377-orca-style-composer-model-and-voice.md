@@ -1,7 +1,7 @@
 # ADR 0377: Name the model in the composer and add voice input
 
 - Date: 2026-12-03
-- Status: Accepted for implementation; device acceptance pending; Speech framework rejection superseded by [ADR 0503](0503-on-device-voice-recognition.md)
+- Status: Accepted for implementation; device acceptance pending; Speech framework rejection superseded by [ADR 0503](0503-on-device-voice-recognition.md); amended by [ADR 0540](0540-end-a-sessions-idle-process.md): opening a chat reads models only while its CLI child is running, and the model menu still reads them
 - Related: [Native CLI identities](0322-native-cli-provider-identities.md), [CatBoss CLI sessions](0336-catboss-cli-sessions.md), [Failure screenshot analysis](0116-failure-screenshot-analysis.md), [NATIVE_CLI.md](../NATIVE_CLI.md)
 
 ## Context

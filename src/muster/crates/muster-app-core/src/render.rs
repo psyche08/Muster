@@ -564,6 +564,7 @@ fn project(state: &State, content: bool) -> app::ViewModel {
                 && !chat.session.read_only
                 && !muster_agent::side_chat::ended(&chat.session)
                 && chat.side_request.is_none(),
+            end_process_key: end_process_key(state, chat),
             composer_disabled_reason: disabled,
             can_complete: matches!(chat.session.provider.as_str(), "claude" | "codex")
                 && chat.session.mode == "code"
@@ -670,6 +671,7 @@ struct CatalogCache {
     limits: HashMap<String, usize>,
     pending: HashMap<String, usize>,
     organizing: HashSet<String>,
+    ending: HashSet<String>,
     hosts: u64,
     rows: Option<(Vec<v1::AgentSession>, Vec<app::AgentCatalogSection>)>,
 }
@@ -729,6 +731,7 @@ impl CatalogCache {
             && self.limits == state.agent_catalog_limits
             && self.pending == state.agent_catalog_pending
             && self.organizing == state.agent_organizing
+            && self.ending == state.agent_ending
             && self.hosts == hosts
         {
             return false;
@@ -746,6 +749,7 @@ impl CatalogCache {
         self.limits.clone_from(&state.agent_catalog_limits);
         self.pending.clone_from(&state.agent_catalog_pending);
         self.organizing.clone_from(&state.agent_organizing);
+        self.ending.clone_from(&state.agent_ending);
         let rows = catalog_rows(state);
         if self.rows.as_ref() == Some(&rows) {
             return false;
@@ -908,6 +912,84 @@ mod tests {
             );
             assert_eq!(state.agents.sessions[0].state, own);
         }
+    }
+
+    /// End process in a chat (ADR 0540) names the listed row it acts on,
+    /// under the same rule as that row, and never a side chat.
+    #[test]
+    fn the_open_chat_offers_end_process_by_its_row_key() {
+        let endable = v1::AgentSession {
+            id: "claude-cli:00:01".into(),
+            provider: "claude-cli".into(),
+            mode: "cli".into(),
+            device_id: "local".into(),
+            state: "idle".into(),
+            process_state: "running".into(),
+            process_endable: true,
+            ..Default::default()
+        };
+        let open = |listed: &[v1::AgentSession], session: v1::AgentSession, sending: bool| {
+            let mut state = State::new(false, Some("local".into()));
+            state.screen = app::Screen::Chat;
+            state.agents.sessions = listed.to_vec();
+            state.chat = Some(crate::state::Chat {
+                device: "local".into(),
+                // A list update can leave the chat's own copy without one.
+                session: v1::AgentSession {
+                    device_id: String::new(),
+                    ..session
+                },
+                sending,
+                ..Default::default()
+            });
+            state
+        };
+        let key = |state: &State| view_model(state).chat.unwrap().end_process_key;
+        let listed = [endable.clone()];
+        let state = open(&listed, endable.clone(), false);
+        assert_eq!(key(&state), crate::catalog::row_key(&endable));
+        // While this chat sends, and while the row's End is in flight.
+        assert!(key(&open(&listed, endable.clone(), true)).is_empty());
+        let mut ending = open(&listed, endable.clone(), false);
+        ending
+            .agent_ending
+            .insert(crate::catalog::row_key(&endable));
+        assert!(key(&ending).is_empty());
+        // The row the intent would act on is gone.
+        assert!(key(&open(&[], endable.clone(), false)).is_empty());
+        // An older host, or a session this client may not act on, in the
+        // chat's copy or in the listed row.
+        for change in [
+            (|s: &mut v1::AgentSession| s.process_endable = false) as fn(&mut v1::AgentSession),
+            |s| s.state = "running".into(),
+            |s| s.read_only = true,
+            |s| s.archived = true,
+        ] {
+            let mut changed = endable.clone();
+            change(&mut changed);
+            assert!(key(&open(&listed, changed.clone(), false)).is_empty());
+            assert!(key(&open(&[changed], endable.clone(), false)).is_empty());
+        }
+        // The host is offline.
+        let mut offline = open(&listed, endable.clone(), false);
+        offline.network = Some(v1::NetworkStatus {
+            members: vec![v1::MemberView {
+                device_id: "local".into(),
+                presence: "unreachable".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        assert!(key(&offline).is_empty());
+        // A side chat keeps End side chat.
+        let side = v1::AgentSession {
+            id: format!("btw:{}:{:032x}", "11111111-2222-4333-8444-555555555555", 1),
+            mode: "sidechat".into(),
+            ..endable.clone()
+        };
+        let state = open(std::slice::from_ref(&side), side.clone(), false);
+        let chat = view_model(&state).chat.unwrap();
+        assert!(chat.end_process_key.is_empty());
     }
 
     #[test]
@@ -2095,6 +2177,29 @@ pub(crate) fn host_limit(
         platform,
         services,
     )
+}
+
+/// The open chat's catalog row key when End process is offered for it (ADR
+/// 0540), empty otherwise. End acts on the listed row with this key, so
+/// that row and the chat's own session must both pass the catalog's rule,
+/// and the chat must not be sending.
+fn end_process_key(state: &State, chat: &crate::state::Chat) -> String {
+    if chat.sending || !crate::catalog::ends_process(&chat.session) {
+        return String::new();
+    }
+    state
+        .agents
+        .sessions
+        .iter()
+        .chain(&state.agents_search_sessions)
+        .find(|s| {
+            s.device_id == chat.device
+                && s.provider == chat.session.provider
+                && s.id == chat.session.id
+        })
+        .filter(|s| crate::catalog::can_end_process(state, s))
+        .map(crate::catalog::row_key)
+        .unwrap_or_default()
 }
 
 /// Whether the session's app declares a capability in its profile

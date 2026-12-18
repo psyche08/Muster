@@ -487,6 +487,8 @@ pub struct State {
     pub agent_catalog_pending: HashMap<String, usize>,
     pub agent_catalog_pages: Vec<(String, v1::AgentCatalogGroup, v1::AgentSessionPage)>,
     pub agent_organizing: std::collections::HashSet<String>,
+    /// Catalog row keys with an End process in flight (ADR 0540).
+    pub agent_ending: std::collections::HashSet<String>,
     pub catalog_watches: HashMap<String, Watch>,
     /// The menu bar (ADR 0435): its platform gate, what the shell reported
     /// about the status item, and the viewer's failed-turn watermark.
@@ -671,6 +673,7 @@ impl State {
             agent_catalog_pending: HashMap::new(),
             agent_catalog_pages: Vec::new(),
             agent_organizing: Default::default(),
+            agent_ending: Default::default(),
             catalog_watches: HashMap::new(),
             menu: crate::update::menu_bar::Menu::new(embedded),
             menu_watches: HashMap::new(),

@@ -26,6 +26,10 @@ files = true
 # Chat mode offers model and effort choices.
 model_options = true
 organization = true
+# End process (ADR 0540): an idle Claude Code desktop worker, verified
+# against the live registry and the kernel right before one SIGTERM. Set to
+# false and rebuild to withdraw it.
+end_process = true
 
 # ---------------------------------------------- the transcript record grammar
 # One JSONL transcript per session under $CLAUDE_CONFIG_DIR/projects, read

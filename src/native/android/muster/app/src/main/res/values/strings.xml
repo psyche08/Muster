@@ -66,6 +66,9 @@
     <string name="agent_state_idle">idle</string>
     <string name="agent_state_ended">ended</string>
     <string name="agent_state_unknown">unknown</string>
+    <string name="agent_end_process">End process</string>
+    <string name="agent_end_process_confirm_title">End this session\'s process?</string>
+    <string name="agent_end_process_confirm_body">The conversation is kept, and sending a message starts it again. Loops and scheduled tasks in this session stop.</string>
 
     <!-- A conversation -->
     <string name="chat_actions">Conversation actions</string>

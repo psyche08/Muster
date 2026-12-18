@@ -191,7 +191,8 @@ fn access_for(req: &Req) -> Access {
         | Req::AgentChatSetOptions(_)
         | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
-        | Req::AgentInspect(_) => Access::AgentSession { control: true },
+        | Req::AgentInspect(_)
+        | Req::AgentEndProcess(_) => Access::AgentSession { control: true },
     }
 }
 
@@ -247,7 +248,11 @@ impl From<muster_terminal::Error> for Error {
 
 /// A result whose message the client shows in its own language when the
 /// daemon named it (`Text` from [`muster_agent::display!`] or an error).
-fn op_result(status: Status, message: impl Into<Text>, result_id: impl Into<String>) -> Resp {
+pub(crate) fn op_result(
+    status: Status,
+    message: impl Into<Text>,
+    result_id: impl Into<String>,
+) -> Resp {
     let (message, text) = message.into().split();
     Resp::OpResult(v1::OpResult {
         status: status as i32,
@@ -887,7 +892,8 @@ fn ordinary_agent_request(daemon: &Daemon, request: &Req) -> Result<(), Error> {
         | Req::AgentInterrupt(_)
         | Req::AgentComplete(_)
         | Req::AgentOrganize(_)
-        | Req::AgentInspect(_) => session_provider(daemon, request)?.0,
+        | Req::AgentInspect(_)
+        | Req::AgentEndProcess(_) => session_provider(daemon, request)?.0,
         Req::AgentChatOpen(r) if !r.chat.is_empty() => native_session(daemon, request)?,
         Req::AgentTerminal(r) => r.session.clone(),
         Req::TerminalRun(r) => r.session.clone(),
@@ -972,6 +978,7 @@ fn session_provider(daemon: &Daemon, request: &Req) -> Result<(String, Option<St
         Req::AgentGit(r) => r.session.clone(),
         Req::AgentChatOptions(r) => r.session.clone(),
         Req::AgentChatSetOptions(r) => r.session.clone(),
+        Req::AgentEndProcess(r) => r.session.clone(),
         Req::AgentSend(_)
         | Req::AgentRespond(_)
         | Req::AgentInterrupt(_)
@@ -2959,6 +2966,10 @@ async fn dispatch(
         }
         Req::AgentHandoff(r) => Resp::AgentHandoff(crate::handoff::exchange(daemon, ctx, r)?),
         Req::AgentMessages(r) => Resp::AgentMessages(agent_of(daemon)?.history_page(&r).await?),
+        // End process (ADR 0540): no window and no Locked Use; a CLI
+        // session also skipped the console reservation (independent).
+        // Boxed for the same reason as the organize arm below.
+        Req::AgentEndProcess(r) => Box::pin(crate::agent_end_process::run(daemon, r)).await?,
         Req::AgentOrganize(r) if muster_archive_request(daemon, &r) => {
             // Boxed: `dispatch` is polled on the app core's default-sized
             // worker stacks, and the organize future would enlarge every arm.
@@ -4318,7 +4329,7 @@ fn host_offers_on(
 /// check, and so does a session with no profile to consult (one the catalog
 /// does not list, driven by a controller attached in-process): the engine's
 /// own checks decide those.
-fn require_capability(
+pub(crate) fn require_capability(
     app: Option<&muster_agent::profile::App>,
     session: &str,
     request: &Req,
@@ -4357,6 +4368,7 @@ fn capability_of(request: &Req) -> Option<muster_agent::route::Capability> {
         Req::AgentOrganize(_) => Capability::Organize,
         Req::AgentSend(_) => Capability::Send,
         Req::AgentInterrupt(_) => Capability::Interrupt,
+        Req::AgentEndProcess(_) => Capability::EndProcess,
         Req::AgentRespond(r) if !r.answers.is_empty() => Capability::Questions,
         Req::AgentRespond(r) if r.interaction.starts_with("queued:") => Capability::Queue,
         Req::AgentRespond(_) => Capability::Respond,
@@ -4529,6 +4541,7 @@ pub(crate) fn native_session(daemon: &Daemon, request: &Req) -> Result<String, E
         Req::AgentInspect(r) => Ok(r.session.clone()),
         Req::AgentComplete(r) => Ok(r.session.clone()),
         Req::AgentInterrupt(r) => Ok(r.session.clone()),
+        Req::AgentEndProcess(r) => Ok(r.session.clone()),
         Req::AgentRespond(r) if !r.session.is_empty() => {
             if !agent
                 .pending(&r.session)
@@ -5085,6 +5098,7 @@ mod setup_permission_tests {
                     (caps.queue, "queued messages")
                 }
                 Req::AgentRespond(_) => (caps.respond, "answering prompts"),
+                Req::AgentEndProcess(_) => (caps.end_process, "ending its process"),
                 _ => (true, ""),
             };
             (!offered).then_some(what)
@@ -5108,6 +5122,7 @@ mod setup_permission_tests {
             respond("queued:1", 0),
             respond("approval:1", 0),
             Req::AgentInspect(Default::default()),
+            Req::AgentEndProcess(Default::default()),
         ];
         let none = muster_agent::profile::Capabilities {
             send: false,
@@ -5119,6 +5134,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         let declared = muster_agent::profile::APPS
             .iter()
@@ -5204,6 +5220,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         assert_eq!(
             undeclared(plain, &respond("queued:1", 0)),
@@ -5236,6 +5253,7 @@ mod setup_permission_tests {
             chat: false,
             model_options: false,
             organization: false,
+            end_process: false,
         };
         assert_eq!(
             undeclared(&none, &Req::AgentSend(v1::AgentSendRequest::default())),
@@ -5440,6 +5458,13 @@ mod host_adapter_tests {
                 }),
                 Capability::Organize,
             ),
+            (
+                Req::AgentEndProcess(v1::AgentEndProcessRequest {
+                    session: thread.into(),
+                    ..Default::default()
+                }),
+                Capability::EndProcess,
+            ),
         ];
         let message = |capability: Capability| {
             format!(
@@ -5486,6 +5511,375 @@ mod host_adapter_tests {
         for capability in [Capability::Send, Capability::Files] {
             assert!(host_offers_on(app, thread, capability, "windows", &[]).is_ok());
         }
+    }
+}
+
+/// End process in the handler (ADR 0540): who may ask, which sessions skip
+/// the console reservation, and what is refused before the ledger.
+#[cfg(test)]
+mod end_process_tests {
+    use super::*;
+    use muster_agent::route::Capability;
+
+    const DESKTOP: &str = "11111111-1111-4111-8111-111111111111";
+    const CLI: &str = "codex-cli:00ff:0a0b";
+
+    fn end(session: &str, op_id: &str) -> v1::AgentEndProcessRequest {
+        v1::AgentEndProcessRequest {
+            op_id: op_id.into(),
+            session: session.into(),
+        }
+    }
+
+    async fn daemon(dir: &std::path::Path) -> Arc<Daemon> {
+        let mut config = crate::DaemonConfig::new(dir.join("state"));
+        config.listen = false;
+        config.cloud = false;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: None,
+            claude_home: None,
+            claude_desktop: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Ending a session's process is control of that session, as an
+    /// interrupt is; it drives no window, so it is no Locked Use operation
+    /// and needs no presence proof. Only a profile that declares it offers
+    /// it: Claude's does, Codex's does not.
+    #[test]
+    fn end_process_is_session_control_and_never_a_locked_use_operation() {
+        let request = Req::AgentEndProcess(end(DESKTOP, "op"));
+        let access = access_for(&request);
+        assert!(matches!(access, Access::AgentSession { control: true }));
+        assert!(access.writes_console());
+        assert!(!needs_presence(&request));
+        assert!(muster_proto::locked_use::operation(&request).is_none());
+        assert_eq!(capability_of(&request), Some(Capability::EndProcess));
+        let declared = |provider| &muster_agent::profile::app(provider).unwrap().capabilities;
+        assert_eq!(undeclared(declared("claude"), &request), None);
+        assert_eq!(
+            undeclared(declared("codex"), &request),
+            Some("ending its process")
+        );
+    }
+
+    /// A CLI child, like a cloud session, is independent of the console;
+    /// a desktop app's session is not. Without an op_id nothing runs, and
+    /// a session kind End does not cover is refused before the ledger.
+    #[tokio::test]
+    async fn only_cli_and_cloud_sessions_skip_the_console_and_others_are_refused_unledgered() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let side = format!("btw:{DESKTOP}:{}", "a".repeat(32));
+        for (id, independent) in [
+            (CLI, true),
+            ("orca:00ff:0a0b", true),
+            ("cloud:claude:session_01Abc-9", true),
+            (DESKTOP, false),
+            ("claude-chat-example", false),
+            (side.as_str(), false),
+        ] {
+            let request = Req::AgentEndProcess(end(id, "op"));
+            assert_eq!(native_session(&daemon, &request).unwrap(), id);
+            assert_eq!(independent_session(&daemon, &request), independent, "{id}");
+        }
+        for id in [CLI, DESKTOP] {
+            let result = crate::agent_end_process::run(&daemon, end(id, "")).await;
+            assert!(
+                matches!(&result, Err(Error::Invalid(text)) if text.contains("operation ID")),
+                "{id}: {result:?}"
+            );
+        }
+        for (n, id) in [
+            "claude-chat-example",
+            "cloud:claude:session_01Abc-9",
+            side.as_str(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let op = format!("end-{n}");
+            let result = crate::agent_end_process::run(&daemon, end(id, &op)).await;
+            assert!(
+                matches!(&result, Err(Error::Unavailable(text)) if text.contains("no process Muster can end")),
+                "{id}: {result:?}"
+            );
+            assert_eq!(daemon.store().ledger().status(&op).unwrap(), None, "{id}");
+        }
+        // Only a Mac ends a desktop app's worker, and only for a session it
+        // lists; neither refusal reaches the ledger or signals anything.
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-desktop")).await;
+        #[cfg(target_os = "macos")]
+        assert!(matches!(&result, Err(Error::NotFound(_))), "{result:?}");
+        #[cfg(not(target_os = "macos"))]
+        assert!(
+            matches!(&result, Err(Error::Unavailable(text)) if text.contains("no process Muster can end")),
+            "{result:?}"
+        );
+        assert_eq!(daemon.store().ledger().status("end-desktop").unwrap(), None);
+        daemon.shutdown().await;
+    }
+
+    /// A Codex desktop session in ChatGPT on a Mac, as [`desktop_daemon`]
+    /// discovers it.
+    #[cfg(target_os = "macos")]
+    const CODEX_DESKTOP: &str = "01a0e659-2de9-7f63-b80b-3b53fc7754e0";
+
+    /// A daemon that knows a Codex desktop session ([`CODEX_DESKTOP`]) and
+    /// a Claude desktop one ([`DESKTOP`]) with no worker registered for it.
+    /// Both homes are temporary; nothing reads the real Claude registry,
+    /// and the default platform takes no cross-daemon desktop lock.
+    #[cfg(target_os = "macos")]
+    async fn desktop_daemon(dir: &std::path::Path) -> Arc<Daemon> {
+        let codex = CODEX_DESKTOP;
+        let day = dir.join("codex/sessions/2026/11/06");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(
+            day.join(format!("rollout-2026-11-06T10-00-00-{codex}.jsonl")),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{codex}\",\"cwd\":\"/repo\"}}}}\n"
+            ),
+        )
+        .unwrap();
+        let project = dir.join("claude/projects/-repo");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join(format!("{DESKTOP}.jsonl")),
+            format!(
+                "{{\"type\":\"user\",\"uuid\":\"u-1\",\"sessionId\":\"{DESKTOP}\",\"cwd\":\"/repo\",\"entrypoint\":\"claude-desktop\",\"message\":{{\"role\":\"user\",\"content\":\"Example task\"}}}}\n"
+            ),
+        )
+        .unwrap();
+        let mut config = crate::DaemonConfig::new(dir.join("state"));
+        config.listen = false;
+        config.cloud = false;
+        config.terminal = None;
+        config.bind = "127.0.0.1:0".parse().unwrap();
+        config.agent = Some(muster_agent::AgentConfig {
+            codex_home: Some(dir.join("codex")),
+            claude_home: Some(dir.join("claude")),
+            claude_desktop: None,
+            deepseek_home: None,
+            ..Default::default()
+        });
+        let daemon = Daemon::start_with(
+            config,
+            Arc::new(crate::DefaultPlatform),
+            Some(Arc::new(muster_core::SoftSigner::generate())),
+        )
+        .await
+        .unwrap();
+        let agent = daemon.agent().unwrap().clone();
+        agent.rescan().await;
+        assert_eq!(agent.session_provider(codex).as_deref(), Some("codex"));
+        assert_eq!(agent.session_provider(DESKTOP).as_deref(), Some("claude"));
+        daemon
+    }
+
+    /// On a Mac, End of a desktop session follows its app's profile. Codex
+    /// does not declare it, so it is refused before the ledger. Claude
+    /// does: with no worker registered for the session, nothing is running
+    /// and nothing is signalled.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_desktop_session_is_ended_only_where_its_profile_declares_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = desktop_daemon(dir.path()).await;
+        let codex = CODEX_DESKTOP;
+        let result = crate::agent_end_process::run(&daemon, end(codex, "end-codex")).await;
+        assert!(
+            matches!(&result, Err(Error::Unavailable(text)) if text.contains("ending its process")),
+            "{result:?}"
+        );
+        assert_eq!(daemon.store().ledger().status("end-codex").unwrap(), None);
+
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-claude")).await;
+        assert!(
+            matches!(&result, Ok(Resp::OpResult(r)) if r.result_id == "not_running"),
+            "{result:?}"
+        );
+        assert!(
+            daemon
+                .store()
+                .ledger()
+                .status("end-claude")
+                .unwrap()
+                .is_some()
+        );
+        daemon.shutdown().await;
+    }
+
+    /// End of a Claude desktop session takes its turn in Claude's provider
+    /// queue, as a send does: it waits while a send holds the queue and
+    /// reaches the ledger only after the send. A queue that stays busy past
+    /// the wait refuses End as it refuses a send, rejected and unledgered.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_desktop_end_waits_for_a_send_in_the_provider_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = desktop_daemon(dir.path()).await;
+        let agent = daemon.agent().unwrap().clone();
+
+        let send = crate::agent_bridge::hold_send(&daemon, &agent, DESKTOP)
+            .await
+            .unwrap()
+            .expect("Claude has a provider queue");
+        let ending = tokio::spawn({
+            let daemon = daemon.clone();
+            async move { crate::agent_end_process::run(&daemon, end(DESKTOP, "end-queued")).await }
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!ending.is_finished(), "End waits for the send");
+        assert_eq!(daemon.store().ledger().status("end-queued").unwrap(), None);
+        drop(send);
+        let result = tokio::time::timeout(Duration::from_secs(10), ending)
+            .await
+            .expect("End goes once the send is done")
+            .unwrap();
+        assert!(
+            matches!(&result, Ok(Resp::OpResult(r)) if r.result_id == "not_running"),
+            "{result:?}"
+        );
+        assert!(
+            daemon
+                .store()
+                .ledger()
+                .status("end-queued")
+                .unwrap()
+                .is_some()
+        );
+
+        let send = crate::agent_bridge::hold_send(&daemon, &agent, DESKTOP)
+            .await
+            .unwrap();
+        // The queue's 30 s wait passes on the paused clock.
+        tokio::time::pause();
+        let result = crate::agent_end_process::run(&daemon, end(DESKTOP, "end-timed-out")).await;
+        tokio::time::resume();
+        match &result {
+            Ok(Resp::OpResult(r)) => {
+                assert_eq!(r.status, Status::Rejected as i32, "{r:?}");
+                assert!(r.message.contains("queue timed out"), "{r:?}");
+                assert!(r.result_id.is_empty(), "{r:?}");
+            }
+            other => panic!("a rejected result, as for a send: {other:?}"),
+        }
+        assert_eq!(
+            daemon.store().ledger().status("end-timed-out").unwrap(),
+            None
+        );
+        drop(send);
+        daemon.shutdown().await;
+    }
+
+    /// A session a Multica task owns is refused before End, for the
+    /// desktop's own user too, as every other control of it is.
+    #[tokio::test]
+    async fn a_multica_task_session_is_refused_before_end() {
+        use muster_store::multica::{NativeSession, Reservation, Task};
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = daemon(dir.path()).await;
+        let device = daemon.device_id().to_string();
+        daemon
+            .store()
+            .multica_reserve(&Reservation {
+                task: Task {
+                    device: device.clone(),
+                    service: "test-service".into(),
+                    workspace: "test-workspace".into(),
+                    task: "test-task".into(),
+                },
+                run: "run-1".into(),
+                role: "executor".into(),
+                profile: "desktop".into(),
+                generation: 1,
+                native: NativeSession {
+                    device,
+                    provider: "codex-cli".into(),
+                    store: "test-store".into(),
+                    session: CLI.into(),
+                },
+                canonical_cwd: dir.path().to_str().unwrap().into(),
+                requester: "local-test-owner".into(),
+                operation: "reserve-1".into(),
+                provider_request: "native-1".into(),
+            })
+            .unwrap();
+        let local = Context::local();
+        let owned = Req::AgentEndProcess(end(CLI, "end-owned"));
+        assert!(matches!(
+            ordinary_agent_request(&daemon, &owned),
+            Err(Error::Unauthorized(_))
+        ));
+        assert!(matches!(
+            authorize_request(&daemon, &local, &owned, &access_for(&owned)),
+            Err(Error::Unauthorized(_))
+        ));
+        let ordinary = Req::AgentEndProcess(end("codex-cli:00ff:0b0c", "end-ordinary"));
+        assert!(ordinary_agent_request(&daemon, &ordinary).is_ok());
+        assert!(authorize_request(&daemon, &local, &ordinary, &access_for(&ordinary)).is_ok());
+        daemon.shutdown().await;
+    }
+
+    /// While a Locked Use transaction owns the console, End of a desktop
+    /// app's session waits it out (Conflict), and End of a CLI session,
+    /// which needs no console, goes ahead (here to find no such session).
+    /// The daemon future is sized for the 8 MiB runtime thread in `main.rs`.
+    #[test]
+    fn an_app_session_waits_out_a_locked_use_transaction_and_a_cli_session_does_not() {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_stack_size(8 << 20)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(Box::pin(async {
+                let dir = tempfile::tempdir().unwrap();
+                let daemon = daemon(dir.path()).await;
+                let (a, b) = tokio::io::duplex(1 << 20);
+                tokio::spawn(muster_rpc::serve(
+                    b,
+                    Principal::Local,
+                    Arc::new(MusterHandler::new(Arc::downgrade(&daemon))),
+                ));
+                let client = muster_rpc::Client::new(a);
+                let call =
+                    |session: &str, op: &str| client.call(Req::AgentEndProcess(end(session, op)));
+                let held = daemon.locked_use.writes.clone().write_owned().await;
+                match call(DESKTOP, "end-desktop").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_eq!(code, Code::Conflict, "{message}");
+                        assert!(message.contains("Locked Use transaction"), "{message}");
+                    }
+                    other => panic!("a desktop session waits for the console: {other:?}"),
+                }
+                match call(CLI, "end-cli").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_eq!(code, Code::NotFound, "{message}");
+                        assert!(!message.contains("Locked Use"), "{message}");
+                    }
+                    other => panic!("this daemon has no such CLI session: {other:?}"),
+                }
+                drop(held);
+                match call(DESKTOP, "end-desktop-again").await {
+                    Err(muster_rpc::Error::Remote { code, message, .. }) => {
+                        assert_ne!(code, Code::Conflict, "{message}")
+                    }
+                    other => panic!("this daemon has no such session: {other:?}"),
+                }
+                daemon.shutdown().await;
+            }));
     }
 }
 

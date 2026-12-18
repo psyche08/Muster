@@ -62,6 +62,9 @@
     <string name="agent_state_idle">空闲</string>
     <string name="agent_state_ended">已结束</string>
     <string name="agent_state_unknown">未知</string>
+    <string name="agent_end_process">结束进程</string>
+    <string name="agent_end_process_confirm_title">结束这个会话的进程？</string>
+    <string name="agent_end_process_confirm_body">对话会保留，发送消息时会重新启动。这个会话里的循环和定时任务会停止。</string>
 
     <!-- A conversation -->
     <string name="chat_actions">对话操作</string>

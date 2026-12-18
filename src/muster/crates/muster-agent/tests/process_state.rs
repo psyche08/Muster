@@ -379,6 +379,9 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
         },
         activity: SessionState::Running,
         status_unix: muster_agent::model::parse_ts("2026-09-29T01:00:00Z"),
+        interactive: false,
+        socket_path: None,
+        quiet_children: None,
     };
     service.observe_runtime(vec![], vec![(registration(), ProcessState::Running)]);
     assert_eq!(service.session(SESSION).unwrap().state, "running");

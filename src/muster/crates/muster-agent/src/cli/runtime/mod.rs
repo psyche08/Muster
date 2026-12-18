@@ -7,7 +7,7 @@ mod suggestion;
 mod translate;
 pub(super) use translate::CLAUDE_PENDING;
 mod workspace;
-use super::{Action, Error, diagnostic, render, string};
+use super::{Action, Ended, Error, diagnostic, render, string};
 use muster_proto::v1::{AgentSession, QuestionAnswer};
 use process::Process;
 use rusqlite::{Connection, params};
@@ -1029,6 +1029,9 @@ fn unknown() -> Error {
 fn db_error(_: rusqlite::Error) -> Error {
     unavailable("CLI session store unavailable")
 }
+/// How long End process waits for a stopped child to be reaped (ADR 0540):
+/// past the 3 seconds the reader gives it before SIGKILL, with margin.
+const END_WAIT: Duration = Duration::from_secs(8);
 
 impl NativeRuntime {
     /// Sessions whose live child is in the middle of a turn. A daemon
@@ -1133,6 +1136,11 @@ impl NativeRuntime {
                 let live = !s.generation.is_empty();
                 let pending = live
                     && evidence.and_then(|e| e.pending_generation.as_ref()) == Some(&s.generation);
+                // What End process checks (ADR 0540): a live child, no turn
+                // running and no prompt of any child waiting.
+                let endable = live
+                    && s.state != "running"
+                    && evidence.is_none_or(|e| e.pending_generation.is_none());
                 let outcome = evidence
                     .and_then(|e| e.outcome.as_deref())
                     .unwrap_or_default();
@@ -1185,6 +1193,7 @@ impl NativeRuntime {
                         muster_archivable: true,
                         composer_suggestion: s.shown_suggestion(live).0,
                         composer_suggestion_state: s.shown_suggestion(live).1,
+                        process_endable: endable,
                         ..Default::default()
                     },
                 )
@@ -1213,32 +1222,93 @@ impl NativeRuntime {
             .clone();
         Ok((state, Self::read_items(&store, id)?))
     }
+    /// Applies one operation under `mutations`. Only End process has an
+    /// outcome beyond success: whether it stopped a process (ADR 0540).
     pub(super) async fn apply(
         &self,
         id: &str,
         operation: &str,
         action: Action,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Ended>, Error> {
         let _guard = self.mutations.lock().await;
         self.ensure_active()?;
         match action {
-            Action::Send(text) => self.send(id, operation, &text).await,
-            Action::Interrupt => self.interrupt(id).await,
+            Action::Send(text) => self.send(id, operation, &text).await.map(|()| None),
+            Action::Interrupt => self.interrupt(id).await.map(|()| None),
             Action::Respond {
                 interaction,
                 option,
-            } => {
-                self.respond(id, &interaction, PromptReply::Approval(&option))
-                    .await
-            }
+            } => self
+                .respond(id, &interaction, PromptReply::Approval(&option))
+                .await
+                .map(|()| None),
             Action::Answers {
                 interaction,
                 answers,
-            } => {
-                self.respond(id, &interaction, PromptReply::Answers(&answers))
-                    .await
-            }
+            } => self
+                .respond(id, &interaction, PromptReply::Answers(&answers))
+                .await
+                .map(|()| None),
+            Action::EndProcess => self.end_locked(id).await.map(Some),
         }
+    }
+    /// A turn is running or a prompt waits for an answer: neither a new
+    /// message nor End process may act now.
+    fn busy(&self, s: &Session) -> Result<bool, Error> {
+        Ok(s.state == "running"
+            || self
+                .items(&s.id)?
+                .iter()
+                .any(|i| i["body"]["resolution"]["state"] == "pending"))
+    }
+    /// Ends the child serving session `id`, with `mutations` held, so no
+    /// send, answer or options read races it (ADR 0540). Refuses while a
+    /// turn runs or a prompt waits, never interrupts and never starts a
+    /// child. The conversation stays journaled: the next message resumes
+    /// it (ADR 0410).
+    async fn end_locked(&self, id: &str) -> Result<Ended, Error> {
+        let s = self.session(id)?;
+        if self.busy(&s)? {
+            return Err(Error::Conflict(crate::display!(
+                agent_errors::END_PROCESS_FINISH_TURN_FIRST
+            )));
+        }
+        // The entry leaves `running` before anything is awaited, so the next
+        // send starts a new child rather than reusing this one.
+        let removed = self.running.lock().await.remove(id);
+        let Some(process) = removed.filter(|p| !p.dead.load(Ordering::Acquire)) else {
+            // No child can be starting while `mutations` is held, so a
+            // generation still journaled names a child that is gone; clear
+            // it, or the catalog keeps offering End for nothing.
+            if !s.generation.is_empty() {
+                self.exited(id, &s.generation);
+            }
+            return Ok(Ended::NotRunning);
+        };
+        // `mutations` stays held until the child is reaped, so no send
+        // starts a second child for this conversation while it exits. The
+        // reader task clears the session's generation before `reaped` fires.
+        process.end(END_WAIT).await?;
+        Ok(Ended::Stopped)
+    }
+    /// Ends session `id`'s idle child before Muster archives the session
+    /// (ADR 0540, amending ADR 0212). A busy session keeps its child and
+    /// gets Conflict; a session with no child gets `NotRunning`.
+    pub(super) async fn release(&self, id: &str) -> Result<Ended, Error> {
+        // A session that journals no generation has no live child:
+        // `initialize` records one before a child serves anything, and only
+        // the child's exit clears it. Its archive takes no lock, so it never
+        // waits for another session's send or model read. A send starting a
+        // child for it right now keeps that child, as a busy session's
+        // archive does. The `running` map would not do: `process` holds it
+        // while any session's child starts, for as long as `initialize`
+        // takes.
+        if self.session(id)?.generation.is_empty() {
+            return Ok(Ended::NotRunning);
+        }
+        let _guard = self.mutations.lock().await;
+        self.ensure_active()?;
+        self.end_locked(id).await
     }
     async fn send(&self, id: &str, operation: &str, text: &str) -> Result<(), Error> {
         if text.trim().is_empty() || text.len() > 256 * 1024 {
@@ -1246,12 +1316,7 @@ impl NativeRuntime {
                 agent_errors::CLI_MESSAGES_MUST_CONTAIN_TEXT_FIT
             )));
         }
-        if self.session(id)?.state == "running"
-            || self
-                .items(id)?
-                .iter()
-                .any(|i| i["body"]["resolution"]["state"] == "pending")
-        {
+        if self.busy(&self.session(id)?)? {
             return Err(Error::Conflict(crate::display!(
                 agent_errors::WAIT_CURRENT_TURN_ANSWER_PROMPT_INTERRUPT
             )));
@@ -1992,6 +2057,490 @@ mod tests {
             ]
         );
         drop(runtime);
+    }
+
+    /// The pid each fixture child logged as it started, oldest first.
+    #[cfg(unix)]
+    fn child_pids(cwd: &Path) -> Vec<i32> {
+        provider_frames(cwd)
+            .iter()
+            .filter_map(|f| f["pid"].as_i64())
+            .map(|pid| pid as i32)
+            .collect()
+    }
+
+    /// Whether a process this test started is still there. Only the
+    /// fixture's own children are ever asked about.
+    #[cfg(unix)]
+    fn alive(pid: i32) -> bool {
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    /// Whether a child this test started is gone within moments of End.
+    #[cfg(unix)]
+    async fn gone(pid: i32) -> bool {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while alive(pid) {
+            if std::time::Instant::now() > deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        true
+    }
+
+    /// Whether the catalog offers End process for session `id`.
+    #[cfg(unix)]
+    fn endable(runtime: &NativeRuntime, id: &str) -> bool {
+        runtime
+            .catalog(None)
+            .unwrap()
+            .into_iter()
+            .find(|(remote, _)| remote == id)
+            .unwrap()
+            .1
+            .process_endable
+    }
+
+    /// Refreshes session `key` until it waits on a prompt.
+    #[cfg(unix)]
+    async fn waiting_prompt(
+        source: &crate::cli::Source,
+        key: &str,
+    ) -> muster_proto::v1::PendingInteraction {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            source.refresh(key).await.unwrap();
+            if let Some(prompt) = source.pending(key).first() {
+                return prompt.clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "no prompt arrived");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Waits until the journal shows session `id`'s turn completed.
+    #[cfg(unix)]
+    async fn completed(runtime: &NativeRuntime, id: &str) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while runtime.session(id).unwrap().state != "completed" {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the turn never completed"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// ADR 0540: End process stops an idle child Muster owns, and only an
+    /// idle one: a waiting prompt refuses it and leaves the child alone.
+    /// The conversation stays journaled, a second End finds nothing to
+    /// stop and starts nothing, and the next message resumes the
+    /// conversation in a new child (ADR 0410).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn end_process_stops_an_idle_child_and_the_next_message_resumes_it() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+        for agent in ["codex", "claude"] {
+            let journal = tempfile::tempdir().unwrap();
+            let cwd = tempfile::tempdir().unwrap();
+            let programs = HashMap::from([(agent.to_owned(), fixture.clone())]);
+            let runtime = NativeRuntime::with_programs(journal.path(), programs).unwrap();
+            let (events, _) = tokio::sync::broadcast::channel(64);
+            let source = crate::cli::Source::new(runtime.clone(), events);
+            let key = source
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    agent,
+                    "create",
+                    &HashMap::new(),
+                )
+                .await
+                .unwrap();
+            let id = source.entry(&key).unwrap().remote;
+            source
+                .operation(&key, "send", Action::Send("hello".into()))
+                .await
+                .unwrap();
+            let prompt = waiting_prompt(&source, &key).await;
+            let [first] = child_pids(cwd.path())[..] else {
+                panic!("{agent}: one child serves the turn");
+            };
+            source.discover().await.unwrap();
+            assert!(!source.session(&key).unwrap().process_endable, "{agent}");
+            let refused = source
+                .operation(&key, "end-waiting", Action::EndProcess)
+                .await;
+            assert!(
+                matches!(&refused, Err(Error::Conflict(m)) if m.contains("answer its prompt")),
+                "{agent}: {refused:?}"
+            );
+            assert!(alive(first), "{agent}");
+            source
+                .operation(
+                    &key,
+                    "approve",
+                    Action::Respond {
+                        interaction: prompt.id,
+                        option: "Allow once".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            completed(&runtime, &id).await;
+            source.discover().await.unwrap();
+            let row = source.session(&key).unwrap();
+            assert_eq!(
+                (row.state.as_str(), row.process_endable),
+                ("idle", true),
+                "{agent}"
+            );
+            // A refresh that sees a turn withdraws the offer before the
+            // next discovery does.
+            runtime.update(&id, |s| s.state = "running".into()).unwrap();
+            source.refresh(&key).await.unwrap();
+            assert!(!source.session(&key).unwrap().process_endable, "{agent}");
+            runtime
+                .update(&id, |s| s.state = "completed".into())
+                .unwrap();
+            source.discover().await.unwrap();
+            assert!(source.session(&key).unwrap().process_endable, "{agent}");
+            // One that cannot tell the last turn's state, as after a
+            // restart, leaves the offer to discovery.
+            runtime.update(&id, |s| s.state = "unknown".into()).unwrap();
+            source.refresh(&key).await.unwrap();
+            assert!(source.session(&key).unwrap().process_endable, "{agent}");
+            runtime
+                .update(&id, |s| s.state = "completed".into())
+                .unwrap();
+
+            assert_eq!(
+                source
+                    .operation(&key, "end", Action::EndProcess)
+                    .await
+                    .unwrap(),
+                "stopped",
+                "{agent}"
+            );
+            assert!(gone(first).await, "{agent}: the child outlived End");
+            assert!(runtime.session(&id).unwrap().generation.is_empty());
+            assert!(!runtime.running.lock().await.contains_key(&id));
+            let row = source.session(&key).unwrap();
+            assert!(!row.process_endable, "{agent}");
+            assert_eq!(row.process_state, "unknown", "{agent}");
+            assert_eq!(
+                source
+                    .operation(&key, "end-again", Action::EndProcess)
+                    .await
+                    .unwrap(),
+                "not_running",
+                "{agent}"
+            );
+            assert_eq!(
+                child_pids(cwd.path()),
+                [first],
+                "{agent}: End started a child"
+            );
+
+            source
+                .operation(&key, "send-again", Action::Send("again".into()))
+                .await
+                .unwrap();
+            waiting_prompt(&source, &key).await;
+            let pids = child_pids(cwd.path());
+            assert_eq!(pids.len(), 2, "{agent}");
+            assert!(alive(pids[1]), "{agent}");
+            if agent == "codex" {
+                let threads: Vec<String> = provider_frames(cwd.path())
+                    .iter()
+                    .filter_map(|f| f["method"].as_str())
+                    .filter(|m| m.starts_with("thread/"))
+                    .map(str::to_owned)
+                    .collect();
+                assert_eq!(threads, ["thread/start", "thread/resume"]);
+            } else {
+                let named = runtime.session(&id).unwrap().provider_id;
+                assert_eq!(
+                    claude_children(cwd.path()),
+                    [
+                        ("--session-id".to_owned(), named.clone()),
+                        ("--resume".to_owned(), named)
+                    ]
+                );
+            }
+            drop(source);
+            drop(runtime);
+        }
+    }
+
+    /// ADR 0540: End never starts a child and never interrupts a running
+    /// turn. A child that only read the model catalog runs no turn, so it
+    /// may be ended, also when the journal no longer knows the last turn's
+    /// state, as after a restart.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn end_process_never_starts_a_child_and_waits_for_a_running_turn() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            runtime
+                .apply(&id, "end-none", Action::EndProcess)
+                .await
+                .unwrap(),
+            Some(Ended::NotRunning)
+        );
+        assert!(claude_children(cwd.path()).is_empty());
+        assert!(runtime.running.lock().await.is_empty());
+        assert!(!endable(&runtime, &id));
+
+        runtime.update(&id, |s| s.state = "unknown".into()).unwrap();
+        runtime.options(&id, "key", None).await.unwrap();
+        let [pid] = child_pids(cwd.path())[..] else {
+            panic!("the model read starts one child");
+        };
+        assert!(endable(&runtime, &id));
+
+        runtime.update(&id, |s| s.state = "running".into()).unwrap();
+        assert!(!endable(&runtime, &id));
+        let refused = runtime.apply(&id, "end-running", Action::EndProcess).await;
+        assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+        assert!(alive(pid));
+        assert!(!runtime.session(&id).unwrap().generation.is_empty());
+
+        runtime
+            .update(&id, |s| s.state = "completed".into())
+            .unwrap();
+        assert_eq!(
+            runtime.apply(&id, "end", Action::EndProcess).await.unwrap(),
+            Some(Ended::Stopped)
+        );
+        assert!(gone(pid).await);
+        assert!(!endable(&runtime, &id));
+        assert_eq!(child_pids(cwd.path()), [pid]);
+        drop(runtime);
+    }
+
+    /// ADR 0540: End takes the same lock as a send or a model read, so it
+    /// waits for one in progress, and a send and an End never act on one
+    /// child at once: whichever goes second sees what the first left, and
+    /// the child serving the turn is alive either way.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn end_process_and_a_send_take_turns() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime.options(&id, "key", None).await.unwrap();
+        let [pid] = child_pids(cwd.path())[..] else {
+            panic!("the model read starts one child");
+        };
+        {
+            let held = runtime.mutations.lock().await;
+            let ending = runtime.apply(&id, "end", Action::EndProcess);
+            tokio::pin!(ending);
+            assert!(
+                tokio::time::timeout(Duration::from_millis(200), &mut ending)
+                    .await
+                    .is_err()
+            );
+            assert!(alive(pid));
+            drop(held);
+            assert_eq!(ending.await.unwrap(), Some(Ended::Stopped));
+        }
+        assert!(gone(pid).await);
+        drop(runtime);
+
+        for end_first in [false, true] {
+            let journal = tempfile::tempdir().unwrap();
+            let cwd = tempfile::tempdir().unwrap();
+            let runtime = claude_runtime(journal.path());
+            let id = runtime
+                .create(
+                    cwd.path().to_str().unwrap(),
+                    "claude",
+                    "create",
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap();
+            runtime.options(&id, "key", None).await.unwrap();
+            let send = runtime.apply(&id, "send", Action::Send("hello".into()));
+            let end = runtime.apply(&id, "end", Action::EndProcess);
+            let (sent, ended) = if end_first {
+                let (ended, sent) = tokio::join!(end, send);
+                (sent, ended)
+            } else {
+                tokio::join!(send, end)
+            };
+            assert_eq!(sent.unwrap(), None);
+            let named = runtime.session(&id).unwrap().provider_id;
+            let flag = |f: &str| (f.to_owned(), named.clone());
+            if end_first {
+                assert_eq!(ended.unwrap(), Some(Ended::Stopped));
+                // The send started the conversation in a new child.
+                assert_eq!(
+                    claude_children(cwd.path()),
+                    [flag("--session-id"), flag("--resume"), flag("--session-id")]
+                );
+            } else {
+                assert!(matches!(ended, Err(Error::Conflict(_))), "{ended:?}");
+                assert_eq!(claude_children(cwd.path()), [flag("--session-id")]);
+            }
+            let process = runtime.running.lock().await.get(&id).cloned().unwrap();
+            assert!(!process.dead.load(Ordering::Acquire));
+            assert_eq!(runtime.session(&id).unwrap().generation, process.generation);
+            assert!(alive(*child_pids(cwd.path()).last().unwrap()));
+            drop(process);
+            drop(runtime);
+        }
+    }
+
+    /// ADR 0540: a child whose last handle goes before its reader task
+    /// runs, as when a failed send stops the child it just started and
+    /// drops it, still clears the session's generation, so the catalog
+    /// offers no End for a child that is gone. On this single-threaded
+    /// runtime nothing else runs between the stop and the drop.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_child_dropped_before_its_reader_runs_is_not_offered_to_end() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        let process = runtime.process(&id).await.unwrap();
+        let [pid] = child_pids(cwd.path())[..] else {
+            panic!("one child starts");
+        };
+        assert!(endable(&runtime, &id));
+        let entry = runtime.running.lock().await.remove(&id).unwrap();
+        drop(entry);
+        process.stop();
+        drop(process);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !runtime.session(&id).unwrap().generation.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the generation of a dropped child stayed"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!endable(&runtime, &id));
+        assert!(gone(pid).await, "the dropped child outlived it");
+        assert_eq!(
+            runtime.apply(&id, "end", Action::EndProcess).await.unwrap(),
+            Some(Ended::NotRunning)
+        );
+        assert_eq!(child_pids(cwd.path()), [pid]);
+        drop(runtime);
+    }
+
+    /// ADR 0540: End finding no child clears a generation journaled for
+    /// one that is gone, so the catalog stops offering End; it signals and
+    /// starts nothing.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn end_process_clears_the_generation_of_a_child_that_is_gone() {
+        let journal = tempfile::tempdir().unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let runtime = claude_runtime(journal.path());
+        let id = runtime
+            .create(
+                cwd.path().to_str().unwrap(),
+                "claude",
+                "create",
+                &HashMap::new(),
+                &CreateOptions::default(),
+            )
+            .unwrap();
+        runtime
+            .update(&id, |s| {
+                s.generation = "gone".into();
+                s.state = "completed".into();
+            })
+            .unwrap();
+        assert!(endable(&runtime, &id));
+        assert_eq!(
+            runtime.apply(&id, "end", Action::EndProcess).await.unwrap(),
+            Some(Ended::NotRunning)
+        );
+        assert!(runtime.session(&id).unwrap().generation.is_empty());
+        assert!(!endable(&runtime, &id));
+        assert!(child_pids(cwd.path()).is_empty());
+        assert!(runtime.running.lock().await.is_empty());
+        drop(runtime);
+    }
+
+    /// ADR 0540: Muster's archive of a session with no child takes no lock,
+    /// so it never waits for another session's send or model read. One
+    /// with a live child waits its turn and ends it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn releasing_a_session_with_no_child_waits_for_nothing() {
+        let journal = tempfile::tempdir().unwrap();
+        let (none_cwd, live_cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let runtime = claude_runtime(journal.path());
+        let create = |cwd: &Path, op: &str| {
+            runtime
+                .create(
+                    cwd.to_str().unwrap(),
+                    "claude",
+                    op,
+                    &HashMap::new(),
+                    &CreateOptions::default(),
+                )
+                .unwrap()
+        };
+        let none = create(none_cwd.path(), "create-none");
+        let live = create(live_cwd.path(), "create-live");
+        runtime.options(&live, "key", None).await.unwrap();
+        let [pid] = child_pids(live_cwd.path())[..] else {
+            panic!("the model read starts one child");
+        };
+        let held = runtime.mutations.lock().await;
+        let released = tokio::time::timeout(Duration::from_millis(500), runtime.release(&none))
+            .await
+            .expect("a session with no child waited for the lock");
+        assert_eq!(released.unwrap(), Ended::NotRunning);
+        let ending = runtime.release(&live);
+        tokio::pin!(ending);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut ending)
+                .await
+                .is_err()
+        );
+        assert!(alive(pid));
+        drop(held);
+        assert_eq!(ending.await.unwrap(), Ended::Stopped);
+        assert!(gone(pid).await);
+        assert!(child_pids(none_cwd.path()).is_empty());
     }
 
     #[test]

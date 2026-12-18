@@ -69,6 +69,9 @@ message Intent {
     // SESSION (its token is the addon's) and every request in an embedded
     // core.
     muster.v1.AxAgentRequest ax_agent = 418;
+    // End process on one catalog row or the open chat (ADR 0540), sent
+    // after the shell's confirmation with the key captured when it opened.
+    AgentEndProcess agent_end_process = 419;
     muster.v1.VoiceInputRequest voice_input = 340; // Settings › Voice input (ADR 0377)
     VoiceTranscribe voice_transcribe = 341;        // the open chat's composer
     // The one new-session form (ADR 0389); 342 is the Remote keyboard's.
@@ -434,6 +437,11 @@ message AgentOrganize {
   string section_id = 3;
   string name = 4;
 }
+// AgentCatalogRow.key or ChatView.end_process_key, captured when the
+// confirmation opened (ADR 0272, ADR 0540).
+message AgentEndProcess {
+  string row_key = 1;
+}
 message AgentOrganizationTarget {
   string key = 4;
   string row_key = 1;
@@ -456,6 +464,7 @@ message AgentCatalogRow {
   string activity = 14; // Projected list indicator, independent of action eligibility
   string activity_hint = 15;
   bool can_archive = 13; // Archive is offered (native organization or the daemon's own catalog)
+  bool can_end_process = 16; // End process is offered (ADR 0540)
 }
 message AgentCatalogSection {
   string key = 1;
@@ -1245,6 +1254,9 @@ message ChatView {
   // row: waiting, working, done, then unknown. A group without a subagent
   // is left out, and every subagent is in exactly one group.
   repeated SubagentGroup subagent_groups = 54;
+  // The open chat's row key when End process is offered (ADR 0540), empty
+  // otherwise. The shell captures it when its confirmation opens.
+  string end_process_key = 55;
 }
 
 // One group of ChatView.subagent_groups.

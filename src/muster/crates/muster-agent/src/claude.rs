@@ -291,6 +291,14 @@ pub(crate) fn observe(
         } else {
             transcript
         };
+        // What End process needs of this worker (ADR 0540); whether
+        // anything else holds the session is read by `observe_runtime`.
+        let claude = crate::ClaudeWorker {
+            interactive: registration.own_interactive(),
+            idle_since: registration.idle_since(),
+            quiet_children: registration.quiet_children,
+            unheld: false,
+        };
         // Claude's inline subagents share this verified worker, but not its
         // turn state: `AgentService::observe_runtime` reads theirs.
         observed.insert(
@@ -300,6 +308,7 @@ pub(crate) fn observe(
                 activity,
                 process_state,
                 start: registration.process.start,
+                claude: Some(claude),
             },
         );
     }
