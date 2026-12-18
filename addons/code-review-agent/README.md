@@ -573,6 +573,10 @@ that Python isolated (`-I`). On macOS it also builds the native app with
 with that tree as its engine. The build runs a smoke test of the launcher,
 the SDK imports and the package data, and checks the app's signature.
 
+The script itself needs Python 3.11 or later. The `python3` that comes with
+Xcode's Command Line Tools is 3.9; with uv installed, run it as
+`uv run --no-project --python 3.13 python packaging/build_app.py`.
+
 The `app` job of the `code-review-agent` workflow builds it for Linux on
 every change, and for macOS (arm64) as well when the workflow is run by
 hand; the archives are kept as workflow artifacts. The app is signed ad hoc:

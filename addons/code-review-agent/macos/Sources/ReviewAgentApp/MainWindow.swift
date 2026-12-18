@@ -206,6 +206,7 @@ struct EngineFailedView: View {
                     }
                 }
             }
+            .fixedSize()
         }
     }
 }
@@ -228,6 +229,7 @@ struct NoProjectsView: View {
                     Task { await model.restart() }
                 }
             }
+            .fixedSize()
         }
     }
 }
@@ -254,8 +256,12 @@ struct ConfigNeededView: View {
             }
         } actions: {
             VStack(spacing: 10) {
-                TextField("Language of the reviews", text: $language)
-                    .frame(width: 240)
+                HStack {
+                    Text("Language of the reviews")
+                    TextField("Language of the reviews", text: $language)
+                        .labelsHidden()
+                        .frame(width: 180)
+                }
                 HStack {
                     Button("Create Starter Config") {
                         Task { await model.createStarterConfig(language: language) }
@@ -269,6 +275,7 @@ struct ConfigNeededView: View {
                     }
                 }
             }
+            .fixedSize()
         }
     }
 

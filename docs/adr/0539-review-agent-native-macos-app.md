@@ -1,7 +1,7 @@
 # ADR 0539: Review agent as a native macOS app
 
 - Date: 2026-12-17
-- Status: Accepted; engine and Swift core verified on Linux, the Swift package built and tested on a Mac; the app not yet assembled, signed or run
+- Status: Accepted; engine and Swift core verified on Linux; on a Mac the package built and tested, and the app assembled, signed ad hoc and opened to its setup page; Developer ID signing, notarization and a review run from the app pending
 - Related: [0537](0537-review-agent-two-reviewers-sessions-knowledge-and-app.md) (its macOS app replaced), [0538](0538-review-agent-finding-checks-integration-environment-and-knowledge-repo.md)
 
 ## Context
@@ -172,5 +172,17 @@ keep them thin and not duplicate business logic.
     errors or warnings;
   - `swift test` ran 23 tests with no failures; the live engine test was
     skipped.
-- Not run: assembling, signing and notarizing `Review Agent.app`, and using
-  it on a Mac. The repository's GitHub Actions runs stay queued.
+- On the same Mac, `packaging/build_app.py` assembled `Review Agent.app`.
+  - The script ran with Python 3.13 through uv; the Mac's own `python3`
+    (3.9) is too old for its `tomllib`, which the README now says.
+  - The app, with its engine and Codex, is 849 MB. It is signed ad hoc, and
+    the build's checks passed: `plutil -lint`, `codesign --verify
+    --strict` and the bundled engine's `--help`.
+  - Opened with no config, the app showed its setup page. Two flaws there
+    were fixed and checked again in the rebuilt app. First, the empty
+    states' action buttons were cut short ("Create Starter C…"): each
+    button row now keeps its ideal size (`fixedSize()`). Second, the
+    language field had no visible label: it now has one.
+- Not run: Developer ID signing and notarization, and creating a config and
+  running a review from the app. The repository's GitHub Actions runs stay
+  queued.
