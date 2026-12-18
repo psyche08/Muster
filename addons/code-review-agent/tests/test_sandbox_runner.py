@@ -81,6 +81,8 @@ def test_sdk_options_lock_down_the_agent(tmp_path, repos):
     assert opts.env["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"] == "1"
     assert opts.env["ENABLE_TOOL_SEARCH"] == "false"
     assert opts.env["CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS"] == "1"
+    assert opts.env["CLAUDE_CONFIG_DIR"] == str(cfg.state_dir / "claude")
+    assert (cfg.state_dir / "claude").stat().st_mode & 0o777 == 0o700
     assert set(opts.agents) == {"project-reviewer", "build-verifier", "cross-project-analyst"}
     for agent in opts.agents.values():
         assert not set(agent.tools) & set(DENIED_TOOLS) and "Agent" not in agent.tools

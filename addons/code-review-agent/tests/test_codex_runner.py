@@ -225,3 +225,58 @@ async def test_runner_passes_the_review_home(tmp_path, repos, codex):
     cfg = make_config(tmp_path, repos, codex={"home": str(tmp_path / "ch")})
     await CodexRunner(cfg).run(request(tmp_path))
     assert sdk.calls[0][1]["env"] == {"CODEX_HOME": str(tmp_path / "ch")}
+
+
+async def test_gateway_gets_its_own_model_provider(tmp_path, repos, codex, monkeypatch):
+    monkeypatch.delenv("GW_KEY", raising=False)
+    gateway = {"mode": "gateway", "gateway_url": "http://127.0.0.1:3425", "gateway_key_env": "GW_KEY"}
+    sdk = codex([message("{}"), completed()])
+    cfg = make_config(tmp_path, repos, auth=gateway, codex={"model": "openai/gpt-test"})
+    await CodexRunner(cfg).run(request(tmp_path))
+    (_, config), (_, start), _ = sdk.calls
+    assert config["config_overrides"] == (*CONFIG_OVERRIDES, 'model_provider="review_gateway"',
+                                          'model_providers.review_gateway.name="Review gateway"',
+                                          'model_providers.review_gateway.base_url="http://127.0.0.1:3425/v1"',
+                                          'model_providers.review_gateway.wire_api="responses"')
+    assert config["env"] == {"CODEX_HOME": str(cfg.state_dir / "codex")} and start["model"] == "openai/gpt-test"
+
+    monkeypatch.setenv("GW_KEY", "gw-test")
+    sdk = codex([message("{}"), completed()])
+    await CodexRunner(cfg).run(request(tmp_path))
+    config = sdk.calls[0][1]
+    assert config["config_overrides"][-1] == 'model_providers.review_gateway.env_key="GW_KEY"'
+    assert config["env"]["GW_KEY"] == "gw-test"
+
+
+def test_logins_need_nothing_through_a_gateway(tmp_path, repos, capfd):
+    from review_agent.cli import main
+
+    cfg = make_config(tmp_path, repos)
+    config = tmp_path / "review-agent.toml"
+    config.write_text(f'state_dir = "{cfg.state_dir}"\n[auth]\nmode = "gateway"\ngateway_url = "http://gw.test"\n'
+                      f'[sandbox]\nbackend = "local"\n[projects.api]\nrepo = "{repos["api"].path}"\n')
+    assert main(["-c", str(config), "claude-login", "status"]) == 0
+    assert main(["-c", str(config), "codex-login"]) == 0
+    out = capfd.readouterr().out
+    assert out.count("the gateway at http://gw.test and need no sign-in") == 2
+
+
+def test_claude_login_uses_the_review_home(tmp_path, repos, capfd, monkeypatch):
+    from review_agent import runner
+    from review_agent.cli import main
+
+    fake = tmp_path / "claude"
+    fake.write_text('#!/bin/sh\necho "home=$CLAUDE_CONFIG_DIR key=${ANTHROPIC_API_KEY:-none} args=$*"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(runner, "claude_bin", lambda: str(fake))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    cfg = make_config(tmp_path, repos)
+    config = tmp_path / "review-agent.toml"
+    config.write_text(f'state_dir = "{cfg.state_dir}"\n[auth]\nmode = "subscription"\n[sandbox]\nbackend = "local"\n'
+                      f'[projects.api]\nrepo = "{repos["api"].path}"\n')
+    assert main(["-c", str(config), "claude-login"]) == 0
+    assert main(["-c", str(config), "claude-login", "status"]) == 0
+    home = cfg.state_dir / "claude"
+    assert capfd.readouterr().out.splitlines() == [f"home={home} key=none args=auth login",
+                                                   f"home={home} key=none args=auth status"]
+    assert home.stat().st_mode & 0o777 == 0o700

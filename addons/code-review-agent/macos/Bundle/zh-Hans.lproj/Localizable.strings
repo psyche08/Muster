@@ -149,7 +149,10 @@
 "The first round starts when the engine's worker picks up the pull request." = "引擎接手这个 Pull Request 后开始第一轮审查。";
 "%lld dropped after checking" = "%lld 个经验证后撤销";
 "Round %lld" = "第 %lld 轮";
-"The second reviewer runs Codex with its own sign-in, kept apart from your own Codex. Sign in with ChatGPT in the browser, or with an OpenAI API key." = "第二位审查者运行 Codex，使用独立的登录，与你自己的 Codex 分开。可在浏览器中用 ChatGPT 登录，或使用 OpenAI API 密钥。";
+"The second reviewer runs Codex with its own sign-in, kept apart from your own Codex. Sign in with ChatGPT in the browser, or with an OpenAI API key; a gateway needs no sign-in." = "第二位审查者运行 Codex，使用独立的登录，与你自己的 Codex 分开。可在浏览器中用 ChatGPT 登录，或使用 OpenAI API 密钥；通过网关时无需登录。";
+"The lead reviewer runs Claude Code with its own sign-in and sessions, kept apart from your own Claude Code. Sign in here when the config uses your plan; an API key or a gateway needs no sign-in." = "主审查者运行 Claude Code，使用独立的登录和会话，与你自己的 Claude Code 分开。配置使用你的订阅时在这里登录；使用 API 密钥或网关时无需登录。";
+"Sign In with Claude…" = "用 Claude 登录…";
+"Claude" = "Claude";
 "Check Sign-in" = "检查登录状态";
 "Sign In with ChatGPT…" = "用 ChatGPT 登录…";
 "Engine" = "引擎";

@@ -1,5 +1,5 @@
 // Settings: which config the engine runs on, the engine's state, and the
-// Codex reviewer's sign-in.
+// reviewers' sign-ins.
 #if canImport(SwiftUI)
 import AppKit
 import ReviewAgentCore
@@ -10,6 +10,8 @@ struct SettingsView: View {
         TabView {
             EngineSettings()
                 .tabItem { Label("Engine", systemImage: "gearshape.2") }
+            ClaudeSettings()
+                .tabItem { Label("Claude", systemImage: "person.badge.key") }
             CodexSettings()
                 .tabItem { Label("Codex", systemImage: "person.badge.key") }
         }
@@ -101,6 +103,32 @@ struct EngineStatusText: View {
     }
 }
 
+/// The Claude reviewer runs Claude Code in its own home (model.home in the
+/// config); on a plan it signs in there through `review-agent claude-login`.
+struct ClaudeSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                Text("The lead reviewer runs Claude Code with its own sign-in and sessions, kept apart from your own Claude Code. Sign in here when the config uses your plan; an API key or a gateway needs no sign-in.")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("Check Sign-in") {
+                        Task { await model.runCommand(["claude-login", "status"]) }
+                    }
+                    Button("Sign In with Claude…") {
+                        Task { await model.runCommand(["claude-login"]) }
+                    }
+                }
+                .disabled(model.commandRunning)
+            }
+            CommandOutputSection()
+        }
+        .formStyle(.grouped)
+    }
+}
+
 /// The Codex reviewer signs in with its own credentials (codex.home in the
 /// config), through `review-agent codex-login`.
 struct CodexSettings: View {
@@ -110,7 +138,7 @@ struct CodexSettings: View {
     var body: some View {
         Form {
             Section {
-                Text("The second reviewer runs Codex with its own sign-in, kept apart from your own Codex. Sign in with ChatGPT in the browser, or with an OpenAI API key.")
+                Text("The second reviewer runs Codex with its own sign-in, kept apart from your own Codex. Sign in with ChatGPT in the browser, or with an OpenAI API key; a gateway needs no sign-in.")
                     .foregroundStyle(.secondary)
                 HStack {
                     Button("Check Sign-in") {
@@ -131,21 +159,30 @@ struct CodexSettings: View {
                     .disabled(model.commandRunning || apiKey.isEmpty)
                 }
             }
-            Section("Output") {
-                ScrollView {
-                    Text(model.commandOutput)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(minHeight: 110)
-                if model.commandRunning {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
+            CommandOutputSection()
         }
         .formStyle(.grouped)
+    }
+}
+
+/// What the last sign-in command printed.
+struct CommandOutputSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Section("Output") {
+            ScrollView {
+                Text(model.commandOutput)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 110)
+            if model.commandRunning {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
     }
 }
 #endif

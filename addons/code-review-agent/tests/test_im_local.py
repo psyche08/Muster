@@ -51,7 +51,7 @@ def test_personal_example_loads():
     cfg = load_config(EXAMPLES / "personal.toml")
     assert cfg.sandbox.backend == "local" and not cfg.sandbox.exec_allowed
     assert cfg.auth.mode == "api_key" and cfg.auth.api_key_command[0] == "security"
-    assert Path(cfg.notify.command[0]).is_absolute() and cfg.notify.command[0].endswith("/.review-agent/im-send.sh")
+    assert Path(cfg.notify.command[0]).is_absolute() and cfg.notify.command[0].endswith("/.code-review-agent/im-send.sh")
     assert cfg.notify.on == ("round", "failed", "deferred") and not cfg.integrations
     reference = load_config(EXAMPLES / "review-agent.toml")
     assert reference.sandbox.exec_allowed and reference.notify.command == ()

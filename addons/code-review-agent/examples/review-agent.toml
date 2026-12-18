@@ -1,16 +1,23 @@
 # review-agent configuration example. Relative paths resolve against this file.
-state_dir = "~/.review-agent"
+state_dir = "~/.code-review-agent"   # the reviewers' homes (claude/, codex/), database, reports, checkouts
 
 [auth]
 # api_key: a key from the Claude Console organization linked to your Max,
 #          Ultra or Team plan. Runs use the plan's monthly API credits first.
-# subscription: the signed-in plan (`claude login` or `claude setup-token`);
-#          runs count against the plan's usage limits. Personal use only.
+# subscription: the signed-in plan (`review-agent claude-login`, or a token
+#          from `claude setup-token`); runs count against the plan's usage
+#          limits. Personal use only.
+# gateway: Claude and Codex both go through a model gateway of yours (for
+#          example a local CatBoss); no Claude or OpenAI sign-in.
 mode = "api_key"
 api_key_env = "REVIEW_AGENT_ANTHROPIC_API_KEY"   # the variable that holds the key; never put the key here
+# gateway_url = "http://127.0.0.1:3425"          # gateway mode: its base URL, without /v1
+# gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY"   # gateway mode: its key, if it wants one
+# gateway_key_command = ["security", "find-generic-password", "-s", "review-agent-gateway", "-w"]
 
 [model]
-name = "claude-opus-5-5"
+name = "claude-opus-5-5"     # through a gateway, its model id, e.g. "anthropic/claude-opus-5-5"
+# home = "~/.code-review-agent/claude"   # Claude Code's own home (CLAUDE_CONFIG_DIR); default <state_dir>/claude
 effort = "high"              # low | medium | high | xhigh | max
 subagent_model = "inherit"   # or an alias / model id for the three review subagents
 max_turns = 150
@@ -40,13 +47,13 @@ language = "English"         # the language of review comments and of replies in
 # The second reviewer, when review.engines includes "codex": it reviews the
 # same change in parallel, then each reviewer challenges the other's findings
 # and Claude merges the rest. Sign it in once (it keeps its own Codex home,
-# separate from ~/.codex):
+# separate from ~/.codex; not needed with auth.mode = "gateway"):
 #   review-agent codex-login                                  # ChatGPT plan
 #   printenv OPENAI_API_KEY | review-agent codex-login --with-api-key
-model = ""                   # empty: Codex's default model for the account
+model = ""                   # empty: Codex's default model for the account; through a gateway, its model id
 effort = "high"
 timeout_s = 1800             # Codex has no cost cap per turn; this bounds a turn instead
-# home = "~/.review-agent/codex"   # default <state_dir>/codex
+# home = "~/.code-review-agent/codex"   # default <state_dir>/codex
 # With an API key, prices per million tokens put Codex's spend in the credit
 # ledger next to Claude's (it then counts against [budget]). Keep 0 on a plan.
 input_usd_per_mtok = 0.0

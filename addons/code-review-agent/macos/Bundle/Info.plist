@@ -5,7 +5,7 @@
 <dict>
   <key>CFBundleName</key><string>Review Agent</string>
   <key>CFBundleDisplayName</key><string>Review Agent</string>
-  <key>CFBundleIdentifier</key><string>dev.muster.review-agent</string>
+  <key>CFBundleIdentifier</key><string>dev.linsheng.muster.review-agent</string>
   <key>CFBundleVersion</key><string>__VERSION__</string>
   <key>CFBundleShortVersionString</key><string>__VERSION__</string>
   <key>CFBundlePackageType</key><string>APPL</string>

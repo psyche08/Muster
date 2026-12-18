@@ -6,7 +6,7 @@
 # handles queued and deferred events and sends their results back through
 # [notify]. Settings not listed here keep the defaults described in
 # examples/review-agent.toml. Relative paths resolve against this file.
-state_dir = "~/.review-agent"
+state_dir = "~/.code-review-agent"
 
 [auth]
 # The plan's monthly API credits: a key from the Claude Console organization
@@ -50,7 +50,7 @@ timeout_s = 1800
 # REVIEW_AGENT_REPLY_TO (the event's reply_to, else default_reply_to),
 # REVIEW_AGENT_KIND, _STATUS, _EVENT_ID, _REVIEW, _ROUND, _VERDICT and
 # _REPORT in its environment. "{reply_to}" in an argument is replaced too.
-command = ["~/.review-agent/im-send.sh"]   # e.g. a copy of examples/notify/im-send.sh
+command = ["~/.code-review-agent/im-send.sh"]   # e.g. a copy of examples/notify/im-send.sh
 format = "im"                  # im: the chat text; json: the outcome as JSON with a "text" field
 on = ["round", "failed", "deferred"]
 foreground = false             # `emit` without --no-wait already prints the result to the bot

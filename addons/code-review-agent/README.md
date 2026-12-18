@@ -85,9 +85,44 @@ count against the plan's usage limits
 This is for your own use only: Anthropic does not allow offering claude.ai
 login to other people's products built on the SDK.
 
-Each mode removes the other mode's credentials from the environment before
+`auth.mode = "gateway"` sends both reviewers through a model gateway of your
+own, for example CatBoss on this computer at `http://127.0.0.1:3425`, and
+needs no Claude or OpenAI sign-in:
+
+```toml
+[auth]
+mode = "gateway"
+gateway_url = "http://127.0.0.1:3425"          # without /v1
+# gateway_key_env = "REVIEW_AGENT_GATEWAY_KEY" # only if the gateway wants a key
+
+[model]
+name = "anthropic/claude-opus-5-5"             # the gateway's model ids
+
+[codex]
+model = "openai/gpt-6.3-astra"
+```
+
+Claude Code gets the gateway as `ANTHROPIC_BASE_URL` (the Anthropic
+Messages API) with its nonessential traffic (telemetry, error reports,
+update checks) turned off; Codex gets a model provider of its own for the
+gateway's Responses API at `<gateway_url>/v1`. The gateway's key, if it
+wants one, comes from `gateway_key_env` or `gateway_key_command`; without
+one, Claude Code sends a placeholder. The costs in the ledger are the SDKs'
+own estimates at list prices, not what the gateway bills.
+
+Each mode removes the other modes' credentials from the environment before
 the SDK starts, so an `ANTHROPIC_API_KEY` left in your shell cannot silently
-bill the API while you meant to use the plan, or the reverse.
+bill the API while you meant to use the plan, or the reverse, and never
+reaches a gateway.
+
+Each reviewer runs in a home of its own under `state_dir` (default
+`~/.code-review-agent`): Claude Code in `claude/` (`model.home`, its
+`CLAUDE_CONFIG_DIR`) and Codex in `codex/` (`codex.home`, its `CODEX_HOME`).
+Their sign-ins, settings and session transcripts stay there, apart from
+your own `~/.claude` and `~/.codex`, whose MCP servers, skills, hooks and
+global instructions do not reach reviews. In subscription mode without a
+`CLAUDE_CODE_OAUTH_TOKEN`, sign Claude in once into its home with
+`review-agent claude-login` (or from the app's Settings).
 
 The budget uses the SDK's own cost estimate (`total_cost_usd`), which is not
 an invoice. A round is capped with `max_budget_usd`, can overshoot it by its
@@ -163,10 +198,11 @@ reviews themselves happen in the engine.
   starts on a PR the engine has not seen.
 - **Memory** (⇧⌘M): memories waiting for approval, active and archived, and
   the knowledge repository with **Sync Now** and **Propose Now**.
-- **Settings**: the config file, the engine (status, version, restart, log)
-  and the Codex reviewer's sign-in (`codex-login`, with ChatGPT in the
-  browser or an API key, which goes to `codex login` and is not kept by
-  the app).
+- **Settings**: the config file, the engine (status, version, restart, log),
+  the Claude reviewer's sign-in (`claude-login`, for a plan) and the Codex
+  reviewer's (`codex-login`, with ChatGPT in the browser or an API key,
+  which goes to `codex login` and is not kept by the app). Neither is
+  needed with `auth.mode = "gateway"`.
 - Closing the window keeps reviewing; the menu bar item shows what runs and
   a notification says when a review is done. Quitting stops the engine; a
   round it interrupts is run again at the next start.
@@ -194,7 +230,7 @@ bot drives:
    `security add-generic-password -s review-agent -a "$USER" -w`. With
    `auth.api_key_command` set, the agent reads it from there when
    `api_key_env` is unset, so the key is in no shell profile or plist.
-2. **Config**: copy the example to `~/.review-agent/review-agent.toml` and
+2. **Config**: copy the example to `~/.code-review-agent/review-agent.toml` and
    edit the projects. `sandbox.backend = "local"` builds and tests in the PR
    checkouts as you: review only repositories whose authors you trust.
 3. **Worker**: run `review-agent worker` in the background so queued and
@@ -227,7 +263,7 @@ A finished round reads like this in the chat:
 The retry loop now holds the lock across the network call; ...
 • blocker F-3fa9c1d2 Lock held across await (api/src/sync.rs:88) (new)
 • major F-91b0e7aa Retry count not reset on success (api/src/sync.rs:120)
-Report: ~/.review-agent/reports/pr-api-42/round-2.md
+Report: ~/.code-review-agent/reports/pr-api-42/round-2.md
 ```
 
 `findings`, `status`, `budget` and `retry` also print chat text with
@@ -284,7 +320,7 @@ review-agent emit pr.synchronize --delivery-id "$GITHUB_RUN_ID" --payload "$(jq 
 
 Other commands: `worker [--once]`, `status [<review>]`, `findings <review> [--all]`,
 `events`, `retry <event>`, `budget`, `memory list|search|add|approve|archive`,
-`knowledge export [--dir <dir>]`, `codex-login [status] [--with-api-key]`,
+`knowledge export [--dir <dir>]`, `claude-login [status]`, `codex-login [status] [--with-api-key]`,
 `app`, and `sandbox-check <project> --ref <commit>` to try a project's
 sandbox steps without the model.
 
@@ -350,7 +386,9 @@ and with token prices set its spend is recorded in the same ledger.
 Sign Codex in once, into its own home (`codex.home`, default
 `<state>/codex`, so your `~/.codex` settings, MCP servers and skills do not
 reach reviews): `review-agent codex-login` for a ChatGPT plan, or
-`printenv OPENAI_API_KEY | review-agent codex-login --with-api-key`.
+`printenv OPENAI_API_KEY | review-agent codex-login --with-api-key`. With
+`auth.mode = "gateway"` it needs no sign-in; set `codex.model` to the
+gateway's model id.
 
 ## Checking findings
 
@@ -589,6 +627,13 @@ binary inside is signed with that Developer ID, the hardened runtime and
 for the Claude Code CLI and Python, other teams' libraries for the bundled
 wheels); notarize the result with `xcrun notarytool submit --wait` and
 `xcrun stapler staple`.
+On a computer you keep using the app on, build it with `--sign` even
+without notarizing: macOS ties the permissions you grant (for example to
+files on a removable volume) to the app's bundle ID
+(`dev.linsheng.muster.review-agent`) and Developer ID team, so they stay
+across rebuilds, while an ad hoc signature changes with every build and
+the permissions are asked for again. When the keychain has several
+certificates of the same name, give `--sign` the certificate's SHA-1 hash.
 This app is not a Muster package and is not published through Muster's
 update feed.
 

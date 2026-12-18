@@ -11,7 +11,10 @@ The agent is locked down for reviewing untrusted code:
 * a PreToolUse hook keeps Read, Grep and Glob inside the review workspace
   (and the read-only review kit) and denies any tool on the deny list, for
   subagents too;
-* max_budget_usd caps the round, and subagents cannot spawn subagents.
+* max_budget_usd caps the round, and subagents cannot spawn subagents;
+* Claude Code runs with its own home (model.home, CLAUDE_CONFIG_DIR), so its
+  sign-in and session transcripts are kept apart from the operator's
+  ~/.claude.
 """
 
 from __future__ import annotations
@@ -196,6 +199,7 @@ class ClaudeAgentRunner:
             resume=req.resume,
             env={
                 **self.auth_env,
+                "CLAUDE_CONFIG_DIR": claude_home(self.cfg),
                 # Load the review tools up front instead of behind ToolSearch:
                 # there are only a few, and subagents need them on their first turn.
                 "ENABLE_TOOL_SEARCH": "false",
@@ -293,3 +297,19 @@ def make_runner(cfg: Config) -> AgentRunner:
     from .auth import prepare_auth
 
     return ClaudeAgentRunner(cfg, prepare_auth(cfg.auth, os.environ))
+
+
+def claude_home(cfg: Config) -> str:
+    home = Path(cfg.model.home)
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return str(home)
+
+
+def claude_bin() -> str:
+    """The Claude Code CLI bundled with the Agent SDK, the one reviews run."""
+    import claude_agent_sdk
+
+    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    if not bundled.is_file():
+        raise FileNotFoundError(f"the Claude Agent SDK has no bundled Claude Code at {bundled}")
+    return str(bundled)

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
-AUTH_MODES = ("api_key", "subscription")
+AUTH_MODES = ("api_key", "subscription", "gateway")
+DEFAULT_STATE_DIR = "~/.code-review-agent"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 SANDBOX_BACKENDS = ("docker", "local")
 AGENT_WRITES = ("pending", "auto", "off")
@@ -50,6 +51,9 @@ class AuthConfig:
     # Max / Ultra / Team plan, so runs draw from the plan's monthly API credits.
     # "subscription": the signed-in plan (claude login or a token from
     # `claude setup-token`), so runs draw from the plan's usage limits.
+    # "gateway": both reviewers go through a model gateway of yours at
+    # gateway_url (Anthropic Messages for Claude, OpenAI Responses at /v1 for
+    # Codex), for example a local CatBoss; no Claude or OpenAI sign-in.
     mode: str = "api_key"
     api_key_env: str = "ANTHROPIC_API_KEY"
     # Optional argv that prints the key, used when api_key_env is unset; for
@@ -58,11 +62,21 @@ class AuthConfig:
     # launchd plists.
     api_key_command: tuple[str, ...] = ()
     oauth_token_env: str = "CLAUDE_CODE_OAUTH_TOKEN"
+    # Gateway mode: the gateway's base URL, without /v1, and its key, if it
+    # wants one, from gateway_key_env or printed by gateway_key_command.
+    gateway_url: str = ""
+    gateway_key_env: str = "REVIEW_AGENT_GATEWAY_KEY"
+    gateway_key_command: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class ModelConfig:
     name: str = "claude-opus-5-5"
+    # Claude Code's home for reviews (CLAUDE_CONFIG_DIR): its sign-in and
+    # session transcripts. Separate from your own ~/.claude. Empty:
+    # <state_dir>/claude. In subscription mode without a token, sign in with
+    # `review-agent claude-login`.
+    home: str = ""
     effort: str = "high"
     subagent_model: str = "inherit"
     max_turns: int = 150
@@ -98,7 +112,8 @@ class ReviewConfig:
 
 @dataclass(frozen=True)
 class CodexConfig:
-    # Empty: Codex's default model for the signed-in account.
+    # Empty: Codex's default model for the signed-in account. Through a
+    # gateway, the gateway's model id, such as "openai/gpt-6.3-astra".
     model: str = ""
     effort: str = "high"
     # Empty: the runtime installed with the openai-codex package.
@@ -267,10 +282,14 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f"[{name}] must be a table")
         return value
 
-    auth = _build(AuthConfig, _tuples(section("auth"), "api_key_command"), "auth")
-    auth = replace(auth, api_key_command=_resolve_argv(auth.api_key_command, base_dir))
+    auth = _build(AuthConfig, _tuples(section("auth"), "api_key_command", "gateway_key_command"), "auth")
+    auth = replace(auth, api_key_command=_resolve_argv(auth.api_key_command, base_dir),
+                   gateway_key_command=_resolve_argv(auth.gateway_key_command, base_dir),
+                   gateway_url=auth.gateway_url.strip().rstrip("/"))
     if auth.mode not in AUTH_MODES:
         raise ConfigError(f"auth.mode must be one of {AUTH_MODES}")
+    if auth.mode == "gateway" and not re.match(r"^https?://[^/\s]+(/\S*)?$", auth.gateway_url):
+        raise ConfigError("auth.mode gateway needs auth.gateway_url, such as \"http://127.0.0.1:3425\"")
 
     model = _build(ModelConfig, section("model"), "model")
     if model.effort not in EFFORTS:
@@ -317,8 +336,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
     sandbox = _build(SandboxConfig, _tuples(section("sandbox"), "env_passthrough"), "sandbox")
     if sandbox.backend not in SANDBOX_BACKENDS:
         raise ConfigError(f"sandbox.backend must be one of {SANDBOX_BACKENDS}")
-    secrets = {auth.api_key_env, auth.oauth_token_env, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-               "CLAUDE_CODE_OAUTH_TOKEN"}
+    secrets = {auth.api_key_env, auth.oauth_token_env, auth.gateway_key_env, "ANTHROPIC_API_KEY",
+               "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
     leaked = sorted(secrets & set(sandbox.env_passthrough))
     if leaked:
         raise ConfigError(f"sandbox.env_passthrough must not pass credentials to PR code: {leaked}")
@@ -369,7 +388,8 @@ def parse_config(raw: dict[str, Any], *, base_dir: Path, path: Path | None = Non
             raise ConfigError(f"[integrations.{name}] probe_service must be another service of the compose file")
         integrations[name] = profile
 
-    state_dir = _resolve_path(raw.get("state_dir", "~/.review-agent"), base_dir)
+    state_dir = _resolve_path(raw.get("state_dir", DEFAULT_STATE_DIR), base_dir)
+    model = replace(model, home=str(_resolve_path(model.home, base_dir) if model.home else state_dir / "claude"))
     codex = replace(codex, home=str(_resolve_path(codex.home, base_dir) if codex.home else state_dir / "codex"))
     return Config(
         path=path,

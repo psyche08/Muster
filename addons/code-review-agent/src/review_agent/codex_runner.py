@@ -19,8 +19,10 @@ redacted before they are published (see report.redact), and untrusted
 repositories should be reviewed on a machine without other secrets.
 
 Codex signs in once into that home (`review-agent codex-login`, with a
-ChatGPT plan or an API key). Token usage is turned into an estimated cost
-with the prices in [codex], which stay 0 for a plan.
+ChatGPT plan or an API key). With auth.mode = "gateway" it needs no sign-in:
+it gets a model provider of its own for the gateway's Responses API
+(gateway_overrides). Token usage is turned into an estimated cost with the
+prices in [codex], which stay 0 for a plan.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .auth import gateway_key
 from .config import Config
 from .kit import REVIEW_SKILLS, skill_file
 from .runner import AgentRequest, AgentResult
@@ -39,6 +42,8 @@ CONFIG_OVERRIDES = (
     "project_doc_max_bytes=0",
     'shell_environment_policy.inherit="core"',
 )
+# The model provider Codex uses with auth.mode = "gateway".
+GATEWAY_PROVIDER = "review_gateway"
 
 
 class CodexRunner:
@@ -58,8 +63,10 @@ class CodexRunner:
         from openai_codex import ApprovalMode, AsyncCodex, Sandbox, SkillInput, TextInput
         from openai_codex import CodexConfig as SdkConfig
 
-        sdk_config = SdkConfig(codex_bin=self.cfg.codex.codex_bin or None, config_overrides=CONFIG_OVERRIDES,
-                               env={"CODEX_HOME": codex_home(self.cfg)})
+        gateway, gateway_env = gateway_overrides(self.cfg)
+        sdk_config = SdkConfig(codex_bin=self.cfg.codex.codex_bin or None,
+                               config_overrides=CONFIG_OVERRIDES + gateway,
+                               env={"CODEX_HOME": codex_home(self.cfg), **gateway_env})
         model = self.cfg.codex.model or None
         async with AsyncCodex(sdk_config) as codex:
             thread_options = {"cwd": str(req.cwd), "sandbox": Sandbox.read_only,
@@ -119,6 +126,25 @@ class CodexRunner:
         fresh = max(usage.get("input_tokens", 0) - cached, 0)
         return (fresh * prices.input_usd_per_mtok + cached * prices.cached_input_usd_per_mtok
                 + usage.get("output_tokens", 0) * prices.output_usd_per_mtok) / 1_000_000
+
+
+def gateway_overrides(cfg: Config) -> tuple[tuple[str, ...], dict[str, str]]:
+    """With auth.mode = "gateway": Codex's settings for the gateway's Responses
+    API, and the environment that carries the gateway's key, if it has one."""
+    if cfg.auth.mode != "gateway":
+        return (), {}
+    provider = f"model_providers.{GATEWAY_PROVIDER}"
+    overrides = (
+        f'model_provider="{GATEWAY_PROVIDER}"',
+        f'{provider}.name="Review gateway"',
+        f"{provider}.base_url={json.dumps(cfg.auth.gateway_url + '/v1')}",
+        f'{provider}.wire_api="responses"',
+    )
+    key = gateway_key(cfg.auth)
+    if not key:
+        return overrides, {}
+    env_name = cfg.auth.gateway_key_env
+    return (*overrides, f"{provider}.env_key={json.dumps(env_name)}"), {env_name: key}
 
 
 def codex_home(cfg: Config) -> str:

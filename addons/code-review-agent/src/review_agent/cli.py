@@ -12,8 +12,9 @@ to that command too.
 
 `review-agent app` runs the worker together with a local web UI that shows
 each PR's session, the progress of running rounds and the team memory, and
-takes messages for a PR's session. `review-agent codex-login` signs the
-Codex reviewer in, in its own Codex home.
+takes messages for a PR's session. `review-agent claude-login` and
+`review-agent codex-login` sign the reviewers in, each in its own home; with
+auth.mode = "gateway" neither needs it.
 
 Exit codes: 0 done or skipped, 1 failed, 2 usage or configuration error,
 3 deferred (budget exhausted or another worker holds the review).
@@ -131,6 +132,9 @@ def build_parser() -> argparse.ArgumentParser:
     init = sub.add_parser("init", help="write a starter config (to --config, $REVIEW_AGENT_CONFIG or "
                                        "~/.config/review-agent/review-agent.toml) unless it exists")
     init.add_argument("--language", default="English", help="language of the reviews (default English)")
+
+    c_login = sub.add_parser("claude-login", help="sign the Claude reviewer in (claude auth login, in model.home)")
+    c_login.add_argument("status", nargs="?", choices=["status"], help="show whether it is signed in")
 
     login = sub.add_parser("codex-login", help="sign the Codex reviewer in (codex login, in codex.home)")
     login.add_argument("status", nargs="?", choices=["status"], help="show whether it is signed in")
@@ -286,6 +290,22 @@ def _dispatch(args: argparse.Namespace, cfg: Config, store: Store, runner_factor
         return run_app(app, port=0 if args.shell else args.port, open_browser=not (args.no_browser or args.shell),
                        shell=args.shell)
 
+    if cmd in ("claude-login", "codex-login") and cfg.auth.mode == "gateway":
+        print(f"auth.mode is gateway: the reviewers use the gateway at {cfg.auth.gateway_url} "
+              "and need no sign-in.")
+        return 0
+    if cmd == "claude-login":
+        import subprocess
+
+        from .auth import secret_env_names
+        from .runner import claude_bin, claude_home
+
+        # Signs in to the plan; a key or token in this environment would
+        # shadow that sign-in, so the CLI does not see them.
+        secrets = secret_env_names(cfg.auth)
+        env = {k: v for k, v in os.environ.items() if k not in secrets}
+        env["CLAUDE_CONFIG_DIR"] = claude_home(cfg)
+        return subprocess.run([claude_bin(), "auth", "status" if args.status else "login"], env=env).returncode
     if cmd == "codex-login":
         import subprocess
 

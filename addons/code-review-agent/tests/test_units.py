@@ -79,6 +79,35 @@ def test_auth_api_key_required():
         prepare_auth(AuthConfig(mode="api_key", api_key_env="MISSING"), {})
 
 
+def test_auth_gateway_sends_nothing_meant_for_anthropic():
+    env = {"ANTHROPIC_API_KEY": "sk-test", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_OAUTH_TOKEN": "oauth"}
+    cfg = AuthConfig(mode="gateway", gateway_url="http://127.0.0.1:3425", gateway_key_env="GW_KEY")
+    assert prepare_auth(cfg, env) == {"ANTHROPIC_BASE_URL": "http://127.0.0.1:3425",
+                                      "ANTHROPIC_AUTH_TOKEN": "review-agent",
+                                      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    assert env == {}
+    assert prepare_auth(cfg, {"GW_KEY": "gw-test"})["ANTHROPIC_AUTH_TOKEN"] == "gw-test"
+    by_command = AuthConfig(mode="gateway", gateway_url="http://gw", gateway_key_env="GW_KEY",
+                            gateway_key_command=("printf", "gw-from-store"))
+    assert prepare_auth(by_command, {})["ANTHROPIC_AUTH_TOKEN"] == "gw-from-store"
+
+
+def test_config_homes_and_gateway(tmp_path):
+    cfg = parse_config({"sandbox": {"backend": "local"}}, base_dir=tmp_path)
+    assert cfg.state_dir == Path.home() / ".code-review-agent"
+    assert cfg.model.home == str(cfg.state_dir / "claude") and cfg.codex.home == str(cfg.state_dir / "codex")
+    cfg = parse_config({"state_dir": "s", "model": {"home": "c"}, "sandbox": {"backend": "local"},
+                        "auth": {"mode": "gateway", "gateway_url": "http://127.0.0.1:3425/"}}, base_dir=tmp_path)
+    assert cfg.model.home == str(tmp_path / "c") and cfg.codex.home == str(tmp_path / "s" / "codex")
+    assert cfg.auth.gateway_url == "http://127.0.0.1:3425"
+    with pytest.raises(ConfigError, match="gateway_url"):
+        parse_config({"auth": {"mode": "gateway"}, "sandbox": {"backend": "local"}}, base_dir=tmp_path)
+    with pytest.raises(ConfigError, match="credentials"):
+        parse_config({"auth": {"mode": "gateway", "gateway_url": "http://gw"},
+                      "sandbox": {"backend": "local", "env_passthrough": ["REVIEW_AGENT_GATEWAY_KEY"]}},
+                     base_dir=tmp_path)
+
+
 def test_memory_dedup_search_and_scope(store):
     mem = MemoryStore(store)
     a = mem.add("Handlers must validate request ids before use", kind="convention", project="api")
