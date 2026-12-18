@@ -1886,3 +1886,29 @@ note = "An attempted Claude peer send has no matching transcript receipt."
 en = "Enter a message without Claude peer envelope tags"
 zh-Hans = "请输入正文，不要包含 Claude 对端消息的封装标签"
 note = "The message would conflict with Claude framing."
+
+# End process (ADR 0540).
+[end_process_finish_turn_first]
+en = "Stop the current turn or answer its prompt first"
+zh-Hans = "请先停止当前这一轮，或回答它的 prompt"
+note = "Sent as conflict: End process never interrupts a turn or skips a waiting prompt."
+
+[end_process_not_verified]
+en = "Muster could not confirm this session's Claude Code process, so it sent no signal"
+zh-Hans = "Muster 无法确认这个会话的 Claude Code 进程，因此没有发送信号"
+note = "Sent as conflict: a Claude desktop worker failed a check before End process."
+
+[end_process_background_work]
+en = "This session's Claude Code process still has background work, so Muster left it running"
+zh-Hans = "这个会话的 Claude Code 进程仍有后台任务，Muster 没有结束它"
+note = "Sent as conflict: a Claude desktop worker still runs child processes."
+
+[end_process_no_exit]
+en = "Claude Code did not exit within 5 seconds; Muster sent no further signal"
+zh-Hans = "Claude Code 在 5 秒内没有退出；Muster 没有再发送信号"
+note = "Sent as unknown outcome after one SIGTERM to a Claude desktop worker."
+
+[end_process_cli_no_exit]
+en = "The CLI process had not exited 8 seconds after it was stopped"
+zh-Hans = "CLI 进程停止 8 秒后仍未退出"
+note = "Sent as unknown outcome: End process stopped a Muster CLI child and closed its input, and it was not reaped within 8 seconds."

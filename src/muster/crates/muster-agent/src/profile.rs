@@ -527,6 +527,9 @@ pub struct Capabilities {
     pub model_options: bool,
     /// Native organization through AX with file confirmation.
     pub organization: bool,
+    /// The idle process serving one session may be ended (ADR 0540). The
+    /// host still checks every session before it signals anything.
+    pub end_process: bool,
 }
 
 /// A condition on one field of a JSON record, addressed by a dotted path.
@@ -2292,6 +2295,22 @@ AXWebArea title="Session - Claude Code"
         assert_eq!(chat_app("claude").map(App::provider), Some("claude"));
         assert!(chat_app("deepseek").is_none() && app("chatgpt").is_none());
         assert_eq!(capabilities("nobody"), None);
+    }
+
+    /// `[capabilities] end_process` (ADR 0540) is off unless a profile
+    /// turns it on: Claude does, for its desktop workers; Codex and every
+    /// other app do not.
+    #[test]
+    fn only_claude_declares_end_process() {
+        for a in APPS {
+            assert_eq!(
+                a.capabilities.end_process,
+                a.provider() == "claude",
+                "{}",
+                a.provider()
+            );
+        }
+        assert!(!app("codex").unwrap().capabilities.end_process);
     }
 
     /// An app driven through a runtime of its own is never found by its

@@ -125,6 +125,8 @@ mod writer;
 
 #[cfg(target_os = "macos")]
 pub use writer::{ClaudePeer, PeerSend};
+#[cfg(target_os = "macos")]
+pub(crate) use writer::{Scan, scan_registry};
 
 #[cfg(test)]
 mod tests {

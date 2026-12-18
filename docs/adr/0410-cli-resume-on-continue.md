@@ -1,7 +1,7 @@
 # ADR 0410: Resume the provider conversation in every later CLI child
 
 - Date: 2026-12-09
-- Status: Accepted; source tests and live CLI checks recorded, installed-host acceptance pending
+- Status: Accepted; source tests and live CLI checks recorded, installed-host acceptance pending; amended by [ADR 0540](0540-end-a-sessions-idle-process.md): there is still no idle reaper, and End process stops an idle child only when the person asks
 - Renumbered from 0397: origin/main already had ADRs 0396 to 0408 when this
   work started, so the coordinated sessions moved their numbers up by 13.
 - Related: [Native CLI identities](0322-native-cli-provider-identities.md),

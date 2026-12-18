@@ -228,6 +228,13 @@ export class MusterCore {
   endSideChat(key: string): void {
     this.send({ composerAction: { draft: { key: key }, action: { sideChatAction: { end: true } } } });
   }
+  /**
+   * Ends the idle process serving a session once the user confirmed it (ADR
+   * 0540). `key` is the row key Rust offered when the confirmation opened
+   * (`AgentCatalogRow.key` or `ChatView.endProcessKey`); Rust checks again
+   * that End would act, and the host checks once more before it signals.
+   */
+  agentEndProcess(key: string): void { this.send({ agentEndProcess: { rowKey: key } }); }
   cancelLockedUse(): void { this.send({ cancelLockedUse: {} }); }
   agentLoadEarlier(all: boolean = false, latest: boolean = false, newer: boolean = false): void { this.send({ agentLoadEarlier: { all: all, latest: latest, newer: newer } }); }
   /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0160). */

@@ -1,7 +1,7 @@
 # ADR 0212: Forced mask beside Locked Use, session launch origin and Muster archive
 
 - Date: 2026-11-15
-- Status: Accepted; device acceptance pending
+- Status: Accepted; device acceptance pending; amended by [ADR 0540](0540-end-a-sessions-idle-process.md): Muster archive of an idle CLI session also ends its child, and a busy child is left running
 - Related: [ADR 0171](0171-mobile-display-blackout.md), [ADR 0111](0111-native-organization-ax-and-file-confirmation.md), [ADR 0007](0007-desktop-manual-locked-use.md)
 
 ## Context

@@ -35,6 +35,9 @@ internal sealed class AgentSidebar : UserControl
     (string Device, string Session)? shown;
 
     public event Action<Intent>? Intent;
+    // The window's End process confirmation (ADR 0540): true sends End for the row key given; without a handler
+    // nothing is confirmed.
+    public event Func<string, bool>? ConfirmEndProcess;
 
     public AgentSidebar()
     {
@@ -226,7 +229,7 @@ internal sealed class AgentSidebar : UserControl
                 if (row.Expandable)
                     menu.Items.Add(row.Expanded ? L.T("agent_collapse_replies") : L.T("agent_expand_replies"),
                         null, (_, _) => Intent?.Invoke(Catalog(Kind.ToggleFamily, row.Key)));
-                AgentRowMenu.Populate(menu, row, action => Intent?.Invoke(action));
+                AgentRowMenu.Populate(menu, row, action => Intent?.Invoke(action), key => ConfirmEndProcess?.Invoke(key) == true);
             }
             e.Cancel = menu.Items.Count == 0;
         };

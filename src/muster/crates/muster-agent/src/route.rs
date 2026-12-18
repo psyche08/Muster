@@ -31,10 +31,13 @@ pub enum Capability {
     Organize,
     /// Inspect or complete what the app's window shows.
     Inspect,
+    /// End the idle process serving the session; the conversation is kept
+    /// and the next prompt starts it again (ADR 0540).
+    EndProcess,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 9] = [
+    pub const ALL: [Capability; 10] = [
         Capability::Send,
         Capability::Respond,
         Capability::Interrupt,
@@ -44,6 +47,7 @@ impl Capability {
         Capability::ModelOptions,
         Capability::Organize,
         Capability::Inspect,
+        Capability::EndProcess,
     ];
 
     /// The words a refusal names the capability with ("Codex does not
@@ -59,6 +63,7 @@ impl Capability {
             Capability::ModelOptions => "model or effort choices",
             Capability::Organize => "native organization",
             Capability::Inspect => "inspection",
+            Capability::EndProcess => "ending its process",
         }
     }
 
@@ -106,6 +111,7 @@ impl CapabilitySet {
             .with(Capability::ModelOptions, declared.model_options)
             .with(Capability::Organize, declared.organization)
             .with(Capability::Inspect, true)
+            .with(Capability::EndProcess, declared.end_process)
     }
 
     /// What both sets offer.
@@ -126,13 +132,15 @@ impl CapabilitySet {
     }
 }
 
-/// What a child process Muster owns takes: text, answers and an
-/// interrupt. It has no window to inspect and no sidebar.
+/// What a child process Muster owns takes: text, answers, an interrupt,
+/// and End process, which stops the idle child until the next prompt
+/// (ADR 0540). It has no window to inspect and no sidebar.
 const CLI: CapabilitySet = CapabilitySet::NONE
     .with(Capability::Send, true)
     .with(Capability::Respond, true)
     .with(Capability::Questions, true)
-    .with(Capability::Interrupt, true);
+    .with(Capability::Interrupt, true)
+    .with(Capability::EndProcess, true);
 
 /// A Codex or Claude Code CLI child also takes a model and an effort: the
 /// runtime reads its catalog and journals the choice (ADR 0377).
@@ -683,6 +691,7 @@ mod tests {
                     (Capability::ModelOptions, declared.model_options),
                     (Capability::Organize, declared.organization),
                     (Capability::Inspect, true),
+                    (Capability::EndProcess, declared.end_process),
                 ] {
                     assert_eq!(
                         set.offers(capability),
@@ -768,7 +777,8 @@ mod tests {
                     Capability::Respond,
                     Capability::Interrupt,
                     Capability::Questions,
-                    Capability::ModelOptions
+                    Capability::ModelOptions,
+                    Capability::EndProcess
                 ]
             );
         }
@@ -779,10 +789,85 @@ mod tests {
                     Capability::Send,
                     Capability::Respond,
                     Capability::Interrupt,
-                    Capability::Questions
+                    Capability::Questions,
+                    Capability::EndProcess
                 ]
             );
         }
+    }
+
+    /// End process (ADR 0540): every CLI child Muster owns, a desktop app
+    /// only where its profile turns it on (Claude, not Codex), never a
+    /// cloud session, and never a desktop app session on a Windows host
+    /// whose adapter only sends.
+    #[test]
+    fn end_process_is_offered_for_cli_children_and_where_a_profile_declares_it() {
+        for provider in [
+            "claude-cli",
+            "codex-cli",
+            "claude",
+            "codex",
+            "orca",
+            "nobody",
+        ] {
+            assert!(
+                capabilities(provider, Domain::Cli)
+                    .unwrap()
+                    .offers(Capability::EndProcess),
+                "{provider}"
+            );
+        }
+        let app = |provider| capabilities(provider, Domain::App).unwrap();
+        assert!(app("claude").offers(Capability::EndProcess));
+        assert!(!app("codex").offers(Capability::EndProcess));
+        assert_eq!(
+            app("codex").availability(Capability::EndProcess),
+            Availability::Unsupported("ending its process")
+        );
+        for provider in ["claude", "codex"] {
+            assert!(
+                !capabilities(provider, Domain::Cloud)
+                    .unwrap()
+                    .offers(Capability::EndProcess),
+                "{provider}"
+            );
+        }
+        let none: [&str; 0] = [];
+        assert!(
+            !app("claude")
+                .both(host_limit("claude", Domain::App, "windows", &none))
+                .offers(Capability::EndProcess)
+        );
+        assert!(
+            app("claude")
+                .both(host_limit("claude", Domain::App, "macos", &none))
+                .offers(Capability::EndProcess)
+        );
+        let declared = |end_process| {
+            CapabilitySet::declared(&profile::Capabilities {
+                end_process,
+                ..profile::app("claude").unwrap().capabilities
+            })
+        };
+        assert!(declared(true).offers(Capability::EndProcess));
+        assert!(!declared(false).offers(Capability::EndProcess));
+    }
+
+    /// Each capability has its own bit, and ALL names each one once.
+    #[test]
+    fn every_capability_has_its_own_bit() {
+        let mut seen = 0u16;
+        for capability in Capability::ALL {
+            assert_eq!(seen & capability.bit(), 0, "{capability:?}");
+            seen |= capability.bit();
+            assert_eq!(
+                CapabilitySet::NONE
+                    .with(capability, true)
+                    .with(capability, false),
+                CapabilitySet::NONE
+            );
+        }
+        assert_eq!(CapabilitySet(seen), CapabilitySet::ALL);
     }
 
     #[test]

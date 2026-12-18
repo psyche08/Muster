@@ -1704,3 +1704,97 @@ async fn side_chats_are_sub_sessions_never_catalog_rows() {
         .map(|s| s.id);
     assert_eq!(owner.as_deref(), Some(ATTACHED));
 }
+
+/// ADR 0540, amending ADR 0212: Muster's archive of a CLI session also ends
+/// its idle child, and leaves the child of a session that is busy alone.
+/// Only the fixture's own children are ever signalled.
+#[cfg(unix)]
+#[tokio::test]
+async fn archiving_a_cli_session_ends_its_child_only_when_idle() {
+    use muster_agent::cli::{Action, runtime::NativeRuntime};
+    use muster_proto::v1::{AgentOrganizeRequest, agent_organize_request::Action as Organize};
+    use std::collections::HashMap;
+    let dir = tempfile::tempdir().unwrap();
+    let fixture =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-cli.py");
+    let runtime = NativeRuntime::with_programs(
+        &dir.path().join("cli"),
+        HashMap::from([("claude".to_owned(), fixture)]),
+    )
+    .unwrap();
+    let config = AgentConfig {
+        codex_home: None,
+        claude_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        poll: Duration::from_secs(60),
+        rescan: Duration::from_secs(60),
+        muster_archive: Some(dir.path().join("muster/session-archive.json")),
+        cli_runtime: Some(runtime),
+        ..AgentConfig::default()
+    };
+    let service = AgentService::start(config);
+    let cli = service.cli_source().unwrap().clone();
+    let (idle_cwd, busy_cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let idle = cli
+        .create(
+            idle_cwd.path().to_str().unwrap(),
+            "claude",
+            "create-idle",
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    let busy = cli
+        .create(
+            busy_cwd.path().to_str().unwrap(),
+            "claude",
+            "create-busy",
+            &HashMap::new(),
+        )
+        .await
+        .unwrap();
+    // A model read starts a child that runs no turn; a send leaves the
+    // other session's turn waiting on a prompt.
+    cli.model_options(&idle, None).await.unwrap();
+    cli.operation(&busy, "send", Action::Send("hello".into()))
+        .await
+        .unwrap();
+    let pid = |cwd: &std::path::Path| -> i32 {
+        std::fs::read_to_string(cwd.join("provider-requests.jsonl"))
+            .unwrap()
+            .lines()
+            .find_map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["pid"].as_i64()
+            })
+            .unwrap() as i32
+    };
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    let (idle_pid, busy_pid) = (pid(idle_cwd.path()), pid(busy_cwd.path()));
+    cli.discover().await.unwrap();
+    assert!(service.session(&idle).unwrap().process_endable);
+    assert!(!service.session(&busy).unwrap().process_endable);
+
+    let request = |session: &str| AgentOrganizeRequest {
+        session: session.into(),
+        action: Organize::Archive as i32,
+        ..Default::default()
+    };
+    assert!(service.archives_in_muster(&request(&idle)));
+    assert_eq!(service.organize(request(&idle)).await.unwrap(), idle);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while alive(idle_pid) {
+        assert!(
+            Instant::now() < deadline,
+            "the archived session's child outlived it"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!cli.session(&idle).unwrap().process_endable);
+    assert!(service.list(None, 0).iter().all(|s| s.id != idle));
+
+    assert_eq!(service.organize(request(&busy)).await.unwrap(), busy);
+    assert!(alive(busy_pid), "a busy session's child was ended");
+    assert_eq!(cli.session(&busy).unwrap().process_state, "running");
+}

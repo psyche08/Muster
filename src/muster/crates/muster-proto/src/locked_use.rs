@@ -89,6 +89,16 @@ pub fn digest(op: &v1::LockedUseOperation) -> [u8; 32] {
 mod tests {
     use super::*;
     use crate::v1;
+    /// End process (ADR 0540) signals only a process Muster verified on its
+    /// own host and drives no window, so it is not a Locked Use operation.
+    #[test]
+    fn end_process_is_not_a_locked_use_operation() {
+        let end = Req::AgentEndProcess(v1::AgentEndProcessRequest {
+            op_id: "end".into(),
+            session: "session".into(),
+        });
+        assert!(operation(&end).is_none());
+    }
     #[test]
     fn attachment_bytes_and_names_are_bound_to_presence_proof() {
         let mut send = v1::AgentSendRequest {

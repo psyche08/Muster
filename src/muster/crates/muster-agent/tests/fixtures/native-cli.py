@@ -50,10 +50,12 @@ def end():
         emit({'method':'item/completed','params':{'threadId':'thread-1','turnId':'turn-1','item':{'type':'agentMessage','id':'answer','text':'Verified **Rust** response'}}})
         emit({'method':'turn/completed','params':{'threadId':'thread-1','turn':{'id':'turn-1','status':'completed'}}})
 # Report the session environment and arguments this child was given, so a
-# test can check that they crossed from the create request into the process.
+# test can check that they crossed from the create request into the process,
+# and its pid, so a test can check that it exited (ADR 0540).
 if claude and '--resume' in sys.argv:
     note({'resume': sys.argv[sys.argv.index('--resume') + 1]})
-note({'env': {k: v for k, v in os.environ.items() if k.startswith('MUSTER_TEST_')}, 'argv': sys.argv[1:], 'path': os.environ.get('PATH')})
+note({'env': {k: v for k, v in os.environ.items() if k.startswith('MUSTER_TEST_')}, 'argv': sys.argv[1:], 'path': os.environ.get('PATH'),
+      'pid': os.getpid()})
 if '--bare' in sys.argv or 'model_provider="catboss"' in sys.argv:
     note({'profile': os.environ.get('CLAUDE_CONFIG_DIR' if claude else 'CODEX_HOME'),
           'has_oauth': 'CLAUDE_CODE_OAUTH_TOKEN' in os.environ,

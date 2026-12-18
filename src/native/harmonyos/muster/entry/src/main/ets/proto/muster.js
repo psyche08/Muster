@@ -1430,6 +1430,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IDeskRequest|null} [desk] Request desk
              * @property {muster.v1.IMonitorsRequest|null} [monitors] Request monitors
              * @property {muster.v1.IDeviceRequestInputMonitoringRequest|null} [deviceRequestInputMonitoring] Request deviceRequestInputMonitoring
+             * @property {muster.v1.IAgentEndProcessRequest|null} [agentEndProcess] Request agentEndProcess
              */
 
             /**
@@ -2127,17 +2128,25 @@ export const muster = $root.muster = (() => {
              */
             Request.prototype.deviceRequestInputMonitoring = null;
 
+            /**
+             * Request agentEndProcess.
+             * @member {muster.v1.IAgentEndProcessRequest|null|undefined} agentEndProcess
+             * @memberof muster.v1.Request
+             * @instance
+             */
+            Request.prototype.agentEndProcess = null;
+
             // OneOf field names bound to virtual getters and setters
             let $oneOfFields;
 
             /**
              * Request req.
-             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|undefined} req
+             * @member {"deviceInfo"|"deviceWatch"|"deviceSetRelay"|"deviceRequestAccessibility"|"deviceDebug"|"deviceSetCover"|"lockedUsePrepare"|"lockedUseExecute"|"lockedUseCancel"|"deviceRequestAutomation"|"networkStatus"|"networkCreate"|"networkInvite"|"networkJoin"|"networkPending"|"networkDecide"|"networkRemove"|"networkSetScopes"|"policyGet"|"policySet"|"terminalSessions"|"terminalAttach"|"terminalInput"|"terminalCreate"|"terminalResize"|"terminalClose"|"terminalHistory"|"agentTerminal"|"terminalRun"|"terminalRuns"|"agentList"|"agentWatch"|"agentMessages"|"agentSend"|"agentRespond"|"agentInterrupt"|"agentFiles"|"agentFile"|"agentGit"|"browserCall"|"browserSetup"|"agentChats"|"agentChatOpen"|"agentChatOptions"|"agentChatSetOptions"|"networkReaddress"|"networkRename"|"desktopUpdateLease"|"agentInspect"|"diagnosticsUpload"|"lockedUseRenew"|"lockedUseExtend"|"networkRefresh"|"orcaCreate"|"agentSideQuestion"|"agentComplete"|"devicePresence"|"networkPresence"|"deviceInstallPresence"|"agentSendStatus"|"forwardOpen"|"multica"|"multicaBrowse"|"agentNativeCreate"|"agentConfirmDelivered"|"vision"|"agentOrganize"|"agentScheduler"|"deviceRequestScreenRecording"|"multicaService"|"multicaMutation"|"deviceSetBlackout"|"agentDispatch"|"desktopSession"|"networkRetryVnet"|"networkSetAccessMode"|"voiceInput"|"transcribe"|"authorizeLoginKey"|"directoryList"|"reportPrepare"|"reportSubmit"|"desk"|"monitors"|"deviceRequestInputMonitoring"|"agentEndProcess"|undefined} req
              * @memberof muster.v1.Request
              * @instance
              */
             Object.defineProperty(Request.prototype, "req", {
-                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring"]),
+                get: $util.oneOfGetter($oneOfFields = ["deviceInfo", "deviceWatch", "deviceSetRelay", "deviceRequestAccessibility", "deviceDebug", "deviceSetCover", "lockedUsePrepare", "lockedUseExecute", "lockedUseCancel", "deviceRequestAutomation", "networkStatus", "networkCreate", "networkInvite", "networkJoin", "networkPending", "networkDecide", "networkRemove", "networkSetScopes", "policyGet", "policySet", "terminalSessions", "terminalAttach", "terminalInput", "terminalCreate", "terminalResize", "terminalClose", "terminalHistory", "agentTerminal", "terminalRun", "terminalRuns", "agentList", "agentWatch", "agentMessages", "agentSend", "agentRespond", "agentInterrupt", "agentFiles", "agentFile", "agentGit", "browserCall", "browserSetup", "agentChats", "agentChatOpen", "agentChatOptions", "agentChatSetOptions", "networkReaddress", "networkRename", "desktopUpdateLease", "agentInspect", "diagnosticsUpload", "lockedUseRenew", "lockedUseExtend", "networkRefresh", "orcaCreate", "agentSideQuestion", "agentComplete", "devicePresence", "networkPresence", "deviceInstallPresence", "agentSendStatus", "forwardOpen", "multica", "multicaBrowse", "agentNativeCreate", "agentConfirmDelivered", "vision", "agentOrganize", "agentScheduler", "deviceRequestScreenRecording", "multicaService", "multicaMutation", "deviceSetBlackout", "agentDispatch", "desktopSession", "networkRetryVnet", "networkSetAccessMode", "voiceInput", "transcribe", "authorizeLoginKey", "directoryList", "reportPrepare", "reportSubmit", "desk", "monitors", "deviceRequestInputMonitoring", "agentEndProcess"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -2339,6 +2348,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.MonitorsRequest.encode(message.monitors, writer.uint32(/* id 347, wireType 2 =*/2778).fork(), q + 1).ldelim();
                 if (message.deviceRequestInputMonitoring != null && Object.hasOwnProperty.call(message, "deviceRequestInputMonitoring"))
                     $root.muster.v1.DeviceRequestInputMonitoringRequest.encode(message.deviceRequestInputMonitoring, writer.uint32(/* id 348, wireType 2 =*/2786).fork(), q + 1).ldelim();
+                if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
+                    $root.muster.v1.AgentEndProcessRequest.encode(message.agentEndProcess, writer.uint32(/* id 352, wireType 2 =*/2818).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -2714,6 +2725,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 348: {
                             message.deviceRequestInputMonitoring = $root.muster.v1.DeviceRequestInputMonitoringRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 352: {
+                            message.agentEndProcess = $root.muster.v1.AgentEndProcessRequest.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     default:
@@ -26866,6 +26881,7 @@ export const muster = $root.muster = (() => {
              * @property {number|Long|null} [lastTurnUnix] AgentSession lastTurnUnix
              * @property {muster.v1.ITurnProgress|null} [turnProgress] AgentSession turnProgress
              * @property {string|null} [composerSuggestionState] AgentSession composerSuggestionState
+             * @property {boolean|null} [processEndable] AgentSession processEndable
              */
 
             /**
@@ -27142,6 +27158,14 @@ export const muster = $root.muster = (() => {
             AgentSession.prototype.composerSuggestionState = "";
 
             /**
+             * AgentSession processEndable.
+             * @member {boolean} processEndable
+             * @memberof muster.v1.AgentSession
+             * @instance
+             */
+            AgentSession.prototype.processEndable = false;
+
+            /**
              * Creates a new AgentSession instance using the specified properties.
              * @function create
              * @memberof muster.v1.AgentSession
@@ -27235,6 +27259,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.v1.TurnProgress.encode(message.turnProgress, writer.uint32(/* id 31, wireType 2 =*/250).fork(), q + 1).ldelim();
                 if (message.composerSuggestionState != null && Object.hasOwnProperty.call(message, "composerSuggestionState"))
                     writer.uint32(/* id 32, wireType 2 =*/258).string(message.composerSuggestionState);
+                if (message.processEndable != null && Object.hasOwnProperty.call(message, "processEndable"))
+                    writer.uint32(/* id 33, wireType 0 =*/264).bool(message.processEndable);
                 return writer;
             };
 
@@ -27402,6 +27428,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 32: {
                             message.composerSuggestionState = reader.string();
+                            break;
+                        }
+                    case 33: {
+                            message.processEndable = reader.bool();
                             break;
                         }
                     default:
@@ -32999,6 +33029,155 @@ export const muster = $root.muster = (() => {
             };
 
             return AgentInterruptRequest;
+        })();
+
+        v1.AgentEndProcessRequest = (function() {
+
+            /**
+             * Properties of an AgentEndProcessRequest.
+             * @memberof muster.v1
+             * @interface IAgentEndProcessRequest
+             * @property {string|null} [opId] AgentEndProcessRequest opId
+             * @property {string|null} [session] AgentEndProcessRequest session
+             */
+
+            /**
+             * Constructs a new AgentEndProcessRequest.
+             * @memberof muster.v1
+             * @classdesc Represents an AgentEndProcessRequest.
+             * @implements IAgentEndProcessRequest
+             * @constructor
+             * @param {muster.v1.IAgentEndProcessRequest=} [properties] Properties to set
+             */
+            function AgentEndProcessRequest(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentEndProcessRequest opId.
+             * @member {string} opId
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @instance
+             */
+            AgentEndProcessRequest.prototype.opId = "";
+
+            /**
+             * AgentEndProcessRequest session.
+             * @member {string} session
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @instance
+             */
+            AgentEndProcessRequest.prototype.session = "";
+
+            /**
+             * Creates a new AgentEndProcessRequest instance using the specified properties.
+             * @function create
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {muster.v1.IAgentEndProcessRequest=} [properties] Properties to set
+             * @returns {muster.v1.AgentEndProcessRequest} AgentEndProcessRequest instance
+             */
+            AgentEndProcessRequest.create = function create(properties) {
+                return new AgentEndProcessRequest(properties);
+            };
+
+            /**
+             * Encodes the specified AgentEndProcessRequest message. Does not implicitly {@link muster.v1.AgentEndProcessRequest.verify|verify} messages.
+             * @function encode
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {muster.v1.IAgentEndProcessRequest} message AgentEndProcessRequest message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentEndProcessRequest.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.opId != null && Object.hasOwnProperty.call(message, "opId"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.opId);
+                if (message.session != null && Object.hasOwnProperty.call(message, "session"))
+                    writer.uint32(/* id 2, wireType 2 =*/18).string(message.session);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentEndProcessRequest message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.v1.AgentEndProcessRequest} AgentEndProcessRequest
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentEndProcessRequest.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.v1.AgentEndProcessRequest();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.opId = reader.string();
+                            break;
+                        }
+                    case 2: {
+                            message.session = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentEndProcessRequest
+             * @function getTypeUrl
+             * @memberof muster.v1.AgentEndProcessRequest
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentEndProcessRequest.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.v1.AgentEndProcessRequest";
+            };
+
+            return AgentEndProcessRequest;
         })();
 
         v1.AgentFilesRequest = (function() {
@@ -47424,6 +47603,7 @@ export const muster = $root.muster = (() => {
              * @property {muster.v1.IMulticaMutation|null} [multicaMutation] Intent multicaMutation
              * @property {boolean|null} [multicaMutationAcknowledge] Intent multicaMutationAcknowledge
              * @property {muster.v1.IVisionRequest|null} [vision] Intent vision
+             * @property {muster.app.IAgentEndProcess|null} [agentEndProcess] Intent agentEndProcess
              * @property {muster.v1.IVoiceInputRequest|null} [voiceInput] Intent voiceInput
              * @property {muster.app.IVoiceTranscribe|null} [voiceTranscribe] Intent voiceTranscribe
              * @property {muster.app.INewSessionSelect|null} [newSessionSelect] Intent newSessionSelect
@@ -47813,6 +47993,14 @@ export const muster = $root.muster = (() => {
              * @instance
              */
             Intent.prototype.vision = null;
+
+            /**
+             * Intent agentEndProcess.
+             * @member {muster.app.IAgentEndProcess|null|undefined} agentEndProcess
+             * @memberof muster.app.Intent
+             * @instance
+             */
+            Intent.prototype.agentEndProcess = null;
 
             /**
              * Intent voiceInput.
@@ -48243,12 +48431,12 @@ export const muster = $root.muster = (() => {
 
             /**
              * Intent it.
-             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
+             * @member {"refresh"|"navigate"|"dismiss"|"createNetwork"|"showInvite"|"joinNetwork"|"decideJoin"|"removeDevice"|"setMemberPresence"|"setScopes"|"renameDevice"|"setNetworkAccessMode"|"setPolicy"|"editApplicationAccess"|"selectDevice"|"setRelay"|"requestAccessibility"|"requestScreenRecording"|"openBrowser"|"browserSetup"|"browserRun"|"setRequireLockedUseAuth"|"setCover"|"setBlackout"|"cancelLockedUse"|"setDeviceLockedUse"|"desktopSetupAction"|"desktopSession"|"setDesktopStreamSettings"|"openRemote"|"endDesktopSession"|"remoteType"|"desktopUpdateAction"|"multica"|"multicaBrowse"|"multicaSelect"|"multicaService"|"multicaMutation"|"multicaMutationAcknowledge"|"vision"|"agentEndProcess"|"voiceInput"|"voiceTranscribe"|"newSessionSelect"|"newSessionBrowse"|"newSessionCreate"|"report"|"openAgents"|"agentCatalogAction"|"agentOrganize"|"orcaCreate"|"openAgent"|"agentSend"|"resolveAgentSend"|"agentRespond"|"agentInterrupt"|"agentLoadEarlier"|"openDesktopChats"|"desktopChatOpen"|"chatOptionsLoad"|"chatSetOptions"|"composerAction"|"uploadDiagnostics"|"sideChatAction"|"composerComplete"|"openTerminals"|"openTerminal"|"terminalKey"|"terminalText"|"terminalCreate"|"terminalResize"|"openSsh"|"closeTerminal"|"terminalPaste"|"sessionTerminalAction"|"requestTerminalAuthorization"|"codeAction"|"openFiles"|"openFile"|"openGit"|"openChange"|"openFileLink"|"setPushToken"|"sessionViewApplied"|"nativeCreate"|"agentLoadWork"|"fileGuard"|"setLocale"|"appUpdateAction"|"menuPanel"|"menuAction"|"desk"|"monitors"|"openSettings"|undefined} it
              * @memberof muster.app.Intent
              * @instance
              */
             Object.defineProperty(Intent.prototype, "it", {
-                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
+                get: $util.oneOfGetter($oneOfFields = ["refresh", "navigate", "dismiss", "createNetwork", "showInvite", "joinNetwork", "decideJoin", "removeDevice", "setMemberPresence", "setScopes", "renameDevice", "setNetworkAccessMode", "setPolicy", "editApplicationAccess", "selectDevice", "setRelay", "requestAccessibility", "requestScreenRecording", "openBrowser", "browserSetup", "browserRun", "setRequireLockedUseAuth", "setCover", "setBlackout", "cancelLockedUse", "setDeviceLockedUse", "desktopSetupAction", "desktopSession", "setDesktopStreamSettings", "openRemote", "endDesktopSession", "remoteType", "desktopUpdateAction", "multica", "multicaBrowse", "multicaSelect", "multicaService", "multicaMutation", "multicaMutationAcknowledge", "vision", "agentEndProcess", "voiceInput", "voiceTranscribe", "newSessionSelect", "newSessionBrowse", "newSessionCreate", "report", "openAgents", "agentCatalogAction", "agentOrganize", "orcaCreate", "openAgent", "agentSend", "resolveAgentSend", "agentRespond", "agentInterrupt", "agentLoadEarlier", "openDesktopChats", "desktopChatOpen", "chatOptionsLoad", "chatSetOptions", "composerAction", "uploadDiagnostics", "sideChatAction", "composerComplete", "openTerminals", "openTerminal", "terminalKey", "terminalText", "terminalCreate", "terminalResize", "openSsh", "closeTerminal", "terminalPaste", "sessionTerminalAction", "requestTerminalAuthorization", "codeAction", "openFiles", "openFile", "openGit", "openChange", "openFileLink", "setPushToken", "sessionViewApplied", "nativeCreate", "agentLoadWork", "fileGuard", "setLocale", "appUpdateAction", "menuPanel", "menuAction", "desk", "monitors", "openSettings"]),
                 set: $util.oneOfSetter($oneOfFields)
             });
 
@@ -48466,6 +48654,8 @@ export const muster = $root.muster = (() => {
                     $root.muster.app.OpenSettings.encode(message.openSettings, writer.uint32(/* id 374, wireType 2 =*/2994).fork(), q + 1).ldelim();
                 if (message.appUpdateAction != null && Object.hasOwnProperty.call(message, "appUpdateAction"))
                     $root.muster.app.AppUpdateAction.encode(message.appUpdateAction, writer.uint32(/* id 417, wireType 2 =*/3338).fork(), q + 1).ldelim();
+                if (message.agentEndProcess != null && Object.hasOwnProperty.call(message, "agentEndProcess"))
+                    $root.muster.app.AgentEndProcess.encode(message.agentEndProcess, writer.uint32(/* id 419, wireType 2 =*/3354).fork(), q + 1).ldelim();
                 return writer;
             };
 
@@ -48661,6 +48851,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 93: {
                             message.vision = $root.muster.v1.VisionRequest.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 419: {
+                            message.agentEndProcess = $root.muster.app.AgentEndProcess.decode(reader, reader.uint32(), undefined, long + 1);
                             break;
                         }
                     case 340: {
@@ -56912,6 +57106,140 @@ export const muster = $root.muster = (() => {
             return AgentOrganize;
         })();
 
+        app.AgentEndProcess = (function() {
+
+            /**
+             * Properties of an AgentEndProcess.
+             * @memberof muster.app
+             * @interface IAgentEndProcess
+             * @property {string|null} [rowKey] AgentEndProcess rowKey
+             */
+
+            /**
+             * Constructs a new AgentEndProcess.
+             * @memberof muster.app
+             * @classdesc Represents an AgentEndProcess.
+             * @implements IAgentEndProcess
+             * @constructor
+             * @param {muster.app.IAgentEndProcess=} [properties] Properties to set
+             */
+            function AgentEndProcess(properties) {
+                if (properties)
+                    for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                        if (properties[keys[i]] != null && keys[i] !== "__proto__")
+                            this[keys[i]] = properties[keys[i]];
+            }
+
+            /**
+             * AgentEndProcess rowKey.
+             * @member {string} rowKey
+             * @memberof muster.app.AgentEndProcess
+             * @instance
+             */
+            AgentEndProcess.prototype.rowKey = "";
+
+            /**
+             * Creates a new AgentEndProcess instance using the specified properties.
+             * @function create
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {muster.app.IAgentEndProcess=} [properties] Properties to set
+             * @returns {muster.app.AgentEndProcess} AgentEndProcess instance
+             */
+            AgentEndProcess.create = function create(properties) {
+                return new AgentEndProcess(properties);
+            };
+
+            /**
+             * Encodes the specified AgentEndProcess message. Does not implicitly {@link muster.app.AgentEndProcess.verify|verify} messages.
+             * @function encode
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {muster.app.IAgentEndProcess} message AgentEndProcess message or plain object to encode
+             * @param {$protobuf.Writer} [writer] Writer to encode to
+             * @returns {$protobuf.Writer} Writer
+             */
+            AgentEndProcess.encode = function encode(message, writer, q) {
+                if (!writer)
+                    writer = $Writer.create();
+                if (q === undefined)
+                    q = 0;
+                if (q > $util.recursionLimit)
+                    throw Error("max depth exceeded");
+                if (message.rowKey != null && Object.hasOwnProperty.call(message, "rowKey"))
+                    writer.uint32(/* id 1, wireType 2 =*/10).string(message.rowKey);
+                return writer;
+            };
+
+            /**
+             * Decodes an AgentEndProcess message from the specified reader or buffer.
+             * @function decode
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+             * @param {number} [length] Message length if known beforehand
+             * @returns {muster.app.AgentEndProcess} AgentEndProcess
+             * @throws {Error} If the payload is not a reader or valid buffer
+             * @throws {$protobuf.util.ProtocolError} If required fields are missing
+             */
+            AgentEndProcess.decode = function decode(reader, length, error, long) {
+                if (!(reader instanceof $Reader))
+                    reader = $Reader.create(reader);
+                if (long === undefined)
+                    long = 0;
+                if (long > $Reader.recursionLimit)
+                    throw Error("maximum nesting depth exceeded");
+                let end, message;
+                if (length === undefined)
+                    end = reader.len;
+                else {
+                    end = reader.pos + length;
+                    if (end > reader.len)
+                        throw RangeError("index out of range");
+                    length = reader.len;
+                    reader.len = end;
+                }
+                message = new $root.muster.app.AgentEndProcess();
+                while (reader.pos < end) {
+                    let tag = reader.uint32();
+                    if (tag === error)
+                        break;
+                    switch (tag >>> 3) {
+                    case 1: {
+                            message.rowKey = reader.string();
+                            break;
+                        }
+                    default:
+                        reader.skipType(tag & 7, long);
+                        break;
+                    }
+                }
+                if (length !== undefined) {
+                    if (reader.pos !== end)
+                        throw RangeError("index out of range");
+                    reader.len = length;
+                }
+                return message;
+            };
+
+            /**
+             * Gets the default type url for AgentEndProcess
+             * @function getTypeUrl
+             * @memberof muster.app.AgentEndProcess
+             * @static
+             * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+             * @returns {string} The default type url
+             */
+            AgentEndProcess.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+                if (typeUrlPrefix === undefined) {
+                    typeUrlPrefix = "type.googleapis.com";
+                }
+                return typeUrlPrefix + "/muster.app.AgentEndProcess";
+            };
+
+            return AgentEndProcess;
+        })();
+
         app.AgentOrganizationTarget = (function() {
 
             /**
@@ -57112,6 +57440,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [activity] AgentCatalogRow activity
              * @property {string|null} [activityHint] AgentCatalogRow activityHint
              * @property {boolean|null} [canArchive] AgentCatalogRow canArchive
+             * @property {boolean|null} [canEndProcess] AgentCatalogRow canEndProcess
              */
 
             /**
@@ -57251,6 +57580,14 @@ export const muster = $root.muster = (() => {
             AgentCatalogRow.prototype.canArchive = false;
 
             /**
+             * AgentCatalogRow canEndProcess.
+             * @member {boolean} canEndProcess
+             * @memberof muster.app.AgentCatalogRow
+             * @instance
+             */
+            AgentCatalogRow.prototype.canEndProcess = false;
+
+            /**
              * Creates a new AgentCatalogRow instance using the specified properties.
              * @function create
              * @memberof muster.app.AgentCatalogRow
@@ -57309,6 +57646,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 14, wireType 2 =*/114).string(message.activity);
                 if (message.activityHint != null && Object.hasOwnProperty.call(message, "activityHint"))
                     writer.uint32(/* id 15, wireType 2 =*/122).string(message.activityHint);
+                if (message.canEndProcess != null && Object.hasOwnProperty.call(message, "canEndProcess"))
+                    writer.uint32(/* id 16, wireType 0 =*/128).bool(message.canEndProcess);
                 return writer;
             };
 
@@ -57406,6 +57745,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 13: {
                             message.canArchive = reader.bool();
+                            break;
+                        }
+                    case 16: {
+                            message.canEndProcess = reader.bool();
                             break;
                         }
                     default:
@@ -71420,6 +71763,7 @@ export const muster = $root.muster = (() => {
              * @property {string|null} [currentEffort] ChatView currentEffort
              * @property {boolean|null} [modelEditable] ChatView modelEditable
              * @property {muster.app.IComposerVoiceView|null} [voice] ChatView voice
+             * @property {string|null} [endProcessKey] ChatView endProcessKey
              */
 
             /**
@@ -71819,6 +72163,14 @@ export const muster = $root.muster = (() => {
             ChatView.prototype.voice = null;
 
             /**
+             * ChatView endProcessKey.
+             * @member {string} endProcessKey
+             * @memberof muster.app.ChatView
+             * @instance
+             */
+            ChatView.prototype.endProcessKey = "";
+
+            /**
              * Creates a new ChatView instance using the specified properties.
              * @function create
              * @memberof muster.app.ChatView
@@ -71945,6 +72297,8 @@ export const muster = $root.muster = (() => {
                     writer.uint32(/* id 47, wireType 0 =*/376).bool(message.modelEditable);
                 if (message.voice != null && Object.hasOwnProperty.call(message, "voice"))
                     $root.muster.app.ComposerVoiceView.encode(message.voice, writer.uint32(/* id 48, wireType 2 =*/386).fork(), q + 1).ldelim();
+                if (message.endProcessKey != null && Object.hasOwnProperty.call(message, "endProcessKey"))
+                    writer.uint32(/* id 55, wireType 2 =*/442).string(message.endProcessKey);
                 return writer;
             };
 
@@ -72178,6 +72532,10 @@ export const muster = $root.muster = (() => {
                         }
                     case 48: {
                             message.voice = $root.muster.app.ComposerVoiceView.decode(reader, reader.uint32(), undefined, long + 1);
+                            break;
+                        }
+                    case 55: {
+                            message.endProcessKey = reader.string();
                             break;
                         }
                     default:

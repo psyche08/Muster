@@ -461,12 +461,18 @@ pub(super) fn chat_options(state: &mut State, ctx: &Ctx, set: Option<(String, St
 /// desktop app's pickers are read through Accessibility, and even an app
 /// with its own local interface (Orca IDE) is a Locked Use operation when a
 /// remote device asks a locked Mac.
+///
+/// Only while the session's CLI child is running (ADR 0540, amending ADR
+/// 0377): reading models starts a child for a session that has none, so
+/// opening a chat would leave one behind for nothing. The composer's model
+/// menu (`ChatOptionsLoad`) still reads them, starting a child if it must.
 pub(super) fn auto_options(state: &mut State, ctx: &Ctx) {
     let Some(chat) = &state.chat else { return };
     if chat.options_auto
         || chat.options.is_some()
         || chat.options_busy
         || !state.foreground
+        || chat.session.process_state != "running"
         || !reads_options_quietly(&chat.session)
         || !crate::render::chooses_model(state, &chat.session)
     {
@@ -747,5 +753,47 @@ mod quiet_options_tests {
         let mut read_only = session("codex-cli:00:01", "codex-cli", "cli");
         read_only.read_only = true;
         assert!(!reads_options_quietly(&read_only));
+    }
+
+    /// ADR 0540 amends ADR 0377: opening a CLI chat whose child is not
+    /// running reads no models, since the read would start a child only to
+    /// leave it behind. The composer's model menu still reads them.
+    #[tokio::test]
+    async fn opening_a_cli_chat_reads_models_only_while_its_child_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = crate::update::menu_bar::tests::context(dir.path()).await;
+        let mut state = State::new(false, Some("local".into()));
+        let mut cli = session("codex-cli:00:01", "codex-cli", "cli");
+        cli.device_id = "local".into();
+        let flags = |state: &State| {
+            let chat = state.chat.as_ref().unwrap();
+            (chat.options_auto, chat.options_busy)
+        };
+        for process in ["", "unknown", "ended"] {
+            cli.process_state = process.into();
+            state.chat = Some(crate::state::Chat {
+                device: "local".into(),
+                session: cli.clone(),
+                ..Default::default()
+            });
+            auto_options(&mut state, &ctx);
+            assert_eq!(flags(&state), (false, false), "{process:?}");
+            super::super::intent(
+                &mut state,
+                &ctx,
+                app::Intent {
+                    it: Some(It::ChatOptionsLoad(app::ChatOptionsLoad {})),
+                },
+            );
+            assert_eq!(flags(&state), (false, true), "the menu still reads");
+        }
+        cli.process_state = "running".into();
+        state.chat = Some(crate::state::Chat {
+            device: "local".into(),
+            session: cli,
+            ..Default::default()
+        });
+        auto_options(&mut state, &ctx);
+        assert_eq!(flags(&state), (true, true));
     }
 }

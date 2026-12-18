@@ -271,6 +271,7 @@ internal sealed class Desktop : Form
         browserPanel.Intent += Send;
         chatSidebar.Intent += Send;
         agentSidebar.Intent += Send;
+        agentSidebar.ConfirmEndProcess += key => ConfirmEndProcess(key, fromChat: false);
         queue.Intent += Send;
         lockedUse.Intent += Send;
         requireLockedUseAuth.Click += (_, _) => Send(new() { SetRequireLockedUseAuth = !requireLockedUseAuth.Checked });
@@ -599,6 +600,22 @@ internal sealed class Desktop : Form
             current.Chat is { CanEndSideChat: true } active && active.DeviceId == chat.DeviceId &&
             active.Session?.Id == chat.Session?.Id && active.Draft?.Key == key)
             core.Send(request);
+    }
+
+    // End process (ADR 0540) for the row key captured when the row menu or chat action was built. Cancel is the
+    // default, and the key is confirmed only while the same surface still offers it, before and after the
+    // question (ADR 0272); Rust checks it again when the intent arrives.
+    bool ConfirmEndProcess(string key, bool fromChat)
+    {
+        bool Offered() => key.Length > 0 && current is {} v && (fromChat
+            ? v.Screen == Page.Chat && v.Chat?.EndProcessKey == key
+            : v.Agents?.Sections.Any(s => s.Rows.Any(r => r.Key == key && r.CanEndProcess)) == true);
+        if (!Offered()) return false;
+        string question = string.Join(Environment.NewLine + Environment.NewLine,
+            L.T("agent_end_process_confirm_title"), L.T("agent_end_process_confirm_body"));
+        var answer = MessageBox.Show(this, question, L.T("agent_end_process"),
+            MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        return answer == DialogResult.OK && Offered();
     }
 
     void Go(Page page) => Send(new() { Navigate = new() { Screen = page } });
@@ -1342,6 +1359,12 @@ internal sealed class Desktop : Form
                     Act(L.T("chat_start_side_chat"), () => new() { SideChatAction = new() });
                 if (chatView.CanEndSideChat)
                     AddAction(L.T("chat_end_side_chat"), () => ConfirmEndSideChat(chatView));
+                if (chatView.EndProcessKey is { Length: > 0 } endKey)
+                    AddAction(L.T("agent_end_process"), () =>
+                    {
+                        if (ConfirmEndProcess(endKey, fromChat: true))
+                            Send(new() { AgentEndProcess = new() { RowKey = endKey } });
+                    });
                 if (chatView.HasNewer)
                     Act(L.T("chat_newer_messages"), () => new() { AgentLoadEarlier = new() { Newer = true } });
                 if (chatView.CanInterrupt)

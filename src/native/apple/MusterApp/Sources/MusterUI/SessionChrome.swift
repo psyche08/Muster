@@ -24,6 +24,8 @@ struct SessionChromeModel: Equatable {
     var canBrowseFiles = false
     var canCreateSideChat = false
     var canEndSideChat = false
+    /// Rust offers End process for this session (ChatView.end_process_key).
+    var canEndProcess = false
     var terminalAvailable = false
 }
 
@@ -35,6 +37,8 @@ struct SessionChromeActions {
     var files: () -> Void = {}
     var git: () -> Void = {}
     var sideChat: (Bool) -> Void = { _ in }
+    /// Opens the End process confirmation, which `ChatView` owns (ADR 0540).
+    var endProcess: () -> Void = {}
 }
 
 struct SessionChromeHeader: View {
@@ -203,6 +207,11 @@ struct SessionChromeHeader: View {
             if model.canBrowseFiles {
                 ChromeIconButton(systemImage: "folder", help: String(localized: "Files")) { actions.files() }
                 ChromeIconButton(systemImage: "arrow.triangle.branch", help: "Git") { actions.git() }
+            }
+            if model.canEndProcess {
+                ChromeIconButton(systemImage: "power", help: String(localized: "End Process")) { actions.endProcess() }
+                    .accessibilityLabel(String(localized: "End Process"))
+                    .accessibilityIdentifier("session-chrome-end-process")
             }
         }
         .padding(.leading, SessionChromeMetrics.headerUtilitiesMargin)

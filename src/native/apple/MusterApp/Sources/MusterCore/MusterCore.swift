@@ -260,6 +260,12 @@ public final class MusterCore: MusterShell {
     public func agentOrganize(_ rowKey: String, action: Muster_V1_AgentOrganizeRequest.Action, section: String = "", name: String = "") {
         send(.agentOrganize(Muster_App_AgentOrganize.with { $0.rowKey = rowKey; $0.action = action; $0.sectionID = section; $0.name = name }))
     }
+    /// Ends the idle process behind one session (ADR 0540): a catalog row's
+    /// key or the open chat's `endProcessKey`, captured when the confirmation
+    /// opened. Rust re-checks it, sends the request and shows the result.
+    public func agentEndProcess(_ key: String) {
+        send(.agentEndProcess(Muster_App_AgentEndProcess.with { $0.rowKey = key }))
+    }
     public func agentCatalogAction(_ kind: Muster_App_AgentCatalogAction.Kind, value: String) {
         send(.agentCatalogAction(Muster_App_AgentCatalogAction.with { $0.kind = kind; $0.value = value }))
     }

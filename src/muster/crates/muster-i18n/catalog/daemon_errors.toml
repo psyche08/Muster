@@ -2325,3 +2325,13 @@ zh-Hans = "待接收的交接过多"
 [handoff_missing]
 en = "No handoff is waiting for this session"
 zh-Hans = "本会话没有待接收的交接"
+
+[end_process_not_offered]
+en = "This session has no process Muster can end"
+zh-Hans = "这个会话没有 Muster 可以结束的进程"
+note = "Sent as unavailable: End process (ADR 0540) for a session kind it does not cover."
+
+[end_process_needs_operation_id]
+en = "End process needs an operation ID"
+zh-Hans = "结束进程需要操作 ID"
+note = "Sent as invalid: End process (ADR 0540) is ledgered, so a retry never signals twice."

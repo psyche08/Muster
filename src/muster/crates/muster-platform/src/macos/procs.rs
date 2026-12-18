@@ -343,7 +343,7 @@ pub fn claude_runtime_sessions() -> Vec<(
         let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
-        let Some(registration) = muster_agent::claude_runtime::parse(&bytes, pid) else {
+        let Some(mut registration) = muster_agent::claude_runtime::parse(&bytes, pid) else {
             continue;
         };
         let state = match super::codesign::observe_process_start(pid) {
@@ -359,6 +359,14 @@ pub fn claude_runtime_sessions() -> Vec<(
             Ok(_) => ProcessState::Ended,
             Err(_) => ProcessState::Unknown,
         };
+        // Only an idle interactive worker could be offered End process
+        // (ADR 0540); its children are read for nothing else.
+        if state == ProcessState::Running
+            && registration.idle_since().is_some()
+            && registration.own_interactive()
+        {
+            registration.quiet_children = super::terminate::worker_children_quiet(pid);
+        }
         out.push((registration, state));
     }
     out

@@ -100,6 +100,17 @@ impl AgentService {
                 .catalog
                 .get(&session.id)
                 .map_or(0, Discovered::modified_unix);
+            // Archiving a CLI session also ends its idle child (ADR 0540,
+            // amending ADR 0212). A busy child is left alone: its activity
+            // brings the session back anyway.
+            if Domain::of(&session.id) == Domain::Cli
+                && let Some(cli) = &self.cli
+            {
+                match cli.release(&session.id).await {
+                    Ok(_) | Err(Error::Conflict(_)) => {}
+                    Err(error) => return Err(error),
+                }
+            }
             self.archive
                 .archive(&session.id, session.updated_unix.max(modified))?;
             if Domain::of(&session.id) == Domain::Cli {

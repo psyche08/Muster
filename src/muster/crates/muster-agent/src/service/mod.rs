@@ -6,6 +6,8 @@ mod chats;
 mod cloud;
 mod control;
 mod controllers;
+#[cfg(target_os = "macos")]
+mod end_process;
 mod files;
 mod history;
 mod interactions;
@@ -17,3 +19,6 @@ mod runtime;
 mod scan;
 mod titles;
 mod watch;
+
+#[cfg(target_os = "macos")]
+pub use end_process::EndDeps;

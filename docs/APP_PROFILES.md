@@ -80,6 +80,7 @@ ChatGPT and Claude remain AX-controlled Apps, with no event-only Hook plugin.
 | `interrupt` | A running turn can be interrupted |
 | `files` | The session's working tree, files and git history can be browsed |
 | `model_options` | Native agent and Chat modes offer model and effort choices |
+| `end_process` | The idle process serving one session may be ended; off unless declared. Only `claude.toml` declares it, for Claude Code desktop workers on macOS, and the host still verifies each worker right before it signals ([ADR 0540](adr/0540-end-a-sessions-idle-process.md)) |
 
 A profile has at most one of `[controls]`, `[plugin]` and `[runtime]`: an
 app is driven through controls its profile records, through Muster's plugin
