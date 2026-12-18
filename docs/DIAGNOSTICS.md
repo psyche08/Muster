@@ -23,9 +23,9 @@ Every diagnostic follows these rules:
   one-way digest prefixes.
 - **Never a decision.** A diagnostic does not gate a send, cause a retry,
   change an outcome or count as a business event. Losing one is harmless.
-- **Bounded.** Diagnostic rows and `app.log` have a size limit and a fixed
-  rotation. `musterd.log` and `l4forwarder.log` are not rotated yet (see
-  [Limits](#limits)).
+- **Bounded.** Diagnostic rows and every log file have a size limit and a
+  fixed rotation: past its limit a log becomes `<name>.1`, replacing the one
+  before.
 - **A repeat is not news.** A retry loop warns when a failure is new and
   logs repeats at `debug`.
 
@@ -33,9 +33,9 @@ Every diagnostic follows these rules:
 
 | Record | Written by | Location | Bound |
 |---|---|---|---|
-| `musterd.log` | musterd (`--log`) | `muster_paths::log_dir()` | none: appended, not rotated |
+| `musterd.log`, `musterd.log.1` | musterd (`--log`) | `muster_paths::log_dir()` | 16 MiB each |
 | `app.log`, `app.log.1` | macOS app, through `muster_log_init_file` | same directory | 8 MiB each |
-| `l4forwarder.log` | the l4forwarder add-on, started by musterd | same directory | none: appended, not rotated |
+| `l4forwarder.log`, `l4forwarder.log.1` | the l4forwarder add-on's standard error, copied by musterd | same directory | 8 MiB each |
 | `performance.jsonl`, `performance.previous.jsonl` | Apple shells, rows from Shared Rust | the app's diagnostics directory (mode 0700) | 2 MiB each |
 | `log-upload.json` | musterd's uploader | beside the store, mode 0600 | cursors and salt only |
 | `vision.config` | musterd | musterd's store | settings only; the key is in the keychain |
@@ -46,6 +46,23 @@ development app logs beside its development daemon. iOS, Android and
 HarmonyOS apps log to stderr.
 
 ## Local logs
+
+All three logs are written through `muster_paths::RotatingFile`
+(`crates/muster-paths/src/log_file.rs`). Each `write` is one record, so a
+record never spans two files. When a record would take the file past its
+limit, the file is renamed to `<name>.1`, replacing the previous one, and a
+new file starts; a file already past the limit when it is opened rotates
+before its next record. If the rename fails (another process holds the
+file on Windows), records keep going to the current file and the rename is
+tried again after another sixteenth of the limit. On Windows the new file's
+creation time is set to now, because NTFS would otherwise give it the old
+file's, and the uploader tells files apart by it.
+
+musterd runs the l4forwarder add-on with its standard error on a pipe. A
+thread of musterd's own copies each line into `l4forwarder.log`, so a busy
+daemon executor never holds up the forwarder, and a line that cannot be
+written is dropped rather than leaving the add-on blocked on a full pipe.
+Output with no newline is cut every 64 KiB.
 
 `muster_log_init_file(level)` in `crates/muster-ffi/src/log_file.rs` logs as
 `muster_log_init` does and also appends to `app.log`. The macOS app calls it
@@ -160,8 +177,9 @@ musterd ── log_upload ──▶ muster-logs::collect ─▶ redact ─▶ wi
   one, and never sooner than a random 2 to 10 minutes after start. Then
   hourly. A failure retries after 5 minutes, doubling to an hour.
 - **Cursors.** `log-upload.json` holds a cursor per stream (`musterd`, `app`,
-  `l4forwarder`) and inode, so rotating `app.log` to `app.log.1` finishes the
-  old file before the new one starts at zero. A shorter file than its cursor
+  `l4forwarder`) and inode. Each stream's `.1` file is read before its
+  current one, so a rotation finishes the old file before the new one starts
+  at zero. A shorter file than its cursor
   starts over. Only whole lines go. A file seen for the first time sends
   only its last 256 KiB. One upload carries at most 2 MiB of raw text per
   file; an older backlog is skipped and its size reported. Cursors advance
@@ -216,7 +234,8 @@ from Settings, or from the iOS conversation menu with that session chosen.
 1. **Prepare.** `ReportPrepareRequest` names up to 8 sessions, a
    description, and whether to include logs. musterd checks each session
    against its provider's read permission. It collects the last 1 MiB of
-   each Muster log, cut at a line, and the last 500 messages of each session
+   each Muster log stream, cut at a line: the current file's tail, and the
+   end of its `.1` file only for what the current file lacks, and the last 500 messages of each session
    as Markdown, with tool calls cut to 2,000 characters. Everything goes
    through the upload redactor with the same salt, so pseudonyms match the
    hourly uploads. The daemon holds the report for 15 minutes, at most four
@@ -281,8 +300,5 @@ Run Rust commands from `src/muster`.
 - The collector's unit has no outbound address filter, because filing
   reports needs HTTPS to GitHub. A host that never files reports can restore
   the filter (see the deployment README).
-- `musterd.log` and `l4forwarder.log` grow without rotation. The hourly
-  upload sends at most 2 MiB of each per hour and skips an older backlog, but
-  the local files are not bounded.
 - Phones keep their diagnostics local; they reach a developer only when the
   owner exports or sends them.

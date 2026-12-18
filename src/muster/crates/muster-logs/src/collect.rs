@@ -33,14 +33,17 @@ impl Source {
 }
 
 /// A desktop's log files (`muster_paths::log_dir`), older content of a
-/// stream first: the app's rotated file before its current one.
+/// stream first: each rotated `.1` file before its current one.
 pub fn default_sources(log_dir: &Path) -> Vec<Source> {
-    vec![
-        Source::new("musterd", log_dir.join("musterd.log")),
-        Source::new("app", log_dir.join("app.log.1")),
-        Source::new("app", log_dir.join("app.log")),
-        Source::new("l4forwarder", log_dir.join("l4forwarder.log")),
-    ]
+    ["musterd", "app", "l4forwarder"]
+        .into_iter()
+        .flat_map(|stream| {
+            [
+                Source::new(stream, log_dir.join(format!("{stream}.log.1"))),
+                Source::new(stream, log_dir.join(format!("{stream}.log"))),
+            ]
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,29 +361,33 @@ mod tests {
 
     #[test]
     fn a_rotated_file_is_finished_before_the_new_one_starts_at_zero() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("app.log");
-        append(&log, "a\n");
-        let sources = default_sources(dir.path());
-        let mut state = State::fresh();
-        let first = scan(&state, &sources, &limits());
-        state.commit(&first, 1);
-        append(&log, "b\n");
-        std::fs::rename(&log, dir.path().join("app.log.1")).unwrap();
-        append(&log, "c\n");
-        let after = scan(&state, &sources, &limits());
-        assert_eq!(
-            sent(&after),
-            [("app".into(), "b\n".into()), ("app".into(), "c\n".into())]
-        );
-        assert_eq!(after.pending[0].start, 2);
-        assert_eq!(after.pending[1].start, 0);
-        state.commit(&after, 2);
-        // The previous generation is replaced on the next rotation and drops out.
-        std::fs::rename(&log, dir.path().join("app.log.1")).unwrap();
-        let next = scan(&state, &sources, &limits());
-        assert!(next.pending.is_empty());
-        assert_eq!(next.cursors.len(), 1);
+        for stream in ["musterd", "app", "l4forwarder"] {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join(format!("{stream}.log"));
+            let previous = dir.path().join(format!("{stream}.log.1"));
+            append(&log, "a\n");
+            let sources = default_sources(dir.path());
+            let mut state = State::fresh();
+            let first = scan(&state, &sources, &limits());
+            state.commit(&first, 1);
+            append(&log, "b\n");
+            std::fs::rename(&log, &previous).unwrap();
+            append(&log, "c\n");
+            let after = scan(&state, &sources, &limits());
+            assert_eq!(
+                sent(&after),
+                [(stream.into(), "b\n".into()), (stream.into(), "c\n".into())]
+            );
+            assert_eq!(after.pending[0].start, 2);
+            assert_eq!(after.pending[1].start, 0);
+            state.commit(&after, 2);
+            // The previous generation is replaced on the next rotation and
+            // drops out.
+            std::fs::rename(&log, &previous).unwrap();
+            let next = scan(&state, &sources, &limits());
+            assert!(next.pending.is_empty(), "{stream}");
+            assert_eq!(next.cursors.len(), 1, "{stream}");
+        }
     }
 
     #[test]

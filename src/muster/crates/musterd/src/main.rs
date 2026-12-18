@@ -15,6 +15,9 @@ const CONTROLLED_ONLY: bool = cfg!(all(
 ));
 
 const DEFAULT_KIND: &str = if CONTROLLED_ONLY { "server" } else { "desktop" };
+/// Past this size `musterd.log` becomes `musterd.log.1`. A busy desktop
+/// writes a few MiB a day, so the pair holds about a week and a half.
+const DAEMON_LOG_LIMIT: u64 = 16 << 20;
 
 #[derive(Parser, Debug)]
 #[command(name = "musterd", about = "Muster device daemon")]
@@ -28,7 +31,8 @@ struct Args {
     #[arg(long)]
     dir: Option<PathBuf>,
     /// Log to a file in the platform's log directory (macOS:
-    /// ~/Library/Logs/Muster/musterd.log) instead of stderr; for launchd
+    /// ~/Library/Logs/Muster/musterd.log, with the previous 16 MiB in
+    /// musterd.log.1) instead of stderr; for launchd
     #[arg(long)]
     log: bool,
     /// Unix socket path (default <dir>/musterd.sock)
@@ -198,10 +202,9 @@ async fn run(main_thread: Option<MainThread>) -> anyhow::Result<()> {
         if create_dir {
             std::fs::create_dir_all(&dir)?;
         }
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("musterd.log"))?;
+        // Kept to two files (ADR 0022); env_logger writes one record per
+        // call, so a record never spans them.
+        let file = muster_paths::RotatingFile::open(dir.join("musterd.log"), DAEMON_LOG_LIMIT)?;
         logger.target(env_logger::Target::Pipe(Box::new(file)));
     }
     logger.init();

@@ -45,9 +45,17 @@ replaces".
   `muster_paths::log_dir()`: `~/Library/Logs/Muster` on macOS, or
   `$MUSTER_DIR` when set, so a development app logs beside its development
   daemon. (was 0137)
+- Every log is kept to two files by `muster_paths::RotatingFile`: past its
+  limit `<name>` becomes `<name>.1`, replacing the old one, and a record
+  never spans the two. The limits are 16 MiB for `musterd.log` and 8 MiB
+  for `app.log` and `l4forwarder.log`. A failed rename keeps appending to
+  the current file and tries again later; losing records would be worse
+  than a long file. (was 0137; amended 2026-12-18)
+- musterd pipes the l4forwarder add-on's standard error and copies each
+  line into `l4forwarder.log` on a thread of its own, so a busy executor
+  never blocks the forwarder. (amended 2026-12-18)
 - The app opens the file through `muster_log_init_file(level)` in
-  `muster-ffi`. At 8 MiB `app.log` becomes `app.log.1`, replacing the old
-  one, so the pair stays near 16 MiB. Each launch starts with
+  `muster-ffi`, at 8 MiB per file. Each launch starts with
   `app log opened, pid N`. If the file cannot be opened, logging stays on
   stderr with one warning. The format matches `musterd.log`. (was 0137)
 - iOS, Android and HarmonyOS log to stderr, where their tools collect it.
@@ -147,8 +155,9 @@ replaces".
 - The first upload comes an hour after the last acknowledged one, never
   sooner than a random 2 to 10 minutes after start. A failure retries after 5
   minutes, doubling up to an hour. (was 0228)
-- `log-upload.json` (mode 0600) holds one cursor per stream and inode, so a
-  rotation keeps its place. Only whole lines are sent. A file seen for the
+- `log-upload.json` (mode 0600) holds one cursor per stream and inode, and
+  each stream's `.1` file is read before its current one, so a rotation
+  keeps its place. Only whole lines are sent. A file seen for the
   first time sends only its last 256 KiB. One upload carries at most 2 MiB of
   raw text per file; an older backlog is skipped and its size reported.
   Cursors advance only on 2xx or a permanent refusal (400, 413, 415, 422).
@@ -204,7 +213,8 @@ replaces".
   report. `ReportPrepareRequest` names up to 8 sessions, a description, and
   whether to include logs. Each session is checked against its provider's
   read permission. (was 0391)
-- The report holds the last 1 MiB of each Muster log, cut at a line, and the
+- The report holds the last 1 MiB of each Muster log stream, cut at a line
+  (a `.1` file fills only what its current file lacks), and the
   last 500 messages of each session as Markdown, with tool calls cut to
   2,000 characters. Everything, the description included, goes through the
   upload's redactor with the same salt. The daemon holds a prepared report
@@ -305,8 +315,6 @@ replaces".
   distinct answer, instead of one per attempt.
 - Model application timing proves the model was applied, not that a frame
   was drawn.
-- `musterd.log` and `l4forwarder.log` are appended without rotation. No
-  archived record bounded them; this is an open gap, not a decision.
 
 ## Verification
 
@@ -358,5 +366,19 @@ prerequisites in §5.
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-18: `musterd.log` and `l4forwarder.log` are rotated like
+  `app.log`. They had been appended without a bound; one desktop's
+  `musterd.log` had reached 70 MB in three weeks. The rotation moved from
+  `muster-ffi` into `muster_paths::RotatingFile` so all three logs share it.
+  musterd now pipes the add-on's output instead of handing it the file,
+  since the add-on cannot rename a file it only inherited. The uploader and
+  problem reports read each stream's `.1` file first, and a report still
+  takes at most 1 MiB per stream. Alternatives: a copy-and-truncate by
+  musterd would lose lines written during the copy; rotation inside the
+  add-on would tie its release to musterd's flag. Verified by unit tests in
+  `muster-paths`, `muster-ffi`, `muster-logs` and `musterd` (`l4forwarder`,
+  including a real child process on Unix), and by `cargo check` for Windows
+  and Linux targets.

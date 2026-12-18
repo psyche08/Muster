@@ -2500,6 +2500,9 @@ dependencies = [
 [[package]]
 name = "muster-paths"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "muster-platform"

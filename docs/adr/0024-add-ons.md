@@ -68,8 +68,9 @@ replaces". Each add-on's README is its fact document.
   settle; a 5 second poll is used only where the platform has no watcher.
   The watcher is created on a blocking task. (was 0107, 0108)
 - A helper that exits on its own restarts after 1 s, doubling to 60 s; a run
-  of 60 s resets the delay. Output goes to `l4forwarder.log` in musterd's log
-  directory. A phone's embedded daemon never starts it. (was 0107)
+  of 60 s resets the delay. Its standard error goes through a pipe to
+  `l4forwarder.log` in musterd's log directory, kept to two files of 8 MiB
+  ([ADR 0022](0022-diagnostics.md)). A phone's embedded daemon never starts it. (was 0107)
 - The helper cannot outlive musterd: it runs with `--supervised` and exits
   when its standard input closes. Stopping closes the input, waits 2 s, then
   kills; dropping the supervisor kills (`kill_on_drop`). (was 0107)
