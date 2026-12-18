@@ -208,8 +208,12 @@ impl Recovery {
 pub const INVALID_ELEMENT: i32 = -25202;
 /// `kAXErrorCannotComplete`: the call failed or the app did not answer.
 pub const CANNOT_COMPLETE: i32 = -25204;
-/// `kAXErrorActionUnsupported`.
-pub const ACTION_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorAttributeUnsupported`: the element has no such attribute, so a
+/// value or focus write reached nothing that acts.
+pub const ATTRIBUTE_UNSUPPORTED: i32 = -25205;
+/// `kAXErrorActionUnsupported`: the element has no such action, so a press
+/// reached nothing that acts.
+pub const ACTION_UNSUPPORTED: i32 = -25206;
 /// `kAXErrorAPIDisabled`: the process is not, or no longer, trusted.
 /// Seen with a stale TCC grant after the binary changed (ADR 0006).
 pub const API_DISABLED: i32 = -25211;
@@ -228,8 +232,8 @@ const NOT_ANSWERING_SHARE: f64 = 0.9;
 ///   or stale, and nothing reached the app.
 /// - `CANNOT_COMPLETE` after at least 90% of the timeout is the app not
 ///   answering; sooner it is an ordinary failed read.
-/// - A delivering call that met `INVALID_ELEMENT` or `ACTION_UNSUPPORTED`
-///   did not reach a control that acts. Every other error on a delivering
+/// - A delivering call that met `INVALID_ELEMENT`, `ATTRIBUTE_UNSUPPORTED`
+///   or `ACTION_UNSUPPORTED` did not reach a control that acts. Every other error on a delivering
 ///   call reached the app and may have taken effect: its outcome is
 ///   unknown and nothing repeats it.
 pub fn classify_status(
@@ -247,12 +251,15 @@ pub fn classify_status(
     let kind = match code {
         API_DISABLED => Kind::PermissionMissing,
         INVALID_ELEMENT => Kind::Stale,
-        ACTION_UNSUPPORTED if delivering => Kind::NotFound,
+        ATTRIBUTE_UNSUPPORTED | ACTION_UNSUPPORTED if delivering => Kind::NotFound,
         _ if not_answering => Kind::AppNotResponding,
         _ => Kind::NodeRead,
     };
     let failure = AxFailure::new(kind, stage).with_code(code);
-    let refused = matches!(code, API_DISABLED | INVALID_ELEMENT | ACTION_UNSUPPORTED);
+    let refused = matches!(
+        code,
+        API_DISABLED | INVALID_ELEMENT | ATTRIBUTE_UNSUPPORTED | ACTION_UNSUPPORTED
+    );
     Some(if delivering && !refused {
         failure.after_delivery()
     } else {
@@ -563,8 +570,9 @@ mod tests {
             classify(CANNOT_COMPLETE, 250, true).kind,
             Kind::AppNotResponding
         );
-        // Any status other than "no such element or action" reached the app.
-        for code in [-25200, -25201, -25203, -25206, -25212] {
+        // Any status other than "no such element, attribute or action"
+        // reached the app.
+        for code in [-25200, -25201, -25203, -25212, -25213] {
             assert_eq!(
                 classify(code, 1, true).class,
                 Class::UnknownOutcome,
@@ -578,11 +586,20 @@ mod tests {
         let gone = classify(INVALID_ELEMENT, 1, true);
         assert_eq!((gone.kind, gone.class), (Kind::Stale, Class::Transient));
         assert!(matches!(gone.into_error("m"), Error::Unavailable(_)));
-        let unsupported = classify(ACTION_UNSUPPORTED, 1, true);
+        // The values are the system header's: -25205 is
+        // kAXErrorAttributeUnsupported and -25206 kAXErrorActionUnsupported.
         assert_eq!(
-            (unsupported.kind, unsupported.class),
-            (Kind::NotFound, Class::Definite)
+            (ATTRIBUTE_UNSUPPORTED, ACTION_UNSUPPORTED),
+            (-25205, -25206)
         );
+        for code in [ATTRIBUTE_UNSUPPORTED, ACTION_UNSUPPORTED] {
+            let unsupported = classify(code, 1, true);
+            assert_eq!(
+                (unsupported.kind, unsupported.class, unsupported.code),
+                (Kind::NotFound, Class::Definite, Some(code))
+            );
+            assert_eq!(unsupported.recovery(), Recovery::CheckAppView);
+        }
         let disabled = classify(API_DISABLED, 1, true);
         assert_eq!(
             (disabled.kind, disabled.class),
