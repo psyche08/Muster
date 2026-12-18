@@ -71,8 +71,13 @@ pub(crate) fn prepare(
     let redactor = report::redactor(state.salt_bytes().unwrap_or_default(), &identity.names);
     let mut files = Vec::new();
     if logs && let Some(dir) = muster_paths::log_dir() {
-        for source in muster_logs::collect::default_sources(&dir) {
-            let Ok(text) = report::log_tail(&source.path, report::LOG_TAIL) else {
+        let sources = muster_logs::collect::default_sources(&dir);
+        let budgets = report::tail_budgets(&sources, report::LOG_TAIL);
+        for (source, budget) in sources.iter().zip(budgets) {
+            if budget == 0 {
+                continue;
+            }
+            let Ok(text) = report::log_tail(&source.path, budget) else {
                 continue;
             };
             if text.trim().is_empty() {

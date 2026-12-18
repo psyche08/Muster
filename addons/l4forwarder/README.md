@@ -82,7 +82,7 @@ rename into place) are picked up too:
 |---|---|
 | Program | `/Applications/Muster.app/Contents/Helpers/l4forwarder` (beside `musterd` on other platforms) |
 | Configuration | `~/Library/Application Support/Muster/l4forwarder.json` |
-| Log | `~/Library/Logs/Muster/l4forwarder.log` |
+| Log | `~/Library/Logs/Muster/l4forwarder.log`, with the previous 8 MiB in `l4forwarder.log.1` |
 
 - **Restarts.** If the helper exits on its own, musterd starts it again after
   1 s, doubling the delay up to a minute. A run of a minute or longer resets

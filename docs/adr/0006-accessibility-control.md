@@ -97,8 +97,12 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   `UnknownOutcome`: something may have been delivered and nothing repeats)
   and a stable kind name. `kAXErrorAPIDisabled` (-25211) is
   `PermissionMissing`; `kAXErrorCannotComplete` (-25204) after most of the
-  messaging timeout is `AppNotResponding`; a delivering call that fails
-  with anything but -25202 or -25205 is `UnknownOutcome` (was 0343, 0414).
+  messaging timeout is `AppNotResponding`. A delivering call that fails
+  with -25202 (`kAXErrorInvalidUIElement`), -25205
+  (`kAXErrorAttributeUnsupported`) or -25206 (`kAXErrorActionUnsupported`)
+  reached nothing that acts: the first is `Stale`, the other two are
+  `NotFound`, and all three are refusals. Any other error on a delivering
+  call is `UnknownOutcome` (was 0343, 0414; amended 2026-12-18).
 - **Recovery keys.** A failure carries one stable recovery key in
   `OpResult.recovery`: `retry`, `wait_for_app`, `check_app_before_retry`,
   `unlock_mac`, `toggle_accessibility`, `show_window`, `show_window_space`,
@@ -379,12 +383,6 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
   state machine and several state-machine moves to Shared Rust. The
   platform adapter still holds part of the send and question sequencing
   (was 0343).
-- `ax_engine::failure` names -25205 "action unsupported", but the system
-  header calls -25205 `kAXErrorAttributeUnsupported` and -25206
-  `kAXErrorActionUnsupported`. A press that meets -25206 is therefore
-  classified `UnknownOutcome`, not `Definite`. This is safe (nothing
-  repeats) but can show `check_app_before_retry` where nothing happened.
-  Correcting the table is open (was 0414, 0534).
 - Records about CatDesk control are obsolete: that app is no longer
   supported (was 0343; see [ADR 0013](0013-agent-providers.md)).
 
@@ -464,5 +462,16 @@ screen is [ADR 0004](0004-locked-use.md). Orca terminals are
 
 ## Amendments
 
-None yet. Later changes to this decision rewrite the sections above and add a
-dated entry here: what changed, why, and how it was verified.
+Later changes to this decision rewrite the sections above and add a dated
+entry here: what changed, why, and how it was verified.
+
+- 2026-12-18: the failure table follows the system header. `ax_engine::failure`
+  had named -25205 "action unsupported"; the header calls it
+  `kAXErrorAttributeUnsupported`, and `kAXErrorActionUnsupported` is
+  -25206. A press on an element without the action therefore came back
+  `UnknownOutcome` and asked the person to check the app although nothing
+  had happened. Both codes on a delivering call are now `NotFound`
+  (`Definite`, `check_app_view`), and neither is treated as delivered. The
+  constants are `ATTRIBUTE_UNSUPPORTED` and `ACTION_UNSUPPORTED`. Verified
+  by the `failure` unit tests in `muster-agent`, which also pin both values
+  to the header's.

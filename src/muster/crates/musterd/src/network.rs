@@ -400,6 +400,16 @@ impl Daemon {
                 // Its model and effort, chosen before the first message (ADR 0007).
                 services.push("agent.native_create.options.v1".to_string());
                 services.push("agent.native_create.orca_agent.v1".to_string());
+                // Only where Orca keeps its data, so a Mac without Orca is
+                // not offered for it (ADR 0011).
+                if self
+                    .config
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.orca.home.is_some())
+                {
+                    services.push(muster_proto::ORCA_IDE_CREATE.to_string());
+                }
             }
         }
         if self.terminal().is_some() {

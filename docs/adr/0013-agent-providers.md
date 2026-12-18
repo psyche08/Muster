@@ -83,7 +83,8 @@ footers [ADR 0010](0010-conversation-view.md).
   replaced by a CLI session, and a provider without a host API is not shown
   as if it had one. (was 0093)
 - **Creation.** `route::creatable()` lists the providers that can create a
-  session, in the order each driver ranks itself: Claude, then Codex. How a
+  session, in the order each driver ranks itself: Claude, Codex, then
+  Orca. How a
   session is created is [ADR 0007](0007-native-desktop-sessions.md) and
   [ADR 0008](0008-native-cli-sessions.md). (was 0341)
 

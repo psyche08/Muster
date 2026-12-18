@@ -117,11 +117,10 @@ Kinds have stable log names: `stale`, `node_read`, `node_limit`,
 `binding_changed`, `receipt_missing`, `permission_missing`,
 `identity_unproven`, `app_not_responding`, `other_space`. AX error -25211
 is `PermissionMissing`; -25204 after most of the messaging timeout is
-`AppNotResponding`; a delivering call that fails with anything other than
--25202 (invalid element) or -25205 is `UnknownOutcome`. The code names
--25205 "action unsupported", but the system header calls it
-`kAXErrorAttributeUnsupported`; the real `kAXErrorActionUnsupported`
-(-25206) is therefore classified `UnknownOutcome`.
+`AppNotResponding`. A delivering call that fails with -25202 (invalid
+element) is `Stale`, and with -25205 (attribute unsupported) or -25206
+(action unsupported) `NotFound`: nothing was delivered. Any other error on
+a delivering call is `UnknownOutcome`.
 
 Muster drives only the agent apps its profiles name. It has no arbitrary-app
 actions (no `computer.*` methods, clipboard paste, arbitrary hotkeys,

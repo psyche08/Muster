@@ -4177,7 +4177,7 @@ async fn desktop_session_creation_validates_first_and_keeps_only_refused_input()
         .map(|m| m.device_id.as_str())
         .collect();
     assert_eq!(hosts, ["mini"], "only an online Mac hosts a desktop app");
-    assert_eq!(view.native_create_apps, ["claude", "codex"]);
+    assert_eq!(view.native_create_apps, ["claude", "codex", "orca-ide"]);
     let input = app::NativeCreate {
         device_id: "mini".into(),
         provider: "codex".into(),
@@ -5049,6 +5049,97 @@ async fn the_new_session_form_offers_every_provider_and_routes_the_creation() {
     assert_eq!(opened(&mut state), "mini");
     state.agents.device_id = "*".into();
     assert_eq!(opened(&mut state), "mini");
+}
+
+/// Orca is offered last, and only on a Mac that says Orca keeps its data
+/// there; its optional field then names an Orca agent, and a creation
+/// elsewhere is refused before anything is sent.
+#[tokio::test]
+async fn the_new_session_form_offers_orca_only_where_the_mac_has_it() {
+    let (_dir, ctx, mut state) = phone().await;
+    state.network = Some(network_of(vec![
+        mac("mini", "online"),
+        mac("studio", "online"),
+    ]));
+    let host = |orca: bool| v1::DeviceInfo {
+        platform: "macos".into(),
+        services: [
+            "agent",
+            "agent.native_create.v1",
+            "agent.native_create.orca_agent.v1",
+        ]
+        .into_iter()
+        .chain(orca.then_some(muster_proto::ORCA_IDE_CREATE))
+        .map(str::to_owned)
+        .collect(),
+        ..Default::default()
+    };
+    state.manual_devices.insert("mini".into(), host(false));
+    state.manual_devices.insert("studio".into(), host(true));
+    let apps = |state: &State, device: &str| -> Vec<String> {
+        new_session::devices(state)
+            .into_iter()
+            .find(|d| d.device_id == device)
+            .unwrap()
+            .providers
+            .into_iter()
+            .filter(|p| p.kind == "app")
+            .map(|p| p.id)
+            .collect()
+    };
+    assert_eq!(apps(&state, "mini"), ["claude", "codex"]);
+    assert_eq!(apps(&state, "studio"), ["claude", "codex", "orca-ide"]);
+
+    new_session::select(
+        &mut state,
+        &ctx,
+        app::NewSessionSelect {
+            device_id: "studio".into(),
+            provider: "orca-ide".into(),
+        },
+    );
+    let form = crate::render::view_model(&state)
+        .agents
+        .unwrap()
+        .new_session
+        .unwrap();
+    assert_eq!(form.provider, "orca-ide");
+    assert!(form.selects_orca_agent);
+    assert!(form.models.iter().any(|m| m == "dsh"));
+
+    // Not offered on that Mac: refused here, nothing is sent.
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "mini".into(),
+            provider: "orca-ide".into(),
+            directory: "/srv/example".into(),
+            prompt: "Synthetic first message".into(),
+            ..Default::default()
+        },
+    );
+    assert!(!state.agents.native_creating);
+
+    // Offered: the agent travels as Orca's, not as a model.
+    new_session::create(
+        &mut state,
+        &ctx,
+        app::NewSessionCreate {
+            device_id: "studio".into(),
+            provider: "orca-ide".into(),
+            directory: "/srv/example".into(),
+            prompt: "Synthetic first message".into(),
+            model: "dsh".into(),
+            ..Default::default()
+        },
+    );
+    assert!(state.agents.native_creating);
+    let draft = state.agents.native_create_draft.as_ref().unwrap();
+    assert_eq!(
+        (draft.provider.as_str(), draft.model.as_str()),
+        ("orca-ide", "dsh")
+    );
 }
 
 #[tokio::test]
