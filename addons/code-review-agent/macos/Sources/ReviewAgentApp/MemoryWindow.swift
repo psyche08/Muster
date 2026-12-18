@@ -107,7 +107,7 @@ struct KnowledgeRepoCard: View {
                 }
                 Text("\(repo.notProposed) not proposed yet")
                 if let proposal = repo.proposal {
-                    if let link = proposal.url.flatMap { URL(string: $0) } {
+                    if let link = proposal.url.flatMap({ URL(string: $0) }) {
                         Link(destination: link) {
                             Label("Open proposal", systemImage: "arrow.up.right.square")
                         }
