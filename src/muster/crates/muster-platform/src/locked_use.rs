@@ -66,6 +66,12 @@ pub trait LockedUseOs: Send + Sync {
     /// Starts the OS authorization flow; never supplies/reads credentials.
     async fn request_unlock(&self, check: UnlockCheck) -> Result<(), String>;
     fn lock(&self);
+    /// Whether the OS lock screen is on the display now. The console can
+    /// read locked before it is drawn (ADR 0544). May block briefly; a
+    /// platform that cannot tell answers true.
+    fn lock_screen_shown(&self) -> bool {
+        true
+    }
     /// Authenticates an accepted plugin connection. UID alone is insufficient.
     #[cfg(unix)]
     fn plugin_peer(&self, stream: &std::os::unix::net::UnixStream) -> bool;

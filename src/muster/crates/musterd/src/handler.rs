@@ -3472,6 +3472,100 @@ async fn quiet_before_send(
     .await
 }
 
+/// Whether an error from preparing an Accessibility send means
+/// Accessibility could not reach the conversation before typing (ADR 0543).
+#[cfg(target_os = "macos")]
+fn accessibility_unreachable(error: &Error) -> bool {
+    use muster_agent::route::AccessibilityFailure;
+    accessibility_failure(error) == AccessibilityFailure::Unreachable
+}
+
+#[cfg(target_os = "macos")]
+fn accessibility_failure(error: &Error) -> muster_agent::route::AccessibilityFailure {
+    use muster_agent::route::AccessibilityFailure;
+    match error {
+        Error::Unavailable(_)
+        | Error::NotFound(_)
+        | Error::Busy(_)
+        | Error::Timeout(_)
+        | Error::Conflict(_) => AccessibilityFailure::Unreachable,
+        _ => AccessibilityFailure::Other,
+    }
+}
+
+/// Accessibility could not reach a running app's conversation and typed
+/// nothing: the app's own channel (Codex app-server IPC, the Claude peer)
+/// carries the prompt in the same provider FIFO and ledger entry (ADR
+/// 0543). Without such a channel, or once the console authorization
+/// ended, the Accessibility error stands. Never starts the app.
+#[cfg(target_os = "macos")]
+async fn send_without_accessibility(
+    agent: &Arc<muster_agent::AgentService>,
+    session: &str,
+    text: &str,
+    accessibility: Error,
+    fell_back: &std::sync::atomic::AtomicBool,
+) -> Result<String, Error> {
+    use muster_agent::claude_peer::PeerSend;
+    use muster_agent::control_guard;
+    use std::sync::atomic::Ordering;
+    let not_started = control_guard::current_delivery().is_some_and(|d| d.not_started());
+    if !muster_agent::route::accessibility_send_falls_back(
+        accessibility_failure(&accessibility),
+        not_started,
+    ) || control_guard::check().is_err()
+    {
+        return Err(accessibility);
+    }
+    match agent.desktop_writer(session, codex_owner).await {
+        Ok((Some(writer), _)) => {
+            log::info!(
+                "Agent send target={session:?}: Accessibility could not reach the conversation, using desktop app-server IPC: {accessibility}"
+            );
+            fell_back.store(true, Ordering::Release);
+            return Ok(writer.send(agent, session, text).await?);
+        }
+        Ok((None, issue)) => {
+            log::info!(
+                "Agent send target={session:?}: no desktop app-server IPC after Accessibility: {issue:?}"
+            );
+        }
+        Err(error) => {
+            log::info!(
+                "Agent send target={session:?}: desktop app-server IPC refused after Accessibility: {error}"
+            );
+        }
+    }
+    let peer = match agent
+        .claude_peer(
+            session,
+            muster_platform::macos::codesign::claude_desktop_worker,
+        )
+        .await
+    {
+        Ok(Some(peer)) => peer,
+        Ok(None) => return Err(accessibility),
+        Err(error) => {
+            log::info!(
+                "Agent send target={session:?}: Claude peer refused after Accessibility: {error}"
+            );
+            return Err(accessibility);
+        }
+    };
+    log::info!(
+        "Agent send target={session:?}: Accessibility could not reach the conversation, using the Claude peer: {accessibility}"
+    );
+    fell_back.store(true, Ordering::Release);
+    match peer.send(agent, session, text).await? {
+        PeerSend::Confirmed(id) => Ok(id),
+        // The peer was lost before submission: nothing went either way.
+        PeerSend::UseAccessibility => {
+            fell_back.store(false, Ordering::Release);
+            Err(accessibility)
+        }
+    }
+}
+
 /// Stay in the same provider FIFO and ledger entry, keeping any prepared
 /// attachments and the original operation's unconfirmed-write guard.
 #[cfg(target_os = "macos")]
@@ -3602,9 +3696,16 @@ where
 
 #[cfg(any(windows, target_os = "macos"))]
 fn explain_native_send(response: &mut Resp, reason: Text) {
+    let route = if cfg!(windows) { "UI Automation" } else { "AX" };
+    explain_send_route(response, reason, route);
+}
+
+/// Names the route a prompt took instead of its first one, and why, in
+/// the result the sender sees. A duplicate keeps its earlier words.
+#[cfg(any(windows, target_os = "macos"))]
+fn explain_send_route(response: &mut Resp, reason: Text, route: &str) {
     use muster_agent::display_text::{k, keyed_with};
     let Resp::OpResult(r) = response else { return };
-    let route = if cfg!(windows) { "UI Automation" } else { "AX" };
     let args = [("route", route.to_owned())];
     let text = match Status::try_from(r.status) {
         Ok(Status::Applied) => keyed_with(k::agents::IPC_AX, &args, &[("reason", reason)]),
@@ -3869,8 +3970,21 @@ async fn native_operation(
             )));
         }
     }
+    // A prompt to a running desktop app takes Accessibility first; the
+    // app's own channels carry it only when Accessibility could not reach
+    // the conversation (ADR 0543). Nothing here starts the app.
+    #[cfg(target_os = "macos")]
+    let ax_first = !plugin
+        && matches!(&request, Req::AgentSend(_))
+        && muster_agent::route::send_takes_accessibility_first(
+            daemon.platform().accessibility(),
+            crate::agent_bridge::session_app_running(agent, &session),
+        );
+    #[cfg(windows)]
+    let ax_first = false;
     #[cfg(any(windows, target_os = "macos"))]
     let (writer, ipc_issue) = if !plugin
+        && !ax_first
         && matches!(&request, Req::AgentSend(_))
         && daemon.platform().accessibility() == Some(true)
     {
@@ -3884,6 +3998,7 @@ async fn native_operation(
     }
     #[cfg(target_os = "macos")]
     let peer = if !plugin
+        && !ax_first
         && writer.is_none()
         && matches!(&request, Req::AgentSend(_))
         && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
@@ -3926,14 +4041,32 @@ async fn native_operation(
     let native = !plugin && writer.is_none() && !ipc_answer;
     #[cfg(not(any(windows, target_os = "macos")))]
     let native = !plugin && !ipc_answer;
+    // Why Accessibility could not prepare a prompt it was to carry first,
+    // for the app's own channel inside the same ledger entry (ADR 0543).
+    #[cfg(target_os = "macos")]
+    let ax_failed = &std::sync::Mutex::new(None::<Error>);
+    #[cfg(target_os = "macos")]
+    let ax_fell_back = &std::sync::atomic::AtomicBool::new(false);
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut native = native;
     if native && matches!(&request, Req::AgentSend(_)) {
         require_accessibility()?;
-        if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session) {
-            crate::agent_bridge::quiet_window(daemon, app)
-                .await
-                .inspect_err(|error| {
-                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=foreground_window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-                })?;
+        if let Some((app, _)) = crate::agent_bridge::session_app(agent, &session)
+            && let Err(error) = crate::agent_bridge::quiet_window(daemon, app).await
+        {
+            log::warn!(
+                "Agent {what} op={op_id:?} target={session:?}: native preparation failed before ledger phase=foreground_window elapsed_ms={}: {error}",
+                preparation_started.elapsed().as_millis()
+            );
+            #[cfg(target_os = "macos")]
+            if ax_first && accessibility_unreachable(&error) {
+                *ax_failed.lock().unwrap() = Some(error);
+                native = false;
+            } else {
+                return Err(error);
+            }
+            #[cfg(not(target_os = "macos"))]
+            return Err(error);
         }
     }
     #[cfg(target_os = "macos")]
@@ -3960,22 +4093,37 @@ async fn native_operation(
         if let Some(error) = refused {
             return Err(error);
         }
+        let accessibility = async {
+            #[cfg(target_os = "macos")]
+            if matches!(action, NativePreparation::Send)
+                && native
+                && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
+            {
+                quiet_before_send(agent, &session).await.inspect_err(|error| {
+                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                })?;
+            }
+            if native {
+                crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, action)
+                .await
+                .inspect_err(|error| {
+                    log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
+                })?;
+            }
+            Ok::<(), Error>(())
+        };
+        let prepared = accessibility.await;
+        // Accessibility typed nothing yet: the submission decides whether
+        // the app's own channel carries the prompt (ADR 0543).
         #[cfg(target_os = "macos")]
-        if matches!(action, NativePreparation::Send)
-            && native
-            && crate::agent_bridge::drives_desktop(daemon.platform().as_ref())
-        {
-            quiet_before_send(agent, &session).await.inspect_err(|error| {
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=quiet_input elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-            })?;
-        }
-        if native {
-            crate::agent_bridge::prepare_native_request(daemon, agent.clone(), &session, action)
-            .await
-            .inspect_err(|error| {
-                log::warn!("Agent {what} op={op_id:?} target={session:?}: native preparation failed phase=window elapsed_ms={}: {error}", preparation_started.elapsed().as_millis());
-            })?;
-        }
+        let prepared = match prepared {
+            Err(error) if ax_first && accessibility_unreachable(&error) => {
+                *ax_failed.lock().unwrap() = Some(error);
+                Ok(())
+            }
+            prepared => prepared,
+        };
+        prepared?;
         let route = if native {
             "native"
         } else if plugin {
@@ -4066,6 +4214,19 @@ async fn native_operation(
                         })
                         .await;
                 }
+                #[cfg(target_os = "macos")]
+                let failed = ax_failed.lock().unwrap().take();
+                #[cfg(target_os = "macos")]
+                if let Some(error) = failed {
+                    return send_without_accessibility(
+                        &agent,
+                        &r.session,
+                        &text,
+                        error,
+                        ax_fell_back,
+                    )
+                    .await;
+                }
                 // A new desktop chat answers with the conversation it became.
                 Ok(agent.send_to(&r.session, &text).await?)
             }))
@@ -4074,6 +4235,18 @@ async fn native_operation(
             if prepared_native && let Some(reason) = ipc_issue {
                 let mut response = response;
                 explain_native_send(&mut response, reason.reason());
+                return Ok(response);
+            }
+            // Accessibility could not reach the conversation: the prompt
+            // went, or was refused, through the app's own channel (ADR 0543).
+            #[cfg(target_os = "macos")]
+            if ax_fell_back.load(std::sync::atomic::Ordering::Acquire) {
+                let mut response = response;
+                explain_send_route(
+                    &mut response,
+                    muster_agent::display!(agents::AX_UNREACHABLE),
+                    "IPC",
+                );
                 return Ok(response);
             }
             // Orca's runtime did not answer: the message went, or was

@@ -97,6 +97,10 @@ pub(super) async fn run(
     let mut outcome: Option<Result<Resp, Error>> = None;
     let mut action_finished = false;
     let mut release_pending = false;
+    // This transaction asked the OS to lock; its cover then waits for the
+    // lock screen before it comes off (ADR 0544).
+    let mut relocked = false;
+    let mut lock_screen = LockScreenWait::default();
     let mut queue = std::collections::VecDeque::<Queued>::new();
     let mut completed: Vec<(Reply, Result<Resp, Error>)> = Vec::new();
     let mut action_reply: Option<Reply> = None;
@@ -621,6 +625,7 @@ pub(super) async fn run(
                         Ok(not_started(&format!("Locked Use stopped: {reason:?}"))),
                     ));
                 }
+                relocked = true;
                 if o.console == Some(challenge.console()) {
                     owner.record_relock();
                     os.lock();
@@ -681,6 +686,12 @@ pub(super) async fn run(
                         owner.record_relock();
                         g.lock();
                     }
+                    continue;
+                }
+                // The console reads locked before the lock screen is drawn:
+                // the cover stays until it shows, so the desktop never does
+                // in between (ADR 0544). The watchdog keeps it meanwhile.
+                if guard.is_some() && lock_screen.holds(&os, relocked, o.screen) {
                     continue;
                 }
                 resolve_stopped(&mut stopped, &mut outcome, &mut completed);
@@ -1248,5 +1259,60 @@ mod covered_navigation_tests {
         live.store(false, Ordering::SeqCst);
         resume.send(()).unwrap();
         worker.await.unwrap();
+    }
+}
+
+/// Keeps a cover the gate released on until the OS lock screen shows (ADR
+/// 0544). The probe reads loginwindow through Accessibility, so it runs off
+/// the owner's task, which keeps pulsing the watchdog meanwhile.
+#[derive(Default)]
+struct LockScreenWait {
+    since: Option<Instant>,
+    probe: Option<tokio::sync::oneshot::Receiver<bool>>,
+    shown: bool,
+}
+
+impl LockScreenWait {
+    fn holds(
+        &mut self,
+        os: &Arc<dyn LockedUseOs>,
+        relocked: bool,
+        screen: muster_core::locked_use::Screen,
+    ) -> bool {
+        use tokio::sync::oneshot::error::TryRecvError;
+        let since = *self.since.get_or_insert_with(Instant::now);
+        if let Some(probe) = self.probe.as_mut() {
+            match probe.try_recv() {
+                Ok(shown) => {
+                    self.shown = shown;
+                    self.probe = None;
+                }
+                Err(TryRecvError::Closed) => self.probe = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        let holds = muster_core::locked_use::cover_waits_for_lock_screen(
+            relocked,
+            screen,
+            self.shown,
+            since.elapsed(),
+        );
+        if holds {
+            if self.probe.is_none() {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let os = os.clone();
+                tokio::task::spawn_blocking(move || {
+                    let _ = tx.send(os.lock_screen_shown());
+                });
+                self.probe = Some(rx);
+            }
+        } else if relocked {
+            log::info!(
+                "Locked Use: cover released {} ms after the gate allowed it; lock screen shown={} screen={screen:?}",
+                since.elapsed().as_millis(),
+                self.shown
+            );
+        }
+        holds
     }
 }

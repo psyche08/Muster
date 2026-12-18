@@ -2381,3 +2381,18 @@ fn the_standing_delay_is_clamped() {
     assert_eq!(at(300).delay(), Duration::from_secs(300));
     assert_eq!(at(u32::MAX).delay(), Duration::from_secs(24 * 60 * 60));
 }
+
+/// ADR 0544: after Locked Use locked the console again, the cover waits for
+/// the lock screen, never for an unlocked console, and never for long.
+#[test]
+fn the_cover_waits_for_the_lock_screen_only_after_a_relock() {
+    use muster_core::locked_use::{LOCK_SCREEN_WAIT, cover_waits_for_lock_screen as waits};
+    use std::time::Duration;
+    let soon = Duration::from_millis(100);
+    assert!(waits(true, Screen::Locked, false, soon));
+    assert!(!waits(true, Screen::Locked, true, soon));
+    assert!(!waits(true, Screen::Unlocked, false, soon));
+    assert!(!waits(true, Screen::Unknown, false, soon));
+    assert!(!waits(false, Screen::Locked, false, soon));
+    assert!(!waits(true, Screen::Locked, false, LOCK_SCREEN_WAIT));
+}

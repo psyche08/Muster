@@ -13,6 +13,16 @@ unlock, plugin terminal-state ordering, physical input, and multiple-display beh
 
 ## 1. Confirmed Direction and Choices for This Phase
 
+### 2026-12-18: the cover stays until the lock screen shows
+
+[ADR 0544](adr/0544-keep-the-cover-until-the-lock-screen-shows.md): the
+console reads locked before the lock screen is drawn. After a relock the
+cover now stays until loginwindow shows its lock window or authorization
+field, for at most 2 s, so ending a standing unlock shows black, then the
+lock screen, never the desktop. A Touch ID press that ends a standing
+unlock still needs a second touch on the lock screen; the options are in
+the ADR.
+
 ### 2026-12-16: a standing unlock until local input
 
 [ADR 0511](adr/0511-standing-unlock-under-the-locked-use-cover.md) decouples
@@ -25,7 +35,8 @@ the lease from tasks, behind a local switch that is off by default.
   The host maintains the lease like the manual device cover; there is no
   upper bound.
 - **End.** Local input, either switch turning off, or any failed check stops
-  it: relock first, then the cover comes off.
+  it: relock first, then the cover comes off once the lock screen shows
+  (ADR 0544).
 
 ### 2026-11-17: the cover blackens the displays with a gamma table
 

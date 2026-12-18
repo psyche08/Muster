@@ -31,6 +31,24 @@ pub const MAX_COVER_QUIET: Duration = Duration::from_millis(1_000);
 /// while its requester keeps renewing it.
 pub const TERMINAL_IDLE: Duration = Duration::from_secs(600);
 const MAX_TURN_BYTES: usize = 128;
+/// How long a cover over a console Locked Use locked again waits for the OS
+/// lock screen before it comes off anyway (ADR 0544).
+pub const LOCK_SCREEN_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the cover stays on after the gate released it: Locked Use locked
+/// the console again in this transaction, the console reads locked, and the
+/// OS lock screen is not on the display yet. The console reports locked
+/// before the lock screen is drawn; a cover removed in between shows the
+/// desktop (ADR 0544). A console that reads unlocked, a transaction that
+/// never locked, or a wait of [`LOCK_SCREEN_WAIT`] releases it.
+pub fn cover_waits_for_lock_screen(
+    relocked: bool,
+    screen: Screen,
+    lock_screen_shown: bool,
+    waited: Duration,
+) -> bool {
+    relocked && screen == Screen::Locked && !lock_screen_shown && waited < LOCK_SCREEN_WAIT
+}
 
 /// OS audit-session id, not an app's session identifier. A fast-user switch or
 /// logout invalidates the lease even if the numeric user id stays the same.

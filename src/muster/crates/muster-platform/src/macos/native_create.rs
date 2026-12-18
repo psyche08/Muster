@@ -1231,6 +1231,10 @@ async fn prepare(provider: &str, cwd: &Path, covered: bool) -> Result<Admission,
                 }
             }
         } else if launch.is_none() {
+            // Muster never opens the Codex (ChatGPT) app (ADR 0543).
+            if let Some(refused) = muster_agent::route::creation_needs_running_app(provider) {
+                return Err(unavailable(refused));
+            }
             let muster_agent::local_input::Owner::Process(front) =
                 super::events::foreground_owner()
             else {
