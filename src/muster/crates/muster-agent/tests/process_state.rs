@@ -417,3 +417,55 @@ async fn claude_reply_end_does_not_end_a_busy_worker_or_its_stop_hooks() {
     service.observe_runtime(vec![], vec![(registration(), ProcessState::Ended)]);
     assert_eq!(service.session(SESSION).unwrap().state, "ended");
 }
+
+/// Codex keeps `controller_knows_process`: the desktop worker's open
+/// rollout decides while the worker holds the thread, the window's approval
+/// prompt still outranks it, and once the worker lets the thread go (or is
+/// not found) the attached controller's own evidence is shown again. That
+/// fallback is all a Windows host has: it observes no Codex worker.
+#[tokio::test]
+async fn codex_worker_evidence_comes_first_and_the_controller_remains_the_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("sessions");
+    std::fs::create_dir_all(&day).unwrap();
+    let path = day.join(format!("rollout-{SESSION}.jsonl"));
+    std::fs::write(&path, format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\"}}}}\n{{\"type\":\"event_msg\",\"timestamp\":\"2026-09-29T01:00:00Z\",\"payload\":{{\"type\":\"task_started\"}}}}\n")).unwrap();
+    let service = AgentService::start(AgentConfig {
+        codex_home: Some(dir.path().into()),
+        claude_home: None,
+        deepseek_home: None,
+        orca: Default::default(),
+        claude_desktop: None,
+        ..Default::default()
+    });
+    service.rescan().await;
+    let shown = |service: &AgentService| {
+        let s = service.session(SESSION).unwrap();
+        (s.process_state, s.state)
+    };
+    let window = Arc::new(Observed {
+        identity: ProcessIdentity { pid: 42, start: 10 },
+        process: Mutex::new(ProcessState::Running),
+        activity: Mutex::new(SessionState::Idle),
+    });
+    service.attach(window.clone());
+    assert_eq!(shown(&service), ("running".into(), "idle".into()));
+    let worker = ProcessIdentity {
+        pid: 43,
+        start: muster_agent::model::parse_ts("2026-09-29T00:00:00Z") * 1_000_000,
+    };
+    service.observe_runtime_files(vec![(worker, path.clone())]);
+    assert_eq!(shown(&service), ("running".into(), "running".into()));
+    *window.activity.lock().unwrap() = SessionState::WaitingApproval;
+    assert_eq!(
+        shown(&service),
+        ("running".into(), "waiting_approval".into())
+    );
+    *window.activity.lock().unwrap() = SessionState::Idle;
+    // The window's app exiting does not end a thread its worker holds.
+    *window.process.lock().unwrap() = ProcessState::Ended;
+    assert_eq!(shown(&service), ("running".into(), "running".into()));
+    *window.process.lock().unwrap() = ProcessState::Running;
+    service.observe_runtime_files(vec![]);
+    assert_eq!(shown(&service), ("running".into(), "idle".into()));
+}

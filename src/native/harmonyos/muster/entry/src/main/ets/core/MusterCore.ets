@@ -89,10 +89,13 @@ export class ComposerDraftSource {
     if (this.source !== null && this.source.id === id) this.source = null;
   }
 
-  /** The intent as sent: wrapped with the draft while a composer is on screen. */
+  /**
+   * The intent as sent: wrapped with the draft while a composer is on screen.
+   * One that already names its draft (a confirmed side chat End) goes as it is.
+   */
   attaching(intent: pb.app.IIntent): pb.app.IIntent {
     const source = this.source;
-    if (source === null) return intent;
+    if (source === null || intent.composerAction != null) return intent;
     return { composerAction: { draft: source.read(), action: intent } };
   }
 }
@@ -215,6 +218,16 @@ export class MusterCore {
     this.send({ agentRespond: { interaction: interaction, option: option, answer: answer, answers: answers } });
   }
   agentInterrupt(): void { this.send({ agentInterrupt: {} }); }
+  /** Starts a side chat (/btw) on the open session (ADR 0215). */
+  sideChat(): void { this.send({ sideChatAction: {} }); }
+  /**
+   * Ends the open side chat once the user confirmed it (ADR 0272). `key` is
+   * the conversation key Rust issued when the confirmation opened; Rust ends
+   * nothing unless that conversation is still the one on screen.
+   */
+  endSideChat(key: string): void {
+    this.send({ composerAction: { draft: { key: key }, action: { sideChatAction: { end: true } } } });
+  }
   cancelLockedUse(): void { this.send({ cancelLockedUse: {} }); }
   agentLoadEarlier(all: boolean = false, latest: boolean = false, newer: boolean = false): void { this.send({ agentLoadEarlier: { all: all, latest: latest, newer: newer } }); }
   /** Loads a collapsed turn's steps when its Worked group is expanded (ADR 0160). */

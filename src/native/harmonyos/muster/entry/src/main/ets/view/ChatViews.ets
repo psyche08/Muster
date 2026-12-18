@@ -80,6 +80,29 @@ export struct ChatView {
     return (this.chat().interactions ?? []).concat(this.chat().queue?.messages ?? []);
   }
 
+  /**
+   * Ending a side chat is permanent, so it asks first, with Cancel as the
+   * default. The End carries the conversation key Rust issued when the
+   * question opened, and Rust ends nothing once another conversation is on
+   * screen (ADR 0272).
+   */
+  private confirmEndSideChat(): void {
+    const key = this.chat().draft?.key ?? '';
+    if (key === '') return;
+    this.getUIContext().showAlertDialog({
+      title: $r('app.string.chat_end_side_chat_title'),
+      message: $r('app.string.chat_end_side_chat_message'),
+      primaryButton: { value: $r('app.string.common_cancel'), defaultFocus: true, action: (): void => {} },
+      secondaryButton: { value: $r('app.string.chat_end_side_chat'), fontColor: '#C62828',
+        action: (): void => {
+          if (this.vm.screen === pb.app.Screen.CHAT && this.chat().canEndSideChat === true &&
+            (this.chat().draft?.key ?? '') === key) {
+            this.core.endSideChat(key);
+          }
+        } },
+    });
+  }
+
   private sessionKey(): string {
     const session = this.chat().session ?? pb.v1.AgentSession.create();
     // A desktop chat keeps its draft when the core moves it to another Mac
@@ -115,7 +138,20 @@ export struct ChatView {
         Button($r('app.string.chat_parent_session')).buttonStyle(ButtonStyleMode.TEXTUAL)
           .onClick((): void => { this.core.openAgent(this.chat().session?.parentSessionId ?? '', this.chat().deviceId ?? ''); })
       }
-      Text(chatSubtitle(this.chat())).fontSize(12).opacity(0.65).padding({ top: 8, bottom: 8 }).width('100%').textAlign(TextAlign.Start)
+      Row() {
+        Text(chatSubtitle(this.chat())).fontSize(12).opacity(0.65).padding({ top: 8, bottom: 8 }).layoutWeight(1).textAlign(TextAlign.Start)
+        // Rust decides whether this session can start a side chat (/btw) or is
+        // one that can end (ADR 0215, ADR 0383).
+        if (this.chat().canCreateSideChat === true) {
+          Button($r('app.string.chat_side_chat')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13).height(32)
+            .onClick((): void => { this.core.sideChat(); })
+        } else if (this.chat().canEndSideChat === true) {
+          Button($r('app.string.chat_end_side_chat')).buttonStyle(ButtonStyleMode.TEXTUAL).fontSize(13).height(32)
+            .fontColor('#C62828')
+            .onClick((): void => { this.confirmEndSideChat(); })
+        }
+      }
+      .width('100%')
       Row() {
           ForEach(['Conversation', 'Activity', 'Terminal'], (tab: string): void => {
             Button(this.contentTabLabel(tab)).buttonStyle(ButtonStyleMode.TEXTUAL).layoutWeight(1)
@@ -268,8 +304,9 @@ export struct ChatView {
             }
             ForEach(this.activityTab === 'Subagents' ? this.chat().session?.subagents ?? [] : this.chat().session?.subsessions ?? [], (child: pb.v1.IAgentSession): void => {
               ListItem() {
-                // Title, state and relationship are the core's.
-                Button(`${child.title || child.id} · ${child.state} · ${child.relationship}`)
+                // Title and state are the core's. The relationship is a
+                // protocol token with no display label from the core yet.
+                Button(`${child.title || child.id} · ${child.state}`)
                   .buttonStyle(ButtonStyleMode.TEXTUAL)
                   .onClick((): void => { this.core.openAgent(child.id ?? '', this.chat().deviceId ?? ''); })
               }

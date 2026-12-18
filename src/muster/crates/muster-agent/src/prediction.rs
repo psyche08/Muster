@@ -43,6 +43,9 @@ pub struct Request {
     pub rollout: Option<PathBuf>,
     /// The session's working directory (Claude resumes from it).
     pub cwd: PathBuf,
+    /// The size of the session's transcript: a Claude fork of one over
+    /// [`MAX_CLAUDE_TRANSCRIPT`] is not started.
+    pub transcript_bytes: u64,
 }
 
 /// Why no suggestion could be asked for or read. Display only (ADR 0413):
@@ -160,6 +163,10 @@ files. Answer with the requested JSON only.";
 
 /// The longest one prediction may take, from start to answer.
 const DEADLINE: Duration = Duration::from_secs(60);
+/// The largest Claude transcript a prediction forks: half the 66 MiB one
+/// whose fork did not answer within [`DEADLINE`]. On the Mac measured, 3%
+/// of Claude sessions were larger, and each fork would load all of it.
+pub const MAX_CLAUDE_TRANSCRIPT: u64 = 32 * 1024 * 1024;
 /// How long the server may take to exit once its input is closed.
 const EXIT_GRACE: Duration = Duration::from_secs(5);
 /// The longest protocol line read.
@@ -243,18 +250,20 @@ impl Predictor for AppServer {
             Ok(Ok(text)) => parse_answer(&text),
             Ok(Err(error)) => {
                 log::debug!("codex prediction for {}: {error}", request.thread);
-                // `fork_turn` names the failed request; the fork checks
-                // that follow it say "Codex did not …".
-                Err(
-                    if error.starts_with("thread/fork") || error.starts_with("Codex did not") {
-                        "fork"
-                    } else {
-                        "turn"
-                    },
-                )
+                Err(failed_request(&error))
             }
             Err(_) => Err("timeout"),
         }
+    }
+}
+
+/// Which request of a fork failed, `fork` or `turn`: `fork_turn` names the
+/// failed request, and the fork checks that follow it say "Codex did not …".
+fn failed_request(error: &str) -> &'static str {
+    if error.starts_with("thread/fork") || error.starts_with("Codex did not") {
+        "fork"
+    } else {
+        "turn"
     }
 }
 
@@ -289,6 +298,15 @@ impl ClaudeFork {
 #[async_trait::async_trait]
 impl Predictor for ClaudeFork {
     async fn predict(&self, request: Request) -> Result<Option<String>, Failure> {
+        use crate::side_chat::NoAnswer;
+        // Neither starts a fork: Claude resumes a session only in its own
+        // folder, and a transcript this long does not load in time.
+        if request.transcript_bytes > MAX_CLAUDE_TRANSCRIPT {
+            return Err("too-large");
+        }
+        if crate::side_chat::folder_gone(&request.cwd) {
+            return Err("cwd-missing");
+        }
         let _running = self.running.acquire().await.map_err(|_| "stopped")?;
         let program = self
             .program
@@ -304,10 +322,18 @@ impl Predictor for ClaudeFork {
             self.deadline,
         )
         .await
-        .map_err(|error| {
-            log::debug!("claude prediction for {}: {error}", request.thread);
-            match error {
-                crate::Error::Unavailable(message) if message.contains("timed out") => "timeout",
+        .map_err(|why| {
+            // Only an exit's stderr line says why; keep it where a diagnosis
+            // reads. The service logs the class of every failure.
+            if matches!(why, NoAnswer::Exit { .. }) {
+                log::info!("claude prediction for {}: {why}", request.thread);
+            } else {
+                log::debug!("claude prediction for {}: {why}", request.thread);
+            }
+            match why {
+                NoAnswer::Timeout(_) => "timeout",
+                NoAnswer::CwdMissing => "cwd-missing",
+                NoAnswer::Spawn(_) => "spawn",
                 _ => "fork",
             }
         })?;
@@ -352,13 +378,20 @@ pub(crate) async fn side_answer(
     thread: &str,
     rollout: Option<&Path>,
     prompt: &str,
-) -> Result<String, String> {
-    let mut child = spawn(program).map_err(|_| "Codex could not start")?;
-    let session = Session::from_child(&mut child).ok_or("Codex pipes unavailable")?;
+) -> Result<String, crate::side_chat::NoAnswer> {
+    use crate::side_chat::NoAnswer;
+    let mut child = spawn(program).map_err(|e| NoAnswer::Spawn(e.kind()))?;
+    let session =
+        Session::from_child(&mut child).ok_or(NoAnswer::Spawn(std::io::ErrorKind::Other))?;
     let outcome =
         tokio::time::timeout(DEADLINE, fork_turn(session, thread, rollout, None, prompt)).await;
     stop(&mut child).await;
-    outcome.map_err(|_| "Codex side question timed out".to_string())?
+    match outcome {
+        Ok(Ok(answer)) => Ok(answer),
+        // The class only: the app-server's error text may quote the thread.
+        Ok(Err(error)) => Err(NoAnswer::Request(failed_request(&error))),
+        Err(_) => Err(NoAnswer::Timeout(DEADLINE)),
+    }
 }
 
 async fn fork_turn(
@@ -607,6 +640,7 @@ mod tests {
             turn: "turn-1".into(),
             rollout: Some("/tmp/rollout.jsonl".into()),
             cwd: "/tmp".into(),
+            transcript_bytes: 0,
         }
     }
 
@@ -655,6 +689,7 @@ print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":
             turn: "a2".into(),
             rollout: None,
             cwd: dir.path().into(),
+            transcript_bytes: 1024,
         };
         assert_eq!(
             fork.predict(ask("11111111-1111-4111-8111-111111111111"))
@@ -668,6 +703,53 @@ print(json.dumps({"type":"result","subtype":"success","is_error":False,"result":
         assert_eq!(
             fork.predict(ask("pros-1111-4111-8111-111111111111")).await,
             Err("answer")
+        );
+    }
+
+    /// A Claude prediction starts no fork for a session whose folder is gone
+    /// or whose transcript is too long to load in time, and its timeout is
+    /// told by kind, not by English words.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_claude_prediction_skips_what_it_cannot_fork_in_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = dir.path().join("claude");
+        std::fs::write(
+            &fixture,
+            "#!/usr/bin/env python3\nimport os,sys,time\n\
+             open(os.path.join(os.path.dirname(sys.argv[0]),'ran'),'a').write('ran')\n\
+             time.sleep(30)\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ran = dir.path().join("ran");
+        let fork = ClaudeFork::with_program(fixture, Duration::from_secs(1));
+        let ask = |cwd: PathBuf, transcript_bytes: u64| Request {
+            provider: "claude".into(),
+            thread: "11111111-1111-4111-8111-111111111111".into(),
+            turn: "a2".into(),
+            rollout: None,
+            cwd,
+            transcript_bytes,
+        };
+        let here = dir.path().to_path_buf();
+        assert_eq!(
+            fork.predict(ask(dir.path().join("deleted-project"), 1024))
+                .await,
+            Err("cwd-missing")
+        );
+        assert_eq!(
+            fork.predict(ask(here.clone(), MAX_CLAUDE_TRANSCRIPT + 1))
+                .await,
+            Err("too-large")
+        );
+        assert!(!ran.exists(), "neither starts a fork");
+        // At the limit it forks; the fixture never answers. `timeout` says
+        // the fork started: a fork that failed to start is `spawn`.
+        assert_eq!(
+            fork.predict(ask(here, MAX_CLAUDE_TRANSCRIPT)).await,
+            Err("timeout")
         );
     }
 

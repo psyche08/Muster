@@ -77,59 +77,24 @@ pub async fn codex_runtime_files() -> Vec<(
     use super::codesign;
     use muster_agent::controller::ProcessIdentity;
     use std::time::Duration;
-    let output = match tokio::time::timeout(
-        Duration::from_secs(2),
-        tokio::process::Command::new("/bin/ps")
-            .args(["-axo", "pid=,ppid=,comm="])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    {
-        Ok(Ok(o)) if o.status.success() => o,
-        _ => return Vec::new(),
-    };
-    let mut rows = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let mut fields = line.trim().splitn(2, char::is_whitespace);
-        let Some(pid) = fields.next().and_then(|s| s.parse::<u32>().ok()) else {
-            continue;
-        };
-        let Some(rest) = fields.next() else { continue };
-        let mut fields = rest.trim().splitn(2, char::is_whitespace);
-        let Some(parent) = fields.next().and_then(|s| s.parse::<u32>().ok()) else {
-            continue;
-        };
-        rows.push((pid, parent, fields.next().unwrap_or("").trim().to_string()));
-    }
-    let roots: Vec<_> = rows
-        .iter()
-        .filter(|(pid, _, path)| {
-            path.ends_with("ChatGPT.app/Contents/MacOS/ChatGPT")
-                && codesign::discovery_process_satisfies(
-                    *pid,
-                    &muster_core::apps::CODEX.requirement(),
-                )
+    let app = muster_core::apps::CODEX.requirement();
+    let team = format!(
+        "anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
+        muster_core::apps::CODEX.team_id
+    );
+    let relay = own_relay();
+    let workers: Vec<_> =
+        desktop_codex_workers(&process_rows(), relay.as_deref(), |pid, signer| {
+            codesign::discovery_process_satisfies(
+                pid,
+                match signer {
+                    Signer::App => &app,
+                    Signer::Team => &team,
+                },
+            )
         })
-        .map(|(pid, _, _)| *pid)
-        .collect();
-    let workers: Vec<_> = rows
-        .iter()
-        .filter(|(pid, parent, path)| {
-            roots.contains(parent)
-                && path.contains("/ChatGPT.app/Contents/")
-                && path.ends_with("/codex")
-                && codesign::discovery_process_satisfies(
-                    *pid,
-                    &format!(
-                        "anchor apple generic and certificate leaf[subject.OU] = \"{}\"",
-                        muster_core::apps::CODEX.team_id
-                    ),
-                )
-        })
-        .filter_map(|(pid, _, _)| {
-            codesign::process_start(*pid).map(|start| ProcessIdentity { pid: *pid, start })
-        })
+        .into_iter()
+        .filter_map(|pid| codesign::process_start(pid).map(|start| ProcessIdentity { pid, start }))
         .collect();
     if workers.is_empty() {
         return Vec::new();
@@ -168,7 +133,113 @@ pub async fn codex_runtime_files() -> Vec<(
             }
         }
     }
+    // The same rollout can be open on two descriptors.
+    files.sort_by(|(a, x), (b, y)| (a.pid, x).cmp(&(b.pid, y)));
+    files.dedup();
     files
+}
+
+/// A process: its pid, its parent's pid and the executable file it runs,
+/// as the kernel reports them. `ps -o comm` is not used: it shows the
+/// launch's `argv[0]`, which can be relative or any text.
+type Row = (u32, u32, String);
+
+/// Every process this user may inspect, as [`Row`]s.
+fn process_rows() -> Vec<Row> {
+    let mut rows = Vec::new();
+    each_process(|pid, path| {
+        if let Ok(Some((_, parent))) = super::codesign::process_info(pid) {
+            rows.push((pid, parent, path.to_owned()));
+        }
+    });
+    rows
+}
+
+/// Whose signature a process on a Codex worker's line of launch must carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Signer {
+    /// The ChatGPT app itself: `CODEX.requirement()`.
+    App,
+    /// The app's developer, as its helpers and its bundled Codex CLI are.
+    Team,
+}
+
+/// The most processes that may stand between the ChatGPT app's main
+/// process and its Codex worker. ChatGPT 26.1212 starts `codex app-server`
+/// from the helper that runs its Node service (`Codex (Aperitif)`), and
+/// Muster's opt-in relay (ADR 0491) stands between that helper and the
+/// worker it starts.
+const MAX_LAUNCHERS: usize = 3;
+
+const CHATGPT_CONTENTS: &str = "/ChatGPT.app/Contents/";
+
+/// `…/ChatGPT.app/Contents/` of an executable inside a ChatGPT app bundle.
+fn chatgpt_contents(path: &str) -> Option<&str> {
+    path.find(CHATGPT_CONTENTS)
+        .map(|at| &path[..at + CHATGPT_CONTENTS.len()])
+}
+
+/// The ChatGPT app's own Codex workers among `rows`, by pid: a `codex` of an
+/// app bundle whose line of launch reaches that bundle's signed main process
+/// through at most [`MAX_LAUNCHERS`] processes, each of them that bundle's
+/// own signed code other than a `codex`, or Muster's `relay`. A `codex`
+/// that Muster started, that runs in a terminal, under `sshd` or as a
+/// daemon of its own, or that a worker or a shell started has another
+/// process on that line and is not one. Signatures are asked for only on a
+/// line that reaches the app; codesign alone cannot tell these apart, as
+/// they all run the same signed CLI.
+fn desktop_codex_workers(
+    rows: &[Row],
+    relay: Option<&Path>,
+    signed: impl Fn(u32, Signer) -> bool,
+) -> Vec<u32> {
+    let table: std::collections::HashMap<u32, (u32, &str)> = rows
+        .iter()
+        .map(|(pid, parent, path)| (*pid, (*parent, path.as_str())))
+        .collect();
+    let launched_by_app = |pid: u32, parent: u32, contents: &str| {
+        let mut launchers = Vec::new();
+        let mut at = parent;
+        for _ in 0..=MAX_LAUNCHERS {
+            if at <= 1 || at == pid {
+                return false;
+            }
+            let Some(&(up, exe)) = table.get(&at) else {
+                return false;
+            };
+            match exe.strip_prefix(contents) {
+                Some("MacOS/ChatGPT") => {
+                    return signed(at, Signer::App)
+                        && launchers.iter().all(|l| signed(*l, Signer::Team))
+                        && signed(pid, Signer::Team);
+                }
+                Some(own) if !own.ends_with("/codex") => launchers.push(at),
+                _ if relay.is_some_and(|relay| Path::new(exe) == relay) => {}
+                _ => return false,
+            }
+            at = up;
+        }
+        false
+    };
+    let mut workers: Vec<u32> = rows
+        .iter()
+        .filter(|(pid, parent, path)| {
+            path.ends_with("/codex")
+                && chatgpt_contents(path)
+                    .is_some_and(|contents| launched_by_app(*pid, *parent, contents))
+        })
+        .map(|(pid, ..)| *pid)
+        .collect();
+    workers.sort_unstable();
+    workers.dedup();
+    workers
+}
+
+/// Muster's opt-in desktop relay (ADR 0491) in this daemon's own bundle.
+/// It is known by the file it runs, which only Muster's installer writes.
+fn own_relay() -> Option<std::path::PathBuf> {
+    let exe = executable(std::process::id())?;
+    Some(bundle_for_executable(&exe)?.join("Contents/Helpers/muster-codex-desktop"))
 }
 
 /// The processes other than this one that have any of `files` open, as
@@ -295,6 +366,13 @@ pub fn claude_runtime_sessions() -> Vec<(
 
 /// The bundle owning this live executable, not the default URL-scheme handler.
 pub fn process_bundle(pid: u32) -> Option<std::path::PathBuf> {
+    bundle_for_executable(&executable(pid)?).map(Path::to_path_buf)
+}
+
+/// The executable file a live process runs, as the kernel knows it. `None`
+/// when the pid is gone, and also when the file the process was started
+/// from has since been deleted or replaced.
+pub fn executable(pid: u32) -> Option<std::path::PathBuf> {
     let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: writable buffer of the advertised length, initialized by libproc.
     let len =
@@ -303,7 +381,7 @@ pub fn process_bundle(pid: u32) -> Option<std::path::PathBuf> {
         return None;
     }
     let path = std::str::from_utf8(&path[..len as usize]).ok()?;
-    bundle_for_executable(Path::new(path)).map(Path::to_path_buf)
+    Some(std::path::PathBuf::from(path))
 }
 
 /// The app bundle an executable in its `Contents/MacOS` belongs to.
@@ -417,5 +495,227 @@ mod bundle_tests {
         ] {
             assert!(bundle_for_executable(Path::new(path)).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod codex_worker_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const APP: &str = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT";
+    const HELPER: &str = "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Versions/A/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)";
+    const CLI: &str =
+        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
+    const RELAY: &str = "/Applications/Muster.app/Contents/Helpers/muster-codex-desktop";
+    const ALL_SIGNED: fn(u32, Signer) -> bool = |_, _| true;
+
+    fn rows(rows: &[(u32, u32, &str)]) -> Vec<Row> {
+        rows.iter()
+            .map(|(pid, parent, path)| (*pid, *parent, path.to_string()))
+            .collect()
+    }
+
+    /// The layout of ChatGPT 26.1212 with its bundled Codex CLI, next to
+    /// the other `codex` processes a Mac can run.
+    fn mac() -> Vec<Row> {
+        rows(&[
+            (100, 1, APP),
+            // The helper that runs the app's Node service.
+            (110, 100, HELPER),
+            // `codex app-server`: holds the threads' writer locks and rollouts.
+            (120, 110, CLI),
+            (
+                121,
+                120,
+                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex-code-mode-host",
+            ),
+            // `codex exec-server`, which the main process starts itself.
+            (130, 100, CLI),
+            // Muster's own `codex app-server --listen stdio://`.
+            (200, 1, "/Applications/Muster.app/Contents/MacOS/musterd"),
+            (201, 200, CLI),
+            // A `codex app-server` daemon of its own.
+            (300, 1, CLI),
+            // `codex app-server proxy` for a desktop on another Mac.
+            (400, 1, "/usr/libexec/sshd-session"),
+            (401, 400, "/usr/libexec/sshd-session"),
+            (402, 401, CLI),
+            // The CLI in a terminal.
+            (
+                500,
+                1,
+                "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+            ),
+            (501, 500, "/usr/bin/login"),
+            (502, 501, "/bin/zsh"),
+            (503, 502, CLI),
+            // A command of a turn, and a `codex` the worker itself started.
+            (600, 120, "/bin/zsh"),
+            (601, 600, CLI),
+            (602, 120, CLI),
+            (603, 121, CLI),
+        ])
+    }
+
+    /// The app starts its app-server from a helper, not from its main
+    /// process, and its exec-server from the main process.
+    #[test]
+    fn finds_the_apps_workers_under_its_helper() {
+        assert_eq!(
+            desktop_codex_workers(&mac(), None, ALL_SIGNED),
+            vec![120, 130]
+        );
+    }
+
+    /// Muster's own child, a daemon of its own, the SSH proxy, a CLI in a
+    /// terminal or a shell and one a worker started are not the app's, and
+    /// are not even asked for a signature.
+    #[test]
+    fn a_codex_the_app_did_not_start_is_not_its_worker() {
+        let asked = RefCell::new(Vec::new());
+        let found = desktop_codex_workers(&mac(), None, |pid, signer| {
+            asked.borrow_mut().push((pid, signer));
+            true
+        });
+        assert_eq!(found, vec![120, 130]);
+        let asked = asked.into_inner();
+        for pid in [
+            200, 201, 300, 400, 401, 402, 500, 502, 503, 600, 601, 602, 603,
+        ] {
+            assert!(asked.iter().all(|(p, _)| *p != pid), "{pid} was asked");
+        }
+        let mut asked = asked;
+        asked.sort_unstable_by_key(|(pid, _)| *pid);
+        asked.dedup();
+        assert_eq!(
+            asked,
+            vec![
+                (100, Signer::App),
+                (110, Signer::Team),
+                (120, Signer::Team),
+                (130, Signer::Team),
+            ]
+        );
+    }
+
+    /// Each process on the line must carry its signature: the app's own on
+    /// the main process, the developer's on the helper and the worker.
+    #[test]
+    fn every_process_on_the_line_is_signed() {
+        for (unsigned, expected) in [
+            ((100, Signer::App), Vec::<u32>::new()),
+            ((110, Signer::Team), vec![130]),
+            ((120, Signer::Team), vec![130]),
+            ((130, Signer::Team), vec![120]),
+            // The main process is asked for the app's signature only.
+            ((100, Signer::Team), vec![120, 130]),
+        ] {
+            let found =
+                desktop_codex_workers(&mac(), None, |pid, signer| (pid, signer) != unsigned);
+            assert_eq!(found, expected, "{unsigned:?}");
+        }
+    }
+
+    /// With the relay of ADR 0491 the worker is the relay's child; only the
+    /// relay in Muster's own bundle stands in between, and it needs no
+    /// ChatGPT signature.
+    #[test]
+    fn the_relay_may_stand_between_the_helper_and_the_worker() {
+        let mac = rows(&[
+            (100, 1, APP),
+            (110, 100, HELPER),
+            (700, 110, RELAY),
+            (701, 700, CLI),
+        ]);
+        let asked = RefCell::new(Vec::new());
+        let found = desktop_codex_workers(&mac, Some(Path::new(RELAY)), |pid, signer| {
+            asked.borrow_mut().push((pid, signer));
+            true
+        });
+        assert_eq!(found, vec![701]);
+        assert!(asked.into_inner().iter().all(|(pid, _)| *pid != 700));
+        assert!(desktop_codex_workers(&mac, None, ALL_SIGNED).is_empty());
+        let elsewhere = Path::new("/tmp/Muster.app/Contents/Helpers/muster-codex-desktop");
+        assert!(desktop_codex_workers(&mac, Some(elsewhere), ALL_SIGNED).is_empty());
+        // Both the helper and the worker still need their signatures.
+        for unsigned in [110, 701] {
+            assert!(
+                desktop_codex_workers(&mac, Some(Path::new(RELAY)), |pid, _| pid != unsigned)
+                    .is_empty()
+            );
+        }
+    }
+
+    /// A line longer than [`MAX_LAUNCHERS`], one that loops, and a worker of
+    /// another ChatGPT bundle than the main process's are not the app's.
+    #[test]
+    fn the_line_is_short_and_stays_in_one_bundle() {
+        let line = |helpers: u32| {
+            let mut mac = rows(&[(100, 1, APP)]);
+            for helper in 0..helpers {
+                mac.push((101 + helper, 100 + helper, HELPER.to_string()));
+            }
+            mac.push((200, 100 + helpers, CLI.to_string()));
+            mac
+        };
+        assert_eq!(
+            desktop_codex_workers(&line(MAX_LAUNCHERS as u32), None, ALL_SIGNED),
+            vec![200]
+        );
+        assert!(
+            desktop_codex_workers(&line(MAX_LAUNCHERS as u32 + 1), None, ALL_SIGNED).is_empty()
+        );
+        let looped = rows(&[(300, 301, HELPER), (301, 300, HELPER), (302, 301, CLI)]);
+        assert!(desktop_codex_workers(&looped, None, ALL_SIGNED).is_empty());
+        let own_parent = rows(&[(400, 400, CLI)]);
+        assert!(desktop_codex_workers(&own_parent, None, ALL_SIGNED).is_empty());
+        let orphan = rows(&[(500, 499, CLI)]);
+        assert!(desktop_codex_workers(&orphan, None, ALL_SIGNED).is_empty());
+        let other = rows(&[
+            (100, 1, APP),
+            (101, 100, HELPER),
+            (
+                102,
+                101,
+                "/Users/example/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+            ),
+        ]);
+        assert!(desktop_codex_workers(&other, None, ALL_SIGNED).is_empty());
+    }
+
+    /// The rows come from the kernel: this test process is listed with its
+    /// parent and the file it runs.
+    #[test]
+    fn lists_this_process_with_its_parent_and_executable() {
+        let me = std::process::id();
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let parent = std::os::unix::process::parent_id();
+        assert!(
+            process_rows()
+                .iter()
+                .any(|(pid, up, path)| *pid == me && *up == parent && Path::new(path) == exe)
+        );
+        assert_eq!(executable(me), Some(exe));
+    }
+
+    /// A process whose executable was deleted after it started has none:
+    /// a stale daemon left behind by an upgrade looks like this.
+    #[test]
+    fn a_deleted_executable_is_gone() {
+        let dir = std::env::temp_dir().join(format!("muster-exe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("sleep");
+        std::fs::copy("/bin/sleep", &copy).unwrap();
+        // Only this test's own child runs from the copy.
+        let mut child = std::process::Command::new(&copy).arg("30").spawn().unwrap();
+        let pid = child.id();
+        assert_eq!(executable(pid), Some(copy.canonicalize().unwrap()));
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(executable(pid), None);
+        assert!(super::super::codesign::process_start(pid).is_some());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

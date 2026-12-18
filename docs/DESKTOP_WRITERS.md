@@ -82,6 +82,9 @@ it points to the helper beside the previous version's shortcut target.
 No command restarts ChatGPT or changes a running conversation. Quit the
 desktop normally when idle and reopen it from the Dock or Start menu.
 If its parent still has the previous environment, sign out and back in.
+After Muster itself is updated, reopen ChatGPT the same way: the running
+relay's file was replaced, so on a Mac the host no longer recognizes the
+Codex worker it started (ADR 0536).
 On a Mac a one-time alternative remains available with no persistent change.
 
 ```sh
@@ -104,12 +107,17 @@ helper. See [ADR 0496](adr/0496-desktop-ipc-health.md).
 
 The host logs the endpoint and reason when discovery selects native controls.
 `NoSocket`, `Connection`, `Identity`, `Handshake`, `Initialize` and `Timeout`
-describe the listener check. `Thread` and `NotLoaded` concern the exact
-destination. The viewer shows one informational notice for consecutive
-successful fallbacks with the same reason in the open conversation. A
-fresh native failure preserves its recovery guidance. Reading an older
-ledger receipt does not repeat a route notice. A missing receipt remains
-unknown. See [ADR 0494](adr/0494-desktop-send-preparation.md).
+describe the listener check. On a Mac, the first time an identity check
+refuses a peer (usually the approvals watcher, soon after the host starts)
+the host logs once per process the pid and executable of that peer, or
+`gone` when the file was deleted after it started, as for a daemon an
+upgrade left behind; quit that process to free the socket (ADR 0536).
+`Thread` and `NotLoaded` concern the exact destination. The viewer shows
+one informational notice for consecutive successful fallbacks with the same
+reason in the open conversation. A fresh native failure preserves its
+recovery guidance. Reading an older ledger receipt does not repeat a route
+notice. A missing receipt remains unknown. See
+[ADR 0494](adr/0494-desktop-send-preparation.md).
 
 Startup configuration does not prove a write. With an approved test thread,
 check the host log for `selected desktop app-server IPC`, then

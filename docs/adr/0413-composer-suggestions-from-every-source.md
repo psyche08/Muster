@@ -1,7 +1,7 @@
 # ADR 0413. Show the predicted next prompt for every agent source
 
 - Date: 2026-12-09
-- Status: Accepted
+- Status: Accepted; the Claude fork amended by [ADR 0536](0536-codex-desktop-workers-and-side-chats-that-say-why.md): it is not started for a transcript over 32 MiB or a session whose working folder is gone (`unavailable:too-large`, `unavailable:cwd-missing`)
 - Renumbered from 0400 (that number was taken on main).
 - Superseded in part by [0442](0442-read-claude-desktop-suggestion-before-forking.md)
   (Claude Desktop reads the app's own suggestion before forking).
