@@ -34,11 +34,14 @@ cases and report installed-device results separately from CI.
 
 ## Architecture Decision Records (ADR)
 
-- Every future repository change must add or update a numbered ADR in `docs/adr/` in the same pull request. This includes behavior, protocol, UI, tests, build/release, configuration, and documentation changes; there is no small-change exemption. Read-only investigation with no repository changes needs no ADR.
-- Before implementing a change, read the relevant ADRs and record its context, decision, alternatives, consequences, and verification plan. One ADR may cover a coherent group of changes; keep implementation and device acceptance evidence distinct.
-- Update an existing ADR only when continuing the same decision or adding evidence. A changed decision needs a new ADR that links and supersedes the old one; do not rewrite accepted decision history.
-- Update `docs/adr/README.md` when adding an ADR, link the ADR in the PR description, and record unresolved validation or manual prerequisites honestly. Use `docs/adr/template.md`.
-- Run `scripts/check-adr.sh origin/main` before opening and before merging the pull request; an index/template-only edit does not satisfy it.
+- A decision about architecture, security, a protocol, a permission or authorization policy, or a cross-platform boundary needs a decision record in `docs/adr/` in the same pull request. Before changing a domain, read its record and its fact document (`docs/adr/README.md` lists both).
+- Changes that make no such decision (pure bug fixes, tests, documentation, refactors, version bumps) need no record. Give each such commit the trailer `ADR: none — <reason>`, in the trailer block with `Co-Authored-By`.
+- A change on a subject an existing record covers amends that record: rewrite its sections so they state the decision in force, and add a dated entry under its `## Amendments` (what changed, why, verification). Take a new number only for a subject no record covers. Do not open a new record that supersedes one in force.
+- There is one record per domain, with a `- Domain:` tag and a fact document. Keep the fact document current in the same change: it is the single source of truth for the domain's current state, and the record holds the decisions and their reasons.
+- A replaced record moves to `docs/adr/archive/` with its old number and a Status line naming the record that replaced it. Numbering restarted at 0001 on 2026-12-18 (ADR 0001): archived numbers are not ADR numbers any more. Cite current records ("ADR 0004"); a precise reference to an archived record says "archived ADR 0436 §10" and links its file.
+- Releases are recorded in `docs/RELEASES.md`, not as decision records.
+- Use `docs/adr/template.md` for a new record and add it to `docs/adr/README.md`. Link the records a pull request adds or amends in its description, and record unresolved validation or manual prerequisites honestly.
+- Run `scripts/check-adr.sh origin/main` before opening and before merging the pull request. It passes when the branch adds or amends a record directly under `docs/adr/`, or when every commit that is not a merge carries an `ADR: none — <reason>` trailer; an index or template edit alone does not satisfy it.
 
 ## Turn completion and commits
 
@@ -51,7 +54,7 @@ cases and report installed-device results separately from CI.
 ## Branches, worktrees, and landing work
 
 - Keep the primary checkout on `main`. Do each session's development in its own linked worktree on a new branch started from `origin/main`; do not switch the primary checkout to a session branch.
-- When the work the user asked for is complete and its verification is reported, land it in the same turn from the session's worktree: run `scripts/check-adr.sh origin/main`, push the branch, and open a pull request with an English title and description. Wait for its CI checks (`gh pr checks <number> --watch`), merge it with a merge commit (`gh pr merge <number> --merge`), delete the remote branch (`git push origin --delete <branch>`), then run `scripts/worktree-gc.sh`. "No checks reported" means CI did not answer, not that it passed (ADR 0013); say so in the report.
+- When the work the user asked for is complete and its verification is reported, land it in the same turn from the session's worktree: run `scripts/check-adr.sh origin/main`, push the branch, and open a pull request with an English title and description. Wait for its CI checks (`gh pr checks <number> --watch`), merge it with a merge commit (`gh pr merge <number> --merge`), delete the remote branch (`git push origin --delete <branch>`), then run `scripts/worktree-gc.sh`. "No checks reported" means CI did not answer, not that it passed (ADR 0001); say so in the report.
 - If landing fails (CI failure, merge conflict, missing credentials), fix it, or report the failure and the pull request link in the final response. Do not leave finished work unmerged without saying so.
 - Do not remove worktrees or branches by hand. `scripts/worktree-gc.sh` removes only worktrees that are clean, landed on `origin/main`, not in use, and idle, and deletes their branches; it never discards uncommitted or unmerged work. Run it with `--dry-run` to see what it would do.
 
@@ -64,7 +67,7 @@ cases and report installed-device results separately from CI.
 - Publish an iOS build whenever publishing a macOS update, unless the user explicitly requests otherwise. Keep both release results visible in the delivery report.
 - Publish both platforms using the operator-provided private SSH destination, port and release root (`MUSTER_RELEASE_HOST`, `MUSTER_RELEASE_SSH_PORT`, `MUSTER_RELEASE_ROOT`), preserving the desktop and iOS directories documented in `docs/DESKTOP_UPDATES.md`. Do not commit private deployment access details; see `docs/PUBLIC_CONTENT.md`.
 
-- Default Xcode Cloud builds must not automatically submit or distribute to TestFlight external testers. External testing is opt-in for an explicitly selected build; preserve this default when creating or changing workflows. See `docs/adr/0024-cloud-external-testing-opt-in.md`.
+- Default Xcode Cloud builds must not automatically submit or distribute to TestFlight external testers. External testing is opt-in for an explicitly selected build; preserve this default when creating or changing workflows. See `docs/adr/0021-updates-and-distribution.md`.
 
 ## Public content
 
