@@ -1,5 +1,7 @@
 # Identity and Trust
 
+Decisions: [ADR 0003](../adr/0003-identity-and-access.md).
+
 Part of the [Muster architecture](../ARCHITECTURE.md). Section numbers are shared across all parts, so a reference such as §3.6.2 means the same section wherever it appears.
 
 ## 3.4 Identity and Trust: One Model
@@ -8,8 +10,8 @@ Part of the [Muster architecture](../ARCHITECTURE.md). Section numbers are share
 
 | Key | Purpose | Platform implementation |
 |---|---|---|
-| Device Key | Mutual QUIC / TLS handshake authentication; admin roster-entry signing; directly used as the phone SSH client key (`ecdsa-sha2-nistp256`, decided) | SEP / StrongBox (fallback to TEE) / HUKS / TPM (Windows: NCrypt platform provider; Linux: a TPM 2.0 owner-hierarchy primary key, no software fallback, [ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)) |
-| Presence Key (optional, one per device) | Biometric ACL; signs high-risk operation intents: locked control, adding/removing members | As above, with `.biometryCurrentSet` / `setUserAuthenticationRequired` |
+| Device Key | Mutual QUIC / TLS handshake authentication; admin roster-entry signing; directly used as the phone SSH client key (`ecdsa-sha2-nistp256`, decided) | SEP / StrongBox (fallback to TEE) / HUKS / TPM (Windows: NCrypt platform provider; Linux: a TPM 2.0 owner-hierarchy primary key, no software fallback, [ADR 0003](../adr/0003-identity-and-access.md)) |
+| Presence Key (optional, one per device) | Biometric ACL; signs network administration intents: joining, approving a joiner, changing roles or scopes, enrolling or revoking a Presence key. Locked control needs no Presence signature ([ADR 0004](../adr/0004-locked-use.md)); an enrolled key still identifies a desktop for console routing | As above, with `.biometryCurrentSet` / `setUserAuthenticationRequired`; Windows asks first in an owned prompt with the operation's reason and runs the provider in a time-limited process |
 | Storage Key | ECIES wrapping of the local database DEK (reusing the existing sealbox approach) | SEP key agreement / Keystore |
 
 `DeviceId = SHA-256(SPKI)`; display uses a short base32 fingerprint (reusing `enroll.Fingerprint`).
@@ -37,14 +39,15 @@ DeviceRecord { device_id, spki, presence_spki?, name, kind: desktop|phone|server
 Roster rules:
 
 - **The entry set only grows (2P-set)**. Roster state is a deterministic fold of valid entries:
-  - Remove wins permanently; rejoining requires a new key;
+  - Remove wins over every entry before it. A removed device rejoins only through a fresh admin-signed `Add` causally after the `Remove`; the re-add replaces the tombstone, resets the Presence epoch so no older binding revives, and keeps the device's earlier `vip`. Only an active member cannot be added twice;
   - Update selects the maximum `(lamport, hash)`;
   - An entry is valid only if its signer is an admin in its causal past;
-  - Entries signed by a removed admin are invalid unless they are in the Remove entry's causal past, preventing stolen admin keys from backfilling entries.
+  - Entries signed by a removed admin are invalid unless they are in the Remove entry's causal past, preventing stolen admin keys from backfilling entries. The one exception is an entry that follows an accepted re-add of that admin, which itself descends from the Remove.
 - **Virtual addresses**: Genesis defines `vnet_cidr`, default `192.168.13.0/24`. An admin can sign `Readdress` for an existing network, atomically updating the subnet and all desktop/server addresses while preserving network identity, member keys, roles, and permissions. Restart desktop daemons afterward to apply the interface. The admin signing Add assigns desktop/server `vip`; phones have no vnet and an empty `vip`. If two admins concurrently assign the same address, the lower entry hash wins, and a subsequent Update readdresses the other device.
   - This eliminates manually maintained mappings in each machine's `agent.yaml`.
 - **No expiry or renewal**, so creator unavailability affects no one (R2).
-- **Administrator roles** (ADR 0467). Genesis makes the creator an administrator. The paired mode permits one phone and one desktop with equal authority. Both can sign roster updates independently. Changing the first role on an older network requires every paired device to support the rule. An administrator must remain after removal or demotion. Servers stay controlled only.
+- **Display names**: an admin renames a member with an `Update` that carries only the trimmed name, addressed by device ID. Empty, overlong and control-character names are refused. Addresses, roles, grants and pairing do not depend on the name.
+- **Administrator roles** ([ADR 0003](../adr/0003-identity-and-access.md)). Genesis makes the creator an administrator. The paired mode permits one phone and one desktop with equal authority. Both can sign roster updates independently. Changing the first role on an older network requires every paired device to support the rule. An administrator must remain after removal or demotion. Servers stay controlled only.
 - **Distribution**:
   - Exchange roster heads on every PeerLink establishment and fetch missing entries;
   - Any member can upload entries to the Relay mailbox (key = NetworkId), fetched on cold start;
@@ -54,10 +57,14 @@ Roster rules:
 Desktop Presence may also be approved after pairing using an admin-signed
 binding anchored to an empty DeviceUpdate epoch. This retains the v1 roster
 wire format and existing identity/address; targets verify the binding against
-the accepted epoch in Shared Rust. See [ADR 0006](../adr/0006-desktop-presence-and-console-routing.md)
-and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
+the accepted epoch in Shared Rust. Re-enrollment and revocation advance the
+epoch. A forwarding daemon attaches the binding and its roster evidence only
+to calls that carry a presence proof; the target compares it with the binding
+it already holds before decoding any entry. See
+[ADR 0003](../adr/0003-identity-and-access.md) and
+[Presence enrollment](../PRESENCE_ENROLLMENT.md).
 
-**Scopes** (roster member-level permissions: what this device may do to other devices as an accessor; since 2026-09-29 admins configure each device under Chats / Agents / Terminals):
+**Scopes** (roster member-level permissions: what this device may do to other devices as an accessor; admins configure each device under Chats / Agents / Terminals):
 
 | Module | Scope | Capability |
 |---|---|---|
@@ -65,7 +72,7 @@ and [Presence enrollment](../PRESENCE_ENROLLMENT.md).
 | | `chats:<provider>` | Ordinary desktop-App chats (`chatgpt`, `claude`, not their coding Agents). Service not yet implemented; authorization comes first |
 | Agents | `agents` | Device-level switch, as above |
 | | `agents:<provider>` | Agent sessions for that provider: viewing, preview, files, git, sending, approval, interruption (`codex`, `claude`, `deepseek`, `orca-ide`) |
-| | `locked.control` | Device-level switch for control while locked; requires **both** target-local policy and a Presence signature. Also covers locked Chrome operations and cover |
+| | `locked.control` | Device-level switch for control while locked; also requires the target's local policy (`allow_locked_control`) and, for each operation, the matching Agents or Terminal grant. No Presence signature is needed ([ADR 0004](../adr/0004-locked-use.md)). Also covers locked Chrome operations and cover |
 | Terminals | `terminals` | Device-level switch: view/input all terminal sessions, create, close, resize |
 | Other | `browser.view` / `browser.control` | Read/control Chrome pages |
 | | `net:<proto>/<port>` | Target ports accessible to the member, e.g. `net:tcp/22` (SSH), `net:tcp/5900` (VNC / Screen Sharing), `net:*` (all). **Desktop vnet filtering and phone forwarding streams share this permission** |
@@ -92,14 +99,32 @@ covers membership and grants. Device services also require their own
 permissions and the target's local policy.
 
 **Controlled-only devices.** A `server` record is a Linux machine, which is
-controlled only ([ADR 0404](../adr/0404-linux-controlled-only-with-tpm.md)):
+controlled only ([ADR 0003](../adr/0003-identity-and-access.md)):
 it offers its services to members that hold a grant for it and never acts on
 another device. Every target refuses it as a subject in `authorize` below and
 in every member-level request; it joins with no scopes; it never counts as an
 admin in the fold, so nothing it signs enters the roster; it cannot create a
 network. The kind is fixed by the admin-signed `Add`, and no `Update` changes
 it. A server may reply to inbound service flows and echo requests but cannot
-initiate virtual network traffic ([ADR 0471](../adr/0471-reply-only-servers.md)).
+initiate virtual network traffic ([ADR 0002](../adr/0002-network.md)).
+
+**Linux service account.** The Linux daemon starts at boot, without a login
+session, as a named local account with a private state directory. systemd
+hands it the TPM resource manager as one `OpenFile` descriptor, and it keeps
+only `CAP_NET_ADMIN`. Only the daemon's own UID may call its local socket. The
+Device Key is derived from a fixed template on every start, so no key blob is
+stored; a different key, a software-key store or a missing TPM stops the
+daemon. Release builds fix the kind to `server`. Terminal shells offered by a
+Linux server run as this account.
+
+**Windows device owner.** `muster-vnet --verify-existing-device <id>` signs and
+verifies a fresh challenge with the existing TPM key, silently, and compares
+the full device ID. `--resume-existing-device <id>` (on `muster-vnet` and
+`musterd`) also requires the existing store and an active roster record with a
+virtual address; neither provisions a key or a store. The intended owner is
+one background daemon per enrolled account, holding the key, roster and grants,
+with the GUI attached over per-account IPC; the installer still starts the
+daemon in the interactive session.
 
 One authorization function is used by service streams, forwarding streams, and vnet packet filtering:
 
@@ -111,11 +136,19 @@ allowed = roster.active(subject)
         && (!permission.high_risk || presence_proof.verify(subject, op))
 ```
 
+Only `network.admin` is high risk. Logins over OpenSSH use the same decision:
+OpenSSH's `AuthorizedKeysCommand` runs `muster ssh-authorized-key`, which
+asks the local daemon over its owner-only socket whether the offered device
+key may use TCP 22 now. A stopped daemon or a refusal yields no key. See
+[OPENSSH.md](../OPENSSH.md).
+
 Network Basic is the default and grants `net:*` as a single switch. Advanced
 can grant protocol and port selectors. An explicit mode is admin-signed and
 requires every active member to support the entry encoding. A legacy roster
 with only coarse effective grants projects Basic without a new-format entry.
-See [ADR 0284](../adr/0284-basic-network-and-device-service-access.md).
+Receiver-owned rules are stored only on the receiving device, by member ID,
+and only a local owner endpoint changes them; a remote admin cannot.
+See [ADR 0003](../adr/0003-identity-and-access.md).
 
 `net:` authorization establishes only which device is connecting and whether it can reach that port. Application authentication, such as SSH keys and VNC passwords, still applies normally.
 
@@ -128,7 +161,7 @@ See [ADR 0284](../adr/0284-basic-network-and-device-service-access.md).
   4. The new device receives the complete roster; pairing finishes.
   
   The camera is itself a trusted out-of-band channel; **no SAS comparison is needed**.
-- **No camera (desktop-to-desktop)**: Six-digit short code + PAKE (CPace / SPAKE2), also without SAS.
+- **No camera (desktop-to-desktop)**: the same invite travels as text (`muster invite`, then `muster join <invite>`, or the desktop app's "Join with an invite"). A six-digit short code with PAKE is not built.
 
 **Concepts entirely replaced by this model**:
 
