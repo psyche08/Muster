@@ -2,10 +2,12 @@
 
 This directory holds the downstream Sunshine host and Moonlight PC source.
 macOS and Windows each use a private Sunshine host for incoming sessions and a
-Moonlight controller for outgoing sessions. The iOS development build embeds
-the Moonlight C core and renders the incoming H.264 stream in Remote. Review
-the combined iOS binary's distribution license before publication.
-See [ADR 0301](../../docs/adr/0301-desktop-gamestream-roles.md).
+Moonlight controller for outgoing sessions. The iOS and HarmonyOS apps embed
+the Moonlight C core and render the incoming H.264 stream in Remote. Review
+the combined binary's distribution license before publication.
+See [ADR 0016](../../docs/adr/0016-remote-desktop.md); how the service works
+is in [REMOTE_DESKTOP.md](../../docs/REMOTE_DESKTOP.md). This file covers
+building the engines.
 
 The Windows portable build uses the existing vcpkg viewer dependencies and
 the upstream Sunshine x64 UCRT64 toolchain. Set `MSYS2_ROOT` if MSYS2 is
@@ -17,7 +19,7 @@ archive alongside the viewer. On Windows, the root `muster-stream-host.exe`
 is the LocalSystem supervisor. The ordinary account's `muster-stream-worker.exe`
 launches the private `Sunshine/muster-stream-host.exe` engine for a live grant.
 During a UAC prompt the supervisor starts `muster-secure-surface.exe` for that
-worker; see [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
+worker; see [ADR 0016](../../docs/adr/0016-remote-desktop.md).
 Neither has a network listener. The macOS app embeds the media engine
 directly as `Contents/MacOS/muster-stream-host`.
 
@@ -29,16 +31,17 @@ directly as `Contents/MacOS/muster-stream-host`.
 - The Moonlight C core only accepts literal `127.0.0.1` as a streaming host.
   The upstream Qt shell is included for source development, not as the Muster
   UI or an authorized network client.
-- The Sunshine child reads one session certificate and view/mouse mode from an inherited pipe,
+- The Sunshine child reads one session certificate and the negotiated input
+  grant (view only, or pointer and keyboard) from an inherited pipe,
   refuses upstream pairing and exits when the owner closes the pipe. The host
   accepts only desktop capture. On macOS the parent supplies a private session
-  directory and its pinned TLS key pair. See [ADR 0278](../../docs/adr/0278-sunshine-session-input.md).
+  directory and its pinned TLS key pair. See [ADR 0016](../../docs/adr/0016-remote-desktop.md).
 - Shared Rust carries the selected session's fixed media channels over PeerLink.
-  The host checks the local console and the owner grant for the selected viewer.
+  The host checks the local console and the viewer's grant.
 - On Windows the engine never attaches to the secure desktop. While UAC holds
   the input desktop it reinitializes onto `muster_secure_surface.h`, which reads
   the SYSTEM helper's frame section, and returns to desktop duplication when
-  `Default` comes back. See [ADR 0397](../../docs/adr/0397-windows-uac-secure-desktop.md).
+  `Default` comes back. See [ADR 0016](../../docs/adr/0016-remote-desktop.md).
 
 ## Source pins
 
@@ -90,10 +93,10 @@ vcpkg checkout. A Windows cross-package build can consume the corresponding
 output directory via `MUSTER_WINDOWS_VIEWER`. The synthetic fixture is one blue frame from
 FFmpeg's color filter encoded with libx264, with SEI metadata removed.
 
-Use Settings to grant the paired controller desktop view or mouse access.
+Use Settings to grant the paired controller view only, or view and control.
 On the controller, select the host in Remote and connect. The first viewer
 keeps its session until a second controller confirms takeover. macOS hosts
-require Screen Recording and Accessibility for capture and mouse control.
+require Screen Recording and Accessibility for capture and control.
 
 ## macOS capture host
 
@@ -110,4 +113,4 @@ The build checks every runtime library reference and signs the bundled host.
 Its matching source archive lives in `Contents/Resources/ThirdParty`.
 The private capture executable sits beside musterd in Contents/MacOS. The foreground
 Muster app requests the OS permissions; the capture tool only preflights them. Source builds and private handshakes can be tested on a locked Mac.
-Test ScreenCaptureKit on the signed-in physical console. Record the unlocked desktop and the locked login surface separately. See [ADR 0309](../../docs/adr/0309-macos-remote-screencapturekit.md).
+Test ScreenCaptureKit on the signed-in physical console. Record the unlocked desktop and the locked login surface separately. See [ADR 0016](../../docs/adr/0016-remote-desktop.md).
